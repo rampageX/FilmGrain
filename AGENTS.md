@@ -57,3 +57,36 @@
 3. 只做三件事：1) 根据日志判断问题是否解决；2) 指出日志里的具体异常或瓶颈；3) 给出下一步改动或下一项要测的内容。
 4. 如果你确实需要更多数据才能下结论，直接说"需要测 X（比如换 4080 / 换更长的视频），请给我 Y 日志"，不要用"不代表"的方式暗示。
 5. 不要对性能数字做泛化解读，除非我问。
+
+# 实机测试固定目录与自动定位（强制）
+
+以下是用户两台 Windows 测试机的优先探测路径，以实际文件存在及用途匹配为准，不按机器名称强制区分。路径来自已验证实机日志及项目配置；不保证两机每个文件均存在。
+
+| 用途 | 默认路径 |
+| --- | --- |
+| FFmpeg Stable（含 ffprobe.exe） | `E:\EnCoder\FFMpeg\x64\bin` |
+| FFmpeg Master（含 ffprobe.exe） | `E:\EnCoder\FFMpeg\git\bin` |
+| NVEncC | `E:\EnCoder\FFMpeg\NVEncC\NVEncC64.exe` |
+| grav1synth | `E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe` |
+| Grain 根目录 | `D:\Film_Grain` |
+| 2160p Grain Plate | `D:\Film_Grain\4K` |
+| 1080p Grain Plate | `D:\Film_Grain\1080p` |
+| LUT 根目录 | `D:\LUTs` 优先；README 旧配置 `E:\Adobe Portable\LUTs` 为备选 |
+| FGS 安装目录 | `E:\EnCoder\FilmGrain_Studio` |
+| Python（需要时） | `D:\msys64\ucrt64\bin\python.exe` |
+| Benchmark 素材目录 | `H:\Tester & ( ) ^ % ! -=\Benchmark`；旧路径 `H:\Tester\Benchmark` 为备选 |
+
+固定 A/B 测试资产（G02/G03a 已使用）：
+
+- 2160p Plate：`D:\Film_Grain\4K\Kodak_Vision3_250D.mov`
+- 1080p Plate：`D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov`
+- 既有 LUT 测试样本：`D:\LUTs\Preset.Curator.Cinematic.and.allround.LUTS\Summer Vibe\4E_Beach Style 33.cube`（仅在适合该测试时使用）。
+
+所有后续独立实机测试脚本必须遵守：
+
+1. 启动时仅定位本轮实际需要的依赖与测试资产。明确传入的参数优先；否则自动使用上述默认路径，必要时读取现有 FGS 配置中的对应路径。文件存在且符合本轮要求时直接使用，不弹窗、不重复确认。
+2. 默认路径无效、配置路径无效或找不到符合本轮约束的资产时，才针对缺失项弹出选择窗口。手选后可在测试工具本地保存路径以供下次使用，不修改生产配置。不得要求用户重新选择已经成功定位的项目。
+3. Stable 与 Master 分别定位并记录实际版本、路径；ffprobe 使用对应 FFmpeg 同目录的版本。不得因某一构建缺失而静默用另一构建替代。Plate 必须验证实际尺寸；A/B 使用同一固定资产，不随意换颗粒或 LUT。测试必须指定不同资产时，以该测试要求为准。
+4. 视频素材由本轮任务决定；已明确指定且存在的素材直接使用，否则仅提示选择所需素材，选择器优先打开已存在的 Benchmark 目录。不随意递归扫描或自动转码整个素材库。
+5. 使用实际文件系统检查、参数数组和 LiteralPath 等安全方式处理空格、中文及 CMD 特殊字符（& | < > ^ % ! ( ) 等），记录最终解析路径；禁止把未转义路径拼接为 CMD 命令。
+6. 上述路径只用于开发及独立测试自动定位，不作为新增的生产运行时硬编码，不改变 FGS 的正常配置机制、编码核心或发布流程。
