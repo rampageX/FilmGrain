@@ -1,7 +1,7 @@
 # FGS · 4K GPU 流水线深度优化专项（Deep Dig）
 
 - 立项：2026-11-28。
-- 状态：G00 进行中；G01 首批聚焦 LUT + Grain Plate；G04 已随 v5.1.08 发布；G05 的 FGSIM 延后；G06a 独立 A/B 及缩放隔离完成；G06b 独立缩放验证完成；G06c 生产接入及颗粒选择提示验收完成，G06 关闭（v5.1.09）。
+- 状态：G00 进行中；G01 首批聚焦 LUT + Grain Plate；G04 已随 v5.1.08 发布；G05 的 FGSIM 延后；G06a 独立 A/B 及缩放隔离完成；G06b 独立缩放验证完成；G06c 生产接入及颗粒选择提示验收完成，G06 关闭（v5.1.09）；G02/G03a 独立 A/B 完成，已验证候选待生产接入。
 - 初始生产基线：v5.1.07，master / Release tag 对应提交 `72f498b253443982ec144178a6a7570777f0476a`。
 - 仓库：rampageX/FilmGrain；底层优先使用现有 FFmpeg / libplacebo / NVEncC，必要时研究 rampageX/FFmpeg。
 - 本专项独立于此前 R 系列慢路径修复与 FGB 兼容性跟踪。每轮先读 AGENTS.md，核对最新已验收生产基线；文档更新不改变发行版本。
@@ -28,8 +28,8 @@ vidpipe 上游提交 `d7d317fff55fa5acdbc130ffe73eb0b5f1508c58`，MIT。参考 [
 | --- | --- | --- | --- |
 | G00 | P0 | 进行中 | 源码审计：GUI/CLI 实际计划入口、解码、处理、插帧、颗粒、边框、编码、预览参考；按路径记录设备/像素格式/位深/颜色/PTS/进程和工作文件边界，区分已验证融合、必要边界、疑似冗余、未确认路线，产出路线矩阵和可复现命令依据。 |
 | G01 | P0 | 待执行 | 建立真实 FGS 4K 性能基准；单项/组合及纯编码对照、4K 30/60、SDR/PQ/HLG；记录日志、实际滤镜图、全任务耗时与稳态 FPS、CPU/GPU 编解码和显存、输出及时间轴；按瓶颈重排 G02–G08。 |
-| G02 | P1 | 候选 | 消除不必要 CPU/CUDA/Vulkan 主机帧传输及中间工作文件；先复用已有 S4、R01/R02/R07/R08 路线，证明画质与时间轴等价。不得把 GPU 间映射等同于零复制。 |
-| G03 | P1 | 候选 | 消除重复像素格式、位深、色彩转换；核对自动插入转换、chroma siting、范围、矩阵、量化及抖动，保留必要精度。 |
+| G02 | P1 | G02/G03a 独立 A/B 完成，待生产接入（§11） | 消除不必要 CPU/CUDA/Vulkan 主机帧传输及中间工作文件；先复用已有 S4、R01/R02/R07/R08 路线，证明画质与时间轴等价。不得把 GPU 间映射等同于零复制。 |
+| G03 | P1 | G03a 隔离完成，非等价转换待研究（§11） | 消除重复像素格式、位深、色彩转换；核对自动插入转换、chroma siting、范围、矩阵、量化及抖动，保留必要精度。 |
 | G04 | P1（首项） | 已发布 v5.1.08（8d3f0ec5），见 §9.9 | LUT/色彩纠正融合：先审计现有 CPU LUT 与 GPU 预览/libplacebo 实现；验证插值、强度混合、顺序、HDR 保留，再决定是否需新内核。 |
 | G05 | P2（FGSIM 延后） | 候选 | Digital Grain、Grain Plate、FGSIM 分开研究；优先避免 GPU 后下载及重复合成，保留随机性、时序、纹理、HDR luma delta 与边框/字幕顺序。 |
 | G06 | P2 | 完成，G06a/G06b/G06c 验收通过；v5.1.09 | HDR→SDR 色调映射与后续 GPU 滤镜衔接，保持现有曲线、参数、HLG/PQ、亮度、色域及预览一致性。 |
@@ -237,3 +237,14 @@ G00 下一步：逐条追踪入口、共享 helper、执行器和最终参数，
 - 正式发布基线为用户验收的 K8H3 commit `e85c78f85ea68e12bf69eba92d45005ef2ff8557`，Windows CI #46157003187 成功。V4N8 的 G06c 核心未变；K8H3 仅新增共享 HDR 输入策略 UI。用户确认提示、取消清理、设置及音画同步正常。
 - 补充日志：AV1 HDR→SDR BT.2390 + FRUC Vulkan 59.94→119.88 成功；HEVC + 4K Ilford Plate + HDR→SDR BT.2390 + FRUC Vulkan，10.016 秒片段，13.413 秒完成，HEVC Main10 BT.709 119.88 FPS；取消测试进程树正常退出。G04 GPU/CPU LUT、S4 内外框及 NVEncC FRUC 回归保留原路线。现行 .NET 普通编码没有独立 CLI 入口（README 明确命令行仅导入文件），该项不适用；不修改归档 Legacy BAT。
 - G06a/G06b/G06c 全部结项。默认多平面布局采样异常继续列为上游专项，不修改 FFmpeg 公共 Shader 或全局设备策略，不阻塞已验证路线。正式发布 v5.1.09，Windows runner 打包；发布成功后按已验收 SHA 删除 test/g06c-hdr-gpu-direct 及 release/v5.1.09。
+
+## 11. G02/G03a FRUC Vulkan 独立 A/B（2026-11-29）
+
+- 生产基线 v5.1.09 / `beeb4a5fe9d2bbd21e3f81073b21824762723852`。原始证据：`Results_G02_G03a_K7R4_20261128_233255_f8c7f2.zip`、`Results_G02_G03a_K7R4_20261129_010102_2c19f1.zip`、`Results_G02_G03a_SDR_M4N8_20261129_013926_9d7380.zip`。首包 SDR 源因色彩元数据不完整跳过；第二包新增 24p PQ；M4N8 补齐 4K 24p 10-bit BT.709 Limited SDR。三包均分开记录 Stable/Master。
+- 实际测试为 HEVC Main10 P5 HQ VBR25M/max50M/buf100M/B4/LA16/AQ8，FRUC 2× medium、grid=4（8 探针失败，设备 mask=0x7；不是 grid=7），Plate 35%、同尺寸 2160p 与异尺寸 1080p，32 帧质量采样、6 秒×3 轮测速。M4N8 Stable SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`，Master `414ac5eba6fa445798fb6aadd2b4a8db4b5daa9bd11140a44a8dd242566af51f`。
+- 路线定义：A_BASE 默认设备及 CPU 往返；B_FLAGS 双标志下载；P_GPU FRUC→Plate 去除主机往返（HDR保留 P010 直接衔接；SDR/HDR→SDR 使用 libplacebo NV12→P010）；T_CUDA 保留原 FRUC 前后转换、Plate 后 hwupload=derive_device=cuda；PT_GPU 后两段联合。H_CPU_SHORT、H_LP、H_TONE8 分别测试 HDR→SDR 到 FRUC 的 CPU 简化、GPU 转换及直接 NV12 输出。
+- HDR 保留：P_GPU/T_CUDA/PT_GPU 入围，编码前采样 hash/PTS 通过。首包 Stable PQ 2160p/1080p Plate A_BASE→PT_GPU 为37.19→61.24、45.84→77.68 FPS；HLG 37.84→61.88、45.88→77.95。Master 分别36.78→60.41、45.20→77.23；HLG36.75→56.05、45.65→77.78。第二包 24p PQ Stable 33.28→52.68、41.27→59.85；Master 34.05→54.32、42.35→60.42。
+- HDR→SDR：T_CUDA 入围；首包 Stable PQ 34.02→38.84、38.71→46.10，HLG32.33→37.06、38.50→45.53 FPS；Master PQ33.38→38.65、38.44→45.79，HLG33.54→38.97、38.64→45.72。三条前端简化/直通路线 H_CPU_SHORT/H_LP/H_TONE8 在 FRUC 前均为0/32 hash，不能作为等价替换。SDR/HDR→SDR 的 P_GPU 在 Plate 前即0/32 hash，PTS仍一致；差异先隔离到 NV12→P010 转换实现，不宣称已确定量化/范围/色度差异的根因或视觉影响。
+- M4N8 SDR：四组（两构建×两Plate尺寸）B_FLAGS/T_CUDA 编码前均32/32 hash及PTS一致；P_GPU/PT_GPU均0/32 hash、PTS一致。A_BASE→T_CUDA 中位 FPS：Stable 2160p 38.5013→46.6128（+21.1%）、1080p 45.0709→55.0030（+22.0%）；Master 2160p 37.5122→45.1945（+20.5%）、1080p 44.0032→54.4511（+23.7%）。36/36编码成功，全部288帧，Main10 BT.709 Limited、PTS/帧数/节奏/音视频起点及时间轴比较、独立解码通过；未进行人工播放验收。
+- G02/G03a 本轮独立 A/B 完成，生产候选：HDR保留 P010 FRUC→普通 Vulkan Plate→CUDA/NVENC 双段直通；SDR及HDR→SDR 保留已有 FRUC NV12 与 CPU 格式转换，仅开放 Plate→CUDA/NVENC。两个 Vulkan 标志必须保留；仍须核对生产路线资格、实际 grid/性能档位、尺寸和缩放、合并时间轴、色彩及输出参数，禁止扩大至未经验证组合。G04/G06/S4 已验收路线不改，FGSIM 不研究。G03a 非等价转换保留原链，可单列 G03b 研究量化差异；在有新的等价证据或用户明确认可视觉差异前不接入。
+- 下一阶段建议 G02/G03c 最小生产接入与实机验收，重点是真实 GUI 路线、原时间轴、音画播放、取消清理及 G04/G06/S4 回归；仅已验证的 HEVC Main10 普通 Plate 组合，不改变现有插帧位深与精度。无生产源码改动，无新分支/PR/CI；正式测试分支与 Windows CI 需明确授权。G02/G03 总项仍未关闭。
