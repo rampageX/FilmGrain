@@ -472,6 +472,11 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(lutCompatName)&&string.IsNullOrEmpty(deinterlaceFilter)&&
                     string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(colorFilter)&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter);
+                int g02cRoute=fruc&&plateMode&&grainEnabled&&!h264&&!deinterlace&&!s4GpuBorder&&filmBorder==null&&
+                    !resize.Enabled&&pixelPercent==100&&plateDimensionsKnown&&string.IsNullOrEmpty(lutCompatName)&&
+                    string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(colorFilter)&&
+                    string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)?
+                    G02cFrucPlateCore.Route(info,caps,state,plateWidth,plateHeight):G02cFrucPlateCore.Standard;
                 string gpuCubeName="",gpuCubeText="";
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
                     G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
@@ -755,6 +760,7 @@ namespace FilmGrainStudioPreview
                         string mainStageText = h264?"H.264 NVENC final encode":"HEVC final encode";
 
                         BridgeExecutionStage mainStage = MakeStage(s4GpuBorder ? s4GpuFfmpeg : ffmpeg, workingDirectory, hevcArgs, durationSeconds, (needsHdrWorkfile || needsFieldWorkfile ? 2 : 1), totalStages, mainStageText);
+                        mainStage.FrucPlateDirectRoute=g02cRoute;
                         if (s4GpuBorder) mainStage.StageText += (fgb02 ? " / FGB-02 interpolation then " : " / ") + (expand?"S4 Expand Canvas Vulkan-overlay-CUDA":"S4 Vulkan-libplacebo-CUDA GPU film border") + " / software decode";
 
                         if (svp) SharedSvpCore.AttachProducer(mainStage, vspipe, vpy, svpPlugins, encodeInput, state, fps);

@@ -76,6 +76,86 @@ namespace FilmGrainStudioPreview
 
 namespace FilmGrainStudioPreview
 {
+    // G02/G03c: opt in only for the measured ordinary HEVC Main10 / FRUC / Plate family.
+    internal static class G02cFrucPlateCore
+    {
+        internal const int Standard=0, Tail=1, Both=2;
+        private static string Get(IDictionary<string,string> s,string k)
+        {string v;return s!=null&&s.TryGetValue(k,out v)?v??"":"";}
+        internal static int Route(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph)
+        {
+            if(m==null||!m.HasVideo||m.IsInterlaced||m.FieldOrder!="progressive"||
+                m.Width<8||m.Height<8||((m.Width|m.Height)&1)!=0||pw<8||ph<8||((pw|ph)&1)!=0||
+                m.ColorRange!="tv"||!(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le")||
+                !(m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A"||string.IsNullOrEmpty(m.SampleAspectRatio))||
+                !G04cLutCore.OrdinaryBaseEligible(c,s)||!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
+                Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")!="FRUC"||
+                !string.Equals(Get(s,"FG_FRUC_PERF"),"medium",StringComparison.OrdinalIgnoreCase))return Standard;
+            string grid=Get(s,"FG_FRUC_GRID").ToLowerInvariant();
+            if(grid!="4"&&(grid!="auto"||!c.FrucReady||!c.FrucAvailable||c.FrucPerf!="medium"||c.FrucGrid!="auto"||
+                SharedFrucCore.LargestGrid(c.FrucEvidence)!="4"))return Standard;
+            InterpolationFrameRate target,doubleRate;string error;
+            if(!InterpolationFrameRateCore.TryParse(Get(s,"FG_INTERPOLATION_TARGET_FPS"),m.AvgFrameRate,out target,out error)||
+                !InterpolationFrameRateCore.TryParse("2x",m.AvgFrameRate,out doubleRate,out error)||
+                target.Rational!=doubleRate.Rational)return Standard;
+            if(m.IsHdr)
+            {
+                if(m.ColorPrimaries!="bt2020"||m.ColorSpace!="bt2020nc")return Standard;
+                if(!HdrColorProcessingCore.NvencToSdr(m,s))return Both;
+                return Tail;
+            }
+            return m.ColorPrimaries=="bt709"&&m.ColorTransfer=="bt709"&&m.ColorSpace=="bt709"?Tail:Standard;
+        }
+        // Apply only after merged HDR preparation and auto-grid resolution, before the
+        // existing FRUC timeline adapter. This keeps the HDR tone/clock prefix untouched.
+        internal static string Apply(List<string> args,int route)
+        {
+            if(route==Standard)return "";
+            int fi=args.IndexOf("-filter_complex"),di=args.IndexOf("-init_hw_device"),pi=args.IndexOf("-pix_fmt");
+            if(fi<0||fi+1>=args.Count||di<0||di+1>=args.Count||pi<=fi||pi+1>=args.Count||di>=fi||
+                args[pi+1]!="p010le"||!args[di+1].StartsWith("vulkan=",StringComparison.Ordinal)||args[di+1].Contains(",")||
+                !args.Contains("hevc_nvenc")||!args.Contains("main10"))
+                throw new InvalidOperationException("G02c unexpected device or encoder format.");
+            string graph=args[fi+1];
+            if(!graph.Contains(":perf=medium:grid=4,"))return "[G02c] Resolved FRUC grid outside validated route; existing transport retained.\n";
+            string baseEnd=",hwdownload,format=p010le,format=p010le,setpts=PTS-STARTPTS,hwupload[basevk]";
+            string blend="[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=";
+            int blendIndex=graph.IndexOf(blend,StringComparison.Ordinal);
+            if(blendIndex<0||blendIndex!=graph.LastIndexOf(blend,StringComparison.Ordinal)||!graph.EndsWith("[vout]",StringComparison.Ordinal))
+                throw new InvalidOperationException("G02c unexpected Plate graph.");
+            string head=graph.Substring(0,blendIndex),tail=graph.Substring(blendIndex);
+            if(route==Both)
+            {
+                head=ReplaceOnce(head,baseEnd,",setpts=PTS-STARTPTS[basevk]");
+                int signal=tail.IndexOf(",setparams=range=",StringComparison.Ordinal);
+                if(signal<0||!tail.EndsWith(",format=p010le[vout]",StringComparison.Ordinal))
+                    throw new InvalidOperationException("G02c HDR signal missing.");
+                tail=ReplaceOnce(tail,G04cLutCore.Download,"");
+                tail=ReplaceOnce(tail,",format=p010le[vout]",G04cLutCore.Direct+"[vout]");
+            }
+            else if(route==Tail)
+            {
+                // Retain NV12 FRUC and the original CPU NV12 -> P010 conversion.
+                if(!head.Contains(",hwdownload,format=nv12,format=p010le,setpts=PTS-STARTPTS,hwupload[basevk]"))
+                    throw new InvalidOperationException("G02c NV12 FRUC boundary changed.");
+                tail=ReplaceOnce(tail,",hwdownload,format=p010le,format=p010le",G04cLutCore.Direct);
+            }
+            else throw new InvalidOperationException("G02c unknown route.");
+            args[fi+1]=head+tail;
+            args[di+1]+=G04cLutCore.DirectDeviceFlags;
+            args.RemoveRange(pi,2);
+            return "[G02c] "+(route==Both?"FRUC -> Plate -> CUDA":"Plate -> CUDA; FRUC CPU conversion retained")+
+                "; "+(head.Contains("scale_vulkan=")?"GPU scaling":"same size")+"; disable_multiplane=1; disable_host_image_copy=1.\n";
+        }
+        private static string ReplaceOnce(string graph,string oldValue,string replacement)
+        {
+            int i=graph.IndexOf(oldValue,StringComparison.Ordinal);
+            if(i<0||i!=graph.LastIndexOf(oldValue,StringComparison.Ordinal))
+                throw new InvalidOperationException("G02c unexpected graph boundary: "+oldValue);
+            return graph.Substring(0,i)+replacement+graph.Substring(i+oldValue.Length);
+        }
+    }
+
     // Shared FRUC preflight and timestamp policy; encoder-specific filters stay in their cores.
     internal static class SharedFrucCore
     {
@@ -302,6 +382,7 @@ namespace FilmGrainStudioPreview
                 args[gridFilter+1]=args[gridFilter+1].Replace(":grid=auto",":grid="+resolved);
                 gridNotice="[FRUC grid] requested=auto policy=largest supported="+SupportedGrids(report.Evidence)+" resolved="+resolved+"\n";
             }
+            string routeNotice=G02cFrucPlateCore.Apply(args,stage.FrucPlateDirectRoute);
             string source = args[inputIndex + 1];
             FrucTimeline timeline = ProbeTimeline(stage.FrucProbePath, source);
             double videoOrigin = timeline.VideoOrigin, commonOrigin = timeline.CommonOrigin;
@@ -325,7 +406,7 @@ namespace FilmGrainStudioPreview
             StringBuilder command = new StringBuilder();
             foreach (string arg in args) { if (command.Length > 0) command.Append(' '); command.Append(Quote(arg)); }
             stage.DirectArguments = command.ToString();
-            return gridNotice+"[FRUC timeline] video_origin=" + videoOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
+            return gridNotice+routeNotice+"[FRUC timeline] video_origin=" + videoOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
                 " common_origin=" + commonOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
                 " video_delay=" + videoDelay.ToString("0.#########", CultureInfo.InvariantCulture) + " input=" + source;
         }

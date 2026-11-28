@@ -109,7 +109,7 @@ namespace FilmGrainStudioPreview
     {
         internal const string ReleaseVersion = "5.1.09";
         internal const string FileReleaseVersion = "5.1.9.0";
-        internal const string BuildLabel = "Stable";
+        internal const string BuildLabel = "G02c-Q8M6";
         [STAThread]
         private static void Main(string[] args)
         {
@@ -2288,7 +2288,13 @@ namespace FilmGrainStudioPreview
                                 (G04cLutCore.RouteEligible(media,hardwareCaps,state)||
                                 (((pw|ph)&1)==0&&G06cHdrCore.RouteEligible(media,hardwareCaps,state)))&&
                                 frame.Filter.Length==0&&!resize.Enabled;
-                            if(direct)route=pw==w&&ph==h?UiText("GPU 直通 · 同尺寸","GPU direct · same size"):UiText("GPU 直通 · GPU 缩放","GPU direct · GPU scaling");
+                            int frucRoute=IsGrainEnabled()&&frame.Filter.Length==0&&!resize.Enabled?G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph):G02cFrucPlateCore.Standard;
+                            if(frucRoute!=G02cFrucPlateCore.Standard)
+                            {
+                                route=frucRoute==G02cFrucPlateCore.Both?UiText("FRUC + Plate 双段 GPU 直通","FRUC + Plate GPU direct"):UiText("Plate → CUDA 直通","Plate → CUDA direct");
+                                route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
+                            }
+                            else if(direct)route=pw==w&&ph==h?UiText("GPU 直通 · 同尺寸","GPU direct · same size"):UiText("GPU 直通 · GPU 缩放","GPU direct · GPU scaling");
                         }
                     }
                 }
