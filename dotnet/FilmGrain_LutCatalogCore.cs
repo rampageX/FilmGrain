@@ -138,8 +138,10 @@ namespace FilmGrainStudioPreview
         {
             return m!=null&&m.HasVideo&&!m.IsHdr&&!m.IsInterlaced&&Known(m.FieldOrder,"progressive")&&
                 (Known(m.ColorRange,"tv")||m.ColorRange=="pc")&&Known(m.ColorSpace,"bt709")&&Known(m.ColorPrimaries,"bt709")&&Known(m.ColorTransfer,"bt709")&&
-                (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
-                (string.IsNullOrEmpty(m.SampleAspectRatio)||m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A")&&
+                // RL-R01f: P010 conversion preserves full-range legacy 420 and SAR.
+                // A contradictory explicit TV tag on yuvj420p keeps the original LUT path.
+                (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le"||
+                 (m.PixelFormat=="yuvj420p"&&RangeCode(m)=="pc"))&&
                 m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0;
         }
         internal static bool RouteEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)

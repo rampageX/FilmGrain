@@ -50,8 +50,8 @@ public static class G04cAudit {
         s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(plateOk(),"Retired pixel-strength state must not alter route");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
         Prop(c,"GpuName","NVIDIA T600");Must(plateOk(),"Capable T600 Plate excluded");Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!plateOk(),"Missing Plate interop evidence admitted");Prop(c,"VulkanP010CudaHevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         Set(m,"SampleAspectRatio","4:3");Must(plateOk(),"Pure Plate non-square SAR excluded");
-        Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");Must(!ok(),"Normalized LUT SAR guard changed");
-        s["FG_LUT_PATH"]="test.cube";Must(!plateOk(),"LUT + non-square SAR admitted");s.Remove("FG_LUT_PATH");Set(m,"SampleAspectRatio","1:1");
+        Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");Must(ok(),"Non-square SAR excluded from LUT");
+        s["FG_LUT_PATH"]="test.cube";Must(plateOk(),"TV LUT + non-square SAR excluded");s.Remove("FG_LUT_PATH");Set(m,"SampleAspectRatio","1:1");
         Set(m,"ColorTransfer","smpte2084");Must(!plateOk(),"HDR admitted");Set(m,"ColorTransfer","bt709");
         Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");
         s["FG_GRAIN_ENABLED"]="0";Must(!plateOk(),"Disabled Plate admitted");Must(ok(),"LUT only excluded");
@@ -81,7 +81,9 @@ public static class G04cAudit {
             Set(m,"ColorRange","pc");Must(ok(),"PC with missing color tags excluded");
             Must(((string)graph.Invoke(null,new object[]{"stage.cube",m})).EndsWith(pc),"Untagged PC graph");
         }
-        Set(m,"ColorRange","");Set(m,"PixelFormat","yuvj420p");Must((string)t.GetMethod("RangeCode",f).Invoke(null,new object[]{m})=="pc","Legacy format range interpretation");Must(!ok(),"Unvalidated yuvj LUT admitted");Set(m,"PixelFormat","yuv420p10le");
+        Set(m,"ColorRange","");Set(m,"PixelFormat","yuvj420p");Must((string)t.GetMethod("RangeCode",f).Invoke(null,new object[]{m})=="pc","Legacy format range interpretation");Must(ok(),"Legacy full-range standalone LUT excluded");
+        Set(m,"ColorRange","tv");Must(!ok(),"Contradictory explicit TV yuvj admitted");Set(m,"ColorRange","pc");Set(m,"SampleAspectRatio","4:3");Must(ok(),"Legacy PC SAR4:3 LUT excluded");
+        Must(((string)graph.Invoke(null,new object[]{"stage.cube",m})).EndsWith(pc),"Legacy PC graph differs");Set(m,"SampleAspectRatio","1:1");Set(m,"PixelFormat","yuv420p10le");
         Set(m,"ColorSpace","bt709");Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
         Must((string)t.GetMethod("DefaultsDiagnostic",f).Invoke(null,new object[]{m})=="","False missing diagnostic");
         string d=(string)direct.Invoke(null,new object[]{"[basevk][grainvk]blend_vulkan=all_mode=overlay,hwdownload,format=p010le,format=p010le[vout]"});

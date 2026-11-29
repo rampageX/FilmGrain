@@ -243,6 +243,10 @@ def main():
                 raise ValueError("missing SDR interpretation log")
             if sp.get("nb_read_frames") != "4" or any(sp.get(k)!=v for k,v in expected_tags.items()) or sp.get("pix_fmt") != "yuv420p10le":
                 raise ValueError("pre-encode sample format/labels differ")
+            source_sar = known_sar(video(before))
+            if source_sar is not None and known_sar(sp) != source_sar:
+                raise ValueError("pre-encode sample SAR differs")
+            summary["lut_sample_sar"] = sp.get("sample_aspect_ratio")
             summary["lut_sample"] = str(sample)
             summary["lut_sample_sha256"] = rb.sha256(sample)
         summary["status"] = "PASS"

@@ -73,7 +73,15 @@ public static class RlPlateAudit {
    Must(unknown[unknown.LastIndexOf("-color_range")+1]=="tv"&&unknown[unknown.LastIndexOf("-colorspace")+1]=="bt709","Unknown SDR output labels");
    s["FG_LUT_PROCESSING_MODE"]="CPU";List<string> cpu=Plan(root,input,m,c,s);Must(Graph(cpu).StartsWith("[0:v:0]setparams=range=limited")&&Graph(cpu).Contains("lut3d="),"Unknown SDR CPU interpretation");s["FG_LUT_PROCESSING_MODE"]="GPU";
    Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
-   Set(m,"ColorSpace","bt709");s["FG_GRAIN_ENABLED"]="1";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"PC Plate + LUT admitted before standalone test");
+   Set(m,"ColorSpace","bt709");
+   List<string> taggedPc=Plan(root,input,m,c,s);Set(m,"PixelFormat","yuvj420p");Set(m,"SampleAspectRatio","4:3");
+   List<string> legacy=Plan(root,input,m,c,s);string legacyGraph=Graph(legacy),pcGraph=Graph(taggedPc);
+   // The staged filename is unique per plan; compare the invariant filter sequence instead.
+   Must(System.Text.RegularExpressions.Regex.Replace(legacyGraph,@"__FGS_G04C_[a-f0-9]+\.cube","stage.cube")==System.Text.RegularExpressions.Regex.Replace(pcGraph,@"__FGS_G04C_[a-f0-9]+\.cube","stage.cube"),"Legacy SAR graph differs from validated PC graph");
+   Must(legacy[legacy.LastIndexOf("-color_range")+1]=="pc"&&legacy[legacy.LastIndexOf("-colorspace")+1]=="bt709"&&!legacyGraph.Contains("setsar="),"Legacy PC tags/SAR graph");
+   Set(m,"ColorRange","tv");Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Conflicting yuvj TV guard");
+   Set(m,"PixelFormat","yuv420p10le");Set(m,"ColorRange","tv");s["FG_GRAIN_ENABLED"]="1";Must(Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized")&&Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"TV non-square Plate+LUT excluded");
+   Set(m,"ColorRange","pc");Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"PC Plate + LUT admitted before standalone test");
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a pure Plate transport graph; actual GPU acceptance pending.");
  }

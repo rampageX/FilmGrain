@@ -256,3 +256,9 @@
 
 - Windows CI 46253252995 / commit `0a298c874928a7366cd3f56b361959313f4b9360`，L1/L2 PASS；实机 `Results_RL_Lut_825a18fe59db.zip`，同一 EXE SHA256 `1b3526fb92247479fbbf5a63d098045c46aa1a93b689ed973269b5e099db3406`、FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`。RTX 4080 / 617.14。CPU_TETRAHEDRAL / GPU_NORMALIZED 实际执行均 PASS，日志 `[SDR defaults] missing/unknown: color_space=bt709, color_primaries=bt709, color_transfer=bt709`，输出 BT.709 TV、HEVC Main10、180帧、SAR、音频 Packet SHA256、相对 PTS 误差0 ms均通过。编码前 PSNR Y/U/V/avg 56.082139/51.901775/49.805562/53.504852 dB；用户确认无色差，visual PASS。A03 普通独立 LUT 子项通过；未知范围及 PC 缺项静态契约通过。无需重复 R01d/e。
 - 下一步 R01f：优先审查 A04 LUT 非方形 SAR 与 A05 legacy yuvj420p LUT 格式转换，复用 R01b 几何证据及 R01d/e 色彩核心，先确认实际 P010 数值与范围，按风险设计单例。PC LUT+Plate 仍待验收；明确 BT.601 继续保留兼容路线，不安排专项。四档预览人工检查待办。未创建分支、PR 或发布。
+
+### RL-R01f J8V3 候选（A04/A05）
+
+- L0：复核 R01b 纯 Plate SAR 4:3 真实通过、R01d PC LUT 及 R01e 默认解释。Linux FFmpeg 7.1.5 实际生成 H.264 yuvj420p/BT.709 PC/SAR4:3，format=p010le 和 format=gbrp16le,format=p010le 均在 showinfo 保留 PC/SAR4:3；显式 primaries/trc 的样本也保留 BT.709 标签。libplacebo 本地 help 的 normalize_sar 默认 false（非 Windows GPU 证据）。无须强制 setsar 或额外范围转换。
+- 最小修改：G04c MediaEligible 移除 SAR 白名单，加入实际有效 Full Range 的 yuvj420p；明确冲突的 TV yuvj 保留旧路线。不改现有滤镜、硬件、预览共享调用、色彩语义或 NVENC 参数。TV LUT+Plate 准入同步扩大到非方形 SAR；PC+Plate 仍保留原限制，444/422 等格式不在本轮放开。CI 检查共享资格、实际计划、PC/SAR 图等价、正反例及 TV LUT+Plate 计划；不将静态检查记为实机。
+- 复用 K9P4/W6T2 runner，首次一个 H.264 1440x1080 SAR4:3 DAR16:9 8bit yuvj420p PC BT.709 6s，与原合成 LUT 75% CPU/GPU 对照；输入及编码前样本 SAR、输出 SAR、标签、180帧、音频 packet/PTS 自动校验，人工确认比例/色彩。无需选择资产，不重复既有样本；未安排 TV LUT+Plate 实机回归，待本例通过再决定。CI/GPU/visual 待验收。
