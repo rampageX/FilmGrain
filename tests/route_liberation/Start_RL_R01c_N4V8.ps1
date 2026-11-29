@@ -16,7 +16,7 @@ function Select-File([string]$Title,[string]$Filter,[string]$Initial){
         return $d.FileName
     }finally{$d.Dispose()}
 }
-$candidate=Join-Path $here 'FilmGrain_Studio_RL_R01c_M7Q2.exe'
+$candidate=Join-Path $here 'FilmGrain_Studio_RL_R01c_N4V8.exe'
 if(-not (Test-Path -LiteralPath $candidate -PathType Leaf)){throw 'Candidate missing; extract the smoke ZIP.'}
 $ffmpeg='E:\EnCoder\FFMpeg\x64\bin\ffmpeg.exe'
 if(-not (Test-Path -LiteralPath $ffmpeg -PathType Leaf)){

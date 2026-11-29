@@ -217,3 +217,8 @@
 - 现有 NativeHardwareProbe 的 HEVC Main10 与 Vulkan 探测分别验证编码和 P010 Vulkan 上传/缩放/下载，不能证明 CUDA 互操作；G02c/G05d 现有 NVIDIA 型号宽松条件不构成独立能力证据。复用原设备选择、P010 处理、双 Vulkan 标志和 CUDA/NVENC 尾链，新增一项 2 帧实际 HEVC Main10 probe，保留原探测及已验收 G02c/G05d 准入，不调整它们的处理图。
 - 新能力进入现有 Native cache 签名（旧缓存自动失效一次），G04/G06 普通分支与现有 GUI 共用 predicate，探测失败/未知保持原硬编路线；已证明不具备 HEVC 或不匹配 NVIDIA 设备不放行。源格式、LUT 色彩、HDR、几何、组合等约束不变。CI 模拟 4080/T600/3060 正反例与实际 Plate 生产图，不计为 GPU 验收。
 - Windows CI 待验收；T600 只做 candidate 单文件 6 秒粗测，不跑 BASE 或 4080 已通过素材。先看 Plate 强度下的 GPU 直通提示（尺寸已识别），实际 probe/生产日志与输出检查为准；失败停止。通用 GPU 测试缓存仍关闭。A01 未结项。
+
+### RL-R01c M7Q2 实机拦截及 N4V8 修正（2026-11-29）
+
+- CI 46249571632 / commit `35ed01dfbb260648a109cd6a02264a3e390b27ab` L1/L2 PASS。T600 当前不可实测，改为 RTX 4080 回归。`Results_RL_Batch_074db34b3887.zip`，EXE SHA256 `80f0830b1be7a207115555a9e5efe7f9a33869a63555e5c610b670be4c39cda3`，RTX 4080 / 617.14。普通 HEVC Main10、Vulkan P010 和 Blend 探测均 PASS；新增 P010 CUDA HEVC 探测输出 64x64，NVENC InitializeEncoder 明确拒绝低于最小尺寸（invalid param 8）。计划拒绝直通，正式编码 NOT_RUN；不能据此判定硬件互操作不支持。
+- 修正只涉及探测输入 1280x720、输出 640x360（既有 Main10 探测已验证尺寸）、保留两帧及原直通尾链，更新 NativeProbeContract 至 v4 避免复用假阴性缓存；同步图契约。候选 N4V8，4080 仅重跑一例 candidate；非 4080 仅有 CI 模拟准入证据，不标为实机 PASS。未更改生产路线或其他门槛。

@@ -162,7 +162,7 @@ namespace FilmGrainStudioPreview
         }
         // Change only when native probe semantics/required capabilities change, not on product releases.
         // A successful cache write acknowledges the contract; ordinary EXE replacement is irrelevant.
-        internal const string NativeProbeContract = "native-probe-contract-v3-p010-cuda-hevc";
+        internal const string NativeProbeContract = "native-probe-contract-v4-p010-cuda-hevc-640x360";
         private static string NativeBaseKey(HardwareCapabilityRequest r)
         {
             return "full-version-v1|vulkan-selected-gpu-v1|no-x264-startup-probes-v1|" +
@@ -1119,8 +1119,8 @@ namespace FilmGrainStudioPreview
         internal static string[] BuildP010CudaHevcProbe()
         {
             return new string[]{"-hide_banner","-loglevel","error","-init_hw_device",VulkanDevicePolicy.Spec("vk")+G04cLutCore.DirectDeviceFlags,
-                "-filter_hw_device","vk","-f","lavfi","-i","testsrc2=size=128x128:rate=30",
-                "-vf","format=p010le,hwupload,scale_vulkan=w=64:h=64"+G04cLutCore.Direct,
+                "-filter_hw_device","vk","-f","lavfi","-i","testsrc2=size=1280x720:rate=30",
+                "-vf","format=p010le,hwupload,scale_vulkan=w=640:h=360"+G04cLutCore.Direct,
                 "-frames:v","2","-an","-c:v","hevc_nvenc","-gpu","0","-profile:v","main10","-f","null",NullOutput};
         }
         private Dictionary<string,object> DetectProfile(string version, Dictionary<string,object> gpu, Dictionary<string,object> grav, string signature, string svpRoot)

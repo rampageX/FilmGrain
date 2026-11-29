@@ -73,7 +73,7 @@ public static class G04cAudit {
         Type native=a.GetType("FilmGrainStudioPreview.NativeHardwareProbe",true);
         string[] probe=(string[])native.GetMethod("BuildP010CudaHevcProbe",f).Invoke(null,null);
         string probeArgs=string.Join(" ",probe);
-        Must(probeArgs.Contains(",disable_multiplane=1,disable_host_image_copy=1")&&probeArgs.Contains("format=p010le,hwupload,scale_vulkan=w=64:h=64,hwupload=derive_device=cuda")&&probeArgs.Contains("-c:v hevc_nvenc -gpu 0 -profile:v main10")&&!probeArgs.Contains("hwdownload")&&!probeArgs.Contains("-pix_fmt"),"Capability probe is not GPU P010 -> CUDA Main10");
+        Must(probeArgs.Contains("testsrc2=size=1280x720:rate=30")&&probeArgs.Contains(",disable_multiplane=1,disable_host_image_copy=1")&&probeArgs.Contains("format=p010le,hwupload,scale_vulkan=w=640:h=360,hwupload=derive_device=cuda")&&probeArgs.Contains("-c:v hevc_nvenc -gpu 0 -profile:v main10")&&!probeArgs.Contains("hwdownload")&&!probeArgs.Contains("-pix_fmt"),"Capability probe is not GPU P010 -> CUDA Main10");
         Console.WriteLine("PASS G04c route, standard CUBE, strength, graph, capability and guard contracts; GPU acceptance pending.");
     }
 }
