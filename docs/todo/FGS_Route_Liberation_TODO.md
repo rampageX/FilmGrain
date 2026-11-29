@@ -98,7 +98,7 @@
 | A10 | Digital Grain 仅普通 SDR HEVC | HDR/AV1/H.264 按真实格式及画质支持分别核查 |
 | A11 | Digital Grain + LUT/调色/插帧/字幕/边框/硬解 | 按顺序及共享 GPU 图扩展 |
 | A12 | 额外像素颗粒混合强度门槛 | 已核实不适用：`PixelGrainStrengthCore.Read` 固定返回100，历史选项已退役；不新增限制，不安排实机测试 |
-| A13 | GPU LUT 单独使用仍下载 | 尝试 Vulkan→CUDA 已验证互操作，不改 LUT 算法 |
+| A13 | GPU LUT 单独使用仍下载 | **PASS / K8V3**：独立 GPU Normalized LUT Vulkan→CUDA→NVENC，TV/PC/缺标签实机通过 |
 | A14 | HDR→SDR 算法路线差异 | 先复核 Mobius 等实际实现及原审计结论；已有 Vulkan 实现则直接关闭该项，不重复开发 |
 | B04 | 插帧边框与 Resize/LUT/调色/字幕组合 | 保留 S4 合成顺序及显示几何 |
 | B05 | 外扩边框禁止插帧 | 验证插帧与外扩尺寸顺序 |
@@ -455,3 +455,4 @@
 - A14 审查：SharedHdrPreprocessCore.SelectTunedAutomatic 仅 Hable 及 RequiresVulkan 的 spline/BT.2390 进入 Vulkan，Mobius 生产仍走 CPU；暂不改动，不能依据预览关闭。其他 RL-R03 组合未实施。
 - L2 PASS：Windows run 46286086754，生产 738e7f80c45b933d796122bc02bc176a6638dc4a，全部实际生产契约和编译通过。Artifact 15319294163，SHA256 579503564f1dc37bb421ca29fcc20c9eeeee840090978b0db26a511e952b12d3，K8V3 完整源码与 EXE 由同一 CI 生成；EXE SHA256 记录于包内 RL_R03a_CI_PROOF.txt，尚未重新本地下载核验。唯一下一步：A13 单文件 L3 及 UI 预判；通过后再决定 PC/缺标签及性能的最小回归范围。不关闭 A13。
 - L3 首测 PASS（2026-11-30 00:56，RTX 4080，Stable FFmpeg 9.1，K8V3）：1080p SDR BT.709 TV H264 23.976，MIL-Fury 75%，颗粒/硬解关闭，原帧率，HEVC MKV。GUI LUT 强度下直通提示已截图确认；实际生产日志 [G04c] LUT=GPU Normalized; LUT transport=Vulkan -> CUDA -> NVENC，libplacebo P010 后 hwupload=derive_device=cuda，尾部 setpts，无 hwdownload、无 -pix_fmt，设备标志 disable_multiplane=1,disable_host_image_copy=1；Main10/TV/BT.709/23.976，Opus copy，特殊字符路径成功，exit=0；实际截取 8.098417s，任务 3.014s、队列 3.069s。用户确认画面、色彩、音画同步正常；用户约定此后实机日志未注明异常即默认视觉及音画正常，不重复追问。下一步仅补 PC BT.709 / SDR 缺失色彩标签（有 PC+Untagged 则合并成一个用例），保持其它参数、先预判后编码；4K 吞吐另择有决策价值的同条件对照，不重复本次 TV 正常标签样本。
+- A13 L3 边界回归 PASS（2026-11-30 00:59，K8V3）：1080p SDR 10bit PC HEVC 29.97、2160p SDR-Untagged VP9 23.976，VEL Warm Film 75%，HEVC MKV，均实际 libplacebo P010 -> hwupload=derive_device=cuda -> setpts -> NVENC，无末端 hwdownload；PC 保持 full/pc，4K 缺 primaries/trc 正确解释为 BT.709，TV 保持 limited/tv；输出均 Main10、原尺寸/帧率、音频 copy，队列 2/2 exit=0，failed=0，not_run=0，6.872s。用户按约定未报告视觉或音画异常。A13 代表性功能验收关闭，不重复三组，不宣称已量化吞吐提升。唯一下一步 A08 L0，按实际生产图分离几何/时间轴/调色组合准入，优先最小可复用几何路径，不同时放开所有组合。
