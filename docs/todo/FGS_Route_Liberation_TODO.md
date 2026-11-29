@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR L1/L2 PASS、L3 待验；其他 GPU 实测延期 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -288,3 +288,8 @@
 - 第一阶段 Windows CI 46260524950 / commit `6b0007328d1a1b0e80f28a7b5b9b1f448e75f64c` L1/L2 PASS。第二阶段仅扩充测试专用执行器及打包，生产核心不变：单一 1440x1080 PQ PC 8bit SAR4:3 6s FFV1+PCM 合成源（BT.709 图案转换为 BT.2020 PQ）；同一候选 EXE 实际硬件 probe 通过后，参考组仅在测试能力对象关闭 interop 资格，候选不修改能力。Spline 强制走 Vulkan，执行前包裹原生产 worker preparation 检查真实图及 range、双标志、传输，不命中即停止；编码后检查 BT.709 TV Main10、180帧、SAR、音频 packet hash、相对 PTS 及编码后 PSNR 初筛（非编码前精度证据）。用户比较 BASE/DIRECT 比例、色彩；本轮无 Plate，无 SDR 重测。测试脚本及打包 Windows CI 待验收；GPU/visual NOT_RUN。
 
 - 第二阶段 Windows CI 46260816955 / commit `9ee01e6d55e2b405dd314ed48568d69f56066578` 全部 PASS，artifact `FGS_RL_R01h_H8Q4_Test_and_Source`（15309644153）；生产核心、既有反射及 Plate 生产图契约、测试适配器和 runner 单测、打包均通过。本地 CPU 代理实际生成 6 秒源并确认 180 帧、PC PQ BT.2020、yuv420p、SAR 4:3、DAR 16:9。唯一下一步：用户运行 H8Q4 Smoke 单源 A/B，回传 Results_RL_Hdr ZIP 并确认色彩、比例；未做实机，A07/A04 HDR 未结项。12bit 仅静态/CPU 转换证据，未知 HDR range、422/444/16bit 保留旧路线。
+
+### RL-R01h H8Q4 实机验收（2026-11-29）
+
+- 实机 `Results_RL_Hdr_ac762fbab4a3.zip`，同一 EXE SHA256 `6bab77b2be8e6244649817ccff9112c0d3a68fab3cfe561a2e5a22b63bd69970`、FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`，RTX 4080 / 617.14；真实 P010 CUDA HEVC probe PASS，两组生产预执行检查及 HDR_VULKAN_DOWNLOAD_EXISTING / HDR_VULKAN_CUDA_DIRECT 实际编码 PASS。源 PC PQ BT.2020nc yuv420p 1440x1080 SAR4:3；两组 HEVC Main10 BT.709 TV、180帧、SAR4:3/DAR16:9、音频 packet SHA256、时长及相对 PTS 误差0 ms均通过。编码后全片解码 PSNR Y/U/V/avg 均 inf；用户确认图像正常，visual PASS。编码进程 elapsed 0.74s/0.63s，仅记录，不作为性能基准。A04 HDR 非方形 SAR、A07 PC PQ 8bit 子项 PASS；既有 TV PQ/HLG 10bit 证据继续有效。
+- 12bit 仅静态/CPU 转换证据，不标为 GPU PASS；未知 HDR range、422/444/16bit 保留既有路线。PC HLG 与 HDR+Plate 新组合仅静态契约，不重复已验收 SDR 或原 G06。下一步 R01i：审查 C07 的 NVEncC AI 版本门槛及实际功能检测，再核对 E04/E05 预判/生产一致性；优先 L0/L1，无必要不消耗 GPU，12bit 如需实机补证与后续 HDR 相关工作合并。未修改生产代码、未创建分支、PR 或发布。
