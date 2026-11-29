@@ -185,6 +185,18 @@ namespace FilmGrainStudioPreview
                 SharedGrainCore.Engine(s)=="NATIVE"&&Get(s,"FG_LUT_PATH")==""&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
                 OrdinaryBaseEligibleCore(c,s,false,false,false,true);
         }
+        // A08e: AUTO cadence must be applied before the existing normalized GPU LUT.
+        internal static bool AutoGpuPlateLutEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        {
+            return MediaEligible(m)&&AutoPlateCadenceEligible(m,s)&&SharedGrainCore.IsEnabled(s)&&
+                SharedGrainCore.Engine(s)=="NATIVE"&&Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&
+                WantsGpu(s)&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&OrdinaryBaseEligibleCore(c,s,false,false,false,true);
+        }
+        internal static bool AutoGpuPlateLutHintEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        {
+            string canonical;
+            return AutoGpuPlateLutEligible(m,c,s)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
+        }
         // A08a/b/c: keep existing Resize/Crop algorithms; optimize only the Plate output boundary.
         internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {

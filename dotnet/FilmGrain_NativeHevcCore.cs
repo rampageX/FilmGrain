@@ -488,7 +488,12 @@ namespace FilmGrainStudioPreview
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
                     string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(colorFilter)&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter);
-                bool g04cEligible=g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state);
+                bool a08AutoLut=plateMode&&!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&!deinterlace&&
+                    !s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
+                    string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(colorFilter)&&
+                    string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
+                    G04cLutCore.AutoGpuPlateLutEligible(info,caps,state);
+                bool g04cEligible=(g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state))||a08AutoLut;
                 bool g06cDirect=G06cHdrCore.RouteEligible(info,caps,state)&&hdrToSdr&&!h264&&!interpolate&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
                     (!grainEnabled||plateMode&&plateDimensionsKnown&&((plateWidth|plateHeight)&1)==0)&&
@@ -513,7 +518,7 @@ namespace FilmGrainStudioPreview
                     (string.IsNullOrEmpty(fpsFilter)||autoFps)&&string.IsNullOrEmpty(subtitleFilter)&&colorFilter==resize.Prefix&&
                     (G04cLutCore.ResizePlateTransportEligible(info,caps,state,frame,resize)||
                      (!resize.Enabled&&frame.Filter.Length==0&&G04cLutCore.AutoPlateTransportEligible(info,caps,state)));
-                bool g04cDirect=a08PlateDirect||(g04cGraphEligible&&plateMode&&
+                bool g04cDirect=a08PlateDirect||(a08AutoLut&&g04cGpu)||(g04cGraphEligible&&plateMode&&
                     (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):
                      g04cEligible&&(G04cLutCore.RangeCode(info)=="tv"||g04cGpu)));
                 // Missing SDR tags use the same interpretation before CPU RGB conversion and GPU upload.
@@ -560,7 +565,7 @@ namespace FilmGrainStudioPreview
                     string baseFilter;
 
                     if(g04cGpu)
-                        baseFilter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+"[basevk]";
+                        baseFilter="[0:v:0]"+fpsFilter+G04cLutCore.NormalizedFilter(gpuCubeName,info)+"[basevk]";
                     else if (!string.IsNullOrEmpty(lutCompatName))
 
                         baseFilter = s4GpuBorder && s4SdrPlate
@@ -678,7 +683,7 @@ namespace FilmGrainStudioPreview
                 string pixelClean = grainEnabled ? SharedGrainCore.BuildWithoutGrain(deinterlaceFilter + fpsFilter + colorFilter,
                     EscapeFilterPath(lutCompatName), lutOpacity, frame.Filter + subtitleFilter + (hdrPreserve ? BuildHdrFrameFilter(info) : "") + ",format=p010le") : null;
                 if(g04cGpu&&grainEnabled)
-                    pixelClean="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+G04cLutCore.Download+"[vout]";
+                    pixelClean="[0:v:0]"+fpsFilter+G04cLutCore.NormalizedFilter(gpuCubeName,info)+G04cLutCore.Download+"[vout]";
                 else if (grainEnabled && (plateMode || (fgsimMode && hdrPreserve))) pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]setpts=PTS-STARTPTS,");
                 pixelClean=LutStrengthCore.OptimizeGraph(pixelClean);
                 if (grainEnabled) filter = PixelGrainStrengthCore.Wrap(filter,pixelClean,pixelPercent);
@@ -878,7 +883,8 @@ namespace FilmGrainStudioPreview
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G04c] LUT="+route+
                     (g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing"))+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"")+
-                    (a08PlateDirect?(autoFps?"; A08d AUTO cadence unchanged; Plate tail only":"; A08a Resize unchanged; Plate tail only"):"");
+                    (a08PlateDirect?(autoFps?"; A08d AUTO cadence unchanged; Plate tail only":"; A08a Resize unchanged; Plate tail only"):"")+
+                    (a08AutoLut&&g04cGpu?"; A08e AUTO before GPU Normalized LUT":"");
             }
             if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);

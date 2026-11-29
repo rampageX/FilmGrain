@@ -148,6 +148,22 @@ public static class RlPlateAudit {
    Must(cg.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=full")&&cg.Contains("[basevk][grainvk]blend_vulkan=all_mode=overlay")&&cg.EndsWith(",hwupload=derive_device=cuda[vout]")&&!cg.Contains("hwdownload"),"PC GPU LUT+Plate graph");
    Must(combo[combo.LastIndexOf("-color_range")+1]=="pc"&&combo[combo.LastIndexOf("-colorspace")+1]=="bt709","PC combined output tags");
    s["FG_LUT_PROCESSING_MODE"]="CPU";string refGraph=Graph(Plan(root,input,m,c,s));Must(refGraph.Contains("lut3d=")&&refGraph.Contains("blend_vulkan")&&!refGraph.Contains("hwupload=derive_device=cuda"),"PC CPU reference route changed");
+   s["FG_LUT_PROCESSING_MODE"]="GPU";
+   // A08e: actual AUTO + GPU Normalized + Plate graph keeps LUT semantics and cadence.
+   Set(m,"SampleAspectRatio","1:1");
+   foreach(string range in new[]{"tv","pc"}){
+    Set(m,"ColorRange",range);Set(m,"AvgFrameRate","24000/1001");s["FG_FPS_MODE"]="SOURCE";
+    string sourceGraph=Graph(Plan(root,input,m,c,s));
+    Set(m,"AvgFrameRate","30000/1001");s["FG_FPS_MODE"]="AUTO";
+    List<string> autoLut=Plan(root,input,m,c,s);string autoLutGraph=Graph(autoLut);
+    Func<string,string> stableCube=x=>System.Text.RegularExpressions.Regex.Replace(x,@"__FGS_G04C_[a-f0-9]+\.cube","stage.cube");
+    Must(stableCube(autoLutGraph)==stableCube(sourceGraph.Replace("[0:v:0]","[0:v:0]fps=24000/1001,")),"A08e AUTO changed normalized LUT/Plate graph");
+    Must(autoLutGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&!autoLutGraph.Contains("hwdownload")&&autoLut[autoLut.LastIndexOf("-color_range")+1]==range&&!autoLut.Contains("-pix_fmt"),"A08e output CUDA/range");
+    s["FG_LUT_PROCESSING_MODE"]="CPU";string cpuAuto=Graph(Plan(root,input,m,c,s));Must(cpuAuto.Contains("lut3d=")&&!cpuAuto.Contains("hwupload=derive_device=cuda"),"A08e explicit CPU changed");
+    s["FG_LUT_PROCESSING_MODE"]="GPU";Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08e capability guard");Prop(c,"VulkanP010CudaHevcAvailable",true);
+   }
+   s["FG_RESIZE_MODE"]="720";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"A08e untested Resize LUT admitted");s["FG_RESIZE_MODE"]="OFF";
+   Set(m,"AvgFrameRate","24000/1001");s["FG_FPS_MODE"]="SOURCE";
    s["FG_LUT_PROCESSING_MODE"]="GPU";Set(m,"ColorSpace","bt470bg");Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"Known BT.601 combination admitted");
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a, A13 and A08a production graph contracts; actual GPU acceptance pending.");
