@@ -460,3 +460,4 @@
 ### RL-R03b · A08a · M7Q4
 
 - A08 L0：ResizeCore 已有 Lanczos/EWA Vulkan 缩放及软件帧回读，不能仅放开 G04c/G06c 的准入，否则 NormalizedFilter 会丢失 Resize 前缀，Crop/字幕等后置 CPU 滤镜也会破坏 CUDA 尾部；AUTO FPS、调色、HDR 合并图分别审查。首个候选仅普通 SDR BT.709/缺标签、HEVC、Grain Plate、Lanczos Resize，无 LUT/插帧/裁剪/字幕/调色/边框/硬解。保持 Resize 原图、尺寸、SAR、颗粒尺寸处理及时间轴，只将既有 Plate 最末回读换为 G04c CUDA 尾链；Resize 前段仍有回读，非全链零回读。GUI 同共享资格及现有 Plate 提示行，明确 Resize 原路线。其它 Resize 算法及组合保持原图。真实生产图契约要求关闭能力与开启能力的图只有尾部差异，并检查保护、NVENC 参数。Windows CI 和单文件 L3 待验。选择此小步以避免一次放开全部几何及帧率组合；先测 1080p→720p Lanczos + Plate（无 LUT），预判提示 Plate → CUDA 直通 · Resize 原路线，再编码 8 秒。
+- L2 PASS：Windows run 46287476427、生产 5334255d8428949778b4661a5939d9dcd6ba670a，编译、既有契约及新增 A08a 实际生产图契约全部通过；Artifact 15320277723，SHA256 e4c76622a5cc6692ec43a8b6afdc925ca01cb88c4fc271a1df58d1f7fb6a1a9a。EXE 和完整源码同一 CI 生成，内部 EXE hash 尚未独立下载复核。唯一下一步 M7Q4 单文件预判+L3；A08 尚未关闭。
