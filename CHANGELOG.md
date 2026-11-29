@@ -1,3 +1,7 @@
+## 开发中 — RL-R02g PC HDR Overlay
+
+- 普通逐行 HEVC NVENC PC HDR 覆盖式边框候选使用同一 Full Range 源转换、GPU 合成、HLG finish 与编码 VUI；保留 TV 路线和未验证组合保护。边框设置与高级 GPU 预览复用原有 PQ/HLG Full Range 接口。
+
 ## 开发中 — RL-R02d HDR→SDR Overlay 边框
 
 - 逐行、不插帧的 HDR→SDR 普通边框进入现有 SDR Overlay 合成；静态、动态及纹理转换均按实际 BT.709 TV 输出，不恢复 HDR 源标签。保留 HDR 保留及原有 SDR/GPU 合成路线，不增加中间文件。

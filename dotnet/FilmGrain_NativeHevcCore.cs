@@ -427,6 +427,8 @@ namespace FilmGrainStudioPreview
                     ((string.IsNullOrEmpty(colorFilter) || s4SdrPlate || s4HdrGrade) || (expand && colorFilter==resize.Prefix)) &&
                     (string.IsNullOrEmpty(lutCompatName) || s4SdrPlate) && string.IsNullOrEmpty(subtitleFilter) &&
                     pixelPercent == 100;
+                if(filmBorder!=null && filmBorder.HdrFullRange && !s4GpuBorder)
+                {reason="PC HDR Overlay requires the existing S4 Vulkan/CUDA route; no CPU border fallback.";return false;}
                 if(expand && (hdrPreserve || expandGeometryChanged) && !s4GpuBorder)
                 { reason="Expand Canvas with HDR or Crop/Resize on NVENC requires S4 Vulkan/CUDA, supported color and dimensions, no subtitles or partial pixel-grain strength, and either no grain or a supported Grain Plate combination.";return false; }
                 if(expand)filmBorder.ExpandGpu=s4GpuBorder;
@@ -434,7 +436,7 @@ namespace FilmGrainStudioPreview
                 if (fgb02 && !s4GpuBorder)
                 { reason = "FGB-02 requires S4 Vulkan/CUDA GPU compositing: progressive HEVC, no resize/LUT/CC/subtitles/preprocess/FGSIM, and no grain or Grain Plate only."; return false; }
                 int filmInputIndex = plateMode ? (svp ? 3 : 2) : (svp ? 2 : 1);
-                string s4Signal = (fgb02 || s4SdrPlate || (s4GpuBorder && (s4HdrGrade || expand))) ? "setparams=range=limited:color_primaries=" + (hdrPreserve ? "bt2020" : "bt709") +
+                string s4Signal = (fgb02 || s4SdrPlate || (s4GpuBorder && (s4HdrGrade || expand || filmBorder.HdrFullRange))) ? "setparams=range=" + (filmBorder!=null&&filmBorder.HdrFullRange?"full":"limited") + ":color_primaries=" + (hdrPreserve ? "bt2020" : "bt709") +
                     ":color_trc=" + (hdrPreserve ? info.ColorTransfer : "bt709") +
                     ":colorspace=" + (hdrPreserve ? "bt2020nc" : "bt709") + "," : "";
                 if(expand && filmBorder.ExpandSdrSignal.Length>0)
@@ -521,6 +523,7 @@ namespace FilmGrainStudioPreview
                         filter = FilmBorderEncodingCore.AppendGpuFilter(
                             expand ? FilmBorderEncodingCore.ExpandGpuPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal) :
                             "[0:v:0]" + deinterlaceFilter + fpsFilter + (s4Gpu4k30 ? "fps=30," : "fps=" + fps + ",") +
+                            (filmBorder.HdrFullRange ? "scale=in_range=full:out_range=full," : "") +
                             "format=p010le," + s4Signal + "setpts=PTS-STARTPTS,split[fgsfilm_gpu_src][fgsfilm_clock_src];" +
                             "[fgsfilm_gpu_src]hwupload[fgsfilm_gpu_video]", filmBorder);
                     else if(g04cGpu)
@@ -845,6 +848,8 @@ namespace FilmGrainStudioPreview
             if (filmBorder != null && filmBorder.SdrFromHdr)
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     " [RL-R02d] HDR -> BT.709 TV SDR -> software Overlay border; HDR GPU border is not selected.";
+            else if (filmBorder!=null && filmBorder.HdrFullRange)
+                request.ExecutionNotice=(request.ExecutionNotice??"")+" [RL-R02g] PC HDR Overlay / Full Range / S4 Vulkan -> CUDA.";
             else if (s4GpuRequested && filmBorder != null && !s4GpuBorder && !expand)
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     " [S4 GPU border unavailable for this configuration: validated CPU border retained.]";
@@ -1983,6 +1988,7 @@ vec4 hook() {
             internal string MoveX=FilmBorderMotionCore.MoveX,MoveY=FilmBorderMotionCore.MoveY;
             internal string HdrTransfer = "";
             internal bool SdrFromHdr;
+            internal bool HdrFullRange;
             internal bool GpuSdr;
             internal bool GpuH264;
             internal string GpuRaw;
@@ -2029,6 +2035,14 @@ vec4 hook() {
         internal static bool CanHdrSdrOverlay(MediaProbeInfo media,bool interpolating,int thickness)
         {return media!=null && media.IsHdr && !media.IsInterlaced && !interpolating && thickness==0;}
 
+        // Full-range HDR initially uses ordinary S4 Overlay, not the independently
+        // limited CPU/Expand/interpolation/Plate composition paths.
+        internal static bool CanFullRangeHdrOverlay(MediaProbeInfo media,bool interpolating,int thickness,bool hevc,bool grain)
+        {return media!=null && media.IsHdr && media.ColorRange=="pc" &&
+            media.ColorPrimaries=="bt2020" && media.ColorSpace=="bt2020nc" &&
+            (media.ColorTransfer=="smpte2084" || media.ColorTransfer=="arib-std-b67") &&
+            !media.IsInterlaced && !interpolating && thickness==0 && hevc && !grain;}
+
         private static bool ExpandTag(string value,string expected)
         {return string.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified"||value==expected;}
         internal static bool ExpandSdrColorEligible(MediaProbeInfo media)
@@ -2054,8 +2068,8 @@ vec4 hook() {
             }
             if (hdrPreserve &&
                 ((media.ColorTransfer!="smpte2084" && media.ColorTransfer!="arib-std-b67") ||
-                 media.ColorPrimaries!="bt2020" || media.ColorSpace!="bt2020nc" || media.ColorRange!="tv"))
-            { reason="HDR film border requires limited-range BT.2020 PQ or HLG."; return false; }
+                 media.ColorPrimaries!="bt2020" || media.ColorSpace!="bt2020nc" || (media.ColorRange!="tv" && media.ColorRange!="pc")))
+            { reason="HDR film border requires explicitly tagged PC or TV BT.2020 PQ or HLG."; return false; }
             if(interpolating && !allowInterpolatedGpu)
             {reason="S2 film border with interpolation is not yet validated (S3/S4).";return false;}
             double amp=FilmBorderMotionCore.Parse(Read(state,"FG_FILM_BORDER_AMP"),0,3);
@@ -2074,6 +2088,12 @@ vec4 hook() {
             if(!FilmBorderExpandCanvasCore.TryParseThickness(Read(state,"FG_"+FilmBorderExpandCanvasCore.ThicknessKey),out thickness))
             { plan=null;reason="Expand Canvas border thickness must be an even number from 2 to 512 px (0 = Overlay).";return false; }
             plan.ExpandThickness=thickness;
+            if(hdrPreserve && media.ColorRange=="pc")
+            {
+                if(!CanFullRangeHdrOverlay(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)))
+                {plan=null;reason="PC HDR Overlay requires progressive HEVC NVENC without grain, interpolation or Expand Canvas.";return false;}
+                plan.HdrFullRange=true;
+            }
             if(media.IsHdr && !hdrPreserve)
             {
                 if(!CanHdrSdrOverlay(media,interpolating,thickness))
@@ -2232,6 +2252,7 @@ vec4 hook() {
         internal static string AppendFilter(string original,Plan plan,int width,int height,int filmInputIndex,string fps,MediaProbeInfo media,string outputFormat="p010le")
         {
             if(plan==null) return original;
+            if(plan.HdrFullRange)throw new InvalidOperationException("PC HDR Overlay cannot use the limited-range CPU border.");
             if(!ValidDimensions(width,height))
                 throw new InvalidOperationException("Film border requires even output dimensions in the range 32..16384.");
             int at=original.LastIndexOf("[vout]",StringComparison.Ordinal);
@@ -2310,11 +2331,12 @@ vec4 hook() {
             string gpuOutputTransfer = plan.GpuSdr ? "bt709" : plan.HdrTransfer;
             string gpuColorSpace = plan.GpuSdr ? "bt709" : "bt2020nc";
             string gpuPrimaries = plan.GpuSdr ? "bt709" : "bt2020";
+            string gpuRange = plan.HdrFullRange ? "full" : "limited";
             string gpuCudaFormat = plan.GpuH264 ? ",scale_cuda=format=nv12" : "";
             string gpuHlgFinish = splitHlg
                 ? ",libplacebo=inputs=1:w="+N(plan.GpuWidth)+":h="+N(plan.GpuHeight)+
                   ":format=p010le:colorspace=bt2020nc:color_primaries=bt2020:"+
-                  "color_trc=arib-std-b67:range=limited:tonemapping=clip:peak_detect=false:dithering=none"
+                  "color_trc=arib-std-b67:range="+gpuRange+":tonemapping=clip:peak_detect=false:dithering=none"
                 : "";
             // For no-grain graphs, clock the still texture with the video.  The
             // off-screen overlay keeps every RGBA pixel intact and ends at video EOF.
@@ -2341,7 +2363,7 @@ vec4 hook() {
                 if (right<=left || bottom<=top) throw new InvalidOperationException("GPU film border has no visible picture area.");
                 Func<double,string> f=delegate(double value) { return value.ToString("0.##########",CultureInfo.InvariantCulture); };
                 string kernelDynamic = "libplacebo=inputs=2:w="+N(w)+":h="+N(h)+":format=p010le:"+
-                    "colorspace="+gpuColorSpace+":color_primaries="+gpuPrimaries+":color_trc="+gpuComposeTransfer+":range=limited"+
+                    "colorspace="+gpuColorSpace+":color_primaries="+gpuPrimaries+":color_trc="+gpuComposeTransfer+":range="+gpuRange+
                     ":crop_x='if(eq(idx,0),"+f(left+plan.GpuCropX)+",0)'"+
                     ":crop_y='if(eq(idx,0),"+f(top+plan.GpuCropY)+",0)'"+
                     ":crop_w='if(eq(idx,0),"+f(right-left)+",iw)'"+
@@ -2353,11 +2375,11 @@ vec4 hook() {
                     ":upscaler=ewa_lanczos:downscaler=ewa_lanczos:tonemapping=clip:peak_detect=false:dithering=none:fillcolor=black";
                 return graph+";"+input+";[fgsfilm_gpu_video][fgsfilm_gpu_png]"+kernelDynamic+gpuHlgFinish+
                     (plan.GpuSquareOutput?",setsar=1":"")+
-                    ",hwupload=derive_device=cuda"+gpuCudaFormat+",setparams=range=limited:color_primaries="+gpuPrimaries+":"+
+                    ",hwupload=derive_device=cuda"+gpuCudaFormat+",setparams=range="+gpuRange+":color_primaries="+gpuPrimaries+":"+
                     "color_trc="+gpuOutputTransfer+":colorspace="+gpuColorSpace+"[vout]";
             }
             string kernel = "libplacebo=inputs=2:w=3840:h=2160:format=p010le:"+
-                            "colorspace=bt2020nc:color_primaries=bt2020:color_trc=" + gpuComposeTransfer + ":range=limited";
+                            "colorspace=bt2020nc:color_primaries=bt2020:color_trc=" + gpuComposeTransfer + ":range=" + gpuRange;
             kernel += ":crop_x='if(eq(idx,0),87.2727272727,0)'"+
                       ":crop_y='if(eq(idx,0),276,0)'"+
                       ":crop_w='if(eq(idx,0),3665.4545454545,iw)'"+
@@ -2369,7 +2391,7 @@ vec4 hook() {
                       ":upscaler=ewa_lanczos:downscaler=ewa_lanczos:"+
                       "tonemapping=clip:peak_detect=false:dithering=none:fillcolor=black";
             return graph + ";" + input + ";[fgsfilm_gpu_video][fgsfilm_gpu_png]" + kernel + gpuHlgFinish +
-                ",hwupload=derive_device=cuda,setparams=range=limited:color_primaries=bt2020:"+
+                ",hwupload=derive_device=cuda,setparams=range="+gpuRange+":color_primaries=bt2020:"+
                 "color_trc=" + plan.HdrTransfer + ":colorspace=bt2020nc[vout]";
         }
 

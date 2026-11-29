@@ -364,3 +364,10 @@
 - R02f D4W9 用户 RTX 4080 实机 2026-11-29 22:15–22:18：三项均 exit=0，用户确认画面正常。B01 使用 1080p PQ **TV** 10-bit 59.94，CLASSIC_WEAVE，Vulkan Hable→BT.709 TV→software Overlay→HEVC Main10，音频 copy，14.046s，视觉 PASS（PC HDR 输入交叉组合未验）。C02 同一 TV PQ 片源，NVEncC 9.42 AI 2x NUT 10bit，limited 标志、119.88 fps、1201 frames、producer/encoder exit=0、post-run validation passed、16.491s，TV 回归 PASS；不是 PC 新路线实测。B07 1080p SDR 10bit PC 29.97，USER 动态外扩，1920x1080→2016x1396、SAR 1:1、offset 48,158、纹理/移动 libplacebo/输出 VUI 均 full/pc，Vulkan region copy→CUDA，4.944s，视觉 PASS。音频均 copy，未单独报告主观音画同步。下一步只补明确标记 PC 的 PQ 10bit 420 VFG 2x，若无样本可先记录 PC 未验；无需重复上述三项。C04 人工 UI 尚未独立验收。
 
 - R02f D4W9 PC PQ 补证：2026-11-29 22:27–22:28 RTX 4080、Stable、1080p HDR PC 59.94 VFR 29s HEVC.mp4（实际 yuv420p10le PC BT.2020 NCL PQ）。B01 PC PQ→Vulkan Hable→BT.709 TV→用户动态 Overlay→HEVC Main10，14.447s，exit=0；C02 PRESERVE + NVEncC 9.42 AI x2，--colorrange full，raw NUT yuv420p10le，消费端 setparams full，输出 PQ BT.2020 PC Main10 119.88fps，1203 frames，producer 133.82fps，任务11.410s，双端 exit=0，post-run validation passed。两项 L3 编码及输出标签 PASS；本次用户仅回传日志，未单独确认 PC 样本视觉与音画同步，不记为视觉或像素电平客观 PASS。无需重复编码。下一步基于已验收路线审查 B02/B03、C03/E01/E02；保持原保护，未创建分支/PR/Release。
+
+
+### RL-R02g N8Q3 · B02 普通 PC HDR Overlay
+
+- 核对 D4W9 EXE SHA256、完整源码 ca6b19ab、远端 fc572b04：仅总表有三次后续提交，关键生产文件 LF Git blob 一致。沿用已授权测试分支。
+- 首轮只开放逐行 HEVC NVENC、无颗粒/插帧/外扩的明确 PC BT.2020 PQ/HLG Overlay；需命中原 S4 Vulkan/libplacebo→CUDA 路线，不静默使用 limited CPU 边框。Full Range 源经实际 full→full P010 格式转换，输入信令、libplacebo 合成范围、HLG PQ→HLG finish、CUDA 后信令和 VUI 均一致；RGBA 纹理仍按现有 full RGB/sRGB 转换，TV 路线不改。保留其它 S4 准入保护。原生高级及边框设置预览复用 pq-full/hlg-full，初始抽帧及 seek 保持全范围，不改 native renderer。
+- 增加真实生产图 PQ/HLG × PC/TV × 静态/动态及负例契约；Windows CI、GPU 像素电平及人工视觉均待验，不将 L0 或图标签当作 L3。下一步 Windows CI 后先用 R02f PC PQ 样本查看边框设置和高级预览，再单文件 8 秒 HEVC PRESERVE 普通动态 Overlay，无颗粒/插帧/其它效果；日志确认 S4/Full Range，核对画面和输出标签，不重复 B01/B07/C02 编码。B03、C03、E01/E02 仍待后续实施。未创建新分支、PR 或 Release。

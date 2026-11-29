@@ -282,6 +282,66 @@ public static class RouteRuntimeAdapter {
         }finally{Directory.Delete(root,true);}
         Console.WriteLine("PASS RL-R02e Expand Canvas SDR range, texture, GPU/CPU and encoder VUI (no GPU)");
     }
+    static void BorderHdrRangeContract(string exe){
+        string root=Path.Combine(Path.GetTempPath(),"FGS_R02g & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string old=Environment.GetEnvironmentVariable("FGS_S4_GPU_BORDER");
+        string oldFfmpeg=Environment.GetEnvironmentVariable("FGS_S4_GPU_FFMPEG");
+        try{
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","1");
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_FFMPEG",null);
+            string asset=Path.Combine("Utils","_FilmBorders","cinema35_dark_1920x1080.png");
+            Directory.CreateDirectory(Path.Combine(root,"Utils","_FilmBorders"));
+            File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),asset),Path.Combine(root,asset));
+            using(var f=File.Create(Path.Combine(root,"Utils","_FilmBorders","cinema35_dark_1920x1080_rgba.raw")))f.SetLength(1920L*1080*4);
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            string input=Path.Combine(root,"input.mp4");
+            File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");
+            File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
+            object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+            Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24/1");Set(m,"Duration","8");
+            Set(m,"PixelFormat","yuv420p10le");Set(m,"FieldOrder","progressive");Set(m,"SampleAspectRatio","1:1");
+            Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");
+            Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);Set(caps,"GpuName","NVIDIA GeForce RTX 4080");
+            var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","PROCEDURAL"},
+                {"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},
+                {"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","PRESERVE"},
+                {"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"},{"FG_FILM_BORDER_EXPAND_PX","0"}};
+            foreach(string trc in new[]{"smpte2084","arib-std-b67"})foreach(string range in new[]{"tv","pc"})foreach(string mode in new[]{"DARK_STATIC","DARK_WEAVE"}){
+                Set(m,"ColorTransfer",trc);Set(m,"ColorRange",range);state["FG_FILM_BORDER_MODE"]=mode;
+                string levels=range=="pc"?"full":"limited";
+                object[] args={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,args),"R02g prepare "+trc+"/"+range+": "+args[6]);
+                object req=Read(args[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                    string graph=av[av.IndexOf("-filter_complex")+1];
+                    HdrRequire(graph.Contains("libplacebo=inputs=2:")&&graph.Contains(":color_trc=smpte2084:range="+levels)&&
+                        graph.Contains("hwupload=derive_device=cuda,setparams=range="+levels+":color_primaries=bt2020:color_trc="+trc)&&
+                        av[av.LastIndexOf("-color_range")+1]==range&&av[av.LastIndexOf("-color_trc")+1]==trc,
+                        "R02g composition and encoder signal: "+graph);
+                    if(trc=="arib-std-b67")HdrRequire(graph.Contains("color_trc=arib-std-b67:range="+levels+":tonemapping=clip"),"R02g HLG finish");
+                    if(range=="pc")HdrRequire(graph.Contains("scale=in_range=full:out_range=full,format=p010le,setparams=range=full:")&&!graph.Contains("range=limited"),"R02g PC input and output");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+            }
+            Set(m,"ColorRange","pc");
+            object[] forbidden={root,m,state,true,true,null,"",true};
+            HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,forbidden),"R02g interpolation guard");
+            state["FG_FILM_BORDER_EXPAND_PX"]="48";forbidden[3]=false;
+            HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,forbidden),"R02g Expand guard");
+            state["FG_FILM_BORDER_EXPAND_PX"]="0";state["FG_GRAIN_ENABLED"]="1";
+            HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,forbidden),"R02g grain guard");
+            state["FG_GRAIN_ENABLED"]="0";
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","0");
+            object[] disabled={root,input,m,state,caps,null,""};
+            HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,disabled)&&((string)disabled[6]).Contains("no CPU border fallback"),"R02g no fallback");
+        }finally{
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER",old);
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_FFMPEG",oldFfmpeg);
+            Directory.Delete(root,true);
+        }
+        Console.WriteLine("PASS RL-R02g PC/TV HDR Overlay source, composition, HLG finish, VUI and guards (no GPU)");
+    }
     static void VfgRangeContract(){
         var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_HDR_POLICY","PRESERVE"},{"FG_GRAIN_ENABLED","0"},
             {"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","NVENC_AI"},{"FG_NVENC_DIR","C:\\NVEnc & ( )"},
@@ -339,6 +399,7 @@ public static class RouteRuntimeAdapter {
         BorderSdrContract(exe);
         ExpandSdrContract(exe);
         VfgRangeContract();
+        BorderHdrRangeContract(exe);
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);

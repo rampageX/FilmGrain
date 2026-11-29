@@ -131,13 +131,20 @@ namespace FilmGrainStudioPreview
                 (CpuCodec() == "X265" || CpuCodec() == "X264");
             bool sdrBorder=media.IsHdr && !hdrPreview &&
                 FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx());
-            bool borderRoute = media.IsHdr && hdrPreview ? !fullRange &&
-                (cmbCodec.SelectedIndex == 1 || (softwareBorder && CpuCodec() == "X265")) :
+            bool pcHdrBorder=hdrPreview && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
+                FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled());
+            bool borderRoute = media.IsHdr && hdrPreview ? pcHdrBorder || (!fullRange &&
+                (cmbCodec.SelectedIndex == 1 || (softwareBorder && CpuCodec() == "X265"))) :
                 cmbCodec.SelectedIndex == 1 || cmbCodec.SelectedIndex == 3 || softwareBorder;
             FilmBorderChoice previewBorderChoice;string borderResolveError;
             bool selectedBorder=FilmBorderCatalogCore.TryResolve(appRoot,borderMode,
                 out previewBorderChoice,out borderResolveError) &&
                 previewBorderChoice.Mode!=FilmBorderCatalogCore.Off;
+            if(media.IsHdr && hdrPreview && fullRange && selectedBorder && !pcHdrBorder)
+            {
+                FgsMessageBox.Show(this,UiText("PC HDR 覆盖式边框要求逐行 HEVC NVENC，关闭颗粒、插帧和外扩。",
+                    "PC HDR Overlay requires progressive HEVC NVENC without grain, interpolation or Expand Canvas."));return;
+            }
             bool filmBorder = borderRoute && !chkInterpolation.Checked && selectedBorder;
             if(media.IsHdr && !hdrPreview && !(sdrBorder && filmBorder)) {
                 FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览暂仅开放逐行、不插帧的覆盖式边框；其他路线请使用原有预览。",
@@ -511,8 +518,10 @@ namespace FilmGrainStudioPreview
             string borderTone=HdrToneSettings.Normalize(config.Get("TONE_MAP_ALGO"));
             string borderToneSettings=config.Get(HdrToneSettings.Key(borderTone));
             bool full = media.ColorRange == "pc" || media.ColorRange == "jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
+            bool pcHdrBorder=borderHdrPreserved && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
+                FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled());
             bool colorOk = media.IsHdr
-                ? (!full || sdrBorder) && media.ColorPrimaries == "bt2020" && media.ColorSpace == "bt2020nc" &&
+                ? (!full || sdrBorder || pcHdrBorder) && media.ColorPrimaries == "bt2020" && media.ColorSpace == "bt2020nc" &&
                     (media.ColorTransfer == "smpte2084" || media.ColorTransfer == "arib-std-b67")
                 : FilmBorderExpandPx()>0?FilmBorderEncodingCore.ExpandSdrColorEligible(media):
                     !full && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace == "bt709");
@@ -570,7 +579,7 @@ namespace FilmGrainStudioPreview
                         : "";
                     string filter = (parity.Length > 0 ? "bwdif=mode=send_frame:parity="+parity+":deint=all," : "") +
                         "scale="+width+":"+height+":flags=bicubic" +
-                        (media.IsHdr?":in_range=limited:out_range=limited":"") + ",format=yuv420p10le";
+                        (media.IsHdr?(pcHdrBorder?":in_range=full:out_range=full":":in_range=limited:out_range=limited"):"") + ",format=yuv420p10le";
                     var fargs = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-y",
                         "-ss", seconds.ToString("0.######",CultureInfo.InvariantCulture), "-i", input,
                         "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1", "-vf", filter,
@@ -606,7 +615,7 @@ namespace FilmGrainStudioPreview
                         Math.Min(86400,duration).ToString("0.######",CultureInfo.InvariantCulture)});
                     AddPicturePreviewArguments(args,sdrFilter,sdrDevice);
                     if(media.IsHdr && borderHdrPreserved)args.AddRange(new[]{"--source-color",
-                        media.ColorTransfer=="smpte2084"?"pq":"hlg"});
+                        (media.ColorTransfer=="smpte2084"?"pq":"hlg")+(pcHdrBorder?"-full":"")});
                     if(parity.Length>0)args.AddRange(new[]{"--deinterlace",parity});
                     RunGpuAdvancedPreviewProcess(exe,args,null);
                     if(File.Exists(result)) {
