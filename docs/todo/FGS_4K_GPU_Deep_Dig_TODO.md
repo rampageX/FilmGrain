@@ -274,3 +274,15 @@ G00 下一步：逐条追踪入口、共享 helper、执行器和最终参数，
 - 验收提交 `f12151a2fe046ddda3aaed228e9d1201adffe6b1`，Windows CI #46208931981 成功。日志 20261129-010306：PQ 4K 30→60、1080p Plate、Medium AUTO grid 4 双段直通，11.546→7.228 秒，HDR 输出校验通过。
 - 20261129-050756：PQ/HLG 保留 Medium/Fast、SDR 10bit、PQ/HLG→SDR Vulkan Hable，同尺寸/缩放 Plate 实际直通及成功退出；20261129-051239：4K VP9 8bit 缺 primaries/transfer/field_order，23.976→47.952、TV 与 1080p H264 8bit Untagged PC，30→60，同尺寸/异尺寸 Plate 共四项成功，保留源范围与缺失标签。PC yuvj420p 的 swscale deprecated pixel format 警告保留。20261129-051643：1080p 50 VFR MPEG-TS→100fps，1080p/2160p Plate 两项均成功，保留裁剪后 94.2ms 视频偏移和 AAC copy。用户确认画面、色彩及音画同步正常，授权发布 v5.1.10。
 - G02/G03c 生产接入子项关闭；未改变 G04/G06/S4、HDR→SDR 前端或非等价 NV12→P010 GPU 转换；G03b 独立研究保留。AGENTS.md 新生产准入规范随版本合入。正式发布以验收提交为父提交，仅版本、文档和发布 CI 清理变更。
+
+## 12. G03b NV12 → P010 独立研究（2026-11-29）
+
+- N5K7 回包：Stable 的 scale_vulkan 同尺寸异格式转换失败（swscale -129）；libplacebo 默认/无抖动/最近邻均未通过合成筛选，合法高频色度棋盘 U/V PSNR 8.52/8.52/7.42 dB，范围外码值被截断。CPU 位深扩展 code ×4 精确；无真实视频矩阵。Q7F2/R8C3/N5K7 启动器问题已经定位，缺失场序与色度位置不得阻断实验。
+- 用户决定需要改 FFmpeg 则暂时搁置。G03b Deferred，等待上游逐平面 Vulkan 转换支持；现有生产 CPU 转换保留，不修改 FFmpeg。完整原始独立记录保存在 G03b/G05c 本地总卡与回包中。
+
+## 13. G05 Digital Grain GPU 化（2026-11-29）
+
+- G05a P4D6：复用高级预览的 GPU alpha 合成及 FGSIM 的 custom_shader_path 机制（不改 FGSIM）；动态 PRNG、deflate 15、dilation 10、contrast 3、4/3 生成尺寸与 cubic 缩小，按原强度公式合成。4K AV1 SDR TV BT.709、强度55、96帧 CPU 5.9185s/GPU 2.5102s，2.36×；GPU 均值偏暗。
+- G05b H6R2：补齐 alphamerge TV→PC alpha 映射。CPU 6.1603s/GPU 2.4855s，2.48×；残差均值 -7.4904/-7.7349、标准差 5.0787/5.0269、横向 RMS 5.6797/5.5974、时序 RMS 6.6431/6.5190；用户视觉无可察觉差异。原测试片段 PTS 6.169s 导致播放延迟，属于独立脚本问题。
+- G05c K3V8：复用同一校准 Shader，libplacebo 输出 P010，Vulkan disable_multiplane=1,disable_host_image_copy=1 → hwupload=derive_device=cuda → HEVC NVENC。REF/DIRECT 2.484/2.256s、38.65/42.55FPS，+10.1%；Y/U/V PSNR 58.65/58.45/58.99dB，最大2个10bit码值。96帧，首PTS0、末4s，颜色/位深一致、解码成功，日志确认 Vulkan→CUDA，用户确认不再卡顿。独立粗测通过；不改 FFmpeg。音频 AAC 仅用于独立测试剪辑修复，不改变正式编码音频策略。
+- G05d J6R4：用户授权 test/g05d-digital-grain-gpu 与 Windows CI；以 v5.1.10 / 0f7f43dc8e2bbb8bf0bcbe7f91d23dce03b0590f 为基线。NativeHevcCore 的普通 SDR HEVC Digital Grain 候选复用已验证 hook、Vulkan flags 与 P010 CUDA 尾链。强度和处理尺寸动态生成，允许 PC/TV、缺失标签、不同 FPS/源编码/源位深/SAR、NVIDIA 型号；不为快速路径添加媒体探测。普通编码统一时间轴、音频、NVENC 参数不变。保留既有 HDR/插帧/硬解/LUT/后处理组合图，GUI 在 Digital Grain 强度下显示预计路线，CLI 与 GUI 共用核心。独立素材的色彩与范围观察仍需真实生产 PC/TV/非典型标签验证，不能仅凭图契约放行。候选未发布，Windows 构建与 GPU 实机验收待完成。先单文件短片，看提示再启动；通过后才扩展回归。G07、G08 与综合审计随后，FGSIM 延后。
