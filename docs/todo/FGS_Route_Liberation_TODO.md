@@ -293,3 +293,9 @@
 
 - 实机 `Results_RL_Hdr_ac762fbab4a3.zip`，同一 EXE SHA256 `6bab77b2be8e6244649817ccff9112c0d3a68fab3cfe561a2e5a22b63bd69970`、FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`，RTX 4080 / 617.14；真实 P010 CUDA HEVC probe PASS，两组生产预执行检查及 HDR_VULKAN_DOWNLOAD_EXISTING / HDR_VULKAN_CUDA_DIRECT 实际编码 PASS。源 PC PQ BT.2020nc yuv420p 1440x1080 SAR4:3；两组 HEVC Main10 BT.709 TV、180帧、SAR4:3/DAR16:9、音频 packet SHA256、时长及相对 PTS 误差0 ms均通过。编码后全片解码 PSNR Y/U/V/avg 均 inf；用户确认图像正常，visual PASS。编码进程 elapsed 0.74s/0.63s，仅记录，不作为性能基准。A04 HDR 非方形 SAR、A07 PC PQ 8bit 子项 PASS；既有 TV PQ/HLG 10bit 证据继续有效。
 - 12bit 仅静态/CPU 转换证据，不标为 GPU PASS；未知 HDR range、422/444/16bit 保留既有路线。PC HLG 与 HDR+Plate 新组合仅静态契约，不重复已验收 SDR 或原 G06。下一步 R01i：审查 C07 的 NVEncC AI 版本门槛及实际功能检测，再核对 E04/E05 预判/生产一致性；优先 L0/L1，无必要不消耗 GPU，12bit 如需实机补证与后续 HDR 相关工作合并。未修改生产代码、未创建分支、PR 或发布。
+
+### RL-R01i K4M7 候选（C07/E04/E05）
+
+- C07 L0：上游 NVEnc 9.36 Release 明确首次加入 FrameGen（#801）；9.42 Release 明确 #811 HDR10 输入与 #813 raw FRUC 修复。9.42 NVEncCore/NVEncCmd.cpp 的版本输出含 nvvfx yes/no，help 在 ENABLE_NVVFX 下列出 --vpp-nvvfx-framegen。现有 9.36 数字门槛不证明运行能力；改为共享 HasAi 读取真实功能选项、raw 输出格式/位深参数，明确 nvvfx=no 时拒绝。保留版本元数据、真实设备枚举、硬件及输入格式约束、整数倍率、运行时错误和 NUT 生产参数；不改 FRUC 检测与生产链，不降低已验收 9.42 依赖基线，不为旧版本新增兼容。缓存签名 v4，旧探测结果失效一次；不增加探测命令。上游证据：https://github.com/rigaya/NVEnc/releases/tag/9.36 、https://github.com/rigaya/NVEnc/releases/tag/9.42 、https://github.com/rigaya/NVEnc/blob/9.42/NVEncCore/NVEncCmd.cpp 。
+- E04 L0：四档 LUT 入口已经共用 G04c RouteEligible/WantsGpu/TryCanonicalCube 与同一个 NormalizedFilter/SignalFor/DisplayRgbFilter 核心；R01d/e/f/g 的放行自动同步，不另造预览白名单、不改滤镜。人工 UI 验收仍待。
+- E05 L0：Plate UI 原先直接调用 G02c Route，而生产 FRUC 另有真实预检，旧缓存、待检测、失败时可能错误显示 FRUC 直通。只修 UI 预判：复用现有 capability snapshot 并核对 FFmpeg 路径、perf、grid；分别显示待确认/不可用，当前能力通过才复用原共享路线判定。实际运行仍执行现有预检（HDR10 独立检查）和图保护，普通 G04/G06 编码逻辑不变，不新增 GPU 探测。提示明确是预测，以日志为准。L1 扩展 G02c 契约覆盖新 helper、版本/功能正反例和 FRUC 原保护；L2 Windows CI 待验收。用户仅需检查 UI 与 LUT 四档预览，不重跑已验收的编码矩阵。未创建新分支、PR 或发布。

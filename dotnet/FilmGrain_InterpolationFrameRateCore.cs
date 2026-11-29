@@ -87,6 +87,15 @@ namespace FilmGrainStudioPreview
             string reason;
             return RouteWithReason(m,c,s,pw,ph,out reason);
         }
+        // UI prediction only: a stale or pending FRUC probe is not evidence of readiness.
+        // Production still performs its actual preflight, including the HDR 10-bit check.
+        internal static bool HintProbeCurrent(HardwareCapabilitySnapshot c,IDictionary<string,string> s,string ffmpeg)
+        {
+            return c!=null&&c.Ready&&c.FrucReady&&!string.IsNullOrEmpty(ffmpeg)&&
+                string.Equals(c.FrucFfmpegPath,ffmpeg,StringComparison.OrdinalIgnoreCase)&&
+                string.Equals(c.FrucPerf,Get(s,"FG_FRUC_PERF"),StringComparison.OrdinalIgnoreCase)&&
+                string.Equals(c.FrucGrid,Get(s,"FG_FRUC_GRID"),StringComparison.OrdinalIgnoreCase);
+        }
         internal static int RouteWithReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,out string reason)
         {
             reason="";
@@ -879,7 +888,7 @@ namespace FilmGrainStudioPreview
         internal static string Exe(string directory) { return string.IsNullOrWhiteSpace(directory)?"":Path.Combine(directory,"NVEncC64.exe"); }
         static string Stamp(string directory) {
             string path=Exe(directory);if(!File.Exists(path))return "";
-            var f=new FileInfo(path);return "v3-hdr-vfg|"+f.FullName+"|"+f.Length+"|"+f.LastWriteTimeUtc.Ticks;
+            var f=new FileInfo(path);return "v4-hdr-vfg-feature|"+f.FullName+"|"+f.Length+"|"+f.LastWriteTimeUtc.Ticks;
         }
         private const string CacheFileName = "NVEncC_Interpolation.cache.json";
         private static string CachePath(string root) { return Path.Combine(root,"Utils",CacheFileName); }
@@ -937,8 +946,7 @@ namespace FilmGrainStudioPreview
                     if(!SharedFrucCore.RunWithLimit(Exe(directory),"--help",8000,out help,out error,1048576))throw new InvalidOperationException(error);
                     bool raw=help.Contains("--output-format") && help.Contains("--output-depth");
                     r.Fruc=raw&&HasFruc(version,help);
-                    int major=int.Parse(m.Groups[1].Value),minor=int.Parse(m.Groups[2].Value);
-                    r.Ai=raw&&help.Contains("--vpp-nvvfx-framegen")&&(major>9||major==9&&minor>=36);
+                    r.Ai=HasAi(version,help);
                     if(!SharedFrucCore.Run(Exe(directory),"--check-device",8000,out devices,out error))throw new InvalidOperationException("NVEncC device enumeration failed: "+error);
                     r.Devices=devices;
                 } catch(Exception ex){r.Error=ex.Message;r.Fruc=false;r.Ai=false;}
@@ -951,6 +959,15 @@ namespace FilmGrainStudioPreview
                 }
                 return r;
             }
+        }
+        internal static bool HasAi(string version,string help) {
+            var flag=System.Text.RegularExpressions.Regex.Match(version??"",@"(?im)^\s*nvvfx\s*:\s*(yes|no)\b");
+            // NVEncC advertises the VFX build flag and the actual FrameGen option.
+            // A general VFX build flag alone does not prove FrameGen or raw transport.
+            if(flag.Success&&flag.Groups[1].Value.Equals("no",StringComparison.OrdinalIgnoreCase))return false;
+            return System.Text.RegularExpressions.Regex.IsMatch(help??"",@"(?m)(?:^|\s)--vpp-nvvfx-framegen(?:\s|$)")&&
+                System.Text.RegularExpressions.Regex.IsMatch(help??"",@"(?m)(?:^|[\s,])--output-format(?:\s|$)")&&
+                System.Text.RegularExpressions.Regex.IsMatch(help??"",@"(?m)(?:^|[\s,])--output-depth(?:\s|$)");
         }
         internal static bool HasFruc(string version,string help) {
             var flag=System.Text.RegularExpressions.Regex.Match(version??"",@"(?im)^\s*nvof\s+fruc\s*:\s*(yes|no)\b");

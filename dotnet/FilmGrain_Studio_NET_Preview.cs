@@ -2318,8 +2318,15 @@ namespace FilmGrainStudioPreview
                                 (G04cLutCore.PlateTransportEligible(media,hardwareCaps,state)||
                                 (((pw|ph)&1)==0&&G06cHdrCore.RouteEligible(media,hardwareCaps,state)))&&
                                 frame.Filter.Length==0&&!resize.Enabled;
-                            int frucRoute=IsGrainEnabled()&&frame.Filter.Length==0&&!resize.Enabled?G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph):G02cFrucPlateCore.Standard;
-                            if(frucRoute!=G02cFrucPlateCore.Standard)
+                            string interpolation,engine;
+                            bool frucSelected=state.TryGetValue("FG_SVP_INTERPOLATE",out interpolation)&&interpolation=="1"&&
+                                state.TryGetValue("FG_INTERPOLATION_ENGINE",out engine)&&engine=="FRUC"&&!media.IsInterlaced;
+                            bool frucCurrent=frucSelected&&G02cFrucPlateCore.HintProbeCurrent(hardwareCaps,state,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"));
+                            int frucRoute=frucCurrent&&hardwareCaps.FrucAvailable&&IsGrainEnabled()&&frame.Filter.Length==0&&!resize.Enabled?
+                                G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph):G02cFrucPlateCore.Standard;
+                            if(frucSelected&&!frucCurrent)route=UiText("FRUC 能力待确认","FRUC capability pending");
+                            else if(frucSelected&&!hardwareCaps.FrucAvailable)route=UiText("FRUC 不可用","FRUC unavailable");
+                            else if(frucRoute!=G02cFrucPlateCore.Standard)
                             {
                                 route=frucRoute==G02cFrucPlateCore.Both?UiText("FRUC + Plate 双段 GPU 直通","FRUC + Plate GPU direct"):UiText("Plate → CUDA 直通","Plate → CUDA direct");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
@@ -2335,7 +2342,7 @@ namespace FilmGrainStudioPreview
                 if(note.Text!=text)
                 {
                     note.Text=text;
-                    lutToolTip.SetToolTip(note,text+"\n"+UiText("按当前选中视频及完整处理配置判断；Hable 保留原 GPU 探测及 CPU 回退。","Based on selected video and full processing configuration; Hable retains its existing GPU check and CPU fallback."));
+                    lutToolTip.SetToolTip(note,text+"\n"+UiText("按当前选中视频及完整处理配置预判；实际编码日志为准。Hable 保留原 GPU 探测及 CPU 回退；HDR FRUC 10-bit 仍需执行前预检。","Predicted from the selected video and processing configuration; execution log is authoritative. Hable retains its GPU check and CPU fallback; HDR FRUC 10-bit still requires runtime preflight."));
                 }
             };
             note.Disposed+=delegate {timer.Stop();timer.Dispose();};
