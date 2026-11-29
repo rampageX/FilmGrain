@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：RL-R02b C04 共享策略及预览修复 L1/L2 PASS；人工 UI 待验。依赖 RL-R01 准入与色彩契约。
+状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，等待针对性修复。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；人工 UI 待验；其他项待审查 | 1–2 轮 |
+| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；UI 合并后续；其他项待审查 | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -327,3 +327,12 @@
 - `RouteRuntimeAdapter.SelfTest` 新增真实共享策略反射契约（PQ/HLG、三策略、编码器、FGSIM 开关、NVEncC FRUC/AI、SVP、FRUC Vulkan、PC/12bit、隔行、SDR、请求不变），直接调用生产准备入口检查整片和截取拒绝一致，AV1 copy 截取只规划不执行。Windows CI Q7M4 构建及全契约待确认；不记为实机/人工 UI PASS。
 
 - Q7M4 Windows CI [46267796932](https://github.com/rampageX/FilmGrain/actions/runs/46267796932) / 生产源码 `c5a925174012c9e237c053f453527afdd90c3145` 全部 PASS：Python 单测和计划、Windows 编译、包含 C04 的 RuntimeAdapter SelfTest、既有生产反射契约、Plate 生产图契约、完整源码打包。artifact `FGS_RL_R02b_Q7M4_Test_and_Source`（15313260138），合同诊断 15312881256。人工 UI 仅需一个 HDR 样本切换 H.264 NVENC + PRESERVE/AUTO 检查主界面状态和 LUT/调色预览错误；无需实际编码或重复 R01。可合并到下一轮 UI 验收，不阻塞下一阶段 L0 色彩/边框共享核心审查（B01/B02/B03/B07）。不扩大 NVEncC/SVP 格式能力；GPU 验收 NOT_RUN。
+
+### RL-R02c · 边框共享色彩/输出语义 L0（2026-11-29）
+
+- 基线 `b513089840aab5259008a5f35a35afae609d6486`，R02b Q7M4 L1/L2 PASS。用户明确无需当前单独测试，继续后续工作；C04 人工 UI 保留待验并合并后续代表例。V6N2 本地解包与该 HEAD 的 NativeHevcCore、NativeX264DigitalGrainCore、FilmBorderExpandCanvasCore、SharedHdrPreprocessCore、LutCatalogCore、InterpolationFrameRateCore、FILM_BORDER_INTEGRATION.md 的 LF Git blob SHA 全部一致；已单独读取远端 R02b GpuAdvancedPreview 的新策略入口，未把旧 UI 当现行代码。
+- B01：NativeHevcCore 82–87 / NativeX264DigitalGrainCore 218–227 先决定实际 HDR 输出，再调用共享 FilmBorderEncodingCore.TryCreate；2028–2029 直接拒绝 HDR 输入转 SDR。SharedHdrPreprocessCore 294–298、BuildTunedGpuArguments、MergeHevcArguments/MergeEncodeArguments 已有真实 HDR→BT.709 TV P010、删除 HDR side data、输出标签及时间轴处理。边框在最终效果后追加，但 AppendFilter 动态 SDR 分支 2228 的 RestoreColorTags(media) 会重新贴原始源 HDR 标签，静态分支也无统一输出信号契约；因此仅删拒绝会引入实际风险（不是当前可达生产回归）。Expand 的输入色彩检查亦读取源 HDR 标签；fgb02/s4GpuBorder 条件按源 IsHdr 而非合成时 SDR。当前 OpenFilmBorderSettings/OpenGpuAdvancedPreview 有独立 HDR→SDR 拒绝，不能只解生产入口。优先普通非插帧 Overlay，保留现有 HDR→SDR 转换前缀、边框最终合成和音频/时钟，不引入新色调映射或强制中转；不要改变现有 GPU 路线，不把未验证组合转入新 CPU 路线。预览须复用实际 Tone Mapping 算法和参数、以 SDR 显示，不能用 HDR 显示预览冒充 SDR 输出；可先完成 L1/L2 后合并验收。插帧/Expand 的 B01 交叉组合暂留原保护，逐步处理。
+- B02：TryCreate 2030–2033 拒绝 PC HDR，AppendHdrTexture 使用 zscale range=limited 及 limited setparams；AppendGpuFilter 的 libplacebo 输出/HLG finish/尾部标签写死 limited，但 BuildHevcArgs hdrInfo 仍按源 HdrRange 写编码 VUI。删除 guard 会出现实际像素 Limited 而编码 VUI Full 的风险。R01h 已验收 PC PQ 8bit 的 HDR→SDR，不证明 PC HDR 保留边框；现阶段保持限制。选择明确的合成域与输出域，实际转换像素而非改标签；优先保留源范围，保持 PQ/HLG HLG 两阶段转换及 HDR side data，需客观黑白位/边框亮度和视觉验证。
+- B03：NativeHevcCore 390–400 先按源标签拒绝 PC/非709，437 的 s4Signal 强制 BT.709 Limited；AppendGpuFilter、BuildHevcArgs GpuSdr 同样限定。NVEncC AttachProducer 使用 SDR raw 8bit YUV420/NUT、matrix/primaries/transfer auto，未显式指定 SDR range；不能从命令或源标签断言 producer 像素范围，须核对上游实际输出契约及 NUT 承载标签，不能在进入 libplacebo 前把 PC 或 BT.601 冒充 709 TV。复用既有 R01 SDR RangeCode/缺省解释原则；明确 BT.601 保留兼容路线，不为本项追加专项 BT.601 矩阵。维持 NVEncC #811/#813 与已有 FGB-02 时钟、禁止静默 CPU 回退。
+- B07：TryCreate 2056–2061 先限制色彩；ExpandSignal 仅返回 BT.709/PQ/HLG，AppendFilter/AppendGpuFilter 调用 TextureFilter/CpuGraph/GpuGraph 时 fullRange 恒 false。三个 helper 已有 SDR fullRange 参数，但调用未传递，不能据此宣布 PC 已支持。CpuGraph 复制中心样本（xstack），GpuGraph region copy，错误标签不会自动转换中心像素；因此必须纹理转换、移动黑边、视频信号、输出 VUI 一致，不可只放行。BT.601 还涉及 matrix/primaries/transfer 独立映射，不能以一个 transfer 枚举代替。优先 BT.709 PC 及缺标签，复用 G04cLutCore.RangeCode/HasDefaults/DefaultsDiagnostic，保留非方 SAR、画窗、crop/resize、时间轴；明确 BT.601 继续兼容路线，暂不专测。HDR fullRange guard 不在 SDR PC 变更中移除。当前 GPU 预览另有色彩门槛，须与生产一致后再验收。
+- 实施顺序：R02d 先建立最小的边框合成有效信号（实际输出而非原始标签）及 B01 普通 Overlay 生产/预览契约；R02e 再做 B07 BT.709 PC/缺标签共享外扩纹理/图/VUI，随后 B02、B03 与 C02/C03/E01/E02 共用证据。保持已验证 BT.709 TV、HDR Limited、Overlay/Expand 默认视觉/几何/性能，保留 AV1 边框、外扩插帧/隔行及其他 Deferred 保护。不得把 R02c L0 视为已解限或 GPU PASS。R02c 仅更新总表，无生产修改、无 CI、无用户实机。下一轮先 L1/L2，再决定是否需要一个短片合并验证；不重复 R01 或另安排 C04 单独测试。
