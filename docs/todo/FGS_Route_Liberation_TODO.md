@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02j H8N4 L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS、边框入口恢复；C03 R02k T4M7 12-bit TV PQ GPU16 L3/视觉/音画同步 PASS；E02 待实施。依赖 RL-R01 准入与色彩契约。
+状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02j H8N4 L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS、边框入口恢复；C03 R02k T4M7 12-bit TV PQ GPU16 L3/视觉/音画同步 PASS；E02 R02l W3C8 L1/L2 PASS (46282273690)，UI 待验。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -83,7 +83,7 @@
 | C03 | OpenSVPFlow 高位深 HDR 限制 | R02k 12-bit PC/TV PQ/HLG 输入、GPU16/CPU10、Main10 输出 L1/L2 PASS；12-bit TV PQ GPU16 L3/视觉/音画同步 PASS |
 | C04 | 显式 PRESERVE 被改为 SDR | 优先明确 AUTO 与 PRESERVE 策略；不能满足显式请求则报具体原因，不暗改输出语义 |
 | E01 | 高级 GPU 预览 PC SDR | R02j 8/10-bit PC BT.709 普通预览及边框设置 L1/L2 PASS；8-bit PC 边框设置入口恢复，高级预览/seek 视觉待确认 |
-| E02 | 高级 GPU 预览拒绝 BT.601/未知标签 | 复用现有色彩识别，不以标签缺失为硬门槛 |
+| E02 | 高级 GPU 预览拒绝 BT.601/未知标签 | R02l W3C8 L1/L2 PASS；实际 BT.601/缺失标签转换、首帧/seek；UI/视觉待验 |
 
 共享色彩契约优先，避免把各图硬拼成一张。用 SDR PC/TV、BT.601/709、未知标签及必要 PQ/HLG 小样覆盖。先选 C04 的失败语义（可在 L1/L2 验证）及一个真实边框/预览代表例；主观色彩检查通过才扩展。预计 1–2 轮。
 
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02j L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS，UI 待验；C03 R02k 12-bit TV PQ GPU16 L3/视觉/音画同步 PASS；E02 待实施 | 先单文件粗测，再决定矩阵 |
+| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02j L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS，UI 待验；C03 R02k 12-bit TV PQ GPU16 L3/视觉/音画同步 PASS；E02 R02l L1/L2 PASS，UI 待验 | 先单文件粗测，再决定矩阵 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -424,3 +424,5 @@
 - Native viewer fixed BT.709 Limited SDR display. Reuse R02j picture-filter contract in both ordinary border settings and advanced GPU preview. BT.601 SMPTE170M / BT470BG source matrix, primaries and transfer interpreted independently; zscale actual color and level transform to BT.709 TV planar P10, after existing bwdif for interlaced; missing/unknown/unspecified tags default independently to BT.709, unknown range TV except yuvj full; log defaults and route. No guess by dimensions; no relabel explicit 601 as 709. Existing PC BT.709 preview/fully tagged TV 709/Expand/HDR/production encoding unchanged; new format scope actual tested YUV 420/422/444 8/10/12, yuvj, NV12/P010/yuyv422; unsupported other matrices/transfers not admitted by new helper. Existing unrelated legacy fallback untouched. No new probes or native EXE replacement.
 - Linux FFmpeg 7.1.5 CPU conversion tested real filter for 15 listed YUV formats with BT470BG primaries/transfer/matrix, plus SMPTE170M and mixed tags; all exit 0. Eight existing runner unit tests PASS. L1 new reflection contract exercises actual filter builder, per-field defaults, PC/TV/unknown, interlaced parity, identical initial/seek, invalid cases. GPU visual and actual UI NOT_RUN; Windows CI pending.
 - C03 warning: VapourSynth R82 pinned by _OpenSVPFlow/README.txt and upgrade guide; official API https://vapoursynth.com/doc/apireference.html#reserved-frame-properties confirms _Range 1=full/0=limited, reversed from deprecated _ColorRange; replace only P12 SetFrameProps values accordingly; existing P10/SDR pipe untouched. Package paired .vpy. No branch/PR/release. Next single existing tagged BT.601 DVD source (prefer PAL 576i or NTSC), ordinary Overlay and advanced GPU preview with selected border, no encode, check first image and seek against same source in player; observe [RL-R02l] conversion log. Unknown tag check separately only if needed. Existing 601 encoding and Expand limitations not changed.
+
+- R02l W3C8 Windows CI 46282273690 全部 PASS，artifact 15318517771，生产源码 bb3750efed0b5266ab2fc0c825ca52eb6699de9d。Python syntax、Windows build、actual preview filter/seek reflection contract、既有 runner/runtime/reflection/Plate 回归及完整源码打包均通过。补充 CPU FFmpeg 7.1.5 实际 TFF/BFF 720x576 抽帧测试八例全部成功（1244160 bytes P10），BT.601 SMPTE170M/BT470BG matrix-only PC/TV 四例的均匀色块 YUV 与独立 BT.601->RGB->BT.709 矩阵公式的整数码值完全一致；完整 PAL/NTSC primaries+transfer 路线实际执行成功，但未做独立完整色度参考或 UI 验收。第一轮只测一个明确 BT.601 源，普通 Overlay 边框设置/高级 GPU 预览、拖动 seek，不编码；记录 [RL-R02l]，若有缺失项则 [SDR defaults]。须同包替换 EXE 与 _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy；C03 新 _Range 取值已核对 API，未重新跑 GPU。保留原 Expand、编码约束和其它未测色彩格式，未创建分支/PR/release。
