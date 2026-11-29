@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；其他 GPU 实测延期 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -234,3 +234,8 @@
 - L0 核对 G04c NormalizedFilter、NativeHevcCore 输出标签、NativeLutStrengthPreviewForm 四档取样/显示；三处固定 BT.709 Limited，直接去掉准入会误标 PC/BT.601。复查既有 G04c 视觉门槛（50 dB 初筛而非放行标准）；本地 FFmpeg 7.1 CPU 代理实验确认显式 PC BT.709 的 RGB16 tetrahedral -> P010 仍为 PC，FFV1 中间件需显式传出 PC 标签；本地 Vulkan 初始化失败，非用户 Stable GPU 证据。
 - 本候选仅开放完整标注 BT.709 PC 的独立 LUT，保持既有 TV 图、像素格式白名单、SAR、其它处理组合。共用 RangeCode/SignalFor/OutputColorArgs/DisplayRgbFilter，三处生产调用与四档 GPU 预览同步。PC LUT+Plate、BT.601 与缺失 range/matrix/PC primaries/trc 仍用原精确模式；待首例视觉确认后再扩展 A02/A03，不把 PC 结果泛化成 BT.601/未知。A05 yuvj420p LUT 未解限。
 - Windows CI 增加实际生产图 CPU/GPU 正反例（LUT 初始化进程为 plan-only shim；不计 GPU 证据）。沿用统一 runner/生产执行适配器，首测自动生成一例 1080p PC 10bit BT.709 6s 与非平凡标准 CUBE；同一候选 EXE CPU/GPU 分别执行，采样同一生产图编码前4帧并检查真实 PC 帧标签、PSNR Y/U/V，实际编码检查输出标签、帧数、SAR、音频 payload/PTS；对照视频保留本地，不重复 R01a/b/c。首次失败停止，视觉确认后再扩组合。CI/GPU/visual 待验收。
+
+### RL-R01d K9P4 验收（2026-11-29）
+
+- Windows CI 46251361415 / commit `82c249cd1510e543bf26acd55cae5b3c6eb4f508`，L1/L2 PASS。实机 `Results_RL_Lut_8891466b2f74.zip`，CPU/GPU 同一 EXE SHA256 `c2c2c249572be6a827fc61dd3ea77d6936ecfc4b355e301fc4b0640be0685a81`、FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`。CPU_TETRAHEDRAL / GPU_NORMALIZED 实际执行，HEVC Main10、180帧、BT.709 PC、SAR、音频 Packet SHA256、相对 PTS 误差0 ms均通过。编码前无损 PSNR Y/U/V/avg 51.461450/49.973487/47.653321/50.315365 dB，达到初筛门槛。用户确认视觉通过，人工 PASS。A02 的完整标注 BT.709 PC 独立 LUT 子项 PASS，不重复编码。
+- 下一步 R01e：先核对 BT.601 已标注素材及缺失矩阵时 CPU 精确路线的实际 swscale 色彩选择，区分输入矩阵与输出矩阵；需要转换而非仅重标记时保留原路线直到有证据。PC LUT+Plate、A03 缺失标签及 A02 BT.601 仍待验收；四档预览人工检查未单独执行。未创建分支、PR 或发布。
