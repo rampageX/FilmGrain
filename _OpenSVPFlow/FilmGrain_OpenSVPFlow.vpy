@@ -228,6 +228,14 @@ hdr10_option = str(arg("hdr10", "0"))
 if hdr10_option not in {"0", "1"}:
     raise vs.Error("Invalid hdr10 option; expected 0 or 1")
 hdr10 = hdr10_option == "1"
+hdr_source_depth = str(arg("hdr_source_depth", "10"))
+if hdr_source_depth not in {"10", "12"} or (hdr_source_depth == "12" and not hdr10):
+    raise vs.Error("Invalid OpenSVPFlow HDR source depth")
+hdr12 = hdr_source_depth == "12"
+hdr_range = str(arg("hdr_source_range", "")) if hdr12 else ""
+hdr_transfer = str(arg("hdr_source_transfer", "")) if hdr12 else ""
+if hdr12 and (hdr_range not in {"pc", "tv"} or hdr_transfer not in {"smpte2084", "arib-std-b67"}):
+    raise vs.Error("OpenSVPFlow P12 requires explicit PC/TV BT.2020 PQ/HLG signal")
 hdr_backend = str(arg("hdr_backend", "GPU16"))
 if hdr10 and hdr_backend not in {"GPU16", "CPU10"}:
     raise vs.Error("HDR10 renderer must be GPU16 or CPU10")
@@ -327,12 +335,28 @@ else:
         raise vs.Error("Variable-format input is not supported by the current OpenSVPFlow integration.")
 
     if hdr10:
-        if clip.format.id != vs.YUV420P10:
-            raise vs.Error("HDR10 SVP requires planar YUV420P10 input; no 8-bit fallback")
-        # Motion search sees a P8 copy; SmoothFps samples the untouched high-depth source.
-        # OpenSVPFlow 0.1.3 GPU rendering requires P16, then return to Main10 P10.
-        analysis = core.resize.Point(clip, format=vs.YUV420P8, dither_type="error_diffusion")
-        render = core.resize.Point(clip, format=vs.YUV420P16, dither_type="none") if hdr_backend == "GPU16" else clip
+        if hdr12:
+            if clip.format.id != vs.YUV420P12:
+                raise vs.Error("OpenSVPFlow P12 requires actual planar YUV420P12 input; no silent fallback")
+            # BestSource decoded the explicitly tagged source without changing its
+            # integer samples. Bind the same signal before zimg depth conversion.
+            levels = "full" if hdr_range == "pc" else "limited"
+            props = dict(_ColorRange=0 if hdr_range == "pc" else 1, _Matrix=9,
+                         _Primaries=9, _Transfer=16 if hdr_transfer == "smpte2084" else 18)
+            clip = core.std.SetFrameProps(clip, **props)
+            analysis = core.resize.Point(clip, format=vs.YUV420P8, dither_type="error_diffusion",
+                                         range_in_s=levels, range_s=levels)
+            # P12 -> P16 directly for the GPU; CPU10 explicitly quantizes to P10 first.
+            render = core.resize.Point(clip, format=vs.YUV420P16 if hdr_backend == "GPU16" else vs.YUV420P10,
+                                       dither_type="none", range_in_s=levels, range_s=levels)
+            print(f"[RL-R02k] OpenSVPFlow P12 {hdr_range} {hdr_transfer}: P8 analysis; "
+                  f"P{'16' if hdr_backend == 'GPU16' else '10'} render; P10 output", file=sys.stderr, flush=True)
+        else:
+            if clip.format.id != vs.YUV420P10:
+                raise vs.Error("HDR10 SVP requires planar YUV420P10 input; no 8-bit fallback")
+            # Preserve the verified P10 path byte-for-byte.
+            analysis = core.resize.Point(clip, format=vs.YUV420P8, dither_type="error_diffusion")
+            render = core.resize.Point(clip, format=vs.YUV420P16, dither_type="none") if hdr_backend == "GPU16" else clip
     else:
         # Preserve the verified SDR path and its existing conversion behavior.
         if clip.format.id != vs.YUV420P8:
@@ -354,7 +378,15 @@ else:
         smooth = core.svp2.SmoothFps(render, super_clip["clip"], super_clip["data"],
                                      vectors["clip"], vectors["data"], smooth_params, src=analysis)
         if hdr_backend == "GPU16":
-            smooth = core.resize.Point(smooth, format=vs.YUV420P10, dither_type="none")
+            if hdr12:
+                smooth = core.resize.Point(smooth, format=vs.YUV420P10, dither_type="none",
+                                           range_in_s=levels, range_s=levels)
+            else:
+                smooth = core.resize.Point(smooth, format=vs.YUV420P10, dither_type="none")
+        if hdr12:
+            if smooth.format is None or smooth.format.id != vs.YUV420P10:
+                raise vs.Error("OpenSVPFlow P12 did not produce Main10 planar output")
+            smooth = core.std.SetFrameProps(smooth, **props)
     else:
         smooth = core.svp2.SmoothFps(render, super_clip["clip"], super_clip["data"],
                                      vectors["clip"], vectors["data"], smooth_params)

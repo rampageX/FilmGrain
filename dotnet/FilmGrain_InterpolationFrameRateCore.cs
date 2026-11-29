@@ -771,6 +771,18 @@ namespace FilmGrainStudioPreview
         private static string Option(IDictionary<string,string> state, string key, string defaultValue)
         { string value; return state.TryGetValue(key, out value) ? value ?? "" : defaultValue; }
 
+        // A Y4M transport does not reliably carry all HDR color tags. Stamp the
+        // actual range and BT.2020 signal of the new P12 -> P10 producer before
+        // any downstream format/resize/grade operation. Original P10 graph unchanged.
+        internal static string Hdr12InputSignal(IDictionary<string,string> state)
+        {
+            if(Get(state,"FG_SVP_HDR10")!="1" || Get(state,"FG_SVP_HDR_SOURCE_DEPTH")!="12")return "";
+            string range=Get(state,"FG_SVP_HDR12_RANGE"),trc=Get(state,"FG_SVP_HDR12_TRANSFER");
+            if((range!="pc" && range!="tv") || (trc!="smpte2084" && trc!="arib-std-b67"))
+                throw new InvalidOperationException("OpenSVPFlow P12 HDR signal missing.");
+            return "setparams=range="+(range=="pc"?"full":"limited")+":color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc,";
+        }
+
         internal static void AttachProducer(BridgeExecutionStage stage, string vspipe, string vpy, string plugins, string input, IDictionary<string,string> state, string outputFps)
         {
             if(NvencInterpolationCore.Enabled(state)){NvencInterpolationCore.AttachProducer(stage,input,state,outputFps);return;}
@@ -797,6 +809,11 @@ namespace FilmGrainStudioPreview
                 "--arg", "scene_mode=" + scene, "--arg", "mask_area=" + mask,
                 "--arg", "speed=" + speed, "--arg", "tuning=" + tuning, "--arg", "block_size=" + block});
             if(hdr10){producerArgs.Add("--arg");producerArgs.Add("hdr10=1");producerArgs.Add("--arg");producerArgs.Add("hdr_backend="+hdrBackend);}
+            if(Hdr12InputSignal(state).Length>0)
+            {
+                producerArgs.AddRange(new[]{"--arg","hdr_source_depth=12","--arg","hdr_source_range="+Get(state,"FG_SVP_HDR12_RANGE"),
+                    "--arg","hdr_source_transfer="+Get(state,"FG_SVP_HDR12_TRANSFER")});
+            }
             string hw=HardwareDecodeCore.ProducerBackend(input,state);
             if(hw.Length>0){producerArgs.Add("--arg");producerArgs.Add("hwdevice="+hw);}
             producerArgs.AddRange(extra);producerArgs.Add(vpy);producerArgs.Add("-");
@@ -832,6 +849,11 @@ namespace FilmGrainStudioPreview
             var originalArgs = new List<string>{"-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y",
                 "-f", "yuv4mpegpipe", "-i", "pipe:0", "-map", "0:v:0", "-an", "-sn", "-dn",
                 "-c:v", "ffv1", "-level", "3", "-pix_fmt", (Get(state,"FG_SVP_HDR10")=="1" || Get(state,"FG_NVENC_VFG_HDR10")=="1")?"yuv420p10le":"yuv420p", "-enc_time_base:v",fps.Contains("/")?fps.Split('/')[1]+"/"+fps.Split('/')[0]:"1/"+fps,"-fps_mode", "passthrough", output};
+            // Preserve the actual new OpenSVPFlow P12 -> P10 signal even if a caller
+            // needs the existing FFV1 intermediate rather than direct Y4M.
+            string hdr12Signal=Hdr12InputSignal(state);
+            if(hdr12Signal.Length>0)originalArgs.InsertRange(originalArgs.IndexOf("-c:v"),new[]{"-vf",hdr12Signal.TrimEnd(','),
+                "-color_range",Get(state,"FG_SVP_HDR12_RANGE"),"-color_primaries","bt2020","-color_trc",Get(state,"FG_SVP_HDR12_TRANSFER"),"-colorspace","bt2020nc"});
             // NUT -> FFV1 has no named filter graph; stamp BT.2020/PQ-or-HLG here.
             if(Get(state,"FG_NVENC_VFG_HDR10")=="1") {
                 string transfer=Get(state,"FG_NVENC_VFG_TRANSFER");

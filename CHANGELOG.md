@@ -1,3 +1,7 @@
+## 开发中 — RL-R02k OpenSVPFlow P12 HDR
+
+- 明确 PC/TV 的 12-bit BT.2020 PQ/HLG 4:2:0 候选直接转 P16 GPU 渲染、最终输出 P10；显式 CPU10 先转 P10。同步生产 Y4M 消费端信令、UI 及配套 `.vpy`，保留原 P10 路线和其它格式保护。
+
 ## 开发中 — RL-R02j PC SDR 预览
 
 - 修复 PC SDR 清空边框后无法再次打开设置；普通边框及高级预览共享实际 PC→TV 10-bit 显示转换，首帧与 seek 一致，保留编码范围和原有 HDR/TV/外扩路线。

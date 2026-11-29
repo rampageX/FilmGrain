@@ -1148,10 +1148,10 @@ namespace FilmGrainStudioPreview
                     ForeColor = ColorMuted, UseMnemonic = false,
                     Text = UiText(
                         "自动优先保留 PQ / HLG。编码、颗粒或插帧组合需要 SDR 时会转换。显式保留遇到不兼容组合可能报错，实际路线见主界面 HDR 状态。\n" +
-                        "三种反交错可保留 HDR。OpenSVPFlow 支持符合条件的逐行 10-bit PQ / HLG；FRUC Vulkan 和 NVEncC AI 须通过高位深能力检测。\n" +
+                        "三种反交错可保留 HDR。OpenSVPFlow 支持符合条件的逐行 10/12-bit PQ / HLG，输出 10-bit；FRUC Vulkan 和 NVEncC AI 须通过高位深能力检测。\n" +
                         "转 SDR 时才使用此处滑条。Hable 优先走 Vulkan。Spline 和 BT.2390 需要 Vulkan。兼容的调色和 LUT 可保留 HDR；LUT 工坊和四档对照仍以 SDR 显示。",
                         "Auto keeps PQ / HLG where possible and converts when the encode, grain or interpolation route requires SDR. Explicit Preserve can reject incompatible combinations. See the main HDR status.\n" +
-                        "All three deinterlacers can retain HDR. OpenSVPFlow supports eligible progressive 10-bit PQ / HLG. FRUC Vulkan and NVEncC AI require high-bit-depth support.\n" +
+                        "All three deinterlacers can retain HDR. OpenSVPFlow supports eligible progressive 10/12-bit PQ / HLG with 10-bit output. FRUC Vulkan and NVEncC AI require high-bit-depth support.\n" +
                         "The sliders apply to HDR-to-SDR. Hable prefers Vulkan. Spline and BT.2390 require Vulkan. Compatible grading and LUTs can retain HDR. LUT still previews display SDR.")
                 };
                 hdr.Controls.Add(hdrInfo);
@@ -1290,7 +1290,7 @@ namespace FilmGrainStudioPreview
                 setInterpTip(stillTolerance,stillToleranceLabel,UiText("Still tolerance：静止保护容差，默认 30.00。","Still tolerance: still-protection tolerance; default 30.00.")+"\n"+extraHelp);
                 setInterpTip(peelLimit,peelLimitLabel,UiText("Peel limit：HUD 剥离阈值，默认 6.00。","Peel limit: HUD peeling threshold; default 6.00.")+"\n"+extraHelp);
                 setInterpTip(aiMode,aiModeLabel,UiText("仅 NVEncC AI 插帧生效，默认 medium。low / medium / high 为上游质量档位；不影响其它插帧引擎。","NVEncC AI interpolation only; default medium. low / medium / high are upstream quality modes; other engines are unaffected."));
-                setInterpTip(svpHdrBackend,svpHdrBackendLabel,UiText("HDR10 自动/保留及实验性 HLG + OpenSVPFlow 使用。默认 GPU16：8-bit 运动分析、16-bit GPU 渲染、10-bit 输出；CPU10 自动禁用实验性高速分析和精简 Super。HLG 输出需实测核验。", "OpenSVPFlow HDR10 Auto/Preserve and experimental HLG. GPU16 defaults to P8 motion analysis, P16 GPU render and P10 output; CPU10 disables experimental fast analysis and Lean Super. Verify HLG output experimentally."));
+                setInterpTip(svpHdrBackend,svpHdrBackendLabel,UiText("HDR10 自动/保留及实验性 HLG + OpenSVPFlow 使用。默认 GPU16：8-bit 运动分析、16-bit GPU 渲染、10-bit 输出；12-bit 源在 GPU16 渲染前不降为 P10，CPU10 则先转 P10。CPU10 自动禁用实验性高速分析和精简 Super。HLG 输出需实测核验。", "OpenSVPFlow HDR10 Auto/Preserve and experimental HLG. GPU16 defaults to P8 motion analysis, P16 GPU render and P10 output; P12 sources go directly to P16 for GPU16, or to P10 before CPU10. CPU10 disables experimental fast analysis and Lean Super. Verify HLG output experimentally."));
                 interpTips.SetToolTip(svpFast,interpTips.GetToolTip(svpFast)+"\n"+UiText("精简 Super 可减少 CPU / 内存开销。","Lean Super can reduce CPU / RAM work."));
                 interpTips.SetToolTip(svpLean,interpTips.GetToolTip(svpLean)+"\n"+UiText("高速分析可能增加显存并改变运动矢量。","Fast analysis may increase VRAM use and change motion vectors."));
 

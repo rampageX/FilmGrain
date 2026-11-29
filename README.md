@@ -1545,6 +1545,7 @@ ffmpeg -hide_banner -h decoder=libdav1d
 - 启用 LUT 时，部分处理链会转为软件滤镜路径，速度可能下降；
 - 自动反交错依赖 FFprobe `field_order`，异常标记素材需要人工确认；
 - OpenSVPFlow 逐行 SDR 继续使用 YUV420P8；AUTO/Preserve 下符合条件的逐行 BT.2020/PQ 或 HLG 10-bit 4:2:0 输入可使用 CPU10 / GPU16 并保持 10-bit 输出，默认目标 60 fps；隔行按原规则绕过；
+- RL-R02k 候选：明确 PC/TV 的 12-bit BT.2020 PQ/HLG 4:2:0 可进入 OpenSVPFlow 高位深路线，GPU16 从 P12 直接转 P16 渲染后输出 P10；CPU10 先转 P10。保留实际 HDR 范围，最终为 10-bit，待实机验收。须同时更新匹配的 `.vpy`。
 - OpenSVPFlow 高位深路线采用 8-bit 运动分析与高位深渲染分离：GPU16 输出经 P16 转回 P10；T600 上已有 HDR10 实机成功记录，用户更新 DLL 后报告 HLG GPU16/CPU10 通过，其它未测 HDR 格式不能据此推断支持；
 - H.264 High10 为实验功能，兼容性明显低于标准 H.264 High 8-bit；
 - HDR Preserve 的 AV1 静态 HDR10 核验限于前述明确准入路线；HEVC Main10 沿用现有处理。Dolby Vision RPU 与 HDR10+ 动态 metadata 不在当前处理范围；

@@ -4378,8 +4378,8 @@ namespace FilmGrainStudioPreview
                     if(svpHdr && !SharedInterpolationBypassCore.SupportsHighDepthSvpHdr(info))
                     {
                         unsupported=true;
-                        detail=UiText("OpenSVPFlow HDR 需要逐行 10-bit BT.2020 PQ 或 HLG 4:2:0 素材。",
-                            "OpenSVPFlow HDR requires progressive 10-bit BT.2020 PQ or HLG in 4:2:0.");
+                        detail=UiText("OpenSVPFlow HDR 需要逐行 10/12-bit BT.2020 PQ 或 HLG 4:2:0 素材；12-bit 需明确 PC/TV 范围。",
+                            "OpenSVPFlow HDR requires progressive 10/12-bit BT.2020 PQ or HLG in 4:2:0; 12-bit requires known PC/TV range.");
                     }
                     else if (x264)
                     {
@@ -4424,7 +4424,7 @@ namespace FilmGrainStudioPreview
                 {
                     string backend = config.Get("SVP_HDR_BACKEND")=="CPU10" ? "CPU10" : "GPU16";
                     string signal = info.ColorTransfer=="arib-std-b67" ? "HLG" : "PQ";
-                    detail += " OpenSVPFlow · " + backend + " · " + signal + " · " + UiText("10-bit 输出。","10-bit output.");
+                    detail += " OpenSVPFlow · " + backend + " · " + signal + " · " + (info.PixelFormat=="yuv420p12le"?UiText("12-bit 输入 → 10-bit 输出。","12-bit input -> 10-bit output."):UiText("10-bit 输出。","10-bit output."));
                 }
                 if (preserve && (av1 || hevc) && (lut || color))
                     detail += " " + UiText("调色/LUT使用高位深HDR路线；外部LUT的输入和输出应匹配源HDR色域与传递函数。", "Color/LUT use the high-depth HDR route; external LUT input and output must match the source HDR color domain.");

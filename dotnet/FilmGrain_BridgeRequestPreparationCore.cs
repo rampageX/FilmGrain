@@ -10,7 +10,8 @@ namespace FilmGrainStudioPreview
         internal static bool SupportsHighDepthSvpHdr(MediaProbeInfo info)
         {
             return info != null && info.IsHdr && !info.IsInterlaced &&
-                info.PixelFormat == "yuv420p10le" && info.ColorPrimaries == "bt2020" &&
+                (info.PixelFormat == "yuv420p10le" || (info.PixelFormat=="yuv420p12le" &&
+                    (info.ColorRange=="pc" || info.ColorRange=="tv"))) && info.ColorPrimaries == "bt2020" &&
                 (info.ColorTransfer == "smpte2084" || info.ColorTransfer == "arib-std-b67") &&
                 info.ColorSpace == "bt2020nc";
         }
@@ -90,14 +91,31 @@ namespace FilmGrainStudioPreview
                 if(!state.TryGetValue("FG_SVP_HDR_BACKEND",out backend)||string.IsNullOrEmpty(backend))backend="GPU16";
                 if(backend!="GPU16" && backend!="CPU10")
                 {reason="OpenSVPFlow HDR10 renderer must be GPU16 or CPU10";return false;}
-                string hdrFlag;
-                if(!state.TryGetValue("FG_SVP_HDR10",out hdrFlag) || hdrFlag!="1")
+                bool input12=info.PixelFormat=="yuv420p12le";
+                string depth=input12?"12":"";
+                string range=input12?info.ColorRange:"";
+                string transfer=input12?info.ColorTransfer:"";
+                if(Get(state,"FG_SVP_HDR10")!="1" || Get(state,"FG_SVP_HDR_SOURCE_DEPTH")!=depth ||
+                    Get(state,"FG_SVP_HDR12_RANGE")!=range || Get(state,"FG_SVP_HDR12_TRANSFER")!=transfer)
                 {
                     if(normalized==null)normalized = new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                     normalized["FG_SVP_HDR10"]="1";
+                    if(input12)
+                    {
+                        normalized["FG_SVP_HDR_SOURCE_DEPTH"]=depth;
+                        normalized["FG_SVP_HDR12_RANGE"]=range;
+                        normalized["FG_SVP_HDR12_TRANSFER"]=transfer;
+                    }
+                    else
+                    {
+                        normalized.Remove("FG_SVP_HDR_SOURCE_DEPTH");
+                        normalized.Remove("FG_SVP_HDR12_RANGE");
+                        normalized.Remove("FG_SVP_HDR12_TRANSFER");
+                    }
                 }
                 notice += (notice.Length>0?Environment.NewLine:"") + "[Native .NET] OpenSVPFlow " + (info.ColorTransfer == "arib-std-b67" ? "HLG experimental" : "HDR10") + ": 8-bit motion analysis + " +
                     (backend == "CPU10" ? "10-bit CPU render" : "16-bit GPU render") + " + 10-bit output; no SDR conversion.";
+                if(input12)notice+=" [RL-R02k] 12-bit "+range.ToUpperInvariant()+" input -> "+(backend=="CPU10"?"P10 before CPU10 render":"P16 GPU render without intermediate P10")+" -> P10 output; quantization to 10-bit is intentional.";
                 return true;
             }
             return true;

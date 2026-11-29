@@ -122,6 +122,12 @@ public static class RouteRuntimeAdapter {
                     Set(media,"ColorRange","unknown");
                     CheckHdrPolicy(media,mode,policy,"NVENC_AI","PROCEDURAL",true,preserve,true,false,false);
                     Set(media,"ColorRange","tv");Set(media,"PixelFormat","yuv420p12le");
+                    CheckHdrPolicy(media,mode,policy,"SVP","PROCEDURAL",true,false,sdr,false,!sdr);
+                    Set(media,"ColorRange","pc");
+                    CheckHdrPolicy(media,mode,policy,"SVP","PROCEDURAL",true,false,sdr,false,!sdr);
+                    Set(media,"ColorRange","unknown");
+                    CheckHdrPolicy(media,mode,policy,"SVP","PROCEDURAL",true,preserve,true,false,false);
+                    Set(media,"ColorRange","tv");Set(media,"PixelFormat","yuv420p16le");
                     CheckHdrPolicy(media,mode,policy,"SVP","PROCEDURAL",true,preserve,true,false,false);
                     Set(media,"PixelFormat","yuv420p10le");Set(media,"FieldOrder","tt");
                     CheckHdrPolicy(media,mode,policy,"NVENC_FRUC","PROCEDURAL",true,false,sdr,true,false);
@@ -351,6 +357,58 @@ public static class RouteRuntimeAdapter {
         }
         Console.WriteLine("PASS RL-R02g PC/TV HDR Overlay source, composition, HLG finish, VUI and guards (no GPU)");
     }
+    static void Svp12Contract(string exe){
+        string root=Path.Combine(Path.GetTempPath(),"FGS_R02k & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try{
+            string svp=Path.Combine(root,"_OpenSVPFlow"),plugins=Path.Combine(svp,"Plugins"),scripts=Path.Combine(svp,".venv","Scripts");
+            Directory.CreateDirectory(plugins);Directory.CreateDirectory(scripts);
+            foreach(string name in new[]{"svpflow1_vs.dll","svpflow2_vs.dll"})File.WriteAllText(Path.Combine(plugins,name),"contract only");
+            File.WriteAllText(Path.Combine(scripts,"vspipe.exe"),"contract only");
+            File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),"_OpenSVPFlow","FilmGrain_OpenSVPFlow.vpy"),Path.Combine(svp,"FilmGrain_OpenSVPFlow.vpy"));
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            string input=Path.Combine(root,"input.mp4");
+            File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
+            object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+            Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24/1");Set(m,"Duration","8");
+            Set(m,"PixelFormat","yuv420p12le");Set(m,"FieldOrder","progressive");Set(m,"SampleAspectRatio","1:1");
+            Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");
+            Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);Set(caps,"GpuName","NVIDIA GeForce RTX 4080");
+            var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","PROCEDURAL"},
+                {"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},
+                {"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","PRESERVE"},
+                {"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"},{"FG_FILM_BORDER_MODE","OFF"},
+                {"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","SVP"},{"FG_INTERPOLATION_TARGET_FPS","48/1"}};
+            foreach(string trc in new[]{"smpte2084","arib-std-b67"})foreach(string range in new[]{"pc","tv"})foreach(string backend in new[]{"GPU16","CPU10"}){
+                Set(m,"ColorTransfer",trc);Set(m,"ColorRange",range);state["FG_SVP_HDR_BACKEND"]=backend;
+                object[] resolved={m,state,null,"",""};
+                HdrRequire((bool)Static("SharedInterpolationBypassCore","TryResolve",5).Invoke(null,resolved),"R02k shared HDR policy");
+                var normalized=(IDictionary<string,string>)resolved[2];
+                HdrRequire(normalized["FG_SVP_HDR_SOURCE_DEPTH"]=="12"&&normalized["FG_SVP_HDR12_RANGE"]==range&&normalized["FG_SVP_HDR12_TRANSFER"]==trc,"R02k real source signal");
+                object[] again={m,normalized,null,"",""};
+                HdrRequire((bool)Static("SharedInterpolationBypassCore","TryResolve",5).Invoke(null,again)&&again[2]==null,"R02k policy recursion converges");
+                string signal=(string)Static("SharedSvpCore","Hdr12InputSignal",1).Invoke(null,new object[]{normalized});
+                object[] args={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,args),"R02k prepare: "+args[6]);
+                object req=Read(args[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                    string graph=av[av.IndexOf("-filter_complex")+1];
+                    HdrRequire(graph.StartsWith("[0:v:0]"+signal)&&graph.Contains("format=p010le")&&
+                        av[av.LastIndexOf("-color_range")+1]==range&&av[av.LastIndexOf("-color_trc")+1]==trc,"R02k consumer and VUI: "+graph);
+                    object stage=null;foreach(object st in (IEnumerable)Read(req,"DirectStages"))if(!String.IsNullOrEmpty((string)Read(st,"PipeProducerArguments")))stage=st;
+                    HdrRequire(stage!=null,"R02k producer missing");
+                    var tok=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"PipeProducerArguments")});
+                    HdrRequire(tok.Contains("hdr_source_depth=12")&&tok.Contains("hdr_source_range="+range)&&tok.Contains("hdr_source_transfer="+trc)&&tok.Contains("hdr_backend="+backend),"R02k actual producer contract");
+                    Set(m,"PixelFormat","yuv420p10le");
+                    object[] p10={m,normalized,null,"",""};
+                    HdrRequire((bool)Static("SharedInterpolationBypassCore","TryResolve",5).Invoke(null,p10)&&!((IDictionary<string,string>)p10[2]).ContainsKey("FG_SVP_HDR_SOURCE_DEPTH"),"R02k stale P12 state reset");
+                    Set(m,"PixelFormat","yuv420p12le");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+            }
+        }finally{Directory.Delete(root,true);}
+        Console.WriteLine("PASS RL-R02k P12 HDR source, actual OpenSVPFlow producer, Main10 consumer, guards (no GPU)");
+    }
     static void PcSdrPreviewContract(){
         object m=New("MediaProbeInfo");
         Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);
@@ -510,6 +568,7 @@ public static class RouteRuntimeAdapter {
         BorderHdrRangeContract(exe);
         BorderSdrAiRangeContract(exe);
         PcSdrPreviewContract();
+        Svp12Contract(exe);
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
