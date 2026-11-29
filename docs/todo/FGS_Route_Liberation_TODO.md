@@ -488,3 +488,4 @@
 
 ### RL-R03g · A08e · N6K3
 - L0：GPU Normalized LUT 在普通 AUTO+Plate 原受空 fpsFilter 门槛，不能仅解除限制（原 GPU 图忽略 fpsFilter）。仅无 Resize/Crop/调色/插帧/硬解的普通 SDR HEVC Native Plate，复用 AUTO 解析和 G04c canonical GPU LUT，将已有 fpsFilter 前置于 NormalizedFilter，采样图同样保留 fps，Plate 用同 target，输出标签及时间轴保持。GUI Plate 提示用共享资格及 canonical 检测；CPU LUT、能力不足、其它组合保留旧路线。真实生产契约对比 SOURCE 23.976 与 AUTO 29.97->23.976 图，除 fps 前缀及随机 CUBE 文件名外一致，覆盖 TV/PC、CPU 和能力不足。首测 1080p SDR 29.97、AUTO、GPU LUT 75%、Plate 80%、无 Resize/Crop，预判直通后编码 8 秒并看色彩。Windows CI 待验。
+- L2 PASS：Windows run 46291534591、生产 ad994c610c81606e293e4712c0ec3eb1b86b94e4，编译及全部生产契约通过；Artifact 15322680845，SHA256 b96fbcf188716bfd655b059942b739448fca3cb541ce4fba7bdfd9b390c6ef45。内部 EXE hash 尚未独立下载复核。下一步 N6K3 AUTO + GPU LUT + Plate 29.97 单文件预判及 L3，A08e 未关闭。
