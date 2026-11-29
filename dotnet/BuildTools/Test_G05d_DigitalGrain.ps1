@@ -1,0 +1,71 @@
+﻿param([string]$Exe=(Join-Path $PSScriptRoot '..\..\FilmGrain_Studio.exe'))
+$ErrorActionPreference='Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Reflection;
+using System.Collections.Generic;
+public static class G05dAudit {
+    const BindingFlags S=BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static;
+    const BindingFlags M=BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance;
+    static Assembly a;
+    static Type T(string n){return a.GetType("FilmGrainStudioPreview."+n,true);}
+    static object New(string n){return Activator.CreateInstance(T(n),true);}
+    static void Set(object o,string n,object v){o.GetType().GetField(n,M).SetValue(o,v);}
+    static void Prop(object o,string n,object v){o.GetType().GetProperty(n,M).SetValue(o,v,null);}
+    static object Read(object o,string n){return o.GetType().GetProperty(n,M).GetValue(o,null);}
+    static void Must(bool ok,string msg){if(!ok)throw new Exception(msg);}
+    public static void Run(string exe){
+        a=Assembly.LoadFrom(exe);
+        var t=T("G05dDigitalGrainCore");var route=t.GetMethod("RouteReason",S);var shader=t.GetMethod("Shader",S);
+        object m=New("MediaProbeInfo"),c=New("HardwareCapabilitySnapshot"),frame=New("CinematicFramePlan"),resize=New("ResizePlan");
+        Set(m,"HasVideo",true);Set(m,"Width",3840);Set(m,"Height",2160);Set(m,"AvgFrameRate","24/1");Set(m,"Duration","145");Set(m,"ColorSpace","bt709");Set(m,"ColorRange","tv");Set(m,"PixelFormat","yuv420p");Set(m,"ColorTransfer","bt709");
+        Prop(c,"Ready",true);Prop(c,"HevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+        var s=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","PROCEDURAL"},{"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},{"FG_BITRATE","25000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","PRESERVE"},{"FG_PROC_STRENGTH","55"},{"FG_FILM_BORDER_MODE","OFF"},{"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"}};
+        Func<string> why=delegate{return (string)route.Invoke(null,new[]{m,c,s,frame,resize});};
+        Must(why()=="","Ordinary SDR excluded: "+why());
+        foreach(string range in new[]{"tv","pc",""})foreach(string matrix in new[]{"bt709","smpte170m",""})foreach(string depth in new[]{"yuv420p","yuv420p10le","yuvj420p"}){
+            Set(m,"ColorRange",range);Set(m,"ColorSpace",matrix);Set(m,"PixelFormat",depth);Set(m,"FieldOrder","");Set(m,"ColorTransfer","");Set(m,"SampleAspectRatio","4:3");Set(m,"AvgFrameRate","30000/1001");
+            Prop(c,"GpuName","NVIDIA T600");Must(why()=="","Metadata/model gate: "+why());
+        }
+        Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");Set(m,"PixelFormat","yuv420p");
+        string full=(string)shader.Invoke(null,new object[]{m,3840,2160,30});
+        Must(full.Contains("0.30*(182.0")&&full.Contains("(alpha8-0.0)*255.0/255.0")&&full.Contains("//!WIDTH 5120")&&!full.Contains("@"),"PC shader parameters");
+        Set(m,"ColorRange","tv");string tv=(string)shader.Invoke(null,new object[]{m,1920,1080,55});
+        Must(tv.Contains("0.55*(182.0")&&tv.Contains("(alpha8-16.0)*255.0/219.0")&&tv.Contains("//!WIDTH 2560")&&!tv.Contains("@"),"TV shader parameters");
+        foreach(var kv in new Dictionary<string,string>{{"FG_MODE","H264"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","FGSIM"},{"FG_SVP_INTERPOLATE","1"},{"FG_GPU_DECODE","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","DARK_STATIC"},{"FG_LUT_PATH","a.cube"}}){
+            string old;bool had=s.TryGetValue(kv.Key,out old);s[kv.Key]=kv.Value;Must(why()!="","Protected graph admitted: "+kv.Key);if(had)s[kv.Key]=old;else s.Remove(kv.Key);
+        }
+        Set(m,"ColorTransfer","smpte2084");Must(why()!="","HDR admitted");Set(m,"ColorTransfer","");Set(m,"FieldOrder","tt");Must(why()!="","Interlaced graph admitted");Set(m,"FieldOrder","");
+        // Real NativeHevcCore.TryPrepare call; fake tool files only to construct the plan, no GPU execution.
+        string root=Path.Combine(Path.GetTempPath(),"FGS_G05d & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try {
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"plan only");
+            File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"plan only");
+            string input=Path.Combine(root,"source & ( ) ^ % ! \u6d4b\u8bd5.mp4");File.WriteAllText(input,"plan only");
+            Set(m,"ColorSpace","");Set(m,"ColorRange","");Set(m,"ColorTransfer","");Set(m,"ColorPrimaries","");
+            object[] p={root,input,m,s,c,null,""};
+            Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"Native prepare: "+p[6]);
+            object req=Read(p[5],"ExecutionRequest");
+            var args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+            string graph=args[args.IndexOf("-filter_complex")+1];
+            Must(graph.Contains("libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_")&&graph.EndsWith(",hwupload=derive_device=cuda[vout]")&&!graph.Contains("hwdownload")&&!args.Contains("-pix_fmt"),"Actual production GPU graph/encoder contract");
+            Must(args[args.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"Vulkan flags");
+            Must(args.Contains(input)&&args.Contains("0:a?")&&args.Contains("copy")&&args.Contains("main10"),"Source/audio/encoder semantics");
+            var tmp=(IList<string>)Read(req,"TemporaryFiles");Must(tmp.Count==1&&File.Exists(tmp[0]),"Hook staging/ownership");
+            Must(((string)Read(req,"PixelGrainFullFilter")).Contains("hwdownload,format=p010le"),"Grain preview must retain CPU-readable output");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            Must(!File.Exists(tmp[0]),"Hook cleanup");
+            // Protected path: different output configuration, existing CPU grain graph.
+            s["FG_GPU_DECODE"]="1";p=new object[]{root,input,m,s,c,null,""};
+            Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"Protected prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+            Must(graph.Contains("noise=c0s=100:c0f=t+u")&&args.Contains("-pix_fmt")&&!graph.Contains("__FGS_G05D_"),"Original CPU path changed");
+        } finally {Directory.Delete(root,true);}
+        Console.WriteLine("PASS G05d route, shader parameters, actual NativeHevcCore graph, special paths and cleanup. GPU execution pending.");
+    }
+}
+'@
+[G05dAudit]::Run((Resolve-Path -LiteralPath $Exe).Path)
