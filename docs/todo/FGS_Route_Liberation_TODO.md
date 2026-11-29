@@ -239,3 +239,9 @@
 
 - Windows CI 46251361415 / commit `82c249cd1510e543bf26acd55cae5b3c6eb4f508`，L1/L2 PASS。实机 `Results_RL_Lut_8891466b2f74.zip`，CPU/GPU 同一 EXE SHA256 `c2c2c249572be6a827fc61dd3ea77d6936ecfc4b355e301fc4b0640be0685a81`、FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`。CPU_TETRAHEDRAL / GPU_NORMALIZED 实际执行，HEVC Main10、180帧、BT.709 PC、SAR、音频 Packet SHA256、相对 PTS 误差0 ms均通过。编码前无损 PSNR Y/U/V/avg 51.461450/49.973487/47.653321/50.315365 dB，达到初筛门槛。用户确认视觉通过，人工 PASS。A02 的完整标注 BT.709 PC 独立 LUT 子项 PASS，不重复编码。
 - 下一步 R01e：先核对 BT.601 已标注素材及缺失矩阵时 CPU 精确路线的实际 swscale 色彩选择，区分输入矩阵与输出矩阵；需要转换而非仅重标记时保留原路线直到有证据。PC LUT+Plate、A03 缺失标签及 A02 BT.601 仍待验收；四档预览人工检查未单独执行。未创建分支、PR 或发布。
+
+### RL-R01e 用户决策（2026-11-29）
+
+- 用户明确简化 SDR 缺失色彩标签策略：矩阵、原色、传输缺失或 unknown/unspecified 统一按 BT.709 解释缺失项；缺失范围默认 TV，显式 PC 或 yuvj 格式按 Full Range。记录日志即可，不弹窗、不额外探测、不因分辨率推断 BT.601、不因标签缺失降级。保留明确的有效标签，HDR PQ/HLG 不变，不改源文件。该规则同步 AGENTS，取代上一节优先研究 BT.601 的计划。
+- 既有可检索实机记录未发现明确 BT.601/smpte170m/bt470bg 标注样本。A02 的明确 BT.601 LUT 扩展降优先级，暂保留原 CPU 精确路线，不安排专项实机测试；不能把已知 BT.601 当作未知 BT.709。相关 RL-R02 项亦不为 BT.601 单独扩矩阵。
+- 唯一下一步 R01e：优先 A03，统一共享缺失标签解释、日志与 GPU LUT 准入，GUI/CLI、四档预览一致；只验证一个未标注 SDR 代表例及必要静态正反例，不重复 K9P4。此次仅调整规则和计划，无生产代码、CI、PR 或发布变动。
