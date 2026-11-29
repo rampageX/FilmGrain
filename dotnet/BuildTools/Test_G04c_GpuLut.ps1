@@ -36,7 +36,10 @@ public static class G04cAudit {
             if(range!="tv"||matrix!="bt709")Must(!ok(),"Normalized LUT color gate removed");
         }
         Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");
+        Set(m,"PixelFormat","yuvj420p");Must(plateOk(),"Full-range legacy 420 Plate excluded");Must(!ok(),"LUT admitted legacy full-range 420");
         s["FG_LUT_PATH"]="test.cube";Must(!plateOk(),"PC + LUT admitted");s.Remove("FG_LUT_PATH");
+        Set(m,"PixelFormat","yuv444p");Must(!plateOk(),"Unverified 444 admitted");
+        Set(m,"PixelFormat","yuv420p10le");
         s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(plateOk(),"Retired pixel-strength state must not alter route");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
         Prop(c,"GpuName","NVIDIA T600");Must(!plateOk(),"Unverified adapter admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         Set(m,"SampleAspectRatio","4:3");Must(!plateOk(),"SAR gate unexpectedly changed");Set(m,"SampleAspectRatio","1:1");

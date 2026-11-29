@@ -141,7 +141,7 @@ namespace FilmGrainStudioPreview
                 !OrdinaryRouteEligible(c,s))return false;
             if(!string.IsNullOrEmpty(Get(s,"FG_LUT_PATH")))return MediaEligible(m);
             return m!=null&&m.HasVideo&&!m.IsHdr&&!m.IsInterlaced&&Known(m.FieldOrder,"progressive")&&
-                (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
+                (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuvj420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
                 (string.IsNullOrEmpty(m.SampleAspectRatio)||m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A")&&
                 m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0;
         }

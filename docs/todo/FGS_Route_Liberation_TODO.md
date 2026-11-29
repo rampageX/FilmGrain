@@ -194,3 +194,8 @@
 
 - Windows run 46246119497 编译、runner、适配器通过，但 G04c 新增契约失败：Partial pixel blend admitted。下载结果包核对。重新读取生产 `PixelGrainStrengthCore.Read`，确认相对像素颗粒强度早已退役，始终返回100；旧保存值不会改变处理图。A12 审查项标为 Not applicable（已退役），E05 不再以该项为预判缺口。撤销多余检查，契约反而保证旧值不影响现有生产图。原先审计判断错误；不改真实 Plate strength。
 - A06 独立普通 Plate transport 变更仍保留。重新触发 CI，尚未通过实机。
+
+### RL-R01a 首次实机与 F8P3 修正
+
+- Windows CI 46246292355 通过，用户首轮 BASE 真实编码通过：1080p SDR PC H264、yuvj420p、30 FPS、10 秒、300 帧，HEVC Main10 PC BT.709，PTS 最大误差 0.333 ms；源无音频，音频校验不适用。候选仅在硬件探测之后被 plan gate 拦截，正式编码未执行。A05 的历史格式白名单遗漏 yuvj420p，非 CUDA 执行失败。只在纯 Plate transport 增补 yuvj420p，不改 LUT、其他格式或 GPU/SAR 门槛。扩充实际生产图契约及负例。
+- 候选重测使用既有 BASE 证据，读取用户本地上次结果 ZIP，核验原版 EXE 指纹、源/Plate/FFmpeg/FFprobe SHA256、旧结果；只执行一例新候选。GPU/驱动身份在新日志对照，不开启通用缓存。旧 BASE 视频留本地供视觉比较。用户实机轮次 1，候选未验收。

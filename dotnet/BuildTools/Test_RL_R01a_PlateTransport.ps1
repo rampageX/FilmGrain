@@ -38,7 +38,8 @@ public static class RlPlateAudit {
    Set(m,"PixelFormat","yuv420p");Set(m,"FieldOrder","progressive");Set(m,"SampleAspectRatio","1:1");
    Prop(c,"Ready",true);Prop(c,"HevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
    var s=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},{"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","PRESERVE"},{"FG_HEVC_GRAIN_PATH",plate},{"FG_FILM_BORDER_MODE","OFF"},{"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"}};
-   foreach(string range in new[]{"pc",""}){
+   foreach(string format in new[]{"yuv420p","yuvj420p"})foreach(string range in new[]{"pc",""}){
+    Set(m,"PixelFormat",format);
     Set(m,"ColorRange",range);Set(m,"ColorSpace",range=="pc"?"bt709":"");Set(m,"ColorPrimaries",range=="pc"?"bt709":"");Set(m,"ColorTransfer",range=="pc"?"bt709":"");
     // T600 identity deliberately selects the existing transport for graph comparison; no hardware run.
     Prop(c,"GpuName","NVIDIA T600");List<string> old=Plan(root,input,m,c,s);

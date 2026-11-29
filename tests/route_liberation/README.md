@@ -28,3 +28,5 @@ Optional --plate and --lut select explicit assets. Stable FFmpeg is auto-located
 ## R01a first A/B smoke
 
 Extract the Windows smoke ZIP into an isolated directory. Run Start_RL_R01a_K6T9.cmd, choose one existing <=12s 1080p SDR PC or untagged clip and matching 1080p Plate. The baseline must be the installed v5.1.11 EXE; candidate is bundled. Return the Results_RL_Batch ZIP, not the source video. The first baseline case must pass before the candidate dispatches. The candidate route is a new pure Plate transport only; compare the two local outputs visually. CI proves graph/contract only. No temperature telemetry or full matrix.
+
+R01a F8P3 retry: use the new Start_RL_R01a_F8P3.cmd and select the previous Results_RL_Batch ZIP. No baseline encode is repeated. The retry verifies prior BASE evidence and the exact source, Plate and tool hashes, then runs only the candidate. Previous GPU/driver identity must still be compared with the new run. Original BASE output remains in its original directory. Do not treat this explicit retry as a general cache.
