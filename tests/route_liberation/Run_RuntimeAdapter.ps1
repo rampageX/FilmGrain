@@ -5,11 +5,12 @@
     [string]$InputFile,
     [string]$Ffmpeg,
     [string]$Plate='',
-    [string]$Lut=''
+    [string]$Lut='',
+    [ValidateSet('any','plate-direct','plate-existing')][string]$ExpectRoute='any'
 )
 $ErrorActionPreference='Stop'
 $source=Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs'
 Add-Type -TypeDefinition ([IO.File]::ReadAllText($source))
 $resolved=(Resolve-Path -LiteralPath $Exe).Path
 if($SelfTest){[RouteRuntimeAdapter]::SelfTest($resolved);exit 0}
-[RouteRuntimeAdapter]::Run($resolved,$Root,$InputFile,$Ffmpeg,$Plate,$Lut)
+[RouteRuntimeAdapter]::Run($resolved,$Root,$InputFile,$Ffmpeg,$Plate,$Lut,$ExpectRoute)

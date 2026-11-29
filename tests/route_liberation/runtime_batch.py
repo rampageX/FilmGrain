@@ -1,0 +1,105 @@
+"""Sequential runtime cases with a mandatory first-case gate. No commands from JSON."""
+import argparse
+import json
+import re
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import uuid
+import zipfile
+
+import route_benchmark as rb
+
+HERE = Path(__file__).resolve().parent
+
+
+def validate_plan(data):
+    if data.get("schema") != 1 or not isinstance(data.get("cases"), list) or not data["cases"]:
+        raise ValueError("invalid/empty runtime plan")
+    if len(data["cases"]) > 12:
+        raise ValueError("split oversized runtime batch; maximum 12 cases")
+    seen = set()
+    for row in data["cases"]:
+        cid = row["id"]
+        if not re.fullmatch("[A-Za-z0-9_-]+",cid) or cid in seen:
+            raise ValueError("invalid/duplicate case id")
+        seen.add(cid)
+        if not row.get("source") or row.get("label") not in {"baseline","candidate"}:
+            raise ValueError("missing source or label")
+        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing"}:
+            raise ValueError("unknown route expectation")
+        if row.get("expect_route","any").startswith("plate-") and not row.get("plate"):
+            raise ValueError("missing Plate")
+        if set(row)-{"id","source","label","expect_route","plate","lut"}:
+            raise ValueError("unknown case fields")
+    return data["cases"]
+
+
+def gated(cases, dispatch):
+    results = []
+    for row in cases:
+        if results and results[-1]["status"] != "PASS":
+            results.append({"id":row["id"],"status":"NOT_RUN","reason":"earlier case did not pass"})
+            continue
+        try:
+            result = dispatch(row)
+            if result.get("status") not in {"PASS","FAIL","BLOCKED"}:
+                raise ValueError("invalid result status")
+            results.append(dict(result,id=row["id"]))
+        except (Exception,KeyboardInterrupt) as exc:
+            results.append({"id":row["id"],"status":"FAIL","reason":repr(exc)})
+    return results
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--manifest",type=Path,required=True)
+    p.add_argument("--baseline",type=Path)
+    p.add_argument("--candidate",type=Path)
+    p.add_argument("--ffmpeg",type=Path)
+    p.add_argument("--out",type=Path,default=Path.cwd()/"RouteBenchmarkResults")
+    p.add_argument("--run",action="store_true")
+    a=p.parse_args()
+    cases=validate_plan(json.loads(a.manifest.read_text(encoding="utf-8-sig")))
+    if not a.run:
+        print(json.dumps({"status":"NOT_RUN","cases":cases},ensure_ascii=True,indent=2))
+        return 0
+    root=a.out.resolve()/("Results_RL_Batch_"+uuid.uuid4().hex[:12])
+    root.mkdir(parents=True,exist_ok=False)
+    cancel=threading.Event()
+    def dispatch(row):
+        exe=a.baseline if row["label"]=="baseline" else a.candidate
+        if exe is None or not exe.is_file():
+            return {"status":"BLOCKED","reason":"selected executable missing"}
+        case=root/row["id"]
+        case.mkdir()
+        argv=[sys.executable,HERE/"runtime_smoke.py","--run","--exe",exe.resolve(),
+              "--source",Path(row["source"]).resolve(),"--out",case,
+              "--expect-route",row.get("expect_route","any")]
+        for key in ("plate","lut"):
+            if row.get(key):argv += ["--"+key,Path(row[key]).resolve()]
+        if a.ffmpeg:argv+=["--ffmpeg",a.ffmpeg.resolve()]
+        p=rb.run_process(argv,Path.cwd(),root/(row["id"]+".log"),900,cancel)
+        files=list(case.glob("Results_*.zip"))
+        if len(files)!=1:
+            return {"status":"FAIL","reason":"missing unique case diagnostics","process":p}
+        with zipfile.ZipFile(files[0]) as z:
+            summary=json.loads(z.read("summary.json"))
+        ok=p["status"]=="PASS" and summary.get("status")=="PASS" and summary.get("gpu")=="PASS"
+        return {"status":"PASS" if ok else "FAIL","summary":summary,"archive":str(files[0].relative_to(root))}
+    results=gated(cases,dispatch)
+    status="PASS" if all(x["status"]=="PASS" for x in results) else "FAIL"
+    summary={"schema":1,"status":status,"visual":"NOT_RUN","results":results,"manifest_sha256":rb.sha256(a.manifest)}
+    (root/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
+    archive=root.with_suffix(".zip")
+    with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(root.glob("*.log")):z.write(f,f.name)
+        z.write(root/"summary.json","summary.json")
+        for f in sorted(root.glob("*/Results_*.zip")):z.write(f,str(f.relative_to(root)))
+    print("Results:",archive)
+    return 0 if status=="PASS" else 1
+
+
+if __name__=="__main__":
+    sys.exit(main())

@@ -98,7 +98,7 @@ public static class RouteRuntimeAdapter {
         if(state["FG_MODE"]!="HEVC"||state["FG_GRAIN_ENABLED"]!="0")throw new Exception("Production environment adapter failed");
         Console.WriteLine("PASS RL-R00b production adapter binding (no GPU, no execution)");
     }
-    public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut){
+    public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         asm=Assembly.LoadFrom(exe);
         root=Path.GetFullPath(root);
         if(!Inside(input,root))throw new ArgumentException("Input must be an isolated copy");
@@ -150,6 +150,7 @@ public static class RouteRuntimeAdapter {
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         // Never use the live FGS configuration. No forced capability flags.
         state["FG_ENCODE_PREVIEW"]="0";
+        state["FG_KEEP_FAILED"]="0";
         state["FG_LUT_PROCESSING_MODE"]="GPU";
         object[] prepare={root,input,media,state,caps,false,null,""};
         if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,prepare))
@@ -163,6 +164,15 @@ public static class RouteRuntimeAdapter {
             if(Read(req,"ContinueAfterStages")!=null)throw new InvalidOperationException("Deferred stage not supported by R00b smoke adapter");
             if(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace<2L*1024*1024*1024)
                 throw new IOException("Insufficient isolated test workspace (2 GiB)");
+            var args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+            if(args==null||!args.Contains("hevc_nvenc"))throw new InvalidOperationException("Production plan is not HEVC NVENC");
+            int graphIndex=args.IndexOf("-filter_complex");
+            string graph=graphIndex>=0&&graphIndex+1<args.Count?args[graphIndex+1]:"";
+            bool direct=graph.Contains("hwupload=derive_device=cuda");
+            if(expectRoute.StartsWith("plate-")&&!graph.Contains("blend_vulkan"))
+                throw new InvalidOperationException("Expected Plate graph is absent; encoding NOT_RUN");
+            if(expectRoute=="plate-direct"&&!direct || expectRoute=="plate-existing"&&direct)
+                throw new InvalidOperationException("Expected Plate route differs from plan; encoding NOT_RUN");
             Console.WriteLine("PLAN="+Read(req,"ExecutionNotice"));
             Console.WriteLine("PLANNED_OUTPUT="+outputs[0]);
             foreach(object stage in (IEnumerable)(Read(req,"DirectStages")??new object[0]))

@@ -1,5 +1,6 @@
 import unittest
-from runtime_smoke import short_sample, verify
+from runtime_smoke import short_sample, verify, verify_packets, actual_route
+from runtime_batch import gated, validate_plan
 
 
 def sample(codec="h264", pix="yuv420p"):
@@ -19,3 +20,35 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):verify(a,b)
         a["format"]["duration"]="13"
         self.assertFalse(short_sample(a))
+
+    def test_packet_timeline_and_audio_payload(self):
+        a={"streams":[{"index":0,"codec_type":"video","time_base":"1/90000"},
+                      {"index":1,"codec_type":"audio","time_base":"1/48000"}]}
+        b={"streams":[{"index":2,"codec_type":"video","time_base":"1/1000"},
+                      {"index":3,"codec_type":"audio","time_base":"1/1000"}]}
+        ap=[{"stream_index":0,"pts":9000,"dts":5400},{"stream_index":0,"pts":12600,"dts":9000},
+            {"stream_index":1,"pts":4800,"dts":4800,"data_hash":"a"},{"stream_index":1,"pts":5760,"dts":5760,"data_hash":"b"}]
+        bp=[{"stream_index":2,"pts":0,"dts":-40},{"stream_index":2,"pts":40,"dts":0},
+            {"stream_index":3,"pts":0,"dts":0,"data_hash":"a"},{"stream_index":3,"pts":20,"dts":20,"data_hash":"b"}]
+        self.assertEqual(verify_packets(a,b,ap,bp)["packet_timeline"],"PASS")
+        bp[-1]["pts"]=40
+        with self.assertRaises(ValueError):verify_packets(a,b,ap,bp)
+        bp[-1]["pts"]=20
+        bp[-1]["data_hash"]="changed"
+        with self.assertRaises(ValueError):verify_packets(a,b,ap,bp)
+
+    def test_actual_route_and_batch_stop(self):
+        plan="STAGE=hevc_nvenc blend_vulkan hwupload=derive_device=cuda"
+        with self.assertRaises(ValueError):actual_route(plan,"plate-direct")
+        log=plan+"\n[Process] args=hevc_nvenc blend_vulkan hwupload=derive_device=cuda"
+        self.assertEqual(actual_route(log,"plate-direct"),"VULKAN_CUDA_DIRECT")
+        with self.assertRaises(ValueError):actual_route(log,"plate-existing")
+        calls=[]
+        cases=[{"id":str(i),"label":"candidate","source":"short.mp4"} for i in range(3)]
+        validate_plan({"schema":1,"cases":cases})
+        def dispatch(r):
+            calls.append(r["id"])
+            return {"status":"FAIL"}
+        self.assertEqual([r["status"] for r in gated(cases,dispatch)],["FAIL","NOT_RUN","NOT_RUN"])
+        self.assertEqual(calls,["0"])
+        with self.assertRaises(ValueError):validate_plan({"schema":1,"cases":cases+[cases[0]]})

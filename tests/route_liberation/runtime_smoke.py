@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+from fractions import Fraction
 import os
 from pathlib import Path
 import shutil
@@ -60,6 +61,74 @@ def verify(source, output):
             "packet_timeline": "NOT_RUN", "visual": "NOT_RUN"}
 
 
+def packets(path, ffprobe):
+    p = subprocess.run([str(ffprobe), "-v", "error", "-show_packets", "-show_data_hash", "sha256",
+                        "-show_entries", "packet=stream_index,pts,dts,duration,data_hash",
+                        "-of", "json", str(path)], capture_output=True, timeout=60,
+                       check=True, shell=False)
+    return json.loads(p.stdout)["packets"]
+
+
+def packet_timeline(report, rows):
+    tracks = [s for s in report["streams"] if s["codec_type"] in {"video", "audio"}]
+    data = []
+    for s in tracks:
+        base = Fraction(s["time_base"])
+        pp = [p for p in rows if p["stream_index"] == s["index"]]
+        if not pp or any(p.get("pts") in (None, "N/A") for p in pp):
+            raise ValueError("packet PTS absent")
+        pts = [int(p["pts"]) * base for p in pp]
+        dts = [int(p["dts"]) * base for p in pp if p.get("dts") not in (None, "N/A")]
+        if any(b < a for a, b in zip(dts, dts[1:])):
+            raise ValueError("packet DTS regressed")
+        data.append((s["codec_type"], sorted(pts),
+                     [p.get("data_hash") for p in pp], base))
+    return data
+
+
+def verify_packets(src, dst, src_packets, dst_packets):
+    a, b = packet_timeline(src, src_packets), packet_timeline(dst, dst_packets)
+    av = [t for t in a if t[0] == "video"]
+    bv = [t for t in b if t[0] == "video"]
+    aa = [t for t in a if t[0] == "audio"]
+    ba = [t for t in b if t[0] == "audio"]
+    if len(av) != 1 or len(bv) != 1 or len(aa) != len(ba):
+        raise ValueError("track topology changed")
+    origin_a, origin_b = av[0][1][0], bv[0][1][0]
+    worst = Fraction(0)
+    for x, y in zip(av + aa, bv + ba):
+        if len(x[1]) != len(y[1]):
+            raise ValueError("packet count changed: " + x[0])
+        # Compare each presentation time relative to a common video origin.
+        # Allow rounding in the two container time bases, not arbitrary A/V drift.
+        tolerance = max(Fraction(2,1000), x[3] + y[3])
+        drift = max(abs((p-origin_a)-(q-origin_b)) for p,q in zip(x[1],y[1]))
+        worst = max(worst,drift)
+        if drift > tolerance:
+            raise ValueError("relative PTS changed: %s %.6fs > %.6fs" % (x[0],drift,tolerance))
+        if x[0] == "audio" and (None in x[2] or None in y[2] or x[2] != y[2]):
+            raise ValueError("audio packet hashes changed")
+    return {"packet_timeline":"PASS","audio_packet_hash":"PASS" if aa else "NOT_APPLICABLE",
+            "max_relative_pts_error_seconds":float(worst)}
+
+
+def actual_route(log, expected):
+    # Only check commands emitted by the execution core, not the earlier plan.
+    commands = [line for line in log.splitlines()
+                if "[Process] args=" in line and "hevc_nvenc" in line]
+    if len(commands) != 1:
+        raise ValueError("expected one actual HEVC NVENC command")
+    cmd = commands[0]
+    if expected.startswith("plate-") and "blend_vulkan" not in cmd:
+        raise ValueError("actual Plate filter absent")
+    direct = "hwupload=derive_device=cuda" in cmd
+    if expected == "plate-direct" and not direct:
+        raise ValueError("actual Plate direct route absent")
+    if expected == "plate-existing" and direct:
+        raise ValueError("baseline unexpectedly used direct route")
+    return "VULKAN_CUDA_DIRECT" if direct else "EXISTING"
+
+
 def locate_ffmpeg(explicit):
     if explicit is not None:
         return explicit.resolve(strict=True)
@@ -84,6 +153,7 @@ def main():
     ap.add_argument("--plate", type=Path)
     ap.add_argument("--lut", type=Path)
     ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
+    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing"], default="any")
     ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
     a = ap.parse_args()
     if not a.run:
@@ -94,6 +164,7 @@ def main():
     summary = {"schema": 1, "case_id": "RL-R00b-SMOKE", "status": "FAIL",
                "gpu": "NOT_RUN", "visual": "NOT_RUN", "cache": "disabled"}
     cancel = threading.Event()
+    root = None
     try:
         exe, source = a.exe.resolve(strict=True), a.source.resolve(strict=True)
         ffmpeg = locate_ffmpeg(a.ffmpeg)
@@ -107,13 +178,16 @@ def main():
         root.mkdir()
         inp = root / source.name
         shutil.copy2(source, inp)
+        summary["expect_route"] = a.expect_route
+        if a.expect_route.startswith("plate-") and not plate:
+            raise ValueError("Plate expectation requires --plate")
         summary.update(source_sha256=rb.sha256(inp), exe_sha256=rb.sha256(exe),
                        ffmpeg_sha256=rb.sha256(ffmpeg), ffprobe_sha256=rb.sha256(ffprobe),
                        plate_sha256=rb.sha256(plate) if plate else None, lut_sha256=rb.sha256(lut) if lut else None)
         (folder / "source_probe.json").write_text(json.dumps(before, indent=2), encoding="utf-8")
         args = [rb.powershell_path(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                 "-File", rb.HERE / "Run_RuntimeAdapter.ps1", "-Exe", exe,
-                "-Root", root, "-InputFile", inp, "-Ffmpeg", ffmpeg]
+                "-Root", root, "-InputFile", inp, "-Ffmpeg", ffmpeg, "-ExpectRoute", a.expect_route]
         if plate:
             args += ["-Plate", plate]
         if lut:
@@ -129,7 +203,10 @@ def main():
         after = probe(outputs[0], ffprobe)
         (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
         summary["checks"] = verify(before, after)
-        if list(root.rglob("__FGS_G05D_*.hook")):
+        summary["checks"].update(verify_packets(before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)))
+        summary["actual_route"] = actual_route((folder / "runtime.log").read_text(encoding="utf-8", errors="replace"), a.expect_route)
+        summary["output_sha256"] = rb.sha256(outputs[0])
+        if list(root.rglob("__FGS_G05D_*.hook")) or list(root.rglob("__FGS_G04C_*.cube")):
             raise ValueError("shader residue")
         # Preserve sample for visual review outside ZIP; do not upload media automatically.
         summary["output"] = str(outputs[0])
@@ -138,6 +215,11 @@ def main():
     except (Exception, KeyboardInterrupt) as exc:
         cancel.set()
         summary["error"] = repr(exc)
+        if root is not None and root.is_dir():
+            try:
+                shutil.rmtree(root)
+            except OSError as cleanup:
+                summary["cleanup_error"] = repr(cleanup)
     finally:
         print("Results:", rb.package(folder, summary))
     return 0 if summary["status"] == "PASS" else 1
