@@ -501,3 +501,4 @@
 
 ### RL-R03i · A08g · T8K5
 - L0：BridgeRequestPreparationCore 已把激活的调色配方与基础 LUT 合成 BT.709 33³ LUT（节点限制 [0,1]、强度100），然后清除传统色彩校正开关；原 G04c 共享准入因配方/OriginalLutKey 阻止 GPU Normalized。仅普通 SDR HEVC Native Plate 接入已合成 canonical cube；GUI 预判基于实际配方、文件存在及共享限制，不在 timer 生成 cube，生产必须存在 bridge 标记/100%/校正已消化并通过真实 canonical 校验。复用已验收 FPS/Resize/Crop 顺序，CPU 精确及其它路线保持。调色变换、cube 生成、基础 LUT 合成、HDR 与传统 eq/hue 不改。CI 契约走真实 BridgeRequestPreparationCore.TryPrepareCore，覆盖纯调色和基础 LUT 合成、TV/PC、SOURCE/AUTO+Resize、CPU 和能力保护，未合成状态不放行。首测普通 1080p SDR BT.709、HEVC、保持帧率、Plate80%、GPU LUT 模式、仅调色（对比度+10），无基础 LUT/Resize/Crop/插帧，8秒；先看颗粒强度下方 GPU 直通 · 同尺寸，再编码并确认色彩。Windows CI 待验；用户休息，实机待其返回。
+- Windows run 46293697545 编译/旧契约 PASS，新增调色契约失败：测试反射错误地查找文件同名 BridgeRequestPreparationCore.TryPrepareCore，实际入口为 NativeExecutionPreparationCore.TryPrepareCore，GetMethod 返回 null。仅修正测试反射类名并打印完整异常；生产代码不改。测试包后缀改 K5V8；重新 Windows CI 待验。

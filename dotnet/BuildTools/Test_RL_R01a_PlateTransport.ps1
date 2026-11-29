@@ -24,7 +24,7 @@ public static class RlPlateAudit {
  }
  static List<string> GradePlan(string root,string input,object media,object caps,Dictionary<string,string> state){
   object[] p={root,input,media,state,caps,false,null,""};
-  Must((bool)T("BridgeRequestPreparationCore").GetMethod("TryPrepareCore",S).Invoke(null,p),"Production grade preparation: "+p[7]);
+  Must((bool)T("NativeExecutionPreparationCore").GetMethod("TryPrepareCore",S).Invoke(null,p),"Production grade preparation: "+p[7]);
   object req=Read(p[6],"ExecutionRequest");
   try{return new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));}
   finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
@@ -226,4 +226,7 @@ $shim=Join-Path ([IO.Path]::GetTempPath()) ('FGS_RL_LutPlan_'+[Guid]::NewGuid().
 try{
     Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
     [RlPlateAudit]::Run((Resolve-Path -LiteralPath $Exe).Path,$shim)
+}catch{
+    Write-Host $_.Exception.ToString()
+    throw
 }finally{Remove-Item -LiteralPath $shim -Force -ErrorAction SilentlyContinue}
