@@ -141,7 +141,7 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"NvencRateControl","CQ");Set(snapshot,"NvencCq","21");
         Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy","PRESERVE");
         Set(snapshot,"AudioMode","COPY");Set(snapshot,"HevcSpatialAq","8");
-        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",!expectRoute.StartsWith("lut-"));
+        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-"));
         Set(snapshot,"GrainMode",String.IsNullOrEmpty(plate)?0:1);Set(snapshot,"ProceduralStrength",55);
         Set(snapshot,"GrainPlatePath",plate??"");Set(snapshot,"GrainRoot",String.IsNullOrEmpty(plate)?"":Path.GetDirectoryName(plate));
         Set(snapshot,"ScannedGrainStrengthPercent",80);
@@ -152,7 +152,7 @@ public static class RouteRuntimeAdapter {
         // Never use the live FGS configuration. No forced capability flags.
         state["FG_ENCODE_PREVIEW"]="0";
         state["FG_KEEP_FAILED"]="0";
-        state["FG_LUT_PROCESSING_MODE"]=expectRoute=="lut-cpu"?"CPU":"GPU";
+        state["FG_LUT_PROCESSING_MODE"]=expectRoute.EndsWith("-cpu")?"CPU":"GPU";
         object[] prepare={root,input,media,state,caps,false,null,""};
         if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,prepare))
             throw new InvalidOperationException("Production preparation rejected: "+prepare[7]);
@@ -175,14 +175,18 @@ public static class RouteRuntimeAdapter {
             if(expectRoute=="plate-direct"&&!direct || expectRoute=="plate-existing"&&direct)
                 throw new InvalidOperationException("Expected Plate route differs from plan; encoding NOT_RUN");
             if(expectRoute.StartsWith("lut-")){
-                if(!String.IsNullOrEmpty(plate)||String.IsNullOrEmpty(lut))throw new ArgumentException("Standalone LUT test requires LUT without Plate");
+                bool combined=expectRoute.StartsWith("lut-plate-"),wantGpu=expectRoute.EndsWith("-gpu");
+                if(String.IsNullOrEmpty(lut)||combined==String.IsNullOrEmpty(plate))throw new ArgumentException("LUT test asset combination differs");
                 bool gpu=graph.Contains("lut_type=normalized"),cpu=graph.Contains("lut3d=");
-                if(expectRoute=="lut-gpu"&&(!gpu||cpu)||expectRoute=="lut-cpu"&&(!cpu||gpu)||direct||graph.Contains("blend_vulkan"))
-                    throw new InvalidOperationException("Expected standalone LUT route differs from plan; encoding NOT_RUN");
+                if((wantGpu?(!gpu||cpu):(!cpu||gpu))||direct!=(combined&&wantGpu)||graph.Contains("blend_vulkan")!=combined)
+                    throw new InvalidOperationException("Expected LUT/Plate route differs from plan; encoding NOT_RUN");
                 // Capture the exact prepared production graph before NVENC, with its staged LUT still present.
                 if(!graph.EndsWith("[vout]"))throw new InvalidOperationException("LUT sample graph tail");
                 var sampleArgs=new List<string>();for(int i=0;i<=graphIndex+1;i++)sampleArgs.Add(args[i]);
-                sampleArgs[graphIndex+1]=graph.Substring(0,graph.Length-6)+",showinfo[vout]";
+                // Sample at the last Vulkan frame, not after CUDA mapping. Only this diagnostic command downloads.
+                const string cudaTail=",hwupload=derive_device=cuda[vout]";
+                if(direct&&!graph.EndsWith(cudaTail,StringComparison.Ordinal))throw new InvalidOperationException("Unexpected direct sample graph tail");
+                sampleArgs[graphIndex+1]=direct?graph.Substring(0,graph.Length-cudaTail.Length)+",hwdownload,format=p010le,showinfo[vout]":graph.Substring(0,graph.Length-6)+",showinfo[vout]";
                 string expectedRange=(string)Read(media,"ColorRange")=="pc"?"pc":"tv";
                 sampleArgs.AddRange(new[]{"-map","[vout]","-an","-sn","-dn","-frames:v","4","-c:v","ffv1","-threads:v","2","-pix_fmt","yuv420p10le","-color_range",expectedRange,"-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",Path.Combine(root,"lut_sample.mkv")});
                 int tagged=0;using(var sampleCancel=new CancellationTokenSource(TimeSpan.FromSeconds(60))){

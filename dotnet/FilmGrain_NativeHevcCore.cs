@@ -471,8 +471,6 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(colorFilter)&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter);
                 bool g04cEligible=g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state);
-                bool g04cDirect=g04cGraphEligible&&plateMode&&
-                    (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):g04cEligible);
                 bool g06cDirect=G06cHdrCore.RouteEligible(info,caps,state)&&hdrToSdr&&!h264&&!interpolate&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
                     (!grainEnabled||plateMode&&plateDimensionsKnown&&((plateWidth|plateHeight)&1)==0)&&
@@ -488,6 +486,11 @@ namespace FilmGrainStudioPreview
                 string gpuCubeName="",gpuCubeText="";
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
                     G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
+                // PC LUT+Plate GPU route retains the existing blend and CUDA tail;
+                // explicit CPU/noncanonical PC LUT retains its previously validated transport.
+                bool g04cDirect=g04cGraphEligible&&plateMode&&
+                    (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):
+                     g04cEligible&&(G04cLutCore.RangeCode(info)=="tv"||g04cGpu));
                 // Missing SDR tags use the same interpretation before CPU RGB conversion and GPU upload.
                 // Leave known non-BT.709 and unrelated existing processing graphs unchanged.
                 bool g04cDefaultColor=g04cGraphEligible&&G04cLutCore.MediaEligible(info)&&G04cLutCore.HasDefaults(info)&&!string.IsNullOrEmpty(lutCompatName);

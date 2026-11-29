@@ -23,6 +23,7 @@ def main():
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--untagged",action="store_true")
     mode.add_argument("--legacy-sar",action="store_true")
+    mode.add_argument("--plate",type=Path,help="PC LUT+Plate combination with matching 1080p Plate")
     a = p.parse_args()
     a.candidate = a.candidate.resolve(strict=True)
     a.ffmpeg = a.ffmpeg.resolve(strict=True)
@@ -75,14 +76,23 @@ def main():
                 raise ValueError("Generated legacy PC SAR source differs")
         elif any(v.get(k)!=val for k,val in {"pix_fmt":"yuv420p10le","color_range":"pc","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709","nb_read_frames":"180"}.items()):
             raise ValueError("Generated PC source labels/frame count differ")
+        extra = {}
+        if a.plate:
+            plate = a.plate.resolve(strict=True)
+            pinfo = subprocess.run([str(ffprobe),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",str(plate)],capture_output=True,text=True,check=True,timeout=30)
+            pv = json.loads(pinfo.stdout)["streams"][0]
+            if (pv.get("width"),pv.get("height")) != (1920,1080):
+                raise ValueError("R01g requires the fixed 1920x1080 Plate")
+            extra = {"plate":str(plate)}
+            report["plate_sha256"] = rb.sha256(plate)
         report.update(source_sha256=rb.sha256(src), lut_sha256=rb.sha256(lut))
         plan=folder/"manifest.json"
         plan.write_text(json.dumps({"schema":1,"cases":[
-            {"id":"CPU","source":str(src),"label":"candidate","lut":str(lut),"expect_route":"lut-cpu"},
-            {"id":"GPU","source":str(src),"label":"candidate","lut":str(lut),"expect_route":"lut-gpu"}
+            {"id":"CPU","source":str(src),"label":"candidate","lut":str(lut),"expect_route":"lut-plate-cpu" if extra else "lut-cpu",**extra},
+            {"id":"GPU","source":str(src),"label":"candidate","lut":str(lut),"expect_route":"lut-plate-gpu" if extra else "lut-gpu",**extra}
         ]},ensure_ascii=False),encoding="utf-8")
         label = "PC BT.709 yuvj420p SAR 4:3" if a.legacy_sar else "untagged SDR (default BT.709 TV) 10-bit" if a.untagged else "PC BT.709 10-bit"
-        print("One 6s "+label+" source; CPU tetrahedral -> GPU Normalized. No Plate. Stop on failure.",flush=True)
+        print("One 6s "+label+" source; CPU tetrahedral -> GPU Normalized. "+("Plate 80%; GPU direct required." if extra else "No Plate.")+" Stop on failure.",flush=True)
         print("Check PLAN / actual route and frame tags. Compare local CPU and GPU outputs.",flush=True)
         batch=folder/"batch"
         r=subprocess.run([sys.executable,str(HERE/"runtime_batch.py"),"--manifest",str(plan),"--candidate",str(a.candidate),"--ffmpeg",str(a.ffmpeg),"--out",str(batch),"--run"],shell=False)

@@ -267,3 +267,9 @@
 
 - Windows CI 46255729165 / commit `1c2f889859e3d8c02b02a5b39379893221fc3b27` 编译及契约 PASS。实机 `Results_RL_Lut_bdf50a207872.zip`，CPU/GPU 同一 EXE SHA256 `28248fad80542e1fe463c7ddaae443725cc03c7f3b4003186738dc449717abb6`，FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`。CPU_TETRAHEDRAL / GPU_NORMALIZED 均实际执行 PASS，源 1440x1080 H.264 yuvj420p PC BT.709 SAR4:3/DAR16:9，编码前样本与 HEVC Main10 输出 SAR 4:3、180帧、已知色彩标签、音频 Packet SHA256、相对 PTS 误差 0 ms 均通过。编码前 PSNR Y/U/V/avg 54.795367/49.073290/45.958920/50.706189 dB，用户确认无色差、比例正常，visual PASS。A04/A05 独立 LUT 子项通过，不重复 R01f。TV LUT+Plate 非方形 SAR 仍仅有静态契约；其他格式、HDR SAR 未标为实机通过。
 - 唯一下一步 R01g：核对 PC LUT+Plate 的实际 blend_vulkan 输入范围及输出语义，优先利用已通过的 R01a PC Plate 与 R01d PC LUT，合并必要组合证据，不重复单独 LUT。明确 BT.601 保留原兼容路线。后续 A07 HDR 共用色彩审查、C07 版本检查及 E04/E05 人工 UI 验收仍待处理。未改生产代码，未创建分支、PR 或发布。
+
+### RL-R01g P7M4 候选（A02/A06 PC LUT+Plate）
+
+- L0：R01a PC 纯 Plate、R01d PC 独立 LUT、R01f 独立 LUT SAR/legacy 已实机视觉通过。上游 FFmpeg 9.0/trunk `vf_blend_vulkan.c` 的 `blend_frame` 从 top（本图 basevk）复制帧属性，要求两个输入 sw_format 相同；原图 Plate 和 LUT 输出均 P010，混合算法及 Plate 数值域保持原样。参考 https://ffmpeg.org/doxygen/trunk/vf__blend__vulkan_8c_source.html 。不增加范围转换、探测或重标记，不改 PC CPU LUT 参考处理图；PC 非 canonical LUT 或显式 CPU 仍使用原 transport。
+- 最小修改：共享 G04c RouteEligible 移除 PC 组合限制；PC PlateTransportEligible 需 GPU 模式且 canonical CUBE，生产仅 PC g04cGpu=true 才启用 combined direct。TV 及纯 Plate 图不变，明确 BT.601 继续旧路线。已有预览/GUI 共用准入，CLI 共用核心。静态生产图正反例验证实际 normalized full range、blend、CUDA tail 及输出标签；CPU 旧路线不变。
+- 单例：同一 1080p PC BT.709 10bit 6s、原合成 LUT 75%、固定 Kodak Vision3 250D 1080p Plate 80%，同 EXE CPU 参考 vs GPU 组合直通。自动检查图/实际执行、色彩/帧数/SAR、音频 hash/PTS、最后 Vulkan 帧无损4帧对照（仅诊断命令将 CUDA 尾链换为 hwdownload；实际编码仍直通）。首例视觉确认颗粒、色彩，不重复纯 Plate 或独立 LUT；未新增分支、PR 或发布。CI/GPU/visual 待验收。

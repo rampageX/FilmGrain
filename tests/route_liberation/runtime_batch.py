@@ -27,12 +27,12 @@ def validate_plan(data):
         seen.add(cid)
         if not row.get("source") or row.get("label") not in {"baseline","candidate"}:
             raise ValueError("missing source or label")
-        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu"}:
+        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu"}:
             raise ValueError("unknown route expectation")
         if row.get("expect_route","any").startswith("plate-") and not row.get("plate"):
             raise ValueError("missing Plate")
-        if row.get("expect_route","any").startswith("lut-") and (not row.get("lut") or row.get("plate")):
-            raise ValueError("missing standalone LUT or unexpected Plate")
+        if row.get("expect_route","any").startswith("lut-") and (not row.get("lut") or bool(row.get("plate")) != row.get("expect_route","any").startswith("lut-plate-")):
+            raise ValueError("missing LUT or mismatched Plate")
         if set(row)-{"id","source","label","expect_route","plate","lut"}:
             raise ValueError("unknown case fields")
     return data["cases"]

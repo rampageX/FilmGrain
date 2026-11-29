@@ -146,8 +146,8 @@ namespace FilmGrainStudioPreview
         }
         internal static bool RouteEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
-            // RL-R01d: PC standalone LUT first; combined Plate still has its existing color contract.
-            return MediaEligible(m)&&OrdinaryRouteEligible(c,s)&&(RangeCode(m)=="tv"||!SharedGrainCore.IsEnabled(s));
+            // RL-R01g: the Plate blend consumes P010 from either validated LUT range.
+            return MediaEligible(m)&&OrdinaryRouteEligible(c,s);
         }
         // RL-R01a: without LUT, the existing Plate blend already supplies P010.
         // Transport changes only the final GPU->CPU boundary, not color conversion.
@@ -157,7 +157,13 @@ namespace FilmGrainStudioPreview
         {
             if(!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
                 !OrdinaryRouteEligible(c,s))return false;
-            if(!string.IsNullOrEmpty(Get(s,"FG_LUT_PATH")))return MediaEligible(m)&&RangeCode(m)=="tv";
+            if(!string.IsNullOrEmpty(Get(s,"FG_LUT_PATH"))){
+                if(!MediaEligible(m))return false;
+                if(RangeCode(m)=="tv")return true;
+                // PC combined route only claims direct when the GPU LUT can actually be used.
+                string canonical;
+                return WantsGpu(s)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
+            }
             return m!=null&&m.HasVideo&&!m.IsHdr&&!m.IsInterlaced&&Known(m.FieldOrder,"progressive")&&
                 (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuvj420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
                 m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0;

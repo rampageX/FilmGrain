@@ -25,7 +25,7 @@ public static class G04cAudit {
             string old;bool had=s.TryGetValue(kv.Key,out old);s[kv.Key]=kv.Value;Must(!ok(),"Protected route admitted: "+kv.Key);if(had)s[kv.Key]=old;else s.Remove(kv.Key);
         }
         Set(m,"ColorTransfer","smpte2084");Must(!ok(),"HDR admitted");Set(m,"ColorTransfer","bt709");
-        Set(m,"ColorRange","pc");Must(!ok(),"Full range admitted");Set(m,"ColorRange","tv");
+        Set(m,"ColorRange","pc");Must(ok(),"Full range Plate LUT excluded");Set(m,"ColorRange","tv");
         foreach(string name in new[]{"NVIDIA GeForce RTX 4080","NVIDIA T600","NVIDIA GeForce RTX 3060"}){
             Prop(c,"GpuName",name);Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!ok(),"Missing interop evidence admitted: "+name);
             Prop(c,"VulkanP010CudaHevcAvailable",true);Must(ok(),"Capable device excluded: "+name);
@@ -40,11 +40,11 @@ public static class G04cAudit {
         foreach(string matrix in new[]{"bt709","smpte170m","","unknown"}){
             Set(m,"ColorRange",range);Set(m,"ColorSpace",matrix);
             Must(plateOk(),"Pure Plate metadata gate: "+range+"/"+matrix);
-            Must(ok()==(range!="pc"&&matrix!="smpte170m"),"Default SDR / known BT.601 guard mismatch");
+            Must(ok()==(matrix!="smpte170m"),"Default SDR / known BT.601 guard mismatch");
         }
         Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");
-        Set(m,"PixelFormat","yuvj420p");Must(plateOk(),"Full-range legacy 420 Plate excluded");Must(!ok(),"LUT admitted legacy full-range 420");
-        s["FG_LUT_PATH"]="test.cube";Must(!plateOk(),"PC + LUT admitted");s.Remove("FG_LUT_PATH");
+        Set(m,"PixelFormat","yuvj420p");Must(plateOk(),"Full-range legacy 420 Plate excluded");Must(ok(),"Legacy full-range LUT+Plate excluded");
+        s["FG_LUT_PATH"]="test.cube";Must(!plateOk(),"Missing PC LUT file must not predict direct");s.Remove("FG_LUT_PATH");
         Set(m,"PixelFormat","yuv444p");Must(!plateOk(),"Unverified 444 admitted");
         Set(m,"PixelFormat","yuv420p10le");
         s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(plateOk(),"Retired pixel-strength state must not alter route");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
@@ -61,6 +61,9 @@ public static class G04cAudit {
         try{
             string data="LUT_3D_SIZE 2\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n";
             File.WriteAllText(path,data);object[] args={path,25,""};Must((bool)cube.Invoke(null,args),"Standard LUT rejected");
+            s["FG_LUT_PATH"]=path;s["FG_GRAIN_ENABLED"]="1";Set(m,"ColorRange","pc");
+            Must(!plateOk(),"PC CPU LUT must not predict direct");s["FG_LUT_PROCESSING_MODE"]="GPU";Must(plateOk(),"PC canonical GPU LUT must predict direct");
+            s.Remove("FG_LUT_PATH");s["FG_GRAIN_ENABLED"]="0";Set(m,"ColorRange","tv");s["FG_LUT_PROCESSING_MODE"]="CPU";
             Must(((string)args[2]).Contains("0.7500000000 0.7500000000 0.7500000000"),"Node strength mismatch");
             File.WriteAllText(path,data.Replace("0 0 0","1.1 0 0"));Must(!(bool)cube.Invoke(null,args),"Out-of-range nodes admitted");
             File.WriteAllText(path,"LUT_1D_SIZE 2\n"+data);Must(!(bool)cube.Invoke(null,args),"Compound LUT admitted");

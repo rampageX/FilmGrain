@@ -81,7 +81,11 @@ public static class RlPlateAudit {
    Must(legacy[legacy.LastIndexOf("-color_range")+1]=="pc"&&legacy[legacy.LastIndexOf("-colorspace")+1]=="bt709"&&!legacyGraph.Contains("setsar="),"Legacy PC tags/SAR graph");
    Set(m,"ColorRange","tv");Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Conflicting yuvj TV guard");
    Set(m,"PixelFormat","yuv420p10le");Set(m,"ColorRange","tv");s["FG_GRAIN_ENABLED"]="1";Must(Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized")&&Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"TV non-square Plate+LUT excluded");
-   Set(m,"ColorRange","pc");Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"PC Plate + LUT admitted before standalone test");
+   Set(m,"ColorRange","pc");List<string> combo=Plan(root,input,m,c,s);string cg=Graph(combo);
+   Must(cg.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=full")&&cg.Contains("[basevk][grainvk]blend_vulkan=all_mode=overlay")&&cg.EndsWith(",hwupload=derive_device=cuda[vout]")&&!cg.Contains("hwdownload"),"PC GPU LUT+Plate graph");
+   Must(combo[combo.LastIndexOf("-color_range")+1]=="pc"&&combo[combo.LastIndexOf("-colorspace")+1]=="bt709","PC combined output tags");
+   s["FG_LUT_PROCESSING_MODE"]="CPU";string refGraph=Graph(Plan(root,input,m,c,s));Must(refGraph.Contains("lut3d=")&&refGraph.Contains("blend_vulkan")&&!refGraph.Contains("hwupload=derive_device=cuda"),"PC CPU reference route changed");
+   s["FG_LUT_PROCESSING_MODE"]="GPU";Set(m,"ColorSpace","bt470bg");Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"Known BT.601 combination admitted");
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a pure Plate transport graph; actual GPU acceptance pending.");
  }
