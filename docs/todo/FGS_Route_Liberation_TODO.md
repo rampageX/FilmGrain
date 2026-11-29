@@ -465,3 +465,4 @@
 
 ### RL-R03c · A08a 修复 · T9N2
 - 最小修改：只删除 A08a 额外 CropAfter 开关限制，保留实际 Crop/Bars、几何、其他组合保护，GUI/CLI 共用同一判断。契约检查剪裁关闭且保留非零剪裁边距/顺序时与原直通图完全相同；实际后剪裁时仍有 crop 且禁止直通。ResizeCore 和 CinematicFrameCore 不改。Windows CI 待验；优先同一文件、剪裁关闭而缩放后剪裁勾选，预判恢复后编码一次验证，不重复 M7Q4 正常组合。
+- L2 PASS：Windows run 46288422593、生产 73366eefccabf20f99263a21f745af5078aa20cb，编译及所有生产契约通过；Artifact 15321132563，SHA256 f9008a41df305a557bd8d8922ebefd839cbeec96bc2f1e3ac4d208df4a131cdf。内部 EXE hash 尚未独立下载复核。唯一下一步：T9N2 同一文件、剪裁关闭但后剪裁勾选，先预判直通，再编码 8 秒。A08a 修复实机待验。
