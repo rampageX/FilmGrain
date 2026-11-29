@@ -71,13 +71,13 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02i K7V2 L1/L2 PASS (46276689365)，生产 GPU/视觉待验；C03/E01/E02 待实施。依赖 RL-R01 准入与色彩契约。
+状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02j H8N4 L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS、边框入口恢复；C03/E02 待实施。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
 | B01 | HDR→SDR 禁止边框 | 验证转换/边框顺序及输出 SDR |
 | B02 | HDR 边框限制 Limited BT.2020 | R02g 普通 PC/TV PQ/HLG Overlay L1/L2 PASS；PC PQ 动态 L3/视觉 PASS；HLG 实机及客观电平待验；外扩/颗粒/插帧组合不扩大 |
-| B03 | SDR AI + 边框限制 BT.709 TV | M6T4 producer 灰阶客观 PASS；R02j PC 8-bit AI 普通动态 Overlay L3 编码 PASS，视觉待确认 |
+| B03 | SDR AI + 边框限制 BT.709 TV | M6T4 producer 灰阶客观 PASS；R02j PC 8-bit AI 普通动态 Overlay L3 编码/视觉/音画同步 PASS |
 | B07 | 外扩边框限制 PC/BT.601 | 验证边框合成、色彩与几何不变 |
 | C02 | NVEncC HDR AI 输入限制 | 核查实际 SDK/工具格式，PC HDR 可行性，不擅自改变算法 |
 | C03 | OpenSVPFlow 高位深 HDR 限制 | 按真实可转换格式，保留 HDR 标签和时间轴 |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02j L3 编码 PASS，视觉待确认；E01 R02j L1/L2 PASS，UI 待验；C03/E02 待实施 | 先单文件粗测，再决定矩阵 |
+| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02j L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS，UI 待验；C03/E02 待实施 | 先单文件粗测，再决定矩阵 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -403,3 +403,5 @@
 - R02j H8N4 Windows CI 46278742177 全部 PASS，artifact 15316844850，生产源码 0e9cea21ba200d2ec53992c7f72dee22db8a1689；原 B03 生产回归与 PC SDR 首帧/seek 实际转换契约通过。补充本地 FFmpeg 8/10-bit 八级 Y/U/V 数值测量与 zscale 范围转换预期一致。下一步仅同一 8-bit PC SDR 文件、AI 2x 开启，清除边框后重新打开设置，检查首帧与 seek、选择普通动态边框并开始原 B03 8 秒测试；确认色彩/亮度及编码日志。无需重新测 B02。E01 高级预览未实际模拟 AI 插帧，E02/C03 尚未实施。未建立分支/PR/Release。
 
 - R02j H8N4 实机 2026-11-29 23:32–23:33，RTX4080 Stable，明确 PC BT.709 8-bit yuvj420p 1080p 29.97。边框设置重新可用，日志 USER_20181F37BAD00BABA413ABC98A1AAFDF_STATIC/WEAVE。实际截取8.074733s，B03 命中 [RL-R02i]，NVEncC 9.42 VPP 日志 range:full->limited 在 nvvfx-framegen 之前，YUV444→RGB32→YUV444→YV12；NUT consumer limited，P010 limited，libplacebo range=full，CUDA setparams full、VUI pc；HEVC Main10 PC BT.709 1920x1080 59.94，音频 copy，producer 483 frames /118.44fps，encoder_exit=0 producer_exit=0，总任务7.655s。B03 L3 编码 PASS，边框选择恢复；无用户单独视觉/音画同步确认，不冒充 PASS。无需重复编码。E01 高级预览与 10-bit PC 实机视觉仍未验。下一步 C03 高位深 HDR OpenSVPFlow 真实输入转换契约，随后 E02；保留原保护。
+
+- 用户补充确认 R02j H8N4 B03 PC SDR AI 2x + 普通动态 Overlay 成片视觉正常、音画同步；代表性用例 L3/视觉/音画同步全部 PASS，不重复编码。E01 独立高级预览及 10-bit PC 视觉、C03/E02 仍按原计划验证。
