@@ -178,6 +178,11 @@ jobs:
           } elseif ($version -eq '5.1.10') {
             $ref = 'heads/test/g02c-fruc-plate'
             $expected = 'f12151a2fe046ddda3aaed228e9d1201adffe6b1'
+          } elseif ($version -eq '5.1.11') {
+            $ref = 'heads/test/g05d-digital-grain-gpu'
+            $expected = $env:GITHUB_SHA
+            git merge-base --is-ancestor 7589f124f17641af7b402dfe2a8ae9bf5d7d8aaf $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted J6R4 commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
