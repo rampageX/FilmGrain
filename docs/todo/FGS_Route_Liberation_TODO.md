@@ -470,3 +470,4 @@
 
 ### RL-R03d · A08b · H8P6
 - L0：ResizeCore.BuildFilters 的 EWA_SHARP 使用既有 Vulkan libplacebo（ewa_lanczossharp/ewa_lanczos）及回读，EWA_SHARP_HQ 使用既有 4:4:4 中间格式、antiringing=0.6、blue dithering 及转换。两者均在 Plate 前完成，沿用原生产图与工具检测，放开共享 ResizePlateTransportEligible 的两种算法，末端复用 A08a CUDA 传输。真实生产图契约分别比较能力关闭/开启，只允许末端差异；检查 HQ 专属参数、尺寸和 NVENC。实际 Crop、AUTO FPS、其他组合保护不变。先同一 1080p AV1 -> 720p EWA Lanczos SharpHQ + Plate 单文件，预判提示与 A08a 相同，8 秒；通过后补普通 EWA（不同内部图），不重复 Lanczos。Windows CI 待验。
+- L2 PASS：Windows run 46288817408、生产 9cca4b7e49d2d2884384d0e7cc983e96ebcc3e5a，编译及全部生产契约通过；Artifact 15320669293，SHA256 7434a19f5a0bfb66eea81649b8038fd1dde4e7a07f320603ada476bdb0f0ca3b。内部 EXE hash 尚未独立下载复核。唯一下一步 H8P6 SharpHQ 单文件预判+L3，普通 EWA 待后续补验；A08b 未关闭。
