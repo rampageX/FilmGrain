@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02j H8N4 L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS、边框入口恢复；C03/E02 待实施。依赖 RL-R01 准入与色彩契约。
+状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02j H8N4 L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS、边框入口恢复；C03 R02k T4M7 L1/L2 PASS (46279807946)，GPU 待验；E02 待实施。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -80,7 +80,7 @@
 | B03 | SDR AI + 边框限制 BT.709 TV | M6T4 producer 灰阶客观 PASS；R02j PC 8-bit AI 普通动态 Overlay L3 编码/视觉/音画同步 PASS |
 | B07 | 外扩边框限制 PC/BT.601 | 验证边框合成、色彩与几何不变 |
 | C02 | NVEncC HDR AI 输入限制 | 核查实际 SDK/工具格式，PC HDR 可行性，不擅自改变算法 |
-| C03 | OpenSVPFlow 高位深 HDR 限制 | 按真实可转换格式，保留 HDR 标签和时间轴 |
+| C03 | OpenSVPFlow 高位深 HDR 限制 | R02k 12-bit PC/TV PQ/HLG 输入、GPU16/CPU10、Main10 输出 L1/L2 PASS，GPU/视觉待验 |
 | C04 | 显式 PRESERVE 被改为 SDR | 优先明确 AUTO 与 PRESERVE 策略；不能满足显式请求则报具体原因，不暗改输出语义 |
 | E01 | 高级 GPU 预览 PC SDR | R02j 8/10-bit PC BT.709 普通预览及边框设置 L1/L2 PASS；8-bit PC 边框设置入口恢复，高级预览/seek 视觉待确认 |
 | E02 | 高级 GPU 预览拒绝 BT.601/未知标签 | 复用现有色彩识别，不以标签缺失为硬门槛 |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02j L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS，UI 待验；C03/E02 待实施 | 先单文件粗测，再决定矩阵 |
+| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02j L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS，UI 待验；C03 R02k L1/L2 PASS、实机待验；E02 待实施 | 先单文件粗测，再决定矩阵 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -412,3 +412,5 @@
 - H8N4 artifact EXE SHA256 9f78f5db986f1fc5c838149a2be5e46306ab82f400f0a0eceac9994b24303030 matches CI proof 0e9cea21; compare to 221e7cc3 is three docs-only commits, edited production blobs verified. Read AGENTS, Route Liberation and Deep Dig cards; keep G07/FGSIM deferred. B03 L3/visual/audio confirmed.
 - Preserve existing P10 producer and all SDR routes. New explicitly PC/TV BT.2020 NCL PQ/HLG P12 4:2:0 input uses shared policy plus actual BestSource format check; P8 analysis, P12 directly to P16 GPU render, P16 to P10 after SmoothFps; explicit CPU10 mode instead quantizes P12 to P10 before render. Both retain declared range and transfer, output 10-bit (not 12-bit preservation). Known PC/TV range required for P12, 422/444/16-bit unchanged. New Y4M consumer prefix declares actual P10 signal before format/resize/grade in HEVC/AV1/CPU cores; FFV1 intermediate signal if needed. Main HDR route tooltip and settings reflect 12→10. No plugin update, no additional intermediate; no silent 8-bit or software-encoder fallback.
 - Runtime adapter asserts actual HEVC producer and consumer, PQ/HLG PC/TV GPU16/CPU10, shared policy, recursion/old state reset and prior guards; Python syntax check. CI pending; Linux has no VapourSynth runtime, actual BestSource/zimg/SmoothFps pixel output requires Windows GPU check. Package must include matching _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy alongside EXE and full source. Next first 8s actual P12 PQ/PC (or TV) HEVC PRESERVE GPU16 + OpenSVPFlow 2x, grain/LUT/grade/border off, check HDR status tooltip 12-bit input -> 10-bit output, log P12/P16/P10, output tags, frame count, vision/audio. No repeat of B03/B02. E02 and remaining independent E01 UI pending.
+
+- R02k T4M7 Windows CI 46279807946 全部 PASS，artifact 15317109352，生产源码 67dc2f7df7061d6bfada02caaba6d0b238d29976；Python syntax, Windows build, R02k actual HEVC graph/producer and prior runtime/reflection/Plate contracts, complete source archive and paired vpy packaging PASS. GPU and VapourSynth pixel output NOT_RUN. 用户先替换 EXE 及同包 _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy，保留现有 DLL、.venv、配置；单一真实 12-bit PQ 420 BT.2020 PC 或 TV 文件，保持 HDR、GPU16、OpenSVPFlow 2x、关闭颗粒/LUT/调色/边框，8s。开始前确认主界面 HDR 保留状态的 tooltip 含 12-bit 输入 → 10-bit 输出；日志应见 P12/P16/P10。只需回传日志、色彩与音画同步。若没有 P12 素材，先准备合成测试源，不要求重复 P10 已验收路线。E02 L0 已定位：native SDR renderer 固定 BT.709 limited，当前两个预览入口仍有显式 BT.601 / unknown TV 门槛；下一阶段应复用 R02j picture-filter 将明确 601 真正转换至 BT.709 SDR（含 matrix/primaries/transfer），缺失项按 AGENTS 默认解释，首帧/seek 同步，不修改编码图。未创建分支/PR/Release。
