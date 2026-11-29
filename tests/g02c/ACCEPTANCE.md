@@ -1,11 +1,11 @@
-# G02/G03c · Q8M6 实机验收（Windows CI 通过后执行）
+# G02/G03c · R7K2 实机验收（Windows CI 通过后执行）
 
 基线 v5.1.09；只替换 FGS 主 EXE。先备份原 EXE，候选 EXE 改名为 FilmGrain_Studio.exe。不要更新配置或其它运行时。使用本次 A/B 已测试的 Stable / Master FFmpeg，先测 Stable；不要求 T600 重复测试。
 
 ## 主路线
 
 - GUI 拖入已验证逐行 4K 10-bit、Limited SDR BT.709 / HDR PQ / HLG 素材；确认探测色彩标签，避免标签未知素材。选择 HEVC、Grain Plate、FRUC Vulkan、medium、AUTO、2x；不启用 LUT/CC/预处理/缩放裁剪/胶片边框/GPU 解码。截取 8 秒，短于 8 秒则整片。颗粒强度 35%。
-- 固定 Plate：`D:\Film_Grain\4K\Kodak_Vision3_250D.mov` 与 `D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov`。每条主路线各做同尺寸 / 需要缩放，先核对 GUI 中 Plate 的真实尺寸提示。
+- 固定 Plate：`D:\Film_Grain\4K\Kodak_Vision3_250D.mov` 与 `D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov`。每条主路线各做同尺寸 / 需要缩放，先核对 GUI 中 Plate 的真实尺寸提示。主界面的帧率 AUTO/SOURCE 都应允许，FRUC 接管输出帧率；若回退，提交 [G02c eligibility] 日志。
 
 | 源与策略 | 预期日志 / UI |
 | --- | --- |

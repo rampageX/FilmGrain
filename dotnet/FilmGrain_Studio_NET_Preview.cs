@@ -109,7 +109,7 @@ namespace FilmGrainStudioPreview
     {
         internal const string ReleaseVersion = "5.1.09";
         internal const string FileReleaseVersion = "5.1.9.0";
-        internal const string BuildLabel = "G02c-Q8M6";
+        internal const string BuildLabel = "G02c-R7K2";
         [STAThread]
         private static void Main(string[] args)
         {

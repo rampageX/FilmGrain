@@ -472,11 +472,12 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(lutCompatName)&&string.IsNullOrEmpty(deinterlaceFilter)&&
                     string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(colorFilter)&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter);
+                string g02cReason="other processing enabled or Plate dimensions not established";
                 int g02cRoute=fruc&&plateMode&&grainEnabled&&!h264&&!deinterlace&&!s4GpuBorder&&filmBorder==null&&
                     !resize.Enabled&&pixelPercent==100&&plateDimensionsKnown&&string.IsNullOrEmpty(lutCompatName)&&
                     string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(colorFilter)&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)?
-                    G02cFrucPlateCore.Route(info,caps,state,plateWidth,plateHeight):G02cFrucPlateCore.Standard;
+                    G02cFrucPlateCore.RouteWithReason(info,caps,state,plateWidth,plateHeight,out g02cReason):G02cFrucPlateCore.Standard;
                 string gpuCubeName="",gpuCubeText="";
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
                     G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
@@ -808,6 +809,8 @@ namespace FilmGrainStudioPreview
                     "; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing")+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"");
             }
+            if(fruc&&plateMode&&!h264&&g02cRoute==G02cFrucPlateCore.Standard)
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G02c eligibility] existing transport: "+g02cReason;
             prepared = new BridgePreparedExecution(request, false, ffmpeg, requestInputs);
 
                 lutCompatPath = "";

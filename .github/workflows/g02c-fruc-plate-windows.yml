@@ -59,7 +59,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $suffix = 'Q8M6'
+          $suffix = 'R7K2'
           $out = Join-Path $env:RUNNER_TEMP ('FGS_G02c_' + $suffix)
           [void][IO.Directory]::CreateDirectory($out)
           $exe = Join-Path $out ('FilmGrain_Studio_G02c_' + $suffix + '.exe')
@@ -73,7 +73,7 @@ jobs:
       - name: Upload verified candidate files
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_G02c_Q8M6_Test_and_Source
+          name: FGS_G02c_R7K2_Test_and_Source
           path: ${{ env.FGS_G02C_ARTIFACT }}
           if-no-files-found: error
           retention-days: 14

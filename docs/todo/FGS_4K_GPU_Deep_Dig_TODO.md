@@ -255,3 +255,7 @@ G00 下一步：逐条追踪入口、共享 helper、执行器和最终参数，
 - 仅普通 RTX 4080 HEVC Main10 / 软件解码 / 10-bit 逐行 Limited BT.709/PQ/HLG / FRUC Vulkan 2× medium / grid 4（AUTO 缓存证据与实际解析均为4）/ 已探测偶数宽高 Plate。排除 LUT、CC、其它滤镜、边框、缩放裁剪、硬解、非验证 grid/性能档与无 Plate；既有配置不改，非入围组合保持原路径。复用 G04/G06 公共普通路线资格及两设备标志，既有 G04/G06 非插帧条件不变。
 - NativeHevcCore 仅标记符合条件的 FRUC 主阶段；SharedFrucCore.PrepareStage 在 HDR 合并及 AUTO grid 解析之后、既有时间轴处理之前应用 G02c。HDR 保留消除 P010 FRUC 后下载/再上传，保留 setpts 与 HDR 信号；SDR/HDR→SDR 仅替换 Plate 后下载/软件格式为 CUDA 派生，保留 NV12 与 CPU NV12→P010 原链以及 HDR→SDR 前端和合并时钟。保留 Plate bilinear/强度、NVENC 参数及音频；只有实际启用才移除输出 -pix_fmt p010le。GUI 复用 Plate 提示，同一 Route 判断；实际执行日志显示真实路线及缩放。AUTO 实际 grid 不符则保持原参数。
 - 已准备 Windows 反射契约（22组图，另有资格、AUTO 回退、保护路线及时间轴）和 Windows 专用测试分支 workflow，计划同时运行 G04/G06/S4/R01/R02/R03/R04a/R04b/R04c/R07/R08/时间轴/UI 既有回归。Windows CI 通过后由同一 commit 输出替换 EXE 与完整 source ZIP；`tests/g02c/ACCEPTANCE.md` 为用户验收清单。当前仅本地源码，未创建分支、未触发 CI、未编译或 GPU 实测、未发布，G02/G03 总项不关闭。G03b 保留为独立研究。
+
+### 11.2 G02/G03c R7K2 候选修正（2026-11-29）
+
+- Q8M6 Windows CI 通过；实机 Fast/Medium 常规编码成功，但 Medium AUTO 与手动 grid 4 均未实际启用直通，不能结项。源码确认原普通路线的 FPS SOURCE/KEEP 条件错误用于 FRUC；FRUC 分支已先于 AUTO FPS 分支处理。R7K2 仅对 FRUC 接纳合法 AUTO，保留 G04/G06 原限制与所有图形变换及其它保护条件；增加回退原因日志及 GUI AUTO 契约。实际用户状态仍需日志确认，不声称已确定唯一回退原因。待 Windows CI 与 GPU 实测。

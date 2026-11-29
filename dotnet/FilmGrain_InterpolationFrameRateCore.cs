@@ -84,27 +84,35 @@ namespace FilmGrainStudioPreview
         {string v;return s!=null&&s.TryGetValue(k,out v)?v??"":"";}
         internal static int Route(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph)
         {
-            if(m==null||!m.HasVideo||m.IsInterlaced||m.FieldOrder!="progressive"||
-                m.Width<8||m.Height<8||((m.Width|m.Height)&1)!=0||pw<8||ph<8||((pw|ph)&1)!=0||
-                m.ColorRange!="tv"||!(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le")||
-                !(m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A"||string.IsNullOrEmpty(m.SampleAspectRatio))||
-                !G04cLutCore.OrdinaryBaseEligible(c,s)||!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
-                Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")!="FRUC"||
-                !string.Equals(Get(s,"FG_FRUC_PERF"),"medium",StringComparison.OrdinalIgnoreCase))return Standard;
+            string reason;
+            return RouteWithReason(m,c,s,pw,ph,out reason);
+        }
+        internal static int RouteWithReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,out string reason)
+        {
+            reason="";
+            if(m==null||!m.HasVideo){reason="missing video probe";return Standard;}
+            if(m.IsInterlaced||m.FieldOrder!="progressive"){reason="field_order="+m.FieldOrder;return Standard;}
+            if(m.Width<8||m.Height<8||((m.Width|m.Height)&1)!=0||pw<8||ph<8||((pw|ph)&1)!=0){reason="source or Plate dimensions";return Standard;}
+            if(m.ColorRange!="tv"||!(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le")){reason="range="+m.ColorRange+"; pix_fmt="+m.PixelFormat;return Standard;}
+            if(!(m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A"||string.IsNullOrEmpty(m.SampleAspectRatio))){reason="SAR="+m.SampleAspectRatio;return Standard;}
+            if(!G04cLutCore.FrucBaseEligible(c,s)){reason="ordinary GPU route requirements; fps_mode="+Get(s,"FG_FPS_MODE")+"; gpu_decode="+Get(s,"FG_GPU_DECODE")+"; hwd_backend="+Get(s,"FG_HWD_BACKEND");return Standard;}
+            if(!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")!="FRUC"){reason="grain, LUT or interpolation settings";return Standard;}
+            if(!string.Equals(Get(s,"FG_FRUC_PERF"),"medium",StringComparison.OrdinalIgnoreCase)){reason="FRUC perf="+Get(s,"FG_FRUC_PERF");return Standard;}
             string grid=Get(s,"FG_FRUC_GRID").ToLowerInvariant();
             if(grid!="4"&&(grid!="auto"||!c.FrucReady||!c.FrucAvailable||c.FrucPerf!="medium"||c.FrucGrid!="auto"||
-                SharedFrucCore.LargestGrid(c.FrucEvidence)!="4"))return Standard;
+                SharedFrucCore.LargestGrid(c.FrucEvidence)!="4")){reason="grid="+grid+"; cached perf="+c.FrucPerf+"; cached grid="+c.FrucGrid;return Standard;}
             InterpolationFrameRate target,doubleRate;string error;
             if(!InterpolationFrameRateCore.TryParse(Get(s,"FG_INTERPOLATION_TARGET_FPS"),m.AvgFrameRate,out target,out error)||
                 !InterpolationFrameRateCore.TryParse("2x",m.AvgFrameRate,out doubleRate,out error)||
-                target.Rational!=doubleRate.Rational)return Standard;
+                target.Rational!=doubleRate.Rational){reason="FRUC target="+Get(s,"FG_INTERPOLATION_TARGET_FPS")+"; source="+m.AvgFrameRate;return Standard;}
             if(m.IsHdr)
             {
-                if(m.ColorPrimaries!="bt2020"||m.ColorSpace!="bt2020nc")return Standard;
+                if(m.ColorPrimaries!="bt2020"||m.ColorSpace!="bt2020nc"){reason="HDR primaries="+m.ColorPrimaries+"; matrix="+m.ColorSpace;return Standard;}
                 if(!HdrColorProcessingCore.NvencToSdr(m,s))return Both;
                 return Tail;
             }
-            return m.ColorPrimaries=="bt709"&&m.ColorTransfer=="bt709"&&m.ColorSpace=="bt709"?Tail:Standard;
+            if(m.ColorPrimaries=="bt709"&&m.ColorTransfer=="bt709"&&m.ColorSpace=="bt709")return Tail;
+            reason="SDR primaries="+m.ColorPrimaries+"; transfer="+m.ColorTransfer+"; matrix="+m.ColorSpace;return Standard;
         }
         // Apply only after merged HDR preparation and auto-grid resolution, before the
         // existing FRUC timeline adapter. This keeps the HDR tone/clock prefix untouched.
