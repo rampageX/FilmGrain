@@ -102,7 +102,21 @@ public static class RlPlateAudit {
    s["FG_FRAME_MODE"]="LETTERBOX";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08c bars protection");
    s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_MODE"]="OFF";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08c crop-only protection");s["FG_RESIZE_MODE"]="720";
    s.Remove("FG_CINEMATIC_FRAME");s.Remove("FG_FRAME_MODE");s.Remove("FG_CROP_MARGINS");s.Remove("FG_RESIZE_CROP_MARGINS");s.Remove("FG_RESIZE_CROP_AFTER");
-   s["FG_FPS_MODE"]="AUTO";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a AUTO FPS admitted");s["FG_FPS_MODE"]="SOURCE";
+   s["FG_FPS_MODE"]="AUTO";
+   foreach(string geometry in new[]{"OFF","720"}) {
+    s["FG_RESIZE_MODE"]=geometry;
+    foreach(string rate in new[]{"60000/1001","25/1","24000/1001"}) {
+     Set(m,"AvgFrameRate",rate);
+     Prop(c,"VulkanP010CudaHevcAvailable",false);List<string> autoOld=Plan(root,input,m,c,s);
+     Prop(c,"VulkanP010CudaHevcAvailable",true);List<string> autoNew=Plan(root,input,m,c,s);
+     string autoGraph=Graph(autoOld), target=rate=="25/1"?"24":"24000/1001";
+     Must(autoGraph.EndsWith(resizeTail)&&autoGraph.Contains("[1:v:0]fps="+target+","),"A08d Plate cadence");
+     Must(autoGraph.StartsWith("[0:v:0]fps="+target+",",StringComparison.Ordinal)==(rate!="24000/1001"),"A08d source cadence");
+     Must(Graph(autoNew)==autoGraph.Substring(0,autoGraph.Length-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08d changed graph");
+     Must(autoOld.Contains("-pix_fmt")&&!autoNew.Contains("-pix_fmt")&&autoNew.Contains("main10"),"A08d CUDA contract");
+    }
+   }
+   Set(m,"AvgFrameRate","24000/1001");s["FG_FPS_MODE"]="SOURCE";
    s["FG_RESIZE_MODE"]="OFF";s.Remove("FG_RESIZE_ALGORITHM");
    string lut=Path.Combine(root,"test.cube");File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
    s["FG_GRAIN_ENABLED"]="0";s["FG_LUT_PATH"]=lut;s["FG_LUT_STRENGTH"]="75";s["FG_LUT_PROCESSING_MODE"]="GPU";

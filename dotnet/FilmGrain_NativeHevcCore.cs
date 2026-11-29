@@ -507,12 +507,13 @@ namespace FilmGrainStudioPreview
                 bool g04cLutDirect=g04cGpu&&G04cLutCore.StandaloneTransportEligible(info,caps,state);
                 // PC LUT+Plate GPU route retains the existing blend and CUDA tail;
                 // explicit CPU/noncanonical PC LUT retains its previously validated transport.
-                bool a08ResizePlateDirect=plateMode&&!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&!deinterlace&&
+                bool a08PlateDirect=plateMode&&!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&!deinterlace&&
                     !s4GpuBorder&&filmBorder==null&&pixelPercent==100&&
                     string.IsNullOrEmpty(lutCompatName)&&string.IsNullOrEmpty(deinterlaceFilter)&&
-                    string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(subtitleFilter)&&colorFilter==resize.Prefix&&
-                    G04cLutCore.ResizePlateTransportEligible(info,caps,state,frame,resize);
-                bool g04cDirect=a08ResizePlateDirect||(g04cGraphEligible&&plateMode&&
+                    (string.IsNullOrEmpty(fpsFilter)||autoFps)&&string.IsNullOrEmpty(subtitleFilter)&&colorFilter==resize.Prefix&&
+                    (G04cLutCore.ResizePlateTransportEligible(info,caps,state,frame,resize)||
+                     (!resize.Enabled&&frame.Filter.Length==0&&G04cLutCore.AutoPlateTransportEligible(info,caps,state)));
+                bool g04cDirect=a08PlateDirect||(g04cGraphEligible&&plateMode&&
                     (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):
                      g04cEligible&&(G04cLutCore.RangeCode(info)=="tv"||g04cGpu)));
                 // Missing SDR tags use the same interpretation before CPU RGB conversion and GPU upload.
@@ -877,7 +878,7 @@ namespace FilmGrainStudioPreview
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G04c] LUT="+route+
                     (g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing"))+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"")+
-                    (a08ResizePlateDirect?"; A08a Resize unchanged; Plate tail only":"");
+                    (a08PlateDirect?(autoFps?"; A08d AUTO cadence unchanged; Plate tail only":"; A08a Resize unchanged; Plate tail only"):"");
             }
             if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
@@ -961,7 +962,7 @@ namespace FilmGrainStudioPreview
 
         // Matches StudioBridge :AUTO_CINEMA_FPS, including its exact-rate cases and 0.25 tolerance.
 
-        private static bool TryResolveAutoFps(string source, out string target, out string filter, out string suffix)
+        internal static bool TryResolveAutoFps(string source, out string target, out string filter, out string suffix)
 
         {
 

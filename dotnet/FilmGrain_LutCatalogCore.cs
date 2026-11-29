@@ -173,6 +173,18 @@ namespace FilmGrainStudioPreview
                 (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuvj420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
                 m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0;
         }
+        // A08d: preserve the existing ordinary AUTO cadence before the Plate upload.
+        private static bool AutoPlateCadenceEligible(MediaProbeInfo m,IDictionary<string,string> s)
+        {
+            string target,filter,suffix;
+            return m!=null&&Get(s,"FG_FPS_MODE")=="AUTO"&&NativeHevcCore.TryResolveAutoFps(m.AvgFrameRate,out target,out filter,out suffix);
+        }
+        internal static bool AutoPlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        {
+            return MediaEligible(m)&&AutoPlateCadenceEligible(m,s)&&SharedGrainCore.IsEnabled(s)&&
+                SharedGrainCore.Engine(s)=="NATIVE"&&Get(s,"FG_LUT_PATH")==""&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
+                OrdinaryBaseEligibleCore(c,s,false,false,false,true);
+        }
         // A08a/b/c: keep existing Resize/Crop algorithms; optimize only the Plate output boundary.
         internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
@@ -187,7 +199,7 @@ namespace FilmGrainStudioPreview
                 frame.Filter.Length==0&&
                 SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
                 Get(s,"FG_LUT_PATH")==""&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
-                OrdinaryBaseEligibleCore(c,s,false,true,preparedCrop);
+                OrdinaryBaseEligibleCore(c,s,false,true,preparedCrop,AutoPlateCadenceEligible(m,s));
         }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
@@ -197,14 +209,14 @@ namespace FilmGrainStudioPreview
         { return OrdinaryBaseEligibleCore(c,s,false); }
         internal static bool FrucBaseEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         { return OrdinaryBaseEligibleCore(c,s,true); }
-        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps,bool allowResize=false,bool allowPreparedCrop=false)
+        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps,bool allowResize=false,bool allowPreparedCrop=false,bool allowAutoPlate=false)
         {
             if(c==null||!c.Ready||!c.HevcAvailable||
                 string.IsNullOrEmpty(c.GpuName)||!c.GpuName.StartsWith("NVIDIA ",StringComparison.OrdinalIgnoreCase)||
                 (!frucOwnsFps&&!c.VulkanP010CudaHevcAvailable)||Get(s,"FG_MODE")!="HEVC")return false;
             string fps=Get(s,"FG_FPS_MODE"),border=Get(s,"FG_FILM_BORDER_MODE");
             return Get(s,"FG_GPU_DECODE")!="1"&&Get(s,"FG_HWD_BACKEND")==""&&
-                (fps=="SOURCE"||fps=="KEEP"||(frucOwnsFps&&fps=="AUTO"))&&
+                (fps=="SOURCE"||fps=="KEEP"||((frucOwnsFps||allowAutoPlate)&&fps=="AUTO"))&&
                 (!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)=="NATIVE")&&
                 !PreprocessingCore.Enabled(s)&&(allowResize||!ResizeCore.Enabled(s))&&(allowPreparedCrop||Get(s,"FG_CINEMATIC_FRAME")!="1")&&
                 Get(s,"FG_SUBTITLE")!="1"&&(border==""||border=="OFF")&&Get(s,"FG_COLOR_ENABLED")!="1"&&

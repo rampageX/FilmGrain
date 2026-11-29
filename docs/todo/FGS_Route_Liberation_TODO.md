@@ -478,3 +478,7 @@
 - L2 PASS：Windows run 46289539424、生产 851746ad4cf7dd93cf27ea746a31c5f02dbb3587，编译及全部生产契约通过；Artifact 15321219298，SHA256 042a24a6db4185f19b7e1333b9ce41a12d2fadd1e575db80f5840ea9f3f0c83d。内部 EXE hash 尚未独立下载复核。用户已下载 Q6M8，下一步后剪裁单文件预判+L3；A08c 未关闭。
 - Q6M8 L3 后剪裁首测 PASS（2026-11-30 01:28）：1080p AV1 23.976 -> Lanczos 1280x720 -> Crop L8/T12/R8/B12 1264x696 -> Agfa Plate scale_vulkan 1264x696 80% -> blend_vulkan -> CUDA -> HEVC Main10 BT.709 TV，SAR 1:1，AAC copy，exit=0，3.196s，无视觉异常报告。下一步同一 Q6M8 补前剪裁及奇数偏移后剪裁两种不同实际几何图，先看直通提示，后编码；已验后剪裁偶数偏移不重复。
 - 用户实测 GUI 输入奇数剪裁边距自动偶数对齐；取消奇数偏移 GUI 实机用例，不改现有 UI。奇数偏移仅有 CI 生产图契约覆盖，不宣称 GPU 实机验证。下一步只补前剪裁 L8/T12/R8/B12，其他参数不变。
+- Q6M8 L3 前剪裁 PASS（2026-11-30 01:30）：L8/T12/R8/B12 -> 1904x1056 -> Lanczos 1280x710 -> Plate scale_vulkan 1280x710 -> CUDA -> HEVC，Main10/BT.709 TV/23.976/SAR1:1、AAC copy、exit=0、2.534s，无视觉异常报告。A08c GUI 可达前/后剪裁关闭；奇数偏移仅 CI 契约 PASS。
+
+### RL-R03f · A08d · V4R7
+- L0：AUTO FPS 由 NativeHevcCore.TryResolveAutoFps 产生既有前置 fps 滤镜，Plate 使用同 target，SharedOrdinaryTimelineCore 现有逻辑去掉 -r、passthrough、还原 A/V delay。仅普通 SDR BT.709/缺标签 HEVC 无 LUT Plate（有/无已支持 Resize/Crop），共享资格复用实际 FPS 解析，保留前置转换和时间轴，不放开 LUT/HDR/FRUC/调色等。实际生产契约覆盖 59.94->23.976、25->24、23.976 保持，有/无 Resize，能力关闭/开启图只允许 CUDA 尾部差异。首测 1080p SDR 59.94 或 29.97、AUTO FPS、Plate 80%、无 Resize/Crop/LUT/插帧，预判 GPU 直通后编码 8 秒；Windows CI 待验。
