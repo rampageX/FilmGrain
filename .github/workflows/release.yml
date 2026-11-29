@@ -175,6 +175,9 @@ jobs:
           } elseif ($version -eq '5.1.09') {
             $ref = 'heads/test/g06c-hdr-gpu-direct'
             $expected = 'e85c78f85ea68e12bf69eba92d45005ef2ff8557'
+          } elseif ($version -eq '5.1.10') {
+            $ref = 'heads/test/g02c-fruc-plate'
+            $expected = 'f12151a2fe046ddda3aaed228e9d1201adffe6b1'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

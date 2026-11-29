@@ -1,7 +1,7 @@
 # FGS · 4K GPU 流水线深度优化专项（Deep Dig）
 
 - 立项：2026-11-28。
-- 状态：G00 进行中；G01 首批聚焦 LUT + Grain Plate；G04 已随 v5.1.08 发布；G05 的 FGSIM 延后；G06a 独立 A/B 及缩放隔离完成；G06b 独立缩放验证完成；G06c 生产接入及颗粒选择提示验收完成，G06 关闭（v5.1.09）；G02/G03a 独立 A/B 完成，已验证候选待生产接入。
+- 状态：G00 进行中；G01 首批聚焦 LUT + Grain Plate；G04 已随 v5.1.08 发布；G05 的 FGSIM 延后；G06a 独立 A/B 及缩放隔离完成；G06b 独立缩放验证完成；G06c 生产接入及颗粒选择提示验收完成，G06 关闭（v5.1.09）；G02/G03a 独立 A/B 完成；G02/G03c M6V3 Windows CI 与用户实机验收完成，纳入 v5.1.10；G03b 非等价转换另行研究。
 - 初始生产基线：v5.1.07，master / Release tag 对应提交 `72f498b253443982ec144178a6a7570777f0476a`。
 - 仓库：rampageX/FilmGrain；底层优先使用现有 FFmpeg / libplacebo / NVEncC，必要时研究 rampageX/FFmpeg。
 - 本专项独立于此前 R 系列慢路径修复与 FGB 兼容性跟踪。每轮先读 AGENTS.md，核对最新已验收生产基线；文档更新不改变发行版本。
@@ -28,8 +28,8 @@ vidpipe 上游提交 `d7d317fff55fa5acdbc130ffe73eb0b5f1508c58`，MIT。参考 [
 | --- | --- | --- | --- |
 | G00 | P0 | 进行中 | 源码审计：GUI/CLI 实际计划入口、解码、处理、插帧、颗粒、边框、编码、预览参考；按路径记录设备/像素格式/位深/颜色/PTS/进程和工作文件边界，区分已验证融合、必要边界、疑似冗余、未确认路线，产出路线矩阵和可复现命令依据。 |
 | G01 | P0 | 待执行 | 建立真实 FGS 4K 性能基准；单项/组合及纯编码对照、4K 30/60、SDR/PQ/HLG；记录日志、实际滤镜图、全任务耗时与稳态 FPS、CPU/GPU 编解码和显存、输出及时间轴；按瓶颈重排 G02–G08。 |
-| G02 | P1 | G02/G03a 独立 A/B 完成，待生产接入（§11） | 消除不必要 CPU/CUDA/Vulkan 主机帧传输及中间工作文件；先复用已有 S4、R01/R02/R07/R08 路线，证明画质与时间轴等价。不得把 GPU 间映射等同于零复制。 |
-| G03 | P1 | G03a 隔离完成，非等价转换待研究（§11） | 消除重复像素格式、位深、色彩转换；核对自动插入转换、chroma siting、范围、矩阵、量化及抖动，保留必要精度。 |
+| G02 | P1 | G02/G03c 已验收，v5.1.10（§11.5）；其余传输优化待审计 | 消除不必要 CPU/CUDA/Vulkan 主机帧传输及中间工作文件；先复用已有 S4、R01/R02/R07/R08 路线，证明画质与时间轴等价。不得把 GPU 间映射等同于零复制。 |
+| G03 | P1 | G03c 已验收，v5.1.10；G03b 非等价转换待研究（§11.5） | 消除重复像素格式、位深、色彩转换；核对自动插入转换、chroma siting、范围、矩阵、量化及抖动，保留必要精度。 |
 | G04 | P1（首项） | 已发布 v5.1.08（8d3f0ec5），见 §9.9 | LUT/色彩纠正融合：先审计现有 CPU LUT 与 GPU 预览/libplacebo 实现；验证插值、强度混合、顺序、HDR 保留，再决定是否需新内核。 |
 | G05 | P2（FGSIM 延后） | 候选 | Digital Grain、Grain Plate、FGSIM 分开研究；优先避免 GPU 后下载及重复合成，保留随机性、时序、纹理、HDR luma delta 与边框/字幕顺序。 |
 | G06 | P2 | 完成，G06a/G06b/G06c 验收通过；v5.1.09 | HDR→SDR 色调映射与后续 GPU 滤镜衔接，保持现有曲线、参数、HLG/PQ、亮度、色域及预览一致性。 |
@@ -248,3 +248,29 @@ G00 下一步：逐条追踪入口、共享 helper、执行器和最终参数，
 - M4N8 SDR：四组（两构建×两Plate尺寸）B_FLAGS/T_CUDA 编码前均32/32 hash及PTS一致；P_GPU/PT_GPU均0/32 hash、PTS一致。A_BASE→T_CUDA 中位 FPS：Stable 2160p 38.5013→46.6128（+21.1%）、1080p 45.0709→55.0030（+22.0%）；Master 2160p 37.5122→45.1945（+20.5%）、1080p 44.0032→54.4511（+23.7%）。36/36编码成功，全部288帧，Main10 BT.709 Limited、PTS/帧数/节奏/音视频起点及时间轴比较、独立解码通过；未进行人工播放验收。
 - G02/G03a 本轮独立 A/B 完成，生产候选：HDR保留 P010 FRUC→普通 Vulkan Plate→CUDA/NVENC 双段直通；SDR及HDR→SDR 保留已有 FRUC NV12 与 CPU 格式转换，仅开放 Plate→CUDA/NVENC。两个 Vulkan 标志必须保留；仍须核对生产路线资格、实际 grid/性能档位、尺寸和缩放、合并时间轴、色彩及输出参数，禁止扩大至未经验证组合。G04/G06/S4 已验收路线不改，FGSIM 不研究。G03a 非等价转换保留原链，可单列 G03b 研究量化差异；在有新的等价证据或用户明确认可视觉差异前不接入。
 - 下一阶段建议 G02/G03c 最小生产接入与实机验收，重点是真实 GUI 路线、原时间轴、音画播放、取消清理及 G04/G06/S4 回归；仅已验证的 HEVC Main10 普通 Plate 组合，不改变现有插帧位深与精度。无生产源码改动，无新分支/PR/CI；正式测试分支与 Windows CI 需明确授权。G02/G03 总项仍未关闭。
+
+### 11.1 G02/G03c Q8M6 本地候选（2026-11-29）
+
+- 官方 v5.1.09 整合包 SHA256 `b1090f6d9d2e6b2272699e27c4335e9cacf1ba3953ebd1dd7247817fa9f219ec`；内部 Stable SHA256 与官方一致。关键生产 C# 的 LF Git blob 与 `beeb4a5f` 一致；master `e2304565` 相对该生产提交仅 AGENTS.md 与本 TODO 变化，已同步并验证两份最新文档的 Git blob。
+- 仅普通 RTX 4080 HEVC Main10 / 软件解码 / 10-bit 逐行 Limited BT.709/PQ/HLG / FRUC Vulkan 2× medium / grid 4（AUTO 缓存证据与实际解析均为4）/ 已探测偶数宽高 Plate。排除 LUT、CC、其它滤镜、边框、缩放裁剪、硬解、非验证 grid/性能档与无 Plate；既有配置不改，非入围组合保持原路径。复用 G04/G06 公共普通路线资格及两设备标志，既有 G04/G06 非插帧条件不变。
+- NativeHevcCore 仅标记符合条件的 FRUC 主阶段；SharedFrucCore.PrepareStage 在 HDR 合并及 AUTO grid 解析之后、既有时间轴处理之前应用 G02c。HDR 保留消除 P010 FRUC 后下载/再上传，保留 setpts 与 HDR 信号；SDR/HDR→SDR 仅替换 Plate 后下载/软件格式为 CUDA 派生，保留 NV12 与 CPU NV12→P010 原链以及 HDR→SDR 前端和合并时钟。保留 Plate bilinear/强度、NVENC 参数及音频；只有实际启用才移除输出 -pix_fmt p010le。GUI 复用 Plate 提示，同一 Route 判断；实际执行日志显示真实路线及缩放。AUTO 实际 grid 不符则保持原参数。
+- 已准备 Windows 反射契约（22组图，另有资格、AUTO 回退、保护路线及时间轴）和 Windows 专用测试分支 workflow，计划同时运行 G04/G06/S4/R01/R02/R03/R04a/R04b/R04c/R07/R08/时间轴/UI 既有回归。Windows CI 通过后由同一 commit 输出替换 EXE 与完整 source ZIP；`tests/g02c/ACCEPTANCE.md` 为用户验收清单。当前仅本地源码，未创建分支、未触发 CI、未编译或 GPU 实测、未发布，G02/G03 总项不关闭。G03b 保留为独立研究。
+
+### 11.2 G02/G03c R7K2 候选修正（2026-11-29）
+
+- Q8M6 Windows CI 通过；实机 Fast/Medium 常规编码成功，但 Medium AUTO 与手动 grid 4 均未实际启用直通，不能结项。源码确认原普通路线的 FPS SOURCE/KEEP 条件错误用于 FRUC；FRUC 分支已先于 AUTO FPS 分支处理。R7K2 仅对 FRUC 接纳合法 AUTO，保留 G04/G06 原限制与所有图形变换及其它保护条件；增加回退原因日志及 GUI AUTO 契约。实际用户状态仍需日志确认，不声称已确定唯一回退原因。待 Windows CI 与 GPU 实测。
+
+### 11.3 G02/G03c J4N8 候选修正（2026-11-29）
+
+- R7K2 实机 HDR 30→60、1080p Plate、Medium AUTO 解析 grid 4，编码成功（11.546 秒）但资格日志明确为 field_order 为空。现有 MediaProbeCore 的帧级探测仅返回隔行结果，未记录逐行帧证据，不能断言原始容器一定有场序而裁剪丢失。J4N8 复用已有探测，至少 3 帧有效且全部逐行时才记录独立证据；仅 G02c 消费该证据，不更改 FieldOrder、隔行判定、G04/G06 资格或任何滤镜链。缺失证据、混合场序及明确隔行仍不放行。增加契约覆盖。待 Windows CI 和实机验收。
+
+### 11.4 G02/G03c M6V3 生产准入修订（2026-11-29）
+
+- 用户明确要求不将实验控制变量变为生产限制，新增 AGENTS.md 强制规范。本节取代 11.1–11.3 的实验性准入限制；保留原 A/B 证据与历史。撤销 J4N8 的帧级证据专项修改，沿用既有媒体探测/反交错。源 bit depth、PC/TV、缺失/非典型 color_*、未知场序、SAR、合法 perf/grid/目标帧率均不作为 G02c 拦截条件；输出仍沿用原 P010/NV12 图、色彩、音频、时钟和 NVENC 参数。NVIDIA 适配器与原 HEVC/FRUC 能力检测保留，不再按 4080 型号拦截 G02c。现有硬解、其它效果/几何变换、明确隔行及 P010 4:2:0 尺寸限制保留，实际图不匹配时记录并保留原硬编图。执行失败不静默重试/转软编。G04/G06/S4 既有生产资格和图不改。
+- 增加实际媒体诊断日志、缺失标签/8bit/PC/TV/场序/参数/图不匹配契约；真实 GPU 验收仍待执行。未开放非等价 NV12→P010 GPU 转换，也未开启 HDR→SDR 前端直通。
+
+### 11.5 G02/G03c M6V3 验收结项（2026-11-29）
+
+- 验收提交 `f12151a2fe046ddda3aaed228e9d1201adffe6b1`，Windows CI #46208931981 成功。日志 20261129-010306：PQ 4K 30→60、1080p Plate、Medium AUTO grid 4 双段直通，11.546→7.228 秒，HDR 输出校验通过。
+- 20261129-050756：PQ/HLG 保留 Medium/Fast、SDR 10bit、PQ/HLG→SDR Vulkan Hable，同尺寸/缩放 Plate 实际直通及成功退出；20261129-051239：4K VP9 8bit 缺 primaries/transfer/field_order，23.976→47.952、TV 与 1080p H264 8bit Untagged PC，30→60，同尺寸/异尺寸 Plate 共四项成功，保留源范围与缺失标签。PC yuvj420p 的 swscale deprecated pixel format 警告保留。20261129-051643：1080p 50 VFR MPEG-TS→100fps，1080p/2160p Plate 两项均成功，保留裁剪后 94.2ms 视频偏移和 AAC copy。用户确认画面、色彩及音画同步正常，授权发布 v5.1.10。
+- G02/G03c 生产接入子项关闭；未改变 G04/G06/S4、HDR→SDR 前端或非等价 NV12→P010 GPU 转换；G03b 独立研究保留。AGENTS.md 新生产准入规范随版本合入。正式发布以验收提交为父提交，仅版本、文档和发布 CI 清理变更。

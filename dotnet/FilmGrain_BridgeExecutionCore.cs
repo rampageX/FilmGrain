@@ -116,6 +116,7 @@ namespace FilmGrainStudioPreview
         internal Func<Func<bool>, string> PrepareWithCancellation { get; set; }
         public Func<bool> ShouldRun { get; set; }
         public IList<string> FrucArguments { get; set; }
+        internal int FrucPlateDirectRoute { get; set; }
         public string FrucProbePath { get; set; }
         public string FrucTimelineReferenceInput { get; set; }
         public string PipeProducerPath { get; set; }

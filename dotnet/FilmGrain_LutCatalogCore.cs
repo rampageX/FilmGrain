@@ -134,11 +134,20 @@ namespace FilmGrainStudioPreview
         }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
+            return Get(s,"FG_SVP_INTERPOLATE")!="1"&&OrdinaryBaseEligible(c,s);
+        }
+        internal static bool OrdinaryBaseEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        { return OrdinaryBaseEligibleCore(c,s,false); }
+        internal static bool FrucBaseEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        { return OrdinaryBaseEligibleCore(c,s,true); }
+        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps)
+        {
             if(c==null||!c.Ready||!c.HevcAvailable||
-                !string.Equals(c.GpuName,"NVIDIA GeForce RTX 4080",StringComparison.OrdinalIgnoreCase)||Get(s,"FG_MODE")!="HEVC")return false;
+                (frucOwnsFps?string.IsNullOrEmpty(c.GpuName)||!c.GpuName.StartsWith("NVIDIA ",StringComparison.OrdinalIgnoreCase):
+                !string.Equals(c.GpuName,"NVIDIA GeForce RTX 4080",StringComparison.OrdinalIgnoreCase))||Get(s,"FG_MODE")!="HEVC")return false;
             string fps=Get(s,"FG_FPS_MODE"),border=Get(s,"FG_FILM_BORDER_MODE");
             return Get(s,"FG_GPU_DECODE")!="1"&&Get(s,"FG_HWD_BACKEND")==""&&
-                Get(s,"FG_SVP_INTERPOLATE")!="1"&&(fps=="SOURCE"||fps=="KEEP")&&
+                (fps=="SOURCE"||fps=="KEEP"||(frucOwnsFps&&fps=="AUTO"))&&
                 (!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)=="NATIVE")&&
                 !PreprocessingCore.Enabled(s)&&!ResizeCore.Enabled(s)&&Get(s,"FG_CINEMATIC_FRAME")!="1"&&
                 Get(s,"FG_SUBTITLE")!="1"&&(border==""||border=="OFF")&&Get(s,"FG_COLOR_ENABLED")!="1"&&
