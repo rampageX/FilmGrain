@@ -1,3 +1,8 @@
+## 开发中 — RL-R02d HDR→SDR Overlay 边框
+
+- 逐行、不插帧的 HDR→SDR 普通边框进入现有 SDR Overlay 合成；静态、动态及纹理转换均按实际 BT.709 TV 输出，不恢复 HDR 源标签。保留 HDR 保留及原有 SDR/GPU 合成路线，不增加中间文件。
+- 边框设置和带普通边框的高级 GPU 预览复用实际 Tone Mapping 与选帧滤镜，按 SDR 预览；外扩、隔行、插帧及 AV1 保护不变。
+
 ## 开发中 — RL-R02b HDR 输出策略
 
 - 显式 PRESERVE 遇到现有 HDR 不兼容组合时明确拒绝，不再改写为 SDR；AUTO 和明确转 SDR 的既有处理图不变。共享准备核心在截取预览之前执行该检查，AV1 不重编码路线除外。

@@ -3914,8 +3914,8 @@ namespace FilmGrainStudioPreview
                 message="当前设置不能使用插帧＋GPU 胶片边框。\n请检查编码器、反交错、缩放、LUT、调色、字幕及颗粒组合；不会自动回退 CPU 边框。";
             else if (reason.Contains("S2 film border with interpolation is not yet validated"))
                 message="该编码器或插帧引擎尚不支持与胶片边框同时使用。\n请选择已验证的 HEVC NVENC＋SVP／NVEncC AI 组合，或单独使用其中一项。";
-            else if (reason.Contains("HDR film border currently requires keeping HDR"))
-                message="当前 HDR 转 SDR 设置暂不支持与胶片边框同时使用。\n请使用 HDR 保留路线，或关闭边框。";
+            else if (reason.Contains("HDR-to-SDR Overlay currently requires"))
+                message="HDR 转 SDR 暂仅开放逐行、不插帧的覆盖式边框；外扩和隔行组合仍待验证。";
             return message.Length==0 ? reason : message.Replace("\n",Environment.NewLine)+
                 Environment.NewLine+Environment.NewLine+"[Detail] "+reason;
         }

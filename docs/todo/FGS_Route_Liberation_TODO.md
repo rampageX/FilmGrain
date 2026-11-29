@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，等待针对性修复。依赖 RL-R01 准入与色彩契约。
+状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，R02d B01 普通 Overlay 候选已修改，L1/L2 待确认。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；UI 合并后续；其他项待审查 | 1–2 轮 |
+| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；R02d B01 Overlay L1/L2 待确认；UI 合并后续；其他项待审查 | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -336,3 +336,9 @@
 - B03：NativeHevcCore 390–400 先按源标签拒绝 PC/非709，437 的 s4Signal 强制 BT.709 Limited；AppendGpuFilter、BuildHevcArgs GpuSdr 同样限定。NVEncC AttachProducer 使用 SDR raw 8bit YUV420/NUT、matrix/primaries/transfer auto，未显式指定 SDR range；不能从命令或源标签断言 producer 像素范围，须核对上游实际输出契约及 NUT 承载标签，不能在进入 libplacebo 前把 PC 或 BT.601 冒充 709 TV。复用既有 R01 SDR RangeCode/缺省解释原则；明确 BT.601 保留兼容路线，不为本项追加专项 BT.601 矩阵。维持 NVEncC #811/#813 与已有 FGB-02 时钟、禁止静默 CPU 回退。
 - B07：TryCreate 2056–2061 先限制色彩；ExpandSignal 仅返回 BT.709/PQ/HLG，AppendFilter/AppendGpuFilter 调用 TextureFilter/CpuGraph/GpuGraph 时 fullRange 恒 false。三个 helper 已有 SDR fullRange 参数，但调用未传递，不能据此宣布 PC 已支持。CpuGraph 复制中心样本（xstack），GpuGraph region copy，错误标签不会自动转换中心像素；因此必须纹理转换、移动黑边、视频信号、输出 VUI 一致，不可只放行。BT.601 还涉及 matrix/primaries/transfer 独立映射，不能以一个 transfer 枚举代替。优先 BT.709 PC 及缺标签，复用 G04cLutCore.RangeCode/HasDefaults/DefaultsDiagnostic，保留非方 SAR、画窗、crop/resize、时间轴；明确 BT.601 继续兼容路线，暂不专测。HDR fullRange guard 不在 SDR PC 变更中移除。当前 GPU 预览另有色彩门槛，须与生产一致后再验收。
 - 实施顺序：R02d 先建立最小的边框合成有效信号（实际输出而非原始标签）及 B01 普通 Overlay 生产/预览契约；R02e 再做 B07 BT.709 PC/缺标签共享外扩纹理/图/VUI，随后 B02、B03 与 C02/C03/E01/E02 共用证据。保持已验证 BT.709 TV、HDR Limited、Overlay/Expand 默认视觉/几何/性能，保留 AV1 边框、外扩插帧/隔行及其他 Deferred 保护。不得把 R02c L0 视为已解限或 GPU PASS。R02c 仅更新总表，无生产修改、无 CI、无用户实机。下一轮先 L1/L2，再决定是否需要一个短片合并验证；不重复 R01 或另安排 C04 单独测试。
+
+### RL-R02d · B01 普通 HDR→SDR Overlay K8P6
+
+- 仅解除逐行、无插帧、普通 Overlay 的 HDR→SDR 限制；Plan.SdrFromHdr 显式区分源 HDR 与实际输出 SDR。沿用合并 HDR Tone Mapping 和原有软件 Overlay，不走 HDR GPU border，不引入中间文件。8/10-bit alpha 纹理以 BT.709 TV 转换，动态黑门和静态/动态输出明确 BT.709 TV，不恢复原 HDR 标签。其他边框路径分支保持不变。保留外扩/隔行/插帧/AV1 guard；本次非新 GPU 边框加速。日志标明 software Overlay。
+- 边框设置及带 Overlay 的高级预览使用生产 BuildTunedToSdr/SelectTunedAutomatic，初始抽帧与后续 seek 共用既有 --picture-filter/--picture-device；HDR 源按 SDR 输出域渲染纹理、调色和预览，不传 HDR 显示参数，不修改原生 GPU 预览程序。现有预览源色彩准入不扩展至缺失 HDR 标签。
+- 本地 FFmpeg 7.1.5 软件参考图验证了 8/10-bit alpha overlay、动态黑门可执行，白/黑电平落在 235/16 与 940/64 附近；不是 FGS GPU 实测。Windows CI 新增共享生产 TryCreate/AppendFilter、HEVC/H264 生产计划及 HDR merge、预览转换和 guard 契约。现阶段只记 L0/候选，L1/L2 待 CI；不要求用户立即实机，合并后续验证。

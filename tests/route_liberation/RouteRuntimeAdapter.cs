@@ -157,6 +157,84 @@ public static class RouteRuntimeAdapter {
         }finally{Directory.Delete(root,true);}
         Console.WriteLine("PASS RL-R02b shared HDR policy, real preparation rejection, preview and AV1 copy planning (no GPU)");
     }
+    static void BorderSdrContract(string exe){
+        string root=Path.Combine(Path.GetTempPath(),"FGS_R02d & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try{
+            string asset=Path.Combine("Utils","_FilmBorders","cinema35_dark_1920x1080.png");
+            Directory.CreateDirectory(Path.Combine(root,"Utils","_FilmBorders"));
+            File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),asset),Path.Combine(root,asset));
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            string input=Path.Combine(root,"input.mp4");
+            File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");
+            File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
+            object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+            Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24/1");Set(m,"Duration","8");
+            Set(m,"PixelFormat","yuv420p10le");Set(m,"FieldOrder","progressive");Set(m,"SampleAspectRatio","1:1");
+            Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");
+            Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);Set(caps,"H264Available",true);
+            Set(caps,"GpuName","NVIDIA GeForce RTX 4080");
+            var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","PROCEDURAL"},
+                {"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},
+                {"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","SDR"},
+                {"FG_TONEMAP_ALGO","hable"},{"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"},{"FG_FILM_BORDER_EXPAND_PX","0"}};
+            const string tag="setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+            foreach(string transfer in new[]{"smpte2084","arib-std-b67"})foreach(string range in new[]{"tv","pc"}){
+                Set(m,"ColorTransfer",transfer);Set(m,"ColorRange",range);
+                var hdr=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedToSdr",7).Invoke(null,
+                    new object[]{input,"-",m,"hable",false,"",""});
+                var vulkan=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedGpuArguments",3).Invoke(null,new object[]{hdr,"","hable"});
+                foreach(var toneArgs in new[]{hdr,vulkan}){
+                    var frameArgs=new List<string>{"-i",input,"-vf","old","-f","rawvideo","frame.yuv"};
+                    object[] pp={frameArgs,toneArgs,1920,1080,""};
+                    string filter=(string)Static("MainForm","ApplyHdrSdrBorderPreview",5).Invoke(null,pp);
+                    HdrRequire(filter.StartsWith(toneArgs[toneArgs.IndexOf("-vf")+1]+",scale=")&&
+                        filter.EndsWith("format=yuv420p10le")&&frameArgs[frameArgs.IndexOf("-vf")+1]==filter,
+                        "R02d preview tone mapper differs");
+                    HdrRequire((toneArgs==vulkan)==((string)pp[4]).StartsWith("vulkan=vk:"),"R02d preview device alias mismatch");
+                }
+                foreach(string border in new[]{"DARK_STATIC","DARK_WEAVE"}){
+                    state["FG_FILM_BORDER_MODE"]=border;
+                    object[] create={root,m,state,false,false,null,"",false};
+                    HdrRequire((bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,create),"R02d create "+create[6]);
+                    object plan=create[5];
+                    HdrRequire((bool)Read(plan,"SdrFromHdr")&&Read(plan,"GpuRaw")==null,"R02d software Overlay plan");
+                    foreach(string format in new[]{"p010le","yuv420p10le","yuv420p"}){
+                        string graph=(string)Static("FilmBorderEncodingCore","AppendFilter",8).Invoke(null,
+                            new object[]{"[0:v:0]null[vout]",plan,1920,1080,1,"24/1",m,format});
+                        HdrRequire(graph.EndsWith(tag+"[vout]")&&!graph.Contains(transfer)&&!graph.Contains("bt2020")&&
+                            graph.Contains("out_color_matrix=bt709:out_range=tv"),"R02d actual Overlay graph signal");
+                        HdrRequire(graph.Contains("format="+(format=="yuv420p"?"yuva420p":"yuva420p10le")),"R02d alpha pixel format");
+                    }
+                    foreach(string mode in new[]{"HEVC","H264"}){
+                        state["FG_MODE"]=mode;
+                        object[] p={root,input,m,state,caps,null,""};
+                        HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,p),"R02d production prepare "+p[6]);
+                        object req=Read(p[5],"ExecutionRequest");
+                        try{
+                            var args=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                            HdrRequire(args.Contains(Path.Combine(root,asset))&&args.Contains("-pix_fmt")&&!args.Contains("rawvideo"),"R02d PNG software input");
+                            var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeHevcArguments",2).Invoke(null,new object[]{args,vulkan});
+                            string graph=merged[merged.IndexOf("-filter_complex")+1];
+                            HdrRequire(graph.IndexOf("libplacebo=tonemapping=")<graph.IndexOf("[fgsfilm_src]")&&graph.Contains(tag)&&
+                                !graph.Substring(graph.IndexOf("[fgsfilm_src]")).Contains(transfer)&&merged[merged.LastIndexOf("-color_trc")+1]=="bt709"&&
+                                merged[merged.LastIndexOf("-color_range")+1]=="tv","R02d merged output and order");
+                        }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+                    }
+                }
+                state["FG_MODE"]="HEVC";state["FG_FILM_BORDER_MODE"]="DARK_STATIC";state["FG_FILM_BORDER_EXPAND_PX"]="48";
+                object[] expand={root,m,state,false,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,expand),"R02d expanded guard");
+                state["FG_FILM_BORDER_EXPAND_PX"]="0";
+                object[] interpolated={root,m,state,true,false,null,"",true};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,interpolated),"R02d interpolation guard");
+                Set(m,"FieldOrder","tt");object[] fields={root,m,state,false,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,fields),"R02d fields guard");
+                Set(m,"FieldOrder","progressive");
+            }
+        }finally{Directory.Delete(root,true);}
+        Console.WriteLine("PASS RL-R02d HDR-to-SDR Overlay production graph, preview tone mapper and guards (no GPU)");
+    }
     public static void SelfTest(string exe){
         asm=Assembly.LoadFrom(exe);
         Static("NativeExecutionPreparationCore","TryPrepare",8);
@@ -183,6 +261,7 @@ public static class RouteRuntimeAdapter {
         if(state["FG_MODE"]!="HEVC"||state["FG_GRAIN_ENABLED"]!="0")throw new Exception("Production environment adapter failed");
         Console.WriteLine("PASS RL-R00b production adapter binding (no GPU, no execution)");
         HdrPolicyContract();
+        BorderSdrContract(exe);
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);

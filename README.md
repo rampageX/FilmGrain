@@ -205,7 +205,9 @@ S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Pl
 
 **v5.0.82**：主 FFmpeg 正式接管 `fruc_vulkan` 的滤镜能力检查和 AV1／HEVC／H.264／CPU 执行；特殊版 FFmpeg 独立保留用于 SVT-AV1-HDR／新功能实验。采用 [FGS FFmpeg Windows x64 静态构建](https://github.com/rampageX/FFmpeg/releases)，Stable `9.1.git-FGS-*` 已在 RTX 4080 验收 PQ／HLG 边框、SVP／NVEncC AI 插帧组合及 AV1／SVT 路线。新版 FFmpeg 的 S4 GPU 边框仅在检测支持时使用 `disable_host_image_copy=1`，旧版保持原参数。SVT 参数颗粒接受 `grav1synth ≥ 0.2.2`（包含 v0.2.3 Full Range 修复）；独立特殊版 SVT-HDR 暂不能与主 FFmpeg FRUC 在同一 CPU 编码图组合。FFmpeg 和 grav1synth 仍为用户自行配置的外部程序。
 
-**v5.0.81**：HEVC NVENC 可将 OpenSVPFlow（GPU16／CPU10）或 NVEncC AI FrameGen 与胶片边框组合编码。支持已验证的 SDR BT.709 TV Limited、HDR PQ／HLG BT.2020 TV Limited，静态／动态边框、预装及自定义样式；插帧后由 Vulkan/libplacebo 合成并送往 CUDA/NVENC。HDR NVEncC AI 要求包含上游 #811 的 NVEncC 构建。PC Full Range 暂不支持，详见 [TODO](docs/todo/FGS_FGB02_Full_Range_TODO.md)。不满足格式或 GPU 管线要求时显示中文原因，任务运行中失败也显示警告，不自动改走 CPU 边框。AV1 边框、FRUC Vulkan＋边框、HDR→SDR 边框仍不开放。
+**v5.0.81**：HEVC NVENC 可将 OpenSVPFlow（GPU16／CPU10）或 NVEncC AI FrameGen 与胶片边框组合编码。支持已验证的 SDR BT.709 TV Limited、HDR PQ／HLG BT.2020 TV Limited，静态／动态边框、预装及自定义样式；插帧后由 Vulkan/libplacebo 合成并送往 CUDA/NVENC。HDR NVEncC AI 要求包含上游 #811 的 NVEncC 构建。PC Full Range 暂不支持，详见 [TODO](docs/todo/FGS_FGB02_Full_Range_TODO.md)。不满足格式或 GPU 管线要求时显示中文原因，任务运行中失败也显示警告，不自动改走 CPU 边框。该版本的 AV1 边框、FRUC Vulkan＋边框、HDR→SDR 边框当时尚未开放。
+
+RL-R02d 候选：逐行、不插帧的 HDR→SDR 覆盖式边框使用现有 HDR 转 SDR 流水线及 SDR Overlay 合成，统一 BT.709 TV 输出；边框和高级 GPU 预览沿用选定 Tone Mapping。外扩、隔行和插帧交叉组合仍保留限制，实际 GPU/视觉验收待完成。
 
 开发/整合追踪见 [FILM_BORDER_INTEGRATION.md](docs/film-border/FILM_BORDER_INTEGRATION.md)。
 

@@ -836,7 +836,10 @@ namespace FilmGrainStudioPreview
                 if(info.IsHdr && info.IsInterlaced && !deinterlace)request.ExecutionNotice="[Native .NET] 反交错 OFF：沿用不反交错的逐帧处理，不启用 bob/光流或双倍场率；不保证隔行编码标记。 / Deinterlace OFF: frame processing without bob/interpolation; no interlaced-encoding flags are added.";
             if (fgsimMode) FgsimTextureCore.AttachVerifiedDevice(request, fgsimHook, hdrPreserve);
             HdrColorProcessingCore.Notice(request,info,state,hdrPreserve);
-            if (s4GpuRequested && filmBorder != null && !s4GpuBorder && !expand)
+            if (filmBorder != null && filmBorder.SdrFromHdr)
+                request.ExecutionNotice = (request.ExecutionNotice ?? "") +
+                    " [RL-R02d] HDR -> BT.709 TV SDR -> software Overlay border; HDR GPU border is not selected.";
+            else if (s4GpuRequested && filmBorder != null && !s4GpuBorder && !expand)
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     " [S4 GPU border unavailable for this configuration: validated CPU border retained.]";
             if(!h264&&(g04cDirect||!string.IsNullOrEmpty(lutCompatName))){
@@ -1973,6 +1976,7 @@ vec4 hook() {
             internal string FileSuffix = "";
             internal string MoveX=FilmBorderMotionCore.MoveX,MoveY=FilmBorderMotionCore.MoveY;
             internal string HdrTransfer = "";
+            internal bool SdrFromHdr;
             internal bool GpuSdr;
             internal bool GpuH264;
             internal string GpuRaw;
@@ -2012,6 +2016,11 @@ vec4 hook() {
             throw new InvalidDataException("Unknown film border filename style: "+styleId);
         }
 
+        // Only the ordinary Overlay route is opened here. Interpolation, fields and
+        // expanded HDR-to-SDR composition retain their independent validation gates.
+        internal static bool CanHdrSdrOverlay(MediaProbeInfo media,bool interpolating,int thickness)
+        {return media!=null && media.IsHdr && !media.IsInterlaced && !interpolating && thickness==0;}
+
         internal static bool TryCreate(string appRoot,MediaProbeInfo media,IDictionary<string,string> state,
             bool interpolating,bool hdrPreserve,out Plan plan,out string reason,bool allowInterpolatedGpu=false)
         {
@@ -2025,8 +2034,6 @@ vec4 hook() {
                 try {FilmBorderCatalogCore.ValidateUniqueDisplayName(appRoot,chosen.UserName,chosen.StyleId);}
                 catch(InvalidDataException ex) {reason=ex.Message;return false;}
             }
-            if (media.IsHdr && !hdrPreserve)
-            { reason="HDR film border currently requires keeping HDR in HEVC NVENC."; return false; }
             if (hdrPreserve &&
                 ((media.ColorTransfer!="smpte2084" && media.ColorTransfer!="arib-std-b67") ||
                  media.ColorPrimaries!="bt2020" || media.ColorSpace!="bt2020nc" || media.ColorRange!="tv"))
@@ -2049,6 +2056,14 @@ vec4 hook() {
             if(!FilmBorderExpandCanvasCore.TryParseThickness(Read(state,"FG_"+FilmBorderExpandCanvasCore.ThicknessKey),out thickness))
             { plan=null;reason="Expand Canvas border thickness must be an even number from 2 to 512 px (0 = Overlay).";return false; }
             plan.ExpandThickness=thickness;
+            if(media.IsHdr && !hdrPreserve)
+            {
+                if(!CanHdrSdrOverlay(media,interpolating,thickness))
+                {plan=null;reason="HDR-to-SDR Overlay currently requires progressive video without interpolation or Expand Canvas.";return false;}
+                plan.SdrFromHdr=true;
+                // This is the existing SDR software Overlay compositor, not the HDR GPU border.
+                plan.GpuRaw=null;
+            }
             if(thickness>0)
             {
                 // Initial scope is deliberate. Existing Overlay routes are untouched.
@@ -2211,23 +2226,31 @@ vec4 hook() {
             if(apertureHeight>height)apertureHeight=height;
             int x=(width-apertureWidth)/2,y=(height-apertureHeight)/2;
             string graph=original.Substring(0,at)+"[fgsfilm_src]"+original.Substring(at+6);
-            graph+=";[fgsfilm_src]"+FilmBorderFramingCore.CpuScaleCrop(apertureWidth,apertureHeight,
+            string sdrSignal=",setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+            bool eightBit=outputFormat=="yuv420p";
+            string sdrPixel=eightBit?"yuv420p":"yuv420p10le";
+            string overlayFormat=plan.SdrFromHdr?(eightBit?"yuv420":"yuv420p10"):"auto";
+            string sourcePrep=plan.SdrFromHdr?"format="+sdrPixel+sdrSignal+",":"";
+            graph+=";[fgsfilm_src]"+sourcePrep+FilmBorderFramingCore.CpuScaleCrop(apertureWidth,apertureHeight,
                  plan.FocusX,plan.FocusY,plan.Zoom)+
                    ",setsar=1,pad="+N(width)+":"+N(height)+":"+N(x)+":"+N(y)+":color=black[fgsfilm_canvas]";
             if (plan.HdrTransfer != "")
                 return AppendHdrTexture(graph,plan,filmInputIndex,width,height,outputFormat);
             graph+=";["+N(filmInputIndex)+":v:0]format=rgba,scale="+N(width)+":"+N(height)+
-                   ":flags=lanczos[fgsfilm_png]";
-            graph+=";[fgsfilm_canvas][fgsfilm_png]overlay=x=0:y=0:shortest=1:format=auto[fgsfilm_joined]";
+                   ":flags=lanczos"+(plan.SdrFromHdr?":out_color_matrix=bt709:out_range=tv,format="+
+                       (eightBit?"yuva420p":"yuva420p10le"):"")+"[fgsfilm_png]";
+            graph+=";[fgsfilm_canvas][fgsfilm_png]overlay=x=0:y=0:shortest=1:format="+overlayFormat+"[fgsfilm_joined]";
             if(plan.Dynamic)
             {
                 // R3 moved the entire composed frame over a black projection gate.
                 // The overlay on generated black must end when the actual clip ends.
-                graph+=";color=c=black:s="+N(width)+"x"+N(height)+":r="+fps+"[fgsfilm_black]";
+                graph+=";color=c=black:s="+N(width)+"x"+N(height)+":r="+fps+
+                    (plan.SdrFromHdr?",format="+sdrPixel+sdrSignal:"")+"[fgsfilm_black]";
                 graph+=";[fgsfilm_black][fgsfilm_joined]overlay=x='"+plan.MoveX+"':y='"+plan.MoveY+
-                       "':shortest=1:eval=frame:format=auto,setsar=1,format="+outputFormat + RestoreColorTags(media) + "[vout]";
+                       "':shortest=1:eval=frame:format="+overlayFormat+",setsar=1,format="+outputFormat +
+                       (plan.SdrFromHdr?sdrSignal:RestoreColorTags(media)) + "[vout]";
             }
-            else graph+=";[fgsfilm_joined]setsar=1,format="+outputFormat+"[vout]";
+            else graph+=";[fgsfilm_joined]setsar=1,format="+outputFormat+(plan.SdrFromHdr?sdrSignal:"")+"[vout]";
             return graph;
         }
 
