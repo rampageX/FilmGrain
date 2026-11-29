@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02j H8N4 L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS、边框入口恢复；C03 R02k T4M7 12-bit TV PQ GPU16 L3/视觉/音画同步 PASS；E02 R02m J6P9 BT.470M 修复 L1/L2 PASS (46283426939)，同源 UI 待重验。依赖 RL-R01 准入与色彩契约。
+状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02j H8N4 L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS、边框入口恢复；C03 R02k T4M7 12-bit TV PQ GPU16 L3/视觉/音画同步 PASS；E02 R02m J6P9 两组明确 BT.601 UI/视觉 PASS，缺失标签待验。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -83,7 +83,7 @@
 | C03 | OpenSVPFlow 高位深 HDR 限制 | R02k 12-bit PC/TV PQ/HLG 输入、GPU16/CPU10、Main10 输出 L1/L2 PASS；12-bit TV PQ GPU16 L3/视觉/音画同步 PASS |
 | C04 | 显式 PRESERVE 被改为 SDR | 优先明确 AUTO 与 PRESERVE 策略；不能满足显式请求则报具体原因，不暗改输出语义 |
 | E01 | 高级 GPU 预览 PC SDR | R02j 8/10-bit PC BT.709 普通预览及边框设置 L1/L2 PASS；8-bit PC 边框设置入口恢复，高级预览/seek 视觉待确认 |
-| E02 | 高级 GPU 预览拒绝 BT.601/未知标签 | W3C8 实机发现 BT.470M 准入遗漏，R02m J6P9 L1/L2 PASS；同源 UI/视觉待重验 |
+| E02 | 高级 GPU 预览拒绝 BT.601/未知标签 | R02m J6P9 L1/L2 PASS；BT470BG/BT470M/BT470M 与 SMPTE170M 三项标签组合实机 UI/视觉 PASS；缺失标签独立实机待验 |
 
 共享色彩契约优先，避免把各图硬拼成一张。用 SDR PC/TV、BT.601/709、未知标签及必要 PQ/HLG 小样覆盖。先选 C04 的失败语义（可在 L1/L2 验证）及一个真实边框/预览代表例；主观色彩检查通过才扩展。预计 1–2 轮。
 
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02j L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS，UI 待验；C03 R02k 12-bit TV PQ GPU16 L3/视觉/音画同步 PASS；E02 R02m BT.470M 修复 L1/L2 PASS，同源 UI 待重验 | 先单文件粗测，再决定矩阵 |
+| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02j L3/视觉/音画同步 PASS；E01 R02j L1/L2 PASS，UI 待验；C03 R02k 12-bit TV PQ GPU16 L3/视觉/音画同步 PASS；E02 R02m 两组明确 BT.601 UI/视觉 PASS，缺失标签待验 | 先单文件粗测，再决定矩阵 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -434,3 +434,5 @@
 - W3C8 artifact SHA256 ec5fecafda6efb74c94271bfcda4bb2c00fe311dfa71ba15344252c5c7ffabf4，EXE SHA256 a02652f4aee511b3261a0778e5960f7c753b98d41f7c2c14a194a0a4f46f0073 与 proof 一致，生产 commit bb3750ef，4539f092 仅 docs 后续；相关源码、测试、workflow、README/CHANGELOG blob 均与完整包 LF hashes 一致。下一步同一 VOB、外扩0、关闭插帧，边框设置首帧与 seek、高级预览、日志。若仍拒绝，核对默认 ffprobe/FGS 实际 probe 数据，不假定大 probe 等同生产。无新分支/PR/Release。
 
 - R02m Windows CI 46283426939 全部 PASS，artifact 15318942671，生产 c69aeee2ce474242f4779b59e7b53da66e55cedc；下载 ZIP SHA256 aa96d6f4f03d348d65887f81199317b1681b41306349994b61859fbc67cbf919 已核对 API digest，proof GitCommit 一致。仅 EXE 有改动，VPY 与 W3C8 相同；同一 VOB 优先重验边框设置与 seek/高级预览，若失败按生产 ProbeEntries 原样获取实际探测 JSON。暂不扩大矩阵，不重复 C03/B03。
+
+- R02m J6P9 实机 2026-11-30 00:24，用户确认两种 BT.601 素材均 OK；截图日志 [RL-R02l] SDR preview tv bt470bg/bt470m/bt470m -> BT.709 TV P10 (initial/seek; preview only)，以及 tv smpte170m/smpte170m/smpte170m -> BT.709 TV P10，VOB probe valid=True success=True。两种明确 BT.601 代表性 UI/视觉 PASS，不重复测试；缺失标签独立实机仍未验，不能将其标 PASS。未改生产编码、外扩保护。下一步单个 SDR-Untagged 素材检查预览及默认解释日志，不需要编码；顺带收敛 E01/C04 尚欠 UI 证据，随后复核总表剩余项目。
