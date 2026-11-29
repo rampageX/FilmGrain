@@ -57,40 +57,6 @@ def load_manifest(path=MANIFEST):
     return data
 
 
-class ThermalGate:
-    """Pure scheduling policy; not connected to hardware in R00a."""
-    def __init__(self, pause=80, resume=70, abort=85, consecutive=3, wait=300):
-        if not 0 <= resume < pause < abort <= 100 or consecutive < 1 or wait <= 0:
-            raise ValueError("invalid thermal thresholds")
-        self.pause, self.resume, self.abort = pause, resume, abort
-        self.consecutive, self.wait = consecutive, wait
-        self.paused_at = None
-        self.hot = 0
-        self.unknown = 0
-
-    def sample(self, temp, now, running=False):
-        if temp is None or not 0 <= temp <= 125:
-            self.hot = 0
-            self.unknown += 1
-            # No automatic dispatch without telemetry.
-            return "CANCEL" if running and self.unknown >= self.consecutive else ("CONTINUE" if running else "BLOCKED")
-        self.unknown = 0
-        self.hot = self.hot + 1 if temp >= self.abort else 0
-        if running:
-            return "CANCEL" if self.hot >= self.consecutive else "CONTINUE"
-        if self.paused_at is not None:
-            if now - self.paused_at >= self.wait:
-                return "BLOCKED"
-            if temp <= self.resume:
-                self.paused_at = None
-            else:
-                return "WAIT"
-        if temp >= self.pause:
-            self.paused_at = now
-            return "WAIT"
-        return "RUN"
-
-
 def stop_tree(process):
     if process.poll() is not None:
         return
@@ -261,7 +227,7 @@ def main():
     if a.plan_only:
         print(json.dumps({"level": "plan-only", "gpu": "NOT_RUN",
                           "cases": [{**c, "status": "NOT_RUN"} for c in cases],
-                          "runtime": "BLOCKED: real-media adapter and telemetry pending"},
+                          "runtime": "BLOCKED: runtime cases are handled by the separate single-case smoke adapter; no matrix dispatched"},
                          ensure_ascii=True, indent=2))
         return 0
     return 0 if run_cases(cases, a.exe.resolve(), a.out.resolve(), a.jobs, a.label) else 1

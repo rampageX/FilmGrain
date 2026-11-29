@@ -1,0 +1,147 @@
+"""Explicit single-file production-core smoke adapter (not a matrix)."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import threading
+import uuid
+
+import route_benchmark as rb
+
+STABLE = Path(r"E:\EnCoder\FFMpeg\x64\bin\ffmpeg.exe")
+FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
+BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
+OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
+
+
+def probe(path, ffprobe):
+    p = subprocess.run([str(ffprobe), "-v", "error", "-count_frames", "-show_streams",
+                        "-show_format", "-of", "json", str(path)],
+                       capture_output=True, timeout=60, check=True, shell=False)
+    return json.loads(p.stdout)
+
+
+def video(report):
+    return next(s for s in report["streams"] if s["codec_type"] == "video")
+
+
+def short_sample(report):
+    s = video(report)
+    duration = float(report["format"]["duration"])
+    return (math.isfinite(duration) and 0 < duration <= 12 and
+            max(int(s["width"]), int(s["height"])) <= 1920 and
+            s.get("color_transfer") not in {"smpte2084", "arib-std-b67"} and
+            s.get("field_order", "unknown") in {"progressive", "unknown", ""})
+
+
+def verify(source, output):
+    a, b = video(source), video(output)
+    if b.get("codec_name") != "hevc" or b.get("pix_fmt") not in {"yuv420p10le", "p010le"}:
+        raise ValueError("expected HEVC Main10")
+    for key in ("width", "height", "nb_read_frames"):
+        if not a.get(key) or a[key] != b.get(key):
+            raise ValueError("video mismatch: " + key)
+    for key in ("color_range", "color_space", "color_primaries", "color_transfer"):
+        if a.get(key) not in (None, "", "unknown", "unspecified") and a[key] != b.get(key):
+            raise ValueError("tag mismatch: " + key)
+    sa = [s for s in source["streams"] if s["codec_type"] == "audio"]
+    sb = [s for s in output["streams"] if s["codec_type"] == "audio"]
+    if [s["codec_name"] for s in sa] != [s["codec_name"] for s in sb]:
+        raise ValueError("audio stream mismatch")
+    dur = abs(float(source["format"]["duration"])-float(output["format"]["duration"]))
+    if not math.isfinite(dur) or dur > 0.20:
+        raise ValueError("duration mismatch: " + str(dur))
+    return {"format_and_frame_count": "PASS", "known_color_tags": "PASS",
+            "audio_codec_count": "PASS", "duration": "PASS",
+            "packet_timeline": "NOT_RUN", "visual": "NOT_RUN"}
+
+
+def locate_ffmpeg(explicit):
+    if explicit is not None:
+        return explicit.resolve(strict=True)
+    if STABLE.is_file():
+        return STABLE
+    cfg = FGS / "FilmGrain_Config.ini"
+    if cfg.is_file():
+        for line in cfg.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip().upper() == "FFMPEG_DIR":
+                candidate = Path(value.strip().strip('"')) / "ffmpeg.exe"
+                if candidate.is_file():
+                    return candidate
+    raise FileNotFoundError("Stable FFmpeg not found; pass --ffmpeg explicitly")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--exe", type=Path, required=True)
+    ap.add_argument("--source", type=Path, required=True, help="Existing <=12s 1080p SDR sample; no whole library scan")
+    ap.add_argument("--ffmpeg", type=Path)
+    ap.add_argument("--plate", type=Path)
+    ap.add_argument("--lut", type=Path)
+    ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
+    ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
+    a = ap.parse_args()
+    if not a.run:
+        print("NOT_RUN: use --run for one isolated GPU smoke case")
+        return 0
+    folder = a.out.resolve() / ("Results_RL_R00b_" + uuid.uuid4().hex[:12])
+    folder.mkdir(parents=True, exist_ok=False)
+    summary = {"schema": 1, "case_id": "RL-R00b-SMOKE", "status": "FAIL",
+               "gpu": "NOT_RUN", "visual": "NOT_RUN", "cache": "disabled"}
+    cancel = threading.Event()
+    try:
+        exe, source = a.exe.resolve(strict=True), a.source.resolve(strict=True)
+        ffmpeg = locate_ffmpeg(a.ffmpeg)
+        ffprobe = ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
+        plate = a.plate.resolve(strict=True) if a.plate else None
+        lut = a.lut.resolve(strict=True) if a.lut else None
+        before = probe(source, ffprobe)
+        if not short_sample(before):
+            raise ValueError("R00b requires a short progressive 1080p SDR smoke asset; test scope only")
+        root = folder / "isolated & ( ) ^ % !"
+        root.mkdir()
+        inp = root / source.name
+        shutil.copy2(source, inp)
+        summary.update(source_sha256=rb.sha256(inp), exe_sha256=rb.sha256(exe),
+                       ffmpeg_sha256=rb.sha256(ffmpeg), ffprobe_sha256=rb.sha256(ffprobe),
+                       plate_sha256=rb.sha256(plate) if plate else None, lut_sha256=rb.sha256(lut) if lut else None)
+        (folder / "source_probe.json").write_text(json.dumps(before, indent=2), encoding="utf-8")
+        args = [rb.powershell_path(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-File", rb.HERE / "Run_RuntimeAdapter.ps1", "-Exe", exe,
+                "-Root", root, "-InputFile", inp, "-Ffmpeg", ffmpeg]
+        if plate:
+            args += ["-Plate", plate]
+        if lut:
+            args += ["-Lut", lut]
+        summary["gpu"] = "ATTEMPTED"
+        row = rb.run_process(args, root, folder / "runtime.log", 600, cancel)
+        summary["process"] = row
+        if row["status"] != "PASS":
+            raise RuntimeError("adapter failed; inspect runtime.log")
+        outputs = list((root / "output").glob("*.mkv"))
+        if len(outputs) != 1:
+            raise ValueError("expected one isolated MKV")
+        after = probe(outputs[0], ffprobe)
+        (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
+        summary["checks"] = verify(before, after)
+        if list(root.rglob("__FGS_G05D_*.hook")):
+            raise ValueError("shader residue")
+        # Preserve sample for visual review outside ZIP; do not upload media automatically.
+        summary["output"] = str(outputs[0])
+        summary["status"] = "PASS"
+        summary["gpu"] = "PASS"
+    except (Exception, KeyboardInterrupt) as exc:
+        cancel.set()
+        summary["error"] = repr(exc)
+    finally:
+        print("Results:", rb.package(folder, summary))
+    return 0 if summary["status"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

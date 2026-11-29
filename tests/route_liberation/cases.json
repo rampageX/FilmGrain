@@ -67,14 +67,6 @@
     "function_seconds": 8,
     "performance_resolution": "2160p",
     "performance_seconds": 10,
-    "gpu_jobs": 1,
-    "temperature": {
-      "pause_c": 80,
-      "resume_c": 70,
-      "abort_c": 85,
-      "interval_seconds": 2,
-      "consecutive": 3,
-      "wait_seconds": 300
-    }
+    "gpu_jobs": 1
   }
 }

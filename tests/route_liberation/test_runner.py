@@ -33,25 +33,6 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(report["gpu"], "NOT_RUN")
         self.assertTrue(all(c["status"] == "NOT_RUN" for c in report["cases"]))
 
-    def test_thermal(self):
-        g = rb.ThermalGate()
-        self.assertEqual(g.sample(79, 0), "RUN")
-        self.assertEqual(g.sample(80, 1), "WAIT")
-        self.assertEqual(g.sample(71, 3), "WAIT")
-        self.assertEqual(g.sample(70, 5), "RUN")
-        self.assertEqual(g.sample(85, 6, True), "CONTINUE")
-        self.assertEqual(g.sample(85, 8, True), "CONTINUE")
-        self.assertEqual(g.sample(85, 10, True), "CANCEL")
-        self.assertEqual(g.sample(None, 12), "BLOCKED")
-        self.assertEqual(g.sample(80, 15), "WAIT")
-        self.assertEqual(g.sample(75, 315), "BLOCKED")
-        h = rb.ThermalGate()
-        self.assertEqual(h.sample(None, 0, True), "CONTINUE")
-        self.assertEqual(h.sample(None, 2, True), "CONTINUE")
-        self.assertEqual(h.sample(None, 4, True), "CANCEL")
-        with self.assertRaises(ValueError):
-            rb.ThermalGate(pause=60, resume=70)
-
     def test_process_and_zip(self):
         with tempfile.TemporaryDirectory(prefix="FGS & ( ) ^ % ! 中文 ") as tmp:
             root = Path(tmp)

@@ -1,0 +1,191 @@
+// Test-only reflection adapter. Never compiled into the shipping EXE.
+using System;
+using System.IO;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Linq.Expressions;
+using System.Threading;
+using System.Globalization;
+
+public static class RouteRuntimeAdapter {
+    const BindingFlags S=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+    const BindingFlags I=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+    static Assembly asm;
+    static Type T(string n){return asm.GetType("FilmGrainStudioPreview."+n,true);}
+    static object New(string n){return Activator.CreateInstance(T(n),true);}
+    static MethodInfo Static(string type,string method,int count){
+        foreach(MethodInfo m in T(type).GetMethods(S))
+            if(m.Name==method && m.GetParameters().Length==count)return m;
+        throw new MissingMethodException(type,method);
+    }
+    static MethodInfo Instance(object o,string method,int count){
+        foreach(MethodInfo m in o.GetType().GetMethods(I))
+            if(m.Name==method && m.GetParameters().Length==count)return m;
+        throw new MissingMethodException(o.GetType().FullName,method);
+    }
+    static object Read(object o,string n){
+        PropertyInfo p=o.GetType().GetProperty(n,I);
+        if(p!=null)return p.GetValue(o,null);
+        FieldInfo f=o.GetType().GetField(n,I);
+        if(f!=null)return f.GetValue(o);
+        throw new MissingMemberException(o.GetType().FullName,n);
+    }
+    static void Set(object o,string n,object value){
+        PropertyInfo p=o.GetType().GetProperty(n,I);
+        if(p!=null){p.SetValue(o,value,null);return;}
+        FieldInfo f=o.GetType().GetField(n,I);
+        if(f!=null){f.SetValue(o,value);return;}
+        throw new MissingMemberException(o.GetType().FullName,n);
+    }
+    static Delegate Handler(EventInfo evt,Action<object> callback){
+        MethodInfo invoke=evt.EventHandlerType.GetMethod("Invoke");
+        ParameterInfo[] args=invoke.GetParameters();
+        if(args.Length<1 || args.Length>2)throw new InvalidOperationException("Unexpected event signature");
+        ParameterExpression[] p=new ParameterExpression[args.Length];
+        for(int i=0;i<args.Length;i++)p[i]=Expression.Parameter(args[i].ParameterType,"arg"+i);
+        return Expression.Lambda(evt.EventHandlerType,
+            Expression.Invoke(Expression.Constant(callback),Expression.Convert(p[p.Length-1],typeof(object))),p).Compile();
+    }
+    static object WaitCore(object core,object[] args,int seconds){
+        using(var done=new ManualResetEvent(false)){
+            object result=null;
+            EventInfo evt=core.GetType().GetEvent("Completed",I);
+            Delegate h=Handler(evt,delegate(object v){result=v;done.Set();});
+            evt.AddEventHandler(core,h);
+            try{
+                Instance(core,"Start",args.Length).Invoke(core,args);
+                if(!done.WaitOne(TimeSpan.FromSeconds(seconds))){
+                    Instance(core,"Cancel",0).Invoke(core,null);
+                    if(!done.WaitOne(TimeSpan.FromSeconds(30)))throw new TimeoutException("Core cancellation did not complete; stop process tree");
+                    throw new TimeoutException("Production core timed out and was cancelled");
+                }
+                return result;
+            }finally{evt.RemoveEventHandler(core,h);}
+        }
+    }
+    static bool Inside(string path,string root){
+        string r=Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(r,StringComparison.OrdinalIgnoreCase);
+    }
+    static void CheckOwned(string path,string root){
+        if(!Inside(path,root))throw new InvalidOperationException("Output escaped isolated directory: "+path);
+        if(File.Exists(path))throw new IOException("Output already exists: "+path);
+    }
+    public static void SelfTest(string exe){
+        asm=Assembly.LoadFrom(exe);
+        Static("NativeExecutionPreparationCore","TryPrepare",8);
+        Static("BridgeEnvironmentCore","Build",1);
+        Static("BridgeExecutionCore","CleanupTemporaryFiles",1);
+        foreach(string name in new[]{"MediaProbeCore","HardwareCapabilityCore","BridgeExecutionCore"}){
+            using(var core=(IDisposable)New(name)){
+                object o=core;
+                Instance(o,"Start",name=="MediaProbeCore"?2:1);
+                Instance(o,"Cancel",0);
+                EventInfo evt=o.GetType().GetEvent("Completed",I);
+                int seen=0;Delegate d=Handler(evt,delegate(object v){seen++;});
+                evt.AddEventHandler(o,d);evt.RemoveEventHandler(o,d);
+                object[] args=new object[evt.EventHandlerType.GetMethod("Invoke").GetParameters().Length];
+                d.DynamicInvoke(args);
+                if(seen!=1)throw new Exception("Event adapter failed");
+            }
+        }
+        object snapshot=New("BridgeEnvironmentSnapshot");
+        Set(snapshot,"Mode","HEVC");
+        Set(snapshot,"Speed","FAST");
+        Set(snapshot,"GrainEnabled",false);
+        var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
+        if(state["FG_MODE"]!="HEVC"||state["FG_GRAIN_ENABLED"]!="0")throw new Exception("Production environment adapter failed");
+        Console.WriteLine("PASS RL-R00b production adapter binding (no GPU, no execution)");
+    }
+    public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut){
+        asm=Assembly.LoadFrom(exe);
+        root=Path.GetFullPath(root);
+        if(!Inside(input,root))throw new ArgumentException("Input must be an isolated copy");
+        string ffprobe=Path.Combine(Path.GetDirectoryName(ffmpeg),"ffprobe.exe");
+        if(!File.Exists(input)||!File.Exists(ffmpeg)||!File.Exists(ffprobe))throw new FileNotFoundException("Input/FFmpeg/FFprobe missing");
+        if(!String.IsNullOrEmpty(plate)&&!File.Exists(plate))throw new FileNotFoundException(plate);
+        if(!String.IsNullOrEmpty(lut)&&!File.Exists(lut))throw new FileNotFoundException(lut);
+        string output=Path.Combine(root,"output"), temp=Path.Combine(root,"temp");
+        Directory.CreateDirectory(output);Directory.CreateDirectory(temp);
+        string ini=Path.Combine(root,"FilmGrain_Config.ini");
+        if(File.Exists(ini))throw new IOException("Use a fresh isolated test root");
+        File.WriteAllText(ini,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n");
+        object media;
+        using(var probe=(IDisposable)New("MediaProbeCore")){
+            object report=WaitCore(probe,new object[]{input,ffprobe},90);
+            media=Read(report,"Info");
+            if(media==null || !(bool)Read(media,"HasVideo"))throw new InvalidOperationException("Production media probe failed: "+Read(report,"FailureMessage"));
+        }
+        double duration;
+        if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12)
+            throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
+        if((bool)Read(media,"IsHdr"))throw new InvalidOperationException("R00b smoke case is SDR only; this is a test scope, not production admission");
+        object hw=New("HardwareCapabilityRequest");
+        Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
+        Set(hw,"SpecialFfmpegPath",ffmpeg);Set(hw,"FrucPerf","medium");Set(hw,"FrucGrid","auto");
+        Set(hw,"NvencQueryPath",exe);Set(hw,"ForceDetection",false);
+        object caps;
+        using(var detector=(IDisposable)New("HardwareCapabilityCore")){
+            object result=WaitCore(detector,new[]{hw},240);
+            caps=Read(result,"Snapshot");
+            Console.WriteLine(Read(caps,"Diagnostics"));
+            if(!(bool)Read(caps,"Ready")||!(bool)Read(caps,"HevcAvailable"))
+                throw new InvalidOperationException("HEVC hardware unavailable: "+Read(caps,"Error"));
+            Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
+        }
+        object snapshot=New("BridgeEnvironmentSnapshot");
+        Set(snapshot,"Mode","HEVC");Set(snapshot,"Speed","FAST");Set(snapshot,"Container","MKV");
+        Set(snapshot,"BitrateMode","MANUAL");Set(snapshot,"Bitrate",20000L);
+        Set(snapshot,"NvencRateControl","CQ");Set(snapshot,"NvencCq","21");
+        Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy","PRESERVE");
+        Set(snapshot,"AudioMode","COPY");Set(snapshot,"HevcSpatialAq","8");
+        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",true);
+        Set(snapshot,"GrainMode",String.IsNullOrEmpty(plate)?0:1);Set(snapshot,"ProceduralStrength",55);
+        Set(snapshot,"GrainPlatePath",plate??"");Set(snapshot,"GrainRoot",String.IsNullOrEmpty(plate)?"":Path.GetDirectoryName(plate));
+        Set(snapshot,"ScannedGrainStrengthPercent",80);
+        Set(snapshot,"LutEnabled",!String.IsNullOrEmpty(lut));Set(snapshot,"LutPath",lut??"");Set(snapshot,"LutStrength",75);
+        Set(snapshot,"TempMode","CUSTOM");Set(snapshot,"TempCustomDir",temp);
+        Set(snapshot,"OutputMode","CUSTOM");Set(snapshot,"OutputCustomDir",output);
+        var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
+        // Never use the live FGS configuration. No forced capability flags.
+        state["FG_ENCODE_PREVIEW"]="0";
+        state["FG_LUT_PROCESSING_MODE"]="GPU";
+        object[] prepare={root,input,media,state,caps,false,null,""};
+        if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,prepare))
+            throw new InvalidOperationException("Production preparation rejected: "+prepare[7]);
+        object req=Read(prepare[6],"ExecutionRequest");
+        bool started=false;
+        try{
+            var outputs=(IList<string>)Read(req,"OutputFiles");
+            if(outputs==null||outputs.Count!=1)throw new InvalidOperationException("Smoke case requires one registered output");
+            foreach(string path in outputs)CheckOwned(path,output);
+            if(Read(req,"ContinueAfterStages")!=null)throw new InvalidOperationException("Deferred stage not supported by R00b smoke adapter");
+            if(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace<2L*1024*1024*1024)
+                throw new IOException("Insufficient isolated test workspace (2 GiB)");
+            Console.WriteLine("PLAN="+Read(req,"ExecutionNotice"));
+            Console.WriteLine("PLANNED_OUTPUT="+outputs[0]);
+            foreach(object stage in (IEnumerable)(Read(req,"DirectStages")??new object[0]))
+                Console.WriteLine("STAGE="+Read(stage,"StageText")+" "+Read(stage,"DirectArguments"));
+            // This is a test-only request, no live preview UI.
+            Set(req,"SkipPreviewSpool",true);
+            using(var core=(IDisposable)New("BridgeExecutionCore")){
+                EventInfo evt=core.GetType().GetEvent("LogLine",I);
+                Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
+                evt.AddEventHandler(core,handler);
+                try{
+                    started=true;
+                    object result=Read(WaitCore(core,new[]{req},120),"Result");
+                    if((int)Read(result,"ExitCode")!=0||(bool)Read(result,"Cancelled")||Read(result,"Exception")!=null)
+                        throw new InvalidOperationException("Production execution failed: "+Read(result,"Exception"));
+                }finally{evt.RemoveEventHandler(core,handler);}
+            }
+            if(!File.Exists(outputs[0])||new FileInfo(outputs[0]).Length<=0)throw new IOException("Output missing");
+            foreach(string path in (IList<string>)(Read(req,"TemporaryFiles")??new string[0]))
+                if(File.Exists(path))throw new IOException("Temporary file remains: "+path);
+            Console.WriteLine("PASS RL-R00b production execution; independent media verification still required");
+        }finally{
+            if(!started)Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});
+        }
+    }
+}
