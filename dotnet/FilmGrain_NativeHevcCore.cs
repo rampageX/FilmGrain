@@ -512,7 +512,7 @@ namespace FilmGrainStudioPreview
                             "format=p010le," + s4Signal + "setpts=PTS-STARTPTS,split[fgsfilm_gpu_src][fgsfilm_clock_src];" +
                             "[fgsfilm_gpu_src]hwupload[fgsfilm_gpu_video]", filmBorder);
                     else if(g04cGpu)
-                        filter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName)+G04cLutCore.Download+"[vout]";
+                        filter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+G04cLutCore.Download+"[vout]";
                     else
                         filter = SharedGrainCore.BuildWithoutGrain(deinterlaceFilter + fpsFilter + colorFilter,
                             EscapeFilterPath(lutCompatName), lutOpacity,
@@ -527,7 +527,7 @@ namespace FilmGrainStudioPreview
                     string baseFilter;
 
                     if(g04cGpu)
-                        baseFilter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName)+"[basevk]";
+                        baseFilter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+"[basevk]";
                     else if (!string.IsNullOrEmpty(lutCompatName))
 
                         baseFilter = s4GpuBorder && s4SdrPlate
@@ -645,7 +645,7 @@ namespace FilmGrainStudioPreview
                 string pixelClean = grainEnabled ? SharedGrainCore.BuildWithoutGrain(deinterlaceFilter + fpsFilter + colorFilter,
                     EscapeFilterPath(lutCompatName), lutOpacity, frame.Filter + subtitleFilter + (hdrPreserve ? BuildHdrFrameFilter(info) : "") + ",format=p010le") : null;
                 if(g04cGpu&&grainEnabled)
-                    pixelClean="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName)+G04cLutCore.Download+"[vout]";
+                    pixelClean="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+G04cLutCore.Download+"[vout]";
                 else if (grainEnabled && (plateMode || (fgsimMode && hdrPreserve))) pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]setpts=PTS-STARTPTS,");
                 pixelClean=LutStrengthCore.OptimizeGraph(pixelClean);
                 if (grainEnabled) filter = PixelGrainStrengthCore.Wrap(filter,pixelClean,pixelPercent);
@@ -769,7 +769,7 @@ namespace FilmGrainStudioPreview
                         hevcArgs[device+1]+=G04cLutCore.DirectDeviceFlags;
                     }
                     if(g04cGpu)
-                        hevcArgs.InsertRange(hevcArgs.Count-1,new[]{"-color_range","tv","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709"});
+                        hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(info));
                     // Only patched FFmpeg builds accept the host-copy workaround; keep old binaries unchanged.
                     if (s4GpuBorder && SupportsHostImageCopyOption(s4GpuFfmpeg))
                     {

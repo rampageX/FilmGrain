@@ -23,7 +23,7 @@ public static class RlPlateAudit {
   finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
  }
  static string Graph(List<string> args){return args[args.IndexOf("-filter_complex")+1];}
- public static void Run(string exe){
+ public static void Run(string exe,string shim){
   a=Assembly.LoadFrom(exe);
   string root=Path.Combine(Path.GetTempPath(),"FGS_RL_Plate & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
   try{
@@ -56,9 +56,27 @@ public static class RlPlateAudit {
     Must(now[now.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"Device flags");
     s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(Graph(Plan(root,input,m,c,s))==Graph(now),"Retired strength changed production graph");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
    }
+   // Plan-only shim exits successfully for LUT initialization; no claimed FFmpeg or GPU execution.
+   File.Copy(shim,Path.Combine(root,"ffmpeg.exe"),true);
+   string lut=Path.Combine(root,"test.cube");File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+   s["FG_GRAIN_ENABLED"]="0";s["FG_LUT_PATH"]=lut;s["FG_LUT_STRENGTH"]="75";s["FG_LUT_PROCESSING_MODE"]="GPU";
+   Set(m,"PixelFormat","yuv420p10le");Set(m,"SampleAspectRatio","1:1");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+   foreach(string range in new[]{"tv","pc"}){
+    Set(m,"ColorRange",range);List<string> gpu=Plan(root,input,m,c,s);string graph=Graph(gpu);string code=range=="pc"?"full":"limited";
+    Must(graph.Contains("setparams=range="+code)&&graph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range="+code)&&graph.EndsWith(",hwdownload,format=p010le[vout]"),"GPU LUT production graph/range");
+    Must(gpu[gpu.LastIndexOf("-color_range")+1]==range&&gpu[gpu.LastIndexOf("-colorspace")+1]=="bt709"&&gpu.Contains("hevc_nvenc"),"GPU LUT output labels");
+    s["FG_LUT_PROCESSING_MODE"]="CPU";Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Explicit CPU LUT changed");s["FG_LUT_PROCESSING_MODE"]="GPU";
+   }
+   Set(m,"ColorSpace","smpte170m");Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Untested BT.601 admitted");
+   Set(m,"ColorSpace","");Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Untested unknown matrix admitted");
+   Set(m,"ColorSpace","bt709");s["FG_GRAIN_ENABLED"]="1";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"PC Plate + LUT admitted before standalone test");
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a pure Plate transport graph; actual GPU acceptance pending.");
  }
 }
 '@
-[RlPlateAudit]::Run((Resolve-Path -LiteralPath $Exe).Path)
+$shim=Join-Path ([IO.Path]::GetTempPath()) ('FGS_RL_LutPlan_'+[Guid]::NewGuid().ToString('N')+'.exe')
+try{
+    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
+    [RlPlateAudit]::Run((Resolve-Path -LiteralPath $Exe).Path,$shim)
+}finally{Remove-Item -LiteralPath $shim -Force -ErrorAction SilentlyContinue}

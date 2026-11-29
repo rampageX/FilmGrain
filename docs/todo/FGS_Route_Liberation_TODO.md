@@ -228,3 +228,9 @@
 - Windows CI 46250167237 / commit `7ccaca10099b0bffb30ea620ae0c5e7031353a72` L1/L2 PASS；`Results_RL_Batch_c2e67ba58d22.zip`，EXE SHA256 `4b33726c46b611bbf6a35be62f7d5c0ae980a1f67df7fc3182a25ace25f5a92a`，RTX 4080 / 617.14。日志明确记录 640x360 两帧 `[Vulkan P010 -> CUDA HEVC] PASS`，实际生产图 VULKAN_CUDA_DIRECT，HEVC Main10、1920x1080、180帧、SAR 4:3、BT.709 TV、音频 Packet SHA256、时长、相对 PTS 误差 0 ms 均 PASS；特殊字符路径执行成功。人工视觉本次 NOT_RUN；原 R01b 相同处理图视觉已 PASS，本轮仅改能力准入，不再重复编码。
 - A01 固定型号门槛已解除；4080 客观回归 PASS，非 4080 正反例契约 PASS、真实 GPU 验收 DEFERRED（T600 当前不可测），不标为实机通过。保留 E05 GUI 人工检查待办。通用测试证据缓存仍关闭。
 - 唯一下一步：R01d，联合审查 A02/A03 的 Normalized GPU LUT 色彩准入，先定位 PC/TV、BT.601/709 与缺失标签的现有转换/量化范围和 CPU 参考差异；先 L0/L1 再决定最小修改，A07 留待共享 HDR 色彩证据。未授权新分支、PR 或发布。
+
+### RL-R01d K9P4 候选：PC BT.709 standalone LUT（2026-11-29）
+
+- L0 核对 G04c NormalizedFilter、NativeHevcCore 输出标签、NativeLutStrengthPreviewForm 四档取样/显示；三处固定 BT.709 Limited，直接去掉准入会误标 PC/BT.601。复查既有 G04c 视觉门槛（50 dB 初筛而非放行标准）；本地 FFmpeg 7.1 CPU 代理实验确认显式 PC BT.709 的 RGB16 tetrahedral -> P010 仍为 PC，FFV1 中间件需显式传出 PC 标签；本地 Vulkan 初始化失败，非用户 Stable GPU 证据。
+- 本候选仅开放完整标注 BT.709 PC 的独立 LUT，保持既有 TV 图、像素格式白名单、SAR、其它处理组合。共用 RangeCode/SignalFor/OutputColorArgs/DisplayRgbFilter，三处生产调用与四档 GPU 预览同步。PC LUT+Plate、BT.601 与缺失 range/matrix/PC primaries/trc 仍用原精确模式；待首例视觉确认后再扩展 A02/A03，不把 PC 结果泛化成 BT.601/未知。A05 yuvj420p LUT 未解限。
+- Windows CI 增加实际生产图 CPU/GPU 正反例（LUT 初始化进程为 plan-only shim；不计 GPU 证据）。沿用统一 runner/生产执行适配器，首测自动生成一例 1080p PC 10bit BT.709 6s 与非平凡标准 CUBE；同一候选 EXE CPU/GPU 分别执行，采样同一生产图编码前4帧并检查真实 PC 帧标签、PSNR Y/U/V，实际编码检查输出标签、帧数、SAR、音频 payload/PTS；对照视频保留本地，不重复 R01a/b/c。首次失败停止，视觉确认后再扩组合。CI/GPU/visual 待验收。

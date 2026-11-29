@@ -140,6 +140,12 @@ def actual_route(log, expected):
         raise ValueError("actual Plate direct route absent")
     if expected == "plate-existing" and direct:
         raise ValueError("baseline unexpectedly used direct route")
+    if expected.startswith("lut-"):
+        gpu = "lut_type=normalized" in cmd
+        cpu = "lut3d=" in cmd
+        if direct or "blend_vulkan" in cmd or (expected == "lut-gpu" and (not gpu or cpu)) or (expected == "lut-cpu" and (not cpu or gpu)):
+            raise ValueError("actual standalone LUT route differs")
+        return "GPU_NORMALIZED" if gpu else "CPU_TETRAHEDRAL"
     return "VULKAN_CUDA_DIRECT" if direct else "EXISTING"
 
 
@@ -167,7 +173,7 @@ def main():
     ap.add_argument("--plate", type=Path)
     ap.add_argument("--lut", type=Path)
     ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
-    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing"], default="any")
+    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu"], default="any")
     ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
     a = ap.parse_args()
     if not a.run:
@@ -195,6 +201,8 @@ def main():
         summary["expect_route"] = a.expect_route
         if a.expect_route.startswith("plate-") and not plate:
             raise ValueError("Plate expectation requires --plate")
+        if a.expect_route.startswith("lut-") and (not lut or plate):
+            raise ValueError("Standalone LUT expectation requires LUT and no Plate")
         summary.update(source_sha256=rb.sha256(inp), exe_sha256=rb.sha256(exe),
                        ffmpeg_sha256=rb.sha256(ffmpeg), ffprobe_sha256=rb.sha256(ffprobe),
                        plate_sha256=rb.sha256(plate) if plate else None, lut_sha256=rb.sha256(lut) if lut else None)
@@ -224,6 +232,13 @@ def main():
             raise ValueError("shader residue")
         # Preserve sample for visual review outside ZIP; do not upload media automatically.
         summary["output"] = str(outputs[0])
+        if a.expect_route.startswith("lut-"):
+            sample = root / "lut_sample.mkv"
+            sp = video(probe(sample, ffprobe))
+            if sp.get("nb_read_frames") != "4" or sp.get("color_range") != "pc" or sp.get("color_space") != "bt709" or sp.get("pix_fmt") != "yuv420p10le":
+                raise ValueError("pre-encode sample format/labels differ")
+            summary["lut_sample"] = str(sample)
+            summary["lut_sample_sha256"] = rb.sha256(sample)
         summary["status"] = "PASS"
         summary["gpu"] = "PASS"
     except (Exception, KeyboardInterrupt) as exc:

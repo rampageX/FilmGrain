@@ -1255,16 +1255,18 @@ namespace FilmGrainStudioPreview
                     Action<List<string>> run=delegate(List<string> args) {var log=new StringBuilder();int rc=NativeLibraryTools.RunProcess(ffmpeg,args,dir,cancel.Token,delegate(string line){lock(log)log.AppendLine(line);});if(rc!=0)throw new InvalidOperationException(log.ToString());};
                     if(normalizedLut){
                         string sample=Path.Combine(dir,"source.sdr.mkv");
-                        run(new List<string>{"-hide_banner","-v","error","-y","-ss",position.ToString("0.######",CultureInfo.InvariantCulture),"-i",video,
-                            "-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf","format=yuv420p10le,"+G04cLutCore.Signal,"-c:v","ffv1",sample});
-                        run(new List<string>{"-hide_banner","-v","error","-y","-i",sample,"-frames:v","1","-vf","format=p010le,scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24",Path.Combine(dir,"original.png")});
+                        var sampleArgs=new List<string>{"-hide_banner","-v","error","-y","-ss",position.ToString("0.######",CultureInfo.InvariantCulture),"-i",video,
+                            "-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf","format=yuv420p10le,"+G04cLutCore.SignalFor(media),"-c:v","ffv1"};
+                        if(G04cLutCore.RangeCode(media)=="pc")sampleArgs.AddRange(G04cLutCore.OutputColorArgs(media));
+                        sampleArgs.Add(sample);run(sampleArgs);
+                        run(new List<string>{"-hide_banner","-v","error","-y","-i",sample,"-frames:v","1","-vf","format=p010le,"+G04cLutCore.DisplayRgbFilter(media),Path.Combine(dir,"original.png")});
                         for(int i=0;i<4;i++){
                             cancel.Token.ThrowIfCancellationRequested();string name="strength"+levels[i]+".cube",table;
                             if(!G04cLutCore.TryCanonicalCube(lut,levels[i],out table))throw new InvalidDataException("LUT no longer qualifies for GPU preview.");
                             File.WriteAllText(Path.Combine(dir,name),table,Encoding.ASCII);
                             run(new List<string>{"-hide_banner","-v","error","-y","-init_hw_device",VulkanDevicePolicy.Spec("vk"),"-filter_hw_device","vk",
-                                "-i",sample,"-frames:v","1","-vf",G04cLutCore.NormalizedFilter(name)+G04cLutCore.Download+
-                                ",scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24",Path.Combine(dir,"preview"+i+".png")});
+                                "-i",sample,"-frames:v","1","-vf",G04cLutCore.NormalizedFilter(name,media)+G04cLutCore.Download+
+                                ","+G04cLutCore.DisplayRgbFilter(media),Path.Combine(dir,"preview"+i+".png")});
                         }
                     }else{
                     string frame=Path.Combine(dir,preserveHdr?"source.hdr.mkv":"original.png");run(SnapshotArguments(video,media,position,frame,preserveHdr,tone,toneSettings));

@@ -66,7 +66,15 @@ public static class G04cAudit {
             File.WriteAllText(path,"LUT_1D_SIZE 2\n"+data);Must(!(bool)cube.Invoke(null,args),"Compound LUT admitted");
             File.WriteAllText(path,"DOMAIN_MIN -1 0 0\n"+data);Must(!(bool)cube.Invoke(null,args),"Nonstandard domain admitted");
         }finally{File.Delete(path);}
-        string g=(string)graph.Invoke(null,new object[]{"stage.cube"});Must(g.Contains("lut_type=normalized:format=p010le")&&g.EndsWith("peak_detect=0:dithering=none"),"GPU graph changed");
+        string g=(string)graph.Invoke(null,new object[]{"stage.cube",m});Must(g.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&g.Contains("setparams=range=limited")&&g.EndsWith("peak_detect=0:dithering=none"),"TV graph changed");
+        Set(m,"ColorRange","pc");Must(ok(),"Tagged PC standalone LUT excluded");
+        string pc=(string)graph.Invoke(null,new object[]{"stage.cube",m});
+        Must(pc==g.Replace("range=limited","range=full"),"PC graph changed more than range");
+        string[] colorArgs=(string[])t.GetMethod("OutputColorArgs",f).Invoke(null,new object[]{m});
+        Must(string.Join(" ",colorArgs)=="-color_range pc -color_primaries bt709 -color_trc bt709 -colorspace bt709","PC output labels");
+        Must(((string)t.GetMethod("DisplayRgbFilter",f).Invoke(null,new object[]{m})).Contains("in_range=pc:out_range=pc"),"PC preview display range");
+        foreach(string matrix in new[]{"smpte170m","bt470bg","","unknown"}){Set(m,"ColorSpace",matrix);Must(!ok(),"Untested matrix admitted");}
+        Set(m,"ColorSpace","bt709");Set(m,"ColorRange","");Must(!ok(),"Unknown range admitted");Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","");Must(!ok(),"PC untagged primaries admitted");Set(m,"ColorPrimaries","bt709");
         string d=(string)direct.Invoke(null,new object[]{"[basevk][grainvk]blend_vulkan=all_mode=overlay,hwdownload,format=p010le,format=p010le[vout]"});
         Must(d.EndsWith(",hwupload=derive_device=cuda[vout]")&&!d.Contains("hwdownload"),"Plate direct tail changed");
         Must((string)t.GetField("DirectDeviceFlags",f).GetRawConstantValue()==",disable_multiplane=1,disable_host_image_copy=1","Vulkan flags changed");

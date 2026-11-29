@@ -53,6 +53,10 @@ class RuntimeTests(unittest.TestCase):
         log=plan+"\n[Process] args=hevc_nvenc blend_vulkan hwupload=derive_device=cuda"
         self.assertEqual(actual_route(log,"plate-direct"),"VULKAN_CUDA_DIRECT")
         with self.assertRaises(ValueError):actual_route(log,"plate-existing")
+        self.assertEqual(actual_route("[Process] args=hevc_nvenc lut3d=file=test.cube","lut-cpu"),"CPU_TETRAHEDRAL")
+        self.assertEqual(actual_route("[Process] args=hevc_nvenc libplacebo=lut=test.cube:lut_type=normalized","lut-gpu"),"GPU_NORMALIZED")
+        with self.assertRaises(ValueError):actual_route("[Process] args=hevc_nvenc lut3d=file=test.cube","lut-gpu")
+        with self.assertRaises(ValueError):validate_plan({"schema":1,"cases":[{"id":"x","label":"candidate","source":"x","expect_route":"lut-gpu"}]})
         calls=[]
         cases=[{"id":str(i),"label":"candidate","source":"short.mp4"} for i in range(3)]
         validate_plan({"schema":1,"cases":cases})
