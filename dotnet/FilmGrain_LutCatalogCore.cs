@@ -198,7 +198,7 @@ namespace FilmGrainStudioPreview
             return AutoGpuPlateLutEligible(m,c,s)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
         }
         // A08a/b/c: keep existing Resize/Crop algorithms; optimize only the Plate output boundary.
-        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool gpuLut=false)
         {
             // Only allow a real crop already consumed by Resize before the Plate blend.
             // Never admit a remaining frame filter or cinematic bars.
@@ -210,8 +210,13 @@ namespace FilmGrainStudioPreview
                 resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&
                 frame.Filter.Length==0&&
                 SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
-                Get(s,"FG_LUT_PATH")==""&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
+                (gpuLut?Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&WantsGpu(s):Get(s,"FG_LUT_PATH")=="")&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
                 OrdinaryBaseEligibleCore(c,s,false,true,preparedCrop,AutoPlateCadenceEligible(m,s));
+        }
+        internal static bool ResizeGpuPlateLutHintEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        {
+            string canonical;
+            return ResizePlateTransportEligible(m,c,s,frame,resize,true)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
         }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {

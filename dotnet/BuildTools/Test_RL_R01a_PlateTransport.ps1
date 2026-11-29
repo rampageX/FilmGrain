@@ -162,7 +162,30 @@ public static class RlPlateAudit {
     s["FG_LUT_PROCESSING_MODE"]="CPU";string cpuAuto=Graph(Plan(root,input,m,c,s));Must(cpuAuto.Contains("lut3d=")&&!cpuAuto.Contains("hwupload=derive_device=cuda"),"A08e explicit CPU changed");
     s["FG_LUT_PROCESSING_MODE"]="GPU";Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08e capability guard");Prop(c,"VulkanP010CudaHevcAvailable",true);
    }
-   s["FG_RESIZE_MODE"]="720";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"A08e untested Resize LUT admitted");s["FG_RESIZE_MODE"]="OFF";
+   // A08f: original Resize (and prepared Crop) precedes normalized LUT; no algorithm substitution.
+   foreach(string range in new[]{"tv","pc"}) {
+    Set(m,"ColorRange",range);
+    foreach(string algorithm in new[]{"LANCZOS","EWA_SHARP","EWA_SHARP_HQ"}) {
+     s["FG_RESIZE_MODE"]="720";s["FG_RESIZE_ALGORITHM"]=algorithm;
+     s.Remove("FG_LUT_PATH");string noLut=Graph(Plan(root,input,m,c,s));s["FG_LUT_PATH"]=lut;
+     List<string> resizeLut=Plan(root,input,m,c,s);string rg=Graph(resizeLut);
+     int boundary=noLut.IndexOf("format=p010le",StringComparison.Ordinal);
+     Must(boundary>0&&rg.StartsWith(noLut.Substring(0,boundary),StringComparison.Ordinal),"A08f original Resize prefix "+algorithm);
+     Must(rg.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal)<rg.IndexOf("libplacebo=lut=",StringComparison.Ordinal)&&rg.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range="+(range=="pc"?"full":"limited"))&&rg.Contains("scale_vulkan=w=1280:h=720")&&rg.EndsWith(",hwupload=derive_device=cuda[vout]"),"A08f graph "+algorithm);
+     Must(resizeLut[resizeLut.LastIndexOf("-color_range")+1]==range&&!resizeLut.Contains("-pix_fmt"),"A08f CUDA/range");
+     s["FG_LUT_PROCESSING_MODE"]="CPU";string cpuResize=Graph(Plan(root,input,m,c,s));Must(cpuResize.Contains("lut3d=")&&!cpuResize.Contains("hwupload=derive_device=cuda"),"A08f explicit CPU protected");s["FG_LUT_PROCESSING_MODE"]="GPU";
+    }
+   }
+   s["FG_RESIZE_ALGORITHM"]="LANCZOS";s["FG_RESIZE_CROP_AFTER"]="true";s["FG_CINEMATIC_FRAME"]="1";s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_CROP_MARGINS"]="8,12,8,12";
+   string cropLut=Graph(Plan(root,input,m,c,s));
+   Must(cropLut.Contains("crop=w=1264:h=696")&&cropLut.IndexOf("crop=w=1264:h=696",StringComparison.Ordinal)<cropLut.IndexOf("libplacebo=lut=",StringComparison.Ordinal)&&cropLut.Contains("scale_vulkan=w=1264:h=696")&&cropLut.EndsWith(",hwupload=derive_device=cuda[vout]"),"A08f prepared Crop LUT");
+   s["FG_FRAME_MODE"]="LETTERBOX";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"A08f bars protected");
+   s.Remove("FG_CINEMATIC_FRAME");s.Remove("FG_FRAME_MODE");s.Remove("FG_RESIZE_CROP_MARGINS");s.Remove("FG_RESIZE_CROP_AFTER");
+   Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08f capability protected");Prop(c,"VulkanP010CudaHevcAvailable",true);
+   Set(m,"ColorRange","");Set(m,"ColorSpace","");Set(m,"ColorPrimaries","");Set(m,"ColorTransfer","");
+   Must(Graph(Plan(root,input,m,c,s)).StartsWith("[0:v:0]fps=24000/1001,setparams=range=limited",StringComparison.Ordinal),"A08f default signal before Resize");
+   Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+   s["FG_RESIZE_MODE"]="OFF";s.Remove("FG_RESIZE_ALGORITHM");
    Set(m,"AvgFrameRate","24000/1001");s["FG_FPS_MODE"]="SOURCE";
    s["FG_LUT_PROCESSING_MODE"]="GPU";Set(m,"ColorSpace","bt470bg");Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"Known BT.601 combination admitted");
   }finally{Directory.Delete(root,true);}
