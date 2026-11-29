@@ -328,6 +328,7 @@ namespace FilmGrainStudioPreview
             if(preprocessing.Length>0 && !PreprocessingCore.TryCheckTool(ffmpeg,out reason))return false;
             if(resize.Enabled && !ResizeCore.TryCheckTool(ffmpeg,resize,out reason))return false;
             colorFilter=preprocessing+resize.Prefix+colorFilter;
+            if(filmBorder!=null && filmBorder.ExpandSdrSignal.Length>0)colorFilter=filmBorder.ExpandSdrSignal+","+colorFilter;
             if(preprocessing.Length>0)colorSuffix="_BIL"+colorSuffix;
             string lutNamingSuffix = BuildLutNamingSuffix(state);
             string preset = Get(state, "FG_X264_PRESET").ToLowerInvariant();
@@ -579,7 +580,8 @@ namespace FilmGrainStudioPreview
                 if(hdrPreserve)SvtHdr10Core.Attach(request,input,info);
 
                 if(filmBorder!=null && filmBorder.ExpandGeometry!=null)
-                    request.ExecutionNotice=FilmBorderEncodingCore.ExpandNotice(filmBorder);
+                    request.ExecutionNotice=FilmBorderEncodingCore.ExpandNotice(filmBorder)+
+                        (G04cLutCore.HasDefaults(info)?Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info):"");
                 if(info.IsHdr && info.IsInterlaced && !deinterlace)request.ExecutionNotice="[Native .NET] 反交错 OFF：沿用不反交错的逐帧处理，不启用 bob/光流或双倍场率；不保证隔行编码标记。 / Deinterlace OFF: frame processing without bob/interpolation; no interlaced-encoding flags are added.";
             if(newCpu)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[CPU] "+Get(state,"FG_MODE")+" "+(CpuEncoderCore.IsCrf(state)?"CRF "+Get(state,"FG_NVENC_CQ"):"VBR")+" preset="+CpuEncoderCore.Preset(state)+"; "+(grainEnabled?"pixel grain baked before encoding":"no added pixel grain")+"; GPU preprocessing may still be used.";
             if (fgsimMode) FgsimTextureCore.AttachVerifiedDevice(request, fgsimHook, false);
@@ -715,6 +717,7 @@ namespace FilmGrainStudioPreview
             if(expand)a.AddRange(new[]{"-enc_time_base:v","filter"});
             else if(sourceClock)a.AddRange(new[]{"-enc_time_base:v","demux"});
             if(svtHdr)SvtHdr10Core.AddColorArguments(a,audioInfo);
+            if(expand && filmBorder.ExpandSdrSignal.Length>0)a.AddRange(G04cLutCore.OutputColorArgs(audioInfo));
             if ((plateMode || filmBorder!=null || passNumber>0) && !string.IsNullOrEmpty(duration)) { a.Add("-t"); a.Add(duration); }
             if (finalOutput)
             {

@@ -437,6 +437,11 @@ namespace FilmGrainStudioPreview
                 string s4Signal = (fgb02 || s4SdrPlate || (s4GpuBorder && (s4HdrGrade || expand))) ? "setparams=range=limited:color_primaries=" + (hdrPreserve ? "bt2020" : "bt709") +
                     ":color_trc=" + (hdrPreserve ? info.ColorTransfer : "bt709") +
                     ":colorspace=" + (hdrPreserve ? "bt2020nc" : "bt709") + "," : "";
+                if(expand && filmBorder.ExpandSdrSignal.Length>0)
+                {
+                    s4Signal=filmBorder.ExpandSdrSignal+",";
+                    colorFilter=s4Signal+colorFilter;
+                }
                 if (s4GpuBorder)
                 {
                     if(!expand)
@@ -716,7 +721,8 @@ namespace FilmGrainStudioPreview
 
                 request.Environment = new Dictionary<string,string>(state, StringComparer.OrdinalIgnoreCase);
                 if (s4GpuBorder) request.Environment["FG_S4_GPU_BORDER_ACTIVE"] = "1";
-                if(expand) request.ExecutionNotice=FilmBorderEncodingCore.ExpandNotice(filmBorder);
+                if(expand) request.ExecutionNotice=FilmBorderEncodingCore.ExpandNotice(filmBorder)+
+                    (G04cLutCore.HasDefaults(info)?Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info):"");
 
                 if (svp && File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig", "vapoursynth", "vapoursynth.toml")))
 
@@ -1189,8 +1195,8 @@ namespace FilmGrainStudioPreview
             }
 
             // FGB-02 SDR frames leave Vulkan as P010 Main10; signal BT.709 explicitly.
-            if (filmBorder != null && filmBorder.GpuSdr)
-            { a.Add("-color_range"); a.Add("tv"); a.Add("-color_primaries"); a.Add("bt709");
+            if (filmBorder != null && (filmBorder.GpuSdr || (expand && filmBorder.ExpandSdrSignal.Length>0)))
+            { a.Add("-color_range"); a.Add(expand && filmBorder.ExpandFullRange?"pc":"tv"); a.Add("-color_primaries"); a.Add("bt709");
               a.Add("-color_trc"); a.Add("bt709"); a.Add("-colorspace"); a.Add("bt709"); }
 
             // fruc_vulkan already emits frames with the requested target rate and timestamps.
@@ -1987,6 +1993,8 @@ vec4 hook() {
             internal int GpuCropX, GpuCropY;
             internal bool GpuSquareOutput;
             internal int ExpandThickness,ExpandSarNum=1,ExpandSarDen=1;
+            internal bool ExpandFullRange;
+            internal string ExpandSdrSignal="";
             internal FilmBorderExpandGeometry ExpandGeometry;
             internal bool ExpandGpu;
             internal string ExpandTexture;
@@ -2020,6 +2028,16 @@ vec4 hook() {
         // expanded HDR-to-SDR composition retain their independent validation gates.
         internal static bool CanHdrSdrOverlay(MediaProbeInfo media,bool interpolating,int thickness)
         {return media!=null && media.IsHdr && !media.IsInterlaced && !interpolating && thickness==0;}
+
+        private static bool ExpandTag(string value,string expected)
+        {return string.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified"||value==expected;}
+        internal static bool ExpandSdrColorEligible(MediaProbeInfo media)
+        {
+            return media!=null&&!media.IsHdr&&ExpandTag(media.ColorSpace,"bt709")&&
+                ExpandTag(media.ColorTransfer,"bt709")&&ExpandTag(media.ColorPrimaries,"bt709")&&
+                (ExpandTag(media.ColorRange,"tv")||media.ColorRange=="pc")&&
+                (!(media.PixelFormat??"").StartsWith("yuvj",StringComparison.Ordinal)||G04cLutCore.RangeCode(media)=="pc");
+        }
 
         internal static bool TryCreate(string appRoot,MediaProbeInfo media,IDictionary<string,string> state,
             bool interpolating,bool hdrPreserve,out Plan plan,out string reason,bool allowInterpolatedGpu=false)
@@ -2069,11 +2087,22 @@ vec4 hook() {
                 // Initial scope is deliberate. Existing Overlay routes are untouched.
                 if(interpolating || media.IsInterlaced)
                 { plan=null;reason="Expand Canvas candidate requires progressive video without interpolation.";return false; }
-                if(!hdrPreserve && ((!String.IsNullOrEmpty(media.ColorSpace) && media.ColorSpace!="unknown" && media.ColorSpace!="bt709") ||
-                    (!String.IsNullOrEmpty(media.ColorTransfer) && media.ColorTransfer!="unknown" && media.ColorTransfer!="bt709") ||
-                    (!String.IsNullOrEmpty(media.ColorPrimaries) && media.ColorPrimaries!="unknown" && media.ColorPrimaries!="bt709") ||
-                    (!String.IsNullOrEmpty(media.ColorRange) && media.ColorRange!="unknown" && media.ColorRange!="tv")))
-                { plan=null;reason="Expand Canvas candidate requires BT.709 limited SDR or existing PQ/HLG HDR preserve.";return false; }
+                if(!hdrPreserve)
+                {
+                    if(!ExpandSdrColorEligible(media))
+                    { plan=null;reason="Expand Canvas requires BT.709 SDR or existing limited PQ/HLG HDR preserve.";return false; }
+                    plan.ExpandFullRange=G04cLutCore.RangeCode(media)=="pc";
+                    // Full-range expansion is initially scoped to the ordinary picture:
+                    // do not assume other effects preserve PC levels before region copy.
+                    if(plan.ExpandFullRange&&(SharedGrainCore.IsEnabled(state)||ResizeCore.Enabled(state)||
+                        PreprocessingCore.Enabled(state)||Read(state,"FG_COLOR_ENABLED")=="1"||
+                        ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive||
+                        (!String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))&&Read(state,"FG_LUT_STRENGTH")!="0")||
+                        Read(state,"FG_SUBTITLE")=="1"))
+                    {plan=null;reason="Full-range Expand Canvas currently requires grain, Resize, color processing and subtitles off.";return false;}
+                    if(plan.ExpandFullRange||G04cLutCore.HasDefaults(media))
+                        plan.ExpandSdrSignal=G04cLutCore.SignalFor(media);
+                }
                 plan.FileSuffix+="_EXPNAT";
                 plan.GpuRaw=null;
             }
@@ -2118,7 +2147,8 @@ vec4 hook() {
                 " -> "+geometry.CanvasWidth+"x"+geometry.CanvasHeight+
                 " SAR="+plan.ExpandSarNum+":"+plan.ExpandSarDen+
                 " offset="+geometry.Left+","+geometry.Top+
-                (plan.ExpandGpu?" / Vulkan region copy -> CUDA":" / CPU region copy");
+                (plan.ExpandGpu?" / Vulkan region copy -> CUDA":" / CPU region copy")+
+                (plan.ExpandSdrSignal.Length==0?"":plan.ExpandFullRange?" / BT.709 PC":" / BT.709 TV defaults");
         }
 
         internal static void StageExpandTexture(Plan plan,string directory,List<string> temporaryFiles)
@@ -2212,12 +2242,12 @@ vec4 hook() {
                 bool eight=outputFormat=="yuv420p";
                 string pixel=eight?"yuv420p":"yuv420p10le";
                 string transfer=ExpandSignal(plan);
-                string texture=FilmBorderExpandCanvasCore.TextureFilter(transfer,false,false);
-                string cpu=FilmBorderExpandCanvasCore.CpuGraph(plan.ExpandGeometry,plan.ExpandSarNum,plan.ExpandSarDen,transfer,false,
+                string texture=FilmBorderExpandCanvasCore.TextureFilter(transfer,plan.ExpandFullRange,false);
+                string cpu=FilmBorderExpandCanvasCore.CpuGraph(plan.ExpandGeometry,plan.ExpandSarNum,plan.ExpandSarDen,transfer,plan.ExpandFullRange,
                     plan.Dynamic?plan.MoveX:"",plan.Dynamic?plan.MoveY:"");
                 if(eight){texture=texture.Replace("yuv420p10le","yuv420p");
                     cpu=cpu.Replace("yuv420p10le","yuv420p").Replace("format=yuv420p10,","format=yuv420,");}
-                return expandGraph+";[fgs_expand_input]format="+pixel+"[fgsfilm_src];["+N(filmInputIndex)+":v:0]"+
+                return expandGraph+";[fgs_expand_input]"+(plan.ExpandSdrSignal.Length>0?plan.ExpandSdrSignal+",":"")+"format="+pixel+"[fgsfilm_src];["+N(filmInputIndex)+":v:0]"+
                     texture+"[fgstexture];"+cpu.Replace("[vout]",",format="+outputFormat+"[vout]");
             }
             int apertureWidth=EvenDimension(((long)width*ApertureWidth(plan)+960)/1920);
@@ -2264,8 +2294,8 @@ vec4 hook() {
             if(plan!=null && plan.ExpandGeometry!=null)
             {
                 string transfer=ExpandSignal(plan);
-                string expandTexture=FilmBorderExpandCanvasCore.TextureFilter(transfer,false,true);
-                string expandKernel=FilmBorderExpandCanvasCore.GpuGraph(plan.ExpandGeometry,plan.ExpandSarNum,plan.ExpandSarDen,transfer,false,
+                string expandTexture=FilmBorderExpandCanvasCore.TextureFilter(transfer,plan.ExpandFullRange,true);
+                string expandKernel=FilmBorderExpandCanvasCore.GpuGraph(plan.ExpandGeometry,plan.ExpandSarNum,plan.ExpandSarDen,transfer,plan.ExpandFullRange,
                     plan.Dynamic?plan.MoveX:"",plan.Dynamic?plan.MoveY:"",true);
                 if(plan.GpuH264)expandKernel=expandKernel.Replace("[vout]",",scale_cuda=format=nv12[vout]");
                 return graph+";["+N(plan.GpuInputIndex)+":v:0]"+expandTexture+"[fgstexture];"+expandKernel;

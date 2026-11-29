@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，R02d B01 普通 Overlay 候选已修改，L1/L2 待确认。依赖 RL-R01 准入与色彩契约。
+状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，R02d B01 普通 Overlay L1/L2 PASS (46269274886)；R02e B07 普通 PC SDR/缺标签外扩候选，L1/L2 待确认。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；R02d B01 Overlay L1/L2 待确认；UI 合并后续；其他项待审查 | 1–2 轮 |
+| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；R02d B01 Overlay L1/L2 PASS；R02e B07 普通外扩待 CI；UI 合并后续；其他项待审查 | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -342,3 +342,10 @@
 - 仅解除逐行、无插帧、普通 Overlay 的 HDR→SDR 限制；Plan.SdrFromHdr 显式区分源 HDR 与实际输出 SDR。沿用合并 HDR Tone Mapping 和原有软件 Overlay，不走 HDR GPU border，不引入中间文件。8/10-bit alpha 纹理以 BT.709 TV 转换，动态黑门和静态/动态输出明确 BT.709 TV，不恢复原 HDR 标签。其他边框路径分支保持不变。保留外扩/隔行/插帧/AV1 guard；本次非新 GPU 边框加速。日志标明 software Overlay。
 - 边框设置及带 Overlay 的高级预览使用生产 BuildTunedToSdr/SelectTunedAutomatic，初始抽帧与后续 seek 共用既有 --picture-filter/--picture-device；HDR 源按 SDR 输出域渲染纹理、调色和预览，不传 HDR 显示参数，不修改原生 GPU 预览程序。现有预览源色彩准入不扩展至缺失 HDR 标签。
 - 本地 FFmpeg 7.1.5 软件参考图验证了 8/10-bit alpha overlay、动态黑门可执行，白/黑电平落在 235/16 与 940/64 附近；不是 FGS GPU 实测。Windows CI 新增共享生产 TryCreate/AppendFilter、HEVC/H264 生产计划及 HDR merge、预览转换和 guard 契约。现阶段只记 L0/候选，L1/L2 待 CI；不要求用户立即实机，合并后续验证。
+
+### RL-R02e / B07：普通 BT.709 PC SDR 外扩
+
+- R02d K8P6 Windows CI 全部 PASS：46269274886，artifact 15313935784，生产源码 a4c8d626。人工实机及视觉尚未执行。
+- PC 及缺标签 yuvj 源按 R01 色彩契约进入现有外扩区域复制，纹理、动态图、CPU/GPU 路线及编码 VUI 使用同一 range；缺标签日志明确解释；已标注 TV 路线不变。
+- PC 初次开放限普通图像（关闭颗粒、Resize、预处理、LUT/CC、字幕）；隔行/插帧、BT.601、矛盾 TV/yuvj 标签及 HDR Full Range 不扩大。本次不静默更换已有 GPU 路线。边框设置预览实际转换为有限范围供现有 SDR 渲染器显示；高级预览 PC 仍属 E01。
+- 新增真实生产 HEVC/H264/x264 静态契约；本地 CPU 参考黑位试验不等同 GPU 实测。待 Windows CI，待合并实机验收。

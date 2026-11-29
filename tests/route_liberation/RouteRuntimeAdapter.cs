@@ -235,6 +235,51 @@ public static class RouteRuntimeAdapter {
         }finally{Directory.Delete(root,true);}
         Console.WriteLine("PASS RL-R02d HDR-to-SDR Overlay production graph, preview tone mapper and guards (no GPU)");
     }
+    static void ExpandSdrContract(string exe){
+        string root=Path.Combine(Path.GetTempPath(),"FGS_R02e & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try{
+            string asset=Path.Combine("Utils","_FilmBorders","cinema35_dark_1920x1080.png");
+            Directory.CreateDirectory(Path.Combine(root,"Utils","_FilmBorders"));
+            File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),asset),Path.Combine(root,asset));
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            string input=Path.Combine(root,"input.mp4");
+            File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");
+            File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
+            object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+            Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24/1");Set(m,"Duration","8");
+            Set(m,"FieldOrder","progressive");Set(m,"SampleAspectRatio","1:1");
+            Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);Set(caps,"H264Available",true);Set(caps,"GpuName","NVIDIA GeForce RTX 4080");
+            var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","PROCEDURAL"},
+                {"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},
+                {"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","AUTO"},
+                {"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"},{"FG_FILM_BORDER_EXPAND_PX","48"},{"FG_FILM_BORDER_MODE","DARK_WEAVE"},{"FG_X264_PASS_MODE","VBR1"}};
+            foreach(string range in new[]{"pc","unknown","tv"}){
+                bool full=range!="tv";
+                Set(m,"ColorRange",range);Set(m,"PixelFormat",range=="unknown"?"yuvj420p":"yuv420p10le");
+                foreach(string tag in new[]{"ColorPrimaries","ColorTransfer","ColorSpace"})Set(m,tag,range=="unknown"?"unknown":"bt709");
+                string signal="range="+(full?"full":"limited");
+                foreach(string mode in new[]{"HEVC","H264","X264"}){
+                    state["FG_MODE"]=mode;
+                    object[] args=mode=="X264"?new object[]{root,input,m,state,null,"","NVIDIA GeForce RTX 4080"}:
+                        new object[]{root,input,m,state,caps,null,""};
+                    bool ok=(bool)Static(mode=="X264"?"NativeX264DigitalGrainCore":"NativeHevcCore","TryPrepare",7).Invoke(null,args);
+                    HdrRequire(ok,"R02e prepare "+mode+": "+args[mode=="X264"?5:6]);
+                    object req=Read(args[mode=="X264"?4:5],"ExecutionRequest");
+                    try{
+                        var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                        string graph=av[av.IndexOf("-filter_complex")+1];
+                        HdrRequire(graph.Contains(signal)&&graph.Contains("overlay")&&graph.Contains(mode=="X264"?"xstack=inputs=5":"hwupload=derive_device=cuda"),"R02e graph range/region "+mode);
+                        HdrRequire(graph.Contains(":range="+(full?"full":"limited")+":npl=100"),"R02e texture range "+mode);
+                        if(full||mode!="X264")HdrRequire(av[av.LastIndexOf("-color_range")+1]==(full?"pc":"tv"),"R02e encoder range "+mode);
+                    }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+                }
+            }
+            Set(m,"ColorSpace","smpte170m");object[] reject={root,m,state,false,false,null,"",false};
+            HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,reject),"R02e explicit BT.601 guard");
+        }finally{Directory.Delete(root,true);}
+        Console.WriteLine("PASS RL-R02e Expand Canvas SDR range, texture, GPU/CPU and encoder VUI (no GPU)");
+    }
     public static void SelfTest(string exe){
         asm=Assembly.LoadFrom(exe);
         Static("NativeExecutionPreparationCore","TryPrepare",8);
@@ -262,6 +307,7 @@ public static class RouteRuntimeAdapter {
         Console.WriteLine("PASS RL-R00b production adapter binding (no GPU, no execution)");
         HdrPolicyContract();
         BorderSdrContract(exe);
+        ExpandSdrContract(exe);
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);

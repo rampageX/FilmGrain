@@ -104,7 +104,7 @@ namespace FilmGrainStudioPreview
             if (string.IsNullOrEmpty(input) || !mediaProbeCache.TryGetValue(input,out media)) {
                 FgsMessageBox.Show(this,UiText("请先选择并完成视频探测。","Select and probe a video first."));return;
             }
-            bool fullRange = media.ColorRange=="pc" || media.ColorRange=="jpeg";
+            bool fullRange = media.ColorRange=="pc" || media.ColorRange=="jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
             bool supportedColor = media.IsHdr
                 ? media.ColorPrimaries=="bt2020" && media.ColorSpace=="bt2020nc"
                 : !fullRange && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace=="bt709");
@@ -510,11 +510,12 @@ namespace FilmGrainStudioPreview
             }
             string borderTone=HdrToneSettings.Normalize(config.Get("TONE_MAP_ALGO"));
             string borderToneSettings=config.Get(HdrToneSettings.Key(borderTone));
-            bool full = media.ColorRange == "pc" || media.ColorRange == "jpeg";
+            bool full = media.ColorRange == "pc" || media.ColorRange == "jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
             bool colorOk = media.IsHdr
                 ? (!full || sdrBorder) && media.ColorPrimaries == "bt2020" && media.ColorSpace == "bt2020nc" &&
                     (media.ColorTransfer == "smpte2084" || media.ColorTransfer == "arib-std-b67")
-                : !full && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace == "bt709");
+                : FilmBorderExpandPx()>0?FilmBorderEncodingCore.ExpandSdrColorEligible(media):
+                    !full && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace == "bt709");
             if (!colorOk || media.Width < 2 || media.Height < 2 ||
                 media.Width > 8192 || media.Height > 8192) {
                 FgsMessageBox.Show(this, UiText("当前素材的色彩格式或尺寸暂不支持边框 GPU 预览。",
@@ -829,6 +830,8 @@ namespace FilmGrainStudioPreview
             {
                 if(media.IsInterlaced || chkInterpolation.Checked)
                     throw new ArgumentException(UiText("外扩仅支持逐行、不插帧。","Expand Canvas requires progressive input without interpolation."));
+                if(!media.IsHdr && !FilmBorderEncodingCore.ExpandSdrColorEligible(media))
+                    throw new ArgumentException(UiText("外扩目前仅支持 BT.709 SDR 或有限范围 PQ/HLG。","Expand Canvas requires BT.709 SDR or limited PQ/HLG."));
                 var state=PreprocessEnvironment();
                 string codec=cmbCodec.SelectedIndex==3?"H264":cmbCodec.SelectedIndex==1?"HEVC":
                     cmbCodec.SelectedIndex==2?CpuCodec():"AV1";
@@ -856,6 +859,15 @@ namespace FilmGrainStudioPreview
                     SarNum=border.ExpandSarNum,SarDen=border.ExpandSarDen };
                 if(resize.Enabled || frame.Filter.Length!=0)
                     preview.Filter=resize.Prefix+"format=yuv420p10le"+frame.Filter;
+                if(!media.IsHdr && (G04cLutCore.RangeCode(media)=="pc" || G04cLutCore.HasDefaults(media)))
+                {
+                    // The border viewer expects limited SDR. Convert display samples,
+                    // not just their label; the production graph retains the PC signal.
+                    if(preview.Filter.Length==0)preview.Filter="format=yuv420p10le";
+                    preview.Filter=G04cLutCore.SignalFor(media)+","+preview.Filter;
+                    if(G04cLutCore.RangeCode(media)=="pc")
+                        preview.Filter+=",scale=in_range=pc:out_range=tv,format=yuv420p10le,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+                }
                 if(resize.Enabled)preview.Device=VulkanDevicePolicy.Spec("vk");
                 else if(frame.Filter.StartsWith(",crop=",StringComparison.Ordinal))
                     preview.PlateFilter="scale="+media.Width+":"+media.Height+":flags=bilinear,format=yuv420p10le"+frame.Filter;
