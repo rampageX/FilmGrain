@@ -58,6 +58,20 @@ public static class RlPlateAudit {
    }
    // Plan-only shim exits successfully for LUT initialization; no claimed FFmpeg or GPU execution.
    File.Copy(shim,Path.Combine(root,"ffmpeg.exe"),true);
+   // A08a: actual Resize + Plate production graph, with only the terminal download replaced.
+   Set(m,"PixelFormat","yuv420p");Set(m,"SampleAspectRatio","1:1");Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+   s["FG_RESIZE_MODE"]="720";s["FG_RESIZE_ALGORITHM"]="LANCZOS";
+   Prop(c,"VulkanP010CudaHevcAvailable",false);List<string> resizeOld=Plan(root,input,m,c,s);
+   Prop(c,"VulkanP010CudaHevcAvailable",true);List<string> resizeNew=Plan(root,input,m,c,s);
+   const string resizeTail=",hwdownload,format=p010le,format=p010le[vout]";
+   string resizeGraph=Graph(resizeOld);
+   Must(resizeGraph.Contains("libplacebo=w=1280:h=720:upscaler=lanczos:downscaler=lanczos")&&resizeGraph.Contains("setsar=1")&&resizeGraph.EndsWith(resizeTail),"A08a existing Resize graph");
+   Must(Graph(resizeNew)==resizeGraph.Substring(0,resizeGraph.Length-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08a Resize or Plate order changed");
+   Must(resizeOld.Contains("-pix_fmt")&&!resizeNew.Contains("-pix_fmt")&&resizeNew.Contains("main10")&&resizeNew[resizeNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"A08a CUDA contract");
+   s["FG_RESIZE_ALGORITHM"]="EWA_SHARP";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a untested EWA admitted");
+   s["FG_RESIZE_ALGORITHM"]="LANCZOS";s["FG_RESIZE_CROP_AFTER"]="true";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a crop-after admitted");s.Remove("FG_RESIZE_CROP_AFTER");
+   s["FG_FPS_MODE"]="AUTO";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a AUTO FPS admitted");s["FG_FPS_MODE"]="SOURCE";
+   s["FG_RESIZE_MODE"]="OFF";s.Remove("FG_RESIZE_ALGORITHM");
    string lut=Path.Combine(root,"test.cube");File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
    s["FG_GRAIN_ENABLED"]="0";s["FG_LUT_PATH"]=lut;s["FG_LUT_STRENGTH"]="75";s["FG_LUT_PROCESSING_MODE"]="GPU";
    Set(m,"PixelFormat","yuv420p10le");Set(m,"SampleAspectRatio","1:1");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
@@ -90,7 +104,7 @@ public static class RlPlateAudit {
    s["FG_LUT_PROCESSING_MODE"]="CPU";string refGraph=Graph(Plan(root,input,m,c,s));Must(refGraph.Contains("lut3d=")&&refGraph.Contains("blend_vulkan")&&!refGraph.Contains("hwupload=derive_device=cuda"),"PC CPU reference route changed");
    s["FG_LUT_PROCESSING_MODE"]="GPU";Set(m,"ColorSpace","bt470bg");Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"Known BT.601 combination admitted");
   }finally{Directory.Delete(root,true);}
-  Console.WriteLine("PASS RL-R01a pure Plate transport graph; actual GPU acceptance pending.");
+  Console.WriteLine("PASS RL-R01a, A13 and A08a production graph contracts; actual GPU acceptance pending.");
  }
 }
 '@

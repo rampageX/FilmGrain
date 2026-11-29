@@ -173,6 +173,16 @@ namespace FilmGrainStudioPreview
                 (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuvj420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
                 m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0;
         }
+        // A08a: keep the existing Lanczos Resize graph and optimize only the Plate output boundary.
+        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        {
+            return MediaEligible(m)&&frame!=null&&resize!=null&&resize.Enabled&&resize.Algorithm=="LANCZOS"&&
+                resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&
+                frame.Filter.Length==0&&!ResizeCore.CropAfter(s)&&
+                SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
+                Get(s,"FG_LUT_PATH")==""&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
+                OrdinaryBaseEligibleCore(c,s,false,true);
+        }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
             return Get(s,"FG_SVP_INTERPOLATE")!="1"&&OrdinaryBaseEligible(c,s);
@@ -181,7 +191,7 @@ namespace FilmGrainStudioPreview
         { return OrdinaryBaseEligibleCore(c,s,false); }
         internal static bool FrucBaseEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         { return OrdinaryBaseEligibleCore(c,s,true); }
-        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps)
+        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps,bool allowResize=false)
         {
             if(c==null||!c.Ready||!c.HevcAvailable||
                 string.IsNullOrEmpty(c.GpuName)||!c.GpuName.StartsWith("NVIDIA ",StringComparison.OrdinalIgnoreCase)||
@@ -190,7 +200,7 @@ namespace FilmGrainStudioPreview
             return Get(s,"FG_GPU_DECODE")!="1"&&Get(s,"FG_HWD_BACKEND")==""&&
                 (fps=="SOURCE"||fps=="KEEP"||(frucOwnsFps&&fps=="AUTO"))&&
                 (!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)=="NATIVE")&&
-                !PreprocessingCore.Enabled(s)&&!ResizeCore.Enabled(s)&&Get(s,"FG_CINEMATIC_FRAME")!="1"&&
+                !PreprocessingCore.Enabled(s)&&(allowResize||!ResizeCore.Enabled(s))&&Get(s,"FG_CINEMATIC_FRAME")!="1"&&
                 Get(s,"FG_SUBTITLE")!="1"&&(border==""||border=="OFF")&&Get(s,"FG_COLOR_ENABLED")!="1"&&
                 Get(s,ColorGradeCore.OriginalLutKey)==""&&!ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
         }

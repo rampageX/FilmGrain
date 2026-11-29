@@ -507,9 +507,14 @@ namespace FilmGrainStudioPreview
                 bool g04cLutDirect=g04cGpu&&G04cLutCore.StandaloneTransportEligible(info,caps,state);
                 // PC LUT+Plate GPU route retains the existing blend and CUDA tail;
                 // explicit CPU/noncanonical PC LUT retains its previously validated transport.
-                bool g04cDirect=g04cGraphEligible&&plateMode&&
+                bool a08ResizePlateDirect=plateMode&&!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&!deinterlace&&
+                    !s4GpuBorder&&filmBorder==null&&pixelPercent==100&&
+                    string.IsNullOrEmpty(lutCompatName)&&string.IsNullOrEmpty(deinterlaceFilter)&&
+                    string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(subtitleFilter)&&colorFilter==resize.Prefix&&
+                    G04cLutCore.ResizePlateTransportEligible(info,caps,state,frame,resize);
+                bool g04cDirect=a08ResizePlateDirect||(g04cGraphEligible&&plateMode&&
                     (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):
-                     g04cEligible&&(G04cLutCore.RangeCode(info)=="tv"||g04cGpu));
+                     g04cEligible&&(G04cLutCore.RangeCode(info)=="tv"||g04cGpu)));
                 // Missing SDR tags use the same interpretation before CPU RGB conversion and GPU upload.
                 // Leave known non-BT.709 and unrelated existing processing graphs unchanged.
                 bool g04cDefaultColor=g04cGraphEligible&&G04cLutCore.MediaEligible(info)&&G04cLutCore.HasDefaults(info)&&!string.IsNullOrEmpty(lutCompatName);
@@ -871,7 +876,8 @@ namespace FilmGrainStudioPreview
                 string route=string.IsNullOrEmpty(lutCompatName)?"off":g04cGpu?"GPU Normalized":"CPU tetrahedral";
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G04c] LUT="+route+
                     (g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing"))+
-                    (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"");
+                    (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"")+
+                    (a08ResizePlateDirect?"; A08a Resize unchanged; Plate tail only":"");
             }
             if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
