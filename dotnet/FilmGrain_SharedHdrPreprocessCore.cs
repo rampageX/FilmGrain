@@ -176,9 +176,10 @@ namespace FilmGrainStudioPreview
             if(m==null||!m.HasVideo||!m.IsHdr||m.IsInterlaced||
                 !(m.FieldOrder=="progressive"||m.FieldOrder==""||m.FieldOrder=="unknown"||m.FieldOrder=="unspecified")||
                 m.Width<8||m.Height<8||((m.Width|m.Height)&1)!=0||
-                !(m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A"||string.IsNullOrEmpty(m.SampleAspectRatio))||
-                m.ColorRange!="tv"||m.ColorPrimaries!="bt2020"||m.ColorSpace!="bt2020nc"||
-                !(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le")||
+                // The existing Vulkan tone mapper consumes P010 with explicit source range
+                // and produces BT.709 TV; SAR is not normalized by that graph.
+                !(m.ColorRange=="tv"||m.ColorRange=="pc")||m.ColorPrimaries!="bt2020"||m.ColorSpace!="bt2020nc"||
+                !(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="yuv420p"||m.PixelFormat=="yuv420p12le")||
                 !G04cLutCore.OrdinaryRouteEligible(caps,state)||!HdrColorProcessingCore.NvencToSdr(m,state)||
                 Get(state,"FG_LUT_PATH")!="")return false;
             string curve=HdrToneSettings.Normalize(Get(state,"FG_TONEMAP_ALGO"));

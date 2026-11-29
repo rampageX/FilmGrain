@@ -278,3 +278,9 @@
 
 - Windows CI 46257142397 / commit `b750a0414595118de3400f49003a5234fdde0106`，L1/L2 PASS。实机 `Results_RL_Lut_f8f406de29c6.zip`，同一 EXE SHA256 `20061273e26a54cec8381ada6056b03a8820b2536175900b9ed9da050ebfb37c`、FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`、Plate SHA256 `58ac05b9eaa80b65476545a33d698ac84d831e9ea5579d32a473a9d7dea8598b`；RTX 4080 / 617.14。实际 CPU_TETRAHEDRAL_PLATE_EXISTING / GPU_NORMALIZED_PLATE_DIRECT 均 PASS，HEVC Main10、PC BT.709、SAR、帧数、音频 packet hash、时长及相对 PTS 误差 0 ms 均通过。编码前 PSNR Y/U/V/avg 51.509649/49.973529/47.644813/50.337351 dB；用户确认色彩与颗粒无异常，visual PASS。A02 PC 及 A06 PC LUT+Plate 子项通过，不再重跑。明确 BT.601 保留兼容路线。
 - 唯一下一步 R01h（A07/A04 HDR）：审查 G06c 的 HDR 限幅、格式及 SAR 门槛，复用已通过的 G06 HDR→SDR 和 R01c 互操作证据；优先明确 PC HDR 的实际范围转换和输出语义，单例验证，不为缺失元数据增加探测，不重跑已通过 SDR。C07、E04/E05 仍待审查；非方形 TV LUT+Plate 仅静态契约，不额外标为实机 PASS。本次仅记录验收，不改生产代码、不创建分支、PR 或发布。
+
+### RL-R01h H8Q4 候选（A07/A04 HDR→SDR）
+
+- L0：HEAD 与 P7M4 记录一致。G06c 的限制位于共享 RouteEligible；GUI Plate 提示和生产 NativeHevcCore 共用该 predicate。BuildTunedToSdr 已按原始 PC/TV 指定输入范围，BuildTunedGpuArguments 在 format=p010le 上传前显式标注 BT.2020/PQ/HLG，libplacebo 实际输出 BT.709 TV P010，合并后清理 HDR 元数据并传入 CUDA/NVENC；不增加转换、不改变 HDR 保留路线。G06c 原 PQ/HLG、双标志及 R01c 互操作已有证据。
+- 本地 FFmpeg 7.1.5 CPU 代理：8/10/12-bit 4:2:0 在 PC/TV 六组转换到 P010 后 showinfo 保留原范围、BT.2020/PQ、SAR 4:3；libplacebo help 的 normalize_sar 默认为 false。未执行 Windows GPU。最小修改仅允许显式 PC/TV、yuv420p/yuv420p10le/p010le/yuv420p12le 及非方形 SAR；保留 BT.2020nc、BT.2020 原色、逐行、偶数尺寸、硬件互操作、算法与组合保护。未知 HDR range、422/444/16bit 暂保留旧路线；不重复 SDR。
+- L1：既有 G06c 反射契约扩大到 PC/TV 72 个图组合及格式/SAR 正反例，验证输入 signal、P010、输出 BT.709 TV、SAR 不强制归一、共享时间轴/元数据、CUDA 尾链及 CPU fallback。L2 Windows CI 待验收；L3 首测拟一个 PC PQ 8bit 1440x1080 SAR4:3 短样本，对照既有 Vulkan HDR→SDR 路线和直通，先确认实际图、比例、色彩及音频，不安排矩阵。12bit 等仅静态证据，未标实机 PASS。
