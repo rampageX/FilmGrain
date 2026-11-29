@@ -1,6 +1,6 @@
 # FGS Route Liberation · 处理路线解限专项
 
-- 状态：立项；RL-R00 待实施。47 项为待审查事项，不等于 47 个已证实的 Bug。
+- 状态：RL-R01 开展中；RL-R00 普通 HEVC 实机调用已验证，通用缓存及完整路线覆盖仍待后续。47 项为待审查事项，不等于 47 个已证实的 Bug。
 - 基线：FilmGrain Studio v5.1.11，master，`d70dbeace933baa295cf251b2b0480fca7a9df1f`。
 - 来源：v5.1.11 完整源码、G09 结项记录、随后全模块准入审计 A01–E06。
 - 独立专项：使用 RL-R00–RL-R05，避免与既有 R01–R08 历史专项编号冲突。
@@ -148,8 +148,8 @@
 
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
-| RL-R00 | 0（基础框架） | TODO | 原则上合并至 R01 |
-| RL-R01 | 10 | TODO | 1–2 轮 |
+| RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
+| RL-R01 | 10 | R01a PASS；R01b 候选 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -199,3 +199,11 @@
 
 - Windows CI 46246292355 通过，用户首轮 BASE 真实编码通过：1080p SDR PC H264、yuvj420p、30 FPS、10 秒、300 帧，HEVC Main10 PC BT.709，PTS 最大误差 0.333 ms；源无音频，音频校验不适用。候选仅在硬件探测之后被 plan gate 拦截，正式编码未执行。A05 的历史格式白名单遗漏 yuvj420p，非 CUDA 执行失败。只在纯 Plate transport 增补 yuvj420p，不改 LUT、其他格式或 GPU/SAR 门槛。扩充实际生产图契约及负例。
 - 候选重测使用既有 BASE 证据，读取用户本地上次结果 ZIP，核验原版 EXE 指纹、源/Plate/FFmpeg/FFprobe SHA256、旧结果；只执行一例新候选。GPU/驱动身份在新日志对照，不开启通用缓存。旧 BASE 视频留本地供视觉比较。用户实机轮次 1，候选未验收。
+
+### RL-R01a F8P3 验收（2026-11-29）
+
+- CI 46246958443 / commit `1560bf9d41fde54179b524359b8a9a0f02d71496`；基线结果 `Results_RL_Batch_72b1d022db4d.zip`，候选 `Results_RL_Batch_ebdf7a583d59.zip`。同源、Plate、FFmpeg/FFprobe SHA256；RTX 4080 / 617.14。候选 EXE SHA256 `0a5062c2c525e72da32b150073f5ce51e6c831a69e3fdb1720b2507c1983cf23`。实际 Vulkan->CUDA，HEVC Main10 PC BT.709、300帧、PTS 0.333 ms；200 -> 241.35 FPS。用户肉眼确认画面无异常。A06 的 PC SDR 纯 Plate、A05 的 yuvj420p 子项 PASS；无音频，未验证音频 payload；R00 真实执行适配器普通 HEVC PASS。此前相同素材不得重跑。E05 UI 仍待专门观察；A05 其他格式等仍待审查。
+
+### RL-R01b 候选（A04 部分，A06/A03 补证）
+
+- 仅纯 Plate transport 移除 SAR 1:1 条件；原处理图不变，LUT/HDR 的 SAR 门槛保留。CI 图契约扩大至 4:3，输出验收新增显式 SAR 比对。合并一条 6 秒合成源（1920x1080 H.264、SAR 4:3、色彩矩阵/原色/传输未标注、PCM音频），原 v5.1.11 与候选 A/B，验证未标注源的既有输出语义、几何和音频 payload/PTS。自动生成素材，自动使用已知 Plate；不重复 PC 测试。Windows CI 待结果；未宣称 A04 或 A06 全部通过。

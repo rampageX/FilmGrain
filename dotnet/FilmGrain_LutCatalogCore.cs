@@ -134,7 +134,8 @@ namespace FilmGrainStudioPreview
         }
         // RL-R01a: without LUT, the existing Plate blend already supplies P010.
         // Transport changes only the final GPU->CPU boundary, not color conversion.
-        // Retain the measured adapter, source format and SAR constraints for this first step.
+        // RL-R01b: SAR is carried by the existing graph, not a transport prerequisite.
+        // Retain the measured adapter and source format constraints.
         internal static bool PlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
             if(!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
@@ -142,7 +143,6 @@ namespace FilmGrainStudioPreview
             if(!string.IsNullOrEmpty(Get(s,"FG_LUT_PATH")))return MediaEligible(m);
             return m!=null&&m.HasVideo&&!m.IsHdr&&!m.IsInterlaced&&Known(m.FieldOrder,"progressive")&&
                 (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuvj420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
-                (string.IsNullOrEmpty(m.SampleAspectRatio)||m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A")&&
                 m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0;
         }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)

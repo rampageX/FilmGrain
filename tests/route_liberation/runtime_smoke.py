@@ -39,6 +39,16 @@ def short_sample(report):
             s.get("field_order", "unknown") in {"progressive", "unknown", ""})
 
 
+def known_sar(stream):
+    value = stream.get("sample_aspect_ratio")
+    if value in (None, "", "N/A", "0:1", "unknown"):
+        return None
+    n = Fraction(value.replace(":", "/"))
+    if n <= 0:
+        raise ValueError("invalid SAR: " + value)
+    return n
+
+
 def verify(source, output):
     a, b = video(source), video(output)
     if b.get("codec_name") != "hevc" or b.get("pix_fmt") not in {"yuv420p10le", "p010le"}:
@@ -46,6 +56,9 @@ def verify(source, output):
     for key in ("width", "height", "nb_read_frames"):
         if not a.get(key) or a[key] != b.get(key):
             raise ValueError("video mismatch: " + key)
+    sar = known_sar(a)
+    if sar is not None and sar != known_sar(b):
+        raise ValueError("sample aspect ratio changed")
     for key in ("color_range", "color_space", "color_primaries", "color_transfer"):
         if a.get(key) not in (None, "", "unknown", "unspecified") and a[key] != b.get(key):
             raise ValueError("tag mismatch: " + key)
@@ -58,6 +71,7 @@ def verify(source, output):
         raise ValueError("duration mismatch: " + str(dur))
     return {"format_and_frame_count": "PASS", "known_color_tags": "PASS",
             "audio_codec_count": "PASS", "duration": "PASS",
+            "sar": "PASS" if sar is not None else "NOT_APPLICABLE",
             "packet_timeline": "NOT_RUN", "visual": "NOT_RUN"}
 
 

@@ -21,6 +21,16 @@ class RuntimeTests(unittest.TestCase):
         a["format"]["duration"]="13"
         self.assertFalse(short_sample(a))
 
+    def test_sar(self):
+        a,b=sample(),sample("hevc","yuv420p10le")
+        a["streams"][0]["sample_aspect_ratio"]="4:3"
+        b["streams"][0]["sample_aspect_ratio"]="8:6"
+        self.assertEqual(verify(a,b)["sar"],"PASS")
+        b["streams"][0]["sample_aspect_ratio"]="1:1"
+        with self.assertRaises(ValueError):verify(a,b)
+        del a["streams"][0]["sample_aspect_ratio"]
+        self.assertEqual(verify(a,b)["sar"],"NOT_APPLICABLE")
+
     def test_packet_timeline_and_audio_payload(self):
         a={"streams":[{"index":0,"codec_type":"video","time_base":"1/90000"},
                       {"index":1,"codec_type":"audio","time_base":"1/48000"}]}
