@@ -836,7 +836,7 @@ namespace FilmGrainStudioPreview
             if(Get(state,"FG_NVENC_VFG_HDR10")=="1") {
                 string transfer=Get(state,"FG_NVENC_VFG_TRANSFER");
                 if(transfer!="smpte2084" && transfer!="arib-std-b67")throw new InvalidOperationException("VFG HDR intermediate transfer missing");
-                originalArgs.InsertRange(originalArgs.IndexOf("-c:v"),new[]{"-vf","setparams=range=limited:color_primaries=bt2020:color_trc="+transfer+":colorspace=bt2020nc","-color_range","tv","-color_primaries","bt2020","-color_trc",transfer,"-colorspace","bt2020nc"});
+                originalArgs.InsertRange(originalArgs.IndexOf("-c:v"),new[]{"-vf",NvencInterpolationCore.VfgSignal(state),"-color_range",NvencInterpolationCore.VfgRange(state),"-color_primaries","bt2020","-color_trc",transfer,"-colorspace","bt2020nc"});
             }
             var stage = new BridgeExecutionStage{ToolPath=ffmpeg, WorkingDirectory=cwd,
                 DirectArguments=JoinArgs(originalArgs), ProgressDurationSeconds=duration,
@@ -877,8 +877,8 @@ namespace FilmGrainStudioPreview
         internal static string Engine(int index) { return index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
         internal static bool IsEngine(string engine) { return engine=="NVENC_FRUC" || engine=="NVENC_AI"; }
         internal static bool Enabled(IDictionary<string,string> s) { return Get(s,"FG_SVP_INTERPOLATE")=="1" && IsEngine(Get(s,"FG_INTERPOLATION_ENGINE")); }
-        // Experimental 10-bit VFG: only progressive 4:2:0 BT.2020 PQ/HLG TV sources.
-        // CUDA kernel uses limited-range P010; PC/444/>10bit must use the legacy fallback.
+        // NVEnc 9.42 uses the input VUI range in both P010 <-> RGB10A2 kernels.
+        // PC candidate keeps source range end-to-end; unknown/444/>10bit remain gated.
         internal static bool Hdr10Eligible(MediaProbeInfo info,IDictionary<string,string> state) {
             if(info==null || state==null || !info.IsHdr || info.IsInterlaced || !Enabled(state))return false;
             string mode=Get(state,"FG_MODE");
@@ -886,8 +886,17 @@ namespace FilmGrainStudioPreview
             return Get(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI" &&
                 info.PixelFormat=="yuv420p10le" && info.ColorPrimaries=="bt2020" &&
                 (info.ColorTransfer=="smpte2084" || info.ColorTransfer=="arib-std-b67") &&
-                info.ColorSpace=="bt2020nc" && info.ColorRange=="tv" &&
+                info.ColorSpace=="bt2020nc" && (info.ColorRange=="tv"||info.ColorRange=="pc") &&
                 SharedGrainCore.Engine(state)!="FGSIM";
+        }
+        internal static string VfgRange(IDictionary<string,string> state)
+        {return Get(state,"FG_NVENC_VFG_RANGE")=="pc"?"pc":"tv";}
+        internal static string VfgSignal(IDictionary<string,string> state)
+        {
+            string trc=Get(state,"FG_NVENC_VFG_TRANSFER");
+            if(trc!="smpte2084" && trc!="arib-std-b67")throw new InvalidOperationException("VFG HDR transfer metadata missing");
+            return "setparams=range="+(VfgRange(state)=="pc"?"full":"limited")+
+                ":color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc";
         }
         internal static bool UseHdr10(MediaProbeInfo info,IDictionary<string,string> state) {
             return Hdr10Eligible(info,state) && !HdrColorProcessingCore.NvencToSdr(info,state);
@@ -1021,7 +1030,7 @@ namespace FilmGrainStudioPreview
                 if(info.IsInterlaced)throw new InvalidOperationException("NVEncC 插帧仅支持逐行输入 / Progressive input required");
                 int sourceBits;int.TryParse(info.BitsPerRawSample,out sourceBits);
                 if(!info.IsHdr && (sourceBits>8 || System.Text.RegularExpressions.Regex.IsMatch(info.PixelFormat??"",@"(p(10|12|14|16)|p0(10|12|16)|48|64|f32|f16)")))throw new InvalidOperationException("NVEncC 插帧当前为 8-bit SDR；高位深 SDR 暂不接入，不自动降位深 / High-bit-depth SDR is not enabled");
-                if(info.IsHdr&&Get(state,"FG_HDR_POLICY").Equals("PRESERVE",StringComparison.OrdinalIgnoreCase)&&!Hdr10Eligible(info,state))throw new InvalidOperationException("HDR VFG path requires 10-bit YUV420 BT.2020 PQ/HLG TV range. PC HDR uses legacy SDR fallback.");
+                if(info.IsHdr&&Get(state,"FG_HDR_POLICY").Equals("PRESERVE",StringComparison.OrdinalIgnoreCase)&&!Hdr10Eligible(info,state))throw new InvalidOperationException("HDR VFG path requires 10-bit YUV420 BT.2020 PQ/HLG with known TV or PC range.");
                 if(Get(state,"FG_MODE")=="SVT" && SharedGrainCore.IsEnabled(state) && SharedGrainCore.Engine(state)=="NATIVE" && string.Equals(info.VideoCodec,"av1",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("源 AV1 参数颗粒替换暂不与 NVEncC 插帧组合：尚未验证其软件解码关闭源颗粒合成 / Source AV1 grain suppression is not verified for this producer");
                 string engine=Get(state,"FG_INTERPOLATION_ENGINE");string dir=Get(state,"FG_NVENC_DIR");
                 var r=Inspect(root,dir,false);
@@ -1047,7 +1056,7 @@ namespace FilmGrainStudioPreview
             string trc=Get(state,"FG_NVENC_VFG_TRANSFER");
             if(hdr && trc!="smpte2084" && trc!="arib-std-b67")throw new InvalidOperationException("VFG HDR transfer metadata missing");
             var args=new List<string>{"--avsw","-i",input,"--device",device.ToString(CultureInfo.InvariantCulture),"--avsync","vfr",option,value,"-c","raw","--output-depth",hdr?"10":"8","--output-csp","yuv420","--colormatrix",hdr?"bt2020nc":"auto","--colorprim",hdr?"bt2020":"auto","--transfer",hdr?trc:"auto","--output-format","nut","-o","-"};
-            if(hdr)args.InsertRange(args.Count-4,new[]{"--colorrange","limited"});
+            if(hdr)args.InsertRange(args.Count-4,new[]{"--colorrange",VfgRange(state)=="pc"?"full":"limited"});
             stage.PipeProducerPath=Exe(directory);stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
             var previous=stage.PreparedObserver;
             stage.PreparedObserver=delegate {
@@ -1055,7 +1064,7 @@ namespace FilmGrainStudioPreview
                 stage.DirectArguments=stage.DirectArguments.Replace("yuv4mpegpipe","nut");
                 // NUT carries timestamps; map producer's local video origin once before the established clock adapter.
                 string prefix="setpts=PTS-STARTPTS,";
-                if(hdr)prefix+="setparams=range=limited:color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc,";
+                if(hdr)prefix+=VfgSignal(state)+",";
                 stage.DirectArguments=stage.DirectArguments.Replace("[0:v:0]","[0:v:0]"+prefix);
             };
             stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow",Label(engine));

@@ -3909,7 +3909,7 @@ namespace FilmGrainStudioPreview
             else if (reason.Contains("HDR film border requires limited-range"))
                 message="当前 HDR 视频不满足胶片边框要求的 BT.2020 PQ/HLG、TV Limited 色彩格式。\nPC Full Range 已列入 TODO，不自动转换范围；可先关闭胶片边框。";
             else if (reason.Contains("HDR VFG path requires"))
-                message="当前 HDR 素材不符合 NVEncC AI 路线的 10-bit BT.2020 PQ/HLG TV Limited 要求。\nPC Full Range 暂不支持，请改用符合要求的片源或关闭 AI 插帧。";
+                message="当前 HDR 素材不符合 NVEncC AI 路线的 10-bit BT.2020 PQ/HLG 4:2:0 要求。\n仅接受明确标记 TV 或 PC 的素材；不自动改变色彩范围或位深。";
             else if (reason.Contains("FGB-02 requires S4 Vulkan/CUDA GPU compositing"))
                 message="当前设置不能使用插帧＋GPU 胶片边框。\n请检查编码器、反交错、缩放、LUT、调色、字幕及颗粒组合；不会自动回退 CPU 边框。";
             else if (reason.Contains("S2 film border with interpolation is not yet validated"))

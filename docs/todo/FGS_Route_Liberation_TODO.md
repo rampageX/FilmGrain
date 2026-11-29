@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，R02d B01 普通 Overlay L1/L2 PASS (46269274886)；R02e B07 普通 PC SDR/缺标签外扩候选，L1/L2 待确认。依赖 RL-R01 准入与色彩契约。
+状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，R02d B01 普通 Overlay L1/L2 PASS (46269274886)；R02e B07 普通 PC SDR/缺标签外扩 L1/L2 PASS (46270042865)；R02f C02 10-bit PC VFG 候选待 CI。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；R02d B01 Overlay L1/L2 PASS；R02e B07 普通外扩待 CI；UI 合并后续；其他项待审查 | 1–2 轮 |
+| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；R02d B01 Overlay L1/L2 PASS；R02e B07 普通外扩 L1/L2 PASS；R02f C02 PC VFG 待 CI；UI 合并后续；其他项待审查 | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -349,3 +349,9 @@
 - PC 及缺标签 yuvj 源按 R01 色彩契约进入现有外扩区域复制，纹理、动态图、CPU/GPU 路线及编码 VUI 使用同一 range；缺标签日志明确解释；已标注 TV 路线不变。
 - PC 初次开放限普通图像（关闭颗粒、Resize、预处理、LUT/CC、字幕）；隔行/插帧、BT.601、矛盾 TV/yuvj 标签及 HDR Full Range 不扩大。本次不静默更换已有 GPU 路线。边框设置预览实际转换为有限范围供现有 SDR 渲染器显示；高级预览 PC 仍属 E01。
 - 新增真实生产 HEVC/H264/x264 静态契约；本地 CPU 参考黑位试验不等同 GPU 实测。待 Windows CI，待合并实机验收。
+
+### RL-R02f / C02：NVEncC 10-bit PC HDR VFG
+
+- R02e M7H4 Windows CI 46270042865 全部 PASS；artifact 15313083224，生产源码 635a9fc6。未执行人工/UI/GPU。
+- 上游 9.42 `NVEncCore/NVEncFilterNvvfx.cpp` 的 P010→RGB10A2 及 RGB10A2→P010 两次 CUDA 调用均传入 `vuiInfo.colorrange == RGY_COLORRANGE_FULL`；`NVEncCore.cpp` 将当前 vuiInfo 传给 FrameGeneration。接受 P010/YV12_10/内部 YV12_16，要求 BT.2020 NCL。证据 https://github.com/rigaya/NVEnc/blob/9.42/NVEncCore/NVEncFilterNvvfx.cpp 和 https://github.com/rigaya/NVEnc/blob/9.42/NVEncCore/NVEncCore.cpp 。不把内部 YV12_16 支持解释为源 12/16-bit 无损输出。
+- 候选只开放明确 PC 的 10-bit 420 PQ/HLG（原 TV 路线不变），从共享生产 state 传递 range；NVEncC --colorrange、NUT 直通消费者及 FFV1 中转的实际标签同步，编码 VUI 沿用源 range。保留 9.42 #811/#813、既有硬件、帧率、位深、4:2:0、未知 HDR range 及 FGSIM 保护；不改上游、不自动回退。L1/L2 契约检查生产 producer、消费者和 FFV1 路线；实机 PC 电平尚未验收。B02/B03 暂不据此开放边框组合。

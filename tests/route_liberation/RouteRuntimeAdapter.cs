@@ -118,6 +118,8 @@ public static class RouteRuntimeAdapter {
                     CheckHdrPolicy(media,mode,policy,"SVP","PROCEDURAL",true,false,sdr,false,!sdr);
                     CheckHdrPolicy(media,mode,policy,"FRUC","PROCEDURAL",true,false,sdr,false,false);
                     Set(media,"ColorRange","pc");
+                    CheckHdrPolicy(media,mode,policy,"NVENC_AI","PROCEDURAL",true,false,sdr,false,false);
+                    Set(media,"ColorRange","unknown");
                     CheckHdrPolicy(media,mode,policy,"NVENC_AI","PROCEDURAL",true,preserve,true,false,false);
                     Set(media,"ColorRange","tv");Set(media,"PixelFormat","yuv420p12le");
                     CheckHdrPolicy(media,mode,policy,"SVP","PROCEDURAL",true,preserve,true,false,false);
@@ -280,6 +282,29 @@ public static class RouteRuntimeAdapter {
         }finally{Directory.Delete(root,true);}
         Console.WriteLine("PASS RL-R02e Expand Canvas SDR range, texture, GPU/CPU and encoder VUI (no GPU)");
     }
+    static void VfgRangeContract(){
+        var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_HDR_POLICY","PRESERVE"},{"FG_GRAIN_ENABLED","0"},
+            {"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","NVENC_AI"},{"FG_NVENC_DIR","C:\\NVEnc & ( )"},
+            {"FG_NVENC_GPU_NAME","NVIDIA GeForce RTX 4080"},{"FG_NVENC_DEVICES","DeviceId #0: NVIDIA GeForce RTX 4080 (PCI Bus ID: 01:00.0)"},
+            {"FG_NVENC_SOURCE_FPS","24/1"},{"FG_NVENC_VFG_HDR10","1"}};
+        foreach(string range in new[]{"tv","pc"})foreach(string trc in new[]{"smpte2084","arib-std-b67"}){
+            state["FG_NVENC_VFG_RANGE"]=range;state["FG_NVENC_VFG_TRANSFER"]=trc;
+            string signal="setparams=range="+(range=="pc"?"full":"limited")+":color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc";
+            object stage=New("BridgeExecutionStage");
+            Set(stage,"DirectArguments","-f yuv4mpegpipe -i pipe:0 -filter_complex [0:v:0]null[vout]");
+            Static("NvencInterpolationCore","AttachProducer",4).Invoke(null,new object[]{stage,"C:\\input & ( ).mkv",state,"48/1"});
+            string producer=(string)Read(stage,"PipeProducerArguments");
+            HdrRequire(producer.Contains("--colorrange "+(range=="pc"?"full":"limited"))&&producer.Contains("--output-depth 10")&&producer.Contains("--output-format nut"),"R02f VFG producer output");
+            ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
+            string consumer=(string)Read(stage,"DirectArguments");
+            HdrRequire(consumer.Contains("-f nut")&&consumer.Contains("[0:v:0]setpts=PTS-STARTPTS,"+signal+","),"R02f VFG pipe input");
+            object intermediate=Static("SharedSvpCore","CreateVideoPreprocess",11).Invoke(null,
+                new object[]{"C:\\FGS","ffmpeg.exe","ffprobe.exe","input.mkv","cache.mkv","C:\\FGS","48/1",state,8.0,1,2});
+            string args=(string)Read(intermediate,"DirectArguments");
+            HdrRequire(args.Contains(signal)&&args.Contains("-color_range "+range)&&args.Contains("-pix_fmt yuv420p10le"),"R02f VFG FFV1 signal");
+        }
+        Console.WriteLine("PASS RL-R02f NVEncC 10-bit range propagation (no GPU)");
+    }
     public static void SelfTest(string exe){
         asm=Assembly.LoadFrom(exe);
         Static("NativeExecutionPreparationCore","TryPrepare",8);
@@ -308,6 +333,7 @@ public static class RouteRuntimeAdapter {
         HdrPolicyContract();
         BorderSdrContract(exe);
         ExpandSdrContract(exe);
+        VfgRangeContract();
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
