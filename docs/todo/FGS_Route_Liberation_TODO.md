@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，R02d B01 普通 Overlay L1/L2 PASS (46269274886)；R02e B07 普通 PC SDR/缺标签外扩 L1/L2 PASS (46270042865)；R02f C02 10-bit PC VFG 候选待 CI。依赖 RL-R01 准入与色彩契约。
+状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，R02d B01 普通 Overlay L1/L2 PASS (46269274886)；R02e B07 普通 PC SDR/缺标签外扩 L1/L2 PASS (46270042865)；R02f C02 10-bit PC VFG L1/L2 PASS (46270581867)，三条新路线合并实机验收待执行。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；R02d B01 Overlay L1/L2 PASS；R02e B07 普通外扩 L1/L2 PASS；R02f C02 PC VFG 待 CI；UI 合并后续；其他项待审查 | 1–2 轮 |
+| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；R02d B01 Overlay L1/L2 PASS；R02e B07 普通外扩 L1/L2 PASS；R02f C02 PC VFG L1/L2 PASS；合并实机待验；UI 合并后续；其他项待审查 | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -357,3 +357,6 @@
 - 候选只开放明确 PC 的 10-bit 420 PQ/HLG（原 TV 路线不变），从共享生产 state 传递 range；NVEncC --colorrange、NUT 直通消费者及 FFV1 中转的实际标签同步，编码 VUI 沿用源 range。保留 9.42 #811/#813、既有硬件、帧率、位深、4:2:0、未知 HDR range 及 FGSIM 保护；不改上游、不自动回退。L1/L2 契约检查生产 producer、消费者和 FFV1 路线；实机 PC 电平尚未验收。B02/B03 暂不据此开放边框组合。
 
 - R02f 初次 CI 46270462980：Windows 编译、R02b/d/e 契约通过；新 VFG 测试错误地假定 ProcessStartInfo 序列化的参数不带引号，未进入实机。改用生产 SplitArguments 核对 token，不改生产参数；新随机后缀 D4W9。
+
+- R02f D4W9 Windows CI 46270581867 全部 PASS：artifact 15313692845；生产源码 ca6b19ab5ff90297ee7c2ea75b65780499ec4136。CI 未执行 GPU 编码/视觉验收。用户无需每阶段单独测试；本包累计 R02b/d/e/f。首次实机只用已有两个短样本、三次普通 HEVC 编码，先检查 UI 路线后开始：HDR PC PQ 10bit 无颗粒/无插帧/HDR→SDR + 动态 Overlay（B01，输出 BT.709 TV）；同一 HDR PC PQ 关闭边框，PRESERVE + NVEncC AI 2x（C02，输出 PQ BT.2020 PC 10bit）；BT.709 PC SDR 无额外处理、动态 Expand Canvas（B07，输出 BT.709 PC，中心画面完整）。每次 5–10s，回传日志及色彩/几何/音画同步结果。实际确认后再扩展组合；不用重复 R01、TV/HDR 已验收矩阵或第二台电脑。
+- 剩余项审查：C03 的实际 `_OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy` 高位深分支目前明确拒绝非 YUV420P10，GPU16 由 P10 转 P16 渲染再回 P10；仅放宽 C# 会在生产脚本报错。12/16bit 应先建立真实输入转换和 range 保持契约；保留已有 HDR 12bit CPU 证据，未标 GPU PASS。E01 的原生 `experiments/GpuSingleFrame/preview_win.c` 只接受 `--source-color pq|hlg|pq-full|hlg-full`；独立 SDR PC 不能仅改 C# 准入。E02 的 BT.601/未知标签需按实际像素转换或声明 renderer 输入矩阵，而不是一律 BT.709。B02/B03 的完整范围边框图尚未开放，待新 PC 实机证据后再扩展。保持生产 master 不动，不建新分支/PR/Release。
