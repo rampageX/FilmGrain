@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；其他 GPU 实测延期 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2 PASS、UI 待验；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -299,3 +299,5 @@
 - C07 L0：上游 NVEnc 9.36 Release 明确首次加入 FrameGen（#801）；9.42 Release 明确 #811 HDR10 输入与 #813 raw FRUC 修复。9.42 NVEncCore/NVEncCmd.cpp 的版本输出含 nvvfx yes/no，help 在 ENABLE_NVVFX 下列出 --vpp-nvvfx-framegen。现有 9.36 数字门槛不证明运行能力；改为共享 HasAi 读取真实功能选项、raw 输出格式/位深参数，明确 nvvfx=no 时拒绝。保留版本元数据、真实设备枚举、硬件及输入格式约束、整数倍率、运行时错误和 NUT 生产参数；不改 FRUC 检测与生产链，不降低已验收 9.42 依赖基线，不为旧版本新增兼容。缓存签名 v4，旧探测结果失效一次；不增加探测命令。上游证据：https://github.com/rigaya/NVEnc/releases/tag/9.36 、https://github.com/rigaya/NVEnc/releases/tag/9.42 、https://github.com/rigaya/NVEnc/blob/9.42/NVEncCore/NVEncCmd.cpp 。
 - E04 L0：四档 LUT 入口已经共用 G04c RouteEligible/WantsGpu/TryCanonicalCube 与同一个 NormalizedFilter/SignalFor/DisplayRgbFilter 核心；R01d/e/f/g 的放行自动同步，不另造预览白名单、不改滤镜。人工 UI 验收仍待。
 - E05 L0：Plate UI 原先直接调用 G02c Route，而生产 FRUC 另有真实预检，旧缓存、待检测、失败时可能错误显示 FRUC 直通。只修 UI 预判：复用现有 capability snapshot 并核对 FFmpeg 路径、perf、grid；分别显示待确认/不可用，当前能力通过才复用原共享路线判定。实际运行仍执行现有预检（HDR10 独立检查）和图保护，普通 G04/G06 编码逻辑不变，不新增 GPU 探测。提示明确是预测，以日志为准。L1 扩展 G02c 契约覆盖新 helper、版本/功能正反例和 FRUC 原保护；L2 Windows CI 待验收。用户仅需检查 UI 与 LUT 四档预览，不重跑已验收的编码矩阵。未创建新分支、PR 或发布。
+
+- Windows CI 46262948110 / commit `e3875d86f188774e9b6da55218b41808f01796ad` 全部 PASS；artifact `FGS_RL_R01i_K4M7_Test_and_Source`（15310976998），EXE 与完整源码对应。下一步仅做人工 UI 验收：HEVC SDR PC/普通 SDR 已验收素材，Grain Plate，先不开插帧观察 GPU 直通；再开 FRUC Vulkan 观察对应直通预测；GPU LUT 四档预览检查 GPU Normalized 状态（可关闭插帧恢复普通路线），NVEncC AI 在已验收依赖及设备上仍可选。无须重新编码 SDR/HDR 矩阵；真实运行能力和 12bit 补证不标为本轮实机通过。未创建分支、PR 或发布。
