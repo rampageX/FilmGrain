@@ -482,3 +482,4 @@
 
 ### RL-R03f · A08d · V4R7
 - L0：AUTO FPS 由 NativeHevcCore.TryResolveAutoFps 产生既有前置 fps 滤镜，Plate 使用同 target，SharedOrdinaryTimelineCore 现有逻辑去掉 -r、passthrough、还原 A/V delay。仅普通 SDR BT.709/缺标签 HEVC 无 LUT Plate（有/无已支持 Resize/Crop），共享资格复用实际 FPS 解析，保留前置转换和时间轴，不放开 LUT/HDR/FRUC/调色等。实际生产契约覆盖 59.94->23.976、25->24、23.976 保持，有/无 Resize，能力关闭/开启图只允许 CUDA 尾部差异。首测 1080p SDR 59.94 或 29.97、AUTO FPS、Plate 80%、无 Resize/Crop/LUT/插帧，预判 GPU 直通后编码 8 秒；Windows CI 待验。
+- L2 PASS：Windows run 46290363821、生产 42bcb6cf428ed682c1c3e9c4c3d141af061c7478，编译及全部生产契约通过；Artifact 15321762084，SHA256 882d462eee6d2d4ac6b0849ff452aeb0a459a2c789194604d0ae70f58b2882c3。内部 EXE hash 尚未独立下载复核。下一步 V4R7 59.94/29.97 AUTO + Plate 单文件预判及 L3，A08d 未关闭。
