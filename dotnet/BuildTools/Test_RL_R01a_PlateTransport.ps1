@@ -1,0 +1,58 @@
+﻿param([string]$Exe=(Join-Path $PSScriptRoot '..\..\FilmGrain_Studio.exe'))
+$ErrorActionPreference='Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Reflection;
+using System.Collections.Generic;
+public static class RlPlateAudit {
+ const BindingFlags S=BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Static;
+ const BindingFlags I=BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance;
+ static Assembly a;
+ static Type T(string n){return a.GetType("FilmGrainStudioPreview."+n,true);}
+ static object New(string n){return Activator.CreateInstance(T(n),true);}
+ static void Set(object o,string n,object v){o.GetType().GetField(n,I).SetValue(o,v);}
+ static void Prop(object o,string n,object v){o.GetType().GetProperty(n,I).SetValue(o,v,null);}
+ static object Read(object o,string n){return o.GetType().GetProperty(n,I).GetValue(o,null);}
+ static void Must(bool ok,string msg){if(!ok)throw new Exception(msg);}
+ static List<string> Plan(string root,string input,object media,object caps,Dictionary<string,string> state){
+  object[] p={root,input,media,state,caps,null,""};
+  Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"Production prepare: "+p[6]);
+  object req=Read(p[5],"ExecutionRequest");
+  try{return new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));}
+  finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
+ }
+ static string Graph(List<string> args){return args[args.IndexOf("-filter_complex")+1];}
+ public static void Run(string exe){
+  a=Assembly.LoadFrom(exe);
+  string root=Path.Combine(Path.GetTempPath(),"FGS_RL_Plate & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+  try{
+   File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+   File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"plan only");
+   File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"plan only");
+   string input=Path.Combine(root,"input & ( ) ^ % ! \u6d4b\u8bd5.mp4");
+   string plate=Path.Combine(root,"plate.mkv");
+   File.WriteAllText(input,"plan only");File.WriteAllText(plate,"plan only");
+   object m=New("MediaProbeInfo"),c=New("HardwareCapabilitySnapshot");
+   Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24/1");Set(m,"Duration","8");
+   Set(m,"PixelFormat","yuv420p");Set(m,"FieldOrder","progressive");Set(m,"SampleAspectRatio","1:1");
+   Prop(c,"Ready",true);Prop(c,"HevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+   var s=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},{"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","PRESERVE"},{"FG_HEVC_GRAIN_PATH",plate},{"FG_FILM_BORDER_MODE","OFF"},{"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"}};
+   foreach(string range in new[]{"pc",""}){
+    Set(m,"ColorRange",range);Set(m,"ColorSpace",range=="pc"?"bt709":"");Set(m,"ColorPrimaries",range=="pc"?"bt709":"");Set(m,"ColorTransfer",range=="pc"?"bt709":"");
+    // T600 identity deliberately selects the existing transport for graph comparison; no hardware run.
+    Prop(c,"GpuName","NVIDIA T600");List<string> old=Plan(root,input,m,c,s);
+    Prop(c,"GpuName","NVIDIA GeForce RTX 4080");List<string> now=Plan(root,input,m,c,s);
+    const string tail=",hwdownload,format=p010le,format=p010le[vout]";
+    string g=Graph(old);Must(g.EndsWith(tail,StringComparison.Ordinal),"Existing Plate graph missing tail");
+    Must(Graph(now)==g.Substring(0,g.Length-tail.Length)+",hwupload=derive_device=cuda[vout]","Plate pixels or graph before transport changed");
+    Must(old.Contains("-pix_fmt")&&!now.Contains("-pix_fmt")&&now.Contains("hevc_nvenc")&&now.Contains("main10")&&now.Contains("0:a?")&&now.Contains("copy"),"Encoder contract");
+    Must(now[now.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"Device flags");
+    s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(!Graph(Plan(root,input,m,c,s)).EndsWith(",hwupload=derive_device=cuda[vout]"),"Partial strength direct");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
+   }
+  }finally{Directory.Delete(root,true);}
+  Console.WriteLine("PASS RL-R01a pure Plate transport graph; actual GPU acceptance pending.");
+ }
+}
+'@
+[RlPlateAudit]::Run((Resolve-Path -LiteralPath $Exe).Path)

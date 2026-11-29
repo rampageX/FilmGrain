@@ -99,6 +99,7 @@ public static class RouteRuntimeAdapter {
         Console.WriteLine("PASS RL-R00b production adapter binding (no GPU, no execution)");
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
+        Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
         root=Path.GetFullPath(root);
         if(!Inside(input,root))throw new ArgumentException("Input must be an isolated copy");

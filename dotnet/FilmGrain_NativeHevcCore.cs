@@ -466,11 +466,13 @@ namespace FilmGrainStudioPreview
                     g05dReason="existing combined graph retained";
                 bool g05dDirect=g05dReason=="";
                 string gpuGrainName="";
-                bool g04cEligible=G04cLutCore.RouteEligible(info,caps,state)&&!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&
+                bool g04cGraphEligible=!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
                     string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(fpsFilter)&&string.IsNullOrEmpty(colorFilter)&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter);
-                bool g04cDirect=g04cEligible&&plateMode;
+                bool g04cEligible=g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state);
+                bool g04cDirect=g04cGraphEligible&&plateMode&&
+                    (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):g04cEligible);
                 bool g06cDirect=G06cHdrCore.RouteEligible(info,caps,state)&&hdrToSdr&&!h264&&!interpolate&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
                     (!grainEnabled||plateMode&&plateDimensionsKnown&&((plateWidth|plateHeight)&1)==0)&&
@@ -1796,6 +1798,7 @@ namespace FilmGrainStudioPreview
         {
             if(m==null||!m.HasVideo||frame==null||resize==null)return "media/geometry pending";
             if(Get(s,"FG_MODE")!="HEVC"||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
+            if(PixelGrainStrengthCore.Read(s)!=100)return "partial pixel-grain blend retained";
             if(c==null||!c.Ready||!c.HevcAvailable||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
             if(m.IsHdr)return "HDR grain/HDR-to-SDR graph retained";

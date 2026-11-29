@@ -181,3 +181,11 @@
 - R00b `709ebff3f0a5ab731f23184f077101fae805c72d` Windows CI 46244638647 通过，包括生产适配器绑定与既有契约；不等于真实执行通过。
 - 新增顺序 runtime manifest 执行器，第一例失败即停止派发，基线/候选独立标记，失败日志统一 ZIP；新增实际图与预判匹配、相对 packet PTS/DTS 顺序、音频 packet SHA256、输出 SHA256 检查及相应单元测试。只检查普通 HEVC SDR 单文件，不泛化到插帧/HDR/容器转换。严格时间轴检查出现合法封装差异时保留诊断，不自动改生产逻辑。
 - Windows CI 待通过。GPU 结果缓存仍禁用，缺乏可靠运行时身份前不重用；素材自动定位、一键实机入口与实际 GPU smoke 合并 R01 首测。用户实机轮数 0；生产源码未改。
+
+### RL-R01a · 首批候选（A06 部分、E05 部分）
+
+- R00c `19330bcfa5ccc104a8bee886399cb3858d507a03` Windows run 46245231251 通过。框架 L1/L2 已通过，真实 GPU、缓存等未完成事项继续单独记录。沿用已授权 test/route-liberation-r00 分支，不新增分支、PR 或正式发布。
+- A06：仅无 LUT 的普通 SDR Plate，独立于 Normalized LUT 的色彩门槛；原 Plate 图及其色彩处理不变，仅替换 Vulkan->CPU 末端为 CUDA。保持已验证 4080、P010-compatible 源格式、SAR、几何与组合保护。LUT 同时使用仍沿用旧门槛。明确未知标签的原常规图可能本来就补 BT.709 TV；本轮不改变其行为。A01/A02/A03(LUT)/A04/A05/A07 待后续。
+- E05 部分：Plate UI 使用独立 transport predicate；Digital/Plate/FRUC 额外像素混合强度非100%不再预报直通。仍保留实际执行日志作为最终证据。
+- 新增真实 NativeHevcCore 计划对比契约，PC/未知标签无 LUT 下只允许替换末端，禁止改变原 blend；负例保留。CI 待验收。
+- R01a 实机入口：仅选一个 <=12 秒 1080p SDR PC/未标注样本与 1080p Plate，使用原 v5.1.11 EXE 与候选 EXE 顺序执行，基线失败自动停止；返回 Results_RL_Batch ZIP，输出视频留本地供人工比较。工具自动定位已知 Python、FFmpeg、基线路径，缺少资产才选择。首次真实 GPU 适配器也在此轮验证，若适配器/封装校验失败不据此宣称生产回归。GPU cache 继续关闭。用户实机轮次 0，当前未验收。

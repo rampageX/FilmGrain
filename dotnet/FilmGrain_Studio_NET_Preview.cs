@@ -2315,10 +2315,11 @@ namespace FilmGrainStudioPreview
                             int w=resize.Enabled?resize.Width:media.Width,h=resize.Enabled?resize.Height:media.Height;
                             size+=" → "+w+"×"+h;
                             bool direct=IsGrainEnabled()&&SharedGrainCore.Engine(state)=="NATIVE"&&
-                                (G04cLutCore.RouteEligible(media,hardwareCaps,state)||
+                                PixelGrainStrengthCore.Read(state)==100&&
+                                (G04cLutCore.PlateTransportEligible(media,hardwareCaps,state)||
                                 (((pw|ph)&1)==0&&G06cHdrCore.RouteEligible(media,hardwareCaps,state)))&&
                                 frame.Filter.Length==0&&!resize.Enabled;
-                            int frucRoute=IsGrainEnabled()&&frame.Filter.Length==0&&!resize.Enabled?G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph):G02cFrucPlateCore.Standard;
+                            int frucRoute=IsGrainEnabled()&&PixelGrainStrengthCore.Read(state)==100&&frame.Filter.Length==0&&!resize.Enabled?G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph):G02cFrucPlateCore.Standard;
                             if(frucRoute!=G02cFrucPlateCore.Standard)
                             {
                                 route=frucRoute==G02cFrucPlateCore.Both?UiText("FRUC + Plate 双段 GPU 直通","FRUC + Plate GPU direct"):UiText("Plate → CUDA 直通","Plate → CUDA direct");

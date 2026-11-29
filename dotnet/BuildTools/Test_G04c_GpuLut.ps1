@@ -27,7 +27,22 @@ public static class G04cAudit {
         Set(m,"ColorTransfer","smpte2084");Must(!ok(),"HDR admitted");Set(m,"ColorTransfer","bt709");
         Set(m,"ColorRange","pc");Must(!ok(),"Full range admitted");Set(m,"ColorRange","tv");
         Prop(c,"GpuName","NVIDIA T600");Must(!ok(),"Unverified GPU admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
-        s["FG_GRAIN_ENABLED"]="0";Must(ok(),"LUT only excluded");
+        MethodInfo transport=t.GetMethod("PlateTransportEligible",f);
+        Func<bool> plateOk=delegate{return (bool)transport.Invoke(null,new object[]{m,c,s});};
+        foreach(string range in new[]{"tv","pc","","unknown"})
+        foreach(string matrix in new[]{"bt709","smpte170m","","unknown"}){
+            Set(m,"ColorRange",range);Set(m,"ColorSpace",matrix);
+            Must(plateOk(),"Pure Plate metadata gate: "+range+"/"+matrix);
+            if(range!="tv"||matrix!="bt709")Must(!ok(),"Normalized LUT color gate removed");
+        }
+        Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");
+        s["FG_LUT_PATH"]="test.cube";Must(!plateOk(),"PC + LUT admitted");s.Remove("FG_LUT_PATH");
+        s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(!plateOk(),"Partial pixel blend admitted");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
+        Prop(c,"GpuName","NVIDIA T600");Must(!plateOk(),"Unverified adapter admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+        Set(m,"SampleAspectRatio","4:3");Must(!plateOk(),"SAR gate unexpectedly changed");Set(m,"SampleAspectRatio","1:1");
+        Set(m,"ColorTransfer","smpte2084");Must(!plateOk(),"HDR admitted");Set(m,"ColorTransfer","bt709");
+        Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");
+        s["FG_GRAIN_ENABLED"]="0";Must(!plateOk(),"Disabled Plate admitted");Must(ok(),"LUT only excluded");
         MethodInfo wants=t.GetMethod("WantsGpu",f);Must((bool)wants.Invoke(null,new object[]{s}),"GPU not default");
         s["FG_LUT_PROCESSING_MODE"]="CPU";Must(!(bool)wants.Invoke(null,new object[]{s}),"CPU override ignored");
         string path=Path.Combine(Path.GetTempPath(),"G04c & (test) ^ % ! "+Guid.NewGuid().ToString("N")+".cube");
