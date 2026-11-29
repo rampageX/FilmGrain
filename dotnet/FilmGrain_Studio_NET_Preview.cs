@@ -428,6 +428,7 @@ namespace FilmGrainStudioPreview
         private RowStyle lutCompoundHintRow;
         private string lutTypeSignature="";
         private bool selectedLutIsCompound;
+        private bool? selectedLutIsCanonical;
         private Label lblSelectedLut;
         private PictureBox picLutPreview;
         private Button btnLutGallery;
@@ -2024,6 +2025,14 @@ namespace FilmGrainStudioPreview
             lblLutCompoundHint.Text=UiText("1D＋3D 组合 LUT\r\n非100%强度仍采用原混合流程，可能影响性能。","Combined 1D + 3D LUT\r\nBelow 100%, the original blend remains and may affect performance.");
             lutToolTip.SetToolTip(lblLutCompoundHint,lblLutCompoundHint.Text);
             t.Controls.Add(lblLutCompoundHint,0,5);t.SetColumnSpan(lblLutCompoundHint,4);
+            // Reuse the existing LUT hint row; no new capability probe or new control.
+            var routeTimer=new System.Windows.Forms.Timer {Interval=500};
+            routeTimer.Tick+=delegate {
+                if(box.IsDisposed||!box.Visible||!IsHandleCreated||restoringFileEditor)return;
+                UpdateLutCompoundHint(!string.IsNullOrEmpty(selectedLutPath)&&File.Exists(selectedLutPath));
+            };
+            box.Disposed+=delegate {routeTimer.Stop();routeTimer.Dispose();};
+            routeTimer.Start();
             return box;
         }
 
@@ -4807,17 +4816,39 @@ namespace FilmGrainStudioPreview
         private void UpdateLutCompoundHint(bool hasLut)
         {
             if(lblLutCompoundHint==null||lutCompoundHintRow==null)return;
-            if(!hasLut){lutTypeSignature="";selectedLutIsCompound=false;}
+            if(!hasLut){lutTypeSignature="";selectedLutIsCompound=false;selectedLutIsCanonical=null;}
             else try {
                 var file=new FileInfo(selectedLutPath);
                 string signature=file.FullName+"|"+file.Length+"|"+file.LastWriteTimeUtc.Ticks;
                 if(signature!=lutTypeSignature) {
+                    selectedLutIsCanonical=null;
                     selectedLutIsCompound=LutStrengthCore.IsCompoundFile(selectedLutPath);
                     lutTypeSignature=signature;
                 }
-            }catch {lutTypeSignature="";selectedLutIsCompound=false;}
-            lblLutCompoundHint.Visible=hasLut&&selectedLutIsCompound;
-            float height=hasLut&&selectedLutIsCompound?40:0;
+            }catch {lutTypeSignature="";selectedLutIsCompound=false;selectedLutIsCanonical=null;}
+            bool direct=false;
+            if(hasLut&&!selectedLutIsCompound&&IsHandleCreated&&!restoringFileEditor&&
+                IsLutEffectEnabled()&&!IsGrainEnabled()&&cmbCodec!=null&&cmbCodec.SelectedIndex==1&&hardwareCapsReady&&
+                config.Get(G04cLutCore.ConfigKey)=="GPU"&&(listFiles==null||listFiles.SelectedItems.Count<=1))
+            {
+                try {
+                    string error;
+                    var state=BuildBridgeEnvironment(out error);
+                    if(state!=null&&G04cLutCore.StandaloneTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state)) {
+                        if(!selectedLutIsCanonical.HasValue) {
+                            string canonical;
+                            selectedLutIsCanonical=G04cLutCore.TryCanonicalCube(selectedLutPath,100,out canonical);
+                        }
+                        direct=selectedLutIsCanonical==true;
+                    }
+                }catch(InvalidOperationException){}catch(ArgumentException){}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            bool compound=hasLut&&selectedLutIsCompound;
+            string hint=compound?UiText("1D＋3D 组合 LUT\r\n非100%强度仍采用原混合流程，可能影响性能。","Combined 1D + 3D LUT\r\nBelow 100%, the original blend remains and may affect performance."):
+                UiText("GPU LUT · Vulkan → CUDA 直通","GPU LUT · Vulkan → CUDA direct");
+            if(lblLutCompoundHint.Text!=hint){lblLutCompoundHint.Text=hint;lutToolTip.SetToolTip(lblLutCompoundHint,hint);}
+            lblLutCompoundHint.Visible=compound||direct;
+            float height=compound?40:direct?24:0;
             if(lutCompoundHintRow.Height!=height)lutCompoundHintRow.Height=height;
         }
 

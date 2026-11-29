@@ -151,9 +151,11 @@ def actual_route(log, expected):
         cpu = "lut3d=" in cmd
         combined = expected.startswith("lut-plate-")
         want_gpu = expected.endswith("-gpu")
-        if direct != (combined and want_gpu) or ("blend_vulkan" in cmd) != combined or (want_gpu and (not gpu or cpu)) or (not want_gpu and (not cpu or gpu)):
+        if direct != want_gpu or ("blend_vulkan" in cmd) != combined or (want_gpu and (not gpu or cpu)) or (not want_gpu and (not cpu or gpu)):
             raise ValueError("actual LUT/Plate route differs")
-        return ("GPU_NORMALIZED_PLATE_DIRECT" if gpu else "CPU_TETRAHEDRAL_PLATE_EXISTING") if combined else ("GPU_NORMALIZED" if gpu else "CPU_TETRAHEDRAL")
+        if not combined and want_gpu and ("hwdownload" in cmd or "-pix_fmt" in cmd or "disable_multiplane=1,disable_host_image_copy=1" not in cmd):
+            raise ValueError("actual A13 standalone LUT transport differs")
+        return ("GPU_NORMALIZED_PLATE_DIRECT" if gpu else "CPU_TETRAHEDRAL_PLATE_EXISTING") if combined else ("GPU_NORMALIZED_DIRECT" if gpu else "CPU_TETRAHEDRAL")
     return "VULKAN_CUDA_DIRECT" if direct else "EXISTING"
 
 

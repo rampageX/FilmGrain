@@ -63,13 +63,16 @@ public static class RlPlateAudit {
    Set(m,"PixelFormat","yuv420p10le");Set(m,"SampleAspectRatio","1:1");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
    foreach(string range in new[]{"tv","pc"}){
     Set(m,"ColorRange",range);List<string> gpu=Plan(root,input,m,c,s);string graph=Graph(gpu);string code=range=="pc"?"full":"limited";
-    Must(graph.Contains("setparams=range="+code)&&graph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range="+code)&&graph.EndsWith(",hwdownload,format=p010le[vout]"),"GPU LUT production graph/range");
+    Must(graph.Contains("setparams=range="+code)&&graph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range="+code)&&graph.EndsWith(",hwupload=derive_device=cuda[vout]")&&!graph.Contains("hwdownload"),"A13 GPU LUT production graph/range");
     Must(gpu[gpu.LastIndexOf("-color_range")+1]==range&&gpu[gpu.LastIndexOf("-colorspace")+1]=="bt709"&&gpu.Contains("hevc_nvenc"),"GPU LUT output labels");
-    s["FG_LUT_PROCESSING_MODE"]="CPU";Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Explicit CPU LUT changed");s["FG_LUT_PROCESSING_MODE"]="GPU";
+    Must(!gpu.Contains("-pix_fmt")&&gpu.Contains("main10")&&gpu.Contains("0:a?")&&gpu.Contains("copy")&&gpu[gpu.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"A13 CUDA encoder contract");
+    Prop(c,"VulkanP010CudaHevcAvailable",false);List<string> noInterop=Plan(root,input,m,c,s);Must(Graph(noInterop).Contains("lut3d=")&&!Graph(noInterop).Contains("hwupload=derive_device=cuda")&&noInterop.Contains("-pix_fmt"),"A13 missing capability changed fallback");Prop(c,"VulkanP010CudaHevcAvailable",true);
+    s["FG_LUT_PROCESSING_MODE"]="CPU";string cpuGraph=Graph(Plan(root,input,m,c,s));Must(cpuGraph.Contains("lut3d=")&&!cpuGraph.Contains("hwupload=derive_device=cuda"),"Explicit CPU LUT changed");s["FG_LUT_PROCESSING_MODE"]="GPU";
    }
+   s["FG_LUT_STRENGTH"]="0";string bypass=Graph(Plan(root,input,m,c,s));Must(!bypass.Contains("lut_type=normalized")&&!bypass.Contains("lut3d=")&&!bypass.Contains("hwupload=derive_device=cuda"),"A13 zero strength bypass changed");s["FG_LUT_STRENGTH"]="75";
    Set(m,"ColorSpace","smpte170m");Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Untested BT.601 admitted");
    Set(m,"ColorRange","");Set(m,"ColorSpace","");Set(m,"ColorPrimaries","");Set(m,"ColorTransfer","");
-   List<string> unknown=Plan(root,input,m,c,s);Must(Graph(unknown).StartsWith("[0:v:0]setparams=range=limited")&&Graph(unknown).Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited"),"Unknown SDR GPU plan");
+   List<string> unknown=Plan(root,input,m,c,s);Must(Graph(unknown).StartsWith("[0:v:0]setparams=range=limited")&&Graph(unknown).Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&Graph(unknown).EndsWith(",hwupload=derive_device=cuda[vout]"),"Unknown SDR GPU plan");
    Must(unknown[unknown.LastIndexOf("-color_range")+1]=="tv"&&unknown[unknown.LastIndexOf("-colorspace")+1]=="bt709","Unknown SDR output labels");
    s["FG_LUT_PROCESSING_MODE"]="CPU";List<string> cpu=Plan(root,input,m,c,s);Must(Graph(cpu).StartsWith("[0:v:0]setparams=range=limited")&&Graph(cpu).Contains("lut3d="),"Unknown SDR CPU interpretation");s["FG_LUT_PROCESSING_MODE"]="GPU";
    Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");

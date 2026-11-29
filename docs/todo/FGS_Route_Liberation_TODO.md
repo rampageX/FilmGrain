@@ -446,3 +446,10 @@
 - RL-R02 代表性验收阶段关闭，非全组合放行：B01/C02 PC PQ 视觉/主观音画同步、B02 HLG/静态实机及客观电平、B07 BT.601 外扩、C03 PC/HLG/CPU10 实机与新版 _Range GPU 复验，均无独立实机证据，延期或保留原限制；不重复已验收组合。C04 本次只验主界面。G07/FGSIM 继续延期。
 - 上传 J6P9 ZIP SHA256 aa96d6f4f03d348d65887f81199317b1681b41306349994b61859fbc67cbf919 与 CI artifact 15318942671 一致，EXE SHA256 9f5c0bd5a664b18799485f20481bee3c7a310e4163295bdf7404ef009a6756e9 与 proof 一致，完整源码 ZIP CRC PASS；生产 c69aeee2ce474242f4779b59e7b53da66e55cedc，HEAD b4449f047 之间仅三个专项文档提交。Windows CI 46283426939 全部 PASS。
 - RL-R03 分组：A13/A08/A09/A14 GPU transport/组合；A10/A11/A12 Digital Grain（A12 不适用）；B04/B05/B06/B08 边框；C01/C08/C09/E06 位深及硬解；C05 FGSIM Deferred。优先 A13：独立 GPU LUT 当前 NormalizedFilter + Download，与已验收 G04c CUDA 尾链、能力探针及 BuildHevcArgs 兼容性对照；A14 初查生产 SelectTunedAutomatic 仅 Hable 自动 Vulkan、Spline/BT.2390 Vulkan-only，Mobius 等仍选 CPU，不能以预览支持宣称生产已实现。保留算法语义，待专项审查。下一步先 A13 L1/L2，未修改生产代码。
+
+### RL-R03a · A13 · K8V3
+
+- 基线 R02m J6P9：完整 Artifact SHA256 与 CI 46283426939 一致；生产 c69aeee2ce474242f4779b59e7b53da66e55cedc，开工 HEAD b438aaa926b5b2beafa9c0d83cddc9658a9f2d51，仅 TODO 差异。
+- L0：独立 GPU Normalized LUT 生产图只替换末端 `hwdownload,format=p010le` 为既有 `hwupload=derive_device=cuda`；复用 G04c P010 CUDA HEVC 能力、两项设备标志及现有 NVENC 硬件帧参数。LUT 算法、强度、PC/TV、缺失标签解释、时间轴、四档预览、其他组合与 CPU LUT 保持。GUI 复用 LUT 强度下提示行，缓存 canonical CUBE 判断，不新增硬件探测。
+- L1/L2：原实际生产图契约增加 TV/PC、缺失标签、0% bypass、CPU/能力失败保护、编码参数检查；Runner 的匹配版本 lut-gpu 现要求 CUDA 直通，实际执行与计划均检查。Python 单元测试 8/8 PASS、plan-only PASS；Windows CI 与实机待验收。首测仅普通 1080p SDR BT.709 5–10s 单文件，HEVC、原帧率、软件解码、关闭颗粒与其他处理、标准 CUBE 75%；先看 LUT 强度下 GPU LUT · Vulkan → CUDA 直通，再编码并核对实际日志及画面/标签/音画。
+- A14 审查：SharedHdrPreprocessCore.SelectTunedAutomatic 仅 Hable 及 RequiresVulkan 的 spline/BT.2390 进入 Vulkan，Mobius 生产仍走 CPU；暂不改动，不能依据预览关闭。其他 RL-R03 组合未实施。

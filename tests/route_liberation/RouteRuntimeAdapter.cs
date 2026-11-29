@@ -712,8 +712,10 @@ public static class RouteRuntimeAdapter {
                 bool combined=expectRoute.StartsWith("lut-plate-"),wantGpu=expectRoute.EndsWith("-gpu");
                 if(String.IsNullOrEmpty(lut)||combined==String.IsNullOrEmpty(plate))throw new ArgumentException("LUT test asset combination differs");
                 bool gpu=graph.Contains("lut_type=normalized"),cpu=graph.Contains("lut3d=");
-                if((wantGpu?(!gpu||cpu):(!cpu||gpu))||direct!=(combined&&wantGpu)||graph.Contains("blend_vulkan")!=combined)
+                if((wantGpu?(!gpu||cpu):(!cpu||gpu))||direct!=wantGpu||graph.Contains("blend_vulkan")!=combined)
                     throw new InvalidOperationException("Expected LUT/Plate route differs from plan; encoding NOT_RUN");
+                if(!combined&&wantGpu&&(graph.Contains("hwdownload")||args.Contains("-pix_fmt")||!args[args.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")))
+                    throw new InvalidOperationException("A13 standalone GPU LUT transport contract differs; encoding NOT_RUN");
                 // Capture the exact prepared production graph before NVENC, with its staged LUT still present.
                 if(!graph.EndsWith("[vout]"))throw new InvalidOperationException("LUT sample graph tail");
                 var sampleArgs=new List<string>();for(int i=0;i<=graphIndex+1;i++)sampleArgs.Add(args[i]);

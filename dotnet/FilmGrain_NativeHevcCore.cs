@@ -504,6 +504,7 @@ namespace FilmGrainStudioPreview
                 string gpuCubeName="",gpuCubeText="";
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
                     G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
+                bool g04cLutDirect=g04cGpu&&G04cLutCore.StandaloneTransportEligible(info,caps,state);
                 // PC LUT+Plate GPU route retains the existing blend and CUDA tail;
                 // explicit CPU/noncanonical PC LUT retains its previously validated transport.
                 bool g04cDirect=g04cGraphEligible&&plateMode&&
@@ -538,7 +539,7 @@ namespace FilmGrainStudioPreview
                             "format=p010le," + s4Signal + "setpts=PTS-STARTPTS,split[fgsfilm_gpu_src][fgsfilm_clock_src];" +
                             "[fgsfilm_gpu_src]hwupload[fgsfilm_gpu_video]", filmBorder);
                     else if(g04cGpu)
-                        filter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+G04cLutCore.Download+"[vout]";
+                        filter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+(g04cLutDirect?G04cLutCore.Direct:G04cLutCore.Download)+"[vout]";
                     else
                         filter = SharedGrainCore.BuildWithoutGrain(deinterlaceFilter + fpsFilter + colorFilter,
                             EscapeFilterPath(lutCompatName), lutOpacity,
@@ -785,7 +786,7 @@ namespace FilmGrainStudioPreview
                     if (filmBorder != null && !s4GpuBorder)
                         filter = FilmBorderEncodingCore.AppendFilter(filter,filmBorder,frame.ActiveWidth,frame.ActiveHeight,filmInputIndex,fps,info);
                     List<string> hevcArgs = BuildHevcArgs(encodeInput, grainInput, filter, output, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, mkv, caps, state, hdrPreserve ? info : null, fruc, info, filmBorder);
-                    if(g04cDirect){
+                    if(g04cDirect||g04cLutDirect){
                         int device=hevcArgs.IndexOf("-init_hw_device");
                         if(device<0||device+1>=hevcArgs.Count)throw new InvalidOperationException("G04c Vulkan device missing.");
                         hevcArgs[device+1]+=G04cLutCore.DirectDeviceFlags;
@@ -869,7 +870,7 @@ namespace FilmGrainStudioPreview
             if(!h264&&(g04cDirect||!string.IsNullOrEmpty(lutCompatName))){
                 string route=string.IsNullOrEmpty(lutCompatName)?"off":g04cGpu?"GPU Normalized":"CPU tetrahedral";
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G04c] LUT="+route+
-                    "; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing")+
+                    (g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing"))+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"");
             }
             if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))

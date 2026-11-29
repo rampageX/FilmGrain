@@ -149,6 +149,11 @@ namespace FilmGrainStudioPreview
             // RL-R01g: the Plate blend consumes P010 from either validated LUT range.
             return MediaEligible(m)&&OrdinaryRouteEligible(c,s);
         }
+        // A13: only the existing standalone GPU Normalized route receives the CUDA tail.
+        internal static bool StandaloneTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        {
+            return !SharedGrainCore.IsEnabled(s)&&WantsGpu(s)&&RouteEligible(m,c,s);
+        }
         // RL-R01a: without LUT, the existing Plate blend already supplies P010.
         // Transport changes only the final GPU->CPU boundary, not color conversion.
         // RL-R01b: SAR is carried by the existing graph, not a transport prerequisite.
