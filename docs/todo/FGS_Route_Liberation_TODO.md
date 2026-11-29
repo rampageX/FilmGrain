@@ -494,3 +494,4 @@
 
 ### RL-R03h · A08f · P7J4
 - L0：复用已验收的 Resize/Crop 软件帧输出前缀及 A08e GPU Normalized LUT/Plate CUDA 尾链。只放开普通 SDR HEVC Native Plate + canonical GPU LUT + 既有三种 Resize 算法、已前置处理的 Crop、SOURCE/KEEP/AUTO；保留原 Resize 前缀及顺序、HQ 参数、帧率、Plate 尺寸，缺失 SDR 标签在 Resize 前解释，输出沿用 G04c 标签。CPU LUT、残留黑边、调色/其它组合保持原图。不宣称全链零回读。CI 真实生产图对比无 LUT 原 Resize 前缀、TV/PC、三种算法、AUTO、前置后剪裁、CPU/能力保护及缺标签。先用 1080p SDR TV 29.97 H264、AUTO、Lanczos 720p、VEL Warm Film GPU 75%、Plate 80%，无剪裁，8 秒，预判 Plate → CUDA 直通 · Resize 原路线；实机核验色彩。Windows CI 待验。
+- L2 PASS：Windows run 46292351446、生产 94f71194bc080de8885c886c91e0a15578650def，编译及全部生产契约通过；Artifact 15322796687，SHA256 3b479ddbd9b0ef15b90ea61992bd3a08098ff58273b8dd32e0dc68b099f4f534。内部 EXE hash 尚未独立下载复核。下一步 P7J4 AUTO + Lanczos 720p + GPU LUT + Plate 单文件预判及 L3；A08f 未关闭。
