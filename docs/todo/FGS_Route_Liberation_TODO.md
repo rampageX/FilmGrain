@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；其他 GPU 实测延期 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -273,3 +273,8 @@
 - L0：R01a PC 纯 Plate、R01d PC 独立 LUT、R01f 独立 LUT SAR/legacy 已实机视觉通过。上游 FFmpeg 9.0/trunk `vf_blend_vulkan.c` 的 `blend_frame` 从 top（本图 basevk）复制帧属性，要求两个输入 sw_format 相同；原图 Plate 和 LUT 输出均 P010，混合算法及 Plate 数值域保持原样。参考 https://ffmpeg.org/doxygen/trunk/vf__blend__vulkan_8c_source.html 。不增加范围转换、探测或重标记，不改 PC CPU LUT 参考处理图；PC 非 canonical LUT 或显式 CPU 仍使用原 transport。
 - 最小修改：共享 G04c RouteEligible 移除 PC 组合限制；PC PlateTransportEligible 需 GPU 模式且 canonical CUBE，生产仅 PC g04cGpu=true 才启用 combined direct。TV 及纯 Plate 图不变，明确 BT.601 继续旧路线。已有预览/GUI 共用准入，CLI 共用核心。静态生产图正反例验证实际 normalized full range、blend、CUDA tail 及输出标签；CPU 旧路线不变。
 - 单例：同一 1080p PC BT.709 10bit 6s、原合成 LUT 75%、固定 Kodak Vision3 250D 1080p Plate 80%，同 EXE CPU 参考 vs GPU 组合直通。自动检查图/实际执行、色彩/帧数/SAR、音频 hash/PTS、最后 Vulkan 帧无损4帧对照（仅诊断命令将 CUDA 尾链换为 hwdownload；实际编码仍直通）。首例视觉确认颗粒、色彩，不重复纯 Plate 或独立 LUT；未新增分支、PR 或发布。CI/GPU/visual 待验收。
+
+### RL-R01g P7M4 验收（2026-11-29）
+
+- Windows CI 46257142397 / commit `b750a0414595118de3400f49003a5234fdde0106`，L1/L2 PASS。实机 `Results_RL_Lut_f8f406de29c6.zip`，同一 EXE SHA256 `20061273e26a54cec8381ada6056b03a8820b2536175900b9ed9da050ebfb37c`、FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`、Plate SHA256 `58ac05b9eaa80b65476545a33d698ac84d831e9ea5579d32a473a9d7dea8598b`；RTX 4080 / 617.14。实际 CPU_TETRAHEDRAL_PLATE_EXISTING / GPU_NORMALIZED_PLATE_DIRECT 均 PASS，HEVC Main10、PC BT.709、SAR、帧数、音频 packet hash、时长及相对 PTS 误差 0 ms 均通过。编码前 PSNR Y/U/V/avg 51.509649/49.973529/47.644813/50.337351 dB；用户确认色彩与颗粒无异常，visual PASS。A02 PC 及 A06 PC LUT+Plate 子项通过，不再重跑。明确 BT.601 保留兼容路线。
+- 唯一下一步 R01h（A07/A04 HDR）：审查 G06c 的 HDR 限幅、格式及 SAR 门槛，复用已通过的 G06 HDR→SDR 和 R01c 互操作证据；优先明确 PC HDR 的实际范围转换和输出语义，单例验证，不为缺失元数据增加探测，不重跑已通过 SDR。C07、E04/E05 仍待审查；非方形 TV LUT+Plate 仅静态契约，不额外标为实机 PASS。本次仅记录验收，不改生产代码、不创建分支、PR 或发布。
