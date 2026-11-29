@@ -30,12 +30,12 @@ def video(report):
     return next(s for s in report["streams"] if s["codec_type"] == "video")
 
 
-def short_sample(report):
+def short_sample(report, hdr=False):
     s = video(report)
     duration = float(report["format"]["duration"])
     return (math.isfinite(duration) and 0 < duration <= 12 and
             max(int(s["width"]), int(s["height"])) <= 1920 and
-            s.get("color_transfer") not in {"smpte2084", "arib-std-b67"} and
+            ((s.get("color_transfer") in {"smpte2084", "arib-std-b67"}) == hdr) and
             s.get("field_order", "unknown") in {"progressive", "unknown", ""})
 
 
@@ -49,7 +49,7 @@ def known_sar(stream):
     return n
 
 
-def verify(source, output):
+def verify(source, output, hdr_to_sdr=False):
     a, b = video(source), video(output)
     if b.get("codec_name") != "hevc" or b.get("pix_fmt") not in {"yuv420p10le", "p010le"}:
         raise ValueError("expected HEVC Main10")
@@ -60,7 +60,8 @@ def verify(source, output):
     if sar is not None and sar != known_sar(b):
         raise ValueError("sample aspect ratio changed")
     for key in ("color_range", "color_space", "color_primaries", "color_transfer"):
-        if a.get(key) not in (None, "", "unknown", "unspecified") and a[key] != b.get(key):
+        expected = ("tv" if key == "color_range" else "bt709") if hdr_to_sdr else a.get(key)
+        if expected not in (None, "", "unknown", "unspecified") and expected != b.get(key):
             raise ValueError("tag mismatch: " + key)
     sa = [s for s in source["streams"] if s["codec_type"] == "audio"]
     sb = [s for s in output["streams"] if s["codec_type"] == "audio"]
@@ -140,6 +141,11 @@ def actual_route(log, expected):
         raise ValueError("actual Plate direct route absent")
     if expected == "plate-existing" and direct:
         raise ValueError("baseline unexpectedly used direct route")
+    if expected.startswith("hdr-"):
+        want_direct = expected == "hdr-direct"
+        if direct != want_direct or ("hwdownload" in cmd) == want_direct or "libplacebo=tonemapping=spline:" not in cmd or ("disable_multiplane=1,disable_host_image_copy=1" in cmd) != want_direct or "color_trc=bt709:range=tv:format=p010le:" not in cmd:
+            raise ValueError("actual HDR route differs")
+        return "HDR_VULKAN_CUDA_DIRECT" if direct else "HDR_VULKAN_DOWNLOAD_EXISTING"
     if expected.startswith("lut-"):
         gpu = "lut_type=normalized" in cmd
         cpu = "lut3d=" in cmd
@@ -175,7 +181,7 @@ def main():
     ap.add_argument("--plate", type=Path)
     ap.add_argument("--lut", type=Path)
     ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
-    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu"], default="any")
+    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct"], default="any")
     ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
     a = ap.parse_args()
     if not a.run:
@@ -194,8 +200,11 @@ def main():
         plate = a.plate.resolve(strict=True) if a.plate else None
         lut = a.lut.resolve(strict=True) if a.lut else None
         before = probe(source, ffprobe)
-        if not short_sample(before):
-            raise ValueError("R00b requires a short progressive 1080p SDR smoke asset; test scope only")
+        hdr = a.expect_route.startswith("hdr-")
+        if not short_sample(before, hdr):
+            raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
+        if hdr and (plate or lut):
+            raise ValueError("R01h first smoke excludes Plate and LUT")
         root = folder / "isolated & ( ) ^ % !"
         root.mkdir()
         inp = root / source.name
@@ -226,7 +235,7 @@ def main():
             raise ValueError("expected one isolated MKV")
         after = probe(outputs[0], ffprobe)
         (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
-        summary["checks"] = verify(before, after)
+        summary["checks"] = verify(before, after, hdr)
         summary["checks"].update(verify_packets(before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)))
         summary["actual_route"] = actual_route((folder / "runtime.log").read_text(encoding="utf-8", errors="replace"), a.expect_route)
         summary["output_sha256"] = rb.sha256(outputs[0])

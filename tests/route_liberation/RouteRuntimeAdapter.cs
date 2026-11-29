@@ -121,7 +121,9 @@ public static class RouteRuntimeAdapter {
         double duration;
         if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12)
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
-        if((bool)Read(media,"IsHdr"))throw new InvalidOperationException("R00b smoke case is SDR only; this is a test scope, not production admission");
+        bool hdr=expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
+        if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
+        if(hdr&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
         object hw=New("HardwareCapabilityRequest");
         Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
         Set(hw,"SpecialFfmpegPath",ffmpeg);Set(hw,"FrucPerf","medium");Set(hw,"FrucGrid","auto");
@@ -135,13 +137,23 @@ public static class RouteRuntimeAdapter {
                 throw new InvalidOperationException("HEVC hardware unavailable: "+Read(caps,"Error"));
             Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
         }
+        if(hdr){
+            if(!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("Real Vulkan P010 CUDA HEVC probe failed; encoding NOT_RUN");
+            // Reference disables only the test object's positive interop qualification,
+            // never forces a capability true or changes production settings.
+            if(expectRoute=="hdr-existing"){
+                Set(caps,"VulkanP010CudaHevcAvailable",false);
+                Console.WriteLine("TEST ONLY: reference transport; real interop probe passed, qualification suppressed");
+            }
+        }
         object snapshot=New("BridgeEnvironmentSnapshot");
         Set(snapshot,"Mode","HEVC");Set(snapshot,"Speed","FAST");Set(snapshot,"Container","MKV");
         Set(snapshot,"BitrateMode","MANUAL");Set(snapshot,"Bitrate",20000L);
         Set(snapshot,"NvencRateControl","CQ");Set(snapshot,"NvencCq","21");
-        Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy","PRESERVE");
+        Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy",hdr?"SDR":"PRESERVE");
+        if(hdr)Set(snapshot,"TonemapAlgo","spline");
         Set(snapshot,"AudioMode","COPY");Set(snapshot,"HevcSpatialAq","8");
-        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-"));
+        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-")));
         Set(snapshot,"GrainMode",String.IsNullOrEmpty(plate)?0:1);Set(snapshot,"ProceduralStrength",55);
         Set(snapshot,"GrainPlatePath",plate??"");Set(snapshot,"GrainRoot",String.IsNullOrEmpty(plate)?"":Path.GetDirectoryName(plate));
         Set(snapshot,"ScannedGrainStrengthPercent",80);
@@ -194,6 +206,26 @@ public static class RouteRuntimeAdapter {
                     int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,sampleArgs,Read(req,"WorkingDirectory"),sampleCancel.Token,sampleLog});
                     if(rc!=0||tagged<4)throw new InvalidOperationException("Pre-encode LUT sample failed or expected frame signal differs");
                 }
+            }
+            if(hdr){
+                // HDR graph is built by the existing worker preparation, not the initial plan.
+                // Wrap that exact delegate once so a mismatched route stops before NVENC.
+                var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                if(stages.Count!=1)throw new InvalidOperationException("Expected single merged HDR stage");
+                object stage=stages[0];var original=(Func<string>)Read(stage,"BeforeRunPreparation");
+                if(original==null)throw new InvalidOperationException("Missing merged HDR preparation");
+                Set(stage,"BeforeRunPreparation",new Func<string>(delegate{
+                    string notice=original();string actual=(string)Read(stage,"DirectArguments");
+                    bool wantDirect=expectRoute=="hdr-direct";
+                    if(!actual.Contains("libplacebo=tonemapping=spline:")||
+                       !actual.Contains("setparams=range=pc:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,format=p010le,hwupload")||
+                       !actual.Contains("color_trc=bt709:range=tv:format=p010le:")||
+                       actual.Contains("hwupload=derive_device=cuda")!=wantDirect||
+                       actual.Contains("hwdownload")==wantDirect||
+                       actual.Contains("disable_multiplane=1,disable_host_image_copy=1")!=wantDirect)
+                        throw new InvalidOperationException("HDR pre-encode route or signal differs; encoding NOT_RUN");
+                    return notice+"\n[RL R01h] pre-encode HDR graph PASS: "+expectRoute;
+                }));
             }
             Console.WriteLine("PLAN="+Read(req,"ExecutionNotice"));
             Console.WriteLine("PLANNED_OUTPUT="+outputs[0]);

@@ -21,6 +21,21 @@ class RuntimeTests(unittest.TestCase):
         a["format"]["duration"]="13"
         self.assertFalse(short_sample(a))
 
+    def test_hdr_smoke(self):
+        a,b=sample("ffv1","yuv420p"),sample("hevc","yuv420p10le")
+        a["streams"][0].update(color_range="pc",color_space="bt2020nc",color_primaries="bt2020",color_transfer="smpte2084",sample_aspect_ratio="4:3")
+        b["streams"][0]["sample_aspect_ratio"]="4:3"
+        self.assertFalse(short_sample(a))
+        self.assertTrue(short_sample(a,True))
+        self.assertEqual(verify(a,b,True)["sar"],"PASS")
+        with self.assertRaises(ValueError):verify(a,b)
+        b["streams"][0]["color_range"]="pc"
+        with self.assertRaises(ValueError):verify(a,b,True)
+        base="[Process] args=hevc_nvenc libplacebo=tonemapping=spline:color_trc=bt709:range=tv:format=p010le: "
+        self.assertEqual(actual_route(base+"hwdownload","hdr-existing"),"HDR_VULKAN_DOWNLOAD_EXISTING")
+        self.assertEqual(actual_route(base+"hwupload=derive_device=cuda disable_multiplane=1,disable_host_image_copy=1","hdr-direct"),"HDR_VULKAN_CUDA_DIRECT")
+        with self.assertRaises(ValueError):actual_route(base+"hwdownload","hdr-direct")
+
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")
         a["streams"][0]["sample_aspect_ratio"]="4:3"

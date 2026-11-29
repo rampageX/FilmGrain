@@ -66,6 +66,10 @@ jobs:
           git archive --format=zip --output=FGS_RL_R01h_H8Q4_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
           Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R01h_H8Q4.exe'
+          New-Item -ItemType Directory -Path RL_R01h_H8Q4_Smoke -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio_RL_R01h_H8Q4.exe' -Destination RL_R01h_H8Q4_Smoke
+          Copy-Item -Path 'tests/route_liberation/*.py','tests/route_liberation/*.json','tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_RuntimeAdapter.ps1','tests/route_liberation/Start_RL_R01h_H8Q4.*' -Destination RL_R01h_H8Q4_Smoke
+          Compress-Archive -Path 'RL_R01h_H8Q4_Smoke/*' -DestinationPath 'FGS_RL_R01h_H8Q4_Smoke.zip'
       - name: Upload candidate and source
         uses: actions/upload-artifact@v4
         with:
@@ -74,5 +78,6 @@ jobs:
             FilmGrain_Studio_RL_R01h_H8Q4.exe
             FGS_RL_R01h_H8Q4_Full_Source.zip
             RL_R01h_CI_PROOF.txt
+            FGS_RL_R01h_H8Q4_Smoke.zip
           if-no-files-found: error
           retention-days: 14
