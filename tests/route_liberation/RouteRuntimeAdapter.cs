@@ -351,6 +351,73 @@ public static class RouteRuntimeAdapter {
         }
         Console.WriteLine("PASS RL-R02g PC/TV HDR Overlay source, composition, HLG finish, VUI and guards (no GPU)");
     }
+    static void BorderSdrAiRangeContract(string exe){
+        string root=Path.Combine(Path.GetTempPath(),"FGS_R02i & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string old=Environment.GetEnvironmentVariable("FGS_S4_GPU_BORDER"),oldFfmpeg=Environment.GetEnvironmentVariable("FGS_S4_GPU_FFMPEG");
+        try{
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","1");
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_FFMPEG",null);
+            string asset=Path.Combine("Utils","_FilmBorders","cinema35_dark_1920x1080.png");
+            Directory.CreateDirectory(Path.Combine(root,"Utils","_FilmBorders"));
+            File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),asset),Path.Combine(root,asset));
+            using(var f=File.Create(Path.Combine(root,"Utils","_FilmBorders","cinema35_dark_1920x1080_rgba.raw")))f.SetLength(1920L*1080*4);
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            string input=Path.Combine(root,"input.mp4");
+            File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
+            object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+            Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24/1");Set(m,"Duration","8");
+            Set(m,"PixelFormat","yuv420p");Set(m,"FieldOrder","progressive");Set(m,"SampleAspectRatio","1:1");
+            Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");Set(m,"ColorTransfer","bt709");
+            Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);Set(caps,"GpuName","NVIDIA GeForce RTX 4080");
+            var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","PROCEDURAL"},
+                {"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},
+                {"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","AUTO"},
+                {"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"},{"FG_FILM_BORDER_EXPAND_PX","0"},{"FG_FILM_BORDER_MODE","DARK_WEAVE"},
+                {"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","NVENC_AI"},{"FG_INTERPOLATION_TARGET_FPS","48/1"},
+                {"FG_NVENC_DIR",root},{"FG_NVENC_GPU_NAME","NVIDIA GeForce RTX 4080"},{"FG_NVENC_DEVICES","DeviceId #0: NVIDIA GeForce RTX 4080 (PCI Bus ID: 01:00.0)"},
+                {"FG_NVENC_SOURCE_FPS","24/1"},{"FG_NVENC_VFG_HDR10","0"}};
+            foreach(string range in new[]{"tv","pc"}){
+                Set(m,"ColorRange",range);bool pc=range=="pc";
+                object[] args={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,args),"R02i prepare "+range+": "+args[6]);
+                object req=Read(args[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                    string graph=av[av.IndexOf("-filter_complex")+1];
+                    string levels=pc?"full":"limited";
+                    HdrRequire(graph.Contains("format=p010le,setparams=range=limited:color_primaries=bt709")&&
+                        graph.Contains(":color_trc=bt709:range="+levels)&&
+                        graph.Contains("hwupload=derive_device=cuda,setparams=range="+levels+":color_primaries=bt709")&&
+                        av[av.LastIndexOf("-color_range")+1]==range,"R02i consumer and VUI: "+graph);
+                    object stage=null;foreach(object st in (IEnumerable)Read(req,"DirectStages"))if(!String.IsNullOrEmpty((string)Read(st,"PipeProducerArguments")))stage=st;
+                    HdrRequire(stage!=null,"R02i producer missing");
+                    var tok=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"PipeProducerArguments")});
+                    HdrRequire(tok.Contains("--vpp-colorspace")==pc,"R02i TV regression");
+                    if(pc){
+                        int c=tok.IndexOf("--vpp-colorspace");
+                        HdrRequire(c<tok.IndexOf("--vpp-nvvfx-framegen")&&tok[c+1]=="range=full:limited"&&
+                            tok[tok.IndexOf("--colorrange")+1]=="limited"&&tok[tok.IndexOf("--output-depth")+1]=="8"&&
+                            graph.Contains("scale=in_range=limited:out_range=limited,format=p010le"),"R02i normalize before AI and format conversion");
+                        ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
+                        HdrRequire(((string)Read(stage,"DirectArguments")).Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,"),"R02i raw NUT signal");
+                    }
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+            }
+            Set(m,"ColorRange","pc");
+            var eligible=Static("NvencInterpolationCore","SdrPcBorderEligible",2);
+            Set(m,"ColorSpace","smpte170m");HdrRequire(!(bool)eligible.Invoke(null,new object[]{m,state}),"R02i BT.601 guard");
+            Set(m,"ColorSpace","bt709");Set(m,"PixelFormat","yuv420p10le");HdrRequire(!(bool)eligible.Invoke(null,new object[]{m,state}),"R02i 10-bit guard");
+            Set(m,"PixelFormat","yuv420p");state["FG_GRAIN_ENABLED"]="1";HdrRequire(!(bool)eligible.Invoke(null,new object[]{m,state}),"R02i grain guard");
+            state["FG_GRAIN_ENABLED"]="0";state["FG_INTERPOLATION_ENGINE"]="SVP";HdrRequire(!(bool)eligible.Invoke(null,new object[]{m,state}),"R02i SVP guard");
+            state["FG_INTERPOLATION_ENGINE"]="NVENC_AI";Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","0");
+            object[] disabled={root,input,m,state,caps,null,""};
+            HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,disabled)&&((string)disabled[6]).Contains("requires S4 Vulkan/CUDA"),"R02i no CPU fallback");
+        }finally{
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER",old);Environment.SetEnvironmentVariable("FGS_S4_GPU_FFMPEG",oldFfmpeg);Directory.Delete(root,true);
+        }
+        Console.WriteLine("PASS RL-R02i PC SDR AI normalization, TV regression, real S4 graph and guards (no GPU)");
+    }
     static void VfgRangeContract(){
         var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_HDR_POLICY","PRESERVE"},{"FG_GRAIN_ENABLED","0"},
             {"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","NVENC_AI"},{"FG_NVENC_DIR","C:\\NVEnc & ( )"},
@@ -409,6 +476,7 @@ public static class RouteRuntimeAdapter {
         ExpandSdrContract(exe);
         VfgRangeContract();
         BorderHdrRangeContract(exe);
+        BorderSdrAiRangeContract(exe);
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);

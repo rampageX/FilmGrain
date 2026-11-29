@@ -207,6 +207,8 @@ S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Pl
 
 **v5.0.81**：HEVC NVENC 可将 OpenSVPFlow（GPU16／CPU10）或 NVEncC AI FrameGen 与胶片边框组合编码。支持已验证的 SDR BT.709 TV Limited、HDR PQ／HLG BT.2020 TV Limited，静态／动态边框、预装及自定义样式；插帧后由 Vulkan/libplacebo 合成并送往 CUDA/NVENC。HDR NVEncC AI 要求包含上游 #811 的 NVEncC 构建。PC Full Range 暂不支持，详见 [TODO](docs/todo/FGS_FGB02_Full_Range_TODO.md)。不满足格式或 GPU 管线要求时显示中文原因，任务运行中失败也显示警告，不自动改走 CPU 边框。该版本的 AV1 边框、FRUC Vulkan＋边框、HDR→SDR 边框当时尚未开放。
 
+RL-R02i 候选：8-bit BT.709 PC SDR、HEVC NVENC + NVEncC AI 普通 Overlay（无颗粒）先在 NVEncC 中真实归一化为 TV，再由 S4 合成恢复 PC；无中间文件，不保证 8-bit 量化无损。生产图与实机待验，原 TV 路线保留。
+
 RL-R02g 候选：明确 PC Full Range BT.2020 PQ/HLG 的逐行 HEVC NVENC 普通 Overlay，关闭颗粒、插帧及外扩并满足既有 S4 Vulkan/CUDA 条件时保留 PC 输出；不自动回退 Limited CPU 边框。GPU 预览使用原生 HDR Full Range 信号。Windows CI 与实际 GPU/视觉待验。
 
 RL-R02d 候选：逐行、不插帧的 HDR→SDR 覆盖式边框使用现有 HDR 转 SDR 流水线及 SDR Overlay 合成，统一 BT.709 TV 输出；边框和高级 GPU 预览沿用选定 Tone Mapping。外扩、隔行和插帧交叉组合仍保留限制，实际 GPU/视觉验收待完成。

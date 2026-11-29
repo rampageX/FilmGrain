@@ -3905,7 +3905,7 @@ namespace FilmGrainStudioPreview
             if (string.IsNullOrEmpty(reason)) return reason;
             string message="";
             if (reason.Contains("FGB-02 SDR GPU film border currently requires"))
-                message="当前视频的 SDR 色彩标记或范围不受 FGB-02 GPU 组合支持。\n只支持 BT.709 TV Limited；PC Full Range 已列入 TODO，不会自动转换范围。";
+                message="当前视频的 SDR 色彩标记或范围不受 FGB-02 GPU 组合支持。\n支持 BT.709 TV Limited；PC Full Range 仅开放明确 BT.709 的 8-bit NVEncC AI 普通覆盖式边框（关闭颗粒）。其他 PC 组合不自动转换范围。";
             else if (reason.Contains("HDR film border requires limited-range"))
                 message="当前 HDR 视频不满足胶片边框要求的 BT.2020 PQ/HLG、TV Limited 色彩格式。\nPC Full Range 已列入 TODO，不自动转换范围；可先关闭胶片边框。";
             else if (reason.Contains("HDR VFG path requires"))

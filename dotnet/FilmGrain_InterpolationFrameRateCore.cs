@@ -889,6 +889,17 @@ namespace FilmGrainStudioPreview
                 info.ColorSpace=="bt2020nc" && (info.ColorRange=="tv"||info.ColorRange=="pc") &&
                 SharedGrainCore.Engine(state)!="FGSIM";
         }
+        // R02h: NVEncC 9.42 8-bit RGB32 FrameGen uses limited-range
+        // conversion while original frames pass through. Normalize before AI.
+        internal static bool SdrPcBorderEligible(MediaProbeInfo info,IDictionary<string,string> state)
+        {
+            return info!=null && !info.IsHdr && !info.IsInterlaced && Enabled(state) &&
+                Get(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI" && Get(state,"FG_MODE")=="HEVC" &&
+                !SharedGrainCore.IsEnabled(state) && info.ColorRange=="pc" &&
+                (info.PixelFormat=="yuv420p" || info.PixelFormat=="yuvj420p") &&
+                info.ColorPrimaries=="bt709" && info.ColorTransfer=="bt709" && info.ColorSpace=="bt709";
+        }
+        internal const string SdrPcBorderKey="FG_NVENC_VFG_SDR_PC_BORDER";
         internal static string VfgRange(IDictionary<string,string> state)
         {return Get(state,"FG_NVENC_VFG_RANGE")=="pc"?"pc":"tv";}
         internal static string VfgSignal(IDictionary<string,string> state)
@@ -1056,6 +1067,15 @@ namespace FilmGrainStudioPreview
             string trc=Get(state,"FG_NVENC_VFG_TRANSFER");
             if(hdr && trc!="smpte2084" && trc!="arib-std-b67")throw new InvalidOperationException("VFG HDR transfer metadata missing");
             var args=new List<string>{"--avsw","-i",input,"--device",device.ToString(CultureInfo.InvariantCulture),"--avsync","vfr",option,value,"-c","raw","--output-depth",hdr?"10":"8","--output-csp","yuv420","--colormatrix",hdr?"bt2020nc":"auto","--colorprim",hdr?"bt2020":"auto","--transfer",hdr?trc:"auto","--output-format","nut","-o","-"};
+            bool normalizeSdr=!hdr && engine=="NVENC_AI" && Get(state,SdrPcBorderKey)=="1";
+            if(normalizeSdr)
+            {
+                args.InsertRange(args.IndexOf(option),new[]{"--vpp-colorspace","range=full:limited"});
+                args[args.IndexOf("--colormatrix")+1]="bt709";
+                args[args.IndexOf("--colorprim")+1]="bt709";
+                args[args.IndexOf("--transfer")+1]="bt709";
+                args.InsertRange(args.Count-4,new[]{"--colorrange","limited"});
+            }
             if(hdr)args.InsertRange(args.Count-4,new[]{"--colorrange",VfgRange(state)=="pc"?"full":"limited"});
             stage.PipeProducerPath=Exe(directory);stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
             var previous=stage.PreparedObserver;
@@ -1065,6 +1085,7 @@ namespace FilmGrainStudioPreview
                 // NUT carries timestamps; map producer's local video origin once before the established clock adapter.
                 string prefix="setpts=PTS-STARTPTS,";
                 if(hdr)prefix+=VfgSignal(state)+",";
+                if(normalizeSdr)prefix+="setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
                 stage.DirectArguments=stage.DirectArguments.Replace("[0:v:0]","[0:v:0]"+prefix);
             };
             stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow",Label(engine));

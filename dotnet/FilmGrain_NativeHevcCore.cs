@@ -391,13 +391,15 @@ namespace FilmGrainStudioPreview
                 bool s4GpuRequested = Environment.GetEnvironmentVariable("FGS_S4_GPU_BORDER") != "0";
                 bool fgb02 = interpolate && svp && !h264 && filmBorder != null &&
                     (!NvencInterpolationCore.Enabled(state) || Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI"));
-                // The FGB-02 SDR GPU path is BT.709 limited range only; never relabel explicit BT.601/PC material.
+                bool sdrPcAiBorder=fgb02 && NvencInterpolationCore.SdrPcBorderEligible(info,state);
+                // Only the measured PC SDR AI producer contract may enter this route.
+                // Never relabel explicit BT.601, high-depth SDR or other PC producers.
                 if (fgb02 && !info.IsHdr &&
                     ((!string.IsNullOrEmpty(info.ColorPrimaries) && info.ColorPrimaries != "bt709" && info.ColorPrimaries != "unknown") ||
                      (!string.IsNullOrEmpty(info.ColorTransfer) && info.ColorTransfer != "bt709" && info.ColorTransfer != "unknown") ||
                      (!string.IsNullOrEmpty(info.ColorSpace) && info.ColorSpace != "bt709" && info.ColorSpace != "unknown") ||
-                     info.ColorRange == "pc"))
-                { reason = "FGB-02 SDR GPU film border currently requires BT.709 limited-range input."; return false; }
+                     (G04cLutCore.RangeCode(info) == "pc" && !sdrPcAiBorder)))
+                { reason = "FGB-02 SDR GPU film border currently requires BT.709 TV or supported 8-bit PC NVEncC AI Overlay without grain."; return false; }
                 bool s4Gpu4k30 = info.Width == 3840 && info.Height == 2160 &&
                     frame.ActiveWidth == 3840 && frame.ActiveHeight == 2160 &&
                     frame.ContentX == 0 && frame.ContentY == 276 && frame.ContentWidth == 3840 && frame.ContentHeight == 1608 &&
@@ -435,6 +437,13 @@ namespace FilmGrainStudioPreview
                 // Never silently use the CPU border when the explicitly requested combined GPU path is unavailable.
                 if (fgb02 && !s4GpuBorder)
                 { reason = "FGB-02 requires S4 Vulkan/CUDA GPU compositing: progressive HEVC, no resize/LUT/CC/subtitles/preprocess/FGSIM, and no grain or Grain Plate only."; return false; }
+                // Internal producer state is derived from the selected production graph,
+                // never accepted from a saved configuration or CLI environment.
+                if(NvencInterpolationCore.Enabled(state))
+                {
+                    state=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                    state[NvencInterpolationCore.SdrPcBorderKey]=sdrPcAiBorder?"1":"0";
+                }
                 int filmInputIndex = plateMode ? (svp ? 3 : 2) : (svp ? 2 : 1);
                 string s4Signal = (fgb02 || s4SdrPlate || (s4GpuBorder && (s4HdrGrade || expand || filmBorder.HdrFullRange))) ? "setparams=range=" + (filmBorder!=null&&filmBorder.HdrFullRange?"full":"limited") + ":color_primaries=" + (hdrPreserve ? "bt2020" : "bt709") +
                     ":color_trc=" + (hdrPreserve ? info.ColorTransfer : "bt709") +
@@ -456,6 +465,7 @@ namespace FilmGrainStudioPreview
                     filmBorder.GpuInputIndex = filmInputIndex;
                     filmBorder.GpuClockGated = !expand && !grainEnabled;
                     filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr;
+                    filmBorder.SdrAiFullRangeOutput=sdrPcAiBorder;
                     filmBorder.GpuH264 = (s4SdrPlate || expandPlainSdr) && h264;
                     filmBorder.GpuUseLegacy4k = !expand && hdrPreserve && s4Gpu4k30 && !interpolate && !filmBorder.User &&
                         FilmBorderFramingCore.Neutral(filmBorder.FocusX,filmBorder.FocusY,filmBorder.Zoom);
@@ -523,7 +533,7 @@ namespace FilmGrainStudioPreview
                         filter = FilmBorderEncodingCore.AppendGpuFilter(
                             expand ? FilmBorderEncodingCore.ExpandGpuPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal) :
                             "[0:v:0]" + deinterlaceFilter + fpsFilter + (s4Gpu4k30 ? "fps=30," : "fps=" + fps + ",") +
-                            (filmBorder.HdrFullRange ? "scale=in_range=full:out_range=full," : "") +
+                            (filmBorder.HdrFullRange ? "scale=in_range=full:out_range=full," : filmBorder.SdrAiFullRangeOutput ? "scale=in_range=limited:out_range=limited," : "") +
                             "format=p010le," + s4Signal + "setpts=PTS-STARTPTS,split[fgsfilm_gpu_src][fgsfilm_clock_src];" +
                             "[fgsfilm_gpu_src]hwupload[fgsfilm_gpu_video]", filmBorder);
                     else if(g04cGpu)
@@ -848,6 +858,8 @@ namespace FilmGrainStudioPreview
             if (filmBorder != null && filmBorder.SdrFromHdr)
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     " [RL-R02d] HDR -> BT.709 TV SDR -> software Overlay border; HDR GPU border is not selected.";
+            else if (filmBorder!=null && filmBorder.SdrAiFullRangeOutput)
+                request.ExecutionNotice=(request.ExecutionNotice??"")+" [RL-R02i] PC SDR -> TV normalization before NVEncC AI -> S4 Full Range Overlay -> CUDA.";
             else if (filmBorder!=null && filmBorder.HdrFullRange)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+" [RL-R02g] PC HDR Overlay / Full Range / S4 Vulkan -> CUDA.";
             else if (s4GpuRequested && filmBorder != null && !s4GpuBorder && !expand)
@@ -1201,7 +1213,7 @@ namespace FilmGrainStudioPreview
 
             // FGB-02 SDR frames leave Vulkan as P010 Main10; signal BT.709 explicitly.
             if (filmBorder != null && (filmBorder.GpuSdr || (expand && filmBorder.ExpandSdrSignal.Length>0)))
-            { a.Add("-color_range"); a.Add(expand && filmBorder.ExpandFullRange?"pc":"tv"); a.Add("-color_primaries"); a.Add("bt709");
+            { a.Add("-color_range"); a.Add((expand && filmBorder.ExpandFullRange)||filmBorder.SdrAiFullRangeOutput?"pc":"tv"); a.Add("-color_primaries"); a.Add("bt709");
               a.Add("-color_trc"); a.Add("bt709"); a.Add("-colorspace"); a.Add("bt709"); }
 
             // fruc_vulkan already emits frames with the requested target rate and timestamps.
@@ -1989,6 +2001,7 @@ vec4 hook() {
             internal string HdrTransfer = "";
             internal bool SdrFromHdr;
             internal bool HdrFullRange;
+            internal bool SdrAiFullRangeOutput;
             internal bool GpuSdr;
             internal bool GpuH264;
             internal string GpuRaw;
@@ -2331,7 +2344,7 @@ vec4 hook() {
             string gpuOutputTransfer = plan.GpuSdr ? "bt709" : plan.HdrTransfer;
             string gpuColorSpace = plan.GpuSdr ? "bt709" : "bt2020nc";
             string gpuPrimaries = plan.GpuSdr ? "bt709" : "bt2020";
-            string gpuRange = plan.HdrFullRange ? "full" : "limited";
+            string gpuRange = (plan.HdrFullRange || plan.SdrAiFullRangeOutput) ? "full" : "limited";
             string gpuCudaFormat = plan.GpuH264 ? ",scale_cuda=format=nv12" : "";
             string gpuHlgFinish = splitHlg
                 ? ",libplacebo=inputs=1:w="+N(plan.GpuWidth)+":h="+N(plan.GpuHeight)+

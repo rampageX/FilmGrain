@@ -1,3 +1,7 @@
+## 开发中 — RL-R02i PC SDR AI Overlay
+
+- 8-bit BT.709 PC SDR 候选在 NVEncC AI 前归一化为 Limited，明确 NUT 输入范围并由 Vulkan 合成恢复 Full Range、同步 CUDA/NVENC VUI；保留 TV 和其他组合保护。
+
 ## 开发中 — RL-R02g PC HDR Overlay
 
 - 普通逐行 HEVC NVENC PC HDR 覆盖式边框候选使用同一 Full Range 源转换、GPU 合成、HLG finish 与编码 VUI；保留 TV 路线和未验证组合保护。边框设置与高级 GPU 预览复用原有 PQ/HLG Full Range 接口。
