@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；其他 GPU 实测延期 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -262,3 +262,8 @@
 - L0：复核 R01b 纯 Plate SAR 4:3 真实通过、R01d PC LUT 及 R01e 默认解释。Linux FFmpeg 7.1.5 实际生成 H.264 yuvj420p/BT.709 PC/SAR4:3，format=p010le 和 format=gbrp16le,format=p010le 均在 showinfo 保留 PC/SAR4:3；显式 primaries/trc 的样本也保留 BT.709 标签。libplacebo 本地 help 的 normalize_sar 默认 false（非 Windows GPU 证据）。无须强制 setsar 或额外范围转换。
 - 最小修改：G04c MediaEligible 移除 SAR 白名单，加入实际有效 Full Range 的 yuvj420p；明确冲突的 TV yuvj 保留旧路线。不改现有滤镜、硬件、预览共享调用、色彩语义或 NVENC 参数。TV LUT+Plate 准入同步扩大到非方形 SAR；PC+Plate 仍保留原限制，444/422 等格式不在本轮放开。CI 检查共享资格、实际计划、PC/SAR 图等价、正反例及 TV LUT+Plate 计划；不将静态检查记为实机。
 - 复用 K9P4/W6T2 runner，首次一个 H.264 1440x1080 SAR4:3 DAR16:9 8bit yuvj420p PC BT.709 6s，与原合成 LUT 75% CPU/GPU 对照；输入及编码前样本 SAR、输出 SAR、标签、180帧、音频 packet/PTS 自动校验，人工确认比例/色彩。无需选择资产，不重复既有样本；未安排 TV LUT+Plate 实机回归，待本例通过再决定。CI/GPU/visual 待验收。
+
+### RL-R01f J8V3 验收（2026-11-29）
+
+- Windows CI 46255729165 / commit `1c2f889859e3d8c02b02a5b39379893221fc3b27` 编译及契约 PASS。实机 `Results_RL_Lut_bdf50a207872.zip`，CPU/GPU 同一 EXE SHA256 `28248fad80542e1fe463c7ddaae443725cc03c7f3b4003186738dc449717abb6`，FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`。CPU_TETRAHEDRAL / GPU_NORMALIZED 均实际执行 PASS，源 1440x1080 H.264 yuvj420p PC BT.709 SAR4:3/DAR16:9，编码前样本与 HEVC Main10 输出 SAR 4:3、180帧、已知色彩标签、音频 Packet SHA256、相对 PTS 误差 0 ms 均通过。编码前 PSNR Y/U/V/avg 54.795367/49.073290/45.958920/50.706189 dB，用户确认无色差、比例正常，visual PASS。A04/A05 独立 LUT 子项通过，不重复 R01f。TV LUT+Plate 非方形 SAR 仍仅有静态契约；其他格式、HDR SAR 未标为实机通过。
+- 唯一下一步 R01g：核对 PC LUT+Plate 的实际 blend_vulkan 输入范围及输出语义，优先利用已通过的 R01a PC Plate 与 R01d PC LUT，合并必要组合证据，不重复单独 LUT。明确 BT.601 保留原兼容路线。后续 A07 HDR 共用色彩审查、C07 版本检查及 E04/E05 人工 UI 验收仍待处理。未改生产代码，未创建分支、PR 或发布。
