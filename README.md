@@ -1,6 +1,6 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.1.10 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **Film Grain Studio v5.1.11 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 <table>
   <tr>
@@ -697,6 +697,8 @@ Digital Grain 是 AV1 / HEVC / x264 / H.264 NVENC 四条主线都可调用的通
 | 0.75+ | 明显 / 偏重 |
 
 SDR 路径使用约 1.333× 分辨率的 Fast Noise 生成、形态学整形、亮度相关 Mask 后回缩到输出分辨率；相比早期 GEQ 随机颗粒参考实现，在 1080p / 1440p 实测具有明显的滤镜性能优势。
+
+普通 SDR HEVC NVENC 的兼容处理链默认使用 GPU Digital Grain：动态噪声、形态学整形、Cubic 缩小及亮度遮罩均在 GPU 合成，P010 直接经 Vulkan → CUDA 送入 NVENC。颗粒强度下方显示预计路线，实际以运行日志为准。PC/TV 与缺失色彩标签不构成额外准入限制；保留现有 8bit 中间处理与 Main10 输出策略。HDR、插帧、硬解、LUT／色彩纠正及其他尚未接入的处理链继续使用原算法。
 
 HDR Preserve 下，AV1 / HEVC 使用 10-bit 亮度颗粒路径，只修改 Y 平面，U/V 色度保持不变。HDR 与 SDR 的强度数值不要求严格视觉等效，仍建议以最终画面观感微调。
 
