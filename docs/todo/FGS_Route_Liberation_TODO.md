@@ -71,13 +71,13 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03/C03/E01/E02 保持原保护。依赖 RL-R01 准入与色彩契约。
+状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，PC PQ 动态 Overlay L3/视觉 PASS，HLG 实机待验。B03 R02i K7V2 L1/L2 PASS (46276689365)，生产 GPU/视觉待验；C03/E01/E02 待实施。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
 | B01 | HDR→SDR 禁止边框 | 验证转换/边框顺序及输出 SDR |
 | B02 | HDR 边框限制 Limited BT.2020 | R02g 普通 PC/TV PQ/HLG Overlay L1/L2 PASS；PC PQ 动态 L3/视觉 PASS；HLG 实机及客观电平待验；外扩/颗粒/插帧组合不扩大 |
-| B03 | SDR AI + 边框限制 BT.709 TV | 按实际 AI 输入输出及色彩转换扩展 |
+| B03 | SDR AI + 边框限制 BT.709 TV | M6T4 producer 灰阶客观 PASS；R02i PC 8-bit AI 普通 Overlay L1/L2 PASS，GPU/视觉待验 |
 | B07 | 外扩边框限制 PC/BT.601 | 验证边框合成、色彩与几何不变 |
 | C02 | NVEncC HDR AI 输入限制 | 核查实际 SDK/工具格式，PC HDR 可行性，不擅自改变算法 |
 | C03 | OpenSVPFlow 高位深 HDR 限制 | 按真实可转换格式，保留 HDR 标签和时间轴 |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03/C03/E01/E02 待实施 | 先单文件粗测，再决定矩阵 |
+| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02i L1/L2 PASS，生产 GPU 待验；C03/E01/E02 待实施 | 先单文件粗测，再决定矩阵 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -391,3 +391,5 @@
 ### RL-R02i K7V2 · B03 first production candidate
 
 - Q5L8 source compared to 3127c6e2: three docs-only commits; changed production files verified against source LF Git blob hashes. B03 PC SDR 8-bit BT.709 HEVC NVENC + NVEncC AI ordinary Overlay/no grain only: normalize PC→TV inside producer before AI, raw NUT consumer declares TV before P010 conversion, libplacebo outputs actual Full Range BT.709, CUDA/VUI PC. Preserve TV, HDR 10-bit, other routes and guards; no new workfile. This is not bit-exact PC→TV→PC; chroma and final PC output pending GPU check. Explicit PC yuv420p/yuvj420p with BT.709 tags only initially; non-709, high-depth, grain, SVP/FRUC and Expand remain gated. Actual producer flag derived in shared HEVC graph, not persisted. Windows CI and real production contract pending; then one real PC SDR file, 8s, AI 2x + dynamic Overlay, no grain, inspect logs and alternating levels/visual; GPU preview E01/E02 separately. No new branch/PR/Release.
+
+- R02i K7V2 Windows CI 46276689365 全部 PASS，artifact 15316306381；生产源码 c74c7bb940893eae833a915b793feab1e9107258。编译、runner、生产 RuntimeAdapter（PC/TV graph + 实际 producer 参数 + NUT signal + VUI + guards）、旧反射契约及 Plate 契约均通过，完整源码打包通过。下一步：单一明确 8-bit PC BT.709 420 SDR 1080p 短片，HEVC NVENC + NVEncC AI 2x + 动态普通 Overlay、无颗粒/LUT/调色/Resize；确认启动预检无旧 PC 拒绝，日志 [RL-R02i]、producer colorspace full:limited、raw NUT limited、libplacebo range=full、输出 PC BT.709 Main10、双端退出及视觉无交替闪动。高级 GPU SDR PC 预览仍属 E01；不要用它作为 B03 准入判据。B02 已通过 PC PQ 动态，无需重复。E01 L0 补查：native renderer 已有 s_source_full 与 FULL levels、数字颗粒归一化参数；但 source-color 参数只接受 HDR，seek FFmpeg 的 scale range 由 s_hdr_transfer 门控，必须同步初次抽帧及 seek、LUT/Plate/预览图的实际语义，不能仅解除 C# 限制。C03 保持原高位深约束，E02 明确 BT.601 仍待处理。未创建分支/PR/Release。
