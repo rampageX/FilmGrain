@@ -1,7 +1,7 @@
 Film Grain Studio - 使用说明
 ============================
 
-当前产品版本：v5.1.10；构建 Stable。
+当前产品版本：v5.1.11；构建 Stable。
 
 颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择不变。SVT 扫描颗粒位于第三；HEVC/H.264 软硬编码的扫描颗粒位于第一；NVENC AV1 和 AV1 不重编码替换当前没有扫描颗粒项。
 
@@ -95,3 +95,5 @@ AV1 不重编码仅对当前已确认 AV1 的单选文件提供；不适用于 H
 插帧高级设置：左列为 OpenSVPFlow 参数，右列分组显示 FRUC Vulkan 与 NVEncC AI；悬停控件或标题查看说明与限制。
 
 HDR 与插帧快捷设置：快捷按钮仅打开当前功能的小窗；两种 OpenSVP 共用 SVP 参数，FRUC Vulkan 与 NVEncC AI 分别设置，NVEncC FRUC 无独立高级参数。确定、取消及恢复默认仅作用于当前功能；完整高级设置仍保留。
+
+普通 SDR HEVC NVENC 的兼容处理链默认使用 GPU Digital Grain：动态噪声、形态学整形、Cubic 缩小及亮度遮罩均在 GPU 合成，P010 直接经 Vulkan → CUDA 送入 NVENC。颗粒强度下方显示预计路线，实际以运行日志为准。PC/TV 与缺失色彩标签不构成额外准入限制；保留现有 8bit 中间处理与 Main10 输出策略。HDR、插帧、硬解、LUT／色彩纠正及其他尚未接入的处理链继续使用原算法。
