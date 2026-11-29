@@ -1739,7 +1739,14 @@ namespace FilmGrainStudioPreview
             {
                 BuildUnifiedGrainSlider(t, 0, "DIGITAL");
                 Label note = MutedLabel(lang.T("digital_grain.tip"));
-                t.Controls.Add(note, 0, 1); t.SetColumnSpan(note, 2); t.SetRowSpan(note, 3);
+                if(!av1 && cmbCodec.SelectedIndex==1)
+                {
+                    var routeNote=MutedLabel("");routeNote.AutoEllipsis=true;
+                    t.Controls.Add(routeNote,0,1);t.SetColumnSpan(routeNote,2);
+                    t.Controls.Add(note,0,2);t.SetColumnSpan(note,2);t.SetRowSpan(note,2);
+                    BindDigitalGrainRouteHint(routeNote);
+                }
+                else {t.Controls.Add(note,0,1);t.SetColumnSpan(note,2);t.SetRowSpan(note,3);}
             }
             else
             {
@@ -2241,6 +2248,29 @@ namespace FilmGrainStudioPreview
 
         // Probe only on a Plate/tool change, off the UI thread. The label uses the same
         // captured state and geometry builders as task preparation; no new hardware detection.
+        private void BindDigitalGrainRouteHint(Label note)
+        {
+            var timer=new System.Windows.Forms.Timer {Interval=500};
+            timer.Tick+=delegate {
+                if(note.IsDisposed||!note.Visible||!IsHandleCreated||restoringFileEditor)return;
+                string reason="media/geometry pending";
+                try {
+                    MediaProbeInfo media=GetSelectedMediaInfo();
+                    string error;
+                    var state=BuildBridgeEnvironment(out error);
+                    CinematicFramePlan frame; ResizePlan resize;
+                    if(media!=null&&state!=null&&CinematicFrameCore.TryBuild(media,state,out frame,out error)&&
+                        ResizeCore.TryBuild(media,state,frame,out resize,out error,!HdrColorProcessingCore.NvencToSdr(media,state)&&media.IsHdr))
+                        reason=G05dDigitalGrainCore.RouteReason(media,hardwareCaps,state,frame,resize);
+                }catch(InvalidOperationException){}catch(ArgumentException){}catch(IOException){}
+                string text=reason==""?UiText("Digital Grain · GPU → CUDA 直通","Digital Grain · GPU → CUDA direct"):
+                    UiText("Digital Grain · 常规 CPU 路线","Digital Grain · standard CPU route")+" · "+reason;
+                if(note.Text!=text){note.Text=text;lutToolTip.SetToolTip(note,text+"\n"+UiText("执行前按实际处理链判断；运行日志为准。","Predicted from current processing graph; execution log is authoritative."));}
+            };
+            note.Disposed+=delegate {timer.Stop();timer.Dispose();};
+            timer.Start();
+        }
+
         private void BindPlateRouteHint(Label note)
         {
             string key=null;
