@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 候选 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -222,3 +222,9 @@
 
 - CI 46249571632 / commit `35ed01dfbb260648a109cd6a02264a3e390b27ab` L1/L2 PASS。T600 当前不可实测，改为 RTX 4080 回归。`Results_RL_Batch_074db34b3887.zip`，EXE SHA256 `80f0830b1be7a207115555a9e5efe7f9a33869a63555e5c610b670be4c39cda3`，RTX 4080 / 617.14。普通 HEVC Main10、Vulkan P010 和 Blend 探测均 PASS；新增 P010 CUDA HEVC 探测输出 64x64，NVENC InitializeEncoder 明确拒绝低于最小尺寸（invalid param 8）。计划拒绝直通，正式编码 NOT_RUN；不能据此判定硬件互操作不支持。
 - 修正只涉及探测输入 1280x720、输出 640x360（既有 Main10 探测已验证尺寸）、保留两帧及原直通尾链，更新 NativeProbeContract 至 v4 避免复用假阴性缓存；同步图契约。候选 N4V8，4080 仅重跑一例 candidate；非 4080 仅有 CI 模拟准入证据，不标为实机 PASS。未更改生产路线或其他门槛。
+
+### RL-R01c N4V8 客观验收（2026-11-29）
+
+- Windows CI 46250167237 / commit `7ccaca10099b0bffb30ea620ae0c5e7031353a72` L1/L2 PASS；`Results_RL_Batch_c2e67ba58d22.zip`，EXE SHA256 `4b33726c46b611bbf6a35be62f7d5c0ae980a1f67df7fc3182a25ace25f5a92a`，RTX 4080 / 617.14。日志明确记录 640x360 两帧 `[Vulkan P010 -> CUDA HEVC] PASS`，实际生产图 VULKAN_CUDA_DIRECT，HEVC Main10、1920x1080、180帧、SAR 4:3、BT.709 TV、音频 Packet SHA256、时长、相对 PTS 误差 0 ms 均 PASS；特殊字符路径执行成功。人工视觉本次 NOT_RUN；原 R01b 相同处理图视觉已 PASS，本轮仅改能力准入，不再重复编码。
+- A01 固定型号门槛已解除；4080 客观回归 PASS，非 4080 正反例契约 PASS、真实 GPU 验收 DEFERRED（T600 当前不可测），不标为实机通过。保留 E05 GUI 人工检查待办。通用测试证据缓存仍关闭。
+- 唯一下一步：R01d，联合审查 A02/A03 的 Normalized GPU LUT 色彩准入，先定位 PC/TV、BT.601/709 与缺失标签的现有转换/量化范围和 CPU 参考差异；先 L0/L1 再决定最小修改，A07 留待共享 HDR 色彩证据。未授权新分支、PR 或发布。
