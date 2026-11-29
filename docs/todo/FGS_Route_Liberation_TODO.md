@@ -82,7 +82,7 @@
 | C02 | NVEncC HDR AI 输入限制 | 核查实际 SDK/工具格式，PC HDR 可行性，不擅自改变算法 |
 | C03 | OpenSVPFlow 高位深 HDR 限制 | 按真实可转换格式，保留 HDR 标签和时间轴 |
 | C04 | 显式 PRESERVE 被改为 SDR | 优先明确 AUTO 与 PRESERVE 策略；不能满足显式请求则报具体原因，不暗改输出语义 |
-| E01 | 高级 GPU 预览拒绝 PC SDR | 验证显示范围、黑白位、与正式输出一致性 |
+| E01 | 高级 GPU 预览 PC SDR | R02j 8/10-bit PC BT.709 普通预览及边框设置 L1/L2 PASS；人工 UI 待验 |
 | E02 | 高级 GPU 预览拒绝 BT.601/未知标签 | 复用现有色彩识别，不以标签缺失为硬门槛 |
 
 共享色彩契约优先，避免把各图硬拼成一张。用 SDR PC/TV、BT.601/709、未知标签及必要 PQ/HLG 小样覆盖。先选 C04 的失败语义（可在 L1/L2 验证）及一个真实边框/预览代表例；主观色彩检查通过才扩展。预计 1–2 轮。
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02i L1/L2 PASS，生产 GPU 待验；C03/E01/E02 待实施 | 先单文件粗测，再决定矩阵 |
+| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，PC PQ 动态 L3/视觉 PASS；B03 R02i L1/L2 PASS，生产 GPU 待验；E01 R02j L1/L2 PASS，UI 待验；C03/E02 待实施 | 先单文件粗测，再决定矩阵 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -399,3 +399,5 @@
 
 - User 2026-11-29 23:25: K7V2 source 1080p SDR PC 29.97 31s HEVC.mp4, explicit 8-bit 420 BT.709 Full; after clearing the selected border, left-click opens `Source color format or size is not supported by this preview.` B03 encoding not yet run. Root cause: independent old `!full` gates in OpenFilmBorderSettings and OpenGpuAdvancedPreview, not source mismatch. K7V2 artifact proof and EXE SHA256 25d1ac3190cf67759c1741ba21ee4701023c87b7dda478ff34e9b8ba82c58017 verified; a0253e5f only docs after c74c7bb9, LF blob hashes checked.
 - Reuse existing picture-filter contract and limited SDR viewer (same mechanism as HDR→SDR and PC Expand preview): real zscale PC→TV into 10-bit planar BT.709 for ordinary preview only; first frame and all seeks use exactly same filter. Source color defaults from existing G04c/ExpandSdrColorEligible, reject explicit non-709, contradictory range and unvalidated depth. No native viewer rebuild, no change to AI or production encoding or existing Expand/HDR/TV preview graphs. Existing advanced-preview AI border display limitation retained; border settings itself accepts AI enabled and previews source frame, not generated AI frames. Local FFmpeg 7.1.5 CPU exact Y tests 8-bit [0,16,64,96,128,192,235,255] -> [64,119,284,394,504,724,871,940], 10-bit [0,64,256,384,512,768,940,1023] -> [64,119,283,393,502,722,869,940]; zscale required (existing Stable supports it). No GPU/visual claim. CI and UI test pending; first reopen border settings after clear using same 8-bit PC file, seek/choose border with AI enabled; if normal, run original B03 8s encode. No repeat B02.
+
+- R02j H8N4 Windows CI 46278742177 全部 PASS，artifact 15316844850，生产源码 0e9cea21ba200d2ec53992c7f72dee22db8a1689；原 B03 生产回归与 PC SDR 首帧/seek 实际转换契约通过。补充本地 FFmpeg 8/10-bit 八级 Y/U/V 数值测量与 zscale 范围转换预期一致。下一步仅同一 8-bit PC SDR 文件、AI 2x 开启，清除边框后重新打开设置，检查首帧与 seek、选择普通动态边框并开始原 B03 8 秒测试；确认色彩/亮度及编码日志。无需重新测 B02。E01 高级预览未实际模拟 AI 插帧，E02/C03 尚未实施。未建立分支/PR/Release。
