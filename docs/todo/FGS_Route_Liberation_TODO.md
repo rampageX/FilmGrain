@@ -71,12 +71,12 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：RL-R02b C04 L1/L2 PASS，人工 UI 合并后续；R02c B01/B02/B03/B07 L0 审查完成，R02d B01 普通 Overlay L1/L2 PASS (46269274886)；R02e B07 普通 PC SDR/缺标签外扩 L1/L2 PASS (46270042865)；R02f C02 10-bit PC VFG L1/L2 PASS (46270581867)，三条新路线合并实机验收待执行。依赖 RL-R01 准入与色彩契约。
+状态：C04 L1/L2 PASS，人工 UI 待验；B01、B07、C02 已有 L3 编码证据（PC PQ 视觉待补）；R02g Q5L8 B02 普通 PC/TV HDR Overlay L1/L2 PASS (46274420236)，GPU/视觉待验。B03/C03/E01/E02 保持原保护。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
 | B01 | HDR→SDR 禁止边框 | 验证转换/边框顺序及输出 SDR |
-| B02 | HDR 边框限制 Limited BT.2020 | 验证 PC HDR、PQ/HLG、亮度及边框黑位 |
+| B02 | HDR 边框限制 Limited BT.2020 | R02g 普通 PC/TV PQ/HLG Overlay L1/L2 PASS；实际电平及视觉待验；外扩/颗粒/插帧组合不扩大 |
 | B03 | SDR AI + 边框限制 BT.709 TV | 按实际 AI 输入输出及色彩转换扩展 |
 | B07 | 外扩边框限制 PC/BT.601 | 验证边框合成、色彩与几何不变 |
 | C02 | NVEncC HDR AI 输入限制 | 核查实际 SDK/工具格式，PC HDR 可行性，不擅自改变算法 |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；B01/B02/B03/B07 L0 完成；R02d B01 Overlay L1/L2 PASS；R02e B07 普通外扩 L1/L2 PASS；R02f C02 PC VFG L1/L2 PASS；合并实机待验；UI 合并后续；其他项待审查 | 1–2 轮 |
+| RL-R02 | 9 | C04 L1/L2 PASS，UI 待验；B01/B07/C02 已有 L3 编码证据，PC PQ 视觉待补；B02 普通 Overlay R02g L1/L2 PASS，L3 待验；B03/C03/E01/E02 待实施 | 先单文件粗测，再决定矩阵 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -373,3 +373,5 @@
 - 增加真实生产图 PQ/HLG × PC/TV × 静态/动态及负例契约；Windows CI、GPU 像素电平及人工视觉均待验，不将 L0 或图标签当作 L3。下一步 Windows CI 后先用 R02f PC PQ 样本查看边框设置和高级预览，再单文件 8 秒 HEVC PRESERVE 普通动态 Overlay，无颗粒/插帧/其它效果；日志确认 S4/Full Range，核对画面和输出标签，不重复 B01/B07/C02 编码。B03、C03、E01/E02 仍待后续实施。未创建新分支、PR 或 Release。
 
 - R02g N8Q3 Windows CI 46274080439：编译及旧 R02b/d/e/f 契约通过，新 B02 夹具无法通过真实 zscale 帮助探测。Q5L8 仅修正 no-GPU 测试夹具：独立测试 EXE 只应答 zscale 帮助，不模拟任何编码或 GPU 成功，不改变生产能力检查及生产源码。
+
+- R02g Q5L8 Windows CI 46274420236 全部 PASS，artifact 15315432992，生产源码 a9b0b895708bf1c151954d6cda061902466bba0d；PQ/HLG × PC/TV × 静态/动态的生产图契约及负例通过，既有运行时契约与完整源码打包通过。GPU 像素/视觉 NOT_RUN。B03 尚需核实 NVEncC SDR producer 实际 range（本轮上游文件请求 404，未据此扩大准入）；C03 需建立高位深输入归一化与 Main10 输出精度契约；E01/E02 需建立 renderer 实际色彩域与输入转换契约。下一步仅 B02 单个 PC PQ 文件先 UI 后 8 秒编码，补人工 PRESERVE 路线检查，不重复已通过编码。
