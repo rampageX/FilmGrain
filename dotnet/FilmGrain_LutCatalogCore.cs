@@ -173,15 +173,21 @@ namespace FilmGrainStudioPreview
                 (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuvj420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
                 m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0;
         }
-        // A08a/b: keep the existing Resize algorithms and optimize only the Plate output boundary.
+        // A08a/b/c: keep existing Resize/Crop algorithms; optimize only the Plate output boundary.
         internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
+            // Only allow a real crop already consumed by Resize before the Plate blend.
+            // Never admit a remaining frame filter or cinematic bars.
+            bool preparedCrop=frame!=null&&resize!=null&&resize.Enabled&&
+                Get(s,"FG_CINEMATIC_FRAME")=="1"&&Get(s,"FG_FRAME_MODE")=="CROP"&&
+                Get(s,"FG_CINEMATIC_BARS")!="1"&&!frame.CinematicBars&&frame.Filter.Length==0&&
+                (resize.Prefix.StartsWith("crop=",StringComparison.Ordinal)||resize.Prefix.IndexOf(",crop=",StringComparison.Ordinal)>=0);
             return MediaEligible(m)&&frame!=null&&resize!=null&&resize.Enabled&&(resize.Algorithm=="LANCZOS"||resize.Algorithm=="EWA_SHARP"||resize.Algorithm=="EWA_SHARP_HQ")&&
                 resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&
-                frame.Filter.Length==0&& // OrdinaryBaseEligibleCore already rejects active Crop/Bars, not dormant order preferences.
+                frame.Filter.Length==0&&
                 SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
                 Get(s,"FG_LUT_PATH")==""&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
-                OrdinaryBaseEligibleCore(c,s,false,true);
+                OrdinaryBaseEligibleCore(c,s,false,true,preparedCrop);
         }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
@@ -191,7 +197,7 @@ namespace FilmGrainStudioPreview
         { return OrdinaryBaseEligibleCore(c,s,false); }
         internal static bool FrucBaseEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         { return OrdinaryBaseEligibleCore(c,s,true); }
-        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps,bool allowResize=false)
+        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps,bool allowResize=false,bool allowPreparedCrop=false)
         {
             if(c==null||!c.Ready||!c.HevcAvailable||
                 string.IsNullOrEmpty(c.GpuName)||!c.GpuName.StartsWith("NVIDIA ",StringComparison.OrdinalIgnoreCase)||
@@ -200,7 +206,7 @@ namespace FilmGrainStudioPreview
             return Get(s,"FG_GPU_DECODE")!="1"&&Get(s,"FG_HWD_BACKEND")==""&&
                 (fps=="SOURCE"||fps=="KEEP"||(frucOwnsFps&&fps=="AUTO"))&&
                 (!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)=="NATIVE")&&
-                !PreprocessingCore.Enabled(s)&&(allowResize||!ResizeCore.Enabled(s))&&Get(s,"FG_CINEMATIC_FRAME")!="1"&&
+                !PreprocessingCore.Enabled(s)&&(allowResize||!ResizeCore.Enabled(s))&&(allowPreparedCrop||Get(s,"FG_CINEMATIC_FRAME")!="1")&&
                 Get(s,"FG_SUBTITLE")!="1"&&(border==""||border=="OFF")&&Get(s,"FG_COLOR_ENABLED")!="1"&&
                 Get(s,ColorGradeCore.OriginalLutKey)==""&&!ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
         }

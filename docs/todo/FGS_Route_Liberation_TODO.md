@@ -471,3 +471,7 @@
 ### RL-R03d · A08b · H8P6
 - L0：ResizeCore.BuildFilters 的 EWA_SHARP 使用既有 Vulkan libplacebo（ewa_lanczossharp/ewa_lanczos）及回读，EWA_SHARP_HQ 使用既有 4:4:4 中间格式、antiringing=0.6、blue dithering 及转换。两者均在 Plate 前完成，沿用原生产图与工具检测，放开共享 ResizePlateTransportEligible 的两种算法，末端复用 A08a CUDA 传输。真实生产图契约分别比较能力关闭/开启，只允许末端差异；检查 HQ 专属参数、尺寸和 NVENC。实际 Crop、AUTO FPS、其他组合保护不变。先同一 1080p AV1 -> 720p EWA Lanczos SharpHQ + Plate 单文件，预判提示与 A08a 相同，8 秒；通过后补普通 EWA（不同内部图），不重复 Lanczos。Windows CI 待验。
 - L2 PASS：Windows run 46288817408、生产 9cca4b7e49d2d2884384d0e7cc983e96ebcc3e5a，编译及全部生产契约通过；Artifact 15320669293，SHA256 7434a19f5a0bfb66eea81649b8038fd1dde4e7a07f320603ada476bdb0f0ca3b。内部 EXE hash 尚未独立下载复核。唯一下一步 H8P6 SharpHQ 单文件预判+L3，普通 EWA 待后续补验；A08b 未关闭。
+- H8P6 L3 PASS（2026-11-30 01:22）：同一 1080p AV1、720p、Agfa Plate 80%，SharpHQ 和普通 EWA 均真实 Vulkan blend -> CUDA -> HEVC，保留各自原滤镜及 HQ 4:4:4/antiringing/dithering，Main10/BT.709 TV/1280x720/23.976、AAC copy、exit=0，3.479s/3.637s，无视觉异常报告。A08b 关闭，不重复测试。
+
+### RL-R03e · A08c · Q6M8
+- L0：ResizeCore 已将前/后实际 Crop 放入 resize.Prefix，并清空 frame.Filter；Plate 使用 resize.Width/Height。仅当共享判定确认实际 Crop 已消化、无残余 frame.Filter、非黑边时，放开既有 A08 CUDA 尾链。保持 Resize/Crop/Plate 算法及顺序，实际滤镜图契约比较能力开关，覆盖前剪裁、后剪裁、奇数偏移的 4:4:4 路线，保留 Crop-only 与黑边限制。先同一 1080p AV1 -> Lanczos 720p -> 后剪裁 L8/T12/R8/B12 -> Plate 80%，预判 1264x696 CUDA 直通，编码 8 秒。Windows CI 待验。

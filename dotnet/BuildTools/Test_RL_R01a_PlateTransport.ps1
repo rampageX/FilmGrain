@@ -82,9 +82,26 @@ public static class RlPlateAudit {
    s["FG_CINEMATIC_FRAME"]="0";s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_CROP_MARGINS"]="8,12,8,12";
    Must(Graph(Plan(root,input,m,c,s))==Graph(resizeNew),"A08a disabled Crop preference changes transport or geometry");
    s["FG_CINEMATIC_FRAME"]="1";
-   string activeCrop=Graph(Plan(root,input,m,c,s));
-   Must(activeCrop.Contains("crop=w=1264:h=696")&&!activeCrop.Contains("hwupload=derive_device=cuda"),"A08a actual post-Resize Crop not protected");
-   s.Remove("FG_CINEMATIC_FRAME");s.Remove("FG_FRAME_MODE");s.Remove("FG_RESIZE_CROP_MARGINS");s.Remove("FG_RESIZE_CROP_AFTER");
+   foreach(string order in new[]{"true","false"}) {
+    s["FG_RESIZE_CROP_AFTER"]=order;
+    s["FG_CROP_MARGINS"]="8,12,8,12";
+    foreach(string margins in new[]{"8,12,8,12","7,11,9,13"}) {
+     if(order=="false"&&margins!="8,12,8,12")continue;
+     s["FG_RESIZE_CROP_MARGINS"]=margins;
+     Prop(c,"VulkanP010CudaHevcAvailable",false);List<string> cropOld=Plan(root,input,m,c,s);
+     Prop(c,"VulkanP010CudaHevcAvailable",true);List<string> cropNew=Plan(root,input,m,c,s);
+     string cropGraph=Graph(cropOld);
+     string expectedCrop=order=="true"?"crop=w=1264:h=696":"crop=w=1904:h=1056";
+     Must(cropGraph.Contains(expectedCrop)&&cropGraph.IndexOf(expectedCrop,StringComparison.Ordinal)<cropGraph.IndexOf("[basevk]",StringComparison.Ordinal)&&cropGraph.EndsWith(resizeTail),"A08c prepared crop "+order+" "+margins);
+     Must((cropGraph.IndexOf(expectedCrop,StringComparison.Ordinal)>cropGraph.IndexOf("libplacebo=",StringComparison.Ordinal))==(order=="true"),"A08c crop order");
+     if(order=="true"&&margins=="7,11,9,13")Must(cropGraph.Contains("format=yuv444p10le,"+expectedCrop),"A08c odd crop chroma");
+     Must(Graph(cropNew)==cropGraph.Substring(0,cropGraph.Length-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08c crop/Resize/Plate graph changed");
+     Must(cropOld.Contains("-pix_fmt")&&!cropNew.Contains("-pix_fmt")&&cropNew.Contains("main10"),"A08c CUDA contract");
+    }
+   }
+   s["FG_FRAME_MODE"]="LETTERBOX";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08c bars protection");
+   s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_MODE"]="OFF";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08c crop-only protection");s["FG_RESIZE_MODE"]="720";
+   s.Remove("FG_CINEMATIC_FRAME");s.Remove("FG_FRAME_MODE");s.Remove("FG_CROP_MARGINS");s.Remove("FG_RESIZE_CROP_MARGINS");s.Remove("FG_RESIZE_CROP_AFTER");
    s["FG_FPS_MODE"]="AUTO";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a AUTO FPS admitted");s["FG_FPS_MODE"]="SOURCE";
    s["FG_RESIZE_MODE"]="OFF";s.Remove("FG_RESIZE_ALGORITHM");
    string lut=Path.Combine(root,"test.cube");File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
