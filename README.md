@@ -335,7 +335,7 @@ AV1、HEVC、x264、H.264 NVENC 共用 .NET 串行队列。每个输入分别探
 
 四线共用的辅助功能包括硬件能力检测、LUT 图库与预览、参考图及索引同步、Grain Plate MOV 扫描、首次运行依赖安装、OpenSVPFlow 插件更新，以及 FGSIM 纹理 / hook 准备。这些入口由 .NET 原生实现执行。
 
-Native 按当前处理组合选择 HDR 保留或 SDR 转换。隔行 HDR/HLG 通过 BWDIF CUDA、BWDIF Vulkan、W3FDIF 的已测试路线直通；隔行启用任一插帧器时，自动跳过插帧并按所选反交错算法输出 2x 场率。逐行 10-bit BT.2020/PQ 的 OpenSVPFlow 高位深路线已验证；HLG 使用相同高位深采样路径，用户已反馈更新 DLL 后 GPU16 与 CPU10 两条路线通过实测（其它格式仍需逐项验证）。H.264/x264、CPU FGSIM、NVEncC 插帧或非兼容 SVP 格式要求 HDR 保留时，实际执行自动改为 SDR 并记录原因。硬件/依赖缺失及其它真正的准备失败仍明确报错，不尝试 BAT。
+Native 按当前处理组合选择 HDR 保留或 SDR 转换。隔行 HDR/HLG 通过 BWDIF CUDA、BWDIF Vulkan、W3FDIF 的已测试路线直通；隔行启用任一插帧器时，自动跳过插帧并按所选反交错算法输出 2x 场率。逐行 10-bit BT.2020/PQ 的 OpenSVPFlow 高位深路线已验证；HLG 使用相同高位深采样路径，用户已反馈更新 DLL 后 GPU16 与 CPU10 两条路线通过实测（其它格式仍需逐项验证）。H.264/x264、CPU FGSIM、仅支持 SDR 的 NVEncC 插帧或不兼容的 SVP 格式在 AUTO 下转 SDR；显式选择「保持 HDR」时拒绝不兼容组合，提示具体原因，不改变输出策略。硬件/依赖缺失及其它真正的准备失败仍明确报错，不尝试 BAT。
 
 AV1 不重编码添加／替换颗粒仅对已确认 AV1 的单文件开放；独立配置时按当前单选文件判断，HEVC／H.264、媒体信息未就绪、无选择或多选时不提供该选项。现有不适用的队列请求在启动前停止并提示，不把它当作普通重编码执行。
 
@@ -758,7 +758,7 @@ AV1／HEVC 的逐行 HDR 保留路线支持 FRUC Vulkan：插帧输入和输出�
 强制转换为 SDR
 ```
 
-自动模式下，兼容 HDR/HLG 的反交错与逐行高位深 OpenSVPFlow 不执行 Tone Mapping；不兼容的 x264/H.264、CPU FGSIM 或 SDR-only 插帧路线先转换为 BT.709 SDR。即使显式选择「保持 HDR」，当前输出组合必须使用 SDR 时也自动切换并记录原因。HLG + OpenSVPFlow 是待实测实验路线，不能视为已验证。
+自动模式下，兼容 HDR/HLG 的反交错与逐行高位深 OpenSVPFlow 不执行 Tone Mapping；不兼容的 x264/H.264、CPU FGSIM 或 SDR-only 插帧路线先转换为 BT.709 SDR。显式选择「保持 HDR」时，不兼容组合直接停止并显示原因；不自动切换到 SDR。HLG + OpenSVPFlow GPU16/CPU10 已有用户实测记录，其它格式仍按现有准入判断。
 
 在 HDR 快捷设置或「高级 → HDR」中可为每种色调映射算法单独保存亮度、饱和度及其他调节值。滑条右侧可单项复位，亮度默认 0，饱和度默认 1。滑条仅在 HDR→SDR 时生效。
 
@@ -794,7 +794,7 @@ HDR 调色使用 16-bit YUV 信号计算对比度、亮度、饱和度、Gamma �
 
 SVT / x265 的 AUTO 默认保留源 HDR。硬解、源编码/位深/采样、帧率、缩放、画幅、字幕及静态 metadata 缺失不再作为拒绝保留的条件。最终视频按当前 CPU 编码器的 10-bit 4:2:0 编码，沿用已知源颜色标记；这不表示源采样或位深逐字节不变。GUI、CLI、统一和独立队列使用同一策略。
 
-明确选择转 SDR 时仍转换。AUTO 在使用 CPU FGSIM 或不兼容的插帧路线时转换；渐进式 10-bit BT.2020/PQ OpenSVPFlow 可保留 HDR10，HLG 同路线已有用户 GPU16/CPU10 测试记录。显式保持 HDR 仍可使用高位深调色/LUT；不兼容的输出编码/插帧处理会自动转 SDR。FRUC 保留 P010 精度检查和失败停止；硬件不支持不冒充成功。
+明确选择转 SDR 时仍转换。AUTO 在使用 CPU FGSIM 或不兼容的插帧路线时转换；渐进式 10-bit BT.2020/PQ OpenSVPFlow 可保留 HDR10，HLG 同路线已有用户 GPU16/CPU10 测试记录。显式保持 HDR 仍可使用高位深调色/LUT；不兼容的输出编码/插帧处理会报错停止，不自动转 SDR。FRUC 保留 P010 精度检查和失败停止；硬件不支持不冒充成功。
 
 HEVC PQ/BT.2020 源在编码前尝试读取已有 MDCV/CLLI，分别经 mastering-display/content-light 参数交给 SVT，或经原始整数单位的 master-display/max-cll 参数交给 x265；源中没有的值不编造，读取不到也不阻止保留 HDR。最终检查已知颜色标记的明确冲突；静态信息不完整不再判失败。此处不承诺所有输入格式的静态信息提取，也不承诺 Dolby Vision/HDR10+ 动态信息保留。
 

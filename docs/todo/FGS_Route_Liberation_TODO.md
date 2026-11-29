@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：RL-R02a C04 L0 源码审查完成，确认显式输出语义冲突；L1/L2 修复待实施。依赖 RL-R01 准入与色彩契约。
+状态：RL-R02b C04 共享策略及预览修复已提交，L1/L2 Windows CI 待确认。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 L0 已定位；L1/L2 修复待实施；其他项待审查 | 1–2 轮 |
+| RL-R02 | 9 | C04 L0 已定位；R02b 修复及契约已提交，L1/L2 待确认；其他项待审查 | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -319,3 +319,9 @@
 - 目标契约：HDR 源 AUTO 保持既有自动策略（兼容则保留，既有 SDR-only 处理则转 SDR）；PRESERVE 只允许 HDR 保留，现有不兼容组合在共用准备层明确失败并给出具体原因，不修改输入状态、不删除用户选定处理；SDR 明确转 BT.709 SDR。SDR 源不因 PRESERVE 被制造成 HDR；AV1 不重编码只替换颗粒元数据，不执行 Tone Mapping，保留其已验收特殊语义。保留隔行自动旁路、原有 FRUC 高位深能力检查、NVEncC #811/#813、原有 HDR FGSIM 支持范围和 AUTO 行为；PRESERVE 不等于逐字节保持源位深/采样或全部动态元数据。
 - 唯一下一步 RL-R02b：最小修改公共解析失败语义与 UI/预览错误传播，保留现有滤镜图和 AUTO 行为；同步 README 当前策略与 CHANGELOG。先调用真实共享解析器/生产核心做 L1：PQ/HLG 的 AUTO/PRESERVE/SDR，H264/x264、CPU FGSIM、NVEncC FRUC、符合/不符合现有准入的 NVEncC AI 和 SVP、FRUC Vulkan、隔行旁路、SDR 源、禁用颗粒时旧 FGSIM 选择、AV1 copy 特殊语义、配置/请求字典未被改写，以及 GUI 错误与执行错误一致。L2 使用现有 Windows CI。上游格式扩展 C02/C03、边框、预览色彩域扩展仍待独立审查；此次不扩大支持范围、不重启 Deferred 项、不要求实机。不将 L0 审查记为修复 PASS。
 - 本次仅更新总表，未修改生产代码或测试代码，不发布测试 EXE、不触发无意义的 Windows CI；后续修复提交再执行 L1/L2。
+
+### RL-R02b · C04 输出策略修复 Q7M4
+
+- 共享 `TryResolve` 不再改写显式 PRESERVE，已知不兼容组合返回具体失败原因；保留原 AUTO/SDR、隔行先旁路及 GPU FGSIM 显式保留。原请求字典不变。将生产策略拒绝提前至无损截取预览规划前，成功的截取仍按原始快照在切片探测后重新解析；AV1 不重编码不执行编码专用 HDR 检查。
+- GUI 状态继续使用公共解析器；调色/LUT/高级 GPU/边框预览统一区分失败和正常 SDR，含 x265 预览，捕获实际 SVP HDR 后端配置。README 与 CHANGELOG 同步。无滤镜图、上游依赖或硬件准入扩展。
+- `RouteRuntimeAdapter.SelfTest` 新增真实共享策略反射契约（PQ/HLG、三策略、编码器、FGSIM 开关、NVEncC FRUC/AI、SVP、FRUC Vulkan、PC/12bit、隔行、SDR、请求不变），直接调用生产准备入口检查整片和截取拒绝一致，AV1 copy 截取只规划不执行。Windows CI Q7M4 构建及全契约待确认；不记为实机/人工 UI PASS。

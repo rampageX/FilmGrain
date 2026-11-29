@@ -72,6 +72,91 @@ public static class RouteRuntimeAdapter {
         if(!Inside(path,root))throw new InvalidOperationException("Output escaped isolated directory: "+path);
         if(File.Exists(path))throw new IOException("Output already exists: "+path);
     }
+    static void HdrRequire(bool ok,string message){if(!ok)throw new Exception("RL-R02b "+message);}
+    static void CheckHdrPolicy(object media,string mode,string policy,string engine,string grain,bool enabled,bool reject,bool toSdr,bool bypass,bool hdrSvp){
+        var state=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
+            {"FG_MODE",mode},{"FG_HDR_POLICY",policy},{"FG_SVP_INTERPOLATE",engine==""?"0":"1"},
+            {"FG_INTERPOLATION_ENGINE",engine},{"FG_GRAIN_ENGINE",grain},{"FG_GRAIN_ENABLED",enabled?"1":"0"},
+            {"FG_FPS_MODE","SOURCE"},{"FG_DEINTERLACE","OFF"},{"FG_SVP_HDR_BACKEND","GPU16"}
+        };
+        var before=new Dictionary<string,string>(state);
+        object[] args={media,state,null,"",""};
+        bool ok=(bool)Static("SharedInterpolationBypassCore","TryResolve",5).Invoke(null,args);
+        string label=mode+"/"+policy+"/"+engine+"/"+grain+"/"+Read(media,"ColorTransfer")+"/"+Read(media,"PixelFormat")+"/"+Read(media,"ColorRange")+"/"+Read(media,"FieldOrder");
+        HdrRequire(state.Count==before.Count,label+" state count changed");
+        foreach(var kv in before)HdrRequire(state.ContainsKey(kv.Key)&&state[kv.Key]==kv.Value,label+" input state changed: "+kv.Key);
+        HdrRequire(ok!=reject,label+" acceptance mismatch: "+args[4]);
+        if(reject){HdrRequire(args[2]==null&&((string)args[4]).Contains("Cannot preserve HDR"),label+" missing policy error");return;}
+        var effective=(IDictionary<string,string>)args[2]??state;
+        HdrRequire(effective["FG_HDR_POLICY"]==policy,label+" policy rewritten");
+        if(bypass)HdrRequire(effective["FG_SVP_INTERPOLATE"]=="0"&&effective["FG_FPS_MODE"]=="AUTO"&&effective["FG_DEINTERLACE"]=="AUTO",label+" interlaced bypass changed");
+        string flag;HdrRequire((effective.TryGetValue("FG_SVP_HDR10",out flag)&&flag=="1")==hdrSvp,label+" SVP HDR flag mismatch");
+        string type=mode=="X264"||mode=="X265"||mode=="SVT"?"SharedGrainCore":"HdrColorProcessingCore";
+        string method=type=="SharedGrainCore"?"CpuHdrToSdr":"NvencToSdr";
+        HdrRequire((bool)Static(type,method,2).Invoke(null,new object[]{media,effective})==toSdr,label+" output signal mismatch");
+    }
+    static void HdrPolicyContract(){
+        object media=New("MediaProbeInfo");
+        Set(media,"HasVideo",true);Set(media,"Width",1920);Set(media,"Height",1080);
+        Set(media,"Duration","8");Set(media,"AvgFrameRate","24/1");Set(media,"FieldOrder","progressive");
+        Set(media,"ColorPrimaries","bt2020");Set(media,"ColorSpace","bt2020nc");
+        Set(media,"ColorRange","tv");Set(media,"PixelFormat","yuv420p10le");
+        foreach(string signal in new[]{"smpte2084","arib-std-b67"}){
+            Set(media,"ColorTransfer",signal);
+            foreach(string policy in new[]{"AUTO","PRESERVE","SDR"}){
+                bool preserve=policy=="PRESERVE",sdr=policy=="SDR";
+                foreach(string mode in new[]{"H264","X264"})
+                    CheckHdrPolicy(media,mode,policy,"","PROCEDURAL",true,preserve,true,false,false);
+                foreach(string mode in new[]{"SVT","X265"}){
+                    CheckHdrPolicy(media,mode,policy,"","FGSIM",true,preserve,true,false,false);
+                    CheckHdrPolicy(media,mode,policy,"","FGSIM",false,false,sdr,false,false);
+                }
+                foreach(string mode in new[]{"HEVC","AV1"}){
+                    CheckHdrPolicy(media,mode,policy,"","FGSIM",true,false,!preserve,false,false);
+                    CheckHdrPolicy(media,mode,policy,"NVENC_FRUC","PROCEDURAL",true,preserve,true,false,false);
+                    CheckHdrPolicy(media,mode,policy,"NVENC_AI","PROCEDURAL",true,false,sdr,false,false);
+                    CheckHdrPolicy(media,mode,policy,"SVP","PROCEDURAL",true,false,sdr,false,!sdr);
+                    CheckHdrPolicy(media,mode,policy,"FRUC","PROCEDURAL",true,false,sdr,false,false);
+                    Set(media,"ColorRange","pc");
+                    CheckHdrPolicy(media,mode,policy,"NVENC_AI","PROCEDURAL",true,preserve,true,false,false);
+                    Set(media,"ColorRange","tv");Set(media,"PixelFormat","yuv420p12le");
+                    CheckHdrPolicy(media,mode,policy,"SVP","PROCEDURAL",true,preserve,true,false,false);
+                    Set(media,"PixelFormat","yuv420p10le");Set(media,"FieldOrder","tt");
+                    CheckHdrPolicy(media,mode,policy,"NVENC_FRUC","PROCEDURAL",true,false,sdr,true,false);
+                    Set(media,"FieldOrder","progressive");
+                }
+            }
+        }
+        Set(media,"ColorTransfer","bt709");
+        CheckHdrPolicy(media,"H264","PRESERVE","NVENC_FRUC","PROCEDURAL",true,false,false,false,false);
+        Set(media,"ColorTransfer","smpte2084");
+        string root=Path.Combine(Path.GetTempPath(),"FGS_R02b & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try{
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            string input=Path.Combine(root,"input.mp4"),probe=Path.Combine(root,"ffprobe.exe");
+            File.WriteAllText(input,"contract only");File.WriteAllText(probe,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");
+            Set(media,"Identity",Static("MediaProbeIdentity","Capture",2).Invoke(null,new object[]{input,probe}));
+            var state=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_HDR_POLICY","PRESERVE"},{"FG_GRAIN_ENABLED","0"},
+                {"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","NVENC_FRUC"},{"FG_AUDIO_MODE","COPY"},
+                {"FG_ENCODE_PREVIEW","0"},{"FG_PREVIEW_START","00:00:00"},{"FG_PREVIEW_SECONDS","5"}};
+            object[] resolve={media,state,null,"",""};
+            HdrRequire(!(bool)Static("SharedInterpolationBypassCore","TryResolve",5).Invoke(null,resolve),"expected preserve failure");
+            foreach(string preview in new[]{"0","1"}){
+                state["FG_ENCODE_PREVIEW"]=preview;
+                object[] args={root,input,media,state,null,false,null,""};
+                HdrRequire(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,args)&&args[6]==null&&
+                    (string)args[7]==(string)resolve[4],"real preparation error differs for preview="+preview+": "+args[7]);
+                HdrRequire(state["FG_HDR_POLICY"]=="PRESERVE"&&state["FG_SVP_INTERPOLATE"]=="1","production request overwritten");
+            }
+            // AV1 stream-copy preview planning must bypass encoding-only HDR checks.
+            state["FG_MODE"]="AV1";state["FG_ENCODE_PREVIEW"]="1";
+            object[] copy={root,input,media,state,null,true,null,""};
+            HdrRequire((bool)Static("NativeExecutionPreparationCore","TryPrepareCore",8).Invoke(null,copy)&&copy[6]!=null&&
+                (bool)Read(copy[6],"NoReencode"),"AV1 stream-copy preview policy changed: "+copy[7]);
+        }finally{Directory.Delete(root,true);}
+        Console.WriteLine("PASS RL-R02b shared HDR policy, real preparation rejection, preview and AV1 copy planning (no GPU)");
+    }
     public static void SelfTest(string exe){
         asm=Assembly.LoadFrom(exe);
         Static("NativeExecutionPreparationCore","TryPrepare",8);
@@ -97,6 +182,7 @@ public static class RouteRuntimeAdapter {
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         if(state["FG_MODE"]!="HEVC"||state["FG_GRAIN_ENABLED"]!="0")throw new Exception("Production environment adapter failed");
         Console.WriteLine("PASS RL-R00b production adapter binding (no GPU, no execution)");
+        HdrPolicyContract();
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);

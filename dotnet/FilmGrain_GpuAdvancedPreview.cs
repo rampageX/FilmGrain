@@ -119,7 +119,9 @@ namespace FilmGrainStudioPreview
                 FgsMessageBox.Show(this,UiText("AV1 不重编码路线暂不接入独立 GPU 预览，请使用原有预览。",
                     "The AV1 copy route is not integrated with GPU preview yet."));return;
             }
-            if (media.IsHdr && !UsesHdrColorPreview(media)) {
+            bool hdrPreview;string hdrError;
+            if(!TryGetHdrColorPreview(media,out hdrPreview,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
+            if (media.IsHdr && !hdrPreview) {
                 FgsMessageBox.Show(this,UiText("当前编码组合会转 SDR，请使用原有预览查看该输出路线。",
                     "The current encode route converts to SDR. Use the original preview for that route."));return;
             }
@@ -491,9 +493,8 @@ namespace FilmGrainStudioPreview
                 (cmbCodec.SelectedIndex == 2 && CpuCodec() == "SVT")) {
                 FgsMessageBox.Show(this, UiText("AV1 视频边框编码尚未接入。", "AV1 video borders are not integrated.")); return;
             }
-            bool borderHdrPreserved = cmbCodec.SelectedIndex == 2 && CpuCodec() == "X265"
-                ? !SharedGrainCore.CpuHdrToSdr(media,CaptureCpuHdrRouteState())
-                : UsesHdrColorPreview(media);
+            bool borderHdrPreserved;string hdrError;
+            if(!TryGetHdrColorPreview(media,out borderHdrPreserved,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
             if (media.IsHdr && !borderHdrPreserved) {
                 FgsMessageBox.Show(this, UiText("当前编码路线会将 HDR 转成 SDR，暂不支持边框 HDR 预览。",
                     "This encoding route converts HDR to SDR; HDR border preview is not available.")); return;

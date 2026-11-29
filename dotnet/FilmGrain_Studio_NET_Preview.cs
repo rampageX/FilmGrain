@@ -4199,7 +4199,7 @@ namespace FilmGrainStudioPreview
         {
             var snapshot=new BridgeEnvironmentSnapshot {
                 Mode=CpuCodec(), GrainEnabled=IsGrainEnabled(), GrainMode=CurrentGrainMode(),
-                HdrPolicy=config.Get("HDR_POLICY"), ColorEnabled=colorCorrectionEnabled,
+                HdrPolicy=config.Get("HDR_POLICY"), SvpHdrBackend=config.Get("SVP_HDR_BACKEND"), ColorEnabled=colorCorrectionEnabled,
                 LutEnabled=IsLutEffectEnabled(), LutPath=selectedLutPath, LutStrength=GetLutStrength(),
                 SvpInterpolate=chkInterpolation!=null&&chkInterpolation.Checked,
                 NvencDirectory=config.Get("NVENC_DIR"),NvencAiMode=config.Get("NVENC_AI_MODE"),
@@ -4230,6 +4230,7 @@ namespace FilmGrainStudioPreview
             return new Dictionary<string,string> {
                 {"FG_MODE",codec==0?"AV1":codec==1?"HEVC":codec==3?"H264":"X264"},
                 {"FG_HDR_POLICY",config.Get("HDR_POLICY").ToUpperInvariant()},
+                {"FG_SVP_HDR_BACKEND",config.Get("SVP_HDR_BACKEND")},
                 {"FG_SVP_INTERPOLATE",chkInterpolation!=null&&chkInterpolation.Checked?"1":"0"},
                 {"FG_INTERPOLATION_ENGINE",NvencInterpolationCore.Engine(interpolation)},
                 {"FG_DEINTERLACE",cmbDeint==null||cmbDeint.SelectedIndex==0?"AUTO":"OFF"},
@@ -4238,18 +4239,20 @@ namespace FilmGrainStudioPreview
             };
         }
 
-        private bool UsesHdrColorPreview(MediaProbeInfo info)
+        private bool TryGetHdrColorPreview(MediaProbeInfo info,out bool preserve,out string error)
         {
-            if (info==null || !info.IsHdr || (cmbCodec!=null && cmbCodec.SelectedIndex==4)) return false;
+            preserve=false;error="";
+            if (info==null || !info.IsHdr || (cmbCodec!=null && cmbCodec.SelectedIndex==4)) return true;
             var state = CaptureNativeHdrRouteState();
-            if (state["FG_MODE"]=="X264") return false;
             // The editor can change or disable the LUT before applying its settings.
             state.Remove("FG_LUT_PATH");
             IDictionary<string,string> effective;
-            string notice, error;
+            string notice;
             if (!SharedInterpolationBypassCore.TryResolve(info,state,out effective,out notice,out error)) return false;
             state = effective ?? state;
-            return !(NewCpuSelected()?SharedGrainCore.CpuHdrToSdr(info,state):HdrColorProcessingCore.NvencToSdr(info,state));
+            preserve=!(NewCpuSelected()||state["FG_MODE"]=="X264"
+                ? SharedGrainCore.CpuHdrToSdr(info,state):HdrColorProcessingCore.NvencToSdr(info,state));
+            return true;
         }
 
         private void UpdateHdrRouteStatus(MediaProbeInfo info)
@@ -4828,11 +4831,13 @@ namespace FilmGrainStudioPreview
             string video=GetPreviewVideoPath();MediaProbeInfo media=null;
             if(!string.IsNullOrEmpty(video))mediaProbeCache.TryGetValue(video,out media);
             if(string.IsNullOrEmpty(video)||media==null){FgsMessageBox.Show(this,UiText("请选择一个已完成探测的视频。","Select one fully probed video."));return;}
+            bool hdrPreview;string hdrError;
+            if(!TryGetHdrColorPreview(media,out hdrPreview,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
             string previewError,canonical;
             var previewState=BuildBridgeEnvironment(out previewError);
             bool normalizedPreview=previewState!=null&&G04cLutCore.RouteEligible(media,hardwareCaps,previewState)&&
                 G04cLutCore.WantsGpu(previewState)&&G04cLutCore.TryCanonicalCube(selectedLutPath,100,out canonical);
-            using(var window=new NativeLutStrengthPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),selectedLutPath,video,lang.Code,media,UsesHdrColorPreview(media),config.Get("TONE_MAP_ALGO"),config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO"))),normalizedPreview)) {
+            using(var window=new NativeLutStrengthPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),selectedLutPath,video,lang.Code,media,hdrPreview,config.Get("TONE_MAP_ALGO"),config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO"))),normalizedPreview)) {
                 AttachOwnedTheme(window,this,log);window.ShowDialog(this);
                 if(window.SelectedStrength>0){
                     try{lutSessionReference.Set(window.SelectedReference);}
@@ -5073,6 +5078,9 @@ namespace FilmGrainStudioPreview
                 return;
             }
 
+            MediaProbeInfo previewMedia=GetSelectedMediaInfo();
+            bool hdrPreview;string hdrError;
+            if(!TryGetHdrColorPreview(previewMedia,out hdrPreview,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
             int lutStrength = GetLutStrength();
             btnColorCorrection.Enabled = false;
             if (log != null) AppendLog("[Preview] Opening native .NET color correction..." + Environment.NewLine);
@@ -5097,7 +5105,7 @@ namespace FilmGrainStudioPreview
                     colorBlackWhite,
                     chkLut.Checked && !string.IsNullOrEmpty(selectedLutPath),
                     config.GetBool("COLOR_PREVIEW_LARGE_UI"),
-                    lang.Code, GetSelectedMediaInfo(), UsesHdrColorPreview(GetSelectedMediaInfo()), config.Get("TONE_MAP_ALGO"),
+                    lang.Code, previewMedia, hdrPreview, config.Get("TONE_MAP_ALGO"),
                     selectedLutSource=="FilmLut"?activeFilmLutSettings:null, config.Get(ColorGrade.ConfigKey), config.GetInt("COLOR_MATCH_STRENGTH",35),
                     config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO")))))
                 {

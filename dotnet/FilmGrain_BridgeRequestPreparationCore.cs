@@ -55,7 +55,7 @@ namespace FilmGrainStudioPreview
             return "";
         }
 
-        // All interpolation engines bypass interlaced fields; incompatible HDR processing gets SDR.
+        // All interpolation engines bypass interlaced fields; explicit HDR preservation never silently changes to SDR.
         internal static bool TryResolve(MediaProbeInfo info, IDictionary<string,string> state,
             out IDictionary<string,string> normalized, out string notice, out string reason)
         {
@@ -77,11 +77,9 @@ namespace FilmGrainStudioPreview
             string fallback=SdrFallbackReason(info,state);
             if(string.Equals(policy,"PRESERVE",StringComparison.OrdinalIgnoreCase) && fallback.Length>0)
             {
-                if(normalized==null)normalized=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
-                normalized["FG_HDR_POLICY"]="SDR";
-                notice+=(notice.Length>0?Environment.NewLine:"")+"[HDR route] HDR 保留请求自动改走 SDR："+fallback;
-                state=normalized;
-                policy="SDR";
+                normalized=null;
+                reason="无法保持 HDR："+fallback+"；请选择 AUTO/转 SDR，或更改处理组合。 / Cannot preserve HDR; select AUTO/SDR or change processing.";
+                return false;
             }
             if(enabled!="1" || (engine!="" && !string.Equals(engine,"SVP",StringComparison.OrdinalIgnoreCase)))return true;
             if (info.IsHdr && !info.IsInterlaced &&
@@ -201,6 +199,12 @@ namespace FilmGrainStudioPreview
             try { AudioOutputCore.EstimateMissing(input,currentProbe,info,state); }
             catch(Exception ex){reason=ex.Message;return false;}
 
+            string routeNotice="";
+            IDictionary<string,string> effective=null;
+            // Reject incompatible explicit HDR output before even planning a preview clip.
+            // A valid clip still carries the original choices and re-resolves its own probed signal.
+            if(!noReencode && !SharedInterpolationBypassCore.TryResolve(info,state,out effective,out routeNotice,out reason))return false;
+
             string preview;
             if (state.TryGetValue("FG_ENCODE_PREVIEW", out preview) && preview == "1")
             {
@@ -209,13 +213,7 @@ namespace FilmGrainStudioPreview
                 return ok;
             }
 
-            string routeNotice="";
-            if(!noReencode)
-            {
-                IDictionary<string,string> effective;
-                if(!SharedInterpolationBypassCore.TryResolve(info,state,out effective,out routeNotice,out reason))return false;
-                if(effective!=null)state=effective;
-            }
+            if(effective!=null)state=effective;
             if(!noReencode && NvencInterpolationCore.Enabled(state)) {
                 string gpu=caps==null?VulkanDevicePolicy.DeviceName:caps.GpuName;
                 if(!NvencInterpolationCore.Validate(appRoot,input,info,state,gpu,out reason))return false;

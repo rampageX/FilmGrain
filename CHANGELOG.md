@@ -1,3 +1,8 @@
+## 开发中 — RL-R02b HDR 输出策略
+
+- 显式 PRESERVE 遇到现有 HDR 不兼容组合时明确拒绝，不再改写为 SDR；AUTO 和明确转 SDR 的既有处理图不变。共享准备核心在截取预览之前执行该检查，AV1 不重编码路线除外。
+- LUT 强度、调色、高级 GPU 和胶片边框预览区分路线错误与正常 SDR，沿用已有错误提示。不扩展 HDR 格式准入。
+
 ## v5.1.11 — Digital Grain GPU 加速与 CUDA 直通（2026-11-29）
 
 - 符合条件的普通 SDR HEVC NVENC Digital Grain 使用 GPU Shader 动态噪声、形态学整形及 Cubic 缩小，P010 经 Vulkan → CUDA 直通 NVENC；保留原强度公式、8bit 中间处理策略与 Main10 输出，无需修改 FFmpeg。
