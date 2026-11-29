@@ -27,22 +27,19 @@ public static class G02cAudit {
         var s=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_FPS_MODE","SOURCE"},{"FG_HDR_POLICY","PRESERVE"},{"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","FRUC"},{"FG_FRUC_PERF","medium"},{"FG_FRUC_GRID","auto"},{"FG_INTERPOLATION_TARGET_FPS","2x"}};
         Func<int> route=delegate{return (int)select.Invoke(null,new object[]{m,c,s,3840,2160});};
         Must(route()==1,"SDR route rejected");s["FG_FPS_MODE"]="AUTO";Must(route()==1,"FRUC owns FPS; GUI AUTO must remain eligible");s["FG_FPS_MODE"]="INVALID";Must(route()==0,"Invalid FPS mode admitted");s["FG_FPS_MODE"]="AUTO";Must((int)select.Invoke(null,new object[]{m,c,s,1920,1080})==1,"Scaling route rejected");
-        foreach(var kv in new Dictionary<string,string>{{"FG_MODE","H264"},{"FG_GRAIN_ENABLED","0"},{"FG_SVP_INTERPOLATE","0"},{"FG_INTERPOLATION_ENGINE","SVP"},{"FG_GPU_DECODE","1"},{"FG_HWD_BACKEND","cuda"},{"FG_GRAIN_ENGINE","FGSIM"},{"FG_CINEMATIC_FRAME","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","ON"},{"FG_COLOR_ENABLED","1"},{"FG_PRE_BILATERAL_ENABLED","true"},{"FG_RESIZE_MODE","1080"},{"FG_LUT_PATH","a.cube"},{"FG_FRUC_PERF","fast"},{"FG_FRUC_GRID","2"},{"FG_INTERPOLATION_TARGET_FPS","60"}}){
+        foreach(var kv in new Dictionary<string,string>{{"FG_MODE","H264"},{"FG_GRAIN_ENABLED","0"},{"FG_SVP_INTERPOLATE","0"},{"FG_INTERPOLATION_ENGINE","SVP"},{"FG_GPU_DECODE","1"},{"FG_HWD_BACKEND","cuda"},{"FG_GRAIN_ENGINE","FGSIM"},{"FG_CINEMATIC_FRAME","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","ON"},{"FG_COLOR_ENABLED","1"},{"FG_PRE_BILATERAL_ENABLED","true"},{"FG_RESIZE_MODE","1080"},{"FG_LUT_PATH","a.cube"}}){
             string old;bool had=s.TryGetValue(kv.Key,out old);s[kv.Key]=kv.Value;Must(route()==0,"Protected route admitted: "+kv.Key);if(had)s[kv.Key]=old;else s.Remove(kv.Key);
         }
-        Prop(c,"GpuName","NVIDIA T600");Must(route()==0,"Unverified GPU admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
-        Prop(c,"FrucEvidence","grid_supported=1,2,4,8");Must(route()==0,"Unverified auto grid admitted");s["FG_FRUC_GRID"]="4";Must(route()==1,"Explicit grid 4 rejected");s["FG_FRUC_GRID"]="auto";Prop(c,"FrucEvidence","grid_supported=1,2,4");
-        var evidence=a.GetType(ns+"MediaProbeCore",true).GetMethod("ParseFrameFieldEvidence",F);
-        Func<string,bool> progressive=delegate(string frames){object[] p={frames,false};string order=(string)evidence.Invoke(null,p);return (bool)p[1]&&order=="";};
-        Must(progressive("0,0\n0,0\n0,0"),"Positive progressive sample rejected");
-        Must(!progressive("0,0\n0,0")&&!progressive("0,0\n1,1\n0,0")&&!progressive("unknown\n"),"Incomplete or mixed frame sample admitted");
-        object[] fields={"1,1\n1,1\n1,1\n0,0",false};Must((string)evidence.Invoke(null,fields)=="tt"&&!(bool)fields[1],"Existing interlaced detection changed");
-        Set(m,"FieldOrder","");Must(route()==0,"Unprobed field order admitted");Set(m,"ProgressiveFrameEvidence",true);Must(route()==1,"Probed progressive clip rejected");
-        Set(m,"FieldOrder","unknown");Must(route()==1,"Probed progressive unknown stream tag rejected");
-        Set(m,"FieldOrder","tt");Must(route()==0,"Interlace admitted despite evidence");Set(m,"ProgressiveFrameEvidence",false);Set(m,"FieldOrder","progressive");
-        Set(m,"PixelFormat","yuv420p");Must(route()==0,"Unverified depth admitted");Set(m,"PixelFormat","yuv420p10le");
-        Set(m,"ColorRange","pc");Must(route()==0,"Full range admitted");Set(m,"ColorRange","tv");
-        Set(m,"ColorPrimaries","unknown");Must(route()==0,"Unknown primaries admitted");Set(m,"ColorPrimaries","bt709");
+        Prop(c,"GpuName","NVIDIA T600");Must(route()==1,"GPU model alone must not block eligible NVIDIA graph");Prop(c,"GpuName","AMD Radeon");Must(route()==0,"Non-NVIDIA NVENC adapter admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+        Prop(c,"FrucEvidence","grid_supported=1,2,4,8");Must(route()==1,"AUTO grid must be resolved by FRUC, not experiment settings");Prop(c,"FrucEvidence","grid_supported=1,2,4");
+        Set(m,"FieldOrder","");Must(route()==1,"Missing field order blocked");Set(m,"FieldOrder","unknown");Must(route()==1,"Unknown field order blocked");Set(m,"FieldOrder","tt");Must(route()==0,"Interlace admitted");Set(m,"FieldOrder","progressive");
+        Set(m,"PixelFormat","yuv420p");Must(route()==1,"8-bit input blocked");Set(m,"PixelFormat","yuv420p10le");
+        Set(m,"ColorRange","pc");Must(route()==1,"Full range blocked");Set(m,"ColorRange","");Must(route()==1,"Missing range blocked");Set(m,"ColorRange","tv");
+        Set(m,"ColorPrimaries","");Set(m,"ColorTransfer","");Set(m,"ColorSpace","unknown");Must(route()==1,"Incomplete SDR labels blocked");
+        Set(m,"SampleAspectRatio","4:3");Must(route()==1,"Non-square SAR blocked");Set(m,"SampleAspectRatio","1:1");Signal(m,"bt709");
+        foreach(string perf in new[]{"fast","medium","slow"})foreach(string grid in new[]{"auto","1","2","4","8"}){s["FG_FRUC_PERF"]=perf;s["FG_FRUC_GRID"]=grid;Must(route()==1,"Experiment perf/grid gate retained");}
+        s["FG_FRUC_PERF"]="medium";s["FG_FRUC_GRID"]="auto";
+        s["FG_INTERPOLATION_TARGET_FPS"]="60";Must(route()==1,"Explicit target blocked");s["FG_INTERPOLATION_TARGET_FPS"]="2x";
         Must((int)select.Invoke(null,new object[]{m,c,s,1920,0})==0,"Unknown Plate size admitted");Must((int)select.Invoke(null,new object[]{m,c,s,1921,1080})==0,"Odd Plate admitted");
         string input=@"H:\Tester & ( ) ^ % ! -=\源文件.mkv";int cases=0;
         foreach(string transfer in new[]{"bt709","smpte2084","arib-std-b67"})
@@ -74,16 +71,21 @@ public static class G02cAudit {
                     Must(actual.Contains("hwdownload,format=nv12,format=p010le,setpts=PTS-STARTPTS,hwupload[basevk]"),"NV12 CPU boundary lost");
                     if(toSdr)Must(actual.Contains("settb=expr=1001/24000,settb=expr=1/1000")&&actual.Contains("MASTERING_DISPLAY_METADATA")&&actual.Contains("select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'")&&actual.EndsWith(",setpts=PTS-STARTPTS[vout]"),"HDR merge timeline/metadata changed");
                 }
-                // An unexpected resolved auto grid must preserve the original argument vector.
-                var rejected=new List<string>(before);rejected[rejected.IndexOf("-filter_complex")+1]=original.Replace(":grid=4,",":grid=8,");var saved=rejected.ToArray();
-                Must(((string)apply.Invoke(null,new object[]{rejected,r})).Contains("existing transport")&&saved.SequenceEqual(rejected),"Auto fallback mutated graph");
+                foreach(string perf in new[]{"fast","slow"})foreach(string grid in new[]{"1","2","8"}){
+                    var variant=new List<string>(before);variant[variant.IndexOf("-filter_complex")+1]=original.Replace(":perf=medium:grid=4,",":perf="+perf+":grid="+grid+",");
+                    Must(((string)apply.Invoke(null,new object[]{variant,r})).Contains(" -> CUDA")&&Graph(variant).Contains(Cuda),"Experiment perf/grid graph blocked");
+                }
+                var rejected=new List<string>(before);rejected[rejected.IndexOf("-filter_complex")+1]=original.Replace(":grid=4,",":grid=auto,");var saved=rejected.ToArray();
+                Must(((string)apply.Invoke(null,new object[]{rejected,r})).Contains("Existing transport")&&saved.SequenceEqual(rejected),"Unresolved grid fallback mutated graph");
+                var changed=new List<string>(before);changed[changed.IndexOf("-filter_complex")+1]=original.Replace("blend_vulkan=all_mode=overlay","blend_vulkan=all_mode=addition");var changedSaved=changed.ToArray();
+                Must(((string)apply.Invoke(null,new object[]{changed,r})).Contains("Existing transport")&&changedSaved.SequenceEqual(changed),"Incompatible graph fallback mutated arguments");
                 var protectedArgs=new List<string>(before);Must((string)apply.Invoke(null,new object[]{protectedArgs,0})==""&&before.SequenceEqual(protectedArgs),"Protected route mutated graph");
                 cases++;
             }
         }
         object stage=Activator.CreateInstance(a.GetType(ns+"BridgeExecutionStage",true),true);
         Must((int)stage.GetType().GetProperty("FrucPlateDirectRoute",M).GetValue(stage,null)==0,"Other stages not default protected");
-        Console.WriteLine("PASS G02c "+cases+" graph combinations, auto-grid fallback, protected routes, timing and metadata contracts.");
+        Console.WriteLine("PASS G02c "+cases+" graph combinations, metadata-agnostic eligibility, parameter variants, graph fallback, protected routes, timing and metadata contracts.");
     }
 }
 '@

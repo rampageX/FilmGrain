@@ -1,4 +1,4 @@
-# G02/G03c · J4N8 实机验收（Windows CI 通过后执行）
+# G02/G03c · M6V3 实机验收（Windows CI 通过后执行）
 
 基线 v5.1.09；只替换 FGS 主 EXE。先备份原 EXE，候选 EXE 改名为 FilmGrain_Studio.exe。不要更新配置或其它运行时。使用本次 A/B 已测试的 Stable / Master FFmpeg，先测 Stable；不要求 T600 重复测试。
 
@@ -20,3 +20,5 @@
 - 在主路线中任意一条改为 1.5x 或 fast；应显示常规路线、无 `[G02c]`，原 FRUC 工作正常。再关闭 FRUC 验证原 G04 / G06（HDR→SDR）提示与执行保持一致。S4 内/外框各使用现有已通过的设置回归，NVEncC FRUC / AV1 不应进入 G02c。
 - 用特殊字符/中文路径至少完成一条主路线；再中途取消一次，确认进程退出、无本次新增临时文件或残留未完成输出。
 - 回传任务日志、出现异常的输出 MediaInfo/ffprobe 或截图。通过 Windows CI 不等于 GPU 实机通过；验收前不发布、不关闭总项。
+
+M6V3 补测：保留用户的真实素材标签（包括缺场序、缺 SDR color_*、8bit、PC/TV），不要求补标签；先测 HDR 保留 PQ/HLG 与 SDR/HDR→SDR，再测 Fast、其它实际支持的 grid 和非 2× 目标。检查 [G02c source]、实际直通标记、画面、音画同步和输出色彩。实际工具不支持的 grid 不强制运行。

@@ -91,42 +91,40 @@ namespace FilmGrainStudioPreview
         {
             reason="";
             if(m==null||!m.HasVideo){reason="missing video probe";return Standard;}
-            bool progressive=m.FieldOrder=="progressive"||((string.IsNullOrWhiteSpace(m.FieldOrder)||m.FieldOrder=="unknown")&&m.ProgressiveFrameEvidence);
-            if(m.IsInterlaced||!progressive){reason="field_order="+m.FieldOrder+"; progressive_frame_evidence="+m.ProgressiveFrameEvidence;return Standard;}
-            if(m.Width<8||m.Height<8||((m.Width|m.Height)&1)!=0||pw<8||ph<8||((pw|ph)&1)!=0){reason="source or Plate dimensions";return Standard;}
-            if(m.ColorRange!="tv"||!(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le")){reason="range="+m.ColorRange+"; pix_fmt="+m.PixelFormat;return Standard;}
-            if(!(m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A"||string.IsNullOrEmpty(m.SampleAspectRatio))){reason="SAR="+m.SampleAspectRatio;return Standard;}
-            if(!G04cLutCore.FrucBaseEligible(c,s)){reason="ordinary GPU route requirements; fps_mode="+Get(s,"FG_FPS_MODE")+"; gpu_decode="+Get(s,"FG_GPU_DECODE")+"; hwd_backend="+Get(s,"FG_HWD_BACKEND");return Standard;}
+            if(m.IsInterlaced){reason="interlaced input (existing FRUC restriction)";return Standard;}
+            if(m.Width<=0||m.Height<=0||((m.Width|m.Height)&1)!=0||pw<=0||ph<=0||((pw|ph)&1)!=0){reason="P010 4:2:0 source/Plate dimensions";return Standard;}
+            if(!G04cLutCore.FrucBaseEligible(c,s)){reason="ordinary GPU graph requirements; fps_mode="+Get(s,"FG_FPS_MODE")+"; gpu_decode="+Get(s,"FG_GPU_DECODE")+"; hwd_backend="+Get(s,"FG_HWD_BACKEND");return Standard;}
             if(!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")!="FRUC"){reason="grain, LUT or interpolation settings";return Standard;}
-            if(!string.Equals(Get(s,"FG_FRUC_PERF"),"medium",StringComparison.OrdinalIgnoreCase)){reason="FRUC perf="+Get(s,"FG_FRUC_PERF");return Standard;}
-            string grid=Get(s,"FG_FRUC_GRID").ToLowerInvariant();
-            if(grid!="4"&&(grid!="auto"||!c.FrucReady||!c.FrucAvailable||c.FrucPerf!="medium"||c.FrucGrid!="auto"||
-                SharedFrucCore.LargestGrid(c.FrucEvidence)!="4")){reason="grid="+grid+"; cached perf="+c.FrucPerf+"; cached grid="+c.FrucGrid;return Standard;}
-            InterpolationFrameRate target,doubleRate;string error;
-            if(!InterpolationFrameRateCore.TryParse(Get(s,"FG_INTERPOLATION_TARGET_FPS"),m.AvgFrameRate,out target,out error)||
-                !InterpolationFrameRateCore.TryParse("2x",m.AvgFrameRate,out doubleRate,out error)||
-                target.Rational!=doubleRate.Rational){reason="FRUC target="+Get(s,"FG_INTERPOLATION_TARGET_FPS")+"; source="+m.AvgFrameRate;return Standard;}
-            if(m.IsHdr)
-            {
-                if(m.ColorPrimaries!="bt2020"||m.ColorSpace!="bt2020nc"){reason="HDR primaries="+m.ColorPrimaries+"; matrix="+m.ColorSpace;return Standard;}
-                if(!HdrColorProcessingCore.NvencToSdr(m,s))return Both;
-                return Tail;
-            }
-            if(m.ColorPrimaries=="bt709"&&m.ColorTransfer=="bt709"&&m.ColorSpace=="bt709")return Tail;
-            reason="SDR primaries="+m.ColorPrimaries+"; transfer="+m.ColorTransfer+"; matrix="+m.ColorSpace;return Standard;
+            // The existing graph converts input to NV12/P010; source metadata, SAR, bit depth,
+            // FRUC speed/grid and cadence do not decide whether its P010 transport can be removed.
+            return m.IsHdr&&!HdrColorProcessingCore.NvencToSdr(m,s)?Both:Tail;
+        }
+        internal static string SourceDiagnostic(MediaProbeInfo m)
+        {
+            if(m==null)return "";
+            return "[G02c source] pix_fmt="+m.PixelFormat+"; range="+m.ColorRange+"; primaries="+m.ColorPrimaries+
+                "; transfer="+m.ColorTransfer+"; matrix="+m.ColorSpace+"; field_order="+m.FieldOrder+
+                "; SAR="+m.SampleAspectRatio+"; source metadata is diagnostic only; existing color/field policy retained.";
         }
         // Apply only after merged HDR preparation and auto-grid resolution, before the
         // existing FRUC timeline adapter. This keeps the HDR tone/clock prefix untouched.
         internal static string Apply(List<string> args,int route)
         {
             if(route==Standard)return "";
+            // All validation and graph rewrites precede mutation of the original arguments.
+            try { return ApplyVerifiedGraph(args,route); }
+            catch(InvalidOperationException ex) { return "[G02c] Existing transport retained: "+ex.Message+"\n"; }
+        }
+        private static string ApplyVerifiedGraph(List<string> args,int route)
+        {
             int fi=args.IndexOf("-filter_complex"),di=args.IndexOf("-init_hw_device"),pi=args.IndexOf("-pix_fmt");
             if(fi<0||fi+1>=args.Count||di<0||di+1>=args.Count||pi<=fi||pi+1>=args.Count||di>=fi||
                 args[pi+1]!="p010le"||!args[di+1].StartsWith("vulkan=",StringComparison.Ordinal)||args[di+1].Contains(",")||
                 !args.Contains("hevc_nvenc")||!args.Contains("main10"))
                 throw new InvalidOperationException("G02c unexpected device or encoder format.");
             string graph=args[fi+1];
-            if(!graph.Contains(":perf=medium:grid=4,"))return "[G02c] Resolved FRUC grid outside validated route; existing transport retained.\n";
+            if(!System.Text.RegularExpressions.Regex.IsMatch(graph,@"fruc_vulkan=fps=[^,:;]+:perf=(slow|medium|fast):grid=(1|2|4|8),"))
+                throw new InvalidOperationException("FRUC graph or resolved grid does not match the supported filter contract.");
             string baseEnd=",hwdownload,format=p010le,format=p010le,setpts=PTS-STARTPTS,hwupload[basevk]";
             string blend="[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=";
             int blendIndex=graph.IndexOf(blend,StringComparison.Ordinal);

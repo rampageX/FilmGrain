@@ -143,7 +143,8 @@ namespace FilmGrainStudioPreview
         private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps)
         {
             if(c==null||!c.Ready||!c.HevcAvailable||
-                !string.Equals(c.GpuName,"NVIDIA GeForce RTX 4080",StringComparison.OrdinalIgnoreCase)||Get(s,"FG_MODE")!="HEVC")return false;
+                (frucOwnsFps?string.IsNullOrEmpty(c.GpuName)||!c.GpuName.StartsWith("NVIDIA ",StringComparison.OrdinalIgnoreCase):
+                !string.Equals(c.GpuName,"NVIDIA GeForce RTX 4080",StringComparison.OrdinalIgnoreCase))||Get(s,"FG_MODE")!="HEVC")return false;
             string fps=Get(s,"FG_FPS_MODE"),border=Get(s,"FG_FILM_BORDER_MODE");
             return Get(s,"FG_GPU_DECODE")!="1"&&Get(s,"FG_HWD_BACKEND")==""&&
                 (fps=="SOURCE"||fps=="KEEP"||(frucOwnsFps&&fps=="AUTO"))&&

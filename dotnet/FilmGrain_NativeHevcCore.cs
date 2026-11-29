@@ -809,8 +809,9 @@ namespace FilmGrainStudioPreview
                     "; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing")+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"");
             }
-            if(fruc&&plateMode&&!h264&&g02cRoute==G02cFrucPlateCore.Standard)
-                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G02c eligibility] existing transport: "+g02cReason;
+            if(fruc&&plateMode&&!h264)
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G02cFrucPlateCore.SourceDiagnostic(info)+
+                    (g02cRoute==G02cFrucPlateCore.Standard?Environment.NewLine+"[G02c eligibility] existing transport: "+g02cReason:"");
             prepared = new BridgePreparedExecution(request, false, ffmpeg, requestInputs);
 
                 lutCompatPath = "";

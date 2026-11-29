@@ -222,8 +222,6 @@ namespace FilmGrainStudioPreview
         public string AvgFrameRate = "";
         public string VideoStartTime = "";
         public string FieldOrder = "";
-        // Positive evidence from the existing bounded frame probe; do not change other routes' FieldOrder semantics.
-        internal bool ProgressiveFrameEvidence;
         public string FieldOrderSource = "ffprobe-stream";
         public string ContainerFieldOrder = "";
         public string VideoBitRate = "";
@@ -527,9 +525,7 @@ namespace FilmGrainStudioPreview
             if(info!=null && info.HasVideo) { HevcVuiFallbackCore.TryRecover(info,path,ffprobePath);if(!IsCurrent(serial))return; }
             if (info != null && info.HasVideo && NeedsFrameFieldOrder(info.FieldOrder))
             {
-                bool progressiveEvidence;
-                string frameOrder = ProbeFrameFieldOrder(path, ffprobePath, serial, out progressiveEvidence);
-                info.ProgressiveFrameEvidence = progressiveEvidence;
+                string frameOrder = ProbeFrameFieldOrder(path, ffprobePath, serial);
                 if (!IsCurrent(serial)) return;
                 if (!string.IsNullOrEmpty(frameOrder)) { info.FieldOrder = frameOrder; info.FieldOrderSource = "ffprobe-frames"; }
             }
@@ -560,9 +556,8 @@ namespace FilmGrainStudioPreview
             return string.IsNullOrWhiteSpace(value) || string.Equals(value, "unknown", StringComparison.OrdinalIgnoreCase);
         }
 
-        private string ProbeFrameFieldOrder(string path, string ffprobePath, int serial, out bool progressiveEvidence)
+        private string ProbeFrameFieldOrder(string path, string ffprobePath, int serial)
         {
-            progressiveEvidence = false;
             Process process = null;
             try
             {
@@ -585,7 +580,16 @@ namespace FilmGrainStudioPreview
                 process.StandardError.ReadToEnd();
                 process.WaitForExit();
                 if (process.ExitCode != 0) return "";
-                return ParseFrameFieldEvidence(frames, out progressiveEvidence);
+                int total = 0, interlaced = 0, topFirst = 0;
+                foreach (string raw in frames.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string[] flags = raw.Trim().Split(',');
+                    if (flags.Length < 2 || (flags[0] != "0" && flags[0] != "1") || (flags[1] != "0" && flags[1] != "1")) continue;
+                    total++;
+                    if (flags[0] == "1") { interlaced++; if (flags[1] == "1") topFirst++; }
+                }
+                if (total >= 3 && interlaced * 4 >= total * 3)
+                    return topFirst * 2 >= interlaced ? "tt" : "bb";
             }
             catch { }
             finally
@@ -593,22 +597,6 @@ namespace FilmGrainStudioPreview
                 lock (sync) { if (object.ReferenceEquals(currentProcess, process)) currentProcess = null; }
                 DisposeProcess(process);
             }
-            return "";
-        }
-
-        internal static string ParseFrameFieldEvidence(string frames, out bool progressiveEvidence)
-        {
-            int total = 0, interlaced = 0, topFirst = 0;
-            foreach (string raw in (frames ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                string[] flags = raw.Trim().Split(',');
-                if (flags.Length < 2 || (flags[0] != "0" && flags[0] != "1") || (flags[1] != "0" && flags[1] != "1")) continue;
-                total++;
-                if (flags[0] == "1") { interlaced++; if (flags[1] == "1") topFirst++; }
-            }
-            progressiveEvidence = total >= 3 && interlaced == 0;
-            if (total >= 3 && interlaced * 4 >= total * 3)
-                return topFirst * 2 >= interlaced ? "tt" : "bb";
             return "";
         }
 
