@@ -63,16 +63,16 @@ jobs:
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
           @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R02f L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R02f_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R02f_N8Q5_Full_Source.zip HEAD
+          git archive --format=zip --output=FGS_RL_R02f_D4W9_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R02f_N8Q5.exe'
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R02f_D4W9.exe'
       - name: Upload candidate and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R02f_N8Q5_Test_and_Source
+          name: FGS_RL_R02f_D4W9_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R02f_N8Q5.exe
-            FGS_RL_R02f_N8Q5_Full_Source.zip
+            FilmGrain_Studio_RL_R02f_D4W9.exe
+            FGS_RL_R02f_D4W9_Full_Source.zip
             RL_R02f_CI_PROOF.txt
           if-no-files-found: error
           retention-days: 14

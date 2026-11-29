@@ -294,14 +294,19 @@ public static class RouteRuntimeAdapter {
             Set(stage,"DirectArguments","-f yuv4mpegpipe -i pipe:0 -filter_complex [0:v:0]null[vout]");
             Static("NvencInterpolationCore","AttachProducer",4).Invoke(null,new object[]{stage,"C:\\input & ( ).mkv",state,"48/1"});
             string producer=(string)Read(stage,"PipeProducerArguments");
-            HdrRequire(producer.Contains("--colorrange "+(range=="pc"?"full":"limited"))&&producer.Contains("--output-depth 10")&&producer.Contains("--output-format nut"),"R02f VFG producer output");
+            var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{producer});
+            HdrRequire(tokens[tokens.IndexOf("--colorrange")+1]==(range=="pc"?"full":"limited")&&
+                tokens[tokens.IndexOf("--output-depth")+1]=="10"&&tokens[tokens.IndexOf("--output-format")+1]=="nut","R02f VFG producer output: "+producer);
             ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
             string consumer=(string)Read(stage,"DirectArguments");
             HdrRequire(consumer.Contains("-f nut")&&consumer.Contains("[0:v:0]setpts=PTS-STARTPTS,"+signal+","),"R02f VFG pipe input");
             object intermediate=Static("SharedSvpCore","CreateVideoPreprocess",11).Invoke(null,
                 new object[]{"C:\\FGS","ffmpeg.exe","ffprobe.exe","input.mkv","cache.mkv","C:\\FGS","48/1",state,8.0,1,2});
             string args=(string)Read(intermediate,"DirectArguments");
-            HdrRequire(args.Contains(signal)&&args.Contains("-color_range "+range)&&args.Contains("-pix_fmt yuv420p10le"),"R02f VFG FFV1 signal");
+            var intermediateTokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{args});
+            HdrRequire(intermediateTokens[intermediateTokens.IndexOf("-vf")+1]==signal&&
+                intermediateTokens[intermediateTokens.IndexOf("-color_range")+1]==range&&
+                intermediateTokens[intermediateTokens.IndexOf("-pix_fmt")+1]=="yuv420p10le","R02f VFG FFV1 signal: "+args);
         }
         Console.WriteLine("PASS RL-R02f NVEncC 10-bit range propagation (no GPU)");
     }

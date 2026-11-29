@@ -355,3 +355,5 @@
 - R02e M7H4 Windows CI 46270042865 全部 PASS；artifact 15313083224，生产源码 635a9fc6。未执行人工/UI/GPU。
 - 上游 9.42 `NVEncCore/NVEncFilterNvvfx.cpp` 的 P010→RGB10A2 及 RGB10A2→P010 两次 CUDA 调用均传入 `vuiInfo.colorrange == RGY_COLORRANGE_FULL`；`NVEncCore.cpp` 将当前 vuiInfo 传给 FrameGeneration。接受 P010/YV12_10/内部 YV12_16，要求 BT.2020 NCL。证据 https://github.com/rigaya/NVEnc/blob/9.42/NVEncCore/NVEncFilterNvvfx.cpp 和 https://github.com/rigaya/NVEnc/blob/9.42/NVEncCore/NVEncCore.cpp 。不把内部 YV12_16 支持解释为源 12/16-bit 无损输出。
 - 候选只开放明确 PC 的 10-bit 420 PQ/HLG（原 TV 路线不变），从共享生产 state 传递 range；NVEncC --colorrange、NUT 直通消费者及 FFV1 中转的实际标签同步，编码 VUI 沿用源 range。保留 9.42 #811/#813、既有硬件、帧率、位深、4:2:0、未知 HDR range 及 FGSIM 保护；不改上游、不自动回退。L1/L2 契约检查生产 producer、消费者和 FFV1 路线；实机 PC 电平尚未验收。B02/B03 暂不据此开放边框组合。
+
+- R02f 初次 CI 46270462980：Windows 编译、R02b/d/e 契约通过；新 VFG 测试错误地假定 ProcessStartInfo 序列化的参数不带引号，未进入实机。改用生产 SplitArguments 核对 token，不改生产参数；新随机后缀 D4W9。
