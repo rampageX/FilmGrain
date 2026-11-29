@@ -1,7 +1,7 @@
 # FGS · 4K GPU 流水线深度优化专项（Deep Dig）
 
 - 立项：2026-11-28。
-- 状态：G00 进行中；G01 首批聚焦 LUT + Grain Plate；G04 已随 v5.1.08 发布；G05 的 FGSIM 延后；G06a 独立 A/B 及缩放隔离完成；G06b 独立缩放验证完成；G06c 生产接入及颗粒选择提示验收完成，G06 关闭（v5.1.09）；G02/G03a 独立 A/B 完成；G02/G03c M6V3 Windows CI 与用户实机验收完成，纳入 v5.1.10；G03b 非等价转换另行研究。
+- 状态：G00 进行中；G01 首批聚焦 LUT + Grain Plate；G04 已随 v5.1.08 发布；G05 的 FGSIM 延后；G06a 独立 A/B 及缩放隔离完成；G06b 独立缩放验证完成；G06c 生产接入及颗粒选择提示验收完成，G06 关闭（v5.1.09）；G02/G03a 独立 A/B 完成；G02/G03c M6V3 Windows CI 与用户实机验收完成，纳入 v5.1.10；G03b 搁置（§12）；G05 Digital Grain 生产验收完成（§13.1），准备纳入 v5.1.11；下一项 G07。
 - 初始生产基线：v5.1.07，master / Release tag 对应提交 `72f498b253443982ec144178a6a7570777f0476a`。
 - 仓库：rampageX/FilmGrain；底层优先使用现有 FFmpeg / libplacebo / NVEncC，必要时研究 rampageX/FFmpeg。
 - 本专项独立于此前 R 系列慢路径修复与 FGB 兼容性跟踪。每轮先读 AGENTS.md，核对最新已验收生产基线；文档更新不改变发行版本。
@@ -29,9 +29,9 @@ vidpipe 上游提交 `d7d317fff55fa5acdbc130ffe73eb0b5f1508c58`，MIT。参考 [
 | G00 | P0 | 进行中 | 源码审计：GUI/CLI 实际计划入口、解码、处理、插帧、颗粒、边框、编码、预览参考；按路径记录设备/像素格式/位深/颜色/PTS/进程和工作文件边界，区分已验证融合、必要边界、疑似冗余、未确认路线，产出路线矩阵和可复现命令依据。 |
 | G01 | P0 | 待执行 | 建立真实 FGS 4K 性能基准；单项/组合及纯编码对照、4K 30/60、SDR/PQ/HLG；记录日志、实际滤镜图、全任务耗时与稳态 FPS、CPU/GPU 编解码和显存、输出及时间轴；按瓶颈重排 G02–G08。 |
 | G02 | P1 | G02/G03c 已验收，v5.1.10（§11.5）；其余传输优化待审计 | 消除不必要 CPU/CUDA/Vulkan 主机帧传输及中间工作文件；先复用已有 S4、R01/R02/R07/R08 路线，证明画质与时间轴等价。不得把 GPU 间映射等同于零复制。 |
-| G03 | P1 | G03c 已验收，v5.1.10；G03b 非等价转换待研究（§11.5） | 消除重复像素格式、位深、色彩转换；核对自动插入转换、chroma siting、范围、矩阵、量化及抖动，保留必要精度。 |
+| G03 | P1 | G03c 已验收，v5.1.10；G03b Deferred（§12） | 消除重复像素格式、位深、色彩转换；核对自动插入转换、chroma siting、范围、矩阵、量化及抖动，保留必要精度。 |
 | G04 | P1（首项） | 已发布 v5.1.08（8d3f0ec5），见 §9.9 | LUT/色彩纠正融合：先审计现有 CPU LUT 与 GPU 预览/libplacebo 实现；验证插值、强度混合、顺序、HDR 保留，再决定是否需新内核。 |
-| G05 | P2（FGSIM 延后） | 候选 | Digital Grain、Grain Plate、FGSIM 分开研究；优先避免 GPU 后下载及重复合成，保留随机性、时序、纹理、HDR luma delta 与边框/字幕顺序。 |
+| G05 | P2（FGSIM 延后） | Digital Grain 已验收，v5.1.11 发布候选（§13.1）；FGSIM 延后 | Digital Grain、Grain Plate、FGSIM 分开研究；优先避免 GPU 后下载及重复合成，保留随机性、时序、纹理、HDR luma delta 与边框/字幕顺序。 |
 | G06 | P2 | 完成，G06a/G06b/G06c 验收通过；v5.1.09 | HDR→SDR 色调映射与后续 GPU 滤镜衔接，保持现有曲线、参数、HLG/PQ、亮度、色域及预览一致性。 |
 | G07 | P2 | 候选 | 跨进程插帧 GPU 显存直通可行性；验证进程/设备支持、资源生命周期、同步、PTS/VFR/音频、取消及尾帧；无安全等价机制则关闭。 |
 | G08 | P2 | 候选 | NVENC 吞吐与背压：同编码器/预设/RC/AQ/B 帧/多 pass/位深、同源输入，分别计时提交、等待、flush；若实际瓶颈在编码则可提前。 |
@@ -286,3 +286,11 @@ G00 下一步：逐条追踪入口、共享 helper、执行器和最终参数，
 - G05b H6R2：补齐 alphamerge TV→PC alpha 映射。CPU 6.1603s/GPU 2.4855s，2.48×；残差均值 -7.4904/-7.7349、标准差 5.0787/5.0269、横向 RMS 5.6797/5.5974、时序 RMS 6.6431/6.5190；用户视觉无可察觉差异。原测试片段 PTS 6.169s 导致播放延迟，属于独立脚本问题。
 - G05c K3V8：复用同一校准 Shader，libplacebo 输出 P010，Vulkan disable_multiplane=1,disable_host_image_copy=1 → hwupload=derive_device=cuda → HEVC NVENC。REF/DIRECT 2.484/2.256s、38.65/42.55FPS，+10.1%；Y/U/V PSNR 58.65/58.45/58.99dB，最大2个10bit码值。96帧，首PTS0、末4s，颜色/位深一致、解码成功，日志确认 Vulkan→CUDA，用户确认不再卡顿。独立粗测通过；不改 FFmpeg。音频 AAC 仅用于独立测试剪辑修复，不改变正式编码音频策略。
 - G05d J6R4：用户授权 test/g05d-digital-grain-gpu 与 Windows CI；以 v5.1.10 / 0f7f43dc8e2bbb8bf0bcbe7f91d23dce03b0590f 为基线。NativeHevcCore 的普通 SDR HEVC Digital Grain 候选复用已验证 hook、Vulkan flags 与 P010 CUDA 尾链。强度和处理尺寸动态生成，允许 PC/TV、缺失标签、不同 FPS/源编码/源位深/SAR、NVIDIA 型号；不为快速路径添加媒体探测。普通编码统一时间轴、音频、NVENC 参数不变。保留既有 HDR/插帧/硬解/LUT/后处理组合图，GUI 在 Digital Grain 强度下显示预计路线，CLI 与 GUI 共用核心。独立素材的色彩与范围观察仍需真实生产 PC/TV/非典型标签验证，不能仅凭图契约放行。候选未发布，Windows 构建与 GPU 实机验收待完成。先单文件短片，看提示再启动；通过后才扩展回归。G07、G08 与综合审计随后，FGSIM 延后。
+
+
+### 13.1 G05d J6R4 生产验收结项（2026-11-29）
+
+- 验收 commit `7589f124f17641af7b402dfe2a8ae9bf5d7d8aaf`；用户回传同 commit 的 Windows CI EXE + 完整源码，BUILD_PROOF 与 EXE SHA256 `bc93fb759787289557fa572e22748ee334da1246e0089f57009e9ce57cb90605` 一致，关键生产源码及 AGENTS/TODO LF Git blob 与仓库一致。保留已验收 Shader；发布只变更版本、文档、CI 清理。
+- 20261129-070232：4K 24p Digital Grain 55/75/90，30/30/28.65 秒任务分别 9.136/8.602/8.351 秒；4K 23.98p 强度90，30 秒任务 9.539 秒。全部 G05d GPU/P010/Vulkan→CUDA，Main10、BT.709 TV、音频复制及实际时间轴补偿正确。用户评价颗粒更柔和自然，实用度显著提升。
+- 20261129-071003：1080p Untagged PC AV1 30、1080p 10bit TV AV1 29.97、1080p PC H.264 30、2160p Untagged TV VP9 23.98，强度90，四项均实际命中 GPU 图，队列 11.867s，failed=0。保留 PC/TV 与缺失标签，AAC/Opus copy、无音频正常。10bit 源仍按原 SDR Digital Grain format=yuv420p 中间处理，最终 P010 Main10，不宣称全程 10bit。另测 1080p 10bit SDR + LUT：实际原 CPU tetrahedral + CPU Digital Grain 图，成功退出。用户确认色彩正确、音画同步；首个越界预览起点在重设为0后正常，与 G05d 无关。
+- G05 Digital Grain 子项关闭；保持现有 HDR、硬解、插帧、LUT、边框等未接入组合处理图。FGSIM 延后，G03b 搁置。下一阶段 G07 跨进程 GPU 直通：先独立可行性研究，再 G08 NVENC 吞吐和背压；不因研究强行改变正式路线。
