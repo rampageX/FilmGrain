@@ -296,7 +296,16 @@ public static class RouteRuntimeAdapter {
             using(var f=File.Create(Path.Combine(root,"Utils","_FilmBorders","cinema35_dark_1920x1080_rgba.raw")))f.SetLength(1920L*1080*4);
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
             string input=Path.Combine(root,"input.mp4");
-            File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");
+            File.WriteAllText(input,"contract only");
+            // Only simulate zscale capability discovery; never simulate encoding or GPU execution.
+            using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
+                var cp=new System.CodeDom.Compiler.CompilerParameters();
+                cp.GenerateExecutable=true;
+                cp.GenerateInMemory=false;
+                cp.OutputAssembly=Path.Combine(root,"ffmpeg.exe");
+                var result=provider.CompileAssemblyFromSource(cp,"using System; public static class FakeFfmpeg { public static int Main(string[] args) { if(Array.IndexOf(args,\"filter=zscale\")>=0){Console.WriteLine(\"Filter zscale\");return 0;} return 1; } }");
+                HdrRequire(!result.Errors.HasErrors,"R02g zscale probe fixture compile");
+            }
             File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
             object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
             Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24/1");Set(m,"Duration","8");

@@ -371,3 +371,5 @@
 - 核对 D4W9 EXE SHA256、完整源码 ca6b19ab、远端 fc572b04：仅总表有三次后续提交，关键生产文件 LF Git blob 一致。沿用已授权测试分支。
 - 首轮只开放逐行 HEVC NVENC、无颗粒/插帧/外扩的明确 PC BT.2020 PQ/HLG Overlay；需命中原 S4 Vulkan/libplacebo→CUDA 路线，不静默使用 limited CPU 边框。Full Range 源经实际 full→full P010 格式转换，输入信令、libplacebo 合成范围、HLG PQ→HLG finish、CUDA 后信令和 VUI 均一致；RGBA 纹理仍按现有 full RGB/sRGB 转换，TV 路线不改。保留其它 S4 准入保护。原生高级及边框设置预览复用 pq-full/hlg-full，初始抽帧及 seek 保持全范围，不改 native renderer。
 - 增加真实生产图 PQ/HLG × PC/TV × 静态/动态及负例契约；Windows CI、GPU 像素电平及人工视觉均待验，不将 L0 或图标签当作 L3。下一步 Windows CI 后先用 R02f PC PQ 样本查看边框设置和高级预览，再单文件 8 秒 HEVC PRESERVE 普通动态 Overlay，无颗粒/插帧/其它效果；日志确认 S4/Full Range，核对画面和输出标签，不重复 B01/B07/C02 编码。B03、C03、E01/E02 仍待后续实施。未创建新分支、PR 或 Release。
+
+- R02g N8Q3 Windows CI 46274080439：编译及旧 R02b/d/e/f 契约通过，新 B02 夹具无法通过真实 zscale 帮助探测。Q5L8 仅修正 no-GPU 测试夹具：独立测试 EXE 只应答 zscale 帮助，不模拟任何编码或 GPU 成功，不改变生产能力检查及生产源码。
