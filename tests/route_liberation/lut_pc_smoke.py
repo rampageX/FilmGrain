@@ -20,6 +20,7 @@ def main():
     p = argparse.ArgumentParser()
     for key in ("candidate", "ffmpeg", "out"):
         p.add_argument("--" + key, type=Path, required=True)
+    p.add_argument("--untagged",action="store_true")
     a = p.parse_args()
     a.candidate = a.candidate.resolve(strict=True)
     a.ffmpeg = a.ffmpeg.resolve(strict=True)
@@ -46,6 +47,10 @@ def main():
                  "drawbox=x=640:y=80:w=240:h=180:color=gray:t=fill,"
                  "scale=in_range=tv:out_range=pc:in_color_matrix=bt601:out_color_matrix=bt709,"
                  "format=yuv420p10le,setparams=range=full:colorspace=bt709:color_primaries=bt709:color_trc=bt709")
+        if a.untagged:
+            src = assets / "1080p SDR-Untagged 10bit 30 6s FFV1.mkv"
+            graph = graph.replace("out_range=pc","out_range=tv").replace("range=full:colorspace=bt709:color_primaries=bt709:color_trc=bt709","range=unspecified:colorspace=unknown:color_primaries=unknown:color_trc=unknown")
+            tags = ["-color_range","unknown","-colorspace","unknown","-color_primaries","unknown","-color_trc","unknown"]
         cmd=[a.ffmpeg,"-v","error","-nostdin","-f","lavfi","-i","testsrc2=size=1920x1080:rate=30:duration=6",
              "-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=6",
              "-vf",graph,"-map","0:v:0","-map","1:a:0","-c:v","ffv1","-threads:v","4",
@@ -53,7 +58,10 @@ def main():
         if rb.run_process(cmd,assets,folder/"asset.log",120,cancel)["status"]!="PASS":
             raise RuntimeError("PC test asset generation failed")
         v=video(probe(src,ffprobe))
-        if any(v.get(k)!=val for k,val in {"pix_fmt":"yuv420p10le","color_range":"pc","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709","nb_read_frames":"180"}.items()):
+        if a.untagged:
+            if v.get("pix_fmt")!="yuv420p10le" or v.get("nb_read_frames")!="180" or v.get("color_range") not in (None,"","unknown","unspecified","tv") or any(v.get(k) not in (None,"","unknown","unspecified") for k in ("color_space","color_primaries","color_transfer")):
+                raise ValueError("Generated source is not untagged TV SDR")
+        elif any(v.get(k)!=val for k,val in {"pix_fmt":"yuv420p10le","color_range":"pc","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709","nb_read_frames":"180"}.items()):
             raise ValueError("Generated PC source labels/frame count differ")
         report.update(source_sha256=rb.sha256(src), lut_sha256=rb.sha256(lut))
         plan=folder/"manifest.json"
@@ -61,8 +69,8 @@ def main():
             {"id":"CPU","source":str(src),"label":"candidate","lut":str(lut),"expect_route":"lut-cpu"},
             {"id":"GPU","source":str(src),"label":"candidate","lut":str(lut),"expect_route":"lut-gpu"}
         ]},ensure_ascii=False),encoding="utf-8")
-        print("One 6s PC BT.709 10-bit source; CPU tetrahedral -> GPU Normalized. No Plate. Stop on failure.",flush=True)
-        print("Check PLAN / actual route and PC frame tags. Compare local CPU and GPU outputs.",flush=True)
+        print("One 6s "+("untagged SDR (default BT.709 TV)" if a.untagged else "PC BT.709")+" 10-bit source; CPU tetrahedral -> GPU Normalized. No Plate. Stop on failure.",flush=True)
+        print("Check PLAN / actual route and frame tags. Compare local CPU and GPU outputs.",flush=True)
         batch=folder/"batch"
         r=subprocess.run([sys.executable,str(HERE/"runtime_batch.py"),"--manifest",str(plan),"--candidate",str(a.candidate),"--ffmpeg",str(a.ffmpeg),"--out",str(batch),"--run"],shell=False)
         archives=list(batch.glob("Results_RL_Batch_*.zip"))

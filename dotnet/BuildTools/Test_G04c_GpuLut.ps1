@@ -40,7 +40,7 @@ public static class G04cAudit {
         foreach(string matrix in new[]{"bt709","smpte170m","","unknown"}){
             Set(m,"ColorRange",range);Set(m,"ColorSpace",matrix);
             Must(plateOk(),"Pure Plate metadata gate: "+range+"/"+matrix);
-            if(range!="tv"||matrix!="bt709")Must(!ok(),"Normalized LUT color gate removed");
+            Must(ok()==(range!="pc"&&matrix!="smpte170m"),"Default SDR / known BT.601 guard mismatch");
         }
         Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");
         Set(m,"PixelFormat","yuvj420p");Must(plateOk(),"Full-range legacy 420 Plate excluded");Must(!ok(),"LUT admitted legacy full-range 420");
@@ -73,8 +73,17 @@ public static class G04cAudit {
         string[] colorArgs=(string[])t.GetMethod("OutputColorArgs",f).Invoke(null,new object[]{m});
         Must(string.Join(" ",colorArgs)=="-color_range pc -color_primaries bt709 -color_trc bt709 -colorspace bt709","PC output labels");
         Must(((string)t.GetMethod("DisplayRgbFilter",f).Invoke(null,new object[]{m})).Contains("in_range=pc:out_range=pc"),"PC preview display range");
-        foreach(string matrix in new[]{"smpte170m","bt470bg","","unknown"}){Set(m,"ColorSpace",matrix);Must(!ok(),"Untested matrix admitted");}
-        Set(m,"ColorSpace","bt709");Set(m,"ColorRange","");Must(!ok(),"Unknown range admitted");Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","");Must(!ok(),"PC untagged primaries admitted");Set(m,"ColorPrimaries","bt709");
+        foreach(string matrix in new[]{"smpte170m","bt470bg"}){Set(m,"ColorSpace",matrix);Must(!ok(),"Known BT.601 admitted");}
+        foreach(string missing in new[]{"","unknown","unspecified"}){
+            Set(m,"ColorSpace",missing);Set(m,"ColorRange",missing);Set(m,"ColorPrimaries",missing);Set(m,"ColorTransfer",missing);Must(ok(),"Untagged SDR excluded");
+            string unknown=(string)graph.Invoke(null,new object[]{"stage.cube",m});Must(unknown.EndsWith(g)&&unknown.StartsWith("setparams=range=limited"),"Untagged GPU interpretation differs");
+            string notice=(string)t.GetMethod("DefaultsDiagnostic",f).Invoke(null,new object[]{m});Must(notice.Contains("color_range=tv")&&notice.Contains("color_space=bt709")&&notice.Contains("color_primaries=bt709")&&notice.Contains("color_transfer=bt709"),"Missing diagnostic");
+            Set(m,"ColorRange","pc");Must(ok(),"PC with missing color tags excluded");
+            Must(((string)graph.Invoke(null,new object[]{"stage.cube",m})).EndsWith(pc),"Untagged PC graph");
+        }
+        Set(m,"ColorRange","");Set(m,"PixelFormat","yuvj420p");Must((string)t.GetMethod("RangeCode",f).Invoke(null,new object[]{m})=="pc","Legacy format range interpretation");Must(!ok(),"Unvalidated yuvj LUT admitted");Set(m,"PixelFormat","yuv420p10le");
+        Set(m,"ColorSpace","bt709");Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+        Must((string)t.GetMethod("DefaultsDiagnostic",f).Invoke(null,new object[]{m})=="","False missing diagnostic");
         string d=(string)direct.Invoke(null,new object[]{"[basevk][grainvk]blend_vulkan=all_mode=overlay,hwdownload,format=p010le,format=p010le[vout]"});
         Must(d.EndsWith(",hwupload=derive_device=cuda[vout]")&&!d.Contains("hwdownload"),"Plate direct tail changed");
         Must((string)t.GetField("DirectDeviceFlags",f).GetRawConstantValue()==",disable_multiplane=1,disable_host_image_copy=1","Vulkan flags changed");

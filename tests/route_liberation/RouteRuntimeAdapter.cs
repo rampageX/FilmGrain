@@ -183,11 +183,12 @@ public static class RouteRuntimeAdapter {
                 if(!graph.EndsWith("[vout]"))throw new InvalidOperationException("LUT sample graph tail");
                 var sampleArgs=new List<string>();for(int i=0;i<=graphIndex+1;i++)sampleArgs.Add(args[i]);
                 sampleArgs[graphIndex+1]=graph.Substring(0,graph.Length-6)+",showinfo[vout]";
-                sampleArgs.AddRange(new[]{"-map","[vout]","-an","-sn","-dn","-frames:v","4","-c:v","ffv1","-threads:v","2","-pix_fmt","yuv420p10le","-color_range","pc","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",Path.Combine(root,"lut_sample.mkv")});
+                string expectedRange=(string)Read(media,"ColorRange")=="pc"?"pc":"tv";
+                sampleArgs.AddRange(new[]{"-map","[vout]","-an","-sn","-dn","-frames:v","4","-c:v","ffv1","-threads:v","2","-pix_fmt","yuv420p10le","-color_range",expectedRange,"-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",Path.Combine(root,"lut_sample.mkv")});
                 int tagged=0;using(var sampleCancel=new CancellationTokenSource(TimeSpan.FromSeconds(60))){
-                    Action<string> sampleLog=delegate(string line){Console.WriteLine(line);if(line.Contains("color_range:pc")&&line.Contains("color_space:bt709")&&line.Contains("color_primaries:bt709")&&line.Contains("color_trc:bt709"))Interlocked.Increment(ref tagged);};
+                    Action<string> sampleLog=delegate(string line){Console.WriteLine(line);if(line.Contains("color_range:"+expectedRange)&&line.Contains("color_space:bt709")&&line.Contains("color_primaries:bt709")&&line.Contains("color_trc:bt709"))Interlocked.Increment(ref tagged);};
                     int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,sampleArgs,Read(req,"WorkingDirectory"),sampleCancel.Token,sampleLog});
-                    if(rc!=0||tagged<4)throw new InvalidOperationException("Pre-encode LUT sample failed or PC frame signal differs");
+                    if(rc!=0||tagged<4)throw new InvalidOperationException("Pre-encode LUT sample failed or expected frame signal differs");
                 }
             }
             Console.WriteLine("PLAN="+Read(req,"ExecutionNotice"));

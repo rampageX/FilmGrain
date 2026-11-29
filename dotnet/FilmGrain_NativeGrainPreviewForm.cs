@@ -1256,8 +1256,8 @@ namespace FilmGrainStudioPreview
                     if(normalizedLut){
                         string sample=Path.Combine(dir,"source.sdr.mkv");
                         var sampleArgs=new List<string>{"-hide_banner","-v","error","-y","-ss",position.ToString("0.######",CultureInfo.InvariantCulture),"-i",video,
-                            "-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf","format=yuv420p10le,"+G04cLutCore.SignalFor(media),"-c:v","ffv1"};
-                        if(G04cLutCore.RangeCode(media)=="pc")sampleArgs.AddRange(G04cLutCore.OutputColorArgs(media));
+                            "-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",(G04cLutCore.HasDefaults(media)?G04cLutCore.SignalFor(media)+",":"")+"format=yuv420p10le,"+G04cLutCore.SignalFor(media),"-c:v","ffv1"};
+                        if(G04cLutCore.RangeCode(media)=="pc"||G04cLutCore.HasDefaults(media))sampleArgs.AddRange(G04cLutCore.OutputColorArgs(media));
                         sampleArgs.Add(sample);run(sampleArgs);
                         run(new List<string>{"-hide_banner","-v","error","-y","-i",sample,"-frames:v","1","-vf","format=p010le,"+G04cLutCore.DisplayRgbFilter(media),Path.Combine(dir,"original.png")});
                         for(int i=0;i<4;i++){

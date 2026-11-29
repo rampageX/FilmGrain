@@ -488,6 +488,10 @@ namespace FilmGrainStudioPreview
                 string gpuCubeName="",gpuCubeText="";
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
                     G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
+                // Missing SDR tags use the same interpretation before CPU RGB conversion and GPU upload.
+                // Leave known non-BT.709 and unrelated existing processing graphs unchanged.
+                bool g04cDefaultColor=g04cGraphEligible&&G04cLutCore.MediaEligible(info)&&G04cLutCore.HasDefaults(info)&&!string.IsNullOrEmpty(lutCompatName);
+                if(g04cDefaultColor&&!g04cGpu)colorFilter=G04cLutCore.SignalFor(info)+","+colorFilter;
                 if (!h264 && !string.IsNullOrEmpty(lutCompatPath) && !string.IsNullOrEmpty(lutNamingSuffix))
                     lutNamingSuffix += g04cGpu ? "_G" : "_C";
 
@@ -768,7 +772,7 @@ namespace FilmGrainStudioPreview
                         if(device<0||device+1>=hevcArgs.Count)throw new InvalidOperationException("G05d Vulkan device missing.");
                         hevcArgs[device+1]+=G04cLutCore.DirectDeviceFlags;
                     }
-                    if(g04cGpu)
+                    if(g04cGpu||g04cDefaultColor)
                         hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(info));
                     // Only patched FFmpeg builds accept the host-copy workaround; keep old binaries unchanged.
                     if (s4GpuBorder && SupportsHostImageCopyOption(s4GpuFfmpeg))
@@ -838,6 +842,8 @@ namespace FilmGrainStudioPreview
                     "; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing")+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"");
             }
+            if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             if(fruc&&plateMode&&!h264)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G02cFrucPlateCore.SourceDiagnostic(info)+
                     (g02cRoute==G02cFrucPlateCore.Standard?Environment.NewLine+"[G02c eligibility] existing transport: "+g02cReason:"");

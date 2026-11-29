@@ -235,7 +235,13 @@ def main():
         if a.expect_route.startswith("lut-"):
             sample = root / "lut_sample.mkv"
             sp = video(probe(sample, ffprobe))
-            if sp.get("nb_read_frames") != "4" or sp.get("color_range") != "pc" or sp.get("color_space") != "bt709" or sp.get("pix_fmt") != "yuv420p10le":
+            expected_range = "pc" if video(before).get("color_range") == "pc" else "tv"
+            expected_tags = {"color_range":expected_range,"color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
+            if any(video(after).get(k)!=v for k,v in expected_tags.items()):
+                raise ValueError("actual encoded LUT output color tags differ")
+            if any(video(before).get(k) in (None,"","unknown","unspecified") for k in expected_tags) and "[SDR defaults] missing/unknown:" not in (folder / "runtime.log").read_text(encoding="utf-8",errors="replace"):
+                raise ValueError("missing SDR interpretation log")
+            if sp.get("nb_read_frames") != "4" or any(sp.get(k)!=v for k,v in expected_tags.items()) or sp.get("pix_fmt") != "yuv420p10le":
                 raise ValueError("pre-encode sample format/labels differ")
             summary["lut_sample"] = str(sample)
             summary["lut_sample_sha256"] = rb.sha256(sample)

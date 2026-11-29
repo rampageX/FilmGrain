@@ -68,7 +68,11 @@ public static class RlPlateAudit {
     s["FG_LUT_PROCESSING_MODE"]="CPU";Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Explicit CPU LUT changed");s["FG_LUT_PROCESSING_MODE"]="GPU";
    }
    Set(m,"ColorSpace","smpte170m");Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Untested BT.601 admitted");
-   Set(m,"ColorSpace","");Must(Graph(Plan(root,input,m,c,s)).Contains("lut3d="),"Untested unknown matrix admitted");
+   Set(m,"ColorRange","");Set(m,"ColorSpace","");Set(m,"ColorPrimaries","");Set(m,"ColorTransfer","");
+   List<string> unknown=Plan(root,input,m,c,s);Must(Graph(unknown).StartsWith("[0:v:0]setparams=range=limited")&&Graph(unknown).Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited"),"Unknown SDR GPU plan");
+   Must(unknown[unknown.LastIndexOf("-color_range")+1]=="tv"&&unknown[unknown.LastIndexOf("-colorspace")+1]=="bt709","Unknown SDR output labels");
+   s["FG_LUT_PROCESSING_MODE"]="CPU";List<string> cpu=Plan(root,input,m,c,s);Must(Graph(cpu).StartsWith("[0:v:0]setparams=range=limited")&&Graph(cpu).Contains("lut3d="),"Unknown SDR CPU interpretation");s["FG_LUT_PROCESSING_MODE"]="GPU";
+   Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
    Set(m,"ColorSpace","bt709");s["FG_GRAIN_ENABLED"]="1";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"PC Plate + LUT admitted before standalone test");
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a pure Plate transport graph; actual GPU acceptance pending.");
