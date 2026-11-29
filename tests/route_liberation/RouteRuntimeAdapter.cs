@@ -351,6 +351,38 @@ public static class RouteRuntimeAdapter {
         }
         Console.WriteLine("PASS RL-R02g PC/TV HDR Overlay source, composition, HLG finish, VUI and guards (no GPU)");
     }
+    static void PcSdrPreviewContract(){
+        object m=New("MediaProbeInfo");
+        Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);
+        Set(m,"ColorSpace","bt709");Set(m,"ColorTransfer","bt709");Set(m,"ColorPrimaries","bt709");
+        Set(m,"FieldOrder","progressive");Set(m,"ColorRange","pc");
+        var can=Static("MainForm","CanPcSdrPreview",1);
+        var apply=Static("MainForm","ApplyPcSdrPreview",5);
+        var seek=Static("MainForm","AddPicturePreviewArguments",3);
+        foreach(string pix in new[]{"yuv420p","yuvj420p","yuv420p10le"}){
+            Set(m,"PixelFormat",pix);
+            HdrRequire((bool)can.Invoke(null,new[]{m}),"R02j PC SDR admission "+pix);
+            foreach(string parity in new[]{"","tff"}){
+                var initial=new List<string>{"-i","input.mp4","-vf","old","-f","rawvideo","frame.yuv"};
+                string filter=(string)apply.Invoke(null,new object[]{initial,m,1920,1080,parity});
+                var child=new List<string>();seek.Invoke(null,new object[]{child,filter,""});
+                HdrRequire(initial[initial.IndexOf("-vf")+1]==filter&&child.Count==2&&
+                    child[0]=="--picture-filter"&&child[1]==filter&&
+                    filter.StartsWith("setparams=range=full:")&&
+                    filter.Contains("zscale=w=1920:h=1080:filter=bicubic:rangein=full:range=limited:matrixin=709:matrix=709,format=yuv420p10le,setparams=range=tv:")&&
+                    filter.Contains("bwdif=")==(parity.Length>0),"R02j initial and seek range contract");
+            }
+        }
+        Set(m,"ColorRange","tv");HdrRequire(!(bool)can.Invoke(null,new[]{m}),"R02j TV route unchanged");
+        Set(m,"ColorRange","pc");Set(m,"ColorSpace","smpte170m");HdrRequire(!(bool)can.Invoke(null,new[]{m}),"R02j BT.601 guard");
+        Set(m,"ColorSpace","bt709");Set(m,"PixelFormat","yuv420p12le");HdrRequire(!(bool)can.Invoke(null,new[]{m}),"R02j 12-bit guard");
+        Set(m,"PixelFormat","yuv420p");Set(m,"ColorTransfer","smpte2084");HdrRequire(!(bool)can.Invoke(null,new[]{m}),"R02j HDR guard");
+        Set(m,"ColorTransfer","unknown");Set(m,"ColorPrimaries","unknown");Set(m,"ColorSpace","unknown");
+        HdrRequire((bool)can.Invoke(null,new[]{m}),"R02j missing SDR tag interpretation");
+        Set(m,"ColorRange","unknown");Set(m,"PixelFormat","yuvj420p");
+        HdrRequire((bool)can.Invoke(null,new[]{m}),"R02j legacy yuvj full range");
+        Console.WriteLine("PASS RL-R02j PC SDR preview initial/seek actual conversion and guards (no GPU)");
+    }
     static void BorderSdrAiRangeContract(string exe){
         string root=Path.Combine(Path.GetTempPath(),"FGS_R02i & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -477,6 +509,7 @@ public static class RouteRuntimeAdapter {
         VfgRangeContract();
         BorderHdrRangeContract(exe);
         BorderSdrAiRangeContract(exe);
+        PcSdrPreviewContract();
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);

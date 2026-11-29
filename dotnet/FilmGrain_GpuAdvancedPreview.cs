@@ -105,12 +105,13 @@ namespace FilmGrainStudioPreview
                 FgsMessageBox.Show(this,UiText("请先选择并完成视频探测。","Select and probe a video first."));return;
             }
             bool fullRange = media.ColorRange=="pc" || media.ColorRange=="jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
+            bool pcSdrPreview=CanPcSdrPreview(media);
             bool supportedColor = media.IsHdr
                 ? media.ColorPrimaries=="bt2020" && media.ColorSpace=="bt2020nc"
-                : !fullRange && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace=="bt709");
+                : pcSdrPreview || (!fullRange && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace=="bt709"));
             if (!supportedColor) {
-                FgsMessageBox.Show(this,UiText("GPU 预览支持有限范围 BT.709 SDR 和 BT.2020 PQ／HLG，均可预览逐行或隔行素材。",
-                    "GPU preview supports limited-range BT.709 SDR and BT.2020 PQ/HLG, progressive or interlaced."));return;
+                FgsMessageBox.Show(this,UiText("GPU 预览支持 BT.709 SDR（PC 支持 8/10-bit 4:2:0）和 BT.2020 PQ／HLG，均可预览逐行或隔行素材。",
+                    "GPU preview supports BT.709 SDR (8/10-bit 4:2:0 PC) and BT.2020 PQ/HLG, progressive or interlaced."));return;
             }
             if (media.Width < 2 || media.Height < 2) {
                 FgsMessageBox.Show(this,UiText("视频分辨率无效。","Invalid video dimensions."));return;
@@ -285,6 +286,7 @@ namespace FilmGrainStudioPreview
                     ApplyExpandPreviewFilter(ffArgs,expandPreview);
                     string sdrFilter="",sdrDevice="";
                     if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice);
+                    else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(ffArgs,media,width,height,parity);
                     // Start both independent FFmpeg decoders before waiting for
                     // either. Keep their own files, arguments and error buffers.
                     Thread plateWorker = null;
@@ -520,11 +522,12 @@ namespace FilmGrainStudioPreview
             bool full = media.ColorRange == "pc" || media.ColorRange == "jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
             bool pcHdrBorder=borderHdrPreserved && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
                 FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled());
+            bool pcSdrPreview=CanPcSdrPreview(media);
             bool colorOk = media.IsHdr
                 ? (!full || sdrBorder || pcHdrBorder) && media.ColorPrimaries == "bt2020" && media.ColorSpace == "bt2020nc" &&
                     (media.ColorTransfer == "smpte2084" || media.ColorTransfer == "arib-std-b67")
                 : FilmBorderExpandPx()>0?FilmBorderEncodingCore.ExpandSdrColorEligible(media):
-                    !full && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace == "bt709");
+                    pcSdrPreview || (!full && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace == "bt709"));
             if (!colorOk || media.Width < 2 || media.Height < 2 ||
                 media.Width > 8192 || media.Height > 8192) {
                 FgsMessageBox.Show(this, UiText("当前素材的色彩格式或尺寸暂不支持边框 GPU 预览。",
@@ -587,6 +590,7 @@ namespace FilmGrainStudioPreview
                     ApplyExpandPreviewFilter(fargs,expandPreview);
                     string sdrFilter="",sdrDevice="";
                     if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(fargs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice);
+                    else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(fargs,media,width,height,parity);
                     var decodeLog=new StringBuilder();
                     int rc=NativeLibraryTools.RunProcessEnvironment(ffmpeg,fargs,work,null,120000,CancellationToken.None,
                         delegate(string line) { lock(decodeLog) { if(decodeLog.Length<4000)decodeLog.AppendLine(line); } });
@@ -802,6 +806,29 @@ namespace FilmGrainStudioPreview
                 device="vulkan=vk:"+spec.Substring("vulkan=hdrvk:".Length);
                 args.InsertRange(0,new[]{"-init_hw_device",device,"-filter_hw_device","vk"});
             }
+            int at=args.IndexOf("-vf");
+            if(at<0||at+1>=args.Count)throw new InvalidOperationException("Preview filter argument missing.");
+            args[at+1]=filter;
+            return filter;
+        }
+
+        // Like Expand Canvas and HDR->SDR preview, feed the existing native SDR
+        // viewer actual limited-range samples. This is display-only and never
+        // changes the encoding graph or the selected border/AI configuration.
+        private static bool CanPcSdrPreview(MediaProbeInfo media)
+        {
+            return media!=null && FilmBorderEncodingCore.ExpandSdrColorEligible(media) &&
+                G04cLutCore.RangeCode(media)=="pc" &&
+                (media.PixelFormat=="yuv420p" || media.PixelFormat=="yuvj420p" || media.PixelFormat=="yuv420p10le");
+        }
+
+        private static string ApplyPcSdrPreview(List<string> args,MediaProbeInfo media,int width,int height,string parity)
+        {
+            if(!CanPcSdrPreview(media))throw new ArgumentException("Unsupported PC SDR preview source.");
+            string filter=G04cLutCore.SignalFor(media)+","+
+                (String.IsNullOrEmpty(parity)?"":"bwdif=mode=send_frame:parity="+parity+":deint=all,")+
+                "zscale=w="+width.ToString(CultureInfo.InvariantCulture)+":h="+height.ToString(CultureInfo.InvariantCulture)+
+                ":filter=bicubic:rangein=full:range=limited:matrixin=709:matrix=709,format=yuv420p10le,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
             int at=args.IndexOf("-vf");
             if(at<0||at+1>=args.Count)throw new InvalidOperationException("Preview filter argument missing.");
             args[at+1]=filter;

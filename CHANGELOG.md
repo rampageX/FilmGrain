@@ -1,3 +1,7 @@
+## 开发中 — RL-R02j PC SDR 预览
+
+- 修复 PC SDR 清空边框后无法再次打开设置；普通边框及高级预览共享实际 PC→TV 10-bit 显示转换，首帧与 seek 一致，保留编码范围和原有 HDR/TV/外扩路线。
+
 ## 开发中 — RL-R02i PC SDR AI Overlay
 
 - 8-bit BT.709 PC SDR 候选在 NVEncC AI 前归一化为 Limited，明确 NUT 输入范围并由 Vulkan 合成恢复 Full Range、同步 CUDA/NVENC VUI；保留 TV 和其他组合保护。
