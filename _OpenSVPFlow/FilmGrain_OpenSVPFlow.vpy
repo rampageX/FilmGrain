@@ -341,7 +341,8 @@ else:
             # BestSource decoded the explicitly tagged source without changing its
             # integer samples. Bind the same signal before zimg depth conversion.
             levels = "full" if hdr_range == "pc" else "limited"
-            props = dict(_ColorRange=0 if hdr_range == "pc" else 1, _Matrix=9,
+            # VapourSynth R82: _Range reverses the deprecated _ColorRange values.
+            props = dict(_Range=1 if hdr_range == "pc" else 0, _Matrix=9,
                          _Primaries=9, _Transfer=16 if hdr_transfer == "smpte2084" else 18)
             clip = core.std.SetFrameProps(clip, **props)
             analysis = core.resize.Point(clip, format=vs.YUV420P8, dither_type="error_diffusion",

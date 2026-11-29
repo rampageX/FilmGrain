@@ -207,6 +207,8 @@ S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Pl
 
 **v5.0.81**：HEVC NVENC 可将 OpenSVPFlow（GPU16／CPU10）或 NVEncC AI FrameGen 与胶片边框组合编码。支持已验证的 SDR BT.709 TV Limited、HDR PQ／HLG BT.2020 TV Limited，静态／动态边框、预装及自定义样式；插帧后由 Vulkan/libplacebo 合成并送往 CUDA/NVENC。HDR NVEncC AI 要求包含上游 #811 的 NVEncC 构建。PC Full Range 暂不支持，详见 [TODO](docs/todo/FGS_FGB02_Full_Range_TODO.md)。不满足格式或 GPU 管线要求时显示中文原因，任务运行中失败也显示警告，不自动改走 CPU 边框。该版本的 AV1 边框、FRUC Vulkan＋边框、HDR→SDR 边框当时尚未开放。
 
+RL-R02l 候选：普通边框设置及高级 GPU 预览支持 BT.601 PAL/NTSC 及常见 YUV 缺失色彩标签素材。按每项实际标签转换到 BT.709 TV P10，缺失项使用项目默认解释并记录日志，首帧与 seek 共用滤镜。只改变预览，不开放新的编码或外扩组合。
+
 RL-R02j 候选：PC BT.709 SDR 8/10-bit 4:2:0 普通胶片边框设置和高级 GPU 预览使用真实 10-bit TV 显示抽帧，首帧与 seek 一致，不改变编码输出范围。需 FFmpeg zscale；GPU/UI 待验。
 
 RL-R02i 候选：8-bit BT.709 PC SDR、HEVC NVENC + NVEncC AI 普通 Overlay（无颗粒）先在 NVEncC 中真实归一化为 TV，再由 S4 合成恢复 PC；无中间文件，不保证 8-bit 量化无损。生产图与实机待验，原 TV 路线保留。
@@ -1545,7 +1547,7 @@ ffmpeg -hide_banner -h decoder=libdav1d
 - 启用 LUT 时，部分处理链会转为软件滤镜路径，速度可能下降；
 - 自动反交错依赖 FFprobe `field_order`，异常标记素材需要人工确认；
 - OpenSVPFlow 逐行 SDR 继续使用 YUV420P8；AUTO/Preserve 下符合条件的逐行 BT.2020/PQ 或 HLG 10-bit 4:2:0 输入可使用 CPU10 / GPU16 并保持 10-bit 输出，默认目标 60 fps；隔行按原规则绕过；
-- RL-R02k 候选：明确 PC/TV 的 12-bit BT.2020 PQ/HLG 4:2:0 可进入 OpenSVPFlow 高位深路线，GPU16 从 P12 直接转 P16 渲染后输出 P10；CPU10 先转 P10。保留实际 HDR 范围，最终为 10-bit，待实机验收。须同时更新匹配的 `.vpy`。
+- RL-R02k 候选：明确 PC/TV 的 12-bit BT.2020 PQ/HLG 4:2:0 可进入 OpenSVPFlow 高位深路线，GPU16 从 P12 直接转 P16 渲染后输出 P10；CPU10 先转 P10。保留实际 HDR 范围，最终为 10-bit；12-bit TV PQ GPU16 已通过实机及视觉/音画同步验收。须同时更新匹配的 `.vpy`。
 - OpenSVPFlow 高位深路线采用 8-bit 运动分析与高位深渲染分离：GPU16 输出经 P16 转回 P10；T600 上已有 HDR10 实机成功记录，用户更新 DLL 后报告 HLG GPU16/CPU10 通过，其它未测 HDR 格式不能据此推断支持；
 - H.264 High10 为实验功能，兼容性明显低于标准 H.264 High 8-bit；
 - HDR Preserve 的 AV1 静态 HDR10 核验限于前述明确准入路线；HEVC Main10 沿用现有处理。Dolby Vision RPU 与 HDR10+ 动态 metadata 不在当前处理范围；

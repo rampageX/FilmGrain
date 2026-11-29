@@ -106,12 +106,13 @@ namespace FilmGrainStudioPreview
             }
             bool fullRange = media.ColorRange=="pc" || media.ColorRange=="jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
             bool pcSdrPreview=CanPcSdrPreview(media);
+            bool sdr601Preview=CanSdr601OrDefaultPreview(media);
             bool supportedColor = media.IsHdr
                 ? media.ColorPrimaries=="bt2020" && media.ColorSpace=="bt2020nc"
-                : pcSdrPreview || (!fullRange && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace=="bt709"));
+                : pcSdrPreview || sdr601Preview || (!fullRange && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace=="bt709"));
             if (!supportedColor) {
-                FgsMessageBox.Show(this,UiText("GPU 预览支持 BT.709 SDR（PC 支持 8/10-bit 4:2:0）和 BT.2020 PQ／HLG，均可预览逐行或隔行素材。",
-                    "GPU preview supports BT.709 SDR (8/10-bit 4:2:0 PC) and BT.2020 PQ/HLG, progressive or interlaced."));return;
+                FgsMessageBox.Show(this,UiText("GPU 预览支持 BT.709、BT.601 SDR（PC／TV）和 BT.2020 PQ／HLG，均可预览逐行或隔行素材；其他色彩格式可能不支持。",
+                    "GPU preview supports BT.709/BT.601 SDR (PC/TV) and BT.2020 PQ/HLG, progressive or interlaced; other color formats may not be supported."));return;
             }
             if (media.Width < 2 || media.Height < 2) {
                 FgsMessageBox.Show(this,UiText("视频分辨率无效。","Invalid video dimensions."));return;
@@ -156,6 +157,7 @@ namespace FilmGrainStudioPreview
             int expandPx=filmBorder?FilmBorderExpandPx():0;
             ExpandPreviewPlan expandPreview=null;
             if(expandPx>0 && !TryExpandPreviewPlan(media,out expandPreview))return;
+            LogSdrPreviewColor(media,pcSdrPreview,sdr601Preview,expandPreview!=null);
             string borderAsset=filmBorder ? previewBorderChoice.PngPath : "";
             if (filmBorder && !File.Exists(borderAsset)) {
                 FgsMessageBox.Show(this,UiText("找不到胶片边框素材。","Film border asset is missing."));return;
@@ -287,6 +289,7 @@ namespace FilmGrainStudioPreview
                     string sdrFilter="",sdrDevice="";
                     if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice);
                     else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(ffArgs,media,width,height,parity);
+                    else if(sdr601Preview && expandPreview==null) sdrFilter=ApplySdr601OrDefaultPreview(ffArgs,media,width,height,parity);
                     // Start both independent FFmpeg decoders before waiting for
                     // either. Keep their own files, arguments and error buffers.
                     Thread plateWorker = null;
@@ -523,11 +526,12 @@ namespace FilmGrainStudioPreview
             bool pcHdrBorder=borderHdrPreserved && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
                 FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled());
             bool pcSdrPreview=CanPcSdrPreview(media);
+            bool sdr601Preview=CanSdr601OrDefaultPreview(media);
             bool colorOk = media.IsHdr
                 ? (!full || sdrBorder || pcHdrBorder) && media.ColorPrimaries == "bt2020" && media.ColorSpace == "bt2020nc" &&
                     (media.ColorTransfer == "smpte2084" || media.ColorTransfer == "arib-std-b67")
                 : FilmBorderExpandPx()>0?FilmBorderEncodingCore.ExpandSdrColorEligible(media):
-                    pcSdrPreview || (!full && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace == "bt709"));
+                    pcSdrPreview || sdr601Preview || (!full && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace == "bt709"));
             if (!colorOk || media.Width < 2 || media.Height < 2 ||
                 media.Width > 8192 || media.Height > 8192) {
                 FgsMessageBox.Show(this, UiText("当前素材的色彩格式或尺寸暂不支持边框 GPU 预览。",
@@ -543,6 +547,7 @@ namespace FilmGrainStudioPreview
             int expandPx=FilmBorderExpandPx();
             ExpandPreviewPlan expandPreview=null;
             if(expandPx>0 && !TryExpandPreviewPlan(media,out expandPreview))return;
+            LogSdrPreviewColor(media,pcSdrPreview,sdr601Preview,expandPreview!=null);
             string saved = borderPreviewPendingMode ?? config.Get("FILM_BORDER_MODE");
             FilmBorderChoice selectedChoice;string resolveError;
             string mode = FilmBorderCatalogCore.TryResolve(appRoot,saved,out selectedChoice,out resolveError) ? selectedChoice.Mode : "OFF";
@@ -591,6 +596,7 @@ namespace FilmGrainStudioPreview
                     string sdrFilter="",sdrDevice="";
                     if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(fargs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice);
                     else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(fargs,media,width,height,parity);
+                    else if(sdr601Preview && expandPreview==null) sdrFilter=ApplySdr601OrDefaultPreview(fargs,media,width,height,parity);
                     var decodeLog=new StringBuilder();
                     int rc=NativeLibraryTools.RunProcessEnvironment(ffmpeg,fargs,work,null,120000,CancellationToken.None,
                         delegate(string line) { lock(decodeLog) { if(decodeLog.Length<4000)decodeLog.AppendLine(line); } });
@@ -833,6 +839,68 @@ namespace FilmGrainStudioPreview
             if(at<0||at+1>=args.Count)throw new InvalidOperationException("Preview filter argument missing.");
             args[at+1]=filter;
             return filter;
+        }
+
+        // E02: independently interpret actual source tags; never infer from dimensions.
+        private static bool MissingSdrPreviewTag(string value)
+        {
+            return String.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified";
+        }
+
+        private static string SdrPreviewTag(string value)
+        {
+            return MissingSdrPreviewTag(value)?"bt709":value;
+        }
+
+        private static bool CanSdr601OrDefaultPreview(MediaProbeInfo media)
+        {
+            if(media==null || media.IsHdr)return false;
+            string matrix=SdrPreviewTag(media.ColorSpace),primaries=SdrPreviewTag(media.ColorPrimaries),
+                transfer=SdrPreviewTag(media.ColorTransfer);
+            if((matrix!="bt709" && matrix!="bt470bg" && matrix!="smpte170m") ||
+               (primaries!="bt709" && primaries!="bt470bg" && primaries!="smpte170m") ||
+               (transfer!="bt709" && transfer!="bt470bg" && transfer!="smpte170m"))return false;
+            if(!G04cLutCore.HasDefaults(media) && matrix=="bt709" && primaries=="bt709" && transfer=="bt709")return false;
+            if(!MissingSdrPreviewTag(media.ColorRange) && media.ColorRange!="pc" && media.ColorRange!="tv")return false;
+            string pix=media.PixelFormat??"";
+            if(pix.StartsWith("yuvj",StringComparison.Ordinal) && G04cLutCore.RangeCode(media)!="pc")return false;
+            switch(pix)
+            {
+                case "yuv420p": case "yuvj420p": case "yuv420p10le": case "yuv420p12le":
+                case "yuv422p": case "yuvj422p": case "yuv422p10le": case "yuv422p12le":
+                case "yuv444p": case "yuvj444p": case "yuv444p10le": case "yuv444p12le":
+                case "nv12": case "p010le": case "yuyv422": return true;
+                default: return false;
+            }
+        }
+
+        private static string ApplySdr601OrDefaultPreview(List<string> args,MediaProbeInfo media,int width,int height,string parity)
+        {
+            if(!CanSdr601OrDefaultPreview(media))throw new ArgumentException("Unsupported SDR preview signal.");
+            string matrix=SdrPreviewTag(media.ColorSpace),primaries=SdrPreviewTag(media.ColorPrimaries),
+                transfer=SdrPreviewTag(media.ColorTransfer),levels=G04cLutCore.RangeCode(media)=="pc"?"full":"limited";
+            string filter="setparams=range="+levels+":color_primaries="+primaries+":color_trc="+transfer+":colorspace="+matrix+","+
+                (String.IsNullOrEmpty(parity)?"":"bwdif=mode=send_frame:parity="+parity+":deint=all,")+
+                "zscale=w="+width.ToString(CultureInfo.InvariantCulture)+":h="+height.ToString(CultureInfo.InvariantCulture)+
+                ":filter=bicubic:rangein="+levels+":range=limited:matrixin="+matrix+":matrix=709:primariesin="+primaries+
+                ":primaries=709:transferin="+transfer+":transfer=709,format=yuv420p10le,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+            int at=args.IndexOf("-vf");
+            if(at<0||at+1>=args.Count)throw new InvalidOperationException("Preview filter argument missing.");
+            args[at+1]=filter;
+            return filter;
+        }
+
+        private void LogSdrPreviewColor(MediaProbeInfo media,bool pcSdrPreview,bool sdr601Preview,bool expand)
+        {
+            if(media==null || media.IsHdr)return;
+            if(pcSdrPreview || sdr601Preview || expand)
+            {
+                string defaults=G04cLutCore.DefaultsDiagnostic(media);
+                if(defaults.Length>0)AppendLog(defaults+Environment.NewLine);
+            }
+            if(sdr601Preview && !pcSdrPreview && !expand)
+                AppendLog("[RL-R02l] SDR preview "+G04cLutCore.RangeCode(media)+" "+SdrPreviewTag(media.ColorSpace)+"/"+
+                    SdrPreviewTag(media.ColorPrimaries)+"/"+SdrPreviewTag(media.ColorTransfer)+" -> BT.709 TV P10 (initial/seek; preview only)."+Environment.NewLine);
         }
 
         private static void AddPicturePreviewArguments(List<string> args,string filter,string device)

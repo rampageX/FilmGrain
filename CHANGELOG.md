@@ -1,3 +1,8 @@
+## 开发中 — RL-R02l BT.601 / SDR 未标记预览
+
+- 普通胶片边框设置和高级 GPU 预览支持 BT.601 PAL/NTSC 与常见 YUV 未标记 SDR，实际转换矩阵、原色、传输特性与范围到 BT.709 TV P10；缺失项按默认解释，首帧与 seek 共用滤镜，不修改编码图或外扩保护。
+- OpenSVPFlow P12 HDR 新路径改用 VapourSynth R82 的 `_Range`（Full=1、Limited=0），避免弃用警告，不改变范围语义。
+
 ## 开发中 — RL-R02k OpenSVPFlow P12 HDR
 
 - 明确 PC/TV 的 12-bit BT.2020 PQ/HLG 4:2:0 候选直接转 P16 GPU 渲染、最终输出 P10；显式 CPU10 先转 P10。同步生产 Y4M 消费端信令、UI 及配套 `.vpy`，保留原 P10 路线和其它格式保护。

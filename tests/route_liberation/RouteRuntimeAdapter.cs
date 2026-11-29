@@ -409,6 +409,53 @@ public static class RouteRuntimeAdapter {
         }finally{Directory.Delete(root,true);}
         Console.WriteLine("PASS RL-R02k P12 HDR source, actual OpenSVPFlow producer, Main10 consumer, guards (no GPU)");
     }
+    static void Sdr601PreviewContract(){
+        object m=New("MediaProbeInfo");
+        Set(m,"HasVideo",true);Set(m,"Width",720);Set(m,"Height",576);
+        Set(m,"FieldOrder","tt");Set(m,"PixelFormat","yuv420p");
+        var can=Static("MainForm","CanSdr601OrDefaultPreview",1);
+        var apply=Static("MainForm","ApplySdr601OrDefaultPreview",5);
+        var seek=Static("MainForm","AddPicturePreviewArguments",3);
+        foreach(string[] tags in new[]{
+            new[]{"bt470bg","bt470bg","bt470bg","bt470bg","bt470bg","bt470bg"},
+            new[]{"smpte170m","smpte170m","smpte170m","smpte170m","smpte170m","smpte170m"},
+            new[]{"bt470bg","unknown","unspecified","bt470bg","bt709","bt709"},
+            new[]{"unknown","","unspecified","bt709","bt709","bt709"},
+            new[]{"bt709","smpte170m","bt709","bt709","smpte170m","bt709"}}){
+            Set(m,"ColorSpace",tags[0]);Set(m,"ColorPrimaries",tags[1]);Set(m,"ColorTransfer",tags[2]);
+            foreach(string range in new[]{"pc","tv","unknown"}){
+                Set(m,"ColorRange",range);
+                HdrRequire((bool)can.Invoke(null,new[]{m}),"R02l valid SDR signal");
+                foreach(string parity in new[]{"","tff","bff"}){
+                    string levels=range=="pc"?"full":"limited";
+                    var initial=new List<string>{"-i","input.mpg","-vf","old","-f","rawvideo","frame.yuv"};
+                    string filter=(string)apply.Invoke(null,new object[]{initial,m,720,576,parity});
+                    var child=new List<string>();seek.Invoke(null,new object[]{child,filter,""});
+                    HdrRequire(initial[initial.IndexOf("-vf")+1]==filter && child.Count==2 && child[0]=="--picture-filter"&&child[1]==filter &&
+                        filter.StartsWith("setparams=range="+levels+":color_primaries="+tags[4]+":color_trc="+tags[5]+":colorspace="+tags[3]+",") &&
+                        filter.Contains(":rangein="+levels+":range=limited:matrixin="+tags[3]+":matrix=709:primariesin="+tags[4]+":primaries=709:transferin="+tags[5]+":transfer=709") &&
+                        filter.EndsWith(",format=yuv420p10le,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709") &&
+                        filter.Contains("bwdif=")==(parity.Length>0),"R02l actual source signal, conversion and same seek");
+                }
+            }
+        }
+        Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+        HdrRequire(!(bool)can.Invoke(null,new[]{m}),"R02l existing fully tagged TV 709 unchanged");
+        Set(m,"ColorSpace","bt470bg");
+        foreach(string pix in new[]{"yuv420p","yuv420p10le","yuv420p12le","yuv422p","yuv422p10le","yuv422p12le",
+            "yuv444p","yuv444p10le","yuv444p12le","nv12","p010le","yuyv422"}){
+            Set(m,"PixelFormat",pix);HdrRequire((bool)can.Invoke(null,new[]{m}),"R02l actual convertible format "+pix);
+        }
+        Set(m,"PixelFormat","yuvj420p");HdrRequire(!(bool)can.Invoke(null,new[]{m}),"R02l contradictory TV yuvj");
+        Set(m,"ColorRange","unknown");HdrRequire((bool)can.Invoke(null,new[]{m}),"R02l yuvj inferred PC");
+        var legacy=new List<string>{"-vf","old"};
+        HdrRequire(((string)apply.Invoke(null,new object[]{legacy,m,720,576,""})).Contains("rangein=full"),"R02l yuvj actual full conversion");
+        Set(m,"PixelFormat","yuv420p");Set(m,"ColorSpace","bt2020nc");
+        HdrRequire(!(bool)can.Invoke(null,new[]{m}),"R02l unsupported matrix not relabelled");
+        Set(m,"ColorSpace","bt470bg");Set(m,"ColorTransfer","smpte2084");
+        HdrRequire(!(bool)can.Invoke(null,new[]{m}),"R02l HDR not relabelled");
+        Console.WriteLine("PASS RL-R02l BT.601/unknown SDR preview real conversion, initial/seek, defaults and guards (no GPU)");
+    }
     static void PcSdrPreviewContract(){
         object m=New("MediaProbeInfo");
         Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);
@@ -568,6 +615,7 @@ public static class RouteRuntimeAdapter {
         BorderHdrRangeContract(exe);
         BorderSdrAiRangeContract(exe);
         PcSdrPreviewContract();
+        Sdr601PreviewContract();
         Svp12Contract(exe);
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
