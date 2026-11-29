@@ -173,10 +173,10 @@ namespace FilmGrainStudioPreview
                 (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuvj420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le")&&
                 m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0;
         }
-        // A08a: keep the existing Lanczos Resize graph and optimize only the Plate output boundary.
+        // A08a/b: keep the existing Resize algorithms and optimize only the Plate output boundary.
         internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
-            return MediaEligible(m)&&frame!=null&&resize!=null&&resize.Enabled&&resize.Algorithm=="LANCZOS"&&
+            return MediaEligible(m)&&frame!=null&&resize!=null&&resize.Enabled&&(resize.Algorithm=="LANCZOS"||resize.Algorithm=="EWA_SHARP"||resize.Algorithm=="EWA_SHARP_HQ")&&
                 resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&
                 frame.Filter.Length==0&& // OrdinaryBaseEligibleCore already rejects active Crop/Bars, not dormant order preferences.
                 SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&

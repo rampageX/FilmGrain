@@ -68,7 +68,16 @@ public static class RlPlateAudit {
    Must(resizeGraph.Contains("libplacebo=w=1280:h=720:upscaler=lanczos:downscaler=lanczos")&&resizeGraph.Contains("setsar=1")&&resizeGraph.EndsWith(resizeTail),"A08a existing Resize graph");
    Must(Graph(resizeNew)==resizeGraph.Substring(0,resizeGraph.Length-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08a Resize or Plate order changed");
    Must(resizeOld.Contains("-pix_fmt")&&!resizeNew.Contains("-pix_fmt")&&resizeNew.Contains("main10")&&resizeNew[resizeNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"A08a CUDA contract");
-   s["FG_RESIZE_ALGORITHM"]="EWA_SHARP";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a untested EWA admitted");
+   foreach(string algorithm in new[]{"EWA_SHARP","EWA_SHARP_HQ"}){
+    s["FG_RESIZE_ALGORITHM"]=algorithm;
+    Prop(c,"VulkanP010CudaHevcAvailable",false);List<string> ewaOld=Plan(root,input,m,c,s);
+    Prop(c,"VulkanP010CudaHevcAvailable",true);List<string> ewaNew=Plan(root,input,m,c,s);
+    string ewaGraph=Graph(ewaOld);
+    Must(ewaGraph.Contains("libplacebo=w=1280:h=720:upscaler=ewa_lanczossharp:downscaler=ewa_lanczos")&&ewaGraph.Contains("setsar=1")&&ewaGraph.EndsWith(resizeTail),"A08b existing EWA graph "+algorithm);
+    Must(ewaGraph.Contains("antiringing=0.6:dithering=blue")== (algorithm=="EWA_SHARP_HQ"),"A08b HQ algorithm changed");
+    Must(Graph(ewaNew)==ewaGraph.Substring(0,ewaGraph.Length-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08b EWA graph changed "+algorithm);
+    Must(ewaOld.Contains("-pix_fmt")&&!ewaNew.Contains("-pix_fmt")&&ewaNew.Contains("main10")&&ewaNew[ewaNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"A08b CUDA contract "+algorithm);
+   }
    s["FG_RESIZE_ALGORITHM"]="LANCZOS";s["FG_RESIZE_CROP_AFTER"]="true";
    s["FG_CINEMATIC_FRAME"]="0";s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_CROP_MARGINS"]="8,12,8,12";
    Must(Graph(Plan(root,input,m,c,s))==Graph(resizeNew),"A08a disabled Crop preference changes transport or geometry");

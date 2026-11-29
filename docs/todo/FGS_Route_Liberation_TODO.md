@@ -466,3 +466,7 @@
 ### RL-R03c · A08a 修复 · T9N2
 - 最小修改：只删除 A08a 额外 CropAfter 开关限制，保留实际 Crop/Bars、几何、其他组合保护，GUI/CLI 共用同一判断。契约检查剪裁关闭且保留非零剪裁边距/顺序时与原直通图完全相同；实际后剪裁时仍有 crop 且禁止直通。ResizeCore 和 CinematicFrameCore 不改。Windows CI 待验；优先同一文件、剪裁关闭而缩放后剪裁勾选，预判恢复后编码一次验证，不重复 M7Q4 正常组合。
 - L2 PASS：Windows run 46288422593、生产 73366eefccabf20f99263a21f745af5078aa20cb，编译及所有生产契约通过；Artifact 15321132563，SHA256 f9008a41df305a557bd8d8922ebefd839cbeec96bc2f1e3ac4d208df4a131cdf。内部 EXE hash 尚未独立下载复核。唯一下一步：T9N2 同一文件、剪裁关闭但后剪裁勾选，先预判直通，再编码 8 秒。A08a 修复实机待验。
+- T9N2 L3 PASS（2026-11-30 01:16）：同一 1080p AV1、720p Lanczos、Agfa Plate 80%、关闭剪裁而保留后剪裁选项，实际 A08a CUDA 尾链，Main10/BT.709 TV/1280x720/23.976、AAC copy、exit=0、3.268s，未报告视觉异常。A08a 及 dormant crop 修复关闭；不重复测试。
+
+### RL-R03d · A08b · H8P6
+- L0：ResizeCore.BuildFilters 的 EWA_SHARP 使用既有 Vulkan libplacebo（ewa_lanczossharp/ewa_lanczos）及回读，EWA_SHARP_HQ 使用既有 4:4:4 中间格式、antiringing=0.6、blue dithering 及转换。两者均在 Plate 前完成，沿用原生产图与工具检测，放开共享 ResizePlateTransportEligible 的两种算法，末端复用 A08a CUDA 传输。真实生产图契约分别比较能力关闭/开启，只允许末端差异；检查 HQ 专属参数、尺寸和 NVENC。实际 Crop、AUTO FPS、其他组合保护不变。先同一 1080p AV1 -> 720p EWA Lanczos SharpHQ + Plate 单文件，预判提示与 A08a 相同，8 秒；通过后补普通 EWA（不同内部图），不重复 Lanczos。Windows CI 待验。
