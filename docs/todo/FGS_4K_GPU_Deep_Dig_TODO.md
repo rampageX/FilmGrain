@@ -1,7 +1,7 @@
 # FGS · 4K GPU 流水线深度优化专项（Deep Dig）
 
 - 立项：2026-11-28。
-- 状态：G00 进行中；G01 首批聚焦 LUT + Grain Plate；G04 已随 v5.1.08 发布；G05 的 FGSIM 延后；G06a 独立 A/B 及缩放隔离完成；G06b 独立缩放验证完成；G06c 生产接入及颗粒选择提示验收完成，G06 关闭（v5.1.09）；G02/G03a 独立 A/B 完成；G02/G03c M6V3 Windows CI 与用户实机验收完成，纳入 v5.1.10；G03b 搁置（§12）；G05 Digital Grain 生产验收完成（§13.1），准备纳入 v5.1.11；下一项 G07。
+- 状态：G00 进行中；G01 首批聚焦 LUT + Grain Plate；G04 已随 v5.1.08 发布；G05 的 FGSIM 延后；G06a 独立 A/B 及缩放隔离完成；G06b 独立缩放验证完成；G06c 生产接入及颗粒选择提示验收完成，G06 关闭（v5.1.09）；G02/G03a 独立 A/B 完成；G02/G03c M6V3 Windows CI 与用户实机验收完成，纳入 v5.1.10；G03b 搁置（§12）；G05 Digital Grain 已正式发布 v5.1.11（§13.1）；G07 静态可行性研究完成、生产接入 Deferred（§14）；G08a 独立 A/B 粗测完成，无明显收益；保留 NVENC 自动缓冲，G08 接入关闭、底层精确背压计时 Deferred（§15.2）；G09a 综合审计及用户补证通过（§16.5）；本轮专项按已验收优化范围结项。G00/G01 广义全路线矩阵及 Deferred 项保留，不宣称全量覆盖。
 - 初始生产基线：v5.1.07，master / Release tag 对应提交 `72f498b253443982ec144178a6a7570777f0476a`。
 - 仓库：rampageX/FilmGrain；底层优先使用现有 FFmpeg / libplacebo / NVEncC，必要时研究 rampageX/FFmpeg。
 - 本专项独立于此前 R 系列慢路径修复与 FGB 兼容性跟踪。每轮先读 AGENTS.md，核对最新已验收生产基线；文档更新不改变发行版本。
@@ -26,16 +26,16 @@ vidpipe 上游提交 `d7d317fff55fa5acdbc130ffe73eb0b5f1508c58`，MIT。参考 [
 
 | ID | 优先级 | 状态 | 内容与关闭条件 |
 | --- | --- | --- | --- |
-| G00 | P0 | 进行中 | 源码审计：GUI/CLI 实际计划入口、解码、处理、插帧、颗粒、边框、编码、预览参考；按路径记录设备/像素格式/位深/颜色/PTS/进程和工作文件边界，区分已验证融合、必要边界、疑似冗余、未确认路线，产出路线矩阵和可复现命令依据。 |
-| G01 | P0 | 待执行 | 建立真实 FGS 4K 性能基准；单项/组合及纯编码对照、4K 30/60、SDR/PQ/HLG；记录日志、实际滤镜图、全任务耗时与稳态 FPS、CPU/GPU 编解码和显存、输出及时间轴；按瓶颈重排 G02–G08。 |
+| G00 | P0 | 关键路线静态审计完成（§16）；广义全路线矩阵 Deferred | 源码审计：GUI/CLI 实际计划入口、解码、处理、插帧、颗粒、边框、编码、预览参考；按路径记录设备/像素格式/位深/颜色/PTS/进程和工作文件边界，区分已验证融合、必要边界、疑似冗余、未确认路线，产出路线矩阵和可复现命令依据。 |
+| G01 | P0 | 重点路线独立 A/B 已取得；统一全量基准 Deferred（§16） | 建立真实 FGS 4K 性能基准；单项/组合及纯编码对照、4K 30/60、SDR/PQ/HLG；记录日志、实际滤镜图、全任务耗时与稳态 FPS、CPU/GPU 编解码和显存、输出及时间轴；按瓶颈重排 G02–G08。 |
 | G02 | P1 | G02/G03c 已验收，v5.1.10（§11.5）；其余传输优化待审计 | 消除不必要 CPU/CUDA/Vulkan 主机帧传输及中间工作文件；先复用已有 S4、R01/R02/R07/R08 路线，证明画质与时间轴等价。不得把 GPU 间映射等同于零复制。 |
 | G03 | P1 | G03c 已验收，v5.1.10；G03b Deferred（§12） | 消除重复像素格式、位深、色彩转换；核对自动插入转换、chroma siting、范围、矩阵、量化及抖动，保留必要精度。 |
 | G04 | P1（首项） | 已发布 v5.1.08（8d3f0ec5），见 §9.9 | LUT/色彩纠正融合：先审计现有 CPU LUT 与 GPU 预览/libplacebo 实现；验证插值、强度混合、顺序、HDR 保留，再决定是否需新内核。 |
-| G05 | P2（FGSIM 延后） | Digital Grain 已验收，v5.1.11 发布候选（§13.1）；FGSIM 延后 | Digital Grain、Grain Plate、FGSIM 分开研究；优先避免 GPU 后下载及重复合成，保留随机性、时序、纹理、HDR luma delta 与边框/字幕顺序。 |
+| G05 | P2（FGSIM 延后） | Digital Grain 已发布 v5.1.11（§13.1）；FGSIM 延后 | Digital Grain、Grain Plate、FGSIM 分开研究；优先避免 GPU 后下载及重复合成，保留随机性、时序、纹理、HDR luma delta 与边框/字幕顺序。 |
 | G06 | P2 | 完成，G06a/G06b/G06c 验收通过；v5.1.09 | HDR→SDR 色调映射与后续 GPU 滤镜衔接，保持现有曲线、参数、HLG/PQ、亮度、色域及预览一致性。 |
-| G07 | P2 | 候选 | 跨进程插帧 GPU 显存直通可行性；验证进程/设备支持、资源生命周期、同步、PTS/VFR/音频、取消及尾帧；无安全等价机制则关闭。 |
-| G08 | P2 | 候选 | NVENC 吞吐与背压：同编码器/预设/RC/AQ/B 帧/多 pass/位深、同源输入，分别计时提交、等待、flush；若实际瓶颈在编码则可提前。 |
-| G09 | P0 | 待执行 | 综合性能、画质、兼容性与用户实机验收；通过后才允许按 AGENTS.md 走正式发布。 |
+| G07 | P2 | 静态研究完成，生产接入 Deferred（§14） | 跨进程插帧 GPU 显存直通可行性；验证进程/设备支持、资源生命周期、同步、PTS/VFR/音频、取消及尾帧；无安全等价机制则关闭。 |
+| G08 | P2 | G08a 无收益关闭；底层背压计时 Deferred（§15.2） | NVENC 吞吐与背压：同编码器/预设/RC/AQ/B 帧/多 pass/位深、同源输入，分别计时提交、等待、flush；若实际瓶颈在编码则可提前。 |
+| G09 | P0 | G09a 验收通过，按专项范围结项（§16.5） | 综合性能、画质、兼容性与用户实机验收；通过后才允许按 AGENTS.md 走正式发布。 |
 
 每项按“审计→独立 A/B→最小改动→用户验收→文档结项”进行；无收益或不可等价的任务标记关闭及原因，不强行实现。G00/G01 未完成前不得按表盲目开改 G02–G08。
 
@@ -294,3 +294,101 @@ G00 下一步：逐条追踪入口、共享 helper、执行器和最终参数，
 - 20261129-070232：4K 24p Digital Grain 55/75/90，30/30/28.65 秒任务分别 9.136/8.602/8.351 秒；4K 23.98p 强度90，30 秒任务 9.539 秒。全部 G05d GPU/P010/Vulkan→CUDA，Main10、BT.709 TV、音频复制及实际时间轴补偿正确。用户评价颗粒更柔和自然，实用度显著提升。
 - 20261129-071003：1080p Untagged PC AV1 30、1080p 10bit TV AV1 29.97、1080p PC H.264 30、2160p Untagged TV VP9 23.98，强度90，四项均实际命中 GPU 图，队列 11.867s，failed=0。保留 PC/TV 与缺失标签，AAC/Opus copy、无音频正常。10bit 源仍按原 SDR Digital Grain format=yuv420p 中间处理，最终 P010 Main10，不宣称全程 10bit。另测 1080p 10bit SDR + LUT：实际原 CPU tetrahedral + CPU Digital Grain 图，成功退出。用户确认色彩正确、音画同步；首个越界预览起点在重设为0后正常，与 G05d 无关。
 - G05 Digital Grain 子项关闭；保持现有 HDR、硬解、插帧、LUT、边框等未接入组合处理图。FGSIM 延后，G03b 搁置。下一阶段 G07 跨进程 GPU 直通：先独立可行性研究，再 G08 NVENC 吞吐和背压；不因研究强行改变正式路线。
+
+
+## 14. G07 跨进程 GPU 直通可行性研究（2026-11-29）
+
+### 14.1 基线与实际进程边界
+
+- 基线 v5.1.11 / `d70dbeace933baa295cf251b2b0480fca7a9df1f`。用户上传正式整合包，内部 SOURCE_BUILD_INFO 与 Release commit 一致；Stable EXE SHA256 实测 `0360b8cfa934dba1670c4d9b63ddabb5eb3fc3bb6c7edcecf696f64b982df233`。master AGENTS.md 与 TODO 的 LF Git blob 分别 `d7d86617de3e0cdf741d65242cf8527f74b10175`、`57d472323f585817e772b03c7d8d38c607fa02ba`，与包内文档一致，完整读取。正式 Release 页面确认已发布；分支查询仅 master，test/ 与 release/ 查询均为空。Release 页面显示 Assets 4，但附件清单未加载，未独立验证远程附件逐项名称，不擅自删除。
+- `dotnet/FilmGrain_InterpolationFrameRateCore.cs:756–787,1012–1037`：SharedSvpCore 将 vspipe Y4M 输出交给 FFmpeg；NVEncC FRUC/VFG 改用 `--avsw --avsync vfr -c raw --output-format nut -o -`，软件 YUV420 8/10-bit（HDR VFG 保留 10-bit），消费者用 NUT，保留原时间轴适配与色彩信号。NVEncC 插帧 GPU 输出跨进程前经过主机缓冲；若消费者使用 GPU 编码/滤镜，再上传。OpenSVPFlow CPU10 与 GPU16 的内部 GPU 拷贝不作同一断言。
+- `FilmGrain_NativeHevcCore.cs:781–796,1357–1385`：HEVC/H.264 管道输入仍走现有音频与时间轴；`FilmGrain_NativeAv1Core.cs:187–214,259–317,460–511`：AV1 按实际路线选择直通或预处理文件，符合条件的 HDR→SDR + VFG/SVP 为三进程链。`FilmGrain_SharedHdrPreprocessCore.cs:331–357`：前级 FFmpeg 输出 YUV420P10LE NUT 或 Y4M。VFG 输出位深按现有参数；不假设每条边界同帧率/位深。`FilmGrain_InterpolationFrameRateCore.cs:812–835`：非直通组合可写 FFV1，不能不经验证移除。
+- `FilmGrain_TrueHdrCore.cs:238–288,382–398`：AI 2× + TrueHDR 是 NVEncC→NVEncC NUT，明确保持 SDR 插帧在 TrueHDR 前，保留音频及 10→8bit AI 既有行为。无 AI 时不跨该边界。
+- `FilmGrain_BridgeExecutionCore.cs:595–706`：.NET 分别转发两段 BaseStream.CopyTo，关闭消费者 stdin 传递 EOF，处理日志、退出码、取消和线程回收。不是共享显存。普通 FRUC Vulkan、G02/G03c/G04/G05/G06/S4 现有同进程 GPU 路线不改。`FilmGrain_NativeAv1Core.cs:1388–1405` 的 HDR OBU writer→FFmpeg 传的是已压缩 IVF 码流，不是 GPU 帧，排除。当前审计未发现独立 FFmpeg→FFmpeg 的直接未压缩生产 pipe；有通过其它生产者的链和文件阶段。
+
+### 14.2 上游证据及接口边界
+
+- [NVEncCore.cpp](https://github.com/rigaya/NVEnc/blob/master/NVEncCore/NVEncCore.cpp)（本轮读取 Git blob `9ba95001c9b40212a74377ebd32e296ea1a40b67`）1648–1664：AllocateBufferRawOutput 分配 RGY_MEM_TYPE_CPU / allocHost；6293–6304 选择硬编任务或 PipelineTaskOutputRaw；[rgy_output_avcodec.cpp](https://github.com/rigaya/NVEnc/blob/master/NVEncCore/rgy_output_avcodec.cpp) blob `9a51bd4680445bd35b8884a9cc89dc90d59a8e96` 964–1026、3538–3573：raw 输出为软件像素格式，转换后 avcodec_send_frame；[NVEncCmd.cpp](https://github.com/rigaya/NVEnc/blob/master/NVEncCore/NVEncCmd.cpp) blob `d3722220e0e77001bf26d9528f1744518b6ef370` 检查未发现 CUDA IPC / external memory 命令入口。不将 master 审计冒充用户已安装的二进制实测。
+- [FFmpeg rawenc.c](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/rawenc.c) blob `97726db5993e7e640092a385f61c3a91da3b3ad6` 49–60：raw packet 使用 av_image_copy_to_buffer。[rampageX/FFmpeg hwcontext_vulkan.c](https://github.com/rampageX/FFmpeg/blob/master/libavutil/hwcontext_vulkan.c) blob `023b11224ea06c94d9d422840f047bb7c1d31867` 4088、4116、4160、4175：Win32 memory/semaphore handle 与 CUDA import 已实现，属于同一 FFmpeg 进程内硬件帧映射，不是 CLI IPC 协议。fork 的 release/9.1 ref 查询 404；未核实 Stable 具体底层源码快照，不把 master 等同于已安装 Stable。
+- [Vulkan External Memory/Synchronization](https://docs.vulkan.org/guide/latest/extensions/external.html)、[Win32 External Semaphore](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_external_semaphore_win32.html)：跨进程可导出/导入 Win32 资源句柄及同步对象，需验证实际格式、设备和 handle type。[CUDA Driver IPC](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__MEM.html) 明确 Windows 传统 IPC 有性能代价；[CUDA VMM](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__VA.html) 支持可共享分配句柄。[D3D11 CreateSharedHandle](https://learn.microsoft.com/en-us/windows/desktop/api/DXGI1_2/nf-dxgi1_2-idxgiresource1-createsharedhandle)、[OpenSharedResource1](https://learn.microsoft.com/en-us/windows/win32/api/d3d11_1/nf-d3d11_1-id3d11device1-opensharedresource1) 可共享资源，需 keyed mutex/fence 等同步。普通 NUT/Y4M/raw、RAM 共享内存或调整管道缓冲不能自动获得 GPU 资源。
+- [GStreamer 1.24](https://gstreamer.freedesktop.org/releases/1.24/) 已有 d3d11ipcsink/src，证明 Windows 跨进程 GPU 帧共享并非理论空想，但现有 FFmpeg/NVEncC CLI 无配套端点；不引入新框架或替换现有算法。
+- NVEncCore.cpp 3010–3138，特别 3131、3136：上游 master 固定 NGX_TRUEHDR 在 NVVFX_FRAME_GENERATION 前；NVEncC 文档/issue #758 确认命令行顺序不决定滤镜顺序。FGS 需要 SDR VFG→TrueHDR；简单合并命令会改变处理顺序、位深及色彩语义，不作为等价优化。简单插帧直接 NVEncC 编码在工具层可行，但会替换 FGS 编码/颗粒/时间轴及封装路线，不在 G07 擅自实施。
+
+### 14.3 成本、保护和重启条件
+
+- 3840×2160 4:2:0 8-bit 每帧 12,441,600 B，60fps 单边界有效载荷 746,496,000 B/s；10-bit 使用16-bit存储每帧 24,883,200 B，60fps 为 1,492,992,000 B/s。两条 10-bit 60fps 边界理论总有效载荷 2,985,984,000 B/s；不代表 FGS 当前三进程链的实际位深/帧率组合、PCIe 实际计数或性能瓶颈。没有实机吞吐数据，不宣称 GPU IPC 加速比。
+- 若以后立项 IPC：两端需要兼容的可共享 GPU surface pool、GPU UUID/LUID、格式/plane/pitch/offset、内存句柄与同步句柄导出及导入（Win32 NT handle 正确复制和关闭），有界 ring slot 及 ready/release 同步，保持帧序、PTS/duration/timebase、颜色/范围/HDR、音频原有时钟。禁止生产者在消费者/NVENC 尚持有帧时复用。4K 8槽 NV12/P010 有效载荷约 99.53/199.07 MB，不含 pitch 对齐、额外缓存或驱动开销；不能用指针地址直接跨进程。EOF 必须 drain 全部槽及编码 flush，异常退出、取消、超时、设备丢失时解除等待并释放资源，回归 #813 短片尾帧。
+- 当前不具备无需修改端点或替换已验收处理路线的可实施 GPU IPC 方案。G07 静态可行性研究完成，生产接入 Deferred；未写 IPC 原型、未执行 GPU/Windows 实测、不改 FGS/FFmpeg/NVEncC、不创建分支/PR、不触发 CI。无需用户实机验证理论不可接入的路线。重启条件：出现可兼容的两端 GPU IPC 接口，或 G08/实际测量确认主机传输严重限制吞吐且用户明确批准底层改造；先单文件短片验证帧及时间轴、取消和尾帧，再扩大矩阵。
+- 后续 G08 优先读取现有 G01/G02/G03/G04/G05/G06 与 vidpipe 证据，区分 GPU 滤镜、主机传输、NVENC 编码及回压。只在仍有未知的关键瓶颈时安排单文件 A/B；编码参数、源、位深、色彩、时间轴及输出验证不变。标准 FFmpeg/NVEncC CLI 可见计时不等于 NVENC API submit/wait/flush 精确拆分；若需要上游修改，先讨论。
+- 本总卡为本地更新交付，尚未推送 master；不改变发行版本。
+
+
+## 15. G08a K7M4 · NVENC Surface / Delay（2026-11-29）
+
+- 用户同意 G07 Deferred，继续 G08。完整读取 v5.1.11 整合包内部 AGENTS、原总卡及 G07 本地更新，SOURCE_BUILD_INFO 基线 d70dbeace933baa295cf251b2b0480fca7a9df1f，AGENTS/TODO LF blob 与此前 master 查询一致。G07 文档尚未推送；保留历史已验收生产源码不改。
+- 既有证据：G04a P01 92.9026 FPS（纯 NVENC 对照）、G04a K6P3 Plate 直通82.7985、G04b Normalized LUT+Plate 80.2645、G06a HLG 无 Plate 84.5738。不同输入/处理图仅用于筛选研究方向；未证明 NVENC 或管道是唯一瓶颈。
+- 生产 NativeHevcCore.cs:1129–1159，BridgeEnvironmentCore.cs:585–636，NativeAv1Core.cs:320–340：FGS 已有 preset、multipass、lookahead、AQ、B frame、SFE 等质量配置及能力判断；搜索现有 .NET 代码未发现显式 surfaces/delay。保留这些质量设置和既有 Vulkan/CUDA 图。
+- 核实实际历史 Stable 构建版本 9.1.git-FGS-47b92841e33b-20261122 对应 [nvenc.c](https://github.com/rampageX/FFmpeg/blob/47b92841e33b/libavcodec/nvenc.c) blob 6e7331405f379f754d4897755a7e3f697744a873，975–1015、1091–1110、1747、2617–2655、2717–2728，以及 nvenc_hevc.c blob 94ba34c48b43289184974979219412876cf9b53e 85/95 和 nvenc.h 41。B4 时 frameIntervalP=5，LA16/27/32 的自动 surfaces 26/37/42，默认 async_depth=surfaces-1，LA 上限 min(surfaces,delay)-frameIntervalP-4。输出门槛按 ready+pending 与 delay 比较，flush 绕过正常门槛。最大64个注册帧；该构建源码 enableEncodeAsync=0，nvEncLockBitstream doNotWait=0；CLI delay 并不启用 SDK 异步模式。NVIDIA SDK 13.1 编码指南建议合理缓冲，但不把增加缓冲视为已证实加速。
+- A_AUTO 自动26/25（按上游公式、须实机核对），B_POOL40_DELAY31（显式40/31，理论保持 LA16，增加资源重叠窗口）。预计最多额外14个 P010 帧有效载荷约332 MiB，非实际额外显存保证。只测固定 4K30、12s、360帧、SDR BT.709 Limited、HEVC Main10 P5 HQ VBR25M/max50M/buf100M、QRES、LA16、AQ8、B4 middle、Temporal AQ off、SFE disabled、1080p Kodak Plate 35% bilinear 至4K，双 Vulkan 标志→CUDA。自动生成单一源（AAC 音轨），可手动指定；不重复历史矩阵、不替换正式编码参数。
+- G08a K7M4 首轮一个素材一对 A/B。确认 LA16、GPU interop、独立解码360帧、色彩/位深、音轨、stream/packet hash、PTS/DTS/duration 及 decoded framemd5 签名；差异停测待审，首轮增益<3% 停止；否则交替重复至3对，中位增益≥5% 且每对正收益才入围。采样 progress 时间戳及可选 nvidia-smi 利用率/显存；不把外部计时当作 API submit/wait/flush 拆分。
+- 交付 FGS_G08a_K7M4_Test.zip；BAT 无 BOM、Python 标准库、固定依赖自动定位、子进程参数数组、报告路径特殊字符测试。已通过 Python 语法、Linux 模拟子进程/progress/签名比较及 ZIP 完整性检查。无 Windows/RTX 4080 实测，首测输出差异、实际性能和显存待回传。G08 未结项，未修改 FGS/FFmpeg/NVEncC 源码、未创建分支/PR、未触发 CI。本总卡为本地更新，未推送。
+
+### 15.1 G08a T9C2 测试夹具修正
+
+- Results_G08a_20261129_155545_920ae5：A_AUTO 退出0，360帧/360视频包，12秒、HEVC Main10、4K30、TV/BT.709 matrix、563音频包；日志确认 Vulkan→CUDA、LA16，FFmpeg progress 85.08 FPS，elapsed 4.23s。合成源与输出均缺 primaries/transfer，旧夹具在严格色彩验收中断，B 未执行，不能计算候选收益。
+- T9C2 只修独立夹具：合成源 H.264 与 A/B HEVC 输出分别使用 metadata BSF 指定 BT.709 Limited VUI；如上一轮源仍在同目录且 SHA256 一致，先无重编码重封装修复合成源；否则重新生成。保留图、编码参数、严格标签/解码检查及筛选阈值；A/B 使用同样 BSF 并重新计时。保存具体不匹配字段及验收前计时。BAT 无 BOM、随机后缀。Python 编译及 ZIP 完整性检查通过；本地软件编码验证两个 metadata BSF 均能正确写出标签，未运行 Windows GPU。不是生产标签修复，不改变生产媒体准入；G08 未结项，不推送仓库。
+
+
+### 15.2 G08a T9C2 实机验收与关闭（2026-11-29）
+
+- 证据包 `Results_G08a_20261129_160136_3c6598.zip`；RTX 4080、617.14、Stable `9.1.git-FGS-47b92841e33b-20261122`，FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`。源与 Plate 在 A/B 完全相同；双 Vulkan flags、1080p Plate→4K bilinear、35% overlay、P010→CUDA、HEVC Main10 P5 HQ VBR25M、LA16、B4、QRES、SFE disabled。T9C2 夹具色彩标签修正成功，不是生产代码变更。
+- A_AUTO：360帧 / 4.8240189s = 74.62657 FPS；B_POOL40_DELAY31：360帧 / 4.8688231s = 73.93984 FPS；端到端收益 -0.92023%。FFmpeg 自身末尾 elapsed 4.25/4.23s，均约85 FPS；与外部全任务时间口径不同。采样峰值全卡显存3548/3746 MiB（+198 MiB），活跃阶段 NVENC 采样均52%，不能据此推断双引擎分配或唯一瓶颈。首次 progress 1.182413/1.220329s；非实际首包延迟。
+- 两组输出均40,955,180 B，360视频包、563 AAC 音频包。独立比较两份 ffprobe JSON 的 streams 和 packets 数组完全相同（含包 SHA256、PTS/DTS/duration）；独立解码 framemd5 全文完全一致（360帧）；4K30 Main10 BT.709 Limited，LA16，日志确认 Vulkan→CUDA，未发现解码错误。未对完整容器文件作 SHA256 比对，不宣称容器逐字节一致。
+- `summary.json` 状态 `first_pair_no_clear_gain`，按预设3%筛选阈值停止。单对短片仅足以淘汰本候选，不是统计显著减速证据，也不排除其它编码配置/素材存在差异。没有依据继续扩大同候选矩阵。自动 surfaces/delay 保留，不改已验收生产质量参数、GUI/CLI 或底层工具。
+- G08a 候选关闭；G08 不安排额外无证据参数扫掠，生产接入关闭；NVENC submit/wait/flush API 级精确计时尚未完成，现有外部日志无法分离，作为 Deferred 记录。重启条件：实际生产链出现可复现的编码背压瓶颈、有新的低风险等价优化机制，或获用户授权进行底层测量/改造。G09 先汇总既有验收证据、补齐 G00/G01 未覆盖的必要审计，再只对缺失关键证据安排实机，不重跑已通过组合。
+- 本总卡仅本地更新，未推送 GitHub；未修改 FGS/FFmpeg/NVEncC、未创建分支或 PR、未触发 CI。建议进入 G09。
+
+
+## 16. G09a · 综合审计与缺口补证（2026-11-29）
+
+### 16.1 基线、源码与静态检查
+
+- 重新解开用户提供的 `FilmGrain_Studio_v5.1.11_Release_and_Source.zip`，SOURCE_BUILD_INFO 指向 `d70dbeace933baa295cf251b2b0480fca7a9df1f`。Stable 主 EXE 实测 SHA256 `0360b8cfa934dba1670c4d9b63ddabb5eb3fc3bb6c7edcecf696f64b982df233`，与源码包记录一致。
+- 完整读取包内 AGENTS.md 与本地 G08 结项总卡。AGENTS、仓库原 TODO 及下列五个关键 C# 文件的 LF Git blob 与本轮 master 读取一致：NativeHevcCore `b150175363e2735035b0e96036bfc2709da58f8f`、Studio_NET_Preview `df7bdbfe2384ef1634151f59257b4714e0be4953`、LutCatalogCore `bd6ef95bc35689cb86176dae3c9a5eab09211d51`、SharedHdrPreprocessCore `d9902b0919b302d17dfc59330de3f6713f932bf3`、InterpolationFrameRateCore `6e0c6559874ab48617dedc33960056f080e772da`。AGENTS/TODO 分别 `d7d86617de3e0cdf741d65242cf8527f74b10175` / `57d472323f585817e772b03c7d8d38c607fa02ba`。分支查询仅见 master；本地 G07/G08 记录尚未写回远程。正式 Release 使用 windows-2022 runner；远程附件逐项清单本轮未核实。
+- 在正式源码执行 `python tests/r05/verify_source_contract.py` 通过：GUI 入口及计划空间检查、7/7 合成 FFV1 阶段分类。此为静态契约，不是 Windows CLR 或 GPU 执行。扫描所有 BAT/CMD/VBS/PS1 的 BOM 及 PS1 四种弯引号，发现仅归档 `tests/archive/Test_FilmBorderClassicVisual.ps1` 缺 UTF-8 BOM；未见生产/现行测试脚本 BOM 异常或 PS1 弯引号。归档问题记录，不擅改历史文件。
+
+### 16.2 关键路线与验收证据复用
+
+| 路线 | 已有证据（总卡） | 本轮处理 |
+| --- | --- | --- |
+| G04 CPU LUT + Plate / GPU Normalized + Plate / 独立 GPU LUT | §8.3、§9.4–9.9；真实 1080p/4K 视觉、32/108 帧级传输证据按各独立实验原记录；生产 M4P6 | 不重复画质或吞吐矩阵 |
+| G06 HDR→SDR 无 Plate / 同尺寸 / 缩放 Plate | §10.6–10.8；4K PQ59.94、宽银幕 HLG、非默认曲线、取消及同步；独立 §10.0–10.5 | 不重复 |
+| G02/G03c FRUC Vulkan + Plate | §11.5；PQ/HLG 保留、SDR/HDR→SDR、8/10bit、缺失标签、PC/TV、50 VFR TS→100fps 保留偏移 | 不重复 |
+| G05 Digital Grain | §13.1；4K 23.98/24p、1080p PC/TV、缺失标签、LUT+Digital Grain 旧图、四项队列、画面及同步 | 补正式 v5.1.11 四档预览、实际运行取消和 hook 清理 |
+| S4 边框 / 外扩、旧 CPU 路线、AV1 / NVEncC FRUC | §10.7–10.8、S4 审计文档、G05d LUT 保护回归 | 保留原保护，按现有证据不重跑 |
+| G07/G08 | §14、§15.2 | 无适合接入的方案，保持默认，Deferred 条件不变 |
+
+本轮 G04–G06/G02 历史证据使用已有总卡的追溯记录，不声称重新读取所有原始历史 ZIP；原始历史回包未在当前容器挂载。G01 原定统一全量矩阵（全部处理项、同参三轮、4K30/60 和 1080p 对照）未完整执行。已经取得专项 A/B 与生产验收，不将不同素材、编码图、计时口径的结果拼成一个总加速比。G00 全路线矩阵同样不冒称完成。若后续需要完整可复现全量性能报告，另行明确范围；不为形式上的矩阵关闭重复用户已通过测试。
+
+### 16.3 现有边界与发现（不改源码）
+
+- `FilmGrain_BridgeRequestPreparationCore.cs:281–283`：AV1、HEVC/H.264、CPU 编码由统一准备器分派。README 356–362 普通 EXE 命令行只导入文件、不自动编码；TrueHDR 另有专用 CLI（README 107），不把归档 Legacy BAT 当作现行普通编码 CLI。G09 无须伪造普通编码 CLI 实机验收。
+- `FilmGrain_LutCatalogCore.cs:121–153` 与 `FilmGrain_SharedHdrPreprocessCore.cs:174–187`：G04/G06 保留早期验证范围，包括 RTX 4080 精确型号、输入范围/颜色、SAR 等。G04 GPU Normalized 的 Signal 常量及 NativeHevcCore 769–770 明确写 BT.709 Limited；直接删除限制会改变部分输入的色彩语义。G02c 使用 FrucBaseEligible；G05d 不限制源位深、PC/TV、缺标签或固定 GPU 型号（保留真实格式及能力保护）。按 AGENTS 的生产准入原则记录 G04/G06 未统一之处；不在结项审计无证据扩大，不把保护路线称为执行错误。若另立扩大适用范围任务，先拆分纯传输与色彩算法、证明等价并独立测试。
+- `NativeHevcCore.cs:464–488,650–667,756–791,822–865,1796–1839`：G05d 限普通 SDR HEVC Digital Grain；实际正式输出 hook 经 P010→CUDA，采样图保留下载；两项 Vulkan 标志未全局推广。暂存 hook 由计划接管，准备失败 finally 删除。`BridgeExecutionCore.cs:465–519,931–948`：取消/失败删除输出（诊断留存例外不适用于取消），finally 清理计划临时文件；普通清理函数捕获删除异常，故需实际补证。`Test_G05d_DigitalGrain.ps1` 包含实际计划构建、特殊字符路径、hook 所有权和显式清理契约；未在本 Linux 环境执行 Windows 反射测试。
+- `NativeGrainPreviewForm.cs:286–336`：四档颗粒预览复用正式准备器，逐档真实强度，执行工作目录与 hook 匹配，finally 清理。`Av1GrainTableSelectionCore.cs:1652–1660`：PreviewArguments 改为双轨 FFV1；不使用最终 CUDA 帧直接交给软件编码。README 143、161 明确四档预览与独立高级实时预览的区别。G05d 发布记录未单独覆盖正式版四档预览或运行中取消；优先补齐此项，而非再次做所有路线的编码。
+
+### 16.4 唯一新增实机用例（G09a）
+
+- 使用原 v5.1.11，无替换 EXE、无新依赖。4080 / Stable；选一个有音轨、非全黑、长度足以取消的 4K SDR 视频（尽量 1 分钟或更长）；原帧率、HEVC NVENC、Digital Grain 55，其它处理关闭（LUT/CC/插帧/硬解/边框/字幕/缩放裁剪）。在颗粒强度下方先确认 `Digital Grain · GPU → CUDA 直通`。若无此提示，不启动任务，先回传截图。
+- 同一素材打开**四档颗粒预览**（不是高级实时预览），确认四档正常显示、选择的强度可正确应用，关闭窗口无错误。若失败即停止，回传错误详情。
+- 回到主界面保持 Digital Grain 55，取消截取限制或设足够长，开始编码；进度实际运行后取消。确认任务结束、无该任务残留 FFmpeg、无新增 `__FGS_G05D_*.hook`（源视频所在目录）、无该次未完成输出。已有文件不删除。回传该次完整任务日志和四档/清理观察即可，不要求重新跑正常完成、HDR、FRUC、LUT、S4 或 T600。
+- 成功后登记证据，再判断 G09 是否可以按专项验收范围收尾；若失败，仅针对实际错误定位。G00/G01 未完成的广义交付范围保留记录，不强行宣布全量完成。未修改生产源码，未编译、未触发 Windows CI、未创建分支/PR、未发布。总卡为本地更新。
+
+
+### 16.5 G09a 正式版补证与专项结项（2026-11-29）
+
+- 证据：`SnowShot_2026-11-29_16-17-05.png`、`粘贴的文本 (1)(20261129-081759).txt`，用户确认“一切正常”。四档像素颗粒预览 0.15/0.40/0.70/1.00 均正常显示，强度梯度可见；交互应用及清理以用户观察为依据，不由截图单独证明。
+- v5.1.11 .NET Stable / RTX 4080，2160p SDR 23.98 AV1 215 秒，8-bit BT.709 TV、AAC。路径含 `& ( ) ^ % !`。实际测试保留截取功能，先无损裁剪约 30.03 秒，再走正式 HEVC 编码核心，而非整片编码。日志明确 G05d GPU/P010/Vulkan -> CUDA、strength=55，P5/HQ/LA16/B4、Main10、AAC copy。PID 34440 收到取消，进程退出 1，runner `exit_code=1 cancelled=1`，任务耗时 3.343 秒（日志 106–112 行）。用户确认清理正常；日志无独立文件系统残留清单，不冒称已自动检查全部目录。hook 此次位于预览工作目录。
+- 随后同源 8 秒截取约 8.010884 秒重新执行相同 G05d 图，Main10/P010 BT.709 TV，PID 36652 正常退出，`exit_code=0 cancelled=0`，任务耗时 3.306 秒（日志 167–220 行）。取消后重新执行通过，无需新增测试矩阵。此次未独立复测不截取的长任务，不将截取路线当作整片实测。
+- G09a 补证通过；结合 §16.1–16.3 既有证据，按已验收专项范围关闭 G09 和本轮 Deep Dig。保持 v5.1.11 生产基线，无新 EXE、版本升级或重复发布。G00/G01 广义全路线/统一三轮基准 Deferred；G03b、FGSIM、G07 生产 GPU IPC、G08 API 级背压计时仍保留各自重启条件。G04/G06 早期严格准入边界是后续独立扩展候选，须先证明色彩/范围/SAR 等价并遵守 AGENTS，不删除现有保护。
+- 总卡本地归档，尚未写回 GitHub；未修改生产源码、未创建分支/PR、未触发 CI。本轮不要求用户再做实机测试。

@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "case_id": "G02c",
+      "work_package": "RL-R00",
+      "kind": "contract",
+      "evidence": "L1",
+      "source": [
+        "G02c"
+      ],
+      "script": "Test_G02c_FrucPlate.ps1",
+      "expected": "PASS G02c",
+      "route": "FRUC and Plate",
+      "timeout_seconds": 120,
+      "prerequisites": [],
+      "gpu": false
+    },
+    {
+      "case_id": "G04c",
+      "work_package": "RL-R00",
+      "kind": "contract",
+      "evidence": "L1",
+      "source": [
+        "G04c"
+      ],
+      "script": "Test_G04c_GpuLut.ps1",
+      "expected": "PASS G04c",
+      "route": "LUT and Plate",
+      "timeout_seconds": 120,
+      "prerequisites": [],
+      "gpu": false
+    },
+    {
+      "case_id": "G05d",
+      "work_package": "RL-R00",
+      "kind": "contract",
+      "evidence": "L1",
+      "source": [
+        "G05d"
+      ],
+      "script": "Test_G05d_DigitalGrain.ps1",
+      "expected": "PASS G05d",
+      "route": "Digital Grain",
+      "timeout_seconds": 120,
+      "prerequisites": [],
+      "gpu": false
+    },
+    {
+      "case_id": "G06c",
+      "work_package": "RL-R00",
+      "kind": "contract",
+      "evidence": "L1",
+      "source": [
+        "G06c"
+      ],
+      "script": "Test_G06c_HdrGpuDirect.ps1",
+      "expected": "PASS G06c",
+      "route": "HDR to SDR GPU",
+      "timeout_seconds": 120,
+      "prerequisites": [],
+      "gpu": false
+    }
+  ],
+  "runtime_defaults": {
+    "function_resolution": "1080p",
+    "function_seconds": 8,
+    "performance_resolution": "2160p",
+    "performance_seconds": 10,
+    "gpu_jobs": 1,
+    "temperature": {
+      "pause_c": 80,
+      "resume_c": 70,
+      "abort_c": 85,
+      "interval_seconds": 2,
+      "consecutive": 3,
+      "wait_seconds": 300
+    }
+  }
+}

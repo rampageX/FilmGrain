@@ -1,0 +1,60 @@
+name: FGS Route Liberation R00 Windows
+
+on:
+  push:
+    branches:
+      - test/route-liberation-r00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Runner unit tests and no-GPU plan
+        shell: cmd
+        run: |
+          python -m unittest discover -s tests/route_liberation -p test_runner.py -v
+          if errorlevel 1 exit /b 1
+          python tests/route_liberation/route_benchmark.py --plan-only --work-package RL-R00
+          if errorlevel 1 exit /b 1
+      - name: Build production core
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: Run existing production reflection contracts
+        shell: cmd
+        run: python tests/route_liberation/route_benchmark.py --exe FilmGrain_Studio.exe --work-package RL-R00 --jobs 2 --out RouteBenchmarkResults
+      - name: Upload contract diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RL_R00a_Contract_Results
+          path: RouteBenchmarkResults/*.zip
+          if-no-files-found: warn
+      - name: Prepare candidate and matching complete source
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R00a L1/L2 only; GPU and visual NOT_RUN') | Set-Content -LiteralPath RL_R00a_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R00a_M4Q7_Full_Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R00a_M4Q7.exe'
+      - name: Upload candidate and source
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RL_R00a_M4Q7_Test_and_Source
+          path: |
+            FilmGrain_Studio_RL_R00a_M4Q7.exe
+            FGS_RL_R00a_M4Q7_Full_Source.zip
+            RL_R00a_CI_PROOF.txt
+          if-no-files-found: error
+          retention-days: 14
