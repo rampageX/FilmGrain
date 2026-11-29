@@ -71,7 +71,7 @@
 
 ## 4. RL-R02 · 色彩兼容性及输出语义（9 项）
 
-状态：RL-R02b C04 共享策略及预览修复已提交，L1/L2 Windows CI 待确认。依赖 RL-R01 准入与色彩契约。
+状态：RL-R02b C04 共享策略及预览修复 L1/L2 PASS；人工 UI 待验。依赖 RL-R01 准入与色彩契约。
 
 | ID | 审查事项 | 处理及验收重点 |
 | --- | --- | --- |
@@ -150,7 +150,7 @@
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
 | RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
-| RL-R02 | 9 | C04 L0 已定位；R02b 修复及契约已提交，L1/L2 待确认；其他项待审查 | 1–2 轮 |
+| RL-R02 | 9 | C04 R02b L0/L1/L2 PASS；人工 UI 待验；其他项待审查 | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
 | RL-R05 | 1 + 回归 | TODO | 1 轮 |
@@ -325,3 +325,5 @@
 - 共享 `TryResolve` 不再改写显式 PRESERVE，已知不兼容组合返回具体失败原因；保留原 AUTO/SDR、隔行先旁路及 GPU FGSIM 显式保留。原请求字典不变。将生产策略拒绝提前至无损截取预览规划前，成功的截取仍按原始快照在切片探测后重新解析；AV1 不重编码不执行编码专用 HDR 检查。
 - GUI 状态继续使用公共解析器；调色/LUT/高级 GPU/边框预览统一区分失败和正常 SDR，含 x265 预览，捕获实际 SVP HDR 后端配置。README 与 CHANGELOG 同步。无滤镜图、上游依赖或硬件准入扩展。
 - `RouteRuntimeAdapter.SelfTest` 新增真实共享策略反射契约（PQ/HLG、三策略、编码器、FGSIM 开关、NVEncC FRUC/AI、SVP、FRUC Vulkan、PC/12bit、隔行、SDR、请求不变），直接调用生产准备入口检查整片和截取拒绝一致，AV1 copy 截取只规划不执行。Windows CI Q7M4 构建及全契约待确认；不记为实机/人工 UI PASS。
+
+- Q7M4 Windows CI [46267796932](https://github.com/rampageX/FilmGrain/actions/runs/46267796932) / 生产源码 `c5a925174012c9e237c053f453527afdd90c3145` 全部 PASS：Python 单测和计划、Windows 编译、包含 C04 的 RuntimeAdapter SelfTest、既有生产反射契约、Plate 生产图契约、完整源码打包。artifact `FGS_RL_R02b_Q7M4_Test_and_Source`（15313260138），合同诊断 15312881256。人工 UI 仅需一个 HDR 样本切换 H.264 NVENC + PRESERVE/AUTO 检查主界面状态和 LUT/调色预览错误；无需实际编码或重复 R01。可合并到下一轮 UI 验收，不阻塞下一阶段 L0 色彩/边框共享核心审查（B01/B02/B03/B07）。不扩大 NVEncC/SVP 格式能力；GPU 验收 NOT_RUN。
