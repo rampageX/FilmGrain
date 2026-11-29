@@ -475,3 +475,4 @@
 
 ### RL-R03e · A08c · Q6M8
 - L0：ResizeCore 已将前/后实际 Crop 放入 resize.Prefix，并清空 frame.Filter；Plate 使用 resize.Width/Height。仅当共享判定确认实际 Crop 已消化、无残余 frame.Filter、非黑边时，放开既有 A08 CUDA 尾链。保持 Resize/Crop/Plate 算法及顺序，实际滤镜图契约比较能力开关，覆盖前剪裁、后剪裁、奇数偏移的 4:4:4 路线，保留 Crop-only 与黑边限制。先同一 1080p AV1 -> Lanczos 720p -> 后剪裁 L8/T12/R8/B12 -> Plate 80%，预判 1264x696 CUDA 直通，编码 8 秒。Windows CI 待验。
+- L2 PASS：Windows run 46289539424、生产 851746ad4cf7dd93cf27ea746a31c5f02dbb3587，编译及全部生产契约通过；Artifact 15321219298，SHA256 042a24a6db4185f19b7e1333b9ce41a12d2fadd1e575db80f5840ea9f3f0c83d。内部 EXE hash 尚未独立下载复核。用户已下载 Q6M8，下一步后剪裁单文件预判+L3；A08c 未关闭。
