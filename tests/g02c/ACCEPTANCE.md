@@ -1,4 +1,4 @@
-# G02/G03c · R7K2 实机验收（Windows CI 通过后执行）
+# G02/G03c · J4N8 实机验收（Windows CI 通过后执行）
 
 基线 v5.1.09；只替换 FGS 主 EXE。先备份原 EXE，候选 EXE 改名为 FilmGrain_Studio.exe。不要更新配置或其它运行时。使用本次 A/B 已测试的 Stable / Master FFmpeg，先测 Stable；不要求 T600 重复测试。
 

@@ -11,7 +11,7 @@ public static class G02cAudit {
     const string Flags=",disable_multiplane=1,disable_host_image_copy=1";
     const string Cuda=",hwupload=derive_device=cuda";
     static void Must(bool b,string msg){if(!b)throw new Exception(msg);}
-    static void Set(object o,string n,object v){o.GetType().GetField(n).SetValue(o,v);}
+    static void Set(object o,string n,object v){o.GetType().GetField(n,M).SetValue(o,v);}
     static void Prop(object o,string n,object v){o.GetType().GetProperty(n,M).SetValue(o,v,null);}
     static string Graph(List<string> a){return a[a.IndexOf("-filter_complex")+1];}
     static List<string> Args(string input,string graph){return new List<string>{"-init_hw_device","vulkan=vk:NVIDIA","-filter_hw_device","vk","-i",input,"-stream_loop","-1","-t","6","-i",@"D:\Film_Grain\颗粒 & ( ) ^ % !.mov","-filter_complex",graph,"-map","[vout]","-map","0:a?","-c:v","hevc_nvenc","-pix_fmt","p010le","-profile:v","main10","-fps_mode:v","passthrough","-t","6","-c:a","copy","out.mkv"};}
@@ -32,7 +32,14 @@ public static class G02cAudit {
         }
         Prop(c,"GpuName","NVIDIA T600");Must(route()==0,"Unverified GPU admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         Prop(c,"FrucEvidence","grid_supported=1,2,4,8");Must(route()==0,"Unverified auto grid admitted");s["FG_FRUC_GRID"]="4";Must(route()==1,"Explicit grid 4 rejected");s["FG_FRUC_GRID"]="auto";Prop(c,"FrucEvidence","grid_supported=1,2,4");
-        Set(m,"FieldOrder","tt");Must(route()==0,"Interlace admitted");Set(m,"FieldOrder","progressive");
+        var evidence=a.GetType(ns+"MediaProbeCore",true).GetMethod("ParseFrameFieldEvidence",F);
+        Func<string,bool> progressive=delegate(string frames){object[] p={frames,false};string order=(string)evidence.Invoke(null,p);return (bool)p[1]&&order=="";};
+        Must(progressive("0,0\n0,0\n0,0"),"Positive progressive sample rejected");
+        Must(!progressive("0,0\n0,0")&&!progressive("0,0\n1,1\n0,0")&&!progressive("unknown\n"),"Incomplete or mixed frame sample admitted");
+        object[] fields={"1,1\n1,1\n1,1\n0,0",false};Must((string)evidence.Invoke(null,fields)=="tt"&&!(bool)fields[1],"Existing interlaced detection changed");
+        Set(m,"FieldOrder","");Must(route()==0,"Unprobed field order admitted");Set(m,"ProgressiveFrameEvidence",true);Must(route()==1,"Probed progressive clip rejected");
+        Set(m,"FieldOrder","unknown");Must(route()==1,"Probed progressive unknown stream tag rejected");
+        Set(m,"FieldOrder","tt");Must(route()==0,"Interlace admitted despite evidence");Set(m,"ProgressiveFrameEvidence",false);Set(m,"FieldOrder","progressive");
         Set(m,"PixelFormat","yuv420p");Must(route()==0,"Unverified depth admitted");Set(m,"PixelFormat","yuv420p10le");
         Set(m,"ColorRange","pc");Must(route()==0,"Full range admitted");Set(m,"ColorRange","tv");
         Set(m,"ColorPrimaries","unknown");Must(route()==0,"Unknown primaries admitted");Set(m,"ColorPrimaries","bt709");

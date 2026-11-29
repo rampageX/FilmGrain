@@ -259,3 +259,7 @@ G00 下一步：逐条追踪入口、共享 helper、执行器和最终参数，
 ### 11.2 G02/G03c R7K2 候选修正（2026-11-29）
 
 - Q8M6 Windows CI 通过；实机 Fast/Medium 常规编码成功，但 Medium AUTO 与手动 grid 4 均未实际启用直通，不能结项。源码确认原普通路线的 FPS SOURCE/KEEP 条件错误用于 FRUC；FRUC 分支已先于 AUTO FPS 分支处理。R7K2 仅对 FRUC 接纳合法 AUTO，保留 G04/G06 原限制与所有图形变换及其它保护条件；增加回退原因日志及 GUI AUTO 契约。实际用户状态仍需日志确认，不声称已确定唯一回退原因。待 Windows CI 与 GPU 实测。
+
+### 11.3 G02/G03c J4N8 候选修正（2026-11-29）
+
+- R7K2 实机 HDR 30→60、1080p Plate、Medium AUTO 解析 grid 4，编码成功（11.546 秒）但资格日志明确为 field_order 为空。现有 MediaProbeCore 的帧级探测仅返回隔行结果，未记录逐行帧证据，不能断言原始容器一定有场序而裁剪丢失。J4N8 复用已有探测，至少 3 帧有效且全部逐行时才记录独立证据；仅 G02c 消费该证据，不更改 FieldOrder、隔行判定、G04/G06 资格或任何滤镜链。缺失证据、混合场序及明确隔行仍不放行。增加契约覆盖。待 Windows CI 和实机验收。

@@ -91,7 +91,8 @@ namespace FilmGrainStudioPreview
         {
             reason="";
             if(m==null||!m.HasVideo){reason="missing video probe";return Standard;}
-            if(m.IsInterlaced||m.FieldOrder!="progressive"){reason="field_order="+m.FieldOrder;return Standard;}
+            bool progressive=m.FieldOrder=="progressive"||((string.IsNullOrWhiteSpace(m.FieldOrder)||m.FieldOrder=="unknown")&&m.ProgressiveFrameEvidence);
+            if(m.IsInterlaced||!progressive){reason="field_order="+m.FieldOrder+"; progressive_frame_evidence="+m.ProgressiveFrameEvidence;return Standard;}
             if(m.Width<8||m.Height<8||((m.Width|m.Height)&1)!=0||pw<8||ph<8||((pw|ph)&1)!=0){reason="source or Plate dimensions";return Standard;}
             if(m.ColorRange!="tv"||!(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le")){reason="range="+m.ColorRange+"; pix_fmt="+m.PixelFormat;return Standard;}
             if(!(m.SampleAspectRatio=="1:1"||m.SampleAspectRatio=="0:1"||m.SampleAspectRatio=="N/A"||string.IsNullOrEmpty(m.SampleAspectRatio))){reason="SAR="+m.SampleAspectRatio;return Standard;}
