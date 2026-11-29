@@ -418,6 +418,8 @@ public static class RouteRuntimeAdapter {
         var seek=Static("MainForm","AddPicturePreviewArguments",3);
         foreach(string[] tags in new[]{
             new[]{"bt470bg","bt470bg","bt470bg","bt470bg","bt470bg","bt470bg"},
+            new[]{"bt470bg","bt470m","bt470m","bt470bg","bt470m","bt470m"},
+            new[]{"smpte170m","bt470m","bt470m","smpte170m","bt470m","bt470m"},
             new[]{"smpte170m","smpte170m","smpte170m","smpte170m","smpte170m","smpte170m"},
             new[]{"bt470bg","unknown","unspecified","bt470bg","bt709","bt709"},
             new[]{"unknown","","unspecified","bt709","bt709","bt709"},

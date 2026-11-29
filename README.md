@@ -207,7 +207,7 @@ S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Pl
 
 **v5.0.81**：HEVC NVENC 可将 OpenSVPFlow（GPU16／CPU10）或 NVEncC AI FrameGen 与胶片边框组合编码。支持已验证的 SDR BT.709 TV Limited、HDR PQ／HLG BT.2020 TV Limited，静态／动态边框、预装及自定义样式；插帧后由 Vulkan/libplacebo 合成并送往 CUDA/NVENC。HDR NVEncC AI 要求包含上游 #811 的 NVEncC 构建。PC Full Range 暂不支持，详见 [TODO](docs/todo/FGS_FGB02_Full_Range_TODO.md)。不满足格式或 GPU 管线要求时显示中文原因，任务运行中失败也显示警告，不自动改走 CPU 边框。该版本的 AV1 边框、FRUC Vulkan＋边框、HDR→SDR 边框当时尚未开放。
 
-RL-R02l 候选：普通边框设置及高级 GPU 预览支持 BT.601 PAL/NTSC 及常见 YUV 缺失色彩标签素材。按每项实际标签转换到 BT.709 TV P10，缺失项使用项目默认解释并记录日志，首帧与 seek 共用滤镜。只改变预览，不开放新的编码或外扩组合。
+RL-R02m 候选：普通边框设置及高级 GPU 预览支持 BT.601 PAL/NTSC（含 BT.470M 原色和传输特性）及常见 YUV 缺失色彩标签素材。按每项实际标签转换到 BT.709 TV P10，缺失项使用项目默认解释并记录日志，首帧与 seek 共用滤镜。只改变预览，不开放新的编码或外扩组合。
 
 RL-R02j 候选：PC BT.709 SDR 8/10-bit 4:2:0 普通胶片边框设置和高级 GPU 预览使用真实 10-bit TV 显示抽帧，首帧与 seek 一致，不改变编码输出范围。需 FFmpeg zscale；GPU/UI 待验。
 

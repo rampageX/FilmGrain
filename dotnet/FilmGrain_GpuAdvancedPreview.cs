@@ -858,8 +858,8 @@ namespace FilmGrainStudioPreview
             string matrix=SdrPreviewTag(media.ColorSpace),primaries=SdrPreviewTag(media.ColorPrimaries),
                 transfer=SdrPreviewTag(media.ColorTransfer);
             if((matrix!="bt709" && matrix!="bt470bg" && matrix!="smpte170m") ||
-               (primaries!="bt709" && primaries!="bt470bg" && primaries!="smpte170m") ||
-               (transfer!="bt709" && transfer!="bt470bg" && transfer!="smpte170m"))return false;
+               (primaries!="bt709" && primaries!="bt470bg" && primaries!="smpte170m" && primaries!="bt470m") ||
+               (transfer!="bt709" && transfer!="bt470bg" && transfer!="smpte170m" && transfer!="bt470m"))return false;
             if(!G04cLutCore.HasDefaults(media) && matrix=="bt709" && primaries=="bt709" && transfer=="bt709")return false;
             if(!MissingSdrPreviewTag(media.ColorRange) && media.ColorRange!="pc" && media.ColorRange!="tv")return false;
             string pix=media.PixelFormat??"";
