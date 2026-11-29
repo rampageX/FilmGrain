@@ -97,7 +97,7 @@
 | A09 | G02/G03c FRUC + Plate 组合限制 | 复用已验收 FRUC 图及双端直通 |
 | A10 | Digital Grain 仅普通 SDR HEVC | HDR/AV1/H.264 按真实格式及画质支持分别核查 |
 | A11 | Digital Grain + LUT/调色/插帧/字幕/边框/硬解 | 按顺序及共享 GPU 图扩展 |
-| A12 | 额外像素颗粒混合强度限制 | 核对混合公式，研究 GPU 内等价计算 |
+| A12 | 额外像素颗粒混合强度门槛 | 已核实不适用：`PixelGrainStrengthCore.Read` 固定返回100，历史选项已退役；不新增限制，不安排实机测试 |
 | A13 | GPU LUT 单独使用仍下载 | 尝试 Vulkan→CUDA 已验证互操作，不改 LUT 算法 |
 | A14 | HDR→SDR 算法路线差异 | 先复核 Mobius 等实际实现及原审计结论；已有 Vulkan 实现则直接关闭该项，不重复开发 |
 | B04 | 插帧边框与 Resize/LUT/调色/字幕组合 | 保留 S4 合成顺序及显示几何 |
@@ -186,6 +186,11 @@
 
 - R00c `19330bcfa5ccc104a8bee886399cb3858d507a03` Windows run 46245231251 通过。框架 L1/L2 已通过，真实 GPU、缓存等未完成事项继续单独记录。沿用已授权 test/route-liberation-r00 分支，不新增分支、PR 或正式发布。
 - A06：仅无 LUT 的普通 SDR Plate，独立于 Normalized LUT 的色彩门槛；原 Plate 图及其色彩处理不变，仅替换 Vulkan->CPU 末端为 CUDA。保持已验证 4080、P010-compatible 源格式、SAR、几何与组合保护。LUT 同时使用仍沿用旧门槛。明确未知标签的原常规图可能本来就补 BT.709 TV；本轮不改变其行为。A01/A02/A03(LUT)/A04/A05/A07 待后续。
-- E05 部分：Plate UI 使用独立 transport predicate；Digital/Plate/FRUC 额外像素混合强度非100%不再预报直通。仍保留实际执行日志作为最终证据。
+- E05 部分：Plate UI 使用独立 transport predicate，实际执行日志仍为最终证据。
 - 新增真实 NativeHevcCore 计划对比契约，PC/未知标签无 LUT 下只允许替换末端，禁止改变原 blend；负例保留。CI 待验收。
 - R01a 实机入口：仅选一个 <=12 秒 1080p SDR PC/未标注样本与 1080p Plate，使用原 v5.1.11 EXE 与候选 EXE 顺序执行，基线失败自动停止；返回 Results_RL_Batch ZIP，输出视频留本地供人工比较。工具自动定位已知 Python、FFmpeg、基线路径，缺少资产才选择。首次真实 GPU 适配器也在此轮验证，若适配器/封装校验失败不据此宣称生产回归。GPU cache 继续关闭。用户实机轮次 0，当前未验收。
+
+### RL-R01a 修正记录
+
+- Windows run 46246119497 编译、runner、适配器通过，但 G04c 新增契约失败：Partial pixel blend admitted。下载结果包核对。重新读取生产 `PixelGrainStrengthCore.Read`，确认相对像素颗粒强度早已退役，始终返回100；旧保存值不会改变处理图。A12 审查项标为 Not applicable（已退役），E05 不再以该项为预判缺口。撤销多余检查，契约反而保证旧值不影响现有生产图。原先审计判断错误；不改真实 Plate strength。
+- A06 独立普通 Plate transport 变更仍保留。重新触发 CI，尚未通过实机。

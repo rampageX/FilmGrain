@@ -36,6 +36,14 @@ jobs:
       - name: Run existing production reflection contracts
         shell: cmd
         run: python tests/route_liberation/route_benchmark.py --exe FilmGrain_Studio.exe --work-package RL-R00 --jobs 2 --out RouteBenchmarkResults
+      - name: Print failed contract diagnostics
+        if: failure()
+        shell: powershell
+        run: |
+          Get-ChildItem -LiteralPath RouteBenchmarkResults -Recurse -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host $_.FullName
+            Get-Content -LiteralPath $_.FullName
+          }
       - name: RL-R01a actual production Plate graph contract
         shell: powershell
         run: |

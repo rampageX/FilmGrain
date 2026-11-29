@@ -37,7 +37,7 @@ public static class G04cAudit {
         }
         Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");
         s["FG_LUT_PATH"]="test.cube";Must(!plateOk(),"PC + LUT admitted");s.Remove("FG_LUT_PATH");
-        s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(!plateOk(),"Partial pixel blend admitted");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
+        s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(plateOk(),"Retired pixel-strength state must not alter route");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
         Prop(c,"GpuName","NVIDIA T600");Must(!plateOk(),"Unverified adapter admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         Set(m,"SampleAspectRatio","4:3");Must(!plateOk(),"SAR gate unexpectedly changed");Set(m,"SampleAspectRatio","1:1");
         Set(m,"ColorTransfer","smpte2084");Must(!plateOk(),"HDR admitted");Set(m,"ColorTransfer","bt709");

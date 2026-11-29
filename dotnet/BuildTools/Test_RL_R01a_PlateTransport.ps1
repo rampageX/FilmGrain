@@ -48,7 +48,7 @@ public static class RlPlateAudit {
     Must(Graph(now)==g.Substring(0,g.Length-tail.Length)+",hwupload=derive_device=cuda[vout]","Plate pixels or graph before transport changed");
     Must(old.Contains("-pix_fmt")&&!now.Contains("-pix_fmt")&&now.Contains("hevc_nvenc")&&now.Contains("main10")&&now.Contains("0:a?")&&now.Contains("copy"),"Encoder contract");
     Must(now[now.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"Device flags");
-    s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(!Graph(Plan(root,input,m,c,s)).EndsWith(",hwupload=derive_device=cuda[vout]"),"Partial strength direct");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
+    s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(Graph(Plan(root,input,m,c,s))==Graph(now),"Retired strength changed production graph");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
    }
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a pure Plate transport graph; actual GPU acceptance pending.");

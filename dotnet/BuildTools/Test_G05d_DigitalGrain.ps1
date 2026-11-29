@@ -36,7 +36,6 @@ public static class G05dAudit {
         foreach(var kv in new Dictionary<string,string>{{"FG_MODE","H264"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","FGSIM"},{"FG_SVP_INTERPOLATE","1"},{"FG_GPU_DECODE","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","DARK_STATIC"},{"FG_LUT_PATH","a.cube"}}){
             string old;bool had=s.TryGetValue(kv.Key,out old);s[kv.Key]=kv.Value;Must(why()!="","Protected graph admitted: "+kv.Key);if(had)s[kv.Key]=old;else s.Remove(kv.Key);
         }
-        s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(why()!="","Partial pixel blend admitted");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
         Set(m,"ColorTransfer","smpte2084");Must(why()!="","HDR admitted");Set(m,"ColorTransfer","");Set(m,"FieldOrder","tt");Must(why()!="","Interlaced graph admitted");Set(m,"FieldOrder","");
         // Real NativeHevcCore.TryPrepare call; fake tool files only to construct the plan, no GPU execution.
         string root=Path.Combine(Path.GetTempPath(),"FGS_G05d & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));

@@ -1798,7 +1798,6 @@ namespace FilmGrainStudioPreview
         {
             if(m==null||!m.HasVideo||frame==null||resize==null)return "media/geometry pending";
             if(Get(s,"FG_MODE")!="HEVC"||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
-            if(PixelGrainStrengthCore.Read(s)!=100)return "partial pixel-grain blend retained";
             if(c==null||!c.Ready||!c.HevcAvailable||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
             if(m.IsHdr)return "HDR grain/HDR-to-SDR graph retained";
