@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；其他 GPU 实测延期 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR L1/L2 PASS、L3 待验；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -286,3 +286,5 @@
 - L1：既有 G06c 反射契约扩大到 PC/TV 72 个图组合及格式/SAR 正反例，验证输入 signal、P010、输出 BT.709 TV、SAR 不强制归一、共享时间轴/元数据、CUDA 尾链及 CPU fallback。L2 Windows CI 待验收；L3 首测拟一个 PC PQ 8bit 1440x1080 SAR4:3 短样本，对照既有 Vulkan HDR→SDR 路线和直通，先确认实际图、比例、色彩及音频，不安排矩阵。12bit 等仅静态证据，未标实机 PASS。
 
 - 第一阶段 Windows CI 46260524950 / commit `6b0007328d1a1b0e80f28a7b5b9b1f448e75f64c` L1/L2 PASS。第二阶段仅扩充测试专用执行器及打包，生产核心不变：单一 1440x1080 PQ PC 8bit SAR4:3 6s FFV1+PCM 合成源（BT.709 图案转换为 BT.2020 PQ）；同一候选 EXE 实际硬件 probe 通过后，参考组仅在测试能力对象关闭 interop 资格，候选不修改能力。Spline 强制走 Vulkan，执行前包裹原生产 worker preparation 检查真实图及 range、双标志、传输，不命中即停止；编码后检查 BT.709 TV Main10、180帧、SAR、音频 packet hash、相对 PTS 及编码后 PSNR 初筛（非编码前精度证据）。用户比较 BASE/DIRECT 比例、色彩；本轮无 Plate，无 SDR 重测。测试脚本及打包 Windows CI 待验收；GPU/visual NOT_RUN。
+
+- 第二阶段 Windows CI 46260816955 / commit `9ee01e6d55e2b405dd314ed48568d69f56066578` 全部 PASS，artifact `FGS_RL_R01h_H8Q4_Test_and_Source`（15309644153）；生产核心、既有反射及 Plate 生产图契约、测试适配器和 runner 单测、打包均通过。本地 CPU 代理实际生成 6 秒源并确认 180 帧、PC PQ BT.2020、yuv420p、SAR 4:3、DAR 16:9。唯一下一步：用户运行 H8Q4 Smoke 单源 A/B，回传 Results_RL_Hdr ZIP 并确认色彩、比例；未做实机，A07/A04 HDR 未结项。12bit 仅静态/CPU 转换证据，未知 HDR range、422/444/16bit 保留旧路线。
