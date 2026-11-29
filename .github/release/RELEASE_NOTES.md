@@ -1,6 +1,6 @@
-# Film Grain Studio v5.1.09
+# Film Grain Studio v5.1.10
 
-- RTX 4080 符合条件的 HEVC Main10 HDR→SDR 路线支持 Vulkan→CUDA 双端 GPU 直通，适用于 Hable、Spline、BT.2390、无 Plate、同尺寸及 GPU 缩放 Plate。保留 bilinear、色调参数、时间轴及两个 Vulkan 标志；不扩大至插帧、边框、LUT 等未经验证的组合。
-- 颗粒选择界面显示实际尺寸及当前 GPU 直通／GPU 缩放／常规处理路线，不要求为宽银幕另制 Plate。
-- HDR→SDR 快捷高级设置新增 HDR 输入处理，与主高级设置同步；独立转换仍执行 HDR→SDR。
-- K8H3 Windows CI 及用户实机验收通过；G04 GPU/CPU LUT、S4 内外边框、FRUC、取消清理、特殊字符路径和音画同步回归通过。
+- HEVC NVENC + FRUC Vulkan + 普通扫描 Grain Plate：HDR 保留（PQ/HLG）启用 FRUC → Plate → CUDA 双段 GPU 直通；SDR 与 HDR→SDR 启用 Plate → CUDA 尾段直通，保留原 NV12→P010 转换与 HDR 色调映射。
+- 同尺寸 Plate 及双向 GPU bilinear 缩放均适用；保留原编码参数、色彩策略、帧率和音画时间轴。缺失色彩/场序标签、8bit/10bit、PC/TV、SAR、合法 FRUC 档位/grid/倍率不再是额外准入限制；日志记录源信息及实际传输路径。
+- M6V3 Windows CI #46208931981 通过；用户确认 PQ/HLG、SDR 8/10bit、Untagged PC/TV、Fast/Medium、同尺寸/异尺寸 Plate 的画面与色彩正常；50 VFR→100 FPS MPEG-TS 音画同步实测通过。4K PQ 同参 8 秒预览耗时 11.546→7.228 秒。
+- AGENTS.md 新增生产快速路径准入规范；G04/G06/S4 原有生产路线保留。

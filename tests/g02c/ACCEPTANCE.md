@@ -4,7 +4,7 @@
 
 ## 主路线
 
-- GUI 拖入已验证逐行 4K 10-bit、Limited SDR BT.709 / HDR PQ / HLG 素材；确认探测色彩标签，避免标签未知素材。选择 HEVC、Grain Plate、FRUC Vulkan、medium、AUTO、2x；不启用 LUT/CC/预处理/缩放裁剪/胶片边框/GPU 解码。截取 8 秒，短于 8 秒则整片。颗粒强度 35%。
+- GUI 拖入 4K SDR / HDR PQ / HLG 素材；同时覆盖缺失色彩及场序标签、PC/TV、8/10bit 的真实输入。选择 HEVC、Grain Plate、FRUC Vulkan、medium、AUTO、2x；不启用 LUT/CC/预处理/缩放裁剪/胶片边框/GPU 解码。截取 8 秒，短于 8 秒则整片。颗粒强度 35%。
 - 固定 Plate：`D:\Film_Grain\4K\Kodak_Vision3_250D.mov` 与 `D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov`。每条主路线各做同尺寸 / 需要缩放，先核对 GUI 中 Plate 的真实尺寸提示。主界面的帧率 AUTO/SOURCE 都应允许，FRUC 接管输出帧率；若回退，提交 [G02c eligibility] 日志。
 
 | 源与策略 | 预期日志 / UI |
@@ -17,8 +17,10 @@
 
 ## 保护路线及清理
 
-- 在主路线中任意一条改为 1.5x 或 fast；应显示常规路线、无 `[G02c]`，原 FRUC 工作正常。再关闭 FRUC 验证原 G04 / G06（HDR→SDR）提示与执行保持一致。S4 内/外框各使用现有已通过的设置回归，NVEncC FRUC / AV1 不应进入 G02c。
+- 在主路线中任意一条改为 1.5x 或 fast；符合实际图及硬件约束时应仍走 GPU 直通。再关闭 FRUC 验证原 G04 / G06（HDR→SDR）提示与执行保持一致。S4 内/外框各使用现有已通过的设置回归，NVEncC FRUC / AV1 不应进入 G02c。
 - 用特殊字符/中文路径至少完成一条主路线；再中途取消一次，确认进程退出、无本次新增临时文件或残留未完成输出。
 - 回传任务日志、出现异常的输出 MediaInfo/ffprobe 或截图。通过 Windows CI 不等于 GPU 实机通过；验收前不发布、不关闭总项。
 
 M6V3 补测：保留用户的真实素材标签（包括缺场序、缺 SDR color_*、8bit、PC/TV），不要求补标签；先测 HDR 保留 PQ/HLG 与 SDR/HDR→SDR，再测 Fast、其它实际支持的 grid 和非 2× 目标。检查 [G02c source]、实际直通标记、画面、音画同步和输出色彩。实际工具不支持的 grid 不强制运行。
+
+验收结论：M6V3 Windows CI #46208931981 成功；用户确认画面、色彩及音画同步正常，含 50 VFR TS→100fps 的 94.2ms 偏移恢复。详见总任务卡 §11.5。v5.1.10 正式接入获授权。
