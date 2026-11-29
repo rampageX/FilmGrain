@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；其他 GPU 实测延期 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -251,3 +251,8 @@
 - 按用户确认规则：明确 BT.601 保留 CPU LUT + NVENC（任务不拒绝），纯 Plate 无该色彩门槛；不安排 BT.601 专项。GPU LUT 准入缺失项使用 BT.709/TV 默认解释，已标 PC 仍 Full Range；PC+Plate 与 legacy yuvj420p GPU LUT 格式门槛暂保留（非缺失标签拦截）。
 - 共享 G04c 默认解释及日志，GPU LUT 输入转换前显式设定缺失标签，普通符合媒体条件的 CPU LUT 同样在 RGB 转换前解释；输出标签同步，四档 GPU 预览同核心。已完整标注及已知非 BT.709 处理图、HDR、纯 Plate、其他复杂路线不改。不是全项目所有色彩路径一次性改写；后续专项沿用规则。
 - 首测复用 K9P4 同一测试框架及 CUBE，只生成一条 1080p/10bit/6s 未标注矩阵、原色、传输的 SDR（FFV1 可能由解码器报告 TV，本地 CPU 代理已复现）；CPU/GPU 编码前无损4帧、实际 NVENC 输出色彩、音画同步、默认解释日志检查，用户视觉验收。缺失范围、PC 缺项、BT.601 负例等静态覆盖，不重测 K9P4。CI/GPU/visual 待验收。
+
+### RL-R01e W6T2 验收（2026-11-29）
+
+- Windows CI 46253252995 / commit `0a298c874928a7366cd3f56b361959313f4b9360`，L1/L2 PASS；实机 `Results_RL_Lut_825a18fe59db.zip`，同一 EXE SHA256 `1b3526fb92247479fbbf5a63d098045c46aa1a93b689ed973269b5e099db3406`、FFmpeg SHA256 `2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331`。RTX 4080 / 617.14。CPU_TETRAHEDRAL / GPU_NORMALIZED 实际执行均 PASS，日志 `[SDR defaults] missing/unknown: color_space=bt709, color_primaries=bt709, color_transfer=bt709`，输出 BT.709 TV、HEVC Main10、180帧、SAR、音频 Packet SHA256、相对 PTS 误差0 ms均通过。编码前 PSNR Y/U/V/avg 56.082139/51.901775/49.805562/53.504852 dB；用户确认无色差，visual PASS。A03 普通独立 LUT 子项通过；未知范围及 PC 缺项静态契约通过。无需重复 R01d/e。
+- 下一步 R01f：优先审查 A04 LUT 非方形 SAR 与 A05 legacy yuvj420p LUT 格式转换，复用 R01b 几何证据及 R01d/e 色彩核心，先确认实际 P010 数值与范围，按风险设计单例。PC LUT+Plate 仍待验收；明确 BT.601 继续保留兼容路线，不安排专项。四档预览人工检查待办。未创建分支、PR 或发布。
