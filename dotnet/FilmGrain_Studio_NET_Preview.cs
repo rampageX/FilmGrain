@@ -2329,10 +2329,11 @@ namespace FilmGrainStudioPreview
                         {
                             int w=resize.Enabled?resize.Width:media.Width,h=resize.Enabled?resize.Height:media.Height;
                             size+=" → "+w+"×"+h;
+                            bool gradeDirect=G04cLutCore.GradePlateLutEligible(media,hardwareCaps,state,frame,resize,false);
                             bool resizeDirect=G04cLutCore.ResizePlateTransportEligible(media,hardwareCaps,state,frame,resize)||
-                                G04cLutCore.ResizeGpuPlateLutHintEligible(media,hardwareCaps,state,frame,resize);
+                                G04cLutCore.ResizeGpuPlateLutHintEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&gradeDirect);
                             bool direct=IsGrainEnabled()&&SharedGrainCore.Engine(state)=="NATIVE"&&
-                                (G04cLutCore.PlateTransportEligible(media,hardwareCaps,state)||G04cLutCore.AutoPlateTransportEligible(media,hardwareCaps,state)||G04cLutCore.AutoGpuPlateLutHintEligible(media,hardwareCaps,state)||
+                                (gradeDirect||G04cLutCore.PlateTransportEligible(media,hardwareCaps,state)||G04cLutCore.AutoPlateTransportEligible(media,hardwareCaps,state)||G04cLutCore.AutoGpuPlateLutHintEligible(media,hardwareCaps,state)||
                                 (((pw|ph)&1)==0&&G06cHdrCore.RouteEligible(media,hardwareCaps,state)))&&
                                 frame.Filter.Length==0&&!resize.Enabled;
                             string interpolation,engine;

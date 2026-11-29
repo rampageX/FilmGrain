@@ -22,6 +22,13 @@ public static class RlPlateAudit {
   try{return new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));}
   finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
  }
+ static List<string> GradePlan(string root,string input,object media,object caps,Dictionary<string,string> state){
+  object[] p={root,input,media,state,caps,false,null,""};
+  Must((bool)T("BridgeRequestPreparationCore").GetMethod("TryPrepareCore",S).Invoke(null,p),"Production grade preparation: "+p[7]);
+  object req=Read(p[6],"ExecutionRequest");
+  try{return new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));}
+  finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
+ }
  static string Graph(List<string> args){return args[args.IndexOf("-filter_complex")+1];}
  public static void Run(string exe,string shim){
   a=Assembly.LoadFrom(exe);
@@ -188,6 +195,28 @@ public static class RlPlateAudit {
    s["FG_RESIZE_MODE"]="OFF";s.Remove("FG_RESIZE_ALGORITHM");
    Set(m,"AvgFrameRate","24000/1001");s["FG_FPS_MODE"]="SOURCE";
    s["FG_LUT_PROCESSING_MODE"]="GPU";Set(m,"ColorSpace","bt470bg");Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"Known BT.601 combination admitted");
+   // A08g uses the real bridge to compose the active recipe (not a synthetic prepared cube).
+   Set(m,"ColorSpace","bt709");Set(m,"PathValue",input);Set(m,"VideoCodec","h264");Set(m,"VideoStreamCount",1);
+   Set(m,"FormatName","mov,mp4,m4a,3gp,3g2,mj2");
+   Set(m,"Identity",T("MediaProbeIdentity").GetMethod("Capture",S).Invoke(null,new object[]{input,Path.Combine(root,"ffprobe.exe")}));
+   s["FG_COLOR_GRADE"]="0,10,0,0,0,0,0,0,0,0,0,0";
+   s["FG_COLOR_ENABLED"]="1";
+   foreach(string range in new[]{"tv","pc"}){
+    Set(m,"ColorRange",range);
+    if(range=="tv")s.Remove("FG_LUT_PATH");else s["FG_LUT_PATH"]=lut;
+    foreach(string geometry in new[]{"OFF","720"}){
+     s["FG_RESIZE_MODE"]=geometry;Set(m,"AvgFrameRate",geometry=="OFF"?"24000/1001":"30000/1001");s["FG_FPS_MODE"]=geometry=="OFF"?"SOURCE":"AUTO";
+     List<string> grade=GradePlan(root,input,m,c,s);string gg=Graph(grade);
+     Must(gg.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range="+(range=="pc"?"full":"limited"))&&gg.EndsWith(",hwupload=derive_device=cuda[vout]")&&!grade.Contains("-pix_fmt"),"A08g grade GPU/CUDA/range");
+     Must(grade[grade.LastIndexOf("-color_range")+1]==range&&grade[grade.Count-1].Contains("_CC_")&&grade[grade.Count-1].Contains("_G"),"A08g tags and grade naming");
+     Must(gg.Contains("libplacebo=w=1280:h=720")== (geometry=="720"),"A08g geometry");
+     if(geometry=="720")Must(gg.StartsWith("[0:v:0]fps=24000/1001,")&&gg.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal)<gg.IndexOf("libplacebo=lut=",StringComparison.Ordinal),"A08g cadence/geometry order");
+     s["FG_LUT_PROCESSING_MODE"]="CPU";string cpuGrade=Graph(GradePlan(root,input,m,c,s));Must(cpuGrade.Contains("lut3d=")&&!cpuGrade.Contains("hwupload=derive_device=cuda"),"A08g CPU grade protected");s["FG_LUT_PROCESSING_MODE"]="GPU";
+    }
+   }
+   Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08g capability protected");Prop(c,"VulkanP010CudaHevcAvailable",true);
+   // An unprepared grade must not be mistaken for a composed LUT.
+   s["FG_COLOR_ENABLED"]="0";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"A08g unprepared grade guard");
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a, A13 and A08a production graph contracts; actual GPU acceptance pending.");
  }

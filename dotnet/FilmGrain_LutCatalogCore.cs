@@ -198,7 +198,7 @@ namespace FilmGrainStudioPreview
             return AutoGpuPlateLutEligible(m,c,s)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
         }
         // A08a/b/c: keep existing Resize/Crop algorithms; optimize only the Plate output boundary.
-        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool gpuLut=false)
+        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool gpuLut=false,bool composedGrade=false)
         {
             // Only allow a real crop already consumed by Resize before the Plate blend.
             // Never admit a remaining frame filter or cinematic bars.
@@ -210,13 +210,26 @@ namespace FilmGrainStudioPreview
                 resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&
                 frame.Filter.Length==0&&
                 SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
-                (gpuLut?Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&WantsGpu(s):Get(s,"FG_LUT_PATH")=="")&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
-                OrdinaryBaseEligibleCore(c,s,false,true,preparedCrop,AutoPlateCadenceEligible(m,s));
+                (composedGrade||(gpuLut?Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&WantsGpu(s):Get(s,"FG_LUT_PATH")==""))&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
+                OrdinaryBaseEligibleCore(c,s,false,true,preparedCrop,AutoPlateCadenceEligible(m,s),composedGrade);
         }
         internal static bool ResizeGpuPlateLutHintEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
             string canonical;
             return ResizePlateTransportEligible(m,c,s,frame,resize,true)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
+        }
+        // A08g: the bridge composes active grade and base LUT into a single SDR cube.
+        // GUI predicts from the recipe; production also requires the composed cube and canonical validation.
+        internal static bool GradePlateLutEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool prepared)
+        {
+            if(!MediaEligible(m)||frame==null||resize==null||frame.Filter.Length!=0||
+                !SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||!WantsGpu(s)||
+                Get(s,"FG_SVP_INTERPOLATE")=="1"||!ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive)return false;
+            if(prepared!=s.ContainsKey(ColorGradeCore.OriginalLutKey))return false;
+            if(prepared&&(Get(s,"FG_LUT_PATH")==""||Get(s,"FG_LUT_STRENGTH")!="100"||Get(s,"FG_COLOR_ENABLED")=="1"))return false;
+            if(!prepared&&Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&!File.Exists(Get(s,"FG_LUT_PATH")))return false;
+            return resize.Enabled?ResizePlateTransportEligible(m,c,s,frame,resize,true,true):
+                OrdinaryBaseEligibleCore(c,s,false,false,false,AutoPlateCadenceEligible(m,s),true);
         }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
@@ -226,7 +239,7 @@ namespace FilmGrainStudioPreview
         { return OrdinaryBaseEligibleCore(c,s,false); }
         internal static bool FrucBaseEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         { return OrdinaryBaseEligibleCore(c,s,true); }
-        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps,bool allowResize=false,bool allowPreparedCrop=false,bool allowAutoPlate=false)
+        private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps,bool allowResize=false,bool allowPreparedCrop=false,bool allowAutoPlate=false,bool allowComposedGrade=false)
         {
             if(c==null||!c.Ready||!c.HevcAvailable||
                 string.IsNullOrEmpty(c.GpuName)||!c.GpuName.StartsWith("NVIDIA ",StringComparison.OrdinalIgnoreCase)||
@@ -236,8 +249,8 @@ namespace FilmGrainStudioPreview
                 (fps=="SOURCE"||fps=="KEEP"||((frucOwnsFps||allowAutoPlate)&&fps=="AUTO"))&&
                 (!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)=="NATIVE")&&
                 !PreprocessingCore.Enabled(s)&&(allowResize||!ResizeCore.Enabled(s))&&(allowPreparedCrop||Get(s,"FG_CINEMATIC_FRAME")!="1")&&
-                Get(s,"FG_SUBTITLE")!="1"&&(border==""||border=="OFF")&&Get(s,"FG_COLOR_ENABLED")!="1"&&
-                Get(s,ColorGradeCore.OriginalLutKey)==""&&!ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
+                Get(s,"FG_SUBTITLE")!="1"&&(border==""||border=="OFF")&&
+                (allowComposedGrade||(Get(s,"FG_COLOR_ENABLED")!="1"&&Get(s,ColorGradeCore.OriginalLutKey)==""&&!ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive));
         }
         private static bool ValueIs(string text,double expected)
         {double n;return double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out n)&&n==expected;}
