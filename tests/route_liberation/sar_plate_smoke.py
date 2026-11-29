@@ -17,14 +17,16 @@ HERE=Path(__file__).resolve().parent
 
 def main():
     p=argparse.ArgumentParser()
-    for name in ("baseline","candidate","ffmpeg","plate","out"):
+    for name in ("candidate","ffmpeg","plate","out"):
         p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--baseline",type=Path)
+    p.add_argument("--candidate-only",action="store_true")
     a=p.parse_args()
     a.out=a.out.resolve()
     folder=a.out/("RL_R01b_Asset_"+uuid.uuid4().hex[:12])
     folder.mkdir(parents=True,exist_ok=False)
     try:
-        if rb.sha256(a.baseline)!=BASE_SHA:
+        if not a.candidate_only and (a.baseline is None or rb.sha256(a.baseline)!=BASE_SHA):
             raise ValueError("Installed baseline is not verified v5.1.11")
         for path in (a.candidate,a.ffmpeg,a.plate):
             if not path.is_file():
@@ -55,13 +57,17 @@ def main():
             {"id":"BASE","label":"baseline","source":str(asset),"plate":str(a.plate.resolve()),"expect_route":"plate-existing"},
             {"id":"CANDIDATE","label":"candidate","source":str(asset),"plate":str(a.plate.resolve()),"expect_route":"plate-direct"}
         ]}
+        if a.candidate_only:
+            manifest["cases"]=manifest["cases"][1:]
         plan=folder/"manifest.json"
         plan.write_text(json.dumps(manifest,ensure_ascii=False),encoding="utf-8")
         print("One new 6s source: SAR 4:3, missing color primaries/matrix/transfer, PCM audio.",flush=True)
-        print("BASE -> CANDIDATE; stop on failure. Compare local output videos.",flush=True)
-        return subprocess.run([sys.executable,str(HERE/"runtime_batch.py"),"--manifest",str(plan),
-                 "--baseline",str(a.baseline.resolve()),"--candidate",str(a.candidate.resolve()),
-                 "--ffmpeg",str(a.ffmpeg.resolve()),"--out",str(a.out),"--run"],shell=False).returncode
+        print("CANDIDATE only; stop on failure." if a.candidate_only else "BASE -> CANDIDATE; stop on failure. Compare local output videos.",flush=True)
+        args=[sys.executable,str(HERE/"runtime_batch.py"),"--manifest",str(plan),
+              "--candidate",str(a.candidate.resolve()),"--ffmpeg",str(a.ffmpeg.resolve()),"--out",str(a.out),"--run"]
+        if not a.candidate_only:
+            args+=["--baseline",str(a.baseline.resolve())]
+        return subprocess.run(args,shell=False).returncode
     except (Exception,KeyboardInterrupt) as exc:
         print("BLOCKED:",exc,flush=True)
         print("Results:",rb.package(folder,{"status":"BLOCKED","gpu":"NOT_RUN","error":repr(exc)}),flush=True)

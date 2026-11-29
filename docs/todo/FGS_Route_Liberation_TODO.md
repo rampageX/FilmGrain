@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a PASS；R01b 候选 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 候选 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -207,3 +207,13 @@
 ### RL-R01b 候选（A04 部分，A06/A03 补证）
 
 - 仅纯 Plate transport 移除 SAR 1:1 条件；原处理图不变，LUT/HDR 的 SAR 门槛保留。CI 图契约扩大至 4:3，输出验收新增显式 SAR 比对。合并一条 6 秒合成源（1920x1080 H.264、SAR 4:3、色彩矩阵/原色/传输未标注、PCM音频），原 v5.1.11 与候选 A/B，验证未标注源的既有输出语义、几何和音频 payload/PTS。自动生成素材，自动使用已知 Plate；不重复 PC 测试。Windows CI 待结果；未宣称 A04 或 A06 全部通过。
+
+### RL-R01b H3M8 验收（2026-11-29）
+
+- Windows CI 46247785068 / commit `039226141f7f56db4a76c0081add1b711c787d7f`；候选 EXE SHA256 `0e21e1b2857391d296c48b8aa1c8b179108b25f2a646f91bd0d96a2c074ca47f`。实机 Results_RL_Batch_8c4bf490bfdc.zip：BASE EXISTING / CANDIDATE VULKAN_CUDA_DIRECT；同源、同 Plate、同 FFmpeg/FFprobe，格式/帧数、SAR、色彩标签、时长、音频 Packet SHA256、相对 PTS 误差 0 ms 全部通过。用户确认 BASE/CANDIDATE 视觉无异常，补录人工 PASS。A04/A06 纯 Plate 子项 PASS；其他 LUT/HDR 限制不变。无需重跑基线。
+
+### RL-R01c M7Q2 候选（A01）
+
+- 现有 NativeHardwareProbe 的 HEVC Main10 与 Vulkan 探测分别验证编码和 P010 Vulkan 上传/缩放/下载，不能证明 CUDA 互操作；G02c/G05d 现有 NVIDIA 型号宽松条件不构成独立能力证据。复用原设备选择、P010 处理、双 Vulkan 标志和 CUDA/NVENC 尾链，新增一项 2 帧实际 HEVC Main10 probe，保留原探测及已验收 G02c/G05d 准入，不调整它们的处理图。
+- 新能力进入现有 Native cache 签名（旧缓存自动失效一次），G04/G06 普通分支与现有 GUI 共用 predicate，探测失败/未知保持原硬编路线；已证明不具备 HEVC 或不匹配 NVIDIA 设备不放行。源格式、LUT 色彩、HDR、几何、组合等约束不变。CI 模拟 4080/T600/3060 正反例与实际 Plate 生产图，不计为 GPU 验收。
+- Windows CI 待验收；T600 只做 candidate 单文件 6 秒粗测，不跑 BASE 或 4080 已通过素材。先看 Plate 强度下的 GPU 直通提示（尺寸已识别），实际 probe/生产日志与输出检查为准；失败停止。通用 GPU 测试缓存仍关闭。A01 未结项。

@@ -18,7 +18,7 @@ public static class G04cAudit {
         Set(m,"HasVideo",true);Set(m,"Width",3840);Set(m,"Height",2160);Set(m,"FieldOrder","progressive");
         Set(m,"ColorSpace","bt709");Set(m,"ColorRange","tv");Set(m,"ColorTransfer","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"PixelFormat","yuv420p10le");
         object c=Activator.CreateInstance(a.GetType("FilmGrainStudioPreview.HardwareCapabilitySnapshot",true),true);
-        Prop(c,"Ready",true);Prop(c,"HevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+        Prop(c,"Ready",true);Prop(c,"HevcAvailable",true);Prop(c,"VulkanP010CudaHevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         var s=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_FPS_MODE","SOURCE"}};
         Func<bool> ok=delegate{return (bool)route.Invoke(null,new object[]{m,c,s});};Must(ok(),"Valid Plate excluded");
         foreach(var kv in new Dictionary<string,string>{{"FG_MODE","H264"},{"FG_SVP_INTERPOLATE","1"},{"FG_GPU_DECODE","1"},{"FG_FPS_MODE","AUTO"},{"FG_GRAIN_ENGINE","FGSIM"},{"FG_CINEMATIC_FRAME","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","ON"},{"FG_COLOR_ENABLED","1"},{"FG_PRE_BILATERAL_ENABLED","true"},{"FG_RESIZE_MODE","WIDTH"}}){
@@ -26,7 +26,14 @@ public static class G04cAudit {
         }
         Set(m,"ColorTransfer","smpte2084");Must(!ok(),"HDR admitted");Set(m,"ColorTransfer","bt709");
         Set(m,"ColorRange","pc");Must(!ok(),"Full range admitted");Set(m,"ColorRange","tv");
-        Prop(c,"GpuName","NVIDIA T600");Must(!ok(),"Unverified GPU admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+        foreach(string name in new[]{"NVIDIA GeForce RTX 4080","NVIDIA T600","NVIDIA GeForce RTX 3060"}){
+            Prop(c,"GpuName",name);Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!ok(),"Missing interop evidence admitted: "+name);
+            Prop(c,"VulkanP010CudaHevcAvailable",true);Must(ok(),"Capable device excluded: "+name);
+        }
+        Prop(c,"GpuName","AMD Radeon");Must(!ok(),"Non-NVIDIA adapter admitted");
+        Prop(c,"GpuName","NVIDIA T600");Prop(c,"HevcAvailable",false);Must(!ok(),"Unavailable HEVC admitted");Prop(c,"HevcAvailable",true);
+        Prop(c,"Ready",false);Must(!ok(),"Pending capabilities admitted");Prop(c,"Ready",true);
+        Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         MethodInfo transport=t.GetMethod("PlateTransportEligible",f);
         Func<bool> plateOk=delegate{return (bool)transport.Invoke(null,new object[]{m,c,s});};
         foreach(string range in new[]{"tv","pc","","unknown"})
@@ -41,7 +48,7 @@ public static class G04cAudit {
         Set(m,"PixelFormat","yuv444p");Must(!plateOk(),"Unverified 444 admitted");
         Set(m,"PixelFormat","yuv420p10le");
         s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(plateOk(),"Retired pixel-strength state must not alter route");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
-        Prop(c,"GpuName","NVIDIA T600");Must(!plateOk(),"Unverified adapter admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+        Prop(c,"GpuName","NVIDIA T600");Must(plateOk(),"Capable T600 Plate excluded");Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!plateOk(),"Missing Plate interop evidence admitted");Prop(c,"VulkanP010CudaHevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         Set(m,"SampleAspectRatio","4:3");Must(plateOk(),"Pure Plate non-square SAR excluded");
         Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");Must(!ok(),"Normalized LUT SAR guard changed");
         s["FG_LUT_PATH"]="test.cube";Must(!plateOk(),"LUT + non-square SAR admitted");s.Remove("FG_LUT_PATH");Set(m,"SampleAspectRatio","1:1");
@@ -63,7 +70,11 @@ public static class G04cAudit {
         string d=(string)direct.Invoke(null,new object[]{"[basevk][grainvk]blend_vulkan=all_mode=overlay,hwdownload,format=p010le,format=p010le[vout]"});
         Must(d.EndsWith(",hwupload=derive_device=cuda[vout]")&&!d.Contains("hwdownload"),"Plate direct tail changed");
         Must((string)t.GetField("DirectDeviceFlags",f).GetRawConstantValue()==",disable_multiplane=1,disable_host_image_copy=1","Vulkan flags changed");
-        Console.WriteLine("PASS G04c route, standard CUBE, strength, graph and guard contracts; GPU acceptance pending.");
+        Type native=a.GetType("FilmGrainStudioPreview.NativeHardwareProbe",true);
+        string[] probe=(string[])native.GetMethod("BuildP010CudaHevcProbe",f).Invoke(null,null);
+        string probeArgs=string.Join(" ",probe);
+        Must(probeArgs.Contains(",disable_multiplane=1,disable_host_image_copy=1")&&probeArgs.Contains("format=p010le,hwupload,scale_vulkan=w=64:h=64,hwupload=derive_device=cuda")&&probeArgs.Contains("-c:v hevc_nvenc -gpu 0 -profile:v main10")&&!probeArgs.Contains("hwdownload")&&!probeArgs.Contains("-pix_fmt"),"Capability probe is not GPU P010 -> CUDA Main10");
+        Console.WriteLine("PASS G04c route, standard CUBE, strength, graph, capability and guard contracts; GPU acceptance pending.");
     }
 }
 '@

@@ -53,7 +53,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R01b_Contract_Results
+          name: FGS_RL_R01c_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare candidate and matching complete source
@@ -62,22 +62,22 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R01b L1/L2 only; GPU and visual NOT_RUN') | Set-Content -LiteralPath RL_R01b_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R01b_H3M8_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R01c L1/L2 only; GPU and visual NOT_RUN') | Set-Content -LiteralPath RL_R01c_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R01c_M7Q2_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R01b_H3M8.exe'
-          New-Item -ItemType Directory -Path RL_R01b_H3M8_Smoke -Force | Out-Null
-          Copy-Item -LiteralPath 'FilmGrain_Studio_RL_R01b_H3M8.exe' -Destination RL_R01b_H3M8_Smoke
-          Copy-Item -Path 'tests/route_liberation/*.py','tests/route_liberation/*.json','tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_RuntimeAdapter.ps1','tests/route_liberation/Start_RL_R01b_H3M8.*' -Destination RL_R01b_H3M8_Smoke
-          Compress-Archive -Path 'RL_R01b_H3M8_Smoke/*' -DestinationPath 'FGS_RL_R01b_H3M8_Smoke.zip'
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R01c_M7Q2.exe'
+          New-Item -ItemType Directory -Path RL_R01c_M7Q2_Smoke -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio_RL_R01c_M7Q2.exe' -Destination RL_R01c_M7Q2_Smoke
+          Copy-Item -Path 'tests/route_liberation/*.py','tests/route_liberation/*.json','tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_RuntimeAdapter.ps1','tests/route_liberation/Start_RL_R01c_M7Q2.*' -Destination RL_R01c_M7Q2_Smoke
+          Compress-Archive -Path 'RL_R01c_M7Q2_Smoke/*' -DestinationPath 'FGS_RL_R01c_M7Q2_Smoke.zip'
       - name: Upload candidate and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R01b_H3M8_Test_and_Source
+          name: FGS_RL_R01c_M7Q2_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R01b_H3M8.exe
-            FGS_RL_R01b_H3M8_Full_Source.zip
-            RL_R01b_CI_PROOF.txt
-            FGS_RL_R01b_H3M8_Smoke.zip
+            FilmGrain_Studio_RL_R01c_M7Q2.exe
+            FGS_RL_R01c_M7Q2_Full_Source.zip
+            RL_R01c_CI_PROOF.txt
+            FGS_RL_R01c_M7Q2_Smoke.zip
           if-no-files-found: error
           retention-days: 14

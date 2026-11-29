@@ -107,7 +107,7 @@ namespace FilmGrainStudioPreview
         }
     }
 
-    // G04c: measured adapter and ordinary HEVC Main10 only. Never alter global Vulkan policy.
+    // G04c: ordinary HEVC Main10 with measured P010 CUDA interop. Never alter global Vulkan policy.
     internal static class G04cLutCore
     {
         internal const string ConfigKey="LUT_PROCESSING_MODE", StateKey="FG_LUT_PROCESSING_MODE";
@@ -135,7 +135,7 @@ namespace FilmGrainStudioPreview
         // RL-R01a: without LUT, the existing Plate blend already supplies P010.
         // Transport changes only the final GPU->CPU boundary, not color conversion.
         // RL-R01b: SAR is carried by the existing graph, not a transport prerequisite.
-        // Retain the measured adapter and source format constraints.
+        // Retain the measured transport capability and source format constraints.
         internal static bool PlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
             if(!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
@@ -156,8 +156,8 @@ namespace FilmGrainStudioPreview
         private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps)
         {
             if(c==null||!c.Ready||!c.HevcAvailable||
-                (frucOwnsFps?string.IsNullOrEmpty(c.GpuName)||!c.GpuName.StartsWith("NVIDIA ",StringComparison.OrdinalIgnoreCase):
-                !string.Equals(c.GpuName,"NVIDIA GeForce RTX 4080",StringComparison.OrdinalIgnoreCase))||Get(s,"FG_MODE")!="HEVC")return false;
+                string.IsNullOrEmpty(c.GpuName)||!c.GpuName.StartsWith("NVIDIA ",StringComparison.OrdinalIgnoreCase)||
+                (!frucOwnsFps&&!c.VulkanP010CudaHevcAvailable)||Get(s,"FG_MODE")!="HEVC")return false;
             string fps=Get(s,"FG_FPS_MODE"),border=Get(s,"FG_FILM_BORDER_MODE");
             return Get(s,"FG_GPU_DECODE")!="1"&&Get(s,"FG_HWD_BACKEND")==""&&
                 (fps=="SOURCE"||fps=="KEEP"||(frucOwnsFps&&fps=="AUTO"))&&

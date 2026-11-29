@@ -18,14 +18,21 @@ public static class G06cAudit {
         Set(m,"HasVideo",true);Set(m,"Width",3840);Set(m,"Height",1608);Set(m,"FieldOrder","progressive");
         Set(m,"ColorSpace","bt2020nc");Set(m,"ColorRange","tv");Set(m,"ColorTransfer","smpte2084");Set(m,"ColorPrimaries","bt2020");Set(m,"PixelFormat","yuv420p10le");
         object c=Activator.CreateInstance(a.GetType(ns+"HardwareCapabilitySnapshot",true),true);
-        Prop(c,"Ready",true);Prop(c,"HevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+        Prop(c,"Ready",true);Prop(c,"HevcAvailable",true);Prop(c,"VulkanP010CudaHevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         var s=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_FPS_MODE","SOURCE"},{"FG_HDR_POLICY","SDR"}};
         Func<bool> ok=delegate{return (bool)t.GetMethod("RouteEligible",F).Invoke(null,new object[]{m,c,s});};
         Must(ok(),"HDR Plate route rejected");
         foreach(var kv in new Dictionary<string,string>{{"FG_MODE","H264"},{"FG_HDR_POLICY","PRESERVE"},{"FG_SVP_INTERPOLATE","1"},{"FG_GPU_DECODE","1"},{"FG_HWD_BACKEND","cuda"},{"FG_FPS_MODE","AUTO"},{"FG_GRAIN_ENGINE","FGSIM"},{"FG_CINEMATIC_FRAME","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","ON"},{"FG_COLOR_ENABLED","1"},{"FG_PRE_BILATERAL_ENABLED","true"},{"FG_RESIZE_MODE","1080"},{"FG_LUT_PATH","a.cube"},{"FG_TONEMAP_ALGO","mobius"}}){
             string old;bool had=s.TryGetValue(kv.Key,out old);s[kv.Key]=kv.Value;Must(!ok(),"Unverified route admitted: "+kv.Key);if(had)s[kv.Key]=old;else s.Remove(kv.Key);
         }
-        Prop(c,"GpuName","NVIDIA T600");Must(!ok(),"Unverified GPU admitted");Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
+        foreach(string name in new[]{"NVIDIA GeForce RTX 4080","NVIDIA T600","NVIDIA GeForce RTX 3060"}){
+            Prop(c,"GpuName",name);Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!ok(),"Missing interop evidence admitted: "+name);
+            Prop(c,"VulkanP010CudaHevcAvailable",true);Must(ok(),"Capable device excluded: "+name);
+        }
+        Prop(c,"GpuName","AMD Radeon");Must(!ok(),"Non-NVIDIA adapter admitted");
+        Prop(c,"GpuName","NVIDIA T600");Prop(c,"HevcAvailable",false);Must(!ok(),"Unavailable HEVC admitted");Prop(c,"HevcAvailable",true);
+        Prop(c,"Ready",false);Must(!ok(),"Pending capabilities admitted");Prop(c,"Ready",true);
+        Prop(c,"GpuName","NVIDIA GeForce RTX 4080");
         Set(m,"FieldOrder","tt");Must(!ok(),"Interlaced admitted");Set(m,"FieldOrder","progressive");
         s["FG_GRAIN_ENABLED"]="0";Must(ok(),"No Plate rejected");
         string source=@"H:\Tester & ( ) ^ % ! -=\source.mkv";

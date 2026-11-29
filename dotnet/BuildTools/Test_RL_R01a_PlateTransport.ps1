@@ -42,9 +42,13 @@ public static class RlPlateAudit {
     Set(m,"SampleAspectRatio",sar);
     Set(m,"PixelFormat",format);
     Set(m,"ColorRange",range);Set(m,"ColorSpace",range=="pc"?"bt709":"");Set(m,"ColorPrimaries",range=="pc"?"bt709":"");Set(m,"ColorTransfer",range=="pc"?"bt709":"");
-    // T600 identity deliberately selects the existing transport for graph comparison; no hardware run.
-    Prop(c,"GpuName","NVIDIA T600");List<string> old=Plan(root,input,m,c,s);
-    Prop(c,"GpuName","NVIDIA GeForce RTX 4080");List<string> now=Plan(root,input,m,c,s);
+    // Hold device identity constant; only transport evidence controls admission.
+    Prop(c,"GpuName","NVIDIA T600");Prop(c,"VulkanP010CudaHevcAvailable",false);List<string> old=Plan(root,input,m,c,s);
+    Prop(c,"VulkanP010CudaHevcAvailable",true);List<string> now=Plan(root,input,m,c,s);
+    Prop(c,"GpuName","NVIDIA GeForce RTX 4080");Must(Graph(Plan(root,input,m,c,s))==Graph(now),"4080 and capable T600 graph differs");
+    Prop(c,"GpuName","NVIDIA GeForce RTX 3060");Must(Graph(Plan(root,input,m,c,s))==Graph(now),"Other capable NVIDIA graph differs");
+    Prop(c,"VulkanP010CudaHevcAvailable",false);Must(Graph(Plan(root,input,m,c,s))==Graph(old),"Failed probe did not retain original graph");
+    Prop(c,"VulkanP010CudaHevcAvailable",true);
     const string tail=",hwdownload,format=p010le,format=p010le[vout]";
     string g=Graph(old);Must(g.EndsWith(tail,StringComparison.Ordinal),"Existing Plate graph missing tail");
     Must(Graph(now)==g.Substring(0,g.Length-tail.Length)+",hwupload=derive_device=cuda[vout]","Plate pixels or graph before transport changed");

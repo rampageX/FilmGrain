@@ -95,6 +95,7 @@ namespace FilmGrainStudioPreview
         public bool H264MultipassQres { get; set; }
         public bool H264MultipassFullres { get; set; }
         public bool HevcAvailable { get; set; }
+        public bool VulkanP010CudaHevcAvailable { get; set; }
         public bool HevcBFrames { get; set; }
         public bool HevcBReference { get; set; }
         public bool HevcSpatialAq { get; set; }
@@ -161,7 +162,7 @@ namespace FilmGrainStudioPreview
         }
         // Change only when native probe semantics/required capabilities change, not on product releases.
         // A successful cache write acknowledges the contract; ordinary EXE replacement is irrelevant.
-        internal const string NativeProbeContract = "native-probe-contract-v2-svp-vspipe-null-target";
+        internal const string NativeProbeContract = "native-probe-contract-v3-p010-cuda-hevc";
         private static string NativeBaseKey(HardwareCapabilityRequest r)
         {
             return "full-version-v1|vulkan-selected-gpu-v1|no-x264-startup-probes-v1|" +
@@ -615,6 +616,7 @@ namespace FilmGrainStudioPreview
             result.H264MultipassQres=GetBool(h264,"multipassQres");
             result.H264MultipassFullres=GetBool(h264,"multipassFullres");
             result.HevcAvailable = GetBool(caps, "hevcPipeline");
+            result.VulkanP010CudaHevcAvailable = GetBool(caps, "vulkanP010CudaHevc");
             result.HevcBFrames = GetBool(hevc, "bFrames");
             result.HevcBReference = GetBool(hevc, "bReference");
             result.HevcSpatialAq = GetBool(hevc, "spatialAQ");
@@ -1112,6 +1114,15 @@ namespace FilmGrainStudioPreview
             caps["gpuReason"]=gpu.Success?"":Short(gpu.Reason);
             return caps;
         }
+        // Same selected Vulkan device, flags and CUDA/NVENC boundary as G04/G06.
+        // A short real GPU-produced P010 graph, not a model/driver-name inference.
+        internal static string[] BuildP010CudaHevcProbe()
+        {
+            return new string[]{"-hide_banner","-loglevel","error","-init_hw_device",VulkanDevicePolicy.Spec("vk")+G04cLutCore.DirectDeviceFlags,
+                "-filter_hw_device","vk","-f","lavfi","-i","testsrc2=size=128x128:rate=30",
+                "-vf","format=p010le,hwupload,scale_vulkan=w=64:h=64"+G04cLutCore.Direct,
+                "-frames:v","2","-an","-c:v","hevc_nvenc","-gpu","0","-profile:v","main10","-f","null",NullOutput};
+        }
         private Dictionary<string,object> DetectProfile(string version, Dictionary<string,object> gpu, Dictionary<string,object> grav, string signature, string svpRoot)
         {
             var av1=Encoder("av1_nvenc");var hevc=Encoder("hevc_nvenc");var h264=Encoder("h264_nvenc");
@@ -1122,6 +1133,8 @@ namespace FilmGrainStudioPreview
                 "-f","lavfi","-i","color=c=black:s=128x128:r=30","-f","lavfi","-i","color=c=gray:s=128x128:r=30",
                 "-filter_complex","[0:v]format=p010le,hwupload[a];[1:v]format=p010le,hwupload[b];[a][b]blend_vulkan=all_mode=overlay:all_opacity=0.5,hwdownload,format=p010le",
                 "-frames:v","1","-f","null",NullOutput});
+            bool p010CudaHevc=(bool)hevc["available"]&&vulkan&&FF(BuildP010CudaHevcProbe());
+            trace.Append("\r\n[Vulkan P010 -> CUDA HEVC] ").Append(p010CudaHevc?"PASS":"UNAVAILABLE");
             bool nvdec=false;string file=Path.Combine(Path.GetTempPath(),"FilmGrain_NVDEC_NET_"+Guid.NewGuid().ToString("N")+".mp4");
             try{if((bool)h264["available"]){var args=EncoderBase("h264_nvenc");args.AddRange(new string[]{"-movflags","+faststart","-y",file});
                 if(FF(args))nvdec=FF(new string[]{"-hide_banner","-loglevel","error","-hwaccel","cuda","-hwaccel_device","0","-i",file,"-map","0:v:0","-frames:v","1","-f","null",NullOutput});}}
@@ -1130,7 +1143,7 @@ namespace FilmGrainStudioPreview
             return Map("schemaVersion",10,"detector","Native.NET.Q7H4NV","signature",signature,"generatedAt",DateTime.UtcNow.ToString("o"),"cacheState","Detected",
                 "ffmpeg",Map("path",info.FullName,"version",version,"size",info.Length,"lastWriteTimeUtc",info.LastWriteTimeUtc.ToString("o")),"gpu",gpu,"grav1synth",grav,
                 "caps",Map("av1",av1,"hevc",hevc,"h264",h264,"nvdec",nvdec,"vulkan",vulkan,"vulkanGrain",grain,
-                    "hevcPipeline",(bool)hevc["available"]&&vulkan,"openSvp",Svp(svpRoot)));
+                    "hevcPipeline",(bool)hevc["available"]&&vulkan,"vulkanP010CudaHevc",p010CudaHevc,"openSvp",Svp(svpRoot)));
         }
         internal static string ProfileSignature(HardwareCapabilityRequest request,string version,string gpuIdentity,string gravVersion)
         {
