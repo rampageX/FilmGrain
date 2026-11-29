@@ -111,8 +111,8 @@ namespace FilmGrainStudioPreview
             snapshot.BitrateMode = modeBitrateAuto[Math.Max(0, Math.Min(3, cmbCodec.SelectedIndex))] ? "AUTO" : "MANUAL";
             snapshot.Bitrate = bitrate;
             snapshot.HighMotion = chkHighMotion != null && chkHighMotion.Checked;
-            snapshot.FpsMode = cmbFps != null && cmbFps.SelectedIndex == 1 ? "SOURCE" : "AUTO";
             snapshot.SvpInterpolate = chkInterpolation != null && chkInterpolation.Checked;
+            snapshot.FpsMode = FrameRateChoiceCore.ExecutionMode(ordinaryFpsIndex,snapshot.SvpInterpolate);
             snapshot.InterpolationEngine = NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex));
             snapshot.NvencDirectory=config.Get("NVENC_DIR"); snapshot.NvencAiMode=config.Get("NVENC_AI_MODE");
             snapshot.FrucUseMainFfmpeg = config.FrucUsesMainFfmpeg();
@@ -355,7 +355,8 @@ namespace FilmGrainStudioPreview
             foreach(string name in FileEditorControls.Split(' ')) {
                 object control=EditorField(name).GetValue(this);
                 var combo=control as ComboBox;var check=control as CheckBox;var track=control as TrackBar;var text=control as MaskedTextBox;
-                if(combo!=null) result.Controls[name]=combo.DropDownStyle==ComboBoxStyle.DropDownList?(name=="cmbInterpolationMode"?NvencInterpolationCore.StoredIndex(combo.SelectedIndex):combo.SelectedIndex).ToString(CultureInfo.InvariantCulture):combo.Text;
+                if(name=="cmbFps")result.Controls[name]=ordinaryFpsIndex.ToString(CultureInfo.InvariantCulture);
+                else if(combo!=null) result.Controls[name]=combo.DropDownStyle==ComboBoxStyle.DropDownList?(name=="cmbInterpolationMode"?NvencInterpolationCore.StoredIndex(combo.SelectedIndex):combo.SelectedIndex).ToString(CultureInfo.InvariantCulture):combo.Text;
                 else if(check!=null)result.Controls[name]=check.Checked?"1":"0";
                 else if(track!=null)result.Controls[name]=track.Value.ToString(CultureInfo.InvariantCulture);
                 else if(text!=null)result.Controls[name]=text.Text;
@@ -390,6 +391,7 @@ namespace FilmGrainStudioPreview
                 cmbCodec.SelectedIndex=int.Parse(value.Controls["cmbCodec"],CultureInfo.InvariantCulture);
                 if(cmbCodec.SelectedIndex>=0&&cmbCodec.SelectedIndex<=3)lastCodecIndex=cmbCodec.SelectedIndex;
                 UpdateSpeedChoices();UpdateGrainForCodec();
+                ordinaryFpsIndex=FrameRateChoiceCore.Preference(int.Parse(value.Controls["cmbFps"],CultureInfo.InvariantCulture));
                 foreach(var pair in value.Controls) {
                     object control=EditorField(pair.Key).GetValue(this);
                     var combo=control as ComboBox;var check=control as CheckBox;var track=control as TrackBar;var text=control as MaskedTextBox;

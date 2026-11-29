@@ -336,6 +336,7 @@ namespace FilmGrainStudioPreview
         private CheckBox chkBitrateAuto;
         private CheckBox chkHighMotion;
         private ComboBox cmbFps;
+        private int ordinaryFpsIndex = 1;
         private CheckBox chkInterpolation;
         private ComboBox cmbInterpolationMode;
         private ComboBox cmbInterpolationFps;
@@ -1268,6 +1269,11 @@ namespace FilmGrainStudioPreview
             };
             chkHighMotion.CheckedChanged += delegate { if(restoringFileEditor)return; UpdateBitrateDisplays(); };
             cmbFps.SelectedIndexChanged += delegate { if(restoringFileEditor)return; UpdateBitrateDisplays(); };
+            cmbFps.SelectionChangeCommitted += delegate {
+                if(restoringFileEditor || !cmbFps.Enabled)return;
+                ordinaryFpsIndex=FrameRateChoiceCore.Preference(cmbFps.SelectedIndex);
+                UpdateBitrateDisplays();
+            };
             cmbInterpolationMode.SelectedIndexChanged += delegate { if(restoringFileEditor)return; UpdateBitrateDisplays(); };
             cmbDeintMethod.SelectedIndexChanged += delegate { if(restoringFileEditor)return; UpdateBitrateDisplays(); };
             
@@ -2961,7 +2967,7 @@ namespace FilmGrainStudioPreview
             }
             return BitrateRecommendationCore.GetRecommendedOutputFps(info,
                 cmbDeint != null && cmbDeint.SelectedIndex == 0,
-                cmbFps != null && cmbFps.SelectedIndex == 1);
+                ordinaryFpsIndex == 1);
         }
 
         private MediaProbeInfo GetBitrateMediaContext()
@@ -4474,7 +4480,7 @@ namespace FilmGrainStudioPreview
                         cmbFps.Items[0] = engineLabel + " · " + targetRate.Fps.ToString("0.###", CultureInfo.InvariantCulture) + " fps";
                     }
                     else cmbFps.Items[0] = UiText("插帧目标帧率无效", "Invalid interpolation target FPS");
-                    cmbFps.SelectedIndex = 0;
+                    cmbFps.SelectedIndex = FrameRateChoiceCore.DisplayIndex(ordinaryFpsIndex,true);
                     cmbFps.Enabled = false;
                 }
                 return;
@@ -4493,12 +4499,13 @@ namespace FilmGrainStudioPreview
                     string src = MediaSummaryCore.FormatMediaFps(info.AvgFrameRate);
                     string dst = MediaSummaryCore.DoubleFpsDisplay(info.AvgFrameRate);
                     cmbFps.Items[0] = !string.IsNullOrEmpty(dst) && src != "—" ? LF("fps.auto_detected", src, dst) : lang.T("fps.auto_interlaced");
-                    cmbFps.SelectedIndex = 0;
+                    cmbFps.SelectedIndex = FrameRateChoiceCore.DisplayIndex(ordinaryFpsIndex,true);
                     cmbFps.Enabled = false;
                 }
                 else
                 {
                     cmbFps.Items[0] = lang.T("fps.auto_film");
+                    cmbFps.SelectedIndex = FrameRateChoiceCore.DisplayIndex(ordinaryFpsIndex,false);
                     cmbFps.Enabled = true;
                 }
             }

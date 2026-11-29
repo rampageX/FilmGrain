@@ -77,6 +77,15 @@ namespace FilmGrainStudioPreview
 namespace FilmGrainStudioPreview
 {
     // G02/G03c: opt in only for the measured ordinary HEVC Main10 / FRUC / Plate family.
+    internal static class FrameRateChoiceCore
+    {
+        // AUTO forced by interpolation or bob is a display/effective state, not a saved preference.
+        internal static int Preference(int index) { return index==0?0:1; }
+        internal static int DisplayIndex(int preference,bool forced) { return forced?0:Preference(preference); }
+        internal static string ExecutionMode(int preference,bool interpolating)
+        { return DisplayIndex(preference,interpolating)==0?"AUTO":"SOURCE"; }
+    }
+
     internal static class G02cFrucPlateCore
     {
         internal const int Standard=0, Tail=1, Both=2;

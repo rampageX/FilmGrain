@@ -26,6 +26,18 @@ public static class G02cAudit {
         Prop(c,"Ready",true);Prop(c,"HevcAvailable",true);Prop(c,"GpuName","NVIDIA GeForce RTX 4080");Prop(c,"FrucReady",true);Prop(c,"FrucAvailable",true);Prop(c,"FrucPerf","medium");Prop(c,"FrucGrid","auto");Prop(c,"FrucEvidence","grid_supported=1,2,4");
         var s=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_FPS_MODE","SOURCE"},{"FG_HDR_POLICY","PRESERVE"},{"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","FRUC"},{"FG_FRUC_PERF","medium"},{"FG_FRUC_GRID","auto"},{"FG_INTERPOLATION_TARGET_FPS","2x"}};
         Func<int> route=delegate{return (int)select.Invoke(null,new object[]{m,c,s,3840,2160});};
+        var fpsChoice=a.GetType(ns+"FrameRateChoiceCore",true);
+        var preference=fpsChoice.GetMethod("Preference",F);
+        var display=fpsChoice.GetMethod("DisplayIndex",F);
+        var execution=fpsChoice.GetMethod("ExecutionMode",F);
+        foreach(int chosen in new[]{0,1}){
+            int saved=(int)preference.Invoke(null,new object[]{chosen});
+            Must((int)display.Invoke(null,new object[]{saved,true})==0,"Forced FPS display");
+            Must((int)display.Invoke(null,new object[]{saved,false})==chosen,"Ordinary FPS choice lost");
+            Must((string)execution.Invoke(null,new object[]{saved,true})=="AUTO","Interpolation effective FPS changed");
+            Must((string)execution.Invoke(null,new object[]{saved,false})==(chosen==1?"SOURCE":"AUTO"),"Queue ordinary FPS choice lost");
+        }
+        Must((int)preference.Invoke(null,new object[]{-1})==1,"Invalid preference default");
         var hint=t.GetMethod("HintProbeCurrent",F);
         string ffmpeg=@"E:\EnCoder\FFMpeg\x64\bin\ffmpeg.exe";
         Prop(c,"FrucFfmpegPath",ffmpeg);
