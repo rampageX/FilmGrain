@@ -149,7 +149,7 @@
 | 工作包 | 审查编号数量 | 当前状态 | 用户实机安排 |
 | --- | ---: | --- | --- |
 | RL-R00 | 0（基础框架） | L1/L2 + 普通 HEVC L3 通过；通用缓存待完善 | 原则上合并至 R01 |
-| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2 PASS、UI 待验；其他 GPU 实测延期 | 1–2 轮 |
+| RL-R01 | 10 | R01a/R01b PASS；R01c 4080 客观 PASS；R01d PC 独立 LUT PASS；R01e 未标注 SDR LUT PASS；R01f 非方形 SAR/yuvj420p 独立 LUT PASS；R01g PC LUT+Plate PASS；R01h HDR PC PQ 8bit SAR L1/L2/L3/visual PASS；R01i C07/E04/E05 L1/L2/UI PASS；R01j 帧率状态修复 L1/L2/UI PASS；其他 GPU 实测延期 | 1–2 轮 |
 | RL-R02 | 9 | TODO | 1–2 轮 |
 | RL-R03 | 16 | TODO | 1–2 轮 |
 | RL-R04 | 11 | TODO | 1 轮 |
@@ -308,3 +308,5 @@
 - R01j 根因：初始化为 index=1，插帧及隔行自动反交错临时强制 index=0，恢复分支只 Enabled=true；CaptureFileEditor 将临时 AUTO 写入 memento/预设，统一队列也可能误用所选隔行素材的显示态。修复：独立保存 ordinaryFpsIndex（默认 1，仅用户选择或既有 memento/预设恢复修改）；强制显示不覆盖偏好；普通输出与码率推荐按真实偏好；插帧的执行状态仍为 AUTO，反交错仍由已验证生产核心按素材 2x。保持预设 schema 不变，尊重主动选择 AUTO 的旧预设；不改任何 FFmpeg 滤镜链。新增纯状态契约；Windows CI 与人工 UI 待验。下一步只需开关插帧、切换逐行/隔行以及主动 AUTO 恢复，不重新编码矩阵。
 
 - R01j V6N2 Windows CI 46264521075 / commit `6cc477baa398407b1d9290a21aae2926d4499531` 全部 PASS，artifact `FGS_RL_R01j_V6N2_Test_and_Source`（15311398023）。编译、帧率状态契约、既有生产反射与 Plate 生产图契约及打包通过。人工 UI 验收尚未完成；仅需验证插帧开关、逐行/隔行切换及主动 AUTO 恢复，无需编码。
+
+- R01j V6N2 人工 UI 验收 PASS：用户确认保持源帧率开关插帧、逐行/隔行往返、主动 AUTO 开关插帧三项均已修复。R01i 四项 UI 验收保持 PASS。V6N2 为当前已验收候选基线，未变更生产编码图；其他未执行 GPU 组合仍保留原验证状态。RL-R01 本阶段验收结束，下一步 RL-R02 先审查 HDR 策略与色彩/边框共享路线，明确 PRESERVE 与 AUTO 语义，再按实际依赖筛选单例；12bit 补证并入相关 HDR 验证，不重跑已通过 SDR。未创建分支、PR 或发布。
