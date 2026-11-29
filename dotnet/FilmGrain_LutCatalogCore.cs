@@ -178,7 +178,7 @@ namespace FilmGrainStudioPreview
         {
             return MediaEligible(m)&&frame!=null&&resize!=null&&resize.Enabled&&resize.Algorithm=="LANCZOS"&&
                 resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&
-                frame.Filter.Length==0&&!ResizeCore.CropAfter(s)&&
+                frame.Filter.Length==0&& // OrdinaryBaseEligibleCore already rejects active Crop/Bars, not dormant order preferences.
                 SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
                 Get(s,"FG_LUT_PATH")==""&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
                 OrdinaryBaseEligibleCore(c,s,false,true);

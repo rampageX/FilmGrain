@@ -69,7 +69,13 @@ public static class RlPlateAudit {
    Must(Graph(resizeNew)==resizeGraph.Substring(0,resizeGraph.Length-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08a Resize or Plate order changed");
    Must(resizeOld.Contains("-pix_fmt")&&!resizeNew.Contains("-pix_fmt")&&resizeNew.Contains("main10")&&resizeNew[resizeNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"A08a CUDA contract");
    s["FG_RESIZE_ALGORITHM"]="EWA_SHARP";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a untested EWA admitted");
-   s["FG_RESIZE_ALGORITHM"]="LANCZOS";s["FG_RESIZE_CROP_AFTER"]="true";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a crop-after admitted");s.Remove("FG_RESIZE_CROP_AFTER");
+   s["FG_RESIZE_ALGORITHM"]="LANCZOS";s["FG_RESIZE_CROP_AFTER"]="true";
+   s["FG_CINEMATIC_FRAME"]="0";s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_CROP_MARGINS"]="8,12,8,12";
+   Must(Graph(Plan(root,input,m,c,s))==Graph(resizeNew),"A08a disabled Crop preference changes transport or geometry");
+   s["FG_CINEMATIC_FRAME"]="1";
+   string activeCrop=Graph(Plan(root,input,m,c,s));
+   Must(activeCrop.Contains("crop=w=1264:h=696")&&!activeCrop.Contains("hwupload=derive_device=cuda"),"A08a actual post-Resize Crop not protected");
+   s.Remove("FG_CINEMATIC_FRAME");s.Remove("FG_FRAME_MODE");s.Remove("FG_RESIZE_CROP_MARGINS");s.Remove("FG_RESIZE_CROP_AFTER");
    s["FG_FPS_MODE"]="AUTO";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08a AUTO FPS admitted");s["FG_FPS_MODE"]="SOURCE";
    s["FG_RESIZE_MODE"]="OFF";s.Remove("FG_RESIZE_ALGORITHM");
    string lut=Path.Combine(root,"test.cube");File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");

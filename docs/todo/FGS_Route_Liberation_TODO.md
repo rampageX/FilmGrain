@@ -461,3 +461,7 @@
 
 - A08 L0：ResizeCore 已有 Lanczos/EWA Vulkan 缩放及软件帧回读，不能仅放开 G04c/G06c 的准入，否则 NormalizedFilter 会丢失 Resize 前缀，Crop/字幕等后置 CPU 滤镜也会破坏 CUDA 尾部；AUTO FPS、调色、HDR 合并图分别审查。首个候选仅普通 SDR BT.709/缺标签、HEVC、Grain Plate、Lanczos Resize，无 LUT/插帧/裁剪/字幕/调色/边框/硬解。保持 Resize 原图、尺寸、SAR、颗粒尺寸处理及时间轴，只将既有 Plate 最末回读换为 G04c CUDA 尾链；Resize 前段仍有回读，非全链零回读。GUI 同共享资格及现有 Plate 提示行，明确 Resize 原路线。其它 Resize 算法及组合保持原图。真实生产图契约要求关闭能力与开启能力的图只有尾部差异，并检查保护、NVENC 参数。Windows CI 和单文件 L3 待验。选择此小步以避免一次放开全部几何及帧率组合；先测 1080p→720p Lanczos + Plate（无 LUT），预判提示 Plate → CUDA 直通 · Resize 原路线，再编码 8 秒。
 - L2 PASS：Windows run 46287476427、生产 5334255d8428949778b4661a5939d9dcd6ba670a，编译、既有契约及新增 A08a 实际生产图契约全部通过；Artifact 15320277723，SHA256 e4c76622a5cc6692ec43a8b6afdc925ca01cb88c4fc271a1df58d1f7fb6a1a9a。EXE 和完整源码同一 CI 生成，内部 EXE hash 尚未独立下载复核。唯一下一步 M7Q4 单文件预判+L3；A08 尚未关闭。
+- M7Q4 L3 首测 PASS（2026-11-30 01:11）：1080p AV1 SDR TV BT.709 23.976 -> 720p Lanczos + Agfa CT Precisa 1080p Plate 80% -> HEVC Main10，实际 scale_vulkan 1280x720 / blend_vulkan / CUDA 尾链，原 Resize 回读保留，AAC copy，exit=0，5.345s，用户无视觉异常。发现未启用剪裁但勾选缩放后剪裁时不显示直通，取消即恢复。源码确认 A08a 额外 !ResizeCore.CropAfter(s) 阻断 dormant 配置；FG_CINEMATIC_FRAME 已由共享准入拒绝实际启用 Crop/Bars。
+
+### RL-R03c · A08a 修复 · T9N2
+- 最小修改：只删除 A08a 额外 CropAfter 开关限制，保留实际 Crop/Bars、几何、其他组合保护，GUI/CLI 共用同一判断。契约检查剪裁关闭且保留非零剪裁边距/顺序时与原直通图完全相同；实际后剪裁时仍有 crop 且禁止直通。ResizeCore 和 CinematicFrameCore 不改。Windows CI 待验；优先同一文件、剪裁关闭而缩放后剪裁勾选，预判恢复后编码一次验证，不重复 M7Q4 正常组合。
