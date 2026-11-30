@@ -247,8 +247,8 @@ public static class RlPlateAudit {
    Prop(c,"VulkanP010CudaHevcAvailable",true);var dgNew=GradePlan(root,input,m,c,digital);
    Func<string,string> stableDg=x=>System.Text.RegularExpressions.Regex.Replace(x,@"__FGS_LUT_[a-f0-9]+\.cube","stage.cube");
    string dgBefore=Graph(dgOld),dgAfter=Graph(dgNew);
-   int oldBoundary=dgBefore.IndexOf("[procbase];[procbase]split=4",StringComparison.Ordinal),newBoundary=dgAfter.IndexOf(",hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
-   Must(oldBoundary>0&&newBoundary>0&&stableDg(dgBefore.Substring(0,oldBoundary))==stableDg(dgAfter.Substring(0,newBoundary)),"A11 composed CPU LUT prefix changed");
+   int dgOldBoundary=dgBefore.IndexOf("[procbase];[procbase]split=4",StringComparison.Ordinal),dgNewBoundary=dgAfter.IndexOf(",hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+   Must(dgOldBoundary>0&&dgNewBoundary>0&&stableDg(dgBefore.Substring(0,dgOldBoundary))==stableDg(dgAfter.Substring(0,dgNewBoundary)),"A11 composed CPU LUT prefix changed");
    Must(dgAfter.EndsWith(",hwupload=derive_device=cuda[vout]")&&!dgNew.Contains("-pix_fmt")&&!dgAfter.Contains("noise=c0s=100")&&dgNew[dgNew.Count-1].Contains("_CC_"),"A11 composed LUT Digital Grain tail/name");
    digital.Remove("FG_COLOR_GRADE");digital["FG_COLOR_ENABLED"]="0";
    var dgPlain=Plan(root,input,m,c,digital);Must(Graph(dgPlain).Contains("lut3d=")&&Graph(dgPlain).Contains("custom_shader_path=__FGS_G05D_"),"A11 plain CPU LUT");
