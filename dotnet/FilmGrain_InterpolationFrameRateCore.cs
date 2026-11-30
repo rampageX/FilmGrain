@@ -219,7 +219,8 @@ namespace FilmGrainStudioPreview
             {
                 if(!System.Text.RegularExpressions.Regex.IsMatch(head,@"fruc_vulkan=fps=[^,:;]+:perf=(slow|medium|fast):grid=(1|2|4|8),hwdownload,format=nv12,")||
                     !head.Contains("lut3d=")||!head.Contains("interp=tetrahedral")||!head.Contains("format=p010le,hwupload[basevk]")||
-                    !tail.EndsWith(",hwdownload,format=p010le,format=p010le[vout]",StringComparison.Ordinal))
+                    !(tail.EndsWith(",hwdownload,format=p010le,format=p010le[vout]",StringComparison.Ordinal)||
+                    tail.EndsWith(",hwdownload,format=p010le,format=p010le,select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)',setpts=PTS-STARTPTS[vout]",StringComparison.Ordinal)))
                     throw new InvalidOperationException("A09c FRUC LUT graph boundary changed.");
                 tail=ReplaceOnce(tail,",hwdownload,format=p010le,format=p010le",G04cLutCore.Direct);
             }
