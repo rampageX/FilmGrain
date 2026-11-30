@@ -153,6 +153,10 @@ def main():
     with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED) as z:
         for f in sorted(root.glob("*.log")):z.write(f,f.name)
         z.write(root/"summary.json","summary.json")
+        if any(row.get("expect_route","").startswith("r10-") for row in cases):
+            z.write(a.manifest,"manifest.json")
+            for f in sorted(a.manifest.parent.iterdir()):
+                if f.is_file() and f.suffix in {".log",".txt"}:z.write(f,"fixture_diagnostics/"+f.name)
         for f in sorted(root.glob("*/Results_*.zip")):z.write(f,str(f.relative_to(root)))
     print("Results:",archive)
     return 0 if status=="PASS" else 1

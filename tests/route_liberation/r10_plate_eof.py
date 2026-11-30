@@ -30,7 +30,7 @@ def cases(sdr,hlg,vfr,field,plate,lut):
 
 def make_clip(source,target,ffmpeg,ffprobe):
     header=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_format","-of","json",str(source)],capture_output=True,check=True,timeout=30).stdout)
-    if float(header["format"]["duration"])>12:
+    if float(header["format"]["duration"])>10:
         clip(source,target,ffmpeg)
         return target
     return source
@@ -52,7 +52,7 @@ def derive(sdr,target,ffmpeg,ffprobe,field):
     else:
         track=next(t for t in packet_timeline(result,packets(target,ffprobe)) if t[0]=="video")
         pts=track[1];deltas=[y-x for x,y in zip(pts,pts[1:])]
-        if len(set(deltas))<2 or min(deltas)<=0 or pts[0]<=0:
+        if len(set(deltas))<2 or min(deltas)<=0 or max(deltas)<Fraction(3,2)*min(deltas) or pts[0]<=0:
             raise ValueError("generated VFR fixture lacks increasing variable PTS/nonzero origin")
     return target
 

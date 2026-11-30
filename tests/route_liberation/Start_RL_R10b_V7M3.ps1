@@ -96,7 +96,7 @@ $sdrDefaults=@((Join-Path $out 'R04_inputs_1830254de72b\sdr.mkv'),(Join-Path 'E:
 if(Test-Path -LiteralPath $benchmark -PathType Container){
     $sdrDefaults+=@(Get-ChildItem -LiteralPath $benchmark -File | Where-Object {$_.Name -like '1080p SDR *' -and $_.Name -notmatch 'PC|Untagged|VFR' -and $_.Extension -in @('.mp4','.mkv','.mov')} | Sort-Object Name | Select-Object -First 16 | ForEach-Object {$_.FullName})
 }
-if(-not $Sdr -and $remember['video.sdr.effective-bt709.tv.1080p']){$Sdr=$remember['video.sdr.effective-bt709.tv.1080p']}
+if($remember['video.sdr.effective-bt709.tv.1080p']){$sdrDefaults=@($remember['video.sdr.effective-bt709.tv.1080p'])+$sdrDefaults}
 $sdr=Resolve-Asset -Key 'video.sdr.bt709.tv.1080p25' -Explicit $Sdr -Defaults $sdrDefaults -Check {Test-SdrAsset $args[0]} -Title 'Select 1080p25 progressive SDR BT.709 TV SAR1:1' -Filter 'Video|*.mp4;*.mkv;*.mov' -Initial $benchmark
 $hlg=Resolve-Asset -Key 'video.hlg.bt2020.tv.1080p50' -Explicit $Hlg -Defaults @((Join-Path $out 'R04_inputs_1830254de72b\hlg.mkv'),(Join-Path 'E:\EnCoder\FilmGrain_Studio\RouteBenchmarkResults' 'R04_inputs_1830254de72b\hlg.mkv'),(Join-Path $benchmark '1080p HLG 50 30s HEVC.mp4')) -Check {Test-HlgAsset $args[0]} -Title 'Select 1080p50 progressive HLG BT.2020 TV' -Filter 'Video|*.mp4;*.mkv;*.mov' -Initial $benchmark
 $lut=Resolve-Asset -Key 'lut.3d.vel-warm-film' -Explicit $Lut -Defaults @('D:\LUTs\Others\VEL_Warm_Film.cube') -Check {Test-LutAsset $args[0]} -Title 'Select VEL Warm Film 3D CUBE LUT' -Filter 'LUT|*.cube' -Initial 'D:\LUTs'

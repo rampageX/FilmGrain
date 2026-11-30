@@ -369,7 +369,7 @@ def actual_r10_route(log,route):
         raise ValueError("R10 download tail differs")
     if route.endswith("-hdr") and ("tonemap=" in cmd or "arib-std-b67" not in cmd or "bt2020nc" not in cmd):
         raise ValueError("R10 HDR signal differs")
-    if any(int(v)!=0 for v in re.findall(r"\\b(?:dup|drop|dup_frames|drop_frames)\\s*=\\s*(\\d+)",log)):
+    if any(int(v)!=0 for v in re.findall(r"\b(?:dup|drop|dup_frames|drop_frames)\s*=\s*(\d+)",log)):
         raise ValueError("R10 FFmpeg reported duplicate/dropped frames")
     return route.upper().replace("-","_")
 
