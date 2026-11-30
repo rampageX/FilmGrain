@@ -18,7 +18,7 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
-R04_DIGITAL = {"r04-h264", "r04-hevc-fruc", "r04-h264-fruc"}
+R04_DIGITAL = {"r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade"}
 
 
 def probe(path, ffprobe):
@@ -183,12 +183,18 @@ def actual_route(log, expected):
         fruc=expected.endswith("-fruc")
         hook=cmd.find("custom_shader_path=__FGS_G05D_")
         cuda=cmd.find("hwupload=derive_device=cuda")
+        grade=expected=="r04-hevc-grade"
+        lut=cmd.find("lut3d=")
+        if grade and (not 0<=lut<hook or "interp=tetrahedral" not in cmd or "lut_type=normalized" in cmd or "_CC_" not in cmd or "[Color grade] 33³ composed LUT" not in log):
+            raise ValueError("R04 actual CPU LUT/grade prefix differs")
+        if not grade and lut>=0:
+            raise ValueError("unexpected R04 LUT")
         if ("[RL R04] pre-encode actual prepared graph PASS: "+expected not in log or hook<0 or cuda<=hook or
             ("fruc_vulkan=" in cmd)!=fruc or ("scale_cuda=format=nv12" in cmd)!=expected.startswith("r04-h264") or
             "disable_multiplane=1,disable_host_image_copy=1" not in cmd or "-pix_fmt" in cmd or
             "hwdownload" in cmd[hook:] or (fruc and not 0<=cmd.find("fruc_vulkan=")<hook)):
             raise ValueError("R04 actual digital route differs")
-        return "R04_DIGITAL_"+("H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+"_DIRECT"
+        return "R04_DIGITAL_"+("H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+("_GRADE" if grade else "")+"_DIRECT"
     if expected in R03_GRADE:
         fruc=expected=="r03-fruc-grade"
         if ("[RL R03] pre-encode actual prepared graph PASS: "+expected not in log or
@@ -266,8 +272,11 @@ def main():
         before = probe(source, ffprobe)
         r03=a.expect_route in R03_GRADE
         r04=a.expect_route in R04_DIGITAL
-        if r04 and (plate or lut):
-            raise ValueError("R04 digital excludes Plate and LUT")
+        grade_digital=a.expect_route=="r04-hevc-grade"
+        if r04 and (plate or bool(lut)!=grade_digital):
+            raise ValueError("R04 digital asset mismatch")
+        if grade_digital and any(video(before).get(k)!=v for k,v in {"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}.items()):
+            raise ValueError("R04 grade requires explicit BT.709 TV")
         hdr = r03 or a.expect_route.startswith("hdr-")
         if not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")

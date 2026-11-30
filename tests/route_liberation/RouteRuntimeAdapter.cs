@@ -634,9 +634,9 @@ public static class RouteRuntimeAdapter {
              !command.Contains("tonemap=tonemap=mobius")))
             throw new InvalidOperationException("R03 actual prepared grade route differs; encoding NOT_RUN");
     }
-    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc";}
+    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade";}
     static void CheckR04DigitalCommand(string command,string route){
-        bool h264=route.StartsWith("r04-h264"),fruc=route.EndsWith("-fruc");
+        bool h264=route.StartsWith("r04-h264"),fruc=route.EndsWith("-fruc"),grade=route=="r04-hevc-grade";
         var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
         int fi=tokens.IndexOf("-filter_complex"),ci=tokens.IndexOf("-c:v");
         if(fi<0||fi+1>=tokens.Count||ci<0||ci+1>=tokens.Count||tokens[ci+1]!=(h264?"h264_nvenc":"hevc_nvenc")||tokens.Contains("-pix_fmt"))
@@ -644,7 +644,9 @@ public static class RouteRuntimeAdapter {
         string g=tokens[fi+1];
         int hook=g.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
         int cuda=g.IndexOf("hwupload=derive_device=cuda",StringComparison.Ordinal);
-        if(hook<0||cuda<=hook||!g.Contains("format=yuv420p,hwupload,libplacebo=format=p010le:")||
+        int lut=g.IndexOf("lut3d=",StringComparison.Ordinal);
+        if((grade?(lut<0||lut>=hook||!g.Contains("interp=tetrahedral")||g.Contains("lut_type=normalized")||!command.Contains("_CC_")):lut>=0)||
+           hook<0||cuda<=hook||!g.Contains("format=yuv420p,hwupload,libplacebo=format=p010le:")||
            g.Contains("fruc_vulkan=")!=fruc||g.Contains("scale_cuda=format=nv12")!=h264||
            (fruc?g.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>hook||!g.Contains("hwdownload,format=nv12,"):g.Contains("hwdownload"))||
            g.IndexOf("hwdownload",hook,StringComparison.Ordinal)>=0||!command.Contains("disable_multiplane=1,disable_host_image_copy=1"))
@@ -675,9 +677,11 @@ public static class RouteRuntimeAdapter {
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
-        if(r04&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital excludes Plate and LUT");
+        bool gradeDigital=expectRoute=="r04-hevc-grade";
+        if(r04&&(!String.IsNullOrEmpty(plate)||gradeDigital==String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital asset mismatch");
         bool hdr=r03||expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
+        if(gradeDigital&&((string)Read(media,"ColorRange")!="tv"||(string)Read(media,"ColorSpace")!="bt709"||(string)Read(media,"ColorPrimaries")!="bt709"||(string)Read(media,"ColorTransfer")!="bt709"))throw new InvalidOperationException("R04 grade requires explicit BT.709 TV; encoding NOT_RUN");
         if(hdr&&!r03&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
         if(r03&&(String.IsNullOrEmpty(plate)||String.IsNullOrEmpty(lut)))throw new ArgumentException("R03 grade requires both assets");
         object hw=New("HardwareCapabilityRequest");
@@ -730,6 +734,9 @@ public static class RouteRuntimeAdapter {
                 state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
             }
         }
+        if(gradeDigital){
+            state["FG_LUT_PROCESSING_MODE"]="CPU";state["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";state["FG_COLOR_ENABLED"]="1";
+        }
         if(frucDigital){
             state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
         }
@@ -768,6 +775,7 @@ public static class RouteRuntimeAdapter {
                 if(stages.Count!=1)throw new InvalidOperationException("Expected single R04 stage");
                 object stage=stages[0];
                 if(frucDigital)args=(IList<string>)Read(stage,"FrucArguments");
+                if(gradeDigital&&(!((string)Read(req,"ExecutionNotice")).Contains("[Color grade] 33³ composed LUT")||!Path.GetFileName(outputs[0]).Contains("_CC_")))throw new InvalidOperationException("R04 composed grade missing; encoding NOT_RUN");
                 Action observer=(Action)Read(stage,"PreparedObserver");
                 Set(stage,"PreparedObserver",new Action(delegate{
                     if(observer!=null)observer();

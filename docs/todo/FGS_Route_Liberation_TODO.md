@@ -621,3 +621,6 @@
 
 - R04b M2J8 Windows CI 46358432648 PASS，构建 9936f80314ae40c2d18ed06f92be0df40469b042；L3 NOT_RUN。
 - RL-R04c N5V7：A11 SDR BT.709 TV 现有 CPU tetrahedral LUT/合成调色 + Digital Grain GPU 尾链候选。直接复用经过 OptimizeGraph 的原生产 LUT/强度前缀与 yuv420p 边界，不更换 LUT 算法、不将 CPU LUT 冒称 GPU Normalized，要求实测 P010/CUDA 能力；PC/非709/缺标签组合暂保留原图。L1 增加真实合成图前缀一致性、名称、负例。GPU Normalized LUT 与 HDR/AV1 等仍未解除，L2 待验，L3 NOT_RUN。
+
+- R04c N5V7 L2 PASS：Windows run 46359189795，构建 42ed11173d684b231dffb2f4ae7eb81360490116，候选 Artifact 15349543069 SHA256 fc7d7e536b492da143ac9a49e15e5166a6e030d1cf6e45788865c55640972b02；首轮测试局部变量名冲突已修正，生产核心未变。L3 NOT_RUN。
+- RL-R04d H8Q4：仅扩展既有统一验收框架 r04-hevc-grade，真实 CPU tetrahedral LUT/33³ 合成调色在 Digital Grain hook 前，预执行 PreparedObserver 拦截错图、检查 _CC_、禁止无关素材，独立核验颜色/编码/时钟/音频；与 r04-h264-fruc 共用 SDR 样片的代表性覆盖候选。暂不单独交付，L2 待验，L3 NOT_RUN。

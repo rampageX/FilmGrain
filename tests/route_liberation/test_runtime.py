@@ -71,6 +71,14 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(validate_plan({"schema":1,"cases":[row]}),[row])
         row["plate"]="p"
         with self.assertRaises(ValueError):validate_plan({"schema":1,"cases":[row]})
+    def test_r04_grade(self):
+        row={"id":"grade","label":"candidate","source":"x","lut":"l","expect_route":"r04-hevc-grade"}
+        self.assertEqual(validate_plan({"schema":1,"cases":[row]}),[row])
+        log="[RL R04] pre-encode actual prepared graph PASS: r04-hevc-grade\n[Color grade] 33³ composed LUT\n[Process] args=hevc_nvenc disable_multiplane=1,disable_host_image_copy=1 lut3d=file=l:interp=tetrahedral custom_shader_path=__FGS_G05D_x.hook hwupload=derive_device=cuda output_CC_.mkv"
+        self.assertEqual(actual_route(log,"r04-hevc-grade"),"R04_DIGITAL_HEVC_GRADE_DIRECT")
+        with self.assertRaises(ValueError):actual_route(log.replace("lut3d=","lut_type=normalized"),"r04-hevc-grade")
+        del row["lut"]
+        with self.assertRaises(ValueError):validate_plan({"schema":1,"cases":[row]})
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")
         a["streams"][0]["sample_aspect_ratio"]="4:3"
