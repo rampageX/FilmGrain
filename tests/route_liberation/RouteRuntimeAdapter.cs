@@ -1322,11 +1322,11 @@ public static class RouteRuntimeAdapter {
                     var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
                     int f=actual.IndexOf("-filter_complex");
                     if(f<0||f+1>=actual.Count||!actual.Contains("hevc_nvenc"))throw new InvalidOperationException("R11 actual encode graph missing");
-                    string graph=actual[f+1];
-                    bool cuda=graph.Contains("hwupload=derive_device=cuda");
-                    if(cuda==r11Cpu||graph.Contains("blend_vulkan=")!=r11Grain||
-                       (r11Expand?!graph.Contains("overlay_vulkan="):r11Cpu?!graph.Contains("overlay=eof_action=repeat"):!graph.Contains("libplacebo=inputs=2"))||
-                       (!r11Grain&&!graph.Contains("[fgsfilm_clock_src]")))
+                    string r11Graph=actual[f+1];
+                    bool cuda=r11Graph.Contains("hwupload=derive_device=cuda");
+                    if(cuda==r11Cpu||r11Graph.Contains("blend_vulkan=")!=r11Grain||
+                       (r11Expand?!r11Graph.Contains("overlay_vulkan="):r11Cpu?!r11Graph.Contains("overlay=eof_action=repeat"):!r11Graph.Contains("libplacebo=inputs=2"))||
+                       (!r11Grain&&!r11Graph.Contains("[fgsfilm_clock_src]")))
                         throw new InvalidOperationException("R11 actual border graph differs; encoding NOT_RUN");
                     File.WriteAllText(Path.Combine(root,"r11_actual_command.txt"),command);
                     Console.WriteLine("[RL R11] pre-encode production graph PASS: "+expectRoute);

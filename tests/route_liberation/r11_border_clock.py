@@ -50,6 +50,9 @@ def self_test():
     assert inspect_pts(want,want)["exact_relative_pts"]
     assert not inspect_pts([want[0],want[2],want[1]],want)["exact_relative_pts"]
     assert len(ROUTES)==len(set(ROUTES))
+    wrapper=(HERE/"Run_R11Adapter.ps1").read_text(encoding="utf-8-sig")
+    match=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
+    assert match and set(re.findall(r"'([^']+)'",match.group(1)))==set(ROUTES)
     print("PASS R11 raw PTS oracle and independent route plan (no GPU)")
 
 def trace(root,name,want):
@@ -99,7 +102,7 @@ def main():
             row={"route":route,"status":"FAIL","visual":"NOT_RUN"}
             summary["cases"].append(row)
             try:
-                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/"Run_RuntimeAdapter.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
+                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/"Run_R11Adapter.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
                 if route!="r11-hlg-overlay-control":argv+=["-Plate",plate]
                 # Only the isolated test subprocess receives the existing S4 disable switch.
                 # Restore it before the next group. No saved user/production config changes.
@@ -136,7 +139,7 @@ def main():
                 log=(case/"runtime.log").read_text(encoding="utf-8",errors="replace")
                 row["dup_frames"]=max([int(x) for x in re.findall(r"(?:dup_frames=|\bdup=)\s*(\d+)",log)],default=None)
                 row["drop_frames"]=max([int(x) for x in re.findall(r"(?:drop_frames=|\bdrop=)\s*(\d+)",log)],default=None)
-                row["status"]="PASS" if row["raw_border"]["status"]=="PASS" and (route.endswith("-control") or row["raw_plate"]["status"]=="PASS") and row["dup_frames"] in (0,None) and row["drop_frames"] in (0,None) else "FAIL"
+                row["status"]="PASS" if row["raw_border"]["status"]=="PASS" and (route.endswith("-control") or row["raw_plate"]["status"]=="PASS") and row["dup_frames"]==0 and row["drop_frames"]==0 else "FAIL"
             except KeyboardInterrupt:
                 cancel.set();row["reason"]="cancelled";break
             except Exception as exc:row["reason"]=repr(exc)
