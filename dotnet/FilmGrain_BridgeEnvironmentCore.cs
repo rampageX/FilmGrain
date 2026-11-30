@@ -397,6 +397,25 @@ namespace FilmGrainStudioPreview
     }
     internal static class SharedGrainCore
     {
+        internal const string PlatePtsGuard=",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'";
+        // R09c: blend_vulkan can extend the main video's last frame at the same PTS.
+        // Only the ordinary Plate boundary is covered; leave other composition clocks intact.
+        internal static string ProtectPlatePts(string graph)
+        {
+            const string blend="[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=";
+            int at=graph.IndexOf(blend,StringComparison.Ordinal);
+            if(at<0||graph.Contains(PlatePtsGuard)||graph.Contains("[fgsfilm_"))return graph;
+            int start=at+blend.Length,end=graph.IndexOf(',',start);
+            double opacity;
+            if(at!=graph.LastIndexOf(blend,StringComparison.Ordinal)||end<0||
+                !double.TryParse(graph.Substring(start,end-start),NumberStyles.Float,CultureInfo.InvariantCulture,out opacity)||
+                double.IsNaN(opacity)||opacity<0||opacity>1)return graph;
+            string tail=graph.Substring(end);
+            if(!tail.StartsWith(",hwdownload,format=p010le",StringComparison.Ordinal)&&
+                !tail.StartsWith(",hwupload=derive_device=cuda",StringComparison.Ordinal)&&
+                !tail.StartsWith(",setparams=range=",StringComparison.Ordinal))return graph;
+            return graph.Insert(end,PlatePtsGuard);
+        }
         // This is a metadata probe only; no encoded grain cache is created or selected.
         // Keep scaling when the dimensions cannot be established, preserving MOV compatibility.
         internal static bool NeedsPlateScaling(string ffprobe, string plate, int width, int height)

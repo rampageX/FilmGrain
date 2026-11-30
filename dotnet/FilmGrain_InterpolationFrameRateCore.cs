@@ -519,6 +519,9 @@ namespace FilmGrainStudioPreview
                 gridNotice="[FRUC grid] requested=auto policy=largest supported="+SupportedGrids(report.Evidence)+" resolved="+resolved+"\n";
             }
             string routeNotice=G02cFrucPlateCore.Apply(args,stage.FrucPlateDirectRoute);
+            // G02c must finish its exact graph-tail rewrite first.
+            int plateGraph=args.IndexOf("-filter_complex");
+            if(plateGraph>=0)args[plateGraph+1]=SharedGrainCore.ProtectPlatePts(args[plateGraph+1]);
             string source = args[inputIndex + 1];
             FrucTimeline timeline = ProbeTimeline(stage.FrucProbePath, source);
             double videoOrigin = timeline.VideoOrigin, commonOrigin = timeline.CommonOrigin;
@@ -741,7 +744,7 @@ namespace FilmGrainStudioPreview
             if(graph<0||!args[graph+1].Contains("[vout]"))throw new InvalidOperationException("Rendered cadence graph missing");
             string[] rate=fps.Split('/');
             string clock=(rate.Length==2?rate[1]:"1")+"/"+rate[0];
-            string tail=args[graph+1].Contains("blend_vulkan=")?",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'":"";
+            string tail=args[graph+1].Contains("blend_vulkan=")&&!args[graph+1].Contains(SharedGrainCore.PlatePtsGuard)?SharedGrainCore.PlatePtsGuard:"";
             tail+=",settb=expr="+clock+",setpts=N,fps=fps="+fps+":round=near:eof_action=pass";
             args[graph+1]=args[graph+1].Replace("[vout]",tail+"[vout]");
         }
@@ -750,7 +753,7 @@ namespace FilmGrainStudioPreview
             var args=new List<string>(original);int graph=args.IndexOf("-filter_complex");
             if(graph<0||!args[graph+1].Contains("[vout]"))throw new InvalidOperationException("Shared render graph missing");
             args.RemoveRange(graph+2,args.Count-graph-2);
-            if(args[graph+1].Contains("blend_vulkan=")&&!args[graph+1].Contains("gt(pts,prev_selected_pts)"))args[graph+1]=args[graph+1].Replace("[vout]",",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'[vout]");
+            if(args[graph+1].Contains("blend_vulkan=")&&!args[graph+1].Contains(SharedGrainCore.PlatePtsGuard))args[graph+1]=args[graph+1].Replace("[vout]",SharedGrainCore.PlatePtsGuard+"[vout]");
             args.AddRange(new[]{"-map","[vout]","-an","-sn","-dn","-c:v","ffv1","-level","3","-pix_fmt",pixelFormat,"-fps_mode:v","passthrough","-enc_time_base:v","1/1000000",output});
             return args;
         }

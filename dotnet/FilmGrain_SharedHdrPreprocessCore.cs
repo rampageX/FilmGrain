@@ -578,8 +578,8 @@ namespace FilmGrainStudioPreview
                 args[graph+1]=args[graph+1].Replace("format=yuv420p10le,setpts=PTS-STARTPTS,","format=yuv420p10le,settb=expr=1/1000,setpts=PTS-STARTPTS,");
             // blend_vulkan can repeat the last main frame while a looping plate ends.
             // Keep the main video's strictly increasing timestamps, without an extra copy/blend.
-            if(args[graph+1].Contains("blend_vulkan="))
-                args[graph+1]=args[graph+1].Replace("[vout]",",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'[vout]");
+            if(args[graph+1].Contains("blend_vulkan=")&&!args[graph+1].Contains(SharedGrainCore.PlatePtsGuard))
+                args[graph+1]=args[graph+1].Replace("[vout]",SharedGrainCore.PlatePtsGuard+"[vout]");
             string tail=videoOnly?",setpts=PTS-STARTPTS":",setpts=PTS-STARTPTS+"+Number(delay)+"/TB";
             args[graph+1]=args[graph+1].Replace("[vout]",tail+"[vout]");
             if(!videoOnly || sourceCadence) {

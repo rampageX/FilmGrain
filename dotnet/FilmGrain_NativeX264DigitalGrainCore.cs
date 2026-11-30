@@ -492,6 +492,11 @@ namespace FilmGrainStudioPreview
                 bool mergedFields = passMode=="VBR1" && SharedHdrPreprocessCore.CanMergeFieldEncode(fieldWorkfile,interpolate,grainEnabled,filmBorder!=null);
                 bool mergedHdr=mergedFields || (SharedHdrPreprocessCore.CanMergeEncode(hdrToSdr,interpolate,info.IsInterlaced) && passMode=="VBR1");
                 bool hdrWorkfile=hdrToSdr && !mergedHdr && !mergeFrucHdr;
+                // Keep the guard common to ordinary CPU passes. Shared render, merged HDR
+                // and SVP retain their established clock adapters; borders are unchanged.
+                if(plateMode&&filmBorder==null&&!mergedHdr&&!shareInterpolation&&
+                    ((!interpolate&&!(hdrWorkfile&&!info.IsInterlaced))||NvencInterpolationCore.Enabled(state)))
+                    filter=SharedGrainCore.ProtectPlatePts(filter);
                 int stageOffset = (hdrWorkfile || separateDeint ? 1 : 0)+(shareInterpolation?1:0);
                 int stageTotal = stageOffset + (passMode == "VBR1" ? 1 : passMode == "3PASS" ? 3 : 2);
                 if (hdrWorkfile || separateDeint)

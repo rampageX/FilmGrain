@@ -30,6 +30,11 @@ public static class RlPlateAudit {
   finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
  }
  static string Graph(List<string> args){return args[args.IndexOf("-filter_complex")+1];}
+ const string PtsGuard=",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'";
+ static bool GuardedPlate(string g){
+  int at=g.IndexOf(PtsGuard,StringComparison.Ordinal),blend=g.IndexOf("[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=",StringComparison.Ordinal);
+  return at>=0&&blend>=0&&at==g.IndexOf(',',blend)&&at==g.LastIndexOf(PtsGuard,StringComparison.Ordinal);
+ }
  static List<string> FrucPlan(string root,string input,object media,object caps,Dictionary<string,string> state,out int route,bool grade=false){
   object[] p=grade?new object[]{root,input,media,state,caps,false,null,""}:new object[]{root,input,media,state,caps,null,""};
   Must((bool)(grade?T("NativeExecutionPreparationCore").GetMethod("TryPrepareCore",S):T("NativeHevcCore").GetMethod("TryPrepare",S)).Invoke(null,p),"FRUC production prepare: "+p[p.Length-1]);
@@ -69,12 +74,23 @@ public static class RlPlateAudit {
     Prop(c,"VulkanP010CudaHevcAvailable",false);Must(Graph(Plan(root,input,m,c,s))==Graph(old),"Failed probe did not retain original graph");
     Prop(c,"VulkanP010CudaHevcAvailable",true);
     const string tail=",hwdownload,format=p010le,format=p010le[vout]";
-    string g=Graph(old);Must(g.EndsWith(tail,StringComparison.Ordinal),"Existing Plate graph missing tail");
+    string g=Graph(old);Must(g.EndsWith(tail,StringComparison.Ordinal)&&GuardedPlate(g)&&GuardedPlate(Graph(now)),"R10 ordinary Plate EOF guard/transport");
     Must(Graph(now)==g.Substring(0,g.Length-tail.Length)+",hwupload=derive_device=cuda[vout]","Plate pixels or graph before transport changed");
     Must(old.Contains("-pix_fmt")&&!now.Contains("-pix_fmt")&&now.Contains("hevc_nvenc")&&now.Contains("main10")&&now.Contains("0:a?")&&now.Contains("copy"),"Encoder contract");
     Must(now[now.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"Device flags");
     s["FG_PIXEL_GRAIN_STRENGTH"]="50";Must(Graph(Plan(root,input,m,c,s))==Graph(now),"Retired strength changed production graph");s.Remove("FG_PIXEL_GRAIN_STRENGTH");
    }
+   // R10: actual native plans and ordinary A/V clock, no GPU execution.
+   Set(m,"PixelFormat","yuv420p");Set(m,"SampleAspectRatio","1:1");Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+   Prop(c,"H264Available",true);
+   var r10Clock=T("SharedOrdinaryTimelineCore").GetMethod("Build",S);
+   foreach(string codec in new[]{"HEVC","H264"}){
+    s["FG_MODE"]=codec;var r10Plan=Plan(root,input,m,c,s);
+    Must(GuardedPlate(Graph(r10Plan)),"R10 ordinary "+codec+" guard");
+    var r10Actual=(List<string>)r10Clock.Invoke(null,new object[]{r10Plan,input,1.25d,0.32d});
+    Must(GuardedPlate(Graph(r10Actual))&&Graph(r10Actual).Contains("setpts=PTS-STARTPTS+0.32/TB")&&!r10Actual.Contains("-r")&&r10Actual[r10Actual.IndexOf("-fps_mode:v")+1]=="passthrough"&&r10Actual.Contains("copy"),"R10 ordinary "+codec+" clock/EOF");
+   }
+   s["FG_MODE"]="HEVC";
    // Plan-only shim exits successfully for LUT initialization; no claimed FFmpeg or GPU execution.
    File.Copy(shim,Path.Combine(root,"ffmpeg.exe"),true);
    // A08a: actual Resize + Plate production graph, with only the terminal download replaced.
@@ -597,13 +613,28 @@ public static class RlPlateAudit {
     string oldPreserve=stableHdrCube(Graph(preserveOld)),newPreserve=stableHdrCube(Graph(preserveNew));
     string stamp=",setparams=range="+preserveRange+":color_primaries=bt2020:color_trc="+preserveTrc+":colorspace=bt2020nc";
     string oldTail=",hwdownload,format=p010le"+stamp+",format=p010le[vout]";
-    Must(oldPreserve.EndsWith(oldTail,StringComparison.Ordinal)&&newPreserve==oldPreserve.Substring(0,oldPreserve.Length-oldTail.Length)+",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'"+stamp+",hwupload=derive_device=cuda[vout]","R09 HDR Preserve tail "+preserveTrc+" "+preserveRange+" LUT="+preserveLut+"\nOLD "+oldPreserve+"\nNEW "+newPreserve);
+    Must(oldPreserve.EndsWith(oldTail,StringComparison.Ordinal)&&GuardedPlate(oldPreserve)&&GuardedPlate(newPreserve)&&newPreserve==oldPreserve.Substring(0,oldPreserve.Length-oldTail.Length)+stamp+",hwupload=derive_device=cuda[vout]","R09/R10 HDR Preserve tail "+preserveTrc+" "+preserveRange+" LUT="+preserveLut+"\nOLD "+oldPreserve+"\nNEW "+newPreserve);
     Must(!newPreserve.Contains("lut_type=normalized")&&!newPreserve.Contains("tonemap=")&&newPreserve.Contains("lut3d=")==preserveLut&&preserveOld.Contains("-pix_fmt")&&!preserveNew.Contains("-pix_fmt")&&
       preserveNew[preserveNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&preserveNew[preserveNew.LastIndexOf("-color_range")+1]==preserveRange&&preserveNew[preserveNew.LastIndexOf("-color_trc")+1]==preserveTrc&&preserveNew.Contains("copy"),"R09 original HDR VUI, color and encoding");
    }
    var preserveTail=T("G06cHdrCore").GetMethod("TryPreservePlateTail",S);
    object[] badTail={"[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=0.2,hwdownload,format=p010le,format=p010le[vout]",",setparams=range=tv:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",null};
    Must(!(bool)preserveTail.Invoke(null,badTail)&&(string)badTail[2]==(string)badTail[0],"R09 malformed graph retains original");
+   // R10: exact insertion, idempotence, unknown boundary and S4 no-change checks.
+   var r10Protect=T("SharedGrainCore").GetMethod("ProtectPlatePts",S);
+   string r10Raw="[0:v:0]format=p010le,hwupload[basevk];[1:v:0]format=p010le,hwupload[grainvk];[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=0.8,hwdownload,format=p010le,format=p010le[vout]";
+   string r10Guarded=(string)r10Protect.Invoke(null,new object[]{r10Raw});
+   Must(GuardedPlate(r10Guarded)&&r10Guarded.Replace(PtsGuard,"")==r10Raw&&(string)r10Protect.Invoke(null,new object[]{r10Guarded})==r10Guarded,"R10 Plate guard idempotence");
+   foreach(string r10Untouched in new[]{"[0:v:0]format=p010le[vout]",r10Raw.Replace("0.8","invalid"),r10Raw.Replace("[vout]","[fgsfilm_src]")})
+    Must((string)r10Protect.Invoke(null,new object[]{r10Untouched})==r10Untouched,"R10 unrelated graph changed");
+   var r10Cadence=T("SharedInterpolationEncodeCore");
+   var r10Args=new List<string>{"-i",input,"-filter_complex",r10Guarded,"-map","[vout]","output.mkv"};
+   var r10Cache=(List<string>)r10Cadence.GetMethod("BuildRenderCache",S).Invoke(null,new object[]{r10Args,"cache.mkv","p010le"});
+   Must(Graph(r10Cache)==r10Guarded,"R10 render cache duplicated existing guard");
+   r10Cadence.GetMethod("NormalizeRenderedCadence",S).Invoke(null,new object[]{r10Args,"50/1"});
+   Must(GuardedPlate(Graph(r10Args))&&Graph(r10Args).Contains("settb=expr=1/50,setpts=N,fps=fps=50/1"),"R10 cadence guard duplication");
+   var r10Merged=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{r10Cache,new List<string>{"-vf","null"},true,0d,0d,"NVIDIA",true});
+   Must(GuardedPlate(Graph(r10Merged))&&Graph(r10Merged).Contains("setpts=PTS-STARTPTS[vout]"),"R10 merge/cache duplicate guard");
    // A09a: actual NativeHevcCore stage; shim provides metadata only, no GPU execution.
    File.Copy(shim,Path.Combine(root,"ffprobe.exe"),true);
    Set(m,"Identity",T("MediaProbeIdentity").GetMethod("Capture",S).Invoke(null,new object[]{input,Path.Combine(root,"ffprobe.exe")}));
@@ -633,6 +664,18 @@ public static class RlPlateAudit {
       string notice=(string)applyFruc.Invoke(null,new object[]{newFruc,newRoute});
       Must(notice.Contains("A09a Plate -> CUDA")&&Graph(newFruc)==oldMerged.Replace(",hwdownload,format=p010le,format=p010le",",hwupload=derive_device=cuda")&&!newFruc.Contains("-pix_fmt")&&newFruc[newFruc.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&newFruc.Contains("0:a?")&&newFruc.Contains("copy"),"A09a actual tail only "+notice+"\nOLD "+oldMerged+"\nNEW "+Graph(newFruc));
       if(transfer!="bt709")Must(Graph(newFruc).Contains("settb=expr=1001/24000,settb=expr=1/1000")&&Graph(newFruc).Contains("select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'")&&newFruc[newFruc.LastIndexOf("-color_range")+1]=="tv","A09a HDR merged clock/tags");
+      // R10: invoke the actual final FRUC preparation after G02c, with metadata-only probe shim.
+      foreach(int r10Route in new[]{0,newRoute}){
+       object r10Stage=New("BridgeExecutionStage");
+       Prop(r10Stage,"FrucArguments",new List<string>(saved));Prop(r10Stage,"FrucPlateDirectRoute",r10Route);
+       Prop(r10Stage,"ToolPath",Path.Combine(root,"ffmpeg.exe"));Prop(r10Stage,"FrucProbePath",Path.Combine(root,"ffprobe.exe"));
+       T("SharedFrucCore").GetMethod("PrepareStage",S).Invoke(null,new object[]{r10Stage});
+       string r10Command=(string)Read(r10Stage,"DirectArguments");
+       int r10First=r10Command.IndexOf(PtsGuard,StringComparison.Ordinal);
+       Must(r10First>=0&&r10First==r10Command.LastIndexOf(PtsGuard,StringComparison.Ordinal)&&r10Command.Contains("setpts=PTS+0.32/TB")&&r10Command.Contains("-copyts"),"R10 final FRUC EOF/clock");
+       if(transfer=="bt709")Must(GuardedPlate(r10Command),"R10 ordinary FRUC guard boundary");
+       Must(r10Command.Contains("hwupload=derive_device=cuda")== (r10Route!=0),"R10 final FRUC transport");
+      }
       var changed=new List<string>(saved);changed[changed.IndexOf("-filter_complex")+1]=oldMerged.Replace(":grid=4,",":grid=auto,");string before=Graph(changed);
       Must(((string)applyFruc.Invoke(null,new object[]{changed,newRoute})).Contains("Existing transport")&&Graph(changed)==before&&changed.Contains("-pix_fmt"),"A09a unexpected graph fallback");
      }
@@ -779,7 +822,7 @@ public static class RlPlateAudit {
 '@
 $shim=Join-Path ([IO.Path]::GetTempPath()) ('FGS_RL_LutPlan_'+[Guid]::NewGuid().ToString('N')+'.exe')
 try{
-    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { if(System.Array.IndexOf(args,"stream=width,height")>=0){System.Console.WriteLine("width=1920");System.Console.WriteLine("height=1080");} if(System.Array.IndexOf(args,"encoder=ffv1")>=0)System.Console.WriteLine("Encoder ffv1 [plan-only]"); if(System.Array.IndexOf(args,"-c:s")>=0 && System.Array.IndexOf(args,"ass")>=0){int i=System.Array.IndexOf(args,"-i");if(i>=0&&i+1<args.Length)System.IO.File.Copy(args[i+1],args[args.Length-1],true);} return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
+    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { if(System.Array.IndexOf(args,"stream=width,height")>=0){System.Console.WriteLine("width=1920");System.Console.WriteLine("height=1080");} if(System.Array.IndexOf(args,"stream=codec_type,start_time")>=0){System.Console.WriteLine("codec_type=video");System.Console.WriteLine("start_time=1.57");System.Console.WriteLine("codec_type=audio");System.Console.WriteLine("start_time=1.25");} if(System.Array.IndexOf(args,"encoder=ffv1")>=0)System.Console.WriteLine("Encoder ffv1 [plan-only]"); if(System.Array.IndexOf(args,"-c:s")>=0 && System.Array.IndexOf(args,"ass")>=0){int i=System.Array.IndexOf(args,"-i");if(i>=0&&i+1<args.Length)System.IO.File.Copy(args[i+1],args[args.Length-1],true);} return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
     [RlPlateAudit]::Run((Resolve-Path -LiteralPath $Exe).Path,$shim)
 }catch{
     Write-Host $_.Exception.ToString()

@@ -855,6 +855,12 @@ namespace FilmGrainStudioPreview
 
                 bool needsFieldWorkfile = separateDeint ;
 
+                // Preserve the established merged HDR/SVP adapters and the S4 clock.
+                // FRUC applies its guard after the verified runtime graph rewrite.
+                if(plateMode&&filmBorder==null&&!mergedHdr&&
+                    ((!interpolate&&!(needsHdrWorkfile&&!info.IsInterlaced))||NvencInterpolationCore.Enabled(state)))
+                    filter=SharedGrainCore.ProtectPlatePts(filter);
+
                 int totalStages = (needsHdrWorkfile || needsFieldWorkfile ? 1 : 0) + 1;
 
                 List<BridgeExecutionStage> stages = new List<BridgeExecutionStage>();
