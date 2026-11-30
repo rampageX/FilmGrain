@@ -1,6 +1,7 @@
 """Sequential runtime cases with a mandatory first-case gate. No commands from JSON."""
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -87,6 +88,7 @@ def main():
         for key in ("plate","lut"):
             if row.get(key):argv += ["--"+key,Path(row[key]).resolve()]
         if a.ffmpeg:argv+=["--ffmpeg",a.ffmpeg.resolve()]
+        print("Running:",row["id"],flush=True)
         p=rb.run_process(argv,Path.cwd(),root/(row["id"]+".log"),900,cancel)
         files=list(case.glob("Results_*.zip"))
         if len(files)!=1:
@@ -97,6 +99,9 @@ def main():
         visual="NOT_RUN"
         if ok and a.visual_gate and row is cases[0]:
             print("Inspect representative output:",summary.get("output"),flush=True)
+            if os.name=="nt" and summary.get("output"):
+                try:os.startfile(summary["output"])
+                except OSError:pass
             visual="PASS" if input("Colour, grain and motion correct? [y/N] ").strip().lower()=="y" else "FAIL"
             ok=visual=="PASS"
         return {"status":"PASS" if ok else "FAIL","summary":summary,"visual":visual,"archive":str(files[0].relative_to(root))}

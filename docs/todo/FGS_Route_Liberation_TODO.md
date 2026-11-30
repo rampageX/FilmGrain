@@ -604,3 +604,6 @@
 
 ### A14b · RL-R03u B7N4
 - 已复核 AGENTS；A14b 仅将已有 A08i/j 的 HDR→SDR 色彩/LUT + Plate 尾端资格扩展到 A14a 已验证的 CPU Tone Map（Mobius/Reinhard/Gamma/Linear/Clip）。原色调算法、色彩、几何、时间轴及全 GPU tone fusion 资格不变。5 个定向生产图契约覆盖 CPU 算法、CPU/GPU LUT、合成/旧调色及 Resize/AUTO。L2 待验，L3 与 A09f 合并，不单独交付。统一运行器原先仅验证无插帧/无缩放的 HEVC；需扩展真实执行及独立验收后再交付单次批次。
+
+- A14b B7N4 L2 PASS：run 46355342082，生产 fe0c166d6d901b11c003c7b95fd98790b6ccd947，Artifact 15348680346，SHA256 087b8dfa671d7ec1f117890a1930baea20c48f0e4a0f830e0d84bc776b0209a3；不单独交付。统一运行器 4c1a243d09437ca97b2952fd0250421db703a84d Windows run 46355628516 PASS（含新验收逻辑 unit test、真实 PreparedObserver 绑定与既有契约）。
+- RL-R03v K8T5 合并验收：仅 A09f/A14b 两个新路线，复用同一 1080p HLG50 TV 原片、Agfa1080p Plate、VEL Warm Film LUT；自动无损截取 8秒一次，首例 Hable+FRUC2x+合成 GPU LUT+720p+Plate，次例 Mobius CPU tone+合成 GPU LUT+720p+Plate（无 FRUC），两者只覆盖未验收关键差异。编码前真实 PreparedObserver 检查，首次客观通过后一次人工视觉确认再执行次例，失败停止；自动核对输出标签、帧数/尺寸/PTS/音频包/实际图，单 Results ZIP。无需重复 A09a-e 或 A14a。新入口待 CI 验证；实际 GPU 仍 NOT_RUN。A10 L0 复核 G05d Graph 强制 yuv420p 输入，Shader 以 SDR 8-bit 亮度/alpha 校准；不将 HDR Preserve 或 H264/AV1 直接套用现有 P010 HEVC 图，后续按真实输出语义审查。

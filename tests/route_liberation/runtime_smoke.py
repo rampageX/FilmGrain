@@ -254,7 +254,9 @@ def main():
             v=video(before)
             if not plate or not lut or (v["width"],v["height"])!=(1920,1080) or v.get("color_transfer")!="arib-std-b67" or v.get("color_range")!="tv" or Fraction(v["avg_frame_rate"])!=50 or known_sar(v)!=1:
                 raise ValueError("R03 requires 1080p50 HLG TV SAR1:1 and both assets")
-            pv=video(probe(plate,ffprobe))
+            # Header-only Plate geometry check; do not decode the entire Plate.
+            pp=subprocess.run([str(ffprobe),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",str(plate)],capture_output=True,timeout=30,check=True)
+            pv=json.loads(pp.stdout)["streams"][0]
             if (pv["width"],pv["height"])!=(1920,1080):
                 raise ValueError("R03 Plate geometry mismatch")
         root = folder / "isolated & ( ) ^ % !"
