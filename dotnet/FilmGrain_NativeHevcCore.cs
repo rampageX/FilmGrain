@@ -1930,7 +1930,7 @@ namespace FilmGrainStudioPreview
             if(PixelGrainStrengthCore.Read(s)!=100)return "partial pixel-grain blend graph retained";
             if(c==null||!c.Ready||!(av1?c.Av1Available:h264?c.H264Available:c.HevcAvailable)||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
-            if(av1&&(m.IsHdr||resize.Enabled||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||PreprocessingCore.Enabled(s)||(Get(s,"FG_FPS_MODE")=="AUTO"&&Get(s,"FG_SVP_INTERPOLATE")!="1")||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
+            if(av1&&(resize.Enabled||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||PreprocessingCore.Enabled(s)||(Get(s,"FG_FPS_MODE")=="AUTO"&&Get(s,"FG_SVP_INTERPOLATE")!="1")||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
             bool converted=m.IsHdr&&HdrColorProcessingCore.NvencToSdr(m,s);
             if(m.IsHdr&&(!converted||!G06cHdrCore.SourceEligible(m)||!c.VulkanP010CudaHevcAvailable))return "HDR grain/HDR-to-SDR graph retained";
             bool interpolate=Get(s,"FG_SVP_INTERPOLATE")=="1";
@@ -2030,6 +2030,7 @@ namespace FilmGrainStudioPreview
         {
             return graph.Contains(":custom_shader_path=__FGS_G05D_")&&
                 (graph.EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal)||
+                 graph.EndsWith(G04cLutCore.Direct+",setpts=PTS-STARTPTS[vout]",StringComparison.Ordinal)||
                  graph.EndsWith(G04cLutCore.Direct+",scale_cuda=format=nv12[vout]",StringComparison.Ordinal));
         }
         private const string Template=@"//!HOOK MAIN

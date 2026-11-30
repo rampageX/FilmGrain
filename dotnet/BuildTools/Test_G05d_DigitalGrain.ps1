@@ -124,6 +124,36 @@ public static class G05dAudit {
             p=new object[]{root,input,m,s,c,null,""};Must((bool)T("NativeAv1Core").GetMethod("TryPrepare",S).Invoke(null,p),"AV1 reference prepare: "+p[6]);
             req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];Must(graph.Contains("noise=c0s=100")&&args.Contains("-pix_fmt"),"AV1 reference CPU grain retained");
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            // HDR converted Digital Grain uses the calibrated SDR basis only.
+            Prop(c,"VulkanP010CudaHevcAvailable",true);
+            Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");Set(m,"PixelFormat","yuv420p10le");Set(m,"FieldOrder","progressive");
+            s["FG_HDR_POLICY"]="SDR";s["FG_TONEMAP_ALGO"]="hable";
+            foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
+                Set(m,"ColorTransfer",transfer);
+                foreach(bool frucHdr in new[]{false,true}){
+                    if(frucHdr){s["FG_SVP_INTERPOLATE"]="1";s["FG_INTERPOLATION_ENGINE"]="FRUC";s["FG_INTERPOLATION_TARGET_FPS"]="2x";s["FG_FRUC_PERF"]="medium";s["FG_FRUC_GRID"]="4";}
+                    Must(why()=="","AV1 converted HDR eligibility: "+why());
+                    p=new object[]{root,input,m,s,c,null,""};Must((bool)T("NativeAv1Core").GetMethod("TryPrepare",S).Invoke(null,p),"AV1 converted HDR prepare: "+p[6]);
+                    req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+                    var hdrStages=(System.Collections.IList)Read(req,"DirectStages");
+                    Must(hdrStages.Count==2&&Read(hdrStages[0],"BeforeRunPreparation")!=null&&((string)Read(hdrStages[1],"StageText")).StartsWith("AV1 container remux")&&((IList<string>)Read(req,"TemporaryFiles")).Count==2,"AV1 merged HDR real stage / IVF ownership");
+                    string hook=File.ReadAllText(((IList<string>)Read(req,"TemporaryFiles"))[1]);
+                    Must(hook.Contains("vec3(0.2126,0.7152,0.0722)")&&hook.Contains("(alpha8-16.0)*255.0/219.0"),"AV1 HDR converted shader must use BT.709 TV");
+                    var hc=T("SharedHdrPreprocessCore");
+                    var tone=(List<string>)hc.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,"hable",false,"",""});
+                    var gpuTone=(List<string>)hc.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{tone,"","hable"});
+                    foreach(var selected in new[]{tone,gpuTone}){
+                        var merged=(IList<string>)(frucHdr?hc.GetMethod("MergeFrucArguments",S).Invoke(null,new object[]{args,selected,"NVIDIA GeForce RTX 4080","30000/1001"}):hc.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{args,selected,true,0.0,0.0,"NVIDIA GeForce RTX 4080",true}));
+                        string mg=merged[merged.IndexOf("-filter_complex")+1];
+                        int deletion=mg.IndexOf("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",StringComparison.Ordinal),shaderAt=mg.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+                        Must(deletion>=0&&shaderAt>deletion&&(!frucHdr||(mg.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>deletion&&mg.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<shaderAt))&&mg.Contains("hwupload=derive_device=cuda")&&mg.IndexOf("hwdownload",shaderAt,StringComparison.Ordinal)<0&&merged[merged.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&!merged.Contains("-pix_fmt")&&merged.Contains("ivf")&&merged.Contains("bt709"),"AV1 merged HDR tone -> grain -> CUDA contract");
+                    }
+                    T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+                    s.Remove("FG_SVP_INTERPOLATE");s.Remove("FG_INTERPOLATION_ENGINE");s.Remove("FG_INTERPOLATION_TARGET_FPS");s.Remove("FG_FRUC_PERF");s.Remove("FG_FRUC_GRID");
+                }
+                s["FG_HDR_POLICY"]="PRESERVE";Must(why()!="","AV1 HDR Preserve must retain original luma grain");s["FG_HDR_POLICY"]="SDR";
+            }
+            s["FG_HDR_POLICY"]="PRESERVE";s.Remove("FG_TONEMAP_ALGO");Set(m,"ColorTransfer","");Set(m,"ColorPrimaries","");Set(m,"ColorSpace","");Set(m,"ColorRange","");Set(m,"FieldOrder","");Set(m,"PixelFormat","yuv420p");
             s["FG_MODE"]="HEVC";
             // Protected path: different output configuration, existing CPU grain graph.
             s["FG_GPU_DECODE"]="1";p=new object[]{root,input,m,s,c,null,""};

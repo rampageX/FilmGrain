@@ -188,7 +188,7 @@ namespace FilmGrainStudioPreview
             // join the existing direct FRUC IVF path; all other pixel effects keep FFV1.
             string digitalReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
             bool digitalCandidate=grainEnabled&&proceduralGrain&&digitalReason==""&&pixelPercent==100&&resizeBars.Length==0&&colorFilter.Length==0&&deinterlaceFilter.Length==0;
-            bool directFruc=fruc && Av1RouteOptimizationCore.FrucEncodeSource(info,state,sfeEngines,hdrToSdr,grainEnabled && !metadataGrain&&!digitalCandidate) &&
+            bool directFruc=fruc && Av1RouteOptimizationCore.FrucEncodeSource(info,state,sfeEngines,hdrToSdr&&!digitalCandidate,grainEnabled && !metadataGrain&&!digitalCandidate) &&
                 string.Equals(Path.GetFullPath(frucFfmpeg),Path.GetFullPath(ffmpeg),StringComparison.OrdinalIgnoreCase);
             // OpenSVPFlow already emits Y4M. Preserve the existing HDR-to-SDR workfile route
             // and require its 8/10-bit producer contract to match the source color policy.
@@ -310,8 +310,9 @@ namespace FilmGrainStudioPreview
                 if(resizeBars.Length>0)pixelClean=pixelClean.Replace("[vout]",resizeBars+"[vout]");
                 filterGraph=PixelGrainStrengthCore.Wrap(filterGraph,pixelClean,pixelPercent);
             }
+            MediaProbeInfo digitalMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
             if(digitalDirect){
-                string defaults=G05dDigitalGrainCore.DefaultSignal(info);
+                string defaults=G05dDigitalGrainCore.DefaultSignal(digitalMedia);
                 pixelFull=G05dDigitalGrainCore.Graph(defaults,digitalHookName,false);
                 pixelClean="[0:v:0]"+defaults+"format=yuv420p,format=p010le[vout]";
                 filterGraph=G05dDigitalGrainCore.EncoderGraph(defaults,digitalHookName,false);
@@ -391,7 +392,7 @@ namespace FilmGrainStudioPreview
 
             if(digitalDirect){
                 int strength;if(!int.TryParse(Get(state,"FG_PROC_STRENGTH"),NumberStyles.Integer,CultureInfo.InvariantCulture,out strength))strength=55;
-                try{File.WriteAllText(digitalHookPath,G05dDigitalGrainCore.Shader(info,info.Width,info.Height,strength),Encoding.ASCII);}
+                try{File.WriteAllText(digitalHookPath,G05dDigitalGrainCore.Shader(digitalMedia,info.Width,info.Height,strength),Encoding.ASCII);}
                 catch(IOException ex){TryDelete(digitalHookPath);reason="cannot stage AV1 Digital Grain hook: "+ex.Message;return false;}
                 catch(UnauthorizedAccessException ex){TryDelete(digitalHookPath);reason="cannot stage AV1 Digital Grain hook: "+ex.Message;return false;}
             }
@@ -518,7 +519,7 @@ namespace FilmGrainStudioPreview
                 // Preserve the old FFV1/MKV boundary: SDR 8-bit or HDR P010-validated
                 // 10-bit 4:2:0, followed by the original millisecond time base.
                 string frucFormat=hdrPreserve?"yuv420p10le":"yuv420p";
-                string sourcePrefix="[0:v:0]"+(digitalDirect?G05dDigitalGrainCore.DefaultSignal(info):"");
+                string sourcePrefix="[0:v:0]"+(digitalDirect?G05dDigitalGrainCore.DefaultSignal(digitalMedia):"");
                 direct[graph+1]=direct[graph+1].Replace(sourcePrefix,sourcePrefix+SharedFrucCore.InputFilter(fpsText,frucPerf,frucGrid,hdrPreserve)+"format="+frucFormat+",settb=expr=1/1000,");
                 stage.OriginalArguments=new List<string>(direct);stage.DirectArguments=SharedFrucCore.JoinArguments(direct);
                 stage.FrucArguments=new List<string>(direct);stage.FrucProbePath=ffprobe;
@@ -526,6 +527,10 @@ namespace FilmGrainStudioPreview
                 request.PixelGrainEncodeArguments=direct;
                 request.ExecutionNotice="[AV1 route] FRUC direct to AV1; no FFV1; IVF/remux retained; "+(digitalDirect?"calibrated Digital Grain GPU tail.":"pixel effects disabled on this route.");
                 if(hdrPreserve)request.ExecutionNotice+=Environment.NewLine+SharedFrucCore.HdrNotice;
+                if(mergedFrucHdr&&digitalDirect){
+                    SharedHdrPreprocessCore.AttachMergedFruc(stage,input,info,tonemap,caps.GpuName,settings:toneSettings);
+                    stage.StageText+=" / HDR merged";
+                }
             } else if(Av1RouteOptimizationCore.Enabled()) {
                 request.ExecutionNotice="[AV1 encode route] IVF encode/container stages retained; direct-output/FRUC eligibility not met. Grain metadata optimization is selected independently.";
             }
@@ -555,7 +560,7 @@ namespace FilmGrainStudioPreview
             if(hdrOrdinaryStream)request.ExecutionNotice+=Environment.NewLine+(hdrOrdinaryClock?"[NVENC HDR10 cadence] ordinary SOURCE/KEEP: demux time base and passthrough; original video-only origin normalization and final A/V clock binding retained.":"[NVENC HDR10 cadence] ISO non100% uses the existing nominal-FPS model-inspect fallback and retains legacy CFR; variable source cadence is not preserved by this combination. This combination is outside the R7 cadence fix.");
             HdrColorProcessingCore.Notice(request,info,state,hdrPreserve);
             if(grainEnabled&&proceduralGrain){
-                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+(digitalDirect?"GPU / P010 / Vulkan -> CUDA / AV1 IVF":"CPU / "+(digitalReason.Length==0?"existing combined graph retained":digitalReason));
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+(digitalDirect?(hdrToSdr?"HDR -> SDR / ":"")+"GPU / P010 / Vulkan -> CUDA / AV1 IVF":"CPU / "+(digitalReason.Length==0?"existing combined graph retained":digitalReason));
                 if(digitalDirect&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             }
             prepared = new BridgePreparedExecution(request, false, ffmpeg, new List<string> { input });
