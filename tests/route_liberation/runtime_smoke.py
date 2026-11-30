@@ -18,6 +18,7 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
+R10_PLATE = set(["r10-hevc-plate","r10-h264-plate","r10-x264-plate","r10-hevc-plate-lut","r10-hevc-plate-fruc","r10-h264-plate-fruc","r10-hevc-plate-hdr","r10-hevc-plate-field","r10-hevc-plate-vfr"])
 R09_HDR = {"r09-hevc-hdr-grain","r09-av1-hdr-grain","r09-hevc-hdr-plate","r09-hevc-hdr-plate-resize-lut"}
 R04_DIGITAL = {"r04-hevc", "r04-av1-hdr-grade-bars-sub-gpu-fruc", "r04-av1-hdr-grade-standalone-crop-gpu-fruc", "r04-av1-hdr-resize-grade-crop-gpu-fruc", "r04-av1-hdr-resize-grade-cpu", "r04-av1-hdr-resize-grade-gpu-fruc", "r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
 
@@ -67,7 +68,7 @@ def r04_rate_matches(source, output):
 
 def verify(source, output, hdr_to_sdr=False, profile=None):
     a, b = video(source), video(output)
-    h264 = profile in R04_DIGITAL and profile.startswith("r04-h264")
+    h264 = (profile in R04_DIGITAL and profile.startswith("r04-h264")) or (profile in R10_PLATE and profile.startswith(("r10-h264","r10-x264")))
     if b.get("codec_name") != ("av1" if profile and profile.startswith(("r04-av1","r09-av1")) else "h264" if h264 else "hevc") or b.get("pix_fmt") not in ({"yuv420p", "nv12"} if h264 else {"yuv420p10le", "p010le"}):
         raise ValueError("output encoder/bit depth differs")
     resized=(profile in R04_DIGITAL and "-resize-" in profile) or profile=="r09-hevc-hdr-plate-resize-lut"
@@ -91,6 +92,9 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
             raise ValueError("R03 output cadence mismatch")
         if abs(int(b["nb_read_frames"])-int(a["nb_read_frames"])*factor)>factor:
             raise ValueError("R03 output frame count mismatch")
+    elif profile in R10_PLATE and profile.endswith(("-fruc","-field")):
+        if (b["width"],b["height"])!=(a["width"],a["height"]) or not r04_rate_matches(a,b) or int(b["nb_read_frames"])!=2*int(a["nb_read_frames"]):
+            raise ValueError("R10 doubled cadence/frame count differs")
     elif profile in R04_DIGITAL and profile.endswith("-fruc"):
         if (b["width"], b["height"]) != (a["width"], a["height"]):
             raise ValueError("R04 geometry mismatch")
@@ -180,12 +184,14 @@ def verify_r03_packets(src, dst, src_packets, dst_packets, profile):
     if len(av)!=1 or len(bv)!=1 or len(aa)!=len(ba):
         raise ValueError("R03 track topology changed")
     x,y=av[0],bv[0]
-    target=2*Fraction(video(src)["avg_frame_rate"]) if profile in R04_DIGITAL and profile.endswith("-fruc") else Fraction(video(dst)["avg_frame_rate"])
+    target=2*Fraction(video(src)["avg_frame_rate"]) if (profile in R04_DIGITAL and profile.endswith("-fruc")) or (profile in R10_PLATE and profile.endswith(("-fruc","-field"))) else Fraction(video(dst)["avg_frame_rate"])
     step=1/target
     tolerance=max(Fraction(2,1000),x[3]+y[3])
     origin_a,origin_b=x[1][0],y[1][0]
     if any(abs(p-origin_b-i*step)>tolerance for i,p in enumerate(y[1])):
         raise ValueError("R03 video cadence/PTS mismatch")
+    if profile in R10_PLATE and (len(y[1])!=2*len(x[1]) or abs((x[1][-1]-origin_a)+step-(y[1][-1]-origin_b))>tolerance):
+        raise ValueError("R10 doubled timeline endpoint differs")
     if abs((x[1][-1]-origin_a)-(y[1][-1]-origin_b))>2*step+tolerance:
         raise ValueError("R03 video endpoint mismatch")
     for u,v in zip(aa,ba):
@@ -222,6 +228,8 @@ def sdr_grade_defaults(stream,allow_pc=False):
 
 def actual_route(log, expected, source=None):
     # Only check commands emitted by the execution core, not the earlier plan.
+    if expected in R10_PLATE:
+        return actual_r10_route(log,expected)
     encoder = "av1_nvenc" if expected.startswith(("r04-av1","r09-av1")) else "h264_nvenc" if expected in R04_DIGITAL and expected.startswith("r04-h264") else "hevc_nvenc"
     commands = [line for line in log.splitlines()
                 if "[Process] args=" in line and encoder in line]
@@ -344,6 +352,27 @@ def actual_route(log, expected, source=None):
     return "VULKAN_CUDA_DIRECT" if direct else "EXISTING"
 
 
+def actual_r10_route(log,route):
+    import re
+    encoder="libx264" if route.startswith("r10-x264") else "h264_nvenc" if route.startswith("r10-h264") else "hevc_nvenc"
+    commands=[line for line in log.splitlines() if "[Process] args=" in line and encoder in line]
+    if len(commands)!=1 or "[RL R10] pre-encode actual prepared graph PASS: "+route not in log:
+        raise ValueError("R10 actual command/observer absent")
+    cmd=commands[0]
+    guard=",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'"
+    blend="[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity="
+    b=cmd.find(blend);g=cmd.find(guard)
+    direct=route in {"r10-hevc-plate","r10-hevc-plate-lut","r10-hevc-plate-fruc","r10-hevc-plate-vfr"}
+    if b<0 or g<0 or g!=cmd.find(",",b) or cmd.count(guard)!=1 or ("hwupload=derive_device=cuda" in cmd)!=direct or ("fruc_vulkan=" in cmd)!=route.endswith("-fruc") or ("lut_type=normalized" in cmd)!=route.endswith("-lut") or ("bwdif_cuda=" in cmd)!=route.endswith("-field"):
+        raise ValueError("R10 actual Plate boundary/transport differs")
+    if not direct and not cmd[g:].startswith(guard+",hwdownload,format=p010le"):
+        raise ValueError("R10 download tail differs")
+    if route.endswith("-hdr") and ("tonemap=" in cmd or "arib-std-b67" not in cmd or "bt2020nc" not in cmd):
+        raise ValueError("R10 HDR signal differs")
+    if any(int(v)!=0 for v in re.findall(r"\\b(?:dup|drop|dup_frames|drop_frames)\\s*=\\s*(\\d+)",log)):
+        raise ValueError("R10 FFmpeg reported duplicate/dropped frames")
+    return route.upper().replace("-","_")
+
 def r07_actual_hwd(log):
     """Require hardware selection from the real encode process, not the preflight."""
     import re
@@ -406,6 +435,10 @@ def locate_ffmpeg(explicit):
 
 
 def validate_av1_grade_name(name, route):
+    if route in R10_PLATE:
+        encoder="_X264_" if route.startswith("r10-x264") else "_H264_NVENC_" if route.startswith("r10-h264") else "_HEVC_"
+        if encoder not in name or "_FG_" not in name or "_STR80" not in name or (route.endswith("-lut") and not name.endswith("_G.mkv")) or (route.endswith("-fruc") and "_FRUC" not in name) or "_SDR_" in name or not name.endswith(".mkv"):
+            raise ValueError("R10 output naming differs")
     if route.startswith(("r04-av1-grade-","r04-av1-hdr-grade-","r04-av1-hdr-resize-grade-")):
         cpu=route.endswith("-cpu")
         hdr=route.startswith("r04-av1-hdr")
@@ -434,7 +467,7 @@ def main():
     ap.add_argument("--plate", type=Path)
     ap.add_argument("--lut", type=Path)
     ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
-    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R03_GRADE | R04_DIGITAL | R09_HDR)], default="any")
+    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R03_GRADE | R04_DIGITAL | R09_HDR | R10_PLATE)], default="any")
     ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
     a = ap.parse_args()
     if not a.run:
@@ -462,8 +495,17 @@ def main():
         if grade_digital and not hdr_digital:
             sdr_grade_defaults(video(before),allow_pc=True)
         r09=a.expect_route in R09_HDR
-        hdr = r09 or r03 or hdr_digital or a.expect_route.startswith("hdr-")
-        if not short_sample(before, hdr):
+        r10=a.expect_route in R10_PLATE
+        r10_hdr=r10 and a.expect_route.endswith("-hdr")
+        r10_field=r10 and a.expect_route.endswith("-field")
+        hdr = r10_hdr or r09 or r03 or hdr_digital or a.expect_route.startswith("hdr-")
+        if r10:
+            v=video(before)
+            if not plate or bool(lut)!=a.expect_route.endswith("-lut") or (v["width"],v["height"])!=(1920,1080):
+                raise ValueError("R10 asset mismatch")
+            if r10_field and (v.get("field_order") not in {"tt","tb","bt","bb"} or Fraction(v["avg_frame_rate"])!=25 or not 0<float(before["format"]["duration"])<=12):
+                raise ValueError("R10 field source mismatch")
+        if not r10_field and not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
         if hdr_digital:
             v=video(before)
@@ -475,7 +517,7 @@ def main():
                 raise ValueError("R09 requires progressive 1080p50 10-bit HLG TV BT.2020 SAR1:1")
             if bool(plate)!=("-plate" in a.expect_route) or bool(lut)!=a.expect_route.endswith("-lut"):
                 raise ValueError("R09 asset mismatch")
-        if hdr and not r03 and not hdr_digital and not r09 and (plate or lut):
+        if hdr and not r03 and not hdr_digital and not r09 and not r10 and (plate or lut):
             raise ValueError("R01h first smoke excludes Plate and LUT")
         if r03:
             v=video(before)
@@ -519,8 +561,8 @@ def main():
         validate_av1_grade_name(outputs[0].name,a.expect_route)
         after = probe(outputs[0], ffprobe)
         (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
-        summary["checks"] = verify(before, after, hdr and not r09, a.expect_route)
-        cadence_check=r03 or (r04 and a.expect_route.endswith("-fruc"))
+        summary["checks"] = verify(before, after, hdr and not r09 and not r10_hdr, a.expect_route)
+        cadence_check=r03 or (r04 and a.expect_route.endswith("-fruc")) or (r10 and a.expect_route.endswith(("-fruc","-field")))
         packet_check=verify_r03_packets if cadence_check else verify_packets
         packet_args=[before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)]
         if cadence_check:packet_args.append(a.expect_route)

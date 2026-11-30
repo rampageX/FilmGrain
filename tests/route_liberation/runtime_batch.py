@@ -28,7 +28,7 @@ def validate_plan(data):
         seen.add(cid)
         if not row.get("source") or row.get("label") not in {"baseline","candidate"}:
             raise ValueError("missing source or label")
-        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade","r04-hevc","r04-h264","r04-hevc-fruc","r04-h264-fruc","r04-hevc-grade","r04-hdr-grade-fruc","r04-av1","r04-av1-fruc","r04-av1-hdr","r04-av1-hdr-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc","r09-hevc-hdr-grain","r09-av1-hdr-grain","r09-hevc-hdr-plate","r09-hevc-hdr-plate-resize-lut"}:
+        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade","r04-hevc","r04-h264","r04-hevc-fruc","r04-h264-fruc","r04-hevc-grade","r04-hdr-grade-fruc","r04-av1","r04-av1-fruc","r04-av1-hdr","r04-av1-hdr-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc","r09-hevc-hdr-grain","r09-av1-hdr-grain","r09-hevc-hdr-plate","r09-hevc-hdr-plate-resize-lut","r10-hevc-plate","r10-h264-plate","r10-x264-plate","r10-hevc-plate-lut","r10-hevc-plate-fruc","r10-h264-plate-fruc","r10-hevc-plate-hdr","r10-hevc-plate-field","r10-hevc-plate-vfr"}:
             raise ValueError("unknown route expectation")
         if row.get("expect_route","any").startswith("plate-") and not row.get("plate"):
             raise ValueError("missing Plate")
@@ -43,6 +43,8 @@ def validate_plan(data):
             raise ValueError("R04 digital asset mismatch")
         if route.startswith("r09-") and (bool(row.get("plate"))!=("-plate" in route) or bool(row.get("lut"))!=route.endswith("-lut")):
             raise ValueError("R09 asset mismatch")
+        if route.startswith("r10-") and (not row.get("plate") or bool(row.get("lut"))!=route.endswith("-lut")):
+            raise ValueError("R10 asset mismatch")
         if "group" in row and (not isinstance(row["group"],str) or not re.fullmatch("[A-Za-z0-9_-]+",row["group"])):
             raise ValueError("invalid group")
         if set(row)-{"id","source","label","expect_route","plate","lut","group"}:

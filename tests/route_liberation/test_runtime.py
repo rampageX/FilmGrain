@@ -13,21 +13,31 @@ class RuntimeTests(unittest.TestCase):
     def test_powershell_expect_route_whitelist(self):
         from pathlib import Path
         import re
-        from runtime_smoke import R03_GRADE, R04_DIGITAL, R09_HDR
+        from runtime_smoke import R03_GRADE, R04_DIGITAL, R09_HDR, R10_PLATE
         text=(Path(__file__).resolve().parent/"Run_RuntimeAdapter.ps1").read_text(encoding="utf-8-sig")
         match=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",text)
         self.assertIsNotNone(match)
         actual=set(re.findall(r"'([^']+)'",match.group(1)))
-        expected={"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"} | R03_GRADE | R04_DIGITAL | R09_HDR
+        expected={"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"} | R03_GRADE | R04_DIGITAL | R09_HDR | R10_PLATE
         self.assertEqual(actual,expected)
         for route in sorted(expected):
             grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc"}
             row={"id":"route","source":"x.mkv","label":"candidate","expect_route":route}
-            if route.startswith("plate-") or route.startswith("lut-plate-") or route.startswith("r03-") or route.startswith("r09-hevc-hdr-plate"):
+            if route.startswith("plate-") or route.startswith("lut-plate-") or route.startswith("r03-") or route.startswith("r09-hevc-hdr-plate") or route.startswith("r10-"):
                 row["plate"]="p.mov"
-            if route.startswith(("lut-","r03-")) or grade or route=="r09-hevc-hdr-plate-resize-lut":
+            if route.startswith(("lut-","r03-")) or grade or route=="r09-hevc-hdr-plate-resize-lut" or route=="r10-hevc-plate-lut":
                 row["lut"]="x.cube"
             self.assertEqual(validate_plan({"schema":1,"cases":[row]})[0]["expect_route"],route)
+
+    def test_r10_actual_plate_routes(self):
+        route="r10-h264-plate"
+        g="[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=0.8,select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)',hwdownload,format=p010le"
+        log="[RL R10] pre-encode actual prepared graph PASS: "+route+"\n[Process] args=h264_nvenc "+g
+        self.assertEqual(actual_route(log,route),"R10_H264_PLATE")
+        for bad in (log.replace(",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'",""),log+"\ndrop_frames=1",log.replace("hwdownload,format=p010le","hwupload=derive_device=cuda")):
+            with self.assertRaises(ValueError):actual_route(bad,route)
+        validate_av1_grade_name("source_HEVC_FAST_FG_Kodak_STR80_G.mkv","r10-hevc-plate-lut")
+        with self.assertRaises(ValueError):validate_av1_grade_name("source_HEVC_FAST_FG_Kodak_STR80_C.mkv","r10-hevc-plate-lut")
 
     def test_r09_actual_hdr_routes(self):
         hdr=sample("hevc","yuv420p10le")
