@@ -95,6 +95,8 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
     elif profile in R10_PLATE and profile.endswith(("-fruc","-field")):
         if (b["width"],b["height"])!=(a["width"],a["height"]) or not r04_rate_matches(a,b) or int(b["nb_read_frames"])!=2*int(a["nb_read_frames"]):
             raise ValueError("R10 doubled cadence/frame count differs")
+        if profile.endswith("-field") and b.get("field_order")!="progressive":
+            raise ValueError("R10 field output is not progressive")
     elif profile in R04_DIGITAL and profile.endswith("-fruc"):
         if (b["width"], b["height"]) != (a["width"], a["height"]):
             raise ValueError("R04 geometry mismatch")
@@ -437,7 +439,7 @@ def locate_ffmpeg(explicit):
 def validate_av1_grade_name(name, route):
     if route in R10_PLATE:
         encoder="_X264_" if route.startswith("r10-x264") else "_H264_NVENC_" if route.startswith("r10-h264") else "_HEVC_"
-        if encoder not in name or "_FG_" not in name or "_STR80" not in name or (route.endswith("-lut") and not name.endswith("_G.mkv")) or (route.endswith("-fruc") and "_FRUC" not in name) or "_SDR_" in name or not name.endswith(".mkv"):
+        if encoder not in name or "_FG_" not in name or "_STR80" not in name or (route.endswith("-lut") and not name.endswith("_G.mkv")) or (route.endswith("-fruc") and "_FRUC" not in name) or (route.endswith("-field") and "_DI_BWC" not in name) or "_SDR_" in name or not name.endswith(".mkv"):
             raise ValueError("R10 output naming differs")
     if route.startswith(("r04-av1-grade-","r04-av1-hdr-grade-","r04-av1-hdr-resize-grade-")):
         cpu=route.endswith("-cpu")

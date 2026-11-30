@@ -977,7 +977,7 @@ public static class RouteRuntimeAdapter {
         string encoder=route.StartsWith("r10-x264")?"_X264_":route.StartsWith("r10-h264")?"_H264_NVENC_":"_HEVC_";
         if(!name.Contains(encoder)||!name.Contains("_FG_")||!name.Contains("_STR80")||
             (route.EndsWith("-lut")&&!name.EndsWith("_G.mkv",StringComparison.Ordinal))||
-            (route.EndsWith("-fruc")&&!name.Contains("_FRUC"))||name.Contains("_SDR_")||!name.EndsWith(".mkv",StringComparison.Ordinal))
+            (route.EndsWith("-fruc")&&!name.Contains("_FRUC"))||(route.EndsWith("-field")&&!name.Contains("_DI_BWC"))||name.Contains("_SDR_")||!name.EndsWith(".mkv",StringComparison.Ordinal))
             throw new InvalidOperationException("R10 output naming differs: "+name);
     }
     static void R10ObserverContract(){

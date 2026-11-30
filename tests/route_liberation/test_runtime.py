@@ -39,6 +39,17 @@ class RuntimeTests(unittest.TestCase):
         validate_av1_grade_name("source_HEVC_FAST_FG_Kodak_STR80_G.mkv","r10-hevc-plate-lut")
         with self.assertRaises(ValueError):validate_av1_grade_name("source_HEVC_FAST_FG_Kodak_STR80_C.mkv","r10-hevc-plate-lut")
 
+    def test_r10_strict_field_cadence(self):
+        src=sample()
+        dst=sample("hevc","yuv420p10le")
+        src["streams"][0].update(field_order="tb",avg_frame_rate="25/1")
+        dst["streams"][0].update(avg_frame_rate="50/1",nb_read_frames="384",time_base="1/1000")
+        self.assertEqual(verify(src,dst,False,"r10-hevc-plate-field")["format_and_frame_count"],"PASS")
+        dst["streams"][0]["nb_read_frames"]="383"
+        with self.assertRaises(ValueError):verify(src,dst,False,"r10-hevc-plate-field")
+        dst["streams"][0].update(nb_read_frames="384",field_order="tb")
+        with self.assertRaises(ValueError):verify(src,dst,False,"r10-hevc-plate-field")
+
     def test_r09_actual_hdr_routes(self):
         hdr=sample("hevc","yuv420p10le")
         hdr["streams"][0].update(color_space="bt2020nc",color_primaries="bt2020",color_transfer="arib-std-b67")

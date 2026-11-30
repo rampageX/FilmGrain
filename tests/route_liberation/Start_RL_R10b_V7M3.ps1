@@ -89,6 +89,8 @@ function Test-SdrAsset([string]$Asset){
         $info=($raw -join [Environment]::NewLine) | ConvertFrom-Json
         if(-not $info.streams){return $false}
         $v=$info.streams[0]
+        $audio=& $probe -v error -select_streams a:0 -show_entries 'stream=index' -of csv=p=0 $Asset
+        if($LASTEXITCODE -ne 0 -or -not ($audio -join '')){return $false}
         return ($v.width -eq 1920 -and $v.height -eq 1080 -and $v.sample_aspect_ratio -eq '1:1' -and $v.color_range -eq 'tv' -and $v.color_space -eq 'bt709' -and $v.color_transfer -eq 'bt709' -and $v.color_primaries -eq 'bt709' -and $v.field_order -in @('progressive','unknown',$null) -and $v.avg_frame_rate -eq '25/1')
     }catch{return $false}
 }

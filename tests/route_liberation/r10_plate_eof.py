@@ -37,11 +37,18 @@ def make_clip(source,target,ffmpeg,ffprobe):
 
 def derive(sdr,target,ffmpeg,ffprobe,field):
     vf="fps=50,tinterlace=mode=interleave_top" if field else "select='not(eq(mod(n,7),3))'"
-    cmd=[str(ffmpeg),"-hide_banner","-nostdin","-n","-copyts","-i",str(sdr),"-map","0:v:0","-map","0:a?","-vf",vf]
+    cmd=[str(ffmpeg),"-hide_banner","-nostdin","-n","-copyts"]
+    if field:
+        cmd+=["-i",str(sdr),"-map","0:v:0","-map","0:a?","-vf",vf]
+    else:
+        # Offset only the video; keep the copied audio's actual clock as the common origin.
+        # An absolute container offset would change reported Matroska duration without
+        # changing playable length and confound the existing strict duration oracle.
+        cmd+=["-itsoffset","0.32","-i",str(sdr),"-i",str(sdr),"-map","0:v:0","-map","1:a","-vf",vf]
     if field:
         cmd+=["-c:v","mpeg2video","-flags","+ilme+ildct","-top","1","-q:v","2"]
     else:
-        cmd+=["-c:v","libx264","-preset","ultrafast","-crf","18","-enc_time_base:v","demux","-output_ts_offset","1.25"]
+        cmd+=["-c:v","libx264","-preset","ultrafast","-crf","18","-enc_time_base:v","demux"]
     cmd+=["-pix_fmt","yuv420p","-fps_mode:v","passthrough","-color_range","tv","-colorspace","bt709","-color_trc","bt709","-color_primaries","bt709","-c:a","copy",str(target)]
     with target.with_suffix(".log").open("wb") as log:
         subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=120,shell=False)
@@ -50,10 +57,12 @@ def derive(sdr,target,ffmpeg,ffprobe,field):
         if v.get("field_order") not in {"tt","tb","bt","bb"} or Fraction(v["avg_frame_rate"])!=25:
             raise ValueError("generated field fixture does not have 25fps interlaced signal")
     else:
-        track=next(t for t in packet_timeline(result,packets(target,ffprobe)) if t[0]=="video")
+        tracks=packet_timeline(result,packets(target,ffprobe))
+        track=next(t for t in tracks if t[0]=="video")
+        audio=[t for t in tracks if t[0]=="audio"]
         pts=track[1];deltas=[y-x for x,y in zip(pts,pts[1:])]
-        if len(set(deltas))<2 or min(deltas)<=0 or max(deltas)<Fraction(3,2)*min(deltas) or pts[0]<=0:
-            raise ValueError("generated VFR fixture lacks increasing variable PTS/nonzero origin")
+        if not deltas or len(set(deltas))<2 or min(deltas)<=0 or max(deltas)<Fraction(3,2)*min(deltas) or pts[0]<=0 or not audio or pts[0]-min(t[1][0] for t in audio)<Fraction(1,5):
+            raise ValueError("generated VFR fixture lacks increasing variable PTS/nonzero video delay")
     return target
 
 def main():
