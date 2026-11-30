@@ -542,3 +542,5 @@
 
 ### 独立修复 · RL-R03n P6N2
 - L0/L1：Native HEVC/H264、AV1、CPU 共用 ColorGradeCore.PreparedOutputSuffix，真实 bridge 在原始 LUT 被替换为 100% 合成 cube 前保留基础路径/实际强度；合成且基础 LUT 有效时 `_LUT_原名_原强度_CC_12位合成cube内容SHA256前缀`，不依赖随机临时路径；无基础 LUT 或强度0保持旧调色配方哈希。日志增加基础 LUT 路径/原强度。只改命名/诊断，不改 LUT/调色算法或滤镜链。真实 bridge 生产契约验证相同组合稳定、不同强度不同名、同名不同内容区分、零强度与无基础相同、各编码核心统一。Windows CI 待验。此项为客观命名修复，不需重新跑已验收 GPU 矩阵。
+
+- P6N2 L2 PASS：Windows run 46348919177、生产 a8f24c850b7db13c718684b7d02950e840c5504b；Artifact 15345029675，SHA256 b35f848cd4d1b83d93a4e37833e3d0fa96b316c58161048c9fdcb8489adea3b1。全部生产契约成功；未独立下载复核内部 EXE hash。客观命名缺陷在生产 bridge 和三个编码核心契约中关闭，不重跑 GPU。A14a 下一步保留 Mobius 等原 CPU tone map，先复用 plain Plate CUDA tail，不切换曲线或引入 GPU 近似。
