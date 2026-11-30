@@ -601,3 +601,6 @@
 
 - W6K4 L2 PASS：Windows run 46354518823，生产 4bd6480cff5b21c30bf790f1a7e372fd21bac227，Artifact 15347716769，SHA256 1a1608cbabcabbd728cda84b8a0a13c65395a8d28c59e58bfa8112ea995de8c5，内部 EXE hash 未独立下载复核。A09f L3 待验，不单独交付用户测试。
 - 2026-11-30 测试流程整改：用户指出 A09 连续小版本重复手动使用相同素材，现有 AGENTS 统一路线验证与测试资源保护规范未充分执行。开发子项和实机批次分离；后续相关子项完成 L0-L2 后合并交付，以共享生产 CLI/统一 Route Benchmark 自动定位现有素材、首个代表例通过后串行执行必要差异测试，自动核对图/输出/日志并一次回传 Results ZIP。人工只验收必要的视觉/UI 差异。A09a-e 已通过且未受影响的组合不重测；A09f 待验并入下一批，不视为 PASS。未确认实机前不正式发布。下一步审查 A09 剩余关键限制及 A10/A11 可复用路径，优先设计批量验收而非逐子项交付。
+
+### A14b · RL-R03u B7N4
+- 已复核 AGENTS；A14b 仅将已有 A08i/j 的 HDR→SDR 色彩/LUT + Plate 尾端资格扩展到 A14a 已验证的 CPU Tone Map（Mobius/Reinhard/Gamma/Linear/Clip）。原色调算法、色彩、几何、时间轴及全 GPU tone fusion 资格不变。5 个定向生产图契约覆盖 CPU 算法、CPU/GPU LUT、合成/旧调色及 Resize/AUTO。L2 待验，L3 与 A09f 合并，不单独交付。统一运行器原先仅验证无插帧/无缩放的 HEVC；需扩展真实执行及独立验收后再交付单次批次。

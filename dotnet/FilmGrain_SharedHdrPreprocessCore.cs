@@ -209,12 +209,14 @@ namespace FilmGrainStudioPreview
 
         internal static bool ColorPlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize)
         {
-            return SourceEligible(m)&&ToneEligible(m,state,true)&&G04cLutCore.HdrColorPlateTailEligible(m,caps,state,frame,resize);
+            // A14b: the selected CPU curves also emit BT.709 TV before the existing LUT/Plate graph.
+            // Full tone-map fusion still uses ToneEligible; only the downstream transport changes.
+            return SourceEligible(m)&&HdrColorProcessingCore.NvencToSdr(m,state)&&G04cLutCore.HdrColorPlateTailEligible(m,caps,state,frame,resize);
         }
 
         internal static bool GpuLutPlateEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize,bool prepared)
         {
-            return SourceEligible(m)&&ToneEligible(m,state,true)&&G04cLutCore.HdrGpuPlateLutEligible(m,caps,state,frame,resize,prepared);
+            return SourceEligible(m)&&HdrColorProcessingCore.NvencToSdr(m,state)&&G04cLutCore.HdrGpuPlateLutEligible(m,caps,state,frame,resize,prepared);
         }
 
         static string ReplaceOnce(string graph,string oldValue,string newValue)

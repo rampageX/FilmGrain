@@ -297,7 +297,7 @@ public static class RlPlateAudit {
     Must(Graph(mergedNew)==Graph(mergedOld).Replace(",hwdownload,format=p010le,format=p010le,select=",",hwupload=derive_device=cuda,select=")&&!mergedNew.Contains("-pix_fmt")&&mergedNew[mergedNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&mergedNew[mergedNew.LastIndexOf("-color_range")+1]=="tv"&&Graph(mergedNew).Contains("0.32/TB"),"A14a merged CPU curve/clock/flags/tags "+curve);
    }
    s["FG_TONEMAP_ALGO"]="mobius";s["FG_HDR_POLICY"]="PRESERVE";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A14a HDR preservation protected");
-   s["FG_HDR_POLICY"]="SDR";s["FG_LUT_PATH"]=lut;Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A14a LUT not expanded");s.Remove("FG_LUT_PATH");
+   s["FG_HDR_POLICY"]="SDR";s["FG_LUT_PATH"]=lut;Must(Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A14b CPU tone plus LUT tail");s.Remove("FG_LUT_PATH");
    s["FG_TONEMAP_ALGO"]="hable";s["FG_RESIZE_ALGORITHM"]="EWA_SHARP_HQ";
    // A08i/j: preserve explicit CPU/legacy routes and admit GPU LUT only after HDR -> SDR.
    Func<string,string> stableHdrCube=x=>System.Text.RegularExpressions.Regex.Replace(x,@"__FGS_(LUT|G04C)_[a-f0-9]+\.cube","stage.cube");
@@ -343,6 +343,33 @@ public static class RlPlateAudit {
      }
     }
    }
+   // A14b: directed CPU tone/color pairs instead of another Cartesian product.
+   string[] toneCurves={"mobius","reinhard","gamma","linear","clip"};
+   string[] toneKinds={"GRADE","LUT","LEGACY","LUT","GRADE"};
+   for(int tc=0;tc<toneCurves.Length;tc++){
+    string toneCurve=toneCurves[tc],toneKind=toneKinds[tc],toneMode=tc%2==0?"GPU":"CPU";
+    Set(m,"ColorTransfer",tc%2==0?"arib-std-b67":"smpte2084");Set(m,"ColorRange",tc%2==0?"tv":"pc");
+    s["FG_TONEMAP_ALGO"]=toneCurve;s["FG_HDR_POLICY"]="SDR";s["FG_RESIZE_MODE"]=tc%2==0?"720":"OFF";s["FG_FPS_MODE"]=tc%2==0?"AUTO":"SOURCE";
+    s["FG_LUT_PROCESSING_MODE"]=toneMode;s["FG_LUT_STRENGTH"]="75";s.Remove("FG_COLOR_GRADE");s.Remove("FG_LUT_PATH");s["FG_COLOR_ENABLED"]="0";
+    if(toneKind!="LEGACY")s["FG_LUT_PATH"]=lut;
+    if(toneKind=="GRADE"){s["FG_COLOR_GRADE"]="0,10,0,0,0,0,0,0,0,0,0,0";s["FG_COLOR_ENABLED"]="1";}
+    if(toneKind=="LEGACY"){s["FG_COLOR_ENABLED"]="1";s["FG_COLOR_CONTRAST"]="1.1";s["FG_COLOR_BRIGHTNESS"]="0";s["FG_COLOR_SATURATION"]="1";s["FG_COLOR_GAMMA"]="1";s["FG_COLOR_BLACK_WHITE"]="1";}
+    Func<List<string>> toneColorPlan=()=>toneKind=="GRADE"?GradePlan(root,input,m,c,s):Plan(root,input,m,c,s);
+    Prop(c,"VulkanP010CudaHevcAvailable",false);var toneColorOld=toneColorPlan();
+    Prop(c,"VulkanP010CudaHevcAvailable",true);var toneColorNew=toneColorPlan();
+    string toneColorGraph=stableHdrCube(Graph(toneColorNew));
+    bool toneGpu=toneKind!="LEGACY"&&toneMode=="GPU";
+    Must(toneColorGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&!toneColorNew.Contains("-pix_fmt")&&toneColorGraph.Contains("lut_type=normalized")==toneGpu,"A14b selected color/Plate graph "+toneCurve);
+    if(!toneGpu)Must(toneColorGraph==stableHdrCube(Graph(toneColorOld)).Replace(resizeTail,",hwupload=derive_device=cuda[vout]"),"A14b original CPU color graph "+toneCurve);
+    var selectedTone=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,toneCurve,false,"",""});
+    object[] toneSelect={Path.Combine(root,"ffmpeg.exe"),selectedTone,toneCurve,"","NVIDIA",null,""};
+    var cpuSelected=(List<string>)hdrCore.GetMethod("SelectTunedAutomatic",S).Invoke(null,toneSelect);
+    Must(cpuSelected[cpuSelected.IndexOf("-vf")+1]==selectedTone[selectedTone.IndexOf("-vf")+1]&&cpuSelected[cpuSelected.IndexOf("-vf")+1].Contains("tonemap=tonemap="+toneCurve),"A14b CPU curve unchanged");
+    var mergedToneColor=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{toneColorNew,cpuSelected,false,0.5d,0.32d,"NVIDIA",true});
+    string expectedToneColor=("[0:v:0]"+cpuSelected[cpuSelected.IndexOf("-vf")+1]+",format=yuv420p10le,setpts=PTS-STARTPTS,"+toneColorGraph.Substring(7)).Replace("[vout]",",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)',setpts=PTS-STARTPTS+0.32/TB[vout]");
+    Must(stableHdrCube(Graph(mergedToneColor))==expectedToneColor&&mergedToneColor[mergedToneColor.LastIndexOf("-color_range")+1]=="tv"&&mergedToneColor[mergedToneColor.LastIndexOf("-color_trc")+1]=="bt709"&&!mergedToneColor.Contains("-pix_fmt")&&mergedToneColor.Contains("copy"),"A14b merged curve/clock/tags "+toneCurve);
+   }
+   s["FG_TONEMAP_ALGO"]="hable";
    s.Remove("FG_COLOR_GRADE");s.Remove("FG_LUT_PATH");s["FG_COLOR_ENABLED"]="0";s.Remove("FG_COLOR_BLACK_WHITE");
    s["FG_RESIZE_MODE"]="OFF";s["FG_FPS_MODE"]="SOURCE";s["FG_LUT_PROCESSING_MODE"]="GPU";s["FG_LUT_STRENGTH"]="75";
    string noncanonical=Path.Combine(root,"noncanonical.cube");File.WriteAllText(noncanonical,File.ReadAllText(lut).Replace("LUT_3D_SIZE 2","LUT_3D_SIZE 2\nDOMAIN_MIN -0.1 -0.1 -0.1\nDOMAIN_MAX 1 1 1"));
@@ -518,7 +545,7 @@ public static class RlPlateAudit {
     s["FG_COLOR_ENABLED"]="0";s.Remove("FG_COLOR_GRADE");s["FG_LUT_PATH"]=lut;s["FG_CINEMATIC_FRAME"]="1";s["FG_FRAME_MODE"]="LETTERBOX";FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09e bars protected");
    }finally{frucDepthCache.Remove(frucDepthKey);}
   }finally{Directory.Delete(root,true);}
-  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c/d/e/f, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
+  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c/d/e/f, A14a/b and composed LUT naming production graph contracts; actual GPU acceptance pending.");
  }
 }
 '@

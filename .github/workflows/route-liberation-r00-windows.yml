@@ -46,7 +46,7 @@ jobs:
             Write-Host $_.FullName
             Get-Content -LiteralPath $_.FullName
           }
-      - name: RL-R01a, A13 and A08a-j and A09a/b/c/d/e/f/A14a + composed LUT naming actual production graph contract
+      - name: RL-R01a, A13 and A08a-j and A09a/b/c/d/e/f/A14a/b + composed LUT naming actual production graph contract
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -55,7 +55,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R03t_Contract_Results
+          name: FGS_RL_R03u_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare candidate and matching complete source
@@ -64,18 +64,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R03t L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R03t_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R03t_W6K4_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R03u L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R03u_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R03u_B7N4_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R03t_W6K4.exe'
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R03u_B7N4.exe'
       - name: Upload candidate and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R03t_W6K4_Test_and_Source
+          name: FGS_RL_R03u_B7N4_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R03t_W6K4.exe
-            FGS_RL_R03t_W6K4_Full_Source.zip
-            RL_R03t_CI_PROOF.txt
+            FilmGrain_Studio_RL_R03u_B7N4.exe
+            FGS_RL_R03u_B7N4_Full_Source.zip
+            RL_R03u_CI_PROOF.txt
             _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy
           if-no-files-found: error
           retention-days: 14
