@@ -141,6 +141,17 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(validate_plan({"schema":1,"cases":[{"id":"grade","label":"candidate","source":"s.mkv","lut":"x.cube","expect_route":route}]})[0]["expect_route"],route)
             with self.assertRaises(ValueError):actual_route(log.replace("hwupload=derive_device=cuda","hwdownload"),route)
             with self.assertRaises(ValueError):actual_route(log.replace("interp=tetrahedral","interp=invalid").replace("lut_type=normalized","lut_type=invalid"),route)
+    def test_r05_av1_hdr_grade(self):
+        head="[Color grade] 33³ composed LUT\n[RL R04] pre-encode actual prepared graph PASS: "
+        tail="format=yuv420p,hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_x.hook,hwupload=derive_device=cuda"
+        for route,pre,clock,suffix in [
+            ("r04-av1-hdr-grade-cpu","tonemap=tonemap=mobius,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,format=gbrp16le,lut3d=file=test.cube:interp=tetrahedral,",",setpts=PTS-STARTPTS,setpts=PTS-STARTPTS[vout]","_GRADE"),
+            ("r04-av1-hdr-grade-gpu-fruc","libplacebo=tonemapping=hable:color_trc=bt709,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,fruc_vulkan=,hwdownload,format=nv12,format=yuv420p,settb=expr=1/1000,format=p010le,setparams=range=limited,hwupload,libplacebo=lut=test.cube:lut_type=normalized,hwdownload,format=p010le,",",setpts=PTS-STARTPTS[vout]","_FRUC_GPU_GRADE")]:
+            log=head+route+"\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 "+pre+tail+clock+" -highbitdepth 1 -enc_time_base:v 1/100 -fps_mode:v passthrough -f ivf out.ivf"
+            self.assertEqual(actual_route(log,route),"R04_DIGITAL_AV1"+suffix+"_HDR_SDR_DIRECT")
+            self.assertEqual(validate_plan({"schema":1,"cases":[{"id":"grade","label":"candidate","source":"h.mkv","lut":"x.cube","expect_route":route}]})[0]["expect_route"],route)
+            for bad in [log.replace("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL","null"),log.replace("interp=tetrahedral","interp=invalid").replace("lut_type=normalized","lut_type=invalid"),log.replace("hwupload=derive_device=cuda","hwdownload")]:
+                with self.assertRaises(ValueError):actual_route(bad,route)
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")
         a["streams"][0]["sample_aspect_ratio"]="4:3"

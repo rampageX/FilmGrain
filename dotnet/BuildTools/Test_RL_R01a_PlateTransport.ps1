@@ -315,6 +315,38 @@ public static class RlPlateAudit {
     }
    }
    digital["FG_HDR_POLICY"]="PRESERVE";Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"HDR Preserve must not use SDR grain");
+   // R05h: actual AV1 grade preparation reuses R05c HDR merge and R05f LUT tail.
+   var avHdrGrade=new Dictionary<string,string>(avGrade);
+   avHdrGrade["FG_HDR_POLICY"]="SDR";
+   Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");
+   foreach(string avTransfer in new[]{"smpte2084","arib-std-b67"})
+   foreach(bool avHdrFruc in new[]{false,true}){
+    Set(m,"ColorTransfer",avTransfer);
+    avHdrGrade["FG_SVP_INTERPOLATE"]=avHdrFruc?"1":"0";
+    avHdrGrade["FG_TONEMAP_ALGO"]=avHdrFruc?"hable":"mobius";
+    avHdrGrade["FG_LUT_PROCESSING_MODE"]=avHdrFruc?"GPU":"CPU";
+    object[] ah={root,input,m,avHdrGrade,c,false,null,""};
+    Must((bool)T("NativeExecutionPreparationCore").GetMethod("TryPrepareCore",S).Invoke(null,ah),"AV1 HDR grade prepare: "+ah[7]);
+    object ahReq=Read(ah[6],"ExecutionRequest");
+    try{
+     var ahStages=(System.Collections.IList)Read(ahReq,"DirectStages");
+     Must(ahStages.Count==2&&Read(ahStages[0],"BeforeRunPreparation")!=null&&((string)Read(ahStages[1],"StageText")).StartsWith("AV1 container remux",StringComparison.Ordinal),"AV1 HDR grade stage ownership");
+     var ahArgs=new List<string>((IList<string>)Read(ahReq,"PixelGrainEncodeArguments"));
+     var ahTone=(List<string>)dgHdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,avHdrGrade["FG_TONEMAP_ALGO"],false,"",""});
+     if(avHdrFruc)ahTone=(List<string>)dgHdrCore.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{ahTone,"","hable"});
+     var ahMerged=avHdrFruc?(List<string>)dgHdrCore.GetMethod("MergeFrucArguments",S).Invoke(null,new object[]{ahArgs,ahTone,"NVIDIA GeForce RTX 4080","24000/1001"}):(List<string>)dgMerge.Invoke(null,new object[]{ahArgs,ahTone,true,0.0,0.0,"NVIDIA GeForce RTX 4080",true});
+     string ahGraph=Graph(ahMerged);
+     int ahDelete=ahGraph.IndexOf("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",StringComparison.Ordinal),ahLut=ahGraph.IndexOf(avHdrFruc?"lut_type=normalized":"lut3d=",StringComparison.Ordinal),ahHook=ahGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+     Must(ahDelete>=0&&ahLut>ahDelete&&ahHook>ahLut,"AV1 HDR grade processing order "+ahGraph);
+     Must(ahGraph.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS"+(avHdrFruc?"":",setpts=PTS-STARTPTS")+"[vout]",StringComparison.Ordinal)&&ahMerged[ahMerged.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&!ahMerged.Contains("-pix_fmt")&&ahMerged.Contains("ivf")&&ahMerged.Contains("-highbitdepth")&&ahMerged[ahMerged.LastIndexOf("-color_trc")+1]=="bt709"&&ahMerged[ahMerged.LastIndexOf("-color_range")+1]=="tv","AV1 HDR grade IVF/SDR transport");
+     Must(avHdrFruc?ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>ahDelete&&ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<ahLut&&ahGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")&&ahMerged.Contains("-enc_time_base:v"):ahGraph.Contains("interp=tetrahedral")&&!ahGraph.Contains("fruc_vulkan="),"AV1 HDR grade cadence and 8-bit boundary");
+     Must(((IList<string>)Read(ahReq,"OutputFiles"))[0].EndsWith(avHdrFruc?"_G_SDR_Hable.mkv":"_C_SDR_Mobius.mkv",StringComparison.Ordinal),"AV1 HDR grade output naming");
+     foreach(string tempFile in (IList<string>)Read(ahReq,"TemporaryFiles"))Must(!tempFile.EndsWith("_fruc.mkv")&&!tempFile.EndsWith("_hdr2sdr.mkv"),"Unexpected HDR/FRUC workfile");
+    }finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{ahReq});}
+   }
+   avHdrGrade["FG_SVP_INTERPOLATE"]="0";avHdrGrade["FG_LUT_PROCESSING_MODE"]="CPU";
+   Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 HDR grade capability guard");Prop(c,"VulkanP010CudaHevcAvailable",true);
+   avHdrGrade["FG_HDR_POLICY"]="PRESERVE";Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 HDR Preserve grade retains original grain algorithm");
    Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");Set(m,"ColorTransfer","bt709");
    var gradeCore=T("ColorGradeCore");
    var preparedState=new Dictionary<string,string>{{"FG_COLOR_GRADE_BASE_LUT",lut},{"FG_COLOR_GRADE_OUTPUT_SUFFIX","_LUT_test_75_CC_proof"},{"FG_COLOR_GRADE",s["FG_COLOR_GRADE"]}};
