@@ -638,3 +638,6 @@
 - R04h T9N4：统一 R04 GPU 运行器新增 HLG→Vulkan Hable→FRUC→GPU normalized composed LUT→原 8bit Digital Grain→HEVC 及 AV1 ordinary Main10 IVF/remux；真实 PreparedObserver 检查以及独立输出和音频/PTS核对。单批次使用已有 HLG50、1080p BT.709 TV CFR SDR 及 VEL Warm Film LUT；各 stream copy 8秒一次，首例 HDR复杂路线自动通过后仅一次视觉门，随后同 SDR 片 H264+FRUC、HEVC CPU composed LUT、AV1 Main10。只需 RTX4080，不重测 Plate 或已验收 K8T5；回传单 Results ZIP。候选 L2 待验、L3 NOT_RUN。
 
 - R04i U6D3：AV1 数字颗粒强度下方同步显示共同 GPU/CPU route hint；部分像素颗粒混合预判保留原图。合并测试启动器修正空默认路径选择器、严格核对 HLG 来源，Windows CI 增加启动器语法及 BOM 检查。未改变已验证编码图。L2 待验，L3 NOT_RUN。
+
+- U6D3 实机回传 Results_RL_Batch_587218442ed2.zip：EXE SHA256 91977697363f1826f249f63d0ab2799934473faf8f28cae121b18c4fb073ad2a；RTX4080 driver617.14，Stable FFmpeg SHA256 2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331。HLG 1080p50 TV 403帧，Hable实际 Vulkan preflight PASS、FRUC Grid4、P010→CUDA PASS、GPU normalized composed LUT 及数字颗粒计划已选中。PreparedObserver 拒绝最终命令，正式编码 NOT_RUN；其余三个用例未运行。明确测试误判：C#/Python 对输出要求 _G.mkv，但合法实际文件名 _CC_87ab19ae5aba_G_SDR_Hable.mkv。最终准备命令旧日志未打印，不能证明其他条件均通过。
+- R04j W3P8：只修正两个验收工具的 HDR 输出后缀断言，失败时打印真实最终命令；新增 U6D3 观察图经生产 MergeFrucArguments 后直接调用同一 C# observer 回归，并同步 Python 正负例。原 EXE 和生产代码不变。补丁启动器复用原 manifest（SHA256 65a073dd862a1e0725af885ad93983b85d5d34a4ca218e288a62485c2a99eba6）与 U6D3 EXE，缺失 manifest 才回原启动器。Windows CI 待验，L3 NOT_RUN。

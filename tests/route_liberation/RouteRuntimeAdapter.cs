@@ -621,6 +621,7 @@ public static class RouteRuntimeAdapter {
         PcSdrPreviewContract();
         Sdr601PreviewContract();
         Svp12Contract(exe);
+        R04ReplayContract();
     }
     static bool R03Grade(string route){return route=="r03-fruc-grade"||route=="r03-cpu-tone-grade";}
     static void CheckR03GradeCommand(string command,string route){
@@ -644,16 +645,37 @@ public static class RouteRuntimeAdapter {
         string g=tokens[fi+1];
         int hook=g.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
         int cuda=g.IndexOf("hwupload=derive_device=cuda",StringComparison.Ordinal);
+        string outputName=Path.GetFileName(tokens[tokens.Count-1]);
         int lut=g.IndexOf("lut3d=",StringComparison.Ordinal);
         int gpuLut=g.IndexOf("lut_type=normalized",StringComparison.Ordinal),tone=g.IndexOf("libplacebo=tonemapping=hable:",StringComparison.Ordinal),interp=g.IndexOf("fruc_vulkan=",StringComparison.Ordinal);
         if((grade?(lut<0||lut>=hook||!g.Contains("interp=tetrahedral")||gpuLut>=0||!command.Contains("_CC_")):lut>=0)||
-           (hdrGrade?(tone<0||interp<=tone||gpuLut<=interp||hook<=gpuLut||!g.Contains("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")||!g.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")||!command.Contains("_CC_")||!command.Contains("_G.mkv")):gpuLut>=0)||
+           (hdrGrade?(tone<0||interp<=tone||gpuLut<=interp||hook<=gpuLut||!g.Contains("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")||!g.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")||!outputName.Contains("_CC_")||!outputName.EndsWith("_G_SDR_Hable.mkv",StringComparison.Ordinal)):gpuLut>=0)||
            (av1&&(!tokens.Contains("ivf")||!tokens.Contains("-highbitdepth")||!g.EndsWith(",setpts=PTS-STARTPTS[vout]")))||
            hook<0||cuda<=hook||!g.Contains("format=yuv420p,hwupload,libplacebo=format=p010le:")||
            g.Contains("fruc_vulkan=")!=fruc||g.Contains("scale_cuda=format=nv12")!=h264||
            (fruc?g.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>hook||!g.Contains("hwdownload,format=nv12,"):g.Contains("hwdownload"))||
            g.IndexOf("hwdownload",hook,StringComparison.Ordinal)>=0||!command.Contains("disable_multiplane=1,disable_host_image_copy=1"))
             throw new InvalidOperationException("R04 actual prepared Digital Grain graph differs; encoding NOT_RUN");
+    }
+    // Regression for U6D3 uploaded result: replay the observed initial plan through
+    // the real HDR merge. The observer must accept the actual output suffix.
+    static void R04ReplayContract(){
+        string g="[0:v:0]setpts=PTS-STARTPTS,format=nv12,hwupload,fruc_vulkan=fps=100/1:perf=medium:grid=auto,hwdownload,format=nv12,format=p010le,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setpts=PTS-STARTPTS,hwupload,libplacebo=lut=__FGS_G04C_fixture.cube:lut_type=normalized:format=p010le:colorspace=bt709:range=limited:color_primaries=bt709:color_trc=bt709:peak_detect=0:dithering=none,hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_fixture.hook,hwupload=derive_device=cuda[vout]";
+        string output=@"C:\R04 & ( ) ^ % !\hlg_HEVC_FAST_CQ21_FRUC100_FG_DG55_LUT_VEL_Warm_Film_75_CC_87ab19ae5aba_G_SDR_Hable.mkv";
+        var args=new List<string>{"-init_hw_device","vulkan=vk:NVIDIA GeForce RTX 4080,disable_multiplane=1,disable_host_image_copy=1","-filter_hw_device","vk","-i",@"C:\R04 & ( ) ^ % !\hlg.mkv","-filter_complex",g,"-map","[vout]","-c:v","hevc_nvenc","-fps_mode:v","passthrough",output};
+        object media=New("MediaProbeInfo");
+        Set(media,"ColorRange","tv");Set(media,"ColorPrimaries","bt2020");Set(media,"ColorSpace","bt2020nc");Set(media,"ColorTransfer","arib-std-b67");Set(media,"FieldOrder","progressive");
+        var cpu=(IList<string>)Static("SharedHdrPreprocessCore","BuildTunedToSdr",7).Invoke(null,new object[]{args[5],"unused.mkv",media,"hable",false,"",""});
+        var gpu=(IList<string>)Static("SharedHdrPreprocessCore","BuildTunedGpuArguments",3).Invoke(null,new object[]{cpu,"","hable"});
+        var merged=(IList<string>)Static("SharedHdrPreprocessCore","MergeFrucArguments",4).Invoke(null,new object[]{args,gpu,"NVIDIA GeForce RTX 4080","50/1"});
+        string command=(string)Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{merged});
+        CheckR04DigitalCommand(command,"r04-hdr-grade-fruc");
+        foreach(string invalid in new[]{command.Replace("_G_SDR_Hable.mkv","_G.mkv"),command.Replace("_G_SDR_Hable.mkv","_C_SDR_Hable.mkv"),command.Replace("hwupload=derive_device=cuda","hwdownload"),command.Replace("lut_type=normalized","lut_type=invalid")}){
+            bool rejected=false;
+            try{CheckR04DigitalCommand(invalid,"r04-hdr-grade-fruc");}catch(InvalidOperationException){rejected=true;}
+            if(!rejected)throw new Exception("R04 replay negative fixture accepted");
+        }
+        Console.WriteLine("PASS R04 U6D3 observed plan / real HDR FRUC merge / observer naming regression (no GPU)");
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
@@ -785,7 +807,9 @@ public static class RouteRuntimeAdapter {
                 Action observer=(Action)Read(stage,"PreparedObserver");
                 Set(stage,"PreparedObserver",new Action(delegate{
                     if(observer!=null)observer();
-                    CheckR04DigitalCommand((string)Read(stage,"DirectArguments"),expectRoute);
+                    string finalCommand=(string)Read(stage,"DirectArguments");
+                    Console.WriteLine("[RL R04] actual prepared command: "+finalCommand);
+                    CheckR04DigitalCommand(finalCommand,expectRoute);
                     Console.WriteLine("[RL R04] pre-encode actual prepared graph PASS: "+expectRoute);
                 }));
             }

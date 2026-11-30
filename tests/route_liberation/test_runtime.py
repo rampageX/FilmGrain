@@ -84,9 +84,11 @@ class RuntimeTests(unittest.TestCase):
         a["streams"][0].update(color_transfer="arib-std-b67",color_space="bt2020nc",color_primaries="bt2020",avg_frame_rate="50/1")
         b["streams"][0].update(avg_frame_rate="100/1",nb_read_frames="384")
         self.assertEqual(verify(a,b,True,"r04-hdr-grade-fruc")["format_and_frame_count"],"PASS")
-        hlog="[RL R04] pre-encode actual prepared graph PASS: r04-hdr-grade-fruc\n[Color grade] 33³ composed LUT\n[Process] args=hevc_nvenc disable_multiplane=1,disable_host_image_copy=1 libplacebo=tonemapping=hable: sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL fruc_vulkan= lut_type=normalized hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_x.hook hwupload=derive_device=cuda output_CC_abc_G.mkv"
+        hlog="[RL R04] pre-encode actual prepared graph PASS: r04-hdr-grade-fruc\n[Color grade] 33³ composed LUT\n[Process] args=hevc_nvenc disable_multiplane=1,disable_host_image_copy=1 libplacebo=tonemapping=hable: sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL fruc_vulkan= lut_type=normalized hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_x.hook hwupload=derive_device=cuda \"C:\\R04 & ( ) ^ % !\\hlg_HEVC_FAST_CQ21_FRUC100_FG_DG55_LUT_VEL_Warm_Film_75_CC_87ab19ae5aba_G_SDR_Hable.mkv\""
         self.assertEqual(actual_route(hlog,"r04-hdr-grade-fruc"),"R04_DIGITAL_HEVC_FRUC_HDR_GPU_GRADE_DIRECT")
         with self.assertRaises(ValueError):actual_route(hlog.replace("format=yuv420p","format=p010le"),"r04-hdr-grade-fruc")
+        for bad in ("_G.mkv","_C_SDR_Hable.mkv"):
+            with self.assertRaises(ValueError):actual_route(hlog.replace("_G_SDR_Hable.mkv",bad),"r04-hdr-grade-fruc")
         avlog="[RL R04] pre-encode actual prepared graph PASS: r04-av1\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 custom_shader_path=__FGS_G05D_x.hook hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout] -highbitdepth 1 -f ivf out.ivf"
         self.assertEqual(actual_route(avlog,"r04-av1"),"R04_DIGITAL_AV1_DIRECT")
         with self.assertRaises(ValueError):actual_route(avlog.replace("-f ivf","-f matroska"),"r04-av1")

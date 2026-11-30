@@ -189,7 +189,7 @@ def actual_route(log, expected):
         lut=cmd.find("lut3d=")
         normalized=cmd.find("lut_type=normalized")
         tone=cmd.find("libplacebo=tonemapping=hable:")
-        if hdr_grade and (not 0<=tone<cmd.find("fruc_vulkan=")<normalized<hook or "_CC_" not in cmd or "_G.mkv" not in cmd or "[Color grade] 33³ composed LUT" not in log or "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL" not in cmd or "hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:" not in cmd):
+        if hdr_grade and (not 0<=tone<cmd.find("fruc_vulkan=")<normalized<hook or "_CC_" not in cmd or not cmd.rstrip().rstrip('"').endswith("_G_SDR_Hable.mkv") or "[Color grade] 33³ composed LUT" not in log or "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL" not in cmd or "hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:" not in cmd):
             raise ValueError("R04 actual HDR GPU grade graph differs")
         if not hdr_grade and normalized>=0:
             raise ValueError("unexpected R04 normalized LUT")
