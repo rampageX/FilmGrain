@@ -427,6 +427,37 @@ public static class RlPlateAudit {
    var noncanonicalFruc=FrucPlan(root,input,m,c,s,out protectedRoute);
    Must(protectedRoute==5&&Graph(noncanonicalFruc).Contains("lut3d=")&&!Graph(noncanonicalFruc).Contains("lut_type=normalized"),"A09d noncanonical retains CPU");
    s["FG_LUT_PATH"]=lut;
+   // A09f: actual bridge-produced grade, with/without a base LUT, CPU/GPU preference.
+   s["FG_COLOR_GRADE"]="0,10,0,0,0,0,0,0,0,0,0,0";s["FG_COLOR_ENABLED"]="1";s["FG_HDR_POLICY"]="SDR";
+   foreach(string frucGradeTransfer in new[]{"bt709","smpte2084","arib-std-b67"})
+   foreach(string frucGradeMode in new[]{"CPU","GPU"})
+   foreach(bool frucGradeBase in new[]{false,true}){
+    Set(m,"ColorTransfer",frucGradeTransfer);Set(m,"ColorPrimaries",frucGradeTransfer=="bt709"?"bt709":"bt2020");Set(m,"ColorSpace",frucGradeTransfer=="bt709"?"bt709":"bt2020nc");
+    s["FG_RESIZE_MODE"]=frucGradeBase?"720":"OFF";s["FG_LUT_PROCESSING_MODE"]=frucGradeMode;
+    if(frucGradeBase)s["FG_LUT_PATH"]=lut;else s.Remove("FG_LUT_PATH");
+    int oldGradeRoute,newGradeRoute;
+    Prop(c,"VulkanP010CudaHevcAvailable",false);var oldFrucGrade=FrucPlan(root,input,m,c,s,out oldGradeRoute,true);
+    Prop(c,"VulkanP010CudaHevcAvailable",true);var newFrucGrade=FrucPlan(root,input,m,c,s,out newGradeRoute,true);
+    string oldFrucGradeGraph=stableHdrCube(Graph(oldFrucGrade)),newFrucGradeGraph=stableHdrCube(Graph(newFrucGrade));
+    bool actualGpuGrade=newFrucGradeGraph.Contains("lut_type=normalized");
+    Must(oldGradeRoute==0&&newGradeRoute==(actualGpuGrade?6:5)&&(!actualGpuGrade||frucGradeMode=="GPU")&&newFrucGrade[newFrucGrade.Count-1].Contains("_CC_")&&
+      newFrucGrade[newFrucGrade.Count-1].Contains(actualGpuGrade?"_G":"_C"),"A09f actual bridge grade route/naming "+oldGradeRoute+"/"+newGradeRoute);
+    if(actualGpuGrade){
+     int oldGradeBoundary=oldFrucGradeGraph.IndexOf("format=gbrp16le,setpts=PTS-STARTPTS,",StringComparison.Ordinal),oldGradeBlend=oldFrucGradeGraph.IndexOf("[basevk];",StringComparison.Ordinal),newGradeBlend=newFrucGradeGraph.IndexOf("[basevk];",StringComparison.Ordinal);
+     Must(oldGradeBoundary>0&&oldGradeBlend>0&&newGradeBlend>0&&newFrucGradeGraph.StartsWith(oldFrucGradeGraph.Substring(0,oldGradeBoundary),StringComparison.Ordinal)&&newFrucGradeGraph.Substring(newGradeBlend)==oldFrucGradeGraph.Substring(oldGradeBlend)&&newFrucGradeGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited"),"A09f GPU grade prefix/Plate/signal");
+    }else Must(oldFrucGradeGraph==newFrucGradeGraph&&newFrucGradeGraph.Contains("lut3d=")&&newFrucGradeGraph.Contains("interp=tetrahedral"),"A09f CPU grade unchanged");
+    // The canonical fixture from A08g/j must reach GPU when requested.
+    Must(actualGpuGrade==(frucGradeMode=="GPU"),"A09f canonical grade GPU selection");
+    if(frucGradeTransfer!="bt709"){
+     var gradeTone=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,"hable",false,"",""});
+     gradeTone=(List<string>)hdrCore.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{gradeTone,"","hable"});
+     newFrucGrade=(List<string>)hdrCore.GetMethod("MergeFrucArguments",S).Invoke(null,new object[]{newFrucGrade,gradeTone,"NVIDIA","24000/1001"});
+    }
+    string priorGradeGraph=Graph(newFrucGrade);
+    string frucGradeNotice=(string)applyFruc.Invoke(null,new object[]{newFrucGrade,newGradeRoute});
+    Must(frucGradeNotice.Contains(actualGpuGrade?"A09d Plate -> CUDA":"A09c Plate -> CUDA")&&Graph(newFrucGrade)==priorGradeGraph.Replace(",hwdownload,format=p010le,format=p010le",",hwupload=derive_device=cuda")&&!newFrucGrade.Contains("-pix_fmt")&&newFrucGrade.Contains("copy"),"A09f grade tail only "+frucGradeNotice);
+   }
+   s.Remove("FG_COLOR_GRADE");s["FG_COLOR_ENABLED"]="0";s["FG_LUT_PATH"]=lut;s["FG_LUT_STRENGTH"]="75";s["FG_RESIZE_MODE"]="720";s["FG_LUT_PROCESSING_MODE"]="GPU";
    // A09b: isolate the already verified 10-bit preflight cache for graph planning only.
    // No production bypass and no claim of actual GPU execution.
    string frucTool=Path.Combine(root,"ffmpeg.exe");
@@ -487,7 +518,7 @@ public static class RlPlateAudit {
     s["FG_COLOR_ENABLED"]="0";s.Remove("FG_COLOR_GRADE");s["FG_LUT_PATH"]=lut;s["FG_CINEMATIC_FRAME"]="1";s["FG_FRAME_MODE"]="LETTERBOX";FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09e bars protected");
    }finally{frucDepthCache.Remove(frucDepthKey);}
   }finally{Directory.Delete(root,true);}
-  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c/d/e, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
+  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c/d/e/f, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
  }
 }
 '@

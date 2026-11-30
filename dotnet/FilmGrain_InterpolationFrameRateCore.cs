@@ -131,21 +131,29 @@ namespace FilmGrainStudioPreview
         internal static int ResizeRoute(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize)
         {string reason;return ResizeRouteWithReason(m,c,s,pw,ph,frame,resize,out reason);}
         // A09c: the existing CPU tetrahedral LUT is not changed into a different algorithm.
-        internal static int LutRouteWithReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize,out string reason)
+        internal static int LutRouteWithReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize,out string reason,bool prepared=true)
         {
             reason="";
             if(m==null||!m.HasVideo||m.IsInterlaced||m.Width<=0||m.Height<=0||((m.Width|m.Height)&1)!=0||
                 pw<=0||ph<=0||((pw|ph)&1)!=0||frame==null||resize==null||frame.Filter.Length!=0||
                 (m.IsHdr&&!HdrColorProcessingCore.NvencToSdr(m,s))){reason="FRUC SDR LUT geometry or HDR preserve";return Standard;}
+            bool grade=ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
+            bool composed=s.ContainsKey(ColorGradeCore.OriginalLutKey);
+            string path=Get(s,"FG_LUT_PATH"),strength=Get(s,"FG_LUT_STRENGTH");
             if(c==null||!c.VulkanP010CudaHevcAvailable||
-                !(resize.Enabled?G04cLutCore.FrucResizeBaseEligible(c,s,frame,resize):G04cLutCore.FrucBaseEligible(c,s))||
+                !(grade?G04cLutCore.FrucHdrColorBaseEligible(c,s,frame,resize):
+                  resize.Enabled?G04cLutCore.FrucResizeBaseEligible(c,s,frame,resize):G04cLutCore.FrucBaseEligible(c,s))||
                 !SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
-                Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")!="FRUC"||
-                Get(s,"FG_LUT_STRENGTH")=="0"||!File.Exists(Get(s,"FG_LUT_PATH"))){reason="FRUC LUT/Plate transport requirements";return Standard;}
+                Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")!="FRUC"){reason="FRUC LUT/Plate transport requirements";return Standard;}
+            // A09f: GUI predicts the grade recipe; production requires the actual bridge-composed cube.
+            if(grade){
+                if(prepared!=composed||prepared&&(strength!="100"||!File.Exists(path)||Get(s,"FG_COLOR_ENABLED")=="1")||
+                    !prepared&&path!=""&&strength!="0"&&!File.Exists(path)){reason="FRUC grade composition not ready";return Standard;}
+            }else if(composed||strength=="0"||!File.Exists(path)){reason="FRUC LUT missing";return Standard;}
             return LutTail;
         }
         internal static int LutRoute(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize)
-        {string reason;return LutRouteWithReason(m,c,s,pw,ph,frame,resize,out reason);}
+        {string reason;return LutRouteWithReason(m,c,s,pw,ph,frame,resize,out reason,false);}
         // A09d: the existing FRUC NV12 boundary stays; LUT uses the measured SDR signal.
         // Explicit full range and unknown SDR signal are not promoted without a matching FRUC color contract.
         internal static bool GpuLutSignalEligible(MediaProbeInfo m,IDictionary<string,string> s)
@@ -159,6 +167,7 @@ namespace FilmGrainStudioPreview
         {
             string canonical;
             return LutRoute(m,c,s,pw,ph,frame,resize)==LutTail&&GpuLutSignalEligible(m,s)&&
+                !ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive&&
                 G04cLutCore.TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
         }
         // A09e: HDR code-value color processing stays exactly on the established CPU graph.

@@ -2357,7 +2357,12 @@ namespace FilmGrainStudioPreview
                                 route=frucRoute==G02cFrucPlateCore.Both?UiText("FRUC + Plate 双段 GPU 直通","FRUC + Plate GPU direct"):UiText("Plate → CUDA 直通","Plate → CUDA direct");
                                 if(frucRoute==G02cFrucPlateCore.ResizeTail)route+=UiText(" · FRUC/Resize 原路线"," · existing FRUC/Resize");
                                 if(frucRoute==G02cFrucPlateCore.HdrResizeTail)route+=UiText(" · HDR P010 FRUC/Resize 原路线"," · existing HDR P010 FRUC/Resize");
-                                if(frucRoute==G02cFrucPlateCore.LutTail)route+=UiText(" · FRUC/CPU LUT 原路线"," · existing FRUC/CPU LUT");
+                                if(frucRoute==G02cFrucPlateCore.LutTail){
+                                    string recipe;state.TryGetValue(ColorGrade.StateKey,out recipe);
+                                    if(ColorGrade.Parse(recipe).IsActive&&G02cFrucPlateCore.GpuLutSignalEligible(media,state))
+                                        route+=UiText(" · FRUC/合成 LUT（GPU 待验证）"," · FRUC/composed LUT (GPU pending validation)");
+                                    else route+=UiText(" · FRUC/CPU LUT 原路线"," · existing FRUC/CPU LUT");
+                                }
                                 if(frucRoute==G02cFrucPlateCore.GpuLutTail)route+=UiText(" · FRUC + GPU Normalized LUT"," · FRUC + GPU Normalized LUT");
                                 if(frucRoute==G02cFrucPlateCore.HdrColorTail)route+=UiText(" · HDR P010 FRUC/调色/LUT 原路线"," · existing HDR P010 FRUC/color/LUT");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
