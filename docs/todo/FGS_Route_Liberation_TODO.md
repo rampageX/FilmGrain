@@ -551,3 +551,5 @@
 - M7Q4 Windows run 46349202044：生产编译及旧契约通过；新增测试 Add-Type 内局部变量 `cpu` 与父作用域重名，尚未执行 A14a 契约。R8K5 仅修改测试变量名、候选后缀，不改生产代码。
 
 - R8K5 L2 PASS：Windows run 46349308162、构建 5a610ae737d9faa6db8fa18e77de12ba59077a35、生产 d002713072aeac86f364bae1c5b7cf0bf7b50a6a；全部生产图契约通过（含 A14a 40 组）；Artifact 15345297860，SHA256 89afc426078291065786b1ff25871ad105e4f85759aea35101e2f856bdd4da34，内部 EXE hash 尚未独立下载复核。L3 待验，先按单文件 Mobius/PQ/AUTO/Lanczos 720p/Plate80% 验证 CPU Tone Map 原路线及 CUDA 尾端；不要求重测 A09a 或合成 LUT 命名。A14 GPU 曲线等价及 LUT/调色组合仍待独立审查。
+
+- R8K5 L3 PASS（2026-11-30 11:53）：PQ TV 1080p 60000/1001 → 原 CPU zscale/tonemap Mobius desat=2 → AUTO 24000/1001 → Lanczos 1280x720 → Agfa Plate80% GPU 缩放 → CUDA → 原 HDR merged select/PTS → HEVC Main10 BT.709 TV 23.976fps、AAC copy、exit=0、5.887s，无视觉异常报告。首段独立 HDRtoSDR 工具不计入 A14a；第二段实际新路线生效。A14a 代表性 L3 关闭，其他四个 CPU 曲线共用相同已验证尾端、L2 已覆盖，不重复 GPU 测试。A14 GPU 曲线等价仍未证明。
