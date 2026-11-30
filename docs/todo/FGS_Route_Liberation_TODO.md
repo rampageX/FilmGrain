@@ -524,3 +524,5 @@
 
 ### RL-R03l · A08j · N8Q6
 - L0：已确认 C9M4 ad8ad494d195072d377aa5c0416cea3ee8082343 至 e3d8b9dc6c4b6777e0b197717807ba9126b06e9b 仅 TODO，上一窗口未落库的 A08j 修改未恢复，按已验收生产基线重新实现。仅 HDR→SDR 普通 Native HEVC Plate + canonical GPU Normalized LUT 或真实 bridge 合成 LUT：复用 A08i 尾端及 A08e/f/g 的 FPS/Resize/Crop/LUT 算法，GPU LUT 使用转换后的 BT.709 TV 而非原 HDR PC/TV；CPU/非 canonical/传统调色/HDR Preserve 保持原图。四档 LUT 对照使用共享 HDR 转 SDR 选择及 GPU Normalized；GUI Plate 预判区分 GPU LUT 与仅尾端直通。生产图契约新增 PQ/HLG、PC/TV、SOURCE/AUTO、真实合成、CPU/能力/非 canonical/legacy/Preserve、实际合并时钟和预览取帧。Windows CI 待验，未交付实机。首测 PQ 1080p Hable 转 SDR、HEVC、保持原帧率、VEL Warm Film GPU 75%、Plate80%，关闭 Resize/Crop/调色/插帧；先看 Plate 下方 GPU Normalized LUT + Plate → CUDA 直通，再验四档，最后编码8秒。
+
+- Windows run 46346113979：编译、旧生产契约通过；新增 A08j cadence/Resize prefix LUT 断言失败，未上传候选 EXE。本次只增强失败图诊断（完整 OLD/NEW、边界及参数），后缀 Q8V3，未改生产代码。
