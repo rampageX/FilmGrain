@@ -528,3 +528,4 @@
 - Windows run 46346113979：编译、旧生产契约通过；新增 A08j cadence/Resize prefix LUT 断言失败，未上传候选 EXE。本次只增强失败图诊断（完整 OLD/NEW、边界及参数），后缀 Q8V3，未改生产代码。
 
 - Q8V3 run 46346299242 诊断确认真实新图已为 BT.709 TV GPU Normalized + Plate CUDA，失败为测试误把 CPU LUT 固定成 split/blend；实际强度已在 cube 中合成，CPU 路线为单 lut3d。将断言前缀边界固定到共同的 format=gbrp16le,setpts=PTS-STARTPTS,，保留完整图及其余契约，生产代码不改。候选后缀 V7M3。
+- L2 PASS：Windows run 46346433400、构建 0b94f5d4551ded132f55f06aeb3c0038cd312183、生产修改 4305a50853239e7f8916d1f2811cca78e40c22bc，全部编译和生产契约成功。Artifact 15344571129，SHA256 007e9f2962b351c2aac3bf2d5a14e4535d7d1db718b8afbc981c04499c929313。内部 EXE hash 尚未独立下载复核。V7M3 L3 待验，先按上述 PQ/Hable 单文件检查 Plate 提示及四档 LUT，再编码 8 秒；A08j 未关闭，不重复 A08a–i 实机。
