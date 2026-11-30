@@ -88,7 +88,7 @@ namespace FilmGrainStudioPreview
 
     internal static class G02cFrucPlateCore
     {
-        internal const int Standard=0, Tail=1, Both=2, ResizeTail=3, HdrResizeTail=4, LutTail=5, GpuLutTail=6;
+        internal const int Standard=0, Tail=1, Both=2, ResizeTail=3, HdrResizeTail=4, LutTail=5, GpuLutTail=6, HdrColorTail=7;
         private static string Get(IDictionary<string,string> s,string k)
         {string v;return s!=null&&s.TryGetValue(k,out v)?v??"":"";}
         internal static int Route(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph)
@@ -161,6 +161,27 @@ namespace FilmGrainStudioPreview
             return LutRoute(m,c,s,pw,ph,frame,resize)==LutTail&&GpuLutSignalEligible(m,s)&&
                 G04cLutCore.TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
         }
+        // A09e: HDR code-value color processing stays exactly on the established CPU graph.
+        internal static int HdrColorRouteWithReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize,bool prepared,out string reason)
+        {
+            reason="";
+            if(m==null||!m.HasVideo||!m.IsHdr||HdrColorProcessingCore.NvencToSdr(m,s)||m.IsInterlaced||
+                m.Width<8||m.Height<8||((m.Width|m.Height)&1)!=0||pw<=0||ph<=0||((pw|ph)&1)!=0||
+                !G04cLutCore.FrucHdrColorBaseEligible(c,s,frame,resize)||
+                !SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
+                Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")!="FRUC"){reason="HDR color FRUC/Plate transport requirements";return Standard;}
+            bool grade=ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
+            bool composed=s.ContainsKey(ColorGradeCore.OriginalLutKey);
+            string path=Get(s,"FG_LUT_PATH"),strength=Get(s,"FG_LUT_STRENGTH");
+            bool lut=path!=""&&strength!="0";
+            if(lut&&!File.Exists(path)){reason="HDR LUT missing";return Standard;}
+            if(grade){
+                if(prepared!=composed||prepared&&(!lut||strength!="100"||Get(s,"FG_COLOR_ENABLED")=="1")){reason="HDR grade composition not ready";return Standard;}
+            }else if(composed||(!lut&&HdrColorProcessingCore.Cc(s,m).Length==0)){reason="no active HDR color processing";return Standard;}
+            return HdrColorTail;
+        }
+        internal static int HdrColorRoute(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize)
+        {string reason;return HdrColorRouteWithReason(m,c,s,pw,ph,frame,resize,false,out reason);}
         internal static string SourceDiagnostic(MediaProbeInfo m)
         {
             if(m==null)return "";
@@ -219,14 +240,18 @@ namespace FilmGrainStudioPreview
                     throw new InvalidOperationException("A09a FRUC Resize graph boundary changed.");
                 tail=ReplaceOnce(tail,",hwdownload,format=p010le,format=p010le",G04cLutCore.Direct);
             }
-            else if(route==HdrResizeTail)
+            else if(route==HdrResizeTail||route==HdrColorTail)
             {
+                bool hdrPrefix=route==HdrResizeTail?head.Contains("libplacebo=w="):
+                    !head.Contains("lut_type=normalized")&&
+                    ((head.Contains("zscale=matrixin=")&&head.Contains("lut3d=")&&head.Contains("interp=tetrahedral")&&head.Contains("zscale=matrixin=gbr:matrix="))||
+                     head.Contains("format=yuv444p16le,lutyuv="));
                 // A09b: preserve the P010 FRUC download and original HDR Resize/Crop.
                 // Move only the terminal Plate transport to the proven G02c HDR path.
                 if(!System.Text.RegularExpressions.Regex.IsMatch(head,@"fruc_vulkan=fps=[^,:;]+:perf=(slow|medium|fast):grid=(1|2|4|8),hwdownload,format=p010le,")||
-                    !head.Contains("libplacebo=w=")||!head.Contains("format=p010le,setpts=PTS-STARTPTS,hwupload[basevk]")||
+                    !hdrPrefix||!head.Contains("format=p010le,setpts=PTS-STARTPTS,hwupload[basevk]")||
                     !System.Text.RegularExpressions.Regex.IsMatch(tail,@",hwdownload,format=p010le,setparams=range=(tv|pc):color_primaries=[^,:;]+:color_trc=(smpte2084|arib-std-b67):colorspace=[^,:;]+,format=p010le\[vout\]$"))
-                    throw new InvalidOperationException("A09b HDR FRUC Resize graph boundary changed.");
+                    throw new InvalidOperationException("HDR FRUC Resize/color graph boundary changed.");
                 tail=ReplaceOnce(tail,G04cLutCore.Download,"");
                 tail=ReplaceOnce(tail,",format=p010le[vout]",G04cLutCore.Direct+"[vout]");
             }
@@ -246,7 +271,7 @@ namespace FilmGrainStudioPreview
             args[fi+1]=head+tail;
             args[di+1]+=G04cLutCore.DirectDeviceFlags;
             args.RemoveRange(pi,2);
-            return "[G02c] "+(route==Both?"FRUC -> Plate -> CUDA":route==ResizeTail?"A09a Plate -> CUDA; FRUC and existing Resize/Crop retained":route==HdrResizeTail?"A09b HDR Plate -> CUDA; P010 FRUC and existing Resize/Crop retained":route==LutTail?"A09c Plate -> CUDA; FRUC and CPU tetrahedral LUT retained":route==GpuLutTail?"A09d Plate -> CUDA; FRUC then GPU Normalized LUT":"Plate -> CUDA; FRUC CPU conversion retained")+
+            return "[G02c] "+(route==Both?"FRUC -> Plate -> CUDA":route==ResizeTail?"A09a Plate -> CUDA; FRUC and existing Resize/Crop retained":route==HdrResizeTail?"A09b HDR Plate -> CUDA; P010 FRUC and existing Resize/Crop retained":route==LutTail?"A09c Plate -> CUDA; FRUC and CPU tetrahedral LUT retained":route==GpuLutTail?"A09d Plate -> CUDA; FRUC then GPU Normalized LUT":route==HdrColorTail?"A09e HDR Plate -> CUDA; P010 FRUC and existing HDR color/LUT retained":"Plate -> CUDA; FRUC CPU conversion retained")+
                 "; "+(head.Contains("scale_vulkan=")?"GPU scaling":"same size")+"; disable_multiplane=1; disable_host_image_copy=1.\n";
         }
         private static string ReplaceOnce(string graph,string oldValue,string replacement)

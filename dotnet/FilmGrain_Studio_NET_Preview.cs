@@ -2345,7 +2345,8 @@ namespace FilmGrainStudioPreview
                                 state.TryGetValue("FG_INTERPOLATION_ENGINE",out engine)&&engine=="FRUC"&&!media.IsInterlaced;
                             bool frucCurrent=frucSelected&&G02cFrucPlateCore.HintProbeCurrent(hardwareCaps,state,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"));
                             int frucRoute=frucCurrent&&hardwareCaps.FrucAvailable&&IsGrainEnabled()&&frame.Filter.Length==0?
-                                (G02cFrucPlateCore.GpuLutHintEligible(media,hardwareCaps,state,pw,ph,frame,resize)?G02cFrucPlateCore.GpuLutTail:
+                                (G02cFrucPlateCore.HdrColorRoute(media,hardwareCaps,state,pw,ph,frame,resize)!=G02cFrucPlateCore.Standard?G02cFrucPlateCore.HdrColorTail:
+                                G02cFrucPlateCore.GpuLutHintEligible(media,hardwareCaps,state,pw,ph,frame,resize)?G02cFrucPlateCore.GpuLutTail:
                                 G02cFrucPlateCore.LutRoute(media,hardwareCaps,state,pw,ph,frame,resize)!=G02cFrucPlateCore.Standard?G02cFrucPlateCore.LutTail:
                                 resize.Enabled?G02cFrucPlateCore.ResizeRoute(media,hardwareCaps,state,pw,ph,frame,resize):
                                 G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph)):G02cFrucPlateCore.Standard;
@@ -2358,6 +2359,7 @@ namespace FilmGrainStudioPreview
                                 if(frucRoute==G02cFrucPlateCore.HdrResizeTail)route+=UiText(" · HDR P010 FRUC/Resize 原路线"," · existing HDR P010 FRUC/Resize");
                                 if(frucRoute==G02cFrucPlateCore.LutTail)route+=UiText(" · FRUC/CPU LUT 原路线"," · existing FRUC/CPU LUT");
                                 if(frucRoute==G02cFrucPlateCore.GpuLutTail)route+=UiText(" · FRUC + GPU Normalized LUT"," · FRUC + GPU Normalized LUT");
+                                if(frucRoute==G02cFrucPlateCore.HdrColorTail)route+=UiText(" · HDR P010 FRUC/调色/LUT 原路线"," · existing HDR P010 FRUC/color/LUT");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
                             }
                             else if(cpuToneTail)route=UiText("Plate → CUDA 直通 · CPU Tone Map 原路线","Plate → CUDA direct · existing CPU Tone Map")+

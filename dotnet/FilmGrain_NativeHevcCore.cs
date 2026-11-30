@@ -521,9 +521,10 @@ namespace FilmGrainStudioPreview
                 string g02cReason="other processing enabled or Plate dimensions not established";
                 int g02cRoute=fruc&&plateMode&&grainEnabled&&!h264&&!deinterlace&&!s4GpuBorder&&filmBorder==null&&
                     pixelPercent==100&&plateDimensionsKnown&&
-                    string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(fpsFilter)&&colorFilter==resize.Prefix&&
+                    string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(fpsFilter)&&(colorFilter==resize.Prefix||hdrPreserve)&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)?
-                    (!string.IsNullOrEmpty(lutCompatName)?G02cFrucPlateCore.LutRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
+                    (hdrPreserve&&colorFilter!=resize.Prefix?G02cFrucPlateCore.HdrColorRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,true,out g02cReason):
+                    !string.IsNullOrEmpty(lutCompatName)?G02cFrucPlateCore.LutRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
                     resize.Enabled?G02cFrucPlateCore.ResizeRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
                     G02cFrucPlateCore.RouteWithReason(info,caps,state,plateWidth,plateHeight,out g02cReason)):G02cFrucPlateCore.Standard;
                 bool a09GpuLut=g02cRoute==G02cFrucPlateCore.LutTail&&G02cFrucPlateCore.GpuLutSignalEligible(info,state);

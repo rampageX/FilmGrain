@@ -287,6 +287,13 @@ namespace FilmGrainStudioPreview
         { return OrdinaryBaseEligibleCore(c,s,true); }
         // A09a: FRUC keeps its own cadence and existing Resize/Crop software boundaries.
         internal static bool FrucResizeBaseEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        { return FrucResizeBaseEligibleCore(c,s,frame,resize,false); }
+        internal static bool FrucHdrColorBaseEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        {
+            return c!=null&&c.VulkanP010CudaHevcAvailable&&frame!=null&&resize!=null&&frame.Filter.Length==0&&
+                (resize.Enabled?FrucResizeBaseEligibleCore(c,s,frame,resize,true):OrdinaryBaseEligibleCore(c,s,true,false,false,false,true));
+        }
+        private static bool FrucResizeBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool allowColor)
         {
             bool preparedCrop=frame!=null&&resize!=null&&resize.Enabled&&
                 Get(s,"FG_CINEMATIC_FRAME")=="1"&&Get(s,"FG_FRAME_MODE")=="CROP"&&
@@ -295,7 +302,7 @@ namespace FilmGrainStudioPreview
             return c!=null&&c.VulkanP010CudaHevcAvailable&&frame!=null&&resize!=null&&resize.Enabled&&
                 (resize.Algorithm=="LANCZOS"||resize.Algorithm=="EWA_SHARP"||resize.Algorithm=="EWA_SHARP_HQ")&&
                 resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&frame.Filter.Length==0&&
-                OrdinaryBaseEligibleCore(c,s,true,true,preparedCrop);
+                OrdinaryBaseEligibleCore(c,s,true,true,preparedCrop,false,allowColor);
         }
         private static bool OrdinaryBaseEligibleCore(HardwareCapabilitySnapshot c,IDictionary<string,string> s,bool frucOwnsFps,bool allowResize=false,bool allowPreparedCrop=false,bool allowAutoPlate=false,bool allowComposedGrade=false)
         {

@@ -584,3 +584,6 @@
 - F7M2 L3 HLG 补测 PASS（2026-11-30 12:21）：HLG TV 1080p50 → Hable Vulkan BT.709 TV → 原 HDR merge clock → NV12 FRUC 100fps Medium AUTO grid4 → EWA SharpHQ 1280x720 → exact post crop L8 T12 R8 B12 1264x696 → VEL Warm Film75% GPU Normalized → Agfa Plate80% GPU scaling → CUDA → 原 select/setpts → HEVC Main10 BT.709 TV 100fps SAR1:1 AAC copy、exit=0、8.700s。实际 A09d 编码代表性 L3 关闭，无视觉异常报告；四档预览画面/模式未独立确认，不视为已验收。输出 BT.709 参数重复但一致，未改变输出语义，暂不重构。后续审查 A09e HDR Preserve LUT/调色尾端，与 SDR normalized 分离；不重复已验收编码组合。
 
 - F7M2 四档 LUT 预览 L3 用户明确确认：GPU Normalized 显示正确、色彩正常。A09d 编码及预览全部关闭，不重测。
+
+### A09e · RL-R03s D8J3
+- HDR Preserve FRUC + 原 HDR LUT/调色 + Native Plate：实际 P010 FRUC 预检不变，HDR zscale/CPU tetrahedral LUT 或高位深 lutyuv 原图完整保留，真实 bridge 生成的 HDR-domain 33³ 合成 LUT 使用原算法与命名。仅在 CUDA 互操作已验证、原几何约束满足、无残余后置滤镜时，通过严格 P010/原 HDR 色彩处理/末端 HDR setparams 验证，替换最终 Plate 下载为 CUDA。GUI 共享资格，明确 HDR P010 FRUC/调色/LUT 原路线；不采用 SDR GPU Normalized。生产契约覆盖 PQ/HLG、PC/TV、Resize OFF/720、普通 LUT/真实合成 LUT/legacy 调色，异常图和黑边保护。首测 PQ 1080p59.94、HDR Preserve、FRUC 2x Medium AUTO、Lanczos720、VEL Warm Film75%（HDR 域原路线，CPU 精确）、Plate80%、关闭调色/边框/Crop、8秒。先看 Plate → CUDA 直通 · HDR P010 FRUC/调色/LUT 原路线 · GPU 缩放。Windows CI 待验。

@@ -30,10 +30,10 @@ public static class RlPlateAudit {
   finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
  }
  static string Graph(List<string> args){return args[args.IndexOf("-filter_complex")+1];}
- static List<string> FrucPlan(string root,string input,object media,object caps,Dictionary<string,string> state,out int route){
-  object[] p={root,input,media,state,caps,null,""};
-  Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"FRUC production prepare: "+p[6]);
-  object req=Read(p[5],"ExecutionRequest");
+ static List<string> FrucPlan(string root,string input,object media,object caps,Dictionary<string,string> state,out int route,bool grade=false){
+  object[] p=grade?new object[]{root,input,media,state,caps,false,null,""}:new object[]{root,input,media,state,caps,null,""};
+  Must((bool)(grade?T("NativeExecutionPreparationCore").GetMethod("TryPrepareCore",S):T("NativeHevcCore").GetMethod("TryPrepare",S)).Invoke(null,p),"FRUC production prepare: "+p[p.Length-1]);
+  object req=Read(p[p.Length-2],"ExecutionRequest");
   try{
    foreach(object stage in (System.Collections.IEnumerable)Read(req,"DirectStages")){
     var args=Read(stage,"FrucArguments") as IList<string>;
@@ -457,10 +457,37 @@ public static class RlPlateAudit {
      Must(((string)applyFruc.Invoke(null,new object[]{badHdrGraph,nextHdrRoute})).Contains("Existing transport")&&Graph(badHdrGraph)==badHdrBefore&&badHdrGraph.Contains("-pix_fmt"),"A09b missing HDR signal fallback");
     }
     s["FG_FRAME_MODE"]="LETTERBOX";s["FG_RESIZE_CROP_AFTER"]="false";FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09b bars protected");
-    s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09b LUT protected");
+    s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;
+    // A09e actual HDR color graph, including bridge-composed HDR-domain cube.
+    foreach(string colorTransfer in new[]{"smpte2084","arib-std-b67"})
+    foreach(string colorRange in new[]{"tv","pc"})
+    foreach(string colorGeometry in new[]{"OFF","720"})
+    foreach(string colorKind in new[]{"LUT","GRADE","LEGACY"}){
+     Set(m,"ColorTransfer",colorTransfer);Set(m,"ColorRange",colorRange);
+     s["FG_RESIZE_MODE"]=colorGeometry;s["FG_RESIZE_ALGORITHM"]="EWA_SHARP_HQ";
+     s["FG_CINEMATIC_FRAME"]="0";s["FG_COLOR_ENABLED"]="0";s.Remove("FG_COLOR_GRADE");s.Remove("FG_LUT_PATH");
+     if(colorKind!="LEGACY"){s["FG_LUT_PATH"]=lut;s["FG_LUT_STRENGTH"]="75";}
+     if(colorKind=="GRADE"){s["FG_COLOR_GRADE"]="0,10,0,0,0,0,0,0,0,0,0,0";s["FG_COLOR_ENABLED"]="1";}
+     if(colorKind=="LEGACY"){s["FG_COLOR_ENABLED"]="1";s["FG_COLOR_CONTRAST"]="1.1";s["FG_COLOR_BRIGHTNESS"]="0";s["FG_COLOR_SATURATION"]="1";s["FG_COLOR_GAMMA"]="1";s["FG_COLOR_BLACK_WHITE"]="1";}
+     int oldColorRoute,newColorRoute;
+     Prop(c,"VulkanP010CudaHevcAvailable",false);var oldHdrColor=FrucPlan(root,input,m,c,s,out oldColorRoute,colorKind=="GRADE");
+     Prop(c,"VulkanP010CudaHevcAvailable",true);var newHdrColor=FrucPlan(root,input,m,c,s,out newColorRoute,colorKind=="GRADE");
+     string oldHdrColorGraph=stableHdrCube(Graph(oldHdrColor)),newHdrColorGraph=stableHdrCube(Graph(newHdrColor));
+     Must(oldColorRoute==0&&newColorRoute==7&&oldHdrColorGraph==newHdrColorGraph,"A09e actual color route "+colorKind+" "+oldColorRoute+"/"+newColorRoute+"\n"+newHdrColorGraph);
+     Must(newHdrColorGraph.Contains("fruc_vulkan=fps=48000/1001:perf=medium:grid=4,hwdownload,format=p010le,")&&!newHdrColorGraph.Contains("lut_type=normalized")&&
+       newHdrColorGraph.Contains("libplacebo=w=1280:h=")==(colorGeometry=="720")&&
+       (colorKind=="LEGACY"?newHdrColorGraph.Contains("format=yuv444p16le,lutyuv="):newHdrColorGraph.Contains("lut3d=")&&newHdrColorGraph.Contains("zscale=matrixin=gbr:matrix=bt2020nc")),"A09e HDR-domain processing");
+     string hdrColorSignal=",setparams=range="+colorRange+":color_primaries=bt2020:color_trc="+colorTransfer+":colorspace=bt2020nc";
+     string oldHdrColorTail=",hwdownload,format=p010le"+hdrColorSignal+",format=p010le[vout]";
+     string hdrColorNotice=(string)applyFruc.Invoke(null,new object[]{newHdrColor,newColorRoute});
+     Must(oldHdrColorGraph.EndsWith(oldHdrColorTail)&&hdrColorNotice.Contains("A09e HDR Plate -> CUDA")&&stableHdrCube(Graph(newHdrColor))==oldHdrColorGraph.Substring(0,oldHdrColorGraph.Length-oldHdrColorTail.Length)+hdrColorSignal+",hwupload=derive_device=cuda[vout]"&&!newHdrColor.Contains("-pix_fmt")&&newHdrColor[newHdrColor.LastIndexOf("-color_range")+1]==colorRange&&newHdrColor[newHdrColor.LastIndexOf("-color_trc")+1]==colorTransfer&&newHdrColor.Contains("copy"),"A09e tail only "+hdrColorNotice+"\n"+oldHdrColorGraph+"\n"+Graph(newHdrColor));
+     var badColor=new List<string>(oldHdrColor);badColor[badColor.IndexOf("-filter_complex")+1]=Graph(oldHdrColor).Replace(oldHdrColorTail,",hwdownload,format=p010le,format=p010le[vout]");string beforeColor=Graph(badColor);
+     Must(((string)applyFruc.Invoke(null,new object[]{badColor,newColorRoute})).Contains("Existing transport")&&Graph(badColor)==beforeColor&&badColor.Contains("-pix_fmt"),"A09e invalid HDR signal fallback");
+    }
+    s["FG_COLOR_ENABLED"]="0";s.Remove("FG_COLOR_GRADE");s["FG_LUT_PATH"]=lut;s["FG_CINEMATIC_FRAME"]="1";s["FG_FRAME_MODE"]="LETTERBOX";FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09e bars protected");
    }finally{frucDepthCache.Remove(frucDepthKey);}
   }finally{Directory.Delete(root,true);}
-  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c/d, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
+  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c/d/e, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
  }
 }
 '@
