@@ -244,7 +244,31 @@ public static class RlPlateAudit {
    string hdrCrop=Graph(Plan(root,input,m,c,s));Must(hdrCrop.Contains("crop=w=1264:h=696")&&hdrCrop.Contains("scale_vulkan=w=1264:h=696")&&hdrCrop.EndsWith(",hwupload=derive_device=cuda[vout]"),"A08h prepared crop");
    s["FG_FRAME_MODE"]="LETTERBOX";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08h bars protected");
    s.Remove("FG_CINEMATIC_FRAME");s.Remove("FG_FRAME_MODE");s.Remove("FG_RESIZE_CROP_AFTER");s.Remove("FG_RESIZE_CROP_MARGINS");
-   s["FG_LUT_PATH"]=lut;Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08h HDR LUT not admitted");s.Remove("FG_LUT_PATH");
+   // A08i: preserve the real software color/LUT graph exactly, changing only Plate transport.
+   Func<string,string> stableHdrCube=x=>System.Text.RegularExpressions.Regex.Replace(x,@"__FGS_LUT_[a-f0-9]+\.cube","stage.cube");
+   foreach(string kind in new[]{"LUT","GRADE","LEGACY"}){
+    s.Remove("FG_COLOR_GRADE");s.Remove("FG_LUT_PATH");s["FG_COLOR_ENABLED"]="0";
+    s["FG_RESIZE_MODE"]=kind=="GRADE"?"720":"OFF";s["FG_FPS_MODE"]=kind=="GRADE"?"AUTO":"SOURCE";
+    if(kind!="LEGACY"){s["FG_LUT_PATH"]=lut;s["FG_LUT_STRENGTH"]="75";}
+    if(kind=="GRADE"){s["FG_COLOR_GRADE"]="0,10,0,0,0,0,0,0,0,0,0,0";s["FG_COLOR_ENABLED"]="1";}
+    if(kind=="LEGACY"){s["FG_COLOR_ENABLED"]="1";s["FG_COLOR_CONTRAST"]="1.1";s["FG_COLOR_BRIGHTNESS"]="0";s["FG_COLOR_SATURATION"]="1";s["FG_COLOR_GAMMA"]="1";s["FG_COLOR_BLACK_WHITE"]="1";}
+    foreach(string lutMode in new[]{"CPU","GPU"}){
+     s["FG_LUT_PROCESSING_MODE"]=lutMode;
+     Func<List<string>> planColor=()=>kind=="GRADE"?GradePlan(root,input,m,c,s):Plan(root,input,m,c,s);
+     Prop(c,"VulkanP010CudaHevcAvailable",false);var oldColor=planColor();
+     Prop(c,"VulkanP010CudaHevcAvailable",true);var newColor=planColor();
+     string oldGraph=stableHdrCube(Graph(oldColor)),newGraph=stableHdrCube(Graph(newColor));
+     Must(oldGraph.EndsWith(resizeTail)&&newGraph==oldGraph.Substring(0,oldGraph.Length-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08i color algorithm/order changed "+kind+" "+lutMode);
+     Must(kind=="LEGACY"?newGraph.Contains("eq=contrast=")&&newGraph.Contains("hue=s=0"):newGraph.Contains("lut3d=")&&newGraph.Contains("interp=tetrahedral")&&!newGraph.Contains("lut_type=normalized"),"A08i software color route changed "+kind);
+     var tone=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,"hable",false,"",""});
+     tone=(List<string>)hdrCore.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{tone,"","hable"});
+     var aold=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{oldColor,tone,false,0.5d,0.32d,"NVIDIA",true});
+     var anew=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{newColor,tone,false,0.5d,0.32d,"NVIDIA",true});
+     Must(stableHdrCube(Graph(anew))==stableHdrCube(Graph(aold)).Replace(",hwdownload,format=p010le,format=p010le,select=",",hwupload=derive_device=cuda,select=")&&!anew.Contains("-pix_fmt")&&anew[anew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&anew[anew.LastIndexOf("-color_range")+1]=="tv","A08i merged color tail/flags/tags");
+    }
+   }
+   s.Remove("FG_COLOR_GRADE");s.Remove("FG_LUT_PATH");s["FG_COLOR_ENABLED"]="0";s.Remove("FG_COLOR_BLACK_WHITE");
+   s["FG_LUT_PATH"]=lut;s["FG_HDR_POLICY"]="PRESERVE";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08i HDR Preserve protected");
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a, A13 and A08a production graph contracts; actual GPU acceptance pending.");
  }

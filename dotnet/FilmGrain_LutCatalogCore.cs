@@ -198,7 +198,7 @@ namespace FilmGrainStudioPreview
             return AutoGpuPlateLutEligible(m,c,s)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
         }
         // A08a/b/c: keep existing Resize/Crop algorithms; optimize only the Plate output boundary.
-        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool gpuLut=false,bool composedGrade=false,bool hdrToSdr=false)
+        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool gpuLut=false,bool composedGrade=false,bool hdrToSdr=false,bool hdrColorTail=false)
         {
             // Only allow a real crop already consumed by Resize before the Plate blend.
             // Never admit a remaining frame filter or cinematic bars.
@@ -210,8 +210,8 @@ namespace FilmGrainStudioPreview
                 resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&
                 frame.Filter.Length==0&&
                 SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
-                (composedGrade||(gpuLut?Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&WantsGpu(s):Get(s,"FG_LUT_PATH")==""))&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
-                OrdinaryBaseEligibleCore(c,s,false,true,preparedCrop,AutoPlateCadenceEligible(m,s),composedGrade);
+                ((hdrToSdr&&hdrColorTail)||composedGrade||(gpuLut?Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&WantsGpu(s):Get(s,"FG_LUT_PATH")==""))&&Get(s,"FG_SVP_INTERPOLATE")!="1"&&
+                OrdinaryBaseEligibleCore(c,s,false,true,preparedCrop,AutoPlateCadenceEligible(m,s),composedGrade||(hdrToSdr&&hdrColorTail));
         }
         internal static bool ResizeGpuPlateLutHintEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
@@ -229,6 +229,19 @@ namespace FilmGrainStudioPreview
             if(prepared&&(Get(s,"FG_LUT_PATH")==""||Get(s,"FG_LUT_STRENGTH")!="100"||Get(s,"FG_COLOR_ENABLED")=="1"))return false;
             if(!prepared&&Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&!File.Exists(Get(s,"FG_LUT_PATH")))return false;
             return resize.Enabled?ResizePlateTransportEligible(m,c,s,frame,resize,true,true):
+                OrdinaryBaseEligibleCore(c,s,false,false,false,AutoPlateCadenceEligible(m,s),true);
+        }
+        // A08i: color processing stays on its existing software-frame route.
+        // CPU/GPU LUT preference does not change the independent Plate transport.
+        internal static bool HdrColorPlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        {
+            if(m==null||!m.IsHdr||frame==null||resize==null||frame.Filter.Length!=0||
+                !SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
+                Get(s,"FG_SVP_INTERPOLATE")=="1")return false;
+            bool lut=Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0";
+            if(lut&&!File.Exists(Get(s,"FG_LUT_PATH")))return false;
+            if(!lut&&Get(s,"FG_COLOR_ENABLED")!="1"&&!ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive)return false;
+            return resize.Enabled?ResizePlateTransportEligible(m,c,s,frame,resize,hdrToSdr:true,hdrColorTail:true):
                 OrdinaryBaseEligibleCore(c,s,false,false,false,AutoPlateCadenceEligible(m,s),true);
         }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)

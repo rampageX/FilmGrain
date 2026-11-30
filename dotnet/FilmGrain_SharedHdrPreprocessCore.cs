@@ -183,9 +183,9 @@ namespace FilmGrainStudioPreview
             return true;
         }
 
-        static bool ToneEligible(MediaProbeInfo m,IDictionary<string,string> state)
+        static bool ToneEligible(MediaProbeInfo m,IDictionary<string,string> state,bool allowLut=false)
         {
-            if(!HdrColorProcessingCore.NvencToSdr(m,state)||Get(state,"FG_LUT_PATH")!="")return false;
+            if(!HdrColorProcessingCore.NvencToSdr(m,state)||(!allowLut&&Get(state,"FG_LUT_PATH")!=""))return false;
             string curve=HdrToneSettings.Normalize(Get(state,"FG_TONEMAP_ALGO"));
             return curve=="hable"||HdrToneSettings.RequiresVulkan(curve);
         }
@@ -198,6 +198,11 @@ namespace FilmGrainStudioPreview
         {
             return SourceEligible(m)&&ToneEligible(m,state)&&
                 G04cLutCore.ResizePlateTransportEligible(m,caps,state,frame,resize,hdrToSdr:true);
+        }
+
+        internal static bool ColorPlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize)
+        {
+            return SourceEligible(m)&&ToneEligible(m,state,true)&&G04cLutCore.HdrColorPlateTailEligible(m,caps,state,frame,resize);
         }
 
         static string ReplaceOnce(string graph,string oldValue,string newValue)

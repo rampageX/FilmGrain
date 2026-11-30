@@ -2330,9 +2330,10 @@ namespace FilmGrainStudioPreview
                             int w=resize.Enabled?resize.Width:media.Width,h=resize.Enabled?resize.Height:media.Height;
                             size+=" → "+w+"×"+h;
                             bool gradeDirect=G04cLutCore.GradePlateLutEligible(media,hardwareCaps,state,frame,resize,false);
+                            bool hdrColorTail=G06cHdrCore.ColorPlateTailEligible(media,hardwareCaps,state,frame,resize);
                             bool resizeDirect=G04cLutCore.ResizePlateTransportEligible(media,hardwareCaps,state,frame,resize)||
                                 G04cLutCore.ResizeGpuPlateLutHintEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&gradeDirect)||
-                                G06cHdrCore.ResizePlateTailEligible(media,hardwareCaps,state,frame,resize);
+                                G06cHdrCore.ResizePlateTailEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&hdrColorTail);
                             bool direct=IsGrainEnabled()&&SharedGrainCore.Engine(state)=="NATIVE"&&
                                 (gradeDirect||G04cLutCore.PlateTransportEligible(media,hardwareCaps,state)||G04cLutCore.AutoPlateTransportEligible(media,hardwareCaps,state)||G04cLutCore.AutoGpuPlateLutHintEligible(media,hardwareCaps,state)||
                                 (((pw|ph)&1)==0&&G06cHdrCore.RouteEligible(media,hardwareCaps,state)))&&
@@ -2351,6 +2352,7 @@ namespace FilmGrainStudioPreview
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
                             }
                             else if(resizeDirect)route=UiText("Plate → CUDA 直通 · Resize 原路线","Plate → CUDA direct · existing Resize");
+                            else if(hdrColorTail&&!resize.Enabled)route=UiText("Plate → CUDA 直通 · 调色/LUT 原路线","Plate → CUDA direct · existing color/LUT");
                             else if(direct)route=pw==w&&ph==h?UiText("GPU 直通 · 同尺寸","GPU direct · same size"):UiText("GPU 直通 · GPU 缩放","GPU direct · GPU scaling");
                         }
                     }
