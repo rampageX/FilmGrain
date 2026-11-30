@@ -530,7 +530,13 @@ namespace FilmGrainStudioPreview
                     (string.IsNullOrEmpty(fpsFilter)||autoFps)&&string.IsNullOrEmpty(subtitleFilter)&&colorFilter==resize.Prefix&&
                     (G04cLutCore.ResizePlateTransportEligible(info,caps,state,frame,resize)||
                      (!resize.Enabled&&frame.Filter.Length==0&&G04cLutCore.AutoPlateTransportEligible(info,caps,state)));
-                bool g04cDirect=a08PlateDirect||((a08AutoLut||a08ResizeLut||a08GradeLut)&&g04cGpu)||(g04cGraphEligible&&plateMode&&
+                bool a08HdrTail=plateMode&&hdrToSdr&&!h264&&!interpolate&&!hdrPreserve&&!deinterlace&&
+                    !s4GpuBorder&&filmBorder==null&&pixelPercent==100&&
+                    string.IsNullOrEmpty(lutCompatName)&&string.IsNullOrEmpty(deinterlaceFilter)&&
+                    (string.IsNullOrEmpty(fpsFilter)||autoFps)&&colorFilter==resize.Prefix&&
+                    string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
+                    G06cHdrCore.ResizePlateTailEligible(info,caps,state,frame,resize);
+                bool g04cDirect=a08HdrTail||a08PlateDirect||((a08AutoLut||a08ResizeLut||a08GradeLut)&&g04cGpu)||(g04cGraphEligible&&plateMode&&
                     (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):
                      g04cEligible&&(G04cLutCore.RangeCode(info)=="tv"||g04cGpu)));
                 // Missing SDR tags use the same interpretation before CPU RGB conversion and GPU upload.
@@ -898,7 +904,8 @@ namespace FilmGrainStudioPreview
                     (a08PlateDirect?(autoFps?"; A08d AUTO cadence unchanged; Plate tail only":"; A08a Resize unchanged; Plate tail only"):"")+
                     (a08AutoLut&&g04cGpu?"; A08e AUTO before GPU Normalized LUT":"")+
                     (a08ResizeLut&&g04cGpu?"; A08f original Resize/Crop before GPU Normalized LUT":"")+
-                    (a08GradeLut&&g04cGpu?"; A08g composed color grade GPU Normalized LUT":"");
+                    (a08GradeLut&&g04cGpu?"; A08g composed color grade GPU Normalized LUT":"")+
+                    (a08HdrTail?"; A08h HDR -> SDR/Resize/Crop unchanged; Plate tail only":"");
             }
             if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);

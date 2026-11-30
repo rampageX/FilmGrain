@@ -217,6 +217,34 @@ public static class RlPlateAudit {
    Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08g capability protected");Prop(c,"VulkanP010CudaHevcAvailable",true);
    // An unprepared grade must not be mistaken for a composed LUT.
    s["FG_COLOR_ENABLED"]="0";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"A08g unprepared grade guard");
+   // A08h: compare the actual NativeHevcCore plans and the real HDR merge with the same tone map.
+   s.Remove("FG_COLOR_GRADE");s.Remove("FG_LUT_PATH");s["FG_HDR_POLICY"]="SDR";s["FG_TONEMAP_ALGO"]="hable";
+   s["FG_RESIZE_MODE"]="720";s["FG_RESIZE_ALGORITHM"]="LANCZOS";
+   Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");Set(m,"PixelFormat","yuv420p10le");
+   var hdrCore=T("SharedHdrPreprocessCore");
+   foreach(string transfer in new[]{"smpte2084","arib-std-b67"})
+   foreach(string range in new[]{"tv","pc"})
+   foreach(string rate in new[]{"24000/1001","30000/1001"}){
+    Set(m,"ColorTransfer",transfer);Set(m,"ColorRange",range);Set(m,"AvgFrameRate",rate);s["FG_FPS_MODE"]=rate=="24000/1001"?"SOURCE":"AUTO";
+    Prop(c,"VulkanP010CudaHevcAvailable",false);List<string> oldHdr=Plan(root,input,m,c,s);
+    Prop(c,"VulkanP010CudaHevcAvailable",true);List<string> newHdr=Plan(root,input,m,c,s);
+    string oldGraph=Graph(oldHdr);Must(oldGraph.Contains("libplacebo=w=1280:h=720")&&oldGraph.EndsWith(resizeTail),"A08h original HDR Resize plan");
+    Must(Graph(newHdr)==oldGraph.Substring(0,oldGraph.Length-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08h changed original plan");
+    var tone=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,"hable",false,"",""});
+    foreach(bool gpuTone in new[]{false,true}){
+     var selected=gpuTone?(List<string>)hdrCore.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{tone,"","hable"}):tone;
+     var aold=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{oldHdr,selected,false,0.5d,0.32d,"NVIDIA",true});
+     var anew=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{newHdr,selected,false,0.5d,0.32d,"NVIDIA",true});
+     string expected=Graph(aold).Replace(",hwdownload,format=p010le,format=p010le,select=",",hwupload=derive_device=cuda,select=");
+     Must(Graph(anew)==expected&&expected.Contains("hwupload=derive_device=cuda")&&expected.Contains("0.32/TB")&&expected.Contains("MASTERING_DISPLAY_METADATA")&&expected.Contains("CONTENT_LIGHT_LEVEL"),"A08h merged prefix/clock changed");
+     Must(!anew.Contains("-pix_fmt")&&aold.Contains("-pix_fmt")&&anew[anew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&anew[anew.LastIndexOf("-color_range")+1]=="tv"&&!anew.Contains("-r"),"A08h merged CUDA/device/tag/clock");
+    }
+   }
+   s["FG_RESIZE_ALGORITHM"]="EWA_SHARP_HQ";s["FG_CINEMATIC_FRAME"]="1";s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_CROP_AFTER"]="true";s["FG_RESIZE_CROP_MARGINS"]="8,12,8,12";
+   string hdrCrop=Graph(Plan(root,input,m,c,s));Must(hdrCrop.Contains("crop=w=1264:h=696")&&hdrCrop.Contains("scale_vulkan=w=1264:h=696")&&hdrCrop.EndsWith(",hwupload=derive_device=cuda[vout]"),"A08h prepared crop");
+   s["FG_FRAME_MODE"]="LETTERBOX";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08h bars protected");
+   s.Remove("FG_CINEMATIC_FRAME");s.Remove("FG_FRAME_MODE");s.Remove("FG_RESIZE_CROP_AFTER");s.Remove("FG_RESIZE_CROP_MARGINS");
+   s["FG_LUT_PATH"]=lut;Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08h HDR LUT not admitted");s.Remove("FG_LUT_PATH");
   }finally{Directory.Delete(root,true);}
   Console.WriteLine("PASS RL-R01a, A13 and A08a production graph contracts; actual GPU acceptance pending.");
  }

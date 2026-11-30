@@ -171,7 +171,7 @@ namespace FilmGrainStudioPreview
     {
         static string Get(IDictionary<string,string> state,string key)
         {string value;return state!=null&&state.TryGetValue(key,out value)?value??"":"";}
-        internal static bool RouteEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
+        static bool SourceEligible(MediaProbeInfo m)
         {
             if(m==null||!m.HasVideo||!m.IsHdr||m.IsInterlaced||
                 !(m.FieldOrder=="progressive"||m.FieldOrder==""||m.FieldOrder=="unknown"||m.FieldOrder=="unspecified")||
@@ -179,11 +179,25 @@ namespace FilmGrainStudioPreview
                 // The existing Vulkan tone mapper consumes P010 with explicit source range
                 // and produces BT.709 TV; SAR is not normalized by that graph.
                 !(m.ColorRange=="tv"||m.ColorRange=="pc")||m.ColorPrimaries!="bt2020"||m.ColorSpace!="bt2020nc"||
-                !(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="yuv420p"||m.PixelFormat=="yuv420p12le")||
-                !G04cLutCore.OrdinaryRouteEligible(caps,state)||!HdrColorProcessingCore.NvencToSdr(m,state)||
-                Get(state,"FG_LUT_PATH")!="")return false;
+                !(m.PixelFormat=="p010le"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="yuv420p"||m.PixelFormat=="yuv420p12le"))return false;
+            return true;
+        }
+
+        static bool ToneEligible(MediaProbeInfo m,IDictionary<string,string> state)
+        {
+            if(!HdrColorProcessingCore.NvencToSdr(m,state)||Get(state,"FG_LUT_PATH")!="")return false;
             string curve=HdrToneSettings.Normalize(Get(state,"FG_TONEMAP_ALGO"));
             return curve=="hable"||HdrToneSettings.RequiresVulkan(curve);
+        }
+
+        internal static bool RouteEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
+        { return SourceEligible(m)&&G04cLutCore.OrdinaryRouteEligible(caps,state)&&ToneEligible(m,state); }
+
+        // A08h preserves the existing tone-map/Resize software boundaries; optimize only the Plate tail.
+        internal static bool ResizePlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize)
+        {
+            return SourceEligible(m)&&ToneEligible(m,state)&&
+                G04cLutCore.ResizePlateTransportEligible(m,caps,state,frame,resize,hdrToSdr:true);
         }
 
         static string ReplaceOnce(string graph,string oldValue,string newValue)
@@ -501,7 +515,12 @@ namespace FilmGrainStudioPreview
                     throw new InvalidOperationException("Merged HDR requires an existing Vulkan filter device");
                 int colon=args[init+1].IndexOf(':');
                 string name=colon<0?args[init+1]:args[init+1].Substring(0,colon);
-                args[init+1]=name+":"+(VulkanDevicePolicy.DeviceName);
+                // A08h: the already prepared Plate CUDA tail needs the same verified interop flags
+                // after the merged HDR graph rebinds the existing Vulkan adapter.
+                bool plateTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&
+                    args[graph+1].EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal)&&
+                    args[graph+1].Contains("[basevk][grainvk]blend_vulkan=");
+                args[init+1]=name+":"+(VulkanDevicePolicy.DeviceName)+(plateTail?G04cLutCore.DirectDeviceFlags:"");
             } else {
                 var devices=new List<string>();
                 foreach(string option in new[]{"-init_hw_device","-filter_hw_device"})

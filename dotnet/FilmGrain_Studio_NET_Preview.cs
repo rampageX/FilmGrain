@@ -2331,7 +2331,8 @@ namespace FilmGrainStudioPreview
                             size+=" → "+w+"×"+h;
                             bool gradeDirect=G04cLutCore.GradePlateLutEligible(media,hardwareCaps,state,frame,resize,false);
                             bool resizeDirect=G04cLutCore.ResizePlateTransportEligible(media,hardwareCaps,state,frame,resize)||
-                                G04cLutCore.ResizeGpuPlateLutHintEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&gradeDirect);
+                                G04cLutCore.ResizeGpuPlateLutHintEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&gradeDirect)||
+                                G06cHdrCore.ResizePlateTailEligible(media,hardwareCaps,state,frame,resize);
                             bool direct=IsGrainEnabled()&&SharedGrainCore.Engine(state)=="NATIVE"&&
                                 (gradeDirect||G04cLutCore.PlateTransportEligible(media,hardwareCaps,state)||G04cLutCore.AutoPlateTransportEligible(media,hardwareCaps,state)||G04cLutCore.AutoGpuPlateLutHintEligible(media,hardwareCaps,state)||
                                 (((pw|ph)&1)==0&&G06cHdrCore.RouteEligible(media,hardwareCaps,state)))&&

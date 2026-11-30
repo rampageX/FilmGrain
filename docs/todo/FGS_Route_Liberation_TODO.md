@@ -509,3 +509,6 @@
 - K5V8 L3 AUTO 补测 PASS（2026-11-30 10:21）：1080p PC BT.709 H264 30 -> fps=24 -> Lanczos 1280x720 -> 33³ composed GPU Normalized LUT full -> Agfa Plate 80% 24fps scale_vulkan -> CUDA -> HEVC Main10 PC 24fps、AAC copy、exit=0、2.489s，无视觉异常报告。首次因同名输出存在停止，重试成功。基础 LUT 名称/强度未在日志独立记录，不能由 _CC_ 哈希推断；真实 bridge 的基础 LUT 合成已通过 L2 契约。A08g 代表性直通 L3 关闭，不重复测试。
 - 独立待修：合成调色 BuildLutNamingSuffix 仅哈希调色配方，不区分基础 LUT/强度，可能导致不同合成效果同名输出；本轮碰到已存在保护，但不能仅凭日志断言既有文件的参数不同。后续审查各编码核心命名及合成 LUT 日志，避免混入 HDR 直通改动。
 - 用户补充视觉验收：10:21 输出明显具有 VEL Warm Film LUT 效果，确认基础 LUT 已实际生效；A08g 的调色+基础 LUT+AUTO+Resize+Plate 组合视觉通过。
+
+### RL-R03j · A08h · H7Q2
+- L0：基线 K5V8 f096b3bb7003514d8fb210237f6ad0c5ec164d33 到 c9009d16741f22afa5abcfc439268f3cfd0cf5c0 只有 TODO 更新。复用 G06c 源信号及曲线门槛、A08 Resize/Crop/AUTO 共享准入与 G04c PlateDirectGraph。HDR→SDR + Native HEVC Plate + Resize 只替换尾端；原 tone map（含已有 Hable CPU 过滤回退）、Resize、Crop、FPS、色彩、EOF select 与 PTS 保留；MergeEncodeArguments 重绑定 Vulkan 时仅对已具备直通尾及对应标志的 Plate 图保留两个互操作标志。HDR LUT/调色/黑边/插帧及现有 G06c 全直通不改。测试真实 NativeHevcCore 计划与实际 MergeEncodeArguments，对比 PQ/HLG、TV/PC、SOURCE/AUTO 及 Hable 原 CPU/GPU 前缀、最终标签/时钟，另覆盖 SharpHQ 后裁剪及保护条件。首测 HDR PQ 1080p 或 2160p、Hable 转 SDR、保持原帧率、Lanczos 720p、Plate80%、关闭 LUT/调色/剪裁/插帧，8s；预判 Plate → CUDA 直通 · Resize 原路线。CI 待验；不宣称 HDR 至编码全链无回读。

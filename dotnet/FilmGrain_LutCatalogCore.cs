@@ -198,7 +198,7 @@ namespace FilmGrainStudioPreview
             return AutoGpuPlateLutEligible(m,c,s)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
         }
         // A08a/b/c: keep existing Resize/Crop algorithms; optimize only the Plate output boundary.
-        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool gpuLut=false,bool composedGrade=false)
+        internal static bool ResizePlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool gpuLut=false,bool composedGrade=false,bool hdrToSdr=false)
         {
             // Only allow a real crop already consumed by Resize before the Plate blend.
             // Never admit a remaining frame filter or cinematic bars.
@@ -206,7 +206,7 @@ namespace FilmGrainStudioPreview
                 Get(s,"FG_CINEMATIC_FRAME")=="1"&&Get(s,"FG_FRAME_MODE")=="CROP"&&
                 Get(s,"FG_CINEMATIC_BARS")!="1"&&!frame.CinematicBars&&frame.Filter.Length==0&&
                 (resize.Prefix.StartsWith("crop=",StringComparison.Ordinal)||resize.Prefix.IndexOf(",crop=",StringComparison.Ordinal)>=0);
-            return MediaEligible(m)&&frame!=null&&resize!=null&&resize.Enabled&&(resize.Algorithm=="LANCZOS"||resize.Algorithm=="EWA_SHARP"||resize.Algorithm=="EWA_SHARP_HQ")&&
+            return (hdrToSdr?m!=null&&m.IsHdr:MediaEligible(m))&&frame!=null&&resize!=null&&resize.Enabled&&(resize.Algorithm=="LANCZOS"||resize.Algorithm=="EWA_SHARP"||resize.Algorithm=="EWA_SHARP_HQ")&&
                 resize.Width>=8&&resize.Height>=8&&((resize.Width|resize.Height)&1)==0&&
                 frame.Filter.Length==0&&
                 SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
