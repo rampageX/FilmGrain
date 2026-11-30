@@ -318,21 +318,21 @@ public static class RlPlateAudit {
    Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"Explicit non-709 LUT guard");
    Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
    // Full-range PC LUT uses the original quantization and full-range shader.
-   foreach(string pcCodec in new[]{"HEVC","AV1","H264"})
-   foreach(string pcMode in new[]{"CPU","GPU"})
-   foreach(bool pcFruc in new[]{false,true}){
+   foreach(string rl06e_pcCodec in new[]{"HEVC","AV1","H264"})
+   foreach(string rl06e_pcMode in new[]{"CPU","GPU"})
+   foreach(bool rl06e_pcFruc in new[]{false,true}){
     Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
-    var pcGrade=new Dictionary<string,string>(avGrade);
-    pcGrade["FG_MODE"]=pcCodec;pcGrade["FG_LUT_PROCESSING_MODE"]=pcMode;pcGrade["FG_SVP_INTERPOLATE"]=pcFruc?"1":"0";
-    var pcArgs=GradePlan(root,input,m,c,pcGrade);string pcGraph=Graph(pcArgs);
-    int pcLut=pcGraph.IndexOf(pcMode=="GPU"?"lut_type=normalized":"lut3d=",StringComparison.Ordinal);
-    Must(pcLut>=0&&pcGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal)>pcLut&&!pcArgs.Contains("-pix_fmt")&&pcArgs[pcArgs.LastIndexOf("-color_range")+1]=="pc","A11 full-range LUT/encoder "+pcCodec+" "+pcMode+": "+pcGraph);
-    if(pcMode=="GPU")Must(pcGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=full"),"PC GPU LUT full signal");
-    if(pcFruc)Must(pcGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>=0&&pcGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<pcLut,"PC FRUC order");
+    var rl06e_pcGrade=new Dictionary<string,string>(avGrade);
+    rl06e_pcGrade["FG_MODE"]=rl06e_pcCodec;rl06e_pcGrade["FG_LUT_PROCESSING_MODE"]=rl06e_pcMode;rl06e_pcGrade["FG_SVP_INTERPOLATE"]=rl06e_pcFruc?"1":"0";
+    var rl06e_pcArgs=GradePlan(root,input,m,c,rl06e_pcGrade);string rl06e_pcGraph=Graph(rl06e_pcArgs);
+    int rl06e_pcLut=rl06e_pcGraph.IndexOf(rl06e_pcMode=="GPU"?"lut_type=normalized":"lut3d=",StringComparison.Ordinal);
+    Must(rl06e_pcLut>=0&&rl06e_pcGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal)>rl06e_pcLut&&!rl06e_pcArgs.Contains("-pix_fmt")&&rl06e_pcArgs[rl06e_pcArgs.LastIndexOf("-color_range")+1]=="pc","A11 full-range LUT/encoder "+rl06e_pcCodec+" "+rl06e_pcMode+": "+rl06e_pcGraph);
+    if(rl06e_pcMode=="GPU")Must(rl06e_pcGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=full"),"PC GPU LUT full signal");
+    if(rl06e_pcFruc)Must(rl06e_pcGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>=0&&rl06e_pcGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<rl06e_pcLut,"PC FRUC order");
    }
    Set(m,"ColorRange","pc");
-   var fullShader=(string)T("G05dDigitalGrainCore").GetMethod("Shader",S).Invoke(null,new object[]{m,1920,1080,55});
-   Must(fullShader.Contains("*255.0+0.0")&&fullShader.Contains("(alpha8-0.0)*255.0/255.0"),"PC full-range shader coefficients");
+   var rl06e_fullShader=(string)T("G05dDigitalGrainCore").GetMethod("Shader",S).Invoke(null,new object[]{m,1920,1080,55});
+   Must(rl06e_fullShader.Contains("*255.0+0.0")&&rl06e_fullShader.Contains("(alpha8-0.0)*255.0/255.0"),"PC full-range shader coefficients");
    // Contradictory TV legacy yuvj must not enter this LUT path.
    Set(m,"ColorRange","tv");Set(m,"PixelFormat","yuvj420p");
    Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"Contradictory TV yuvj guard");

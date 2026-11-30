@@ -693,3 +693,5 @@
 
 ### RL-R06e Q8F4 — A11 full-range BT.709 PC
 - L0：R01d/f/g 已验收 GPU LUT PC、legacy yuvj420p 及 PC LUT+Plate，G05d 原普通 PC 实机通过。独立本地 FFmpeg 7.1.5 256×16 中性 10-bit PC 灰阶，原 CPU identity tetrahedral→yuv420p 和 P010→yuv420p 均保留实际 Y 0..255、中心128、PC BT.709 标签；本地无 Vulkan driver，非 Stable 实机证据。候选仅扩大既有 G04c MediaEligible（明确非709/矛盾 TV yuvj 不放开），保留原量化、full-range shader、FRUC、IVF/remux 图；PC LUT 输出显式 PC。L1 增加 HEVC/H264/AV1 CPU/GPU 与 FRUC 组合、full shader、色彩和负例。测试工具复用原 SDR 素材，必要时仅隔离副本实际 TV→PC 转换+FFV1（测试资产制作，非生产工作文件），核对原音频包/PTS；使用用户 Stable 重跑数值 ramp 检验，真实 PreparedObserver 在 FRUC 后、8-bit 颗粒前和最终 Vulkan 输出取少量帧核对 PC 标签（诊断下载，不改实际编码），失败停止并保留 Results。两代表例 AV1 GPU LUT+FRUC、HEVC CPU LUT，单视觉门；L2 待验，L3 NOT_RUN。PC GPU 真实像素/视觉待验，不以 L1/L2 代替。明确非709 保持既有兼容路径，不重开此前已约定不专项测试的 BT.601。未新建分支/PR/Release。
+
+- R06e 首次 Windows run 46407232967：Python、生产编译、adapter binding/通用 reflection PASS，实际图测试的嵌入 C# 局部变量 pcGraph 与旧契约作用域重名导致 Add-Type 编译失败；仅修正新块变量前缀，生产核心不变。未交付首个 CI 失败包，沿用尚未交付的 Q8F4 标识，完整 CI 重验。
