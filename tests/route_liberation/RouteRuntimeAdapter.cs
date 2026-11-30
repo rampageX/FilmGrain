@@ -925,6 +925,31 @@ public static class RouteRuntimeAdapter {
         }
         Console.WriteLine("PASS R05/R06 AV1 FRUC, merged HDR, Resize/Crop, bars/subtitles and grade observers (no GPU)");
     }
+    static void CheckR09Graph(IList<string> args,string route,string range,string trc){
+        int i=args.IndexOf("-filter_complex");
+        if(i<0||i+1>=args.Count)throw new InvalidOperationException("R09 missing actual graph");
+        string graph=args[i+1];
+        bool plate=route.Contains("-plate"),lut=route.EndsWith("-lut"),av1=route.StartsWith("r09-av1");
+        if(!args.Contains(av1?"av1_nvenc":"hevc_nvenc")||args.IndexOf("-color_range")<0||args[args.IndexOf("-color_range")+1]!=range||
+            args.IndexOf("-color_trc")<0||args[args.IndexOf("-color_trc")+1]!=trc||graph.Contains("tonemap=")||graph.Contains("lut_type=normalized")||graph.Contains("__FGS_G05D_"))
+            throw new InvalidOperationException("R09 HDR signal or encoder changed");
+        if(plate){
+            string stamp=",setparams=range="+range+":color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc,hwupload=derive_device=cuda";
+            int dev=args.IndexOf("-init_hw_device");
+            if(!graph.Contains("blend_vulkan=all_mode=overlay")||!graph.Contains(stamp)||args.Contains("-pix_fmt")||dev<0||
+                !args[dev+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1",StringComparison.Ordinal)||
+                graph.Contains("lut3d=")!=lut||(lut&&!graph.Contains("w=1280:h=720")))
+                throw new InvalidOperationException("R09 HDR Plate direct route differs; encoding NOT_RUN");
+        }else{
+            string seed="[seedsrc]scale=2560:1440:flags=neighbor,format=yuv420p,lutyuv=y=128:u=128:v=128,noise=c0s=100:c0f=t+u";
+            string black=range=="pc"?"0":"64";
+            int pix=args.IndexOf("-pix_fmt");
+            if(!graph.Contains(seed)||!graph.Contains("[masksrc]scale=in_range="+range+":out_range=tv")||
+                !graph.Contains("[yb][alpha10]lut2=c0='"+black+"+(x-"+black+")*y/1023':d=10[yout]")||
+                !graph.Contains("[yout][ub][vb]mergeplanes=")||graph.Contains("hwupload=derive_device=cuda")||pix<0||args[pix+1]!="p010le")
+                throw new InvalidOperationException("R09 exact HDR seed path differs; encoding NOT_RUN");
+        }
+    }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
@@ -958,16 +983,18 @@ public static class RouteRuntimeAdapter {
         if((hwdDiagnostic||hwdD3dDiagnostic)&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
+        bool r09=expectRoute.StartsWith("r09-"),r09Plate=r09&&expectRoute.Contains("-plate");
+        if(r09&&((r09Plate!=!String.IsNullOrEmpty(plate))||(expectRoute.EndsWith("-lut")!=!String.IsNullOrEmpty(lut))))throw new ArgumentException("R09 asset mismatch");
         bool hdrAv1=expectRoute.StartsWith("r04-av1-hdr");
-        bool hdrDigital=expectRoute=="r04-hdr-grade-fruc"||hdrAv1,av1Digital=expectRoute.StartsWith("r04-av1");
+        bool hdrDigital=expectRoute=="r04-hdr-grade-fruc"||hdrAv1,av1Digital=expectRoute.StartsWith("r04-av1")||expectRoute.StartsWith("r09-av1");
         bool av1Grade=expectRoute.StartsWith("r04-av1-grade-")||expectRoute.StartsWith("r04-av1-hdr-grade-")||expectRoute.StartsWith("r04-av1-hdr-resize-grade-");
         bool gradeDigital=expectRoute=="r04-hevc-grade"||expectRoute=="r04-hdr-grade-fruc"||av1Grade;
         if(r04&&(!String.IsNullOrEmpty(plate)||gradeDigital==String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital asset mismatch");
-        bool hdr=r03||hdrDigital||expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
+        bool hdr=r09||r03||hdrDigital||expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         string gradeDefaults=gradeDigital&&!hdrDigital?SdrGradeDefaults(media):"";
         string gradeRange=gradeDigital&&!hdrDigital?SdrGradeRange(media):"tv";
-        if(hdr&&!r03&&!hdrDigital&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
+        if(hdr&&!r03&&!hdrDigital&&!r09&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
         if(r03&&(String.IsNullOrEmpty(plate)||String.IsNullOrEmpty(lut)))throw new ArgumentException("R03 grade requires both assets");
         object hw=New("HardwareCapabilityRequest");
         Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
@@ -984,7 +1011,7 @@ public static class RouteRuntimeAdapter {
         }
         if(av1Digital&&!(bool)Read(caps,"Av1Available"))throw new InvalidOperationException("AV1 hardware capability absent; encoding NOT_RUN");
         if(r04&&h264Digital&&!(bool)Read(caps,"H264Available"))throw new InvalidOperationException("H264 capability absent; encoding NOT_RUN");
-        if(hdr||r04){
+        if((hdr||r04)&&(!r09||r09Plate)){
             if(!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("Real Vulkan P010 CUDA HEVC probe failed; encoding NOT_RUN");
             // Reference disables only the test object's positive interop qualification,
             // never forces a capability true or changes production settings.
@@ -997,10 +1024,10 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"Mode",av1Digital?"AV1":h264Digital?"H264":"HEVC");Set(snapshot,"Speed","FAST");Set(snapshot,"Container","MKV");
         Set(snapshot,"BitrateMode","MANUAL");Set(snapshot,"Bitrate",20000L);
         Set(snapshot,"NvencRateControl","CQ");Set(snapshot,"NvencCq","21");
-        Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy",hdr?"SDR":"PRESERVE");
+        Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy",hdr&&!r09?"SDR":"PRESERVE");
         if(hdr)Set(snapshot,"TonemapAlgo",hdrDigital?(hdrAv1&&!frucDigital?"mobius":"hable"):r03?(frucGrade?"hable":"mobius"):"spline");
         Set(snapshot,"AudioMode","COPY");Set(snapshot,"HevcSpatialAq","8");
-        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",r03||r04||!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-")));
+        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",r09||r03||r04||!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-")));
         Set(snapshot,"GrainMode",String.IsNullOrEmpty(plate)?0:1);Set(snapshot,"ProceduralStrength",55);
         Set(snapshot,"GrainPlatePath",plate??"");Set(snapshot,"GrainRoot",String.IsNullOrEmpty(plate)?"":Path.GetDirectoryName(plate));
         Set(snapshot,"ScannedGrainStrengthPercent",80);
@@ -1154,6 +1181,22 @@ public static class RouteRuntimeAdapter {
                     Console.WriteLine("[RL R04] pre-encode actual prepared graph PASS: "+expectRoute);
                 }));
             }
+            if(r09){
+                string range=(string)Read(media,"ColorRange"),trc=(string)Read(media,"ColorTransfer");
+                if(!(bool)Read(req,"PixelGrainHdr"))throw new InvalidOperationException("R09 HDR preservation flag missing");
+                CheckR09Graph(args,expectRoute,range,trc);
+                var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                if(stages.Count!=(av1Digital?2:1))throw new InvalidOperationException("R09 unexpected stage count");
+                if(av1Digital&&!((string)Read(stages[1],"StageText")).StartsWith("AV1 container remux",StringComparison.Ordinal))throw new InvalidOperationException("R09 AV1 remux stage missing");
+                object stage=stages[0];Action observer=(Action)Read(stage,"PreparedObserver");
+                Set(stage,"PreparedObserver",new Action(delegate{
+                    if(observer!=null)observer();
+                    string actual=(string)Read(stage,"DirectArguments");
+                    var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{actual});
+                    CheckR09Graph(tokens,expectRoute,range,trc);
+                    Console.WriteLine("[RL R09] pre-encode actual prepared graph PASS: "+expectRoute);
+                }));
+            }
             if(args==null||!args.Contains(av1Digital?"av1_nvenc":h264Digital?"h264_nvenc":"hevc_nvenc"))throw new InvalidOperationException("Production plan encoder differs");
             int graphIndex=args.IndexOf("-filter_complex");
             string graph=graphIndex>=0&&graphIndex+1<args.Count?args[graphIndex+1]:"";
@@ -1185,7 +1228,7 @@ public static class RouteRuntimeAdapter {
                     if(rc!=0||tagged<4)throw new InvalidOperationException("Pre-encode LUT sample failed or expected frame signal differs");
                 }
             }
-            if(hdr&&!r03&&!hdrDigital){
+            if(hdr&&!r03&&!hdrDigital&&!r09){
                 // HDR graph is built by the existing worker preparation, not the initial plan.
                 // Wrap that exact delegate once so a mismatched route stops before NVENC.
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);

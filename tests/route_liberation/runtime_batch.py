@@ -28,7 +28,7 @@ def validate_plan(data):
         seen.add(cid)
         if not row.get("source") or row.get("label") not in {"baseline","candidate"}:
             raise ValueError("missing source or label")
-        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade","r04-hevc","r04-h264","r04-hevc-fruc","r04-h264-fruc","r04-hevc-grade","r04-hdr-grade-fruc","r04-av1","r04-av1-fruc","r04-av1-hdr","r04-av1-hdr-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc"}:
+        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade","r04-hevc","r04-h264","r04-hevc-fruc","r04-h264-fruc","r04-hevc-grade","r04-hdr-grade-fruc","r04-av1","r04-av1-fruc","r04-av1-hdr","r04-av1-hdr-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc","r09-hevc-hdr-grain","r09-av1-hdr-grain","r09-hevc-hdr-plate","r09-hevc-hdr-plate-resize-lut"}:
             raise ValueError("unknown route expectation")
         if row.get("expect_route","any").startswith("plate-") and not row.get("plate"):
             raise ValueError("missing Plate")
@@ -41,24 +41,35 @@ def validate_plan(data):
         route=row.get("expect_route","any")
         if route.startswith("r04-") and (row.get("plate") or bool(row.get("lut"))!=(route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc"})):
             raise ValueError("R04 digital asset mismatch")
-        if set(row)-{"id","source","label","expect_route","plate","lut"}:
+        if route.startswith("r09-") and (bool(row.get("plate"))!=("-plate" in route) or bool(row.get("lut"))!=route.endswith("-lut")):
+            raise ValueError("R09 asset mismatch")
+        if "group" in row and (not isinstance(row["group"],str) or not re.fullmatch("[A-Za-z0-9_-]+",row["group"])):
+            raise ValueError("invalid group")
+        if set(row)-{"id","source","label","expect_route","plate","lut","group"}:
             raise ValueError("unknown case fields")
     return data["cases"]
 
 
 def gated(cases, dispatch):
     results = []
+    failed_groups=set()
+    aborted=False
     for row in cases:
-        if results and results[-1]["status"] != "PASS":
-            results.append({"id":row["id"],"status":"NOT_RUN","reason":"earlier case did not pass"})
+        group=row.get("group","default")
+        if aborted or group in failed_groups:
+            results.append({"id":row["id"],"status":"NOT_RUN","reason":"cancelled" if aborted else "earlier case in group did not pass"})
             continue
         try:
             result = dispatch(row)
             if result.get("status") not in {"PASS","FAIL","BLOCKED"}:
                 raise ValueError("invalid result status")
             results.append(dict(result,id=row["id"]))
-        except (Exception,KeyboardInterrupt) as exc:
+        except KeyboardInterrupt as exc:
+            aborted=True
             results.append({"id":row["id"],"status":"FAIL","reason":repr(exc)})
+        except Exception as exc:
+            results.append({"id":row["id"],"status":"FAIL","reason":repr(exc)})
+        if results[-1]["status"]!="PASS":failed_groups.add(group)
     return results
 
 

@@ -34,6 +34,14 @@ class BatchVisualTests(unittest.TestCase):
             self.assertEqual(results[1]["status"],"NOT_RUN")
             self.assertEqual(len(opened),1)
             self.assertEqual(visual_status(results),"FAIL")
+    def test_independent_groups(self):
+        cases=[{"id":"grain1","group":"grain"},{"id":"grain2","group":"grain"},{"id":"plate1","group":"plate"},{"id":"plate2","group":"plate"}]
+        called=[]
+        def dispatch(row):
+            called.append(row["id"])
+            return {"status":"FAIL" if row["id"]=="grain1" else "PASS"}
+        self.assertEqual([x["status"] for x in gated(cases,dispatch)],["FAIL","NOT_RUN","PASS","PASS"])
+        self.assertEqual(called,["grain1","plate1","plate2"])
     def test_no_assumed_visual_pass(self):
         self.assertEqual(visual_status([{"visual":"PASS"},{"visual":"NOT_RUN"}]),"PARTIAL")
         self.assertEqual(visual_status([{"visual":"NOT_RUN"}]),"NOT_RUN")

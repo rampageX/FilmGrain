@@ -18,6 +18,7 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
+R09_HDR = {"r09-hevc-hdr-grain","r09-av1-hdr-grain","r09-hevc-hdr-plate","r09-hevc-hdr-plate-resize-lut"}
 R04_DIGITAL = {"r04-hevc", "r04-av1-hdr-grade-bars-sub-gpu-fruc", "r04-av1-hdr-grade-standalone-crop-gpu-fruc", "r04-av1-hdr-resize-grade-crop-gpu-fruc", "r04-av1-hdr-resize-grade-cpu", "r04-av1-hdr-resize-grade-gpu-fruc", "r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
 
 
@@ -67,9 +68,9 @@ def r04_rate_matches(source, output):
 def verify(source, output, hdr_to_sdr=False, profile=None):
     a, b = video(source), video(output)
     h264 = profile in R04_DIGITAL and profile.startswith("r04-h264")
-    if b.get("codec_name") != ("av1" if profile and profile.startswith("r04-av1") else "h264" if h264 else "hevc") or b.get("pix_fmt") not in ({"yuv420p", "nv12"} if h264 else {"yuv420p10le", "p010le"}):
+    if b.get("codec_name") != ("av1" if profile and profile.startswith(("r04-av1","r09-av1")) else "h264" if h264 else "hevc") or b.get("pix_fmt") not in ({"yuv420p", "nv12"} if h264 else {"yuv420p10le", "p010le"}):
         raise ValueError("output encoder/bit depth differs")
-    resized=profile in R04_DIGITAL and "-resize-" in profile
+    resized=(profile in R04_DIGITAL and "-resize-" in profile) or profile=="r09-hevc-hdr-plate-resize-lut"
     if profile=="r04-av1-hdr-grade-standalone-crop-gpu-fruc":
         if (b["width"],b["height"])!=(1904,1056) or not r04_rate_matches(a,b) or abs(int(b["nb_read_frames"])-2*int(a["nb_read_frames"]))>2:
             raise ValueError("AV1 standalone crop geometry/cadence differs")
@@ -221,7 +222,7 @@ def sdr_grade_defaults(stream,allow_pc=False):
 
 def actual_route(log, expected, source=None):
     # Only check commands emitted by the execution core, not the earlier plan.
-    encoder = "av1_nvenc" if expected.startswith("r04-av1") else "h264_nvenc" if expected in R04_DIGITAL and expected.startswith("r04-h264") else "hevc_nvenc"
+    encoder = "av1_nvenc" if expected.startswith(("r04-av1","r09-av1")) else "h264_nvenc" if expected in R04_DIGITAL and expected.startswith("r04-h264") else "hevc_nvenc"
     commands = [line for line in log.splitlines()
                 if "[Process] args=" in line and encoder in line]
     if len(commands) != 1:
@@ -230,6 +231,21 @@ def actual_route(log, expected, source=None):
     if expected.startswith("plate-") and "blend_vulkan" not in cmd:
         raise ValueError("actual Plate filter absent")
     direct = "hwupload=derive_device=cuda" in cmd
+    if expected in R09_HDR:
+        v=video(source)
+        if "[RL R09] pre-encode actual prepared graph PASS: "+expected not in log:
+            raise ValueError("R09 actual preparation gate missing")
+        if "tonemap=" in cmd or "lut_type=normalized" in cmd or "__FGS_G05D_" in cmd:
+            raise ValueError("R09 HDR algorithm changed")
+        if "-plate" in expected:
+            stamp=",setparams=range="+v["color_range"]+":color_primaries=bt2020:color_trc="+v["color_transfer"]+":colorspace=bt2020nc,hwupload=derive_device=cuda"
+            lut=expected.endswith("-lut")
+            if not direct or stamp not in cmd or "blend_vulkan=all_mode=overlay" not in cmd or "-pix_fmt" in cmd or "disable_multiplane=1,disable_host_image_copy=1" not in cmd or ("lut3d=" in cmd)!=lut or (lut and "w=1280:h=720" not in cmd):
+                raise ValueError("R09 actual HDR Plate direct route differs")
+            return "R09_HDR_PLATE_DIRECT"+("_RESIZE_LUT" if lut else "")
+        if direct or "[seedsrc]scale=2560:1440:flags=neighbor,format=yuv420p,lutyuv=y=128:u=128:v=128,noise=" not in cmd or "[yout][ub][vb]mergeplanes=" not in cmd or "-pix_fmt" not in cmd:
+            raise ValueError("R09 actual HDR seed route differs")
+        return "R09_HDR_FUSED_"+("AV1" if expected.startswith("r09-av1") else "HEVC")
     if expected in R04_DIGITAL:
         fruc=expected.endswith("-fruc")
         hook=cmd.find("custom_shader_path=__FGS_G05D_")
@@ -418,7 +434,7 @@ def main():
     ap.add_argument("--plate", type=Path)
     ap.add_argument("--lut", type=Path)
     ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
-    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R03_GRADE | R04_DIGITAL)], default="any")
+    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R03_GRADE | R04_DIGITAL | R09_HDR)], default="any")
     ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
     a = ap.parse_args()
     if not a.run:
@@ -445,14 +461,21 @@ def main():
             raise ValueError("R04 digital asset mismatch")
         if grade_digital and not hdr_digital:
             sdr_grade_defaults(video(before),allow_pc=True)
-        hdr = r03 or hdr_digital or a.expect_route.startswith("hdr-")
+        r09=a.expect_route in R09_HDR
+        hdr = r09 or r03 or hdr_digital or a.expect_route.startswith("hdr-")
         if not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
         if hdr_digital:
             v=video(before)
             if (v["width"],v["height"])!=(1920,1080) or v.get("color_transfer")!="arib-std-b67" or v.get("color_range")!="tv" or v.get("color_space")!="bt2020nc" or v.get("color_primaries")!="bt2020" or Fraction(v["avg_frame_rate"])!=50:
                 raise ValueError("R04 HDR grade requires explicit 1080p50 HLG BT.2020 TV")
-        if hdr and not r03 and not hdr_digital and (plate or lut):
+        if r09:
+            v=video(before)
+            if (v["width"],v["height"])!=(1920,1080) or v.get("pix_fmt") not in {"yuv420p10le","p010le"} or v.get("color_transfer")!="arib-std-b67" or v.get("color_range")!="tv" or v.get("color_space")!="bt2020nc" or v.get("color_primaries")!="bt2020" or Fraction(v["avg_frame_rate"])!=50 or known_sar(v)!=1:
+                raise ValueError("R09 requires progressive 1080p50 10-bit HLG TV BT.2020 SAR1:1")
+            if bool(plate)!=("-plate" in a.expect_route) or bool(lut)!=a.expect_route.endswith("-lut"):
+                raise ValueError("R09 asset mismatch")
+        if hdr and not r03 and not hdr_digital and not r09 and (plate or lut):
             raise ValueError("R01h first smoke excludes Plate and LUT")
         if r03:
             v=video(before)
@@ -496,7 +519,7 @@ def main():
         validate_av1_grade_name(outputs[0].name,a.expect_route)
         after = probe(outputs[0], ffprobe)
         (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
-        summary["checks"] = verify(before, after, hdr, a.expect_route)
+        summary["checks"] = verify(before, after, hdr and not r09, a.expect_route)
         cadence_check=r03 or (r04 and a.expect_route.endswith("-fruc"))
         packet_check=verify_r03_packets if cadence_check else verify_packets
         packet_args=[before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)]
