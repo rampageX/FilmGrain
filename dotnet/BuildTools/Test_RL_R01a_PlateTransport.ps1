@@ -289,7 +289,7 @@ public static class RlPlateAudit {
     Must(((IList<string>)Read(avReq,"OutputFiles"))[0].EndsWith("_G.mkv")&&((string)Read(avReq,"PixelGrainCleanFilter")).Contains("lut_type=normalized"),"AV1 GPU grade name and clean sample");
    }finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{avReq});}
    avGrade["FG_LUT_PROCESSING_MODE"]="CPU";var avCpuFruc=GradePlan(root,input,m,c,avGrade);Must(Graph(avCpuFruc).IndexOf("fruc_vulkan=",StringComparison.Ordinal)<Graph(avCpuFruc).IndexOf("lut3d=",StringComparison.Ordinal)&&Graph(avCpuFruc).Contains("custom_shader_path=__FGS_G05D_"),"AV1 CPU grade FRUC");
-   Set(m,"ColorRange","pc");Must(!Graph(GradePlan(root,input,m,c,avGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 non-TV LUT guard");Set(m,"ColorRange","tv");
+   Set(m,"ColorRange","pc");var avGuard=GradePlan(root,input,m,c,avGrade);Must(!Graph(avGuard).Contains("custom_shader_path=__FGS_G05D_")&&avGuard.Contains("-pix_fmt")&&avGuard[avGuard.IndexOf("-i")+1].EndsWith("_fruc.mkv"),"AV1 non-TV LUT guard retains FFV1");Set(m,"ColorRange","tv");
    digital["FG_COLOR_ENABLED"]="1";digital["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";
    var dgGpuGrade=GradePlan(root,input,m,c,digital);string dgGpuGradeGraph=Graph(dgGpuGrade);
    Must(dgGpuGradeGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&dgGpuGradeGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_")&&dgGpuGradeGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_CC_")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_G.")&&!dgGpuGrade.Contains("-pix_fmt"),"A11 composed GPU LUT/8-bit grain boundary/name");
@@ -629,7 +629,7 @@ public static class RlPlateAudit {
 '@
 $shim=Join-Path ([IO.Path]::GetTempPath()) ('FGS_RL_LutPlan_'+[Guid]::NewGuid().ToString('N')+'.exe')
 try{
-    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { if(System.Array.IndexOf(args,"stream=width,height")>=0){System.Console.WriteLine("width=1920");System.Console.WriteLine("height=1080");} return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
+    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { if(System.Array.IndexOf(args,"stream=width,height")>=0){System.Console.WriteLine("width=1920");System.Console.WriteLine("height=1080");} if(System.Array.IndexOf(args,"encoder=ffv1")>=0)System.Console.WriteLine("Encoder ffv1 [plan-only]"); return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
     [RlPlateAudit]::Run((Resolve-Path -LiteralPath $Exe).Path,$shim)
 }catch{
     Write-Host $_.Exception.ToString()

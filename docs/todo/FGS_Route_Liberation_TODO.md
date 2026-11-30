@@ -660,3 +660,5 @@
 
 - T4M8 R05e L2 PASS (46379918795; Artifact 15357423409), L3 Results_RL_Batch_0010584b9cea.zip SHA256 630aa7349d92c2e36eeba6e8d5c4784361fc2f298e74f26d7a1119d238770ad5; EXE 81ccb9d8f98786d09c18b989423aba9cce7edd313831d16a9c2e7250a891dd92. HLG 403→806 Hable Vulkan FRUC AV1、403→403 CPU Mobius AV1 均 PASS，Main10 SDR BT.709 TV，实际 CUDA尾链、音频hash/PTS、视觉 PASS，关闭两个代表例。
 - R05f V7K2：AV1 SDR LUT/合成调色 + Digital Grain，保留原 AV1 tetrahedral/8bit 边界；GPU Normalized 复用已验证 G04c，保留量化边界；FRUC 仍使用原 1/1000 时钟及 IVF/remux，仅校准 LUT 组合解除工作文件。新的合格 AV1 LUT 命名 _G/_C；未合格旧路径不变；HDR+LUT、Resize、字幕、硬解、HDR Preserve 保持原路径。L1 真实组合、负例及资产清理，L2 待验。仅后续两条 SDR 代表例需要实机。
+
+- R05f Windows CI 46383518664：编译及既有契约 PASS，新 AV1 PC LUT/FRUC 负例进入原 FFV1 路线但旧 plan-only shim 无 encoder=ffv1 文本；R05g P9H4 补 shim 响应并断言 PC fallback 的实际输入为 _fruc.mkv。生产代码不变。实机工具增加 AV1 CPU grade ordinary + GPU grade FRUC 真实 observer 及独立校验、输出命名 _C/_G、原 8s SDR 片和 VEL LUT；先 GPU FRUC 代表例，视觉 PASS 后自动 CPU 例。L2 待验。
