@@ -288,6 +288,8 @@ namespace FilmGrainStudioPreview
                             ColorGradeCore.WriteCube(gradeCube,33,signal,transform);
                             state = new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                             state[ColorGradeCore.OriginalLutKey] = originalLut ?? "";
+                            state[ColorGradeCore.OriginalLutStrengthKey] = percent.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            state[ColorGradeCore.ComposedSuffixKey] = ColorGradeCore.ComposedOutputSuffix(recipe,originalLut,percent,gradeCube);
                             state["FG_LUT_PATH"] = gradeCube;
                             state["FG_LUT_STRENGTH"] = "100";
                             state["FG_COLOR_ENABLED"] = "0";
@@ -308,7 +310,8 @@ namespace FilmGrainStudioPreview
                         files.Add(gradeCube);
                         prepared.ExecutionRequest.TemporaryFiles=files;
                         prepared.ExecutionRequest.ExecutionNotice=(prepared.ExecutionRequest.ExecutionNotice??"")+Environment.NewLine+
-                            "[Color grade] 33³ composed LUT; "+state[ColorGrade.StateKey];
+                            "[Color grade] 33³ composed LUT; "+state[ColorGrade.StateKey]+"; "+
+                            ColorGradeCore.BaseLutDiagnostic(state[ColorGradeCore.OriginalLutKey],int.Parse(state[ColorGradeCore.OriginalLutStrengthKey],System.Globalization.CultureInfo.InvariantCulture));
                     }
                     SharedInterpolationBypassCore.Attach(prepared,routeNotice);
                     if(NvencInterpolationCore.Enabled(state))prepared.ExecutionRequest.ExecutionNotice=(prepared.ExecutionRequest.ExecutionNotice??"")+Environment.NewLine+

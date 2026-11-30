@@ -227,6 +227,23 @@ public static class RlPlateAudit {
     }
    }
    Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08g capability protected");Prop(c,"VulkanP010CudaHevcAvailable",true);
+   // Composed LUT naming: bridge must preserve original base name/strength, not random temp name.
+   s["FG_RESIZE_MODE"]="OFF";s["FG_FPS_MODE"]="SOURCE";Set(m,"AvgFrameRate","24000/1001");
+   s["FG_LUT_PATH"]=lut;s["FG_LUT_STRENGTH"]="75";
+   var plan75=GradePlan(root,input,m,c,s);string name75=Path.GetFileName(plan75[plan75.Count-1]);
+   var same75=GradePlan(root,input,m,c,s);Must(name75==Path.GetFileName(same75[same75.Count-1])&&name75.Contains("_LUT_test_75_CC_"),"Stable combined LUT naming "+name75);
+   s["FG_LUT_STRENGTH"]="50";var plan50=GradePlan(root,input,m,c,s);string name50=Path.GetFileName(plan50[plan50.Count-1]);Must(name50.Contains("_LUT_test_50_CC_")&&name75!=name50,"Original LUT strength naming");
+   string other=Path.Combine(root,"different");Directory.CreateDirectory(other);string otherLut=Path.Combine(other,"test.cube");
+   File.WriteAllText(otherLut,File.ReadAllText(lut).Replace("1 0 0","0.7 0 0"));s["FG_LUT_PATH"]=otherLut;s["FG_LUT_STRENGTH"]="75";
+   var otherPlan=GradePlan(root,input,m,c,s);Must(Path.GetFileName(otherPlan[otherPlan.Count-1])!=name75,"Same basename distinct LUT content collision");
+   s["FG_LUT_STRENGTH"]="0";var zeroGrade=GradePlan(root,input,m,c,s);s.Remove("FG_LUT_PATH");var noBaseGrade=GradePlan(root,input,m,c,s);
+   Must(Path.GetFileName(zeroGrade[zeroGrade.Count-1])==Path.GetFileName(noBaseGrade[noBaseGrade.Count-1])&&!zeroGrade[zeroGrade.Count-1].Contains("_LUT_"),"Inactive base grade-only naming");
+   var gradeCore=T("ColorGradeCore");
+   var preparedState=new Dictionary<string,string>{{"FG_COLOR_GRADE_BASE_LUT",lut},{"FG_COLOR_GRADE_OUTPUT_SUFFIX","_LUT_test_75_CC_proof"},{"FG_COLOR_GRADE",s["FG_COLOR_GRADE"]}};
+   foreach(string encoder in new[]{"NativeHevcCore","NativeAv1Core","NativeX264DigitalGrainCore"})
+    Must((string)T(encoder).GetMethod("BuildLutNamingSuffix",S).Invoke(null,new object[]{preparedState})=="_LUT_test_75_CC_proof","Shared naming "+encoder);
+   Must(((string)gradeCore.GetMethod("BaseLutDiagnostic",S).Invoke(null,new object[]{lut,75})).Contains("strength=75%"),"Original strength diagnostic");
+   s["FG_LUT_PATH"]=lut;s["FG_LUT_STRENGTH"]="75";
    // An unprepared grade must not be mistaken for a composed LUT.
    s["FG_COLOR_ENABLED"]="0";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"A08g unprepared grade guard");
    // A08h: compare the actual NativeHevcCore plans and the real HDR merge with the same tone map.

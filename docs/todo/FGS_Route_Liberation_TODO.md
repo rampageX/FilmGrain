@@ -539,3 +539,6 @@
 - K4R8 L3 SDR 首测 PASS（2026-11-30 11:38）：1080p SDR BT.709 TV H264 8bit 24000/1001 -> FRUC NV12 48000/1001 Medium AUTO grid4 -> 原 Lanczos 1280x720 -> Agfa Plate80% GPU 缩放 -> blend_vulkan -> CUDA -> 原 FRUC timeline 恢复 0.007s 视频偏移 -> HEVC Main10 BT.709 TV 47.952fps SAR1:1、Opus copy、exit=0、4.511s，无视觉异常报告。实际 A09a 路线生效。尚需同一候选 HLG→SDR 的实际合并时钟验证，合并覆盖 EWA SharpHQ 和 Resize 后 Crop：1080p HLG 50fps、Hable 转 SDR、FRUC Vulkan 2x Medium AUTO、720p EWA SharpHQ、后 Crop 左右8/上下12、Plate80%、关闭 LUT/调色/边框，8秒，先检查 Plate → CUDA 直通 · FRUC/Resize 原路线 · GPU 缩放。通过即关闭 A09a 代表性验收，不重测 SDR。
 
 - K4R8 L3 HLG 补测 PASS（2026-11-30 11:42）：HLG 50fps -> Hable Vulkan BT.709 TV -> FRUC NV12 100fps Medium AUTO grid4 -> EWA SharpHQ 1280x720 -> exact crop L8 T12 R8 B12 1264x696 -> Agfa Plate80% scale_vulkan -> CUDA -> 原 HDR merge select/PTS -> HEVC Main10 BT.709 TV 100fps SAR1:1、AAC copy、exit=0、7.923s，无视觉异常报告。A09a 代表性验收关闭，已验收 SDR/HDR→SDR Resize/Crop 不重测。
+
+### 独立修复 · RL-R03n P6N2
+- L0/L1：Native HEVC/H264、AV1、CPU 共用 ColorGradeCore.PreparedOutputSuffix，真实 bridge 在原始 LUT 被替换为 100% 合成 cube 前保留基础路径/实际强度；合成且基础 LUT 有效时 `_LUT_原名_原强度_CC_12位合成cube内容SHA256前缀`，不依赖随机临时路径；无基础 LUT 或强度0保持旧调色配方哈希。日志增加基础 LUT 路径/原强度。只改命名/诊断，不改 LUT/调色算法或滤镜链。真实 bridge 生产契约验证相同组合稳定、不同强度不同名、同名不同内容区分、零强度与无基础相同、各编码核心统一。Windows CI 待验。此项为客观命名修复，不需重新跑已验收 GPU 矩阵。

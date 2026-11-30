@@ -1580,7 +1580,7 @@ namespace FilmGrainStudioPreview
 
         {
 
-            if (state.ContainsKey(ColorGradeCore.OriginalLutKey)) return ColorGradeCore.OutputSuffix(state[ColorGrade.StateKey]);
+            if (state.ContainsKey(ColorGradeCore.OriginalLutKey)) return ColorGradeCore.PreparedOutputSuffix(state);
             string path = Get(state, "FG_LUT_PATH");
 
             if (string.IsNullOrWhiteSpace(path)) return "";

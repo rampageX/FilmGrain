@@ -406,6 +406,32 @@ namespace FilmGrainStudioPreview
     internal static class ColorGradeCore
     {
         internal const string OriginalLutKey = "FG_COLOR_GRADE_BASE_LUT";
+        internal const string OriginalLutStrengthKey = "FG_COLOR_GRADE_BASE_LUT_STRENGTH";
+        internal const string ComposedSuffixKey = "FG_COLOR_GRADE_OUTPUT_SUFFIX";
+
+        // Only the bridge knows the original strength before replacing it with 100%.
+        // Use the generated cube bytes, never its random temporary path, for a stable fingerprint.
+        internal static string ComposedOutputSuffix(string recipe,string path,int strength,string composedCube)
+        {
+            if(string.IsNullOrEmpty(path)||strength<=0)return OutputSuffix(recipe);
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+            using(var stream=File.OpenRead(composedCube))
+            {
+                byte[] hash=sha.ComputeHash(stream);
+                return "_LUT_"+Path.GetFileNameWithoutExtension(path)+"_"+strength.ToString(CultureInfo.InvariantCulture)+
+                    "_CC_"+BitConverter.ToString(hash,0,6).Replace("-","").ToLowerInvariant();
+            }
+        }
+        internal static string PreparedOutputSuffix(System.Collections.Generic.IDictionary<string,string> state)
+        {
+            string suffix;
+            if(state.TryGetValue(ComposedSuffixKey,out suffix)&&!string.IsNullOrEmpty(suffix))return suffix;
+            return OutputSuffix(state[ColorGrade.StateKey]);
+        }
+        internal static string BaseLutDiagnostic(string path,int strength)
+        {
+            return string.IsNullOrEmpty(path)||strength<=0?"base LUT=none":"base LUT="+path+"; strength="+strength.ToString(CultureInfo.InvariantCulture)+"%";
+        }
 
         internal static string OutputSuffix(string recipe)
         {
