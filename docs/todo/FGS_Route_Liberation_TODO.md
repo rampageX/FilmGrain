@@ -560,3 +560,5 @@
 - J6V9 L2 PASS：Windows run 46350052987、生产 cf9455457e60cbcc58b4f842c844c82f155cb1fb，全部生产图契约通过；Artifact 15345742825，SHA256 b2c44be84c72b0c978144bf77347db45fca8b1ab9d7e5f542a896823062fea98，内部 EXE hash 尚未独立下载复核。用户已下载，按上述单文件 HDR Preserve + FRUC + Resize + Plate 进行 L3。
 
 - J6V9 L3 PQ 首测 PASS（2026-11-30 12:00）：1080p PQ TV Main10 59.94fps → FRUC P010 2x（实际 clip probe rational 38002/317，显示 119.88）Medium AUTO grid4 → 原 Lanczos 1280x720 → Agfa Plate80% GPU 缩放 → 原 HDR setparams → CUDA → HEVC Main10 BT.2020 PQ TV 119.88fps SAR1:1、AAC copy、HDR post-run validation passed、exit=0、9.455s，无视觉异常报告。A09b 新路线生效。静态 mastering/CLL 及动态 HDR metadata 仍按原路线不保证保留。补测 HLG Preserve 50→100fps、EWA SharpHQ 720p + 后 Crop L8 T12 R8 B12、Plate80%、8秒，验证 HLG 输出及 HDR 几何组合；通过关闭代表性 L3，不重测 PQ。
+
+- J6V9 L3 HLG 补测 PASS（2026-11-30 12:02）：1080p HLG TV Main10 50fps → P010 FRUC 100fps Medium AUTO grid4 → EWA SharpHQ 1280x720 保留 HLG 信号 → exact crop L8 T12 R8 B12 1264x696 → Agfa Plate80% GPU 缩放 → HDR setparams → CUDA → HEVC Main10 BT.2020 HLG TV 100fps SAR1:1、AAC copy、HDR post-run validation passed、exit=0、7.215s，无视觉异常报告。A09b 代表性实机关闭；A09a/b 已通过组合不重复测试。静态 mastering/CLL 与动态 HDR metadata 保留语义不变。
