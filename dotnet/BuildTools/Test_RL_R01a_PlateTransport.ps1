@@ -288,10 +288,10 @@ public static class RlPlateAudit {
     string expected=Graph(oldTone).Replace(",hwdownload,format=p010le,format=p010le[vout]",",hwupload=derive_device=cuda[vout]");
     Must(expected!=Graph(oldTone)&&Graph(newTone)==expected,"A14a unchanged original plan "+curve+" "+geometry+" "+cadence+"\nOLD "+Graph(oldTone)+"\nNEW "+Graph(newTone));
     string settings=curve=="clip"?"150:250:3:80":"40:250:0:3:80";
-    var cpu=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,curve,false,"",settings});
-    object[] selectArgs={Path.Combine(root,"ffmpeg.exe"),cpu,curve,"","NVIDIA",null,settings};
+    var cpuToneArgs=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,curve,false,"",settings});
+    object[] selectArgs={Path.Combine(root,"ffmpeg.exe"),cpuToneArgs,curve,"","NVIDIA",null,settings};
     var chosen=(List<string>)hdrCore.GetMethod("SelectTunedAutomatic",S).Invoke(null,selectArgs);
-    Must(chosen[chosen.IndexOf("-vf")+1]==cpu[cpu.IndexOf("-vf")+1]&&chosen[chosen.IndexOf("-vf")+1].Contains("tonemap=tonemap="+curve)&&!chosen[chosen.IndexOf("-vf")+1].Contains("libplacebo="),"A14a selected CPU algorithm preserved");
+    Must(chosen[chosen.IndexOf("-vf")+1]==cpuToneArgs[cpuToneArgs.IndexOf("-vf")+1]&&chosen[chosen.IndexOf("-vf")+1].Contains("tonemap=tonemap="+curve)&&!chosen[chosen.IndexOf("-vf")+1].Contains("libplacebo="),"A14a selected CPU algorithm preserved");
     var mergedOld=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{oldTone,chosen,false,0.5d,0.32d,"NVIDIA",true});
     var mergedNew=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{newTone,chosen,false,0.5d,0.32d,"NVIDIA",true});
     Must(Graph(mergedNew)==Graph(mergedOld).Replace(",hwdownload,format=p010le,format=p010le,select=",",hwupload=derive_device=cuda,select=")&&!mergedNew.Contains("-pix_fmt")&&mergedNew[mergedNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&mergedNew[mergedNew.LastIndexOf("-color_range")+1]=="tv"&&Graph(mergedNew).Contains("0.32/TB"),"A14a merged CPU curve/clock/flags/tags "+curve);

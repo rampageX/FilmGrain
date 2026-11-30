@@ -547,3 +547,5 @@
 
 ### A14a · RL-R03o M7Q4
 - L0/L1：Mobius、Reinhard、Gamma、Linear、Clip 在实际 SelectTunedAutomatic 中保持 CPU zscale/tonemap（不是 Vulkan 实现）。仅 HEVC 普通 Native Plate、HDR→SDR、实际 Plate 尺寸偶数且 P010 CUDA 能力已验证；保留全部原 CPU 曲线参数、前/后 Crop/Resize、SOURCE/AUTO、色彩标签及时间轴；仅替换 Plate 末端下载为 CUDA。Hable/Spline/BT.2390 现有路线不变；LUT/调色/FRUC/HDR Preserve 不扩大。GUI 预判明确 CPU Tone Map 原路线。新增生产图契约覆盖 5 CPU 曲线、PQ/HLG、SOURCE/AUTO、无 Resize/720p、真实 SelectTunedAutomatic 与 MergeEncodeArguments；首测 1080p PQ 59.94、Mobius 转 SDR、AUTO、Lanczos 720p、Plate80%，关闭 LUT/调色/插帧/剪裁，8秒。先看 Plate → CUDA 直通 · CPU Tone Map 原路线 · Resize 原路线，实际日志 CPU selected algorithm=mobius + A14a。Windows CI 待验。
+
+- M7Q4 Windows run 46349202044：生产编译及旧契约通过；新增测试 Add-Type 内局部变量 `cpu` 与父作用域重名，尚未执行 A14a 契约。R8K5 仅修改测试变量名、候选后缀，不改生产代码。
