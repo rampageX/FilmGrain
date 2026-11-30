@@ -1947,7 +1947,7 @@ namespace FilmGrainStudioPreview
         internal static bool HardwareDecodeEligible(MediaProbeInfo m,IDictionary<string,string> s,string input)
         {
             string mode=Get(s,"FG_MODE");
-            return m!=null&&!m.IsHdr&&!m.IsInterlaced&&(mode=="AV1"||mode=="HEVC"||mode=="H264")&&
+            return m!=null&&(!m.IsHdr||HdrColorProcessingCore.NvencToSdr(m,s))&&!m.IsInterlaced&&(mode=="AV1"||mode=="HEVC"||mode=="H264")&&
                 (Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")=="FRUC")&&Get(s,"FG_GPU_DECODE")=="1"&&
                 Get(s,"FG_HWD_PLAN")==""&&HardwareDecodeCore.ProducerBackend(input,s)=="cuda";
         }

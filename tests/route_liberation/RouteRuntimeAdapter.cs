@@ -662,6 +662,17 @@ public static class RouteRuntimeAdapter {
             if(!(bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 selected CUDA FRUC gate");
             if((bool)eligible.Invoke(null,new object[]{media,state,other}))throw new Exception("R07 FRUC wrong source gate");
         }
+        foreach(string signal in new[]{"smpte2084","arib-std-b67"}){
+            Set(media,"ColorTransfer",signal);
+            foreach(string mode in new[]{"AV1","HEVC","H264"}){
+                state["FG_MODE"]=mode;state["FG_HDR_POLICY"]="SDR";
+                if(!(bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 converted HDR CUDA gate");
+                if((bool)eligible.Invoke(null,new object[]{media,state,other}))throw new Exception("R07 converted HDR source gate");
+                state["FG_HDR_POLICY"]="PRESERVE";
+                if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 HDR Preserve gate");
+            }
+        }
+        Set(media,"ColorTransfer","bt709");state.Remove("FG_HDR_POLICY");
         state["FG_INTERPOLATION_ENGINE"]="NVENC_FRUC";
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 NVEncC FRUC gate");
         state.Remove("FG_INTERPOLATION_ENGINE");state.Remove("FG_SVP_INTERPOLATE");state["FG_HWD_PLAN"]="pending";
@@ -933,7 +944,7 @@ public static class RouteRuntimeAdapter {
         bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
         bool hwdProduction=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_PRODUCTION")=="1";
         if(hwdDiagnostic&&(expectRoute!="r04-av1"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 diagnostic requires ordinary AV1 Digital Grain");
-        if(hwdProduction&&((expectRoute!="r04-av1"&&expectRoute!="r04-hevc"&&expectRoute!="r04-av1-fruc"&&expectRoute!="r04-hevc-fruc"&&expectRoute!="r04-h264"&&expectRoute!="r04-h264-fruc")||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 requires SDR AV1/HEVC/H264 Digital Grain");
+        if(hwdProduction&&((expectRoute!="r04-av1"&&expectRoute!="r04-hevc"&&expectRoute!="r04-av1-fruc"&&expectRoute!="r04-hevc-fruc"&&expectRoute!="r04-h264"&&expectRoute!="r04-h264-fruc"&&expectRoute!="r04-av1-hdr-fruc")||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 requires SDR or HDR-to-SDR AV1/HEVC/H264 Digital Grain");
         if(hwdDiagnostic&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
