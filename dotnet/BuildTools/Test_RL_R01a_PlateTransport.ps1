@@ -30,6 +30,18 @@ public static class RlPlateAudit {
   finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
  }
  static string Graph(List<string> args){return args[args.IndexOf("-filter_complex")+1];}
+ static List<string> FrucPlan(string root,string input,object media,object caps,Dictionary<string,string> state,out int route){
+  object[] p={root,input,media,state,caps,null,""};
+  Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"FRUC production prepare: "+p[6]);
+  object req=Read(p[5],"ExecutionRequest");
+  try{
+   foreach(object stage in (System.Collections.IEnumerable)Read(req,"DirectStages")){
+    var args=Read(stage,"FrucArguments") as IList<string>;
+    if(args!=null){route=(int)Read(stage,"FrucPlateDirectRoute");return new List<string>(args);}
+   }
+   throw new Exception("Missing production FRUC stage");
+  }finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});}
+ }
  public static void Run(string exe,string shim){
   a=Assembly.LoadFrom(exe);
   string root=Path.Combine(Path.GetTempPath(),"FGS_RL_Plate & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
@@ -294,14 +306,50 @@ public static class RlPlateAudit {
    s["FG_LUT_PATH"]=noncanonical;string originalLut=Graph(Plan(root,input,m,c,s));
    Must(originalLut.Contains("lut3d=")&&!originalLut.Contains("lut_type=normalized")&&originalLut.EndsWith(",hwupload=derive_device=cuda[vout]"),"A08j noncanonical LUT retains A08i");
    s["FG_LUT_PATH"]=lut;s["FG_HDR_POLICY"]="PRESERVE";string preserved=Graph(Plan(root,input,m,c,s));Must(!preserved.Contains("hwupload=derive_device=cuda")&&!preserved.Contains("lut_type=normalized"),"A08i/j HDR Preserve protected");
+   // A09a: actual NativeHevcCore stage; shim provides metadata only, no GPU execution.
+   File.Copy(shim,Path.Combine(root,"ffprobe.exe"),true);
+   Set(m,"Identity",T("MediaProbeIdentity").GetMethod("Capture",S).Invoke(null,new object[]{input,Path.Combine(root,"ffprobe.exe")}));
+   T("SharedFrucCore").GetMethod("RestoreVerifiedPreflight",S).Invoke(null,new object[]{Path.Combine(root,"ffmpeg.exe"),"medium","4","plan-only","grid_supported=1,2,4"});
+   s.Remove("FG_LUT_PATH");s["FG_HDR_POLICY"]="SDR";s["FG_FPS_MODE"]="AUTO";s["FG_SVP_INTERPOLATE"]="1";s["FG_INTERPOLATION_ENGINE"]="FRUC";
+   s["FG_INTERPOLATION_TARGET_FPS"]="2x";s["FG_FRUC_PERF"]="medium";s["FG_FRUC_GRID"]="4";s["FG_RESIZE_MODE"]="720";
+   Set(m,"AvgFrameRate","24000/1001");Set(m,"ColorRange","tv");Set(m,"SampleAspectRatio","1:1");
+   var applyFruc=T("G02cFrucPlateCore").GetMethod("Apply",S);
+   foreach(string transfer in new[]{"bt709","smpte2084","arib-std-b67"}){
+    Set(m,"ColorTransfer",transfer);Set(m,"ColorPrimaries",transfer=="bt709"?"bt709":"bt2020");Set(m,"ColorSpace",transfer=="bt709"?"bt709":"bt2020nc");
+    foreach(string algorithm in new[]{"LANCZOS","EWA_SHARP","EWA_SHARP_HQ"}){
+     s["FG_RESIZE_ALGORITHM"]=algorithm;
+     foreach(string crop in new[]{"OFF","PRE","POST"}){
+      s["FG_CINEMATIC_FRAME"]=crop=="OFF"?"0":"1";s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_CROP_AFTER"]=crop=="POST"?"true":"false";
+      s["FG_CROP_MARGINS"]="8,12,8,12";s["FG_RESIZE_CROP_MARGINS"]="8,12,8,12";
+      int oldRoute,newRoute;
+      Prop(c,"VulkanP010CudaHevcAvailable",false);var oldFruc=FrucPlan(root,input,m,c,s,out oldRoute);
+      Prop(c,"VulkanP010CudaHevcAvailable",true);var newFruc=FrucPlan(root,input,m,c,s,out newRoute);
+      Must(oldRoute==0&&newRoute==3&&Graph(oldFruc)==Graph(newFruc),"A09a production eligibility/unchanged initial graph "+transfer+" "+algorithm+" "+crop+" routes="+oldRoute+"/"+newRoute);
+      string initial=Graph(newFruc);Must(initial.Contains("fruc_vulkan=fps=48000/1001:perf=medium:grid=4,hwdownload,format=nv12,")&&initial.Contains("libplacebo=w=1280:h=")&&initial.Contains("crop=")==(crop!="OFF"),"A09a existing FRUC/Resize/Crop "+initial);
+      if(transfer!="bt709"){
+       var tone=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,"hable",false,"",""});
+       tone=(List<string>)hdrCore.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{tone,"","hable"});
+       newFruc=(List<string>)hdrCore.GetMethod("MergeFrucArguments",S).Invoke(null,new object[]{newFruc,tone,"NVIDIA","24000/1001"});
+      }
+      string oldMerged=Graph(newFruc);var saved=newFruc.ToArray();
+      string notice=(string)applyFruc.Invoke(null,new object[]{newFruc,newRoute});
+      Must(notice.Contains("A09a Plate -> CUDA")&&Graph(newFruc)==oldMerged.Replace(",hwdownload,format=p010le,format=p010le",",hwupload=derive_device=cuda")&&!newFruc.Contains("-pix_fmt")&&newFruc[newFruc.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&newFruc.Contains("0:a?")&&newFruc.Contains("copy"),"A09a actual tail only "+notice+"\nOLD "+oldMerged+"\nNEW "+Graph(newFruc));
+      if(transfer!="bt709")Must(Graph(newFruc).Contains("settb=expr=1001/24000,settb=expr=1/1000")&&Graph(newFruc).Contains("select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'")&&newFruc[newFruc.LastIndexOf("-color_range")+1]=="tv","A09a HDR merged clock/tags");
+      var changed=new List<string>(saved);changed[changed.IndexOf("-filter_complex")+1]=oldMerged.Replace(":grid=4,",":grid=auto,");string before=Graph(changed);
+      Must(((string)applyFruc.Invoke(null,new object[]{changed,newRoute})).Contains("Existing transport")&&Graph(changed)==before&&changed.Contains("-pix_fmt"),"A09a unexpected graph fallback");
+     }
+    }
+   }
+   s["FG_FRAME_MODE"]="LETTERBOX";s["FG_RESIZE_CROP_AFTER"]="false";int protectedRoute;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09a bars protected");
+   s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09a LUT protected");
   }finally{Directory.Delete(root,true);}
-  Console.WriteLine("PASS RL-R01a, A13 and A08a production graph contracts; actual GPU acceptance pending.");
+  Console.WriteLine("PASS RL-R01a, A13, A08a-j and A09a production graph contracts; actual GPU acceptance pending.");
  }
 }
 '@
 $shim=Join-Path ([IO.Path]::GetTempPath()) ('FGS_RL_LutPlan_'+[Guid]::NewGuid().ToString('N')+'.exe')
 try{
-    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
+    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { if(System.Array.IndexOf(args,"stream=width,height")>=0){System.Console.WriteLine("width=1920");System.Console.WriteLine("height=1080");} return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
     [RlPlateAudit]::Run((Resolve-Path -LiteralPath $Exe).Path,$shim)
 }catch{
     Write-Host $_.Exception.ToString()

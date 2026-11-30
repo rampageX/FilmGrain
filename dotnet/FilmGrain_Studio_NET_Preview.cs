@@ -2343,13 +2343,15 @@ namespace FilmGrainStudioPreview
                             bool frucSelected=state.TryGetValue("FG_SVP_INTERPOLATE",out interpolation)&&interpolation=="1"&&
                                 state.TryGetValue("FG_INTERPOLATION_ENGINE",out engine)&&engine=="FRUC"&&!media.IsInterlaced;
                             bool frucCurrent=frucSelected&&G02cFrucPlateCore.HintProbeCurrent(hardwareCaps,state,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"));
-                            int frucRoute=frucCurrent&&hardwareCaps.FrucAvailable&&IsGrainEnabled()&&frame.Filter.Length==0&&!resize.Enabled?
-                                G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph):G02cFrucPlateCore.Standard;
+                            int frucRoute=frucCurrent&&hardwareCaps.FrucAvailable&&IsGrainEnabled()&&frame.Filter.Length==0?
+                                (resize.Enabled?G02cFrucPlateCore.ResizeRoute(media,hardwareCaps,state,pw,ph,frame,resize):
+                                G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph)):G02cFrucPlateCore.Standard;
                             if(frucSelected&&!frucCurrent)route=UiText("FRUC 能力待确认","FRUC capability pending");
                             else if(frucSelected&&!hardwareCaps.FrucAvailable)route=UiText("FRUC 不可用","FRUC unavailable");
                             else if(frucRoute!=G02cFrucPlateCore.Standard)
                             {
                                 route=frucRoute==G02cFrucPlateCore.Both?UiText("FRUC + Plate 双段 GPU 直通","FRUC + Plate GPU direct"):UiText("Plate → CUDA 直通","Plate → CUDA direct");
+                                if(frucRoute==G02cFrucPlateCore.ResizeTail)route+=UiText(" · FRUC/Resize 原路线"," · existing FRUC/Resize");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
                             }
                             else if(hdrGpuLut)route=UiText("GPU Normalized LUT + Plate → CUDA 直通","GPU Normalized LUT + Plate → CUDA direct")+
