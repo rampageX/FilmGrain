@@ -18,7 +18,7 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
-R04_DIGITAL = {"r04-av1-hdr-grade-bars-sub-gpu-fruc", "r04-av1-hdr-grade-standalone-crop-gpu-fruc", "r04-av1-hdr-resize-grade-crop-gpu-fruc", "r04-av1-hdr-resize-grade-cpu", "r04-av1-hdr-resize-grade-gpu-fruc", "r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
+R04_DIGITAL = {"r04-hevc", "r04-av1-hdr-grade-bars-sub-gpu-fruc", "r04-av1-hdr-grade-standalone-crop-gpu-fruc", "r04-av1-hdr-resize-grade-crop-gpu-fruc", "r04-av1-hdr-resize-grade-cpu", "r04-av1-hdr-resize-grade-gpu-fruc", "r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
 
 
 def probe(path, ffprobe):
@@ -337,7 +337,7 @@ def r07_actual_hwd(log):
     backend = selected[0]
     lines = log.splitlines()
     commands = [i for i, line in enumerate(lines) if "[Process] args=" in line]
-    enc = [i for i in commands if "av1_nvenc" in lines[i] and "custom_shader_path=__FGS_G05D_" in lines[i]]
+    enc = [i for i in commands if any(v in lines[i] for v in ("av1_nvenc","hevc_nvenc")) and "custom_shader_path=__FGS_G05D_" in lines[i]]
     if len(enc) != 1:
         raise ValueError("R07 real encoder process missing")
     i = enc[0]
@@ -350,10 +350,22 @@ def r07_actual_hwd(log):
     if end is None or lines[end].strip() != "[Process] exit=0":
         raise ValueError("R07 actual encoder process exit not successful")
     body = "\n".join(lines[i+1:end])
+    # Stream-info probing precedes the actual source decoder thread.
+    marker = re.search(r"\[vist#0:0/[^\n]+\] \[dec:[^\n]+\] Starting thread",body)
+    if not marker:
+        raise ValueError("R07 actual source decoder thread not found")
+    body = body[marker.end():]
     formats = re.findall(r"Format (\w+) chosen by get_format", body, re.I)
     wanted = "cuda" if backend == "cuda" else "d3d11"
     if not formats or any(v.lower()!=wanted for v in formats):
         raise ValueError("R07 actual decoder hardware selection absent or changed: "+repr(formats))
+    if backend=="cuda" and not re.search(r"Format cuda requires hwaccel \w+_nvdec initialisation",body,re.I):
+        raise ValueError("R07 actual NVDEC initialization absent")
+    counts=re.findall(r"Input stream #0:0 \(video\):.*?(\d+) frames decoded; (\d+) decode errors",body)
+    if len(counts)!=1 or int(counts[0][0])<=0 or int(counts[0][1])!=0:
+        raise ValueError("R07 missing successful full decode counts")
+    if not re.search(r"graph 0 input from stream 0:0.*?pixfmt:(?:nv12|yuv420p|p010le|yuv420p10le)\b",body):
+        raise ValueError("R07 CPU frame graph input not established")
     if re.search(r"Failed setup for format|hardware accelerator failed|hwaccel initialisation returned error",body,re.I):
         raise ValueError("R07 actual decoder hardware setup failed")
     return backend
@@ -490,12 +502,15 @@ def main():
         summary["checks"].update(packet_check(*packet_args))
         runtime_log = (folder / "runtime.log").read_text(encoding="utf-8", errors="replace")
         summary["actual_route"] = actual_route(runtime_log, a.expect_route, before)
-        if os.environ.get("FGS_RL_R07_HWD_DIAGNOSTIC")=="1":
-            if a.expect_route!="r04-av1":
+        hwd_production=os.environ.get("FGS_RL_R07_HWD_PRODUCTION")=="1"
+        if hwd_production or os.environ.get("FGS_RL_R07_HWD_DIAGNOSTIC")=="1":
+            if a.expect_route not in {"r04-av1","r04-hevc"}:
                 raise ValueError("R07 wrong representative route")
             summary["hwd_backend"] = r07_actual_hwd(runtime_log)
-            summary["actual_route"] += "_HWD_DIAGNOSTIC"
-            summary["test_only"] = True
+            if hwd_production and (summary["hwd_backend"]!="cuda" or not outputs[0].stem.endswith("_HWD") or "; PRODUCTION preparation" not in runtime_log):
+                raise ValueError("R07 production binding/name differs")
+            summary["actual_route"] += "_HWD" if hwd_production else "_HWD_DIAGNOSTIC"
+            summary["test_only"] = not hwd_production
         if list(root.rglob("__FGS_G05D_*.hook")) or list(root.rglob("__FGS_G04C_*.cube")):
             raise ValueError("shader residue")
         # Preserve sample for visual review outside ZIP; do not upload media automatically.

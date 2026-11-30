@@ -479,7 +479,7 @@ namespace FilmGrainStudioPreview
                 if (s4GpuBorder && (s4GpuFfmpeg.Length == 0 || !File.Exists(s4GpuFfmpeg)))
                 { reason = "S4 GPU route requires FGS_S4_GPU_FFMPEG pointing to the verified FFmpeg build: " + s4GpuFfmpeg; return false; }
 
-                string g05dReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
+                string g05dReason=G05dDigitalGrainCore.RouteReasonForSource(info,caps,state,frame,resize,input);
                 bool g05dLut=!string.IsNullOrEmpty(lutCompatName);
                 MediaProbeInfo g05dMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
                 if(g05dReason==""&&(plateMode||fgsimMode||hdrPreserve||deinterlace||(interpolate&&!fruc)||filmBorder!=null||!string.IsNullOrEmpty(subtitleFilter)||pixelPercent!=100||
@@ -1941,6 +1941,18 @@ namespace FilmGrainStudioPreview
         }
         internal static string RouteReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
+            return RouteReasonForSource(m,c,s,frame,resize,null);
+        }
+        // Qualify the selected backend only for the actual source-bound preparation.
+        internal static bool HardwareDecodeEligible(MediaProbeInfo m,IDictionary<string,string> s,string input)
+        {
+            string mode=Get(s,"FG_MODE");
+            return m!=null&&!m.IsHdr&&!m.IsInterlaced&&(mode=="AV1"||mode=="HEVC")&&
+                Get(s,"FG_SVP_INTERPOLATE")!="1"&&Get(s,"FG_GPU_DECODE")=="1"&&
+                Get(s,"FG_HWD_PLAN")==""&&HardwareDecodeCore.ProducerBackend(input,s)=="cuda";
+        }
+        internal static string RouteReasonForSource(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,string input)
+        {
             if(m==null||!m.HasVideo||frame==null||resize==null)return "media/geometry pending";
             string mode=Get(s,"FG_MODE");bool h264=mode=="H264",av1=mode=="AV1";
             if((mode!="HEVC"&&!h264&&!av1)||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
@@ -1960,7 +1972,7 @@ namespace FilmGrainStudioPreview
             // New routes reuse the measured P010 Vulkan/CUDA capability and the
             // existing S4 P010->NV12 H.264 encoder boundary. Preserve old G05d admission.
             if((av1||h264||fruc)&&!c.VulkanP010CudaHevcAvailable)return "Vulkan P010/CUDA capability pending/unavailable";
-            if(Get(s,"FG_GPU_DECODE")=="1"||Get(s,"FG_HWD_BACKEND")!="")return "hardware decode graph retained";
+            if((Get(s,"FG_GPU_DECODE")=="1"||Get(s,"FG_HWD_BACKEND")!="")&&(!c.VulkanP010CudaHevcAvailable||!HardwareDecodeEligible(m,s,input)))return "hardware decode graph retained";
             string border=Get(s,"FG_FILM_BORDER_MODE");
             bool standaloneCrop=av1&&StandaloneAv1Crop(s,frame,resize);
             if((border!=""&&border!="OFF")||(!av1&&Get(s,"FG_SUBTITLE")=="1")||(!string.IsNullOrEmpty(frame.Filter)&&!standaloneCrop&&!StandaloneAv1Bars(s,frame,resize)))

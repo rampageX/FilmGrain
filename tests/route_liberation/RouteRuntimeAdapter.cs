@@ -642,7 +642,25 @@ public static class RouteRuntimeAdapter {
         if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",later,state})!=later)throw new Exception("R07 nonzero input injection");
         state["FG_S4_GPU_BORDER_ACTIVE"]="1";
         if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",input,state})!=input)throw new Exception("R07 S4 guard");
-        Console.WriteLine("PASS R07 hardware binding, input zero, remux and S4 contracts (no GPU)");
+        var eligible=Static("G05dDigitalGrainCore","HardwareDecodeEligible",3);
+        var media=New("MediaProbeInfo");
+        state.Remove("FG_S4_GPU_BORDER_ACTIVE");state["FG_GPU_DECODE"]="1";
+        foreach(string mode in new[]{"AV1","HEVC"}){
+            state["FG_MODE"]=mode;
+            if(!(bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 selected CUDA gate");
+            if((bool)eligible.Invoke(null,new object[]{media,state,other}))throw new Exception("R07 wrong source gate");
+        }
+        state["FG_MODE"]="H264";
+        if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 H264 gate");
+        state["FG_MODE"]="AV1";state["FG_HWD_BACKEND"]="d3d11va";
+        if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unverified backend gate");
+        state["FG_HWD_BACKEND"]="cuda";state["FG_SVP_INTERPOLATE"]="1";
+        if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 interpolation gate");
+        state.Remove("FG_SVP_INTERPOLATE");state["FG_HWD_PLAN"]="pending";
+        if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 planning gate");
+        state.Remove("FG_HWD_PLAN");state.Remove("FG_HWD_BACKEND");
+        if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unselected gate");
+        Console.WriteLine("PASS R07 hardware binding, input zero, remux, S4 and selected CUDA admission contracts (no GPU)");
     }
     static bool R03Grade(string route){return route=="r03-fruc-grade"||route=="r03-cpu-tone-grade";}
     static void CheckR03GradeCommand(string command,string route){
@@ -656,7 +674,7 @@ public static class RouteRuntimeAdapter {
              !command.Contains("tonemap=tonemap=mobius")))
             throw new InvalidOperationException("R03 actual prepared grade route differs; encoding NOT_RUN");
     }
-    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1"||route=="r04-av1-fruc"||route=="r04-av1-hdr"||route=="r04-av1-hdr-fruc"||route=="r04-av1-grade-cpu"||route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-cpu"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc"||route=="r04-av1-hdr-grade-bars-sub-gpu-fruc";}
+    static bool R04Digital(string route){return route=="r04-hevc"||route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1"||route=="r04-av1-fruc"||route=="r04-av1-hdr"||route=="r04-av1-hdr-fruc"||route=="r04-av1-grade-cpu"||route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-cpu"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc"||route=="r04-av1-hdr-grade-bars-sub-gpu-fruc";}
     static string SdrGradeRange(object media){
         string range=(string)Read(media,"ColorRange");
         bool legacy=((string)Read(media,"PixelFormat")??"").StartsWith("yuvj",StringComparison.Ordinal);
@@ -905,7 +923,9 @@ public static class RouteRuntimeAdapter {
         if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12)
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
         bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
-        if(hwdDiagnostic&&(expectRoute!="r04-av1"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 diagnostic requires ordinary AV1 Digital Grain");
+        bool hwdProduction=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_PRODUCTION")=="1";
+        if((hwdDiagnostic||hwdProduction)&&((expectRoute!="r04-av1"&&expectRoute!="r04-hevc")||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 requires ordinary AV1/HEVC Digital Grain");
+        if(hwdDiagnostic&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
         bool hdrAv1=expectRoute.StartsWith("r04-av1-hdr");
@@ -991,6 +1011,7 @@ public static class RouteRuntimeAdapter {
         if(frucDigital){
             state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
         }
+        if(hwdProduction)state["FG_GPU_DECODE"]="1";
         object[] prepare={root,input,media,state,caps,false,null,""};
         if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,prepare))
             throw new InvalidOperationException("Production preparation rejected: "+prepare[7]);
@@ -1019,6 +1040,13 @@ public static class RouteRuntimeAdapter {
                 var env=(IDictionary<string,string>)Read(req,"Environment");
                 env["FG_HWD_BACKEND"]=backend;env["FG_HWD_SOURCE"]=selectedState["FG_HWD_SOURCE"];
                 Console.WriteLine("[RL R07] bound backend="+backend+"; TEST ONLY; original G05d graph retained");
+            }
+            if(hwdProduction){
+                var env=(IDictionary<string,string>)Read(req,"Environment");
+                string backend=(string)Static("HardwareDecodeCore","ProducerBackend",2).Invoke(null,new object[]{input,env});
+                if(backend!="cuda"||!Path.GetFileNameWithoutExtension(outputs[0]).EndsWith("_HWD",StringComparison.Ordinal))
+                    throw new InvalidOperationException("R07 production CUDA binding/output suffix absent; encoding NOT_RUN");
+                Console.WriteLine("[RL R07] bound backend="+backend+"; PRODUCTION preparation");
             }
             if(r03){
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
@@ -1051,7 +1079,7 @@ public static class RouteRuntimeAdapter {
                     string finalCommand=(string)Read(stage,"DirectArguments");
                     Console.WriteLine("[RL R04] actual prepared command: "+finalCommand);
                     CheckR04DigitalCommand(finalCommand,expectRoute,gradeDefaults,gradeRange);
-                    if(hwdDiagnostic){
+                    if(hwdDiagnostic||hwdProduction){
                         var env=(IDictionary<string,string>)Read(req,"Environment");
                         var apply=Static("HardwareDecodeCore","ApplyArguments",3);
                         string tool=(string)Read(stage,"ToolPath");
@@ -1061,9 +1089,11 @@ public static class RouteRuntimeAdapter {
                         if(i<2||i+1>=tokens.Count||h!=i-2||tokens[h+1]!=env["FG_HWD_BACKEND"]||
                            !String.Equals(Path.GetFullPath(tokens[i+1]),Path.GetFullPath(input),StringComparison.OrdinalIgnoreCase))
                             throw new InvalidOperationException("R07 actual source injection missing; encoding NOT_RUN");
-                        string mux=(string)Read(stages[1],"DirectArguments");
-                        if((string)apply.Invoke(null,new object[]{Read(stages[1],"ToolPath"),mux,env})!=mux)
-                            throw new InvalidOperationException("R07 remux would receive HWD; encoding NOT_RUN");
+                        if(av1Digital){
+                            string mux=(string)Read(stages[1],"DirectArguments");
+                            if((string)apply.Invoke(null,new object[]{Read(stages[1],"ToolPath"),mux,env})!=mux)
+                                throw new InvalidOperationException("R07 remux would receive HWD; encoding NOT_RUN");
+                        }
                         if(tokens.Contains("-loglevel")||tokens.Contains("-v")||tokens.Contains("-hwaccel_output_format"))
                             throw new InvalidOperationException("R07 diagnostic command has unexpected decode/log options");
                         Set(stage,"DirectArguments","-loglevel debug "+finalCommand);

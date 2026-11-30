@@ -150,7 +150,7 @@ namespace FilmGrainStudioPreview
             try { Directory.CreateDirectory(outputDirectory); }
             catch (Exception ex) { reason = "cannot create output directory: " + ex.Message; return false; }
 
-            string digitalReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
+            string digitalReason=G05dDigitalGrainCore.RouteReasonForSource(info,caps,state,frame,resize,input);
             string digitalCrop=G05dDigitalGrainCore.StandaloneAv1Crop(state,frame,resize)?frame.Filter:"";
             bool digitalCandidate=grainEnabled&&proceduralGrain&&digitalReason==""&&pixelPercent==100&&resizeBars.Length==0&&colorFilter==resize.Prefix&&deinterlaceFilter.Length==0;
             bool digitalLut=digitalCandidate&&!string.IsNullOrEmpty(Get(state,"FG_LUT_PATH"));
