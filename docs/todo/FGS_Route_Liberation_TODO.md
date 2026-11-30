@@ -587,3 +587,5 @@
 
 ### A09e · RL-R03s D8J3
 - HDR Preserve FRUC + 原 HDR LUT/调色 + Native Plate：实际 P010 FRUC 预检不变，HDR zscale/CPU tetrahedral LUT 或高位深 lutyuv 原图完整保留，真实 bridge 生成的 HDR-domain 33³ 合成 LUT 使用原算法与命名。仅在 CUDA 互操作已验证、原几何约束满足、无残余后置滤镜时，通过严格 P010/原 HDR 色彩处理/末端 HDR setparams 验证，替换最终 Plate 下载为 CUDA。GUI 共享资格，明确 HDR P010 FRUC/调色/LUT 原路线；不采用 SDR GPU Normalized。生产契约覆盖 PQ/HLG、PC/TV、Resize OFF/720、普通 LUT/真实合成 LUT/legacy 调色，异常图和黑边保护。首测 PQ 1080p59.94、HDR Preserve、FRUC 2x Medium AUTO、Lanczos720、VEL Warm Film75%（HDR 域原路线，CPU 精确）、Plate80%、关闭调色/边框/Crop、8秒。先看 Plate → CUDA 直通 · HDR P010 FRUC/调色/LUT 原路线 · GPU 缩放。Windows CI 待验。
+
+- D8J3 L2 PASS：Windows run 46353086266、生产 ef5e76a7698fc307dca6a837e78add5d321b35b1，全部生产图契约通过（A09e 24组）。Artifact 15347207553，SHA256 06104abfda46c20d2e371a067a692f99692a11261a050c51b496c795f3b172a1，内部 EXE hash 未独立下载复核。L3 待验，按上述 PQ HDR Preserve + FRUC + 原 HDR LUT + Resize + Plate 单文件先粗测；不重新验收 A09d。HDR LUT 仅原 HDR 编码信号域，静态 mastering/CLL 与动态 HDR metadata 原有保留规则不变。
