@@ -569,3 +569,5 @@
 - T4H7 提交后复核真实 MergeFrucArguments：HDR→SDR 路线在 Plate 下载后追加既有 select/setpts，原 A09c 严格末尾检查仅识别 SDR 未合并图。N5P8 仅扩展为这两种精确末尾边界；不删改 HDR merge 时间轴，不放宽其他图。重新执行 Windows CI。
 
 - T4H7 run 46350935037 失败证据确认：HDR merge 保留 select/setpts，而原严格尾端未匹配，未破坏原图。N5P8 L2 PASS：Windows run 46351040662、生产 d3cb1223ca4c906af9ad815ac2152c2832f4e136，全部契约通过。Artifact 15345814142，SHA256 de1952378444a812f3d121009eb8754cc8147d7368c9d1919bc1c84026a28a41，内部 EXE hash 未独立下载复核。L3 待验，按上述 SDR FRUC/CPU LUT + Resize + Plate 先单文件验收。A09a/b 不重复测试。
+
+- N5P8 L3 SDR 首测 PASS（2026-11-30 12:09）：1080p SDR TV BT.709 H264 8bit 24000/1001 → NV12 FRUC 48000/1001 Medium AUTO grid4 → Lanczos 1280x720 → 后 Crop L8 T12 R8 B12 1264x696 → VEL Warm Film75% CPU tetrahedral（预混 cube）→ Agfa Plate80% GPU 缩放 → CUDA → 原 7ms 视频偏移恢复 → HEVC Main10 BT.709 TV 47.952fps SAR1:1、Opus copy、exit=0、4.804s，无视觉异常报告。实际 A09c 生效；前置 G04c 提示 existing 为准备时状态，运行期 G02c 确认直通。尚需 HLG→SDR merged FRUC + CPU LUT 代表例（1080p HLG 50fps，Hable，2x Medium AUTO，Resize OFF，VEL Warm Film75% CPU，Plate80%，关闭 Crop/调色/边框，8秒）。通过关闭 A09c，不重复 SDR。GPU Normalized FRUC 为独立后续项。
