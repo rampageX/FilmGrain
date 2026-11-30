@@ -1949,7 +1949,12 @@ namespace FilmGrainStudioPreview
             string mode=Get(s,"FG_MODE");
             return m!=null&&(!m.IsHdr||HdrColorProcessingCore.NvencToSdr(m,s))&&!m.IsInterlaced&&(mode=="AV1"||mode=="HEVC"||mode=="H264")&&
                 (Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")=="FRUC")&&Get(s,"FG_GPU_DECODE")=="1"&&
-                Get(s,"FG_HWD_PLAN")==""&&HardwareDecodeCore.ProducerBackend(input,s)=="cuda";
+                Get(s,"FG_HWD_PLAN")==""&&SelectedDecodeBackend(input,s);
+        }
+        private static bool SelectedDecodeBackend(string input,IDictionary<string,string> s)
+        {
+            string backend=HardwareDecodeCore.ProducerBackend(input,s);
+            return backend=="cuda"||backend=="d3d11va";
         }
         internal static string RouteReasonForSource(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,string input)
         {

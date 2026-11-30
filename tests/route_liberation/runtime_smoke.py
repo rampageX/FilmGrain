@@ -361,6 +361,8 @@ def r07_actual_hwd(log):
         raise ValueError("R07 actual decoder hardware selection absent or changed: "+repr(formats))
     if backend=="cuda" and not re.search(r"Format cuda requires hwaccel \w+_nvdec initialisation",body,re.I):
         raise ValueError("R07 actual NVDEC initialization absent")
+    if backend=="d3d11va" and not re.search(r"Format d3d11 requires hwaccel \w+_d3d11va2 initialisation",body,re.I):
+        raise ValueError("R07 actual D3D11VA initialization absent")
     counts=re.findall(r"Input stream #0:0 \(video\):.*?(\d+) frames decoded; (\d+) decode errors",body)
     if len(counts)!=1 or int(counts[0][0])<=0 or int(counts[0][1])!=0:
         raise ValueError("R07 missing successful full decode counts")
@@ -502,18 +504,23 @@ def main():
         summary["checks"].update(packet_check(*packet_args))
         runtime_log = (folder / "runtime.log").read_text(encoding="utf-8", errors="replace")
         summary["actual_route"] = actual_route(runtime_log, a.expect_route, before)
-        hwd_production=os.environ.get("FGS_RL_R07_HWD_PRODUCTION")=="1"
+        hwd_selection=os.environ.get("FGS_RL_R07_HWD_PRODUCTION")
+        hwd_production=hwd_selection in {"1","d3d11va"}
         hwd_diagnostic=os.environ.get("FGS_RL_R07_HWD_DIAGNOSTIC")
         if hwd_production or hwd_diagnostic in {"1","d3d11va"}:
             if a.expect_route not in {"r04-av1","r04-hevc","r04-av1-fruc","r04-hevc-fruc","r04-h264","r04-h264-fruc","r04-av1-hdr-fruc"}:
                 raise ValueError("R07 wrong representative route")
             summary["hwd_backend"] = r07_actual_hwd(runtime_log)
-            if hwd_production and (summary["hwd_backend"]!="cuda" or not outputs[0].stem.endswith("_HWD") or "; PRODUCTION preparation" not in runtime_log):
+            if hwd_production and (summary["hwd_backend"]!=("d3d11va" if hwd_selection=="d3d11va" else "cuda") or not outputs[0].stem.endswith("_HWD") or "; PRODUCTION preparation" not in runtime_log):
                 raise ValueError("R07 production binding/name differs")
             if hwd_diagnostic=="d3d11va" and (summary["hwd_backend"]!="d3d11va" or "; TEST ONLY;" not in runtime_log):
                 raise ValueError("R07 D3D11VA diagnostic backend differs")
             summary["actual_route"] += "_HWD" if hwd_production else "_HWD_DIAGNOSTIC"
-            summary["test_only"] = not hwd_production
+            summary["test_only"] = not hwd_production or hwd_selection=="d3d11va"
+            if hwd_selection=="d3d11va":
+                if "[RL R07] TEST-selected D3D11VA; real second preparation and timeline binding" not in runtime_log:
+                    raise ValueError("R07 selected-state preparation evidence absent")
+                summary["backend_selection"]="test-selected; production preparation"
         if list(root.rglob("__FGS_G05D_*.hook")) or list(root.rglob("__FGS_G04C_*.cube")):
             raise ValueError("shader residue")
         # Preserve sample for visual review outside ZIP; do not upload media automatically.

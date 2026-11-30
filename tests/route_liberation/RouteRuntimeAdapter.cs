@@ -653,9 +653,13 @@ public static class RouteRuntimeAdapter {
         state["FG_MODE"]="AV1BAKE";
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unsupported encoder gate");
         state["FG_MODE"]="AV1";state["FG_HWD_BACKEND"]="d3d11va";
-        if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unverified backend gate");
+        if(!(bool)eligible.Invoke(null,new object[]{media,state,source})||(bool)eligible.Invoke(null,new object[]{media,state,other}))throw new Exception("R07 verified D3D11VA source gate");
         if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",input,state})!="-hwaccel d3d11va "+input||(string)apply.Invoke(null,new object[]{"ffmpeg.exe",remux,state})!=remux||(string)apply.Invoke(null,new object[]{"ffmpeg.exe",later,state})!=later)throw new Exception("R07 D3D11VA injection/remux source contract");
-        state["FG_HWD_BACKEND"]="cuda";state["FG_SVP_INTERPOLATE"]="1";
+        state["FG_HWD_BACKEND"]="unsupported";
+        if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unsupported backend gate");
+        foreach(string backend in new[]{"cuda","d3d11va"}){
+        state["FG_HWD_BACKEND"]=backend;state["FG_SVP_INTERPOLATE"]="1";
+        state.Remove("FG_INTERPOLATION_ENGINE");
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 interpolation gate");
         state["FG_INTERPOLATION_ENGINE"]="FRUC";
         foreach(string mode in new[]{"AV1","HEVC","H264"}){
@@ -676,11 +680,13 @@ public static class RouteRuntimeAdapter {
         Set(media,"ColorTransfer","bt709");state.Remove("FG_HDR_POLICY");
         state["FG_INTERPOLATION_ENGINE"]="NVENC_FRUC";
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 NVEncC FRUC gate");
-        state.Remove("FG_INTERPOLATION_ENGINE");state.Remove("FG_SVP_INTERPOLATE");state["FG_HWD_PLAN"]="pending";
+        state.Remove("FG_INTERPOLATION_ENGINE");state.Remove("FG_SVP_INTERPOLATE");
+        }
+        state["FG_HWD_PLAN"]="pending";
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 planning gate");
         state.Remove("FG_HWD_PLAN");state.Remove("FG_HWD_BACKEND");
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unselected gate");
-        Console.WriteLine("PASS R07 hardware binding, input zero, remux, S4 and selected CUDA admission contracts (no GPU)");
+        Console.WriteLine("PASS R07 hardware binding, input zero, remux, S4 and selected CUDA/D3D11VA admission contracts (no GPU)");
     }
     static bool R03Grade(string route){return route=="r03-fruc-grade"||route=="r03-cpu-tone-grade";}
     static void CheckR03GradeCommand(string command,string route){
@@ -944,7 +950,8 @@ public static class RouteRuntimeAdapter {
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
         bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
         bool hwdD3dDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="d3d11va";
-        bool hwdProduction=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_PRODUCTION")=="1";
+        bool hwdD3dSelected=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_PRODUCTION")=="d3d11va";
+        bool hwdProduction=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_PRODUCTION")=="1"||hwdD3dSelected;
         if(hwdDiagnostic&&(expectRoute!="r04-av1"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 diagnostic requires ordinary AV1 Digital Grain");
         if(hwdProduction&&((expectRoute!="r04-av1"&&expectRoute!="r04-hevc"&&expectRoute!="r04-av1-fruc"&&expectRoute!="r04-hevc-fruc"&&expectRoute!="r04-h264"&&expectRoute!="r04-h264-fruc"&&expectRoute!="r04-av1-hdr-fruc")||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 requires SDR or HDR-to-SDR AV1/HEVC/H264 Digital Grain");
         if(hwdD3dDiagnostic&&(expectRoute!="r04-av1-hdr-fruc"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 D3D11VA diagnostic requires HDR-to-SDR AV1 FRUC Digital Grain");
@@ -1035,12 +1042,22 @@ public static class RouteRuntimeAdapter {
             state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
         }
         if(hwdProduction)state["FG_GPU_DECODE"]="1";
+        if(hwdD3dSelected){
+            // Only the backend-selection result is supplied by the test harness.
+            // The shipping second preparation, binding and execution are unchanged.
+            state["FG_HWD_BACKEND"]="d3d11va";state["FG_HWD_SOURCE"]=input;
+            state.Remove("FG_HWD_PLAN");
+        }
         object[] prepare={root,input,media,state,caps,false,null,""};
-        if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,prepare))
+        if(!(bool)Static("NativeExecutionPreparationCore",hwdD3dSelected?"TryPrepareCore":"TryPrepare",8).Invoke(null,prepare))
             throw new InvalidOperationException("Production preparation rejected: "+prepare[7]);
         object req=Read(prepare[6],"ExecutionRequest");
         bool started=false;
         try{
+            if(hwdD3dSelected){
+                Static("SharedInputTimelineCore","Bind",5).Invoke(null,new object[]{req,input,ffprobe,media,false});
+                Console.WriteLine("[RL R07] TEST-selected D3D11VA; real second preparation and timeline binding");
+            }
             var outputs=(IList<string>)Read(req,"OutputFiles");
             if(outputs==null||outputs.Count!=1)throw new InvalidOperationException("Smoke case requires one registered output");
             foreach(string path in outputs)CheckOwned(path,output);
@@ -1078,8 +1095,8 @@ public static class RouteRuntimeAdapter {
             if(hwdProduction){
                 var env=(IDictionary<string,string>)Read(req,"Environment");
                 string backend=(string)Static("HardwareDecodeCore","ProducerBackend",2).Invoke(null,new object[]{input,env});
-                if(backend!="cuda"||!Path.GetFileNameWithoutExtension(outputs[0]).EndsWith("_HWD",StringComparison.Ordinal))
-                    throw new InvalidOperationException("R07 production CUDA binding/output suffix absent; encoding NOT_RUN");
+                if(backend!=(hwdD3dSelected?"d3d11va":"cuda")||!Path.GetFileNameWithoutExtension(outputs[0]).EndsWith("_HWD",StringComparison.Ordinal))
+                    throw new InvalidOperationException("R07 production backend binding/output suffix absent; encoding NOT_RUN");
                 Console.WriteLine("[RL R07] bound backend="+backend+"; PRODUCTION preparation");
             }
             if(r03){

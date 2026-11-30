@@ -37,8 +37,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $ps = 'tests/route_liberation/Start_RL_R07g_T9N4.ps1'
-          $cmd = 'tests/route_liberation/Start_RL_R07g_T9N4.cmd'
+          $ps = 'tests/route_liberation/Start_RL_R07h_L8V5.ps1'
+          $cmd = 'tests/route_liberation/Start_RL_R07h_L8V5.cmd'
           $tokens=$null; $errors=$null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $ps).Path,[ref]$tokens,[ref]$errors)
           if($errors){throw ($errors | Out-String)}
@@ -74,7 +74,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R07g_Contract_Results
+          name: FGS_RL_R07h_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare matching executable and complete source
@@ -83,22 +83,22 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R07g D3D11VA diagnostic only; production unchanged; GPU NOT_RUN') | Set-Content -LiteralPath RL_R07g_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R07g_T9N4_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R07h D3D11VA selected-state admission; GPU NOT_RUN') | Set-Content -LiteralPath RL_R07h_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R07h_L8V5_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R07g_T9N4.exe'
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R07g_T9N4.ps1 -Destination .
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R07g_T9N4.cmd -Destination .
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R07h_L8V5.exe'
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R07h_L8V5.ps1 -Destination .
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R07h_L8V5.cmd -Destination .
       - name: Upload executable, runner and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R07g_T9N4_Test_and_Source
+          name: FGS_RL_R07h_L8V5_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R07g_T9N4.exe
-            FGS_RL_R07g_T9N4_Full_Source.zip
-            RL_R07g_CI_PROOF.txt
-            Start_RL_R07g_T9N4.ps1
-            Start_RL_R07g_T9N4.cmd
+            FilmGrain_Studio_RL_R07h_L8V5.exe
+            FGS_RL_R07h_L8V5_Full_Source.zip
+            RL_R07h_CI_PROOF.txt
+            Start_RL_R07h_L8V5.ps1
+            Start_RL_R07h_L8V5.cmd
             tests/route_liberation/r07_hwd_probe.py
             tests/route_liberation/r04_digital_batch.py
             tests/route_liberation/runtime_batch.py
