@@ -238,7 +238,7 @@ def actual_route(log, expected, source=None):
         if "tonemap=" in cmd or "lut_type=normalized" in cmd or "__FGS_G05D_" in cmd:
             raise ValueError("R09 HDR algorithm changed")
         if "-plate" in expected:
-            stamp=",setparams=range="+v["color_range"]+":color_primaries=bt2020:color_trc="+v["color_transfer"]+":colorspace=bt2020nc,hwupload=derive_device=cuda"
+            stamp=",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)',setparams=range="+v["color_range"]+":color_primaries=bt2020:color_trc="+v["color_transfer"]+":colorspace=bt2020nc,hwupload=derive_device=cuda"
             lut=expected.endswith("-lut")
             if not direct or stamp not in cmd or "blend_vulkan=all_mode=overlay" not in cmd or "-pix_fmt" in cmd or "disable_multiplane=1,disable_host_image_copy=1" not in cmd or ("lut3d=" in cmd)!=lut or (lut and "w=1280:h=720" not in cmd):
                 raise ValueError("R09 actual HDR Plate direct route differs")

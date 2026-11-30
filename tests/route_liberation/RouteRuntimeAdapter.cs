@@ -934,7 +934,7 @@ public static class RouteRuntimeAdapter {
             args.IndexOf("-color_trc")<0||args[args.IndexOf("-color_trc")+1]!=trc||graph.Contains("tonemap=")||graph.Contains("lut_type=normalized")||graph.Contains("__FGS_G05D_"))
             throw new InvalidOperationException("R09 HDR signal or encoder changed");
         if(plate){
-            string stamp=",setparams=range="+range+":color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc,hwupload=derive_device=cuda";
+            string stamp=",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)',setparams=range="+range+":color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc,hwupload=derive_device=cuda";
             int dev=args.IndexOf("-init_hw_device");
             if(!graph.Contains("blend_vulkan=all_mode=overlay")||!graph.Contains(stamp)||args.Contains("-pix_fmt")||dev<0||
                 !args[dev+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1",StringComparison.Ordinal)||

@@ -232,7 +232,9 @@ namespace FilmGrainStudioPreview
             if(at<0||end<=at+blend.Length||!graph.EndsWith(tail,StringComparison.Ordinal))return false;
             double alpha;
             if(!double.TryParse(graph.Substring(at+blend.Length,end-at-blend.Length),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out alpha)||alpha<0||alpha>1)return false;
-            direct=graph.Substring(0,end)+hdrSignal+G04cLutCore.Direct+"[vout]";
+            // R09c: blend_vulkan extends the last main frame at EOF with repeated PTS.
+            // Metadata-only selection keeps the first frame at each increasing PTS on the GPU.
+            direct=graph.Substring(0,end)+",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'"+hdrSignal+G04cLutCore.Direct+"[vout]";
             return true;
         }
 

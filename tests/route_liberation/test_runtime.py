@@ -39,8 +39,9 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):actual_route(log.replace("flags=neighbor","flags=bilinear"),route,hdr)
             with self.assertRaises(ValueError):actual_route(log.splitlines()[1],route,hdr)
         route="r09-hevc-hdr-plate"
-        log="[RL R09] pre-encode actual prepared graph PASS: "+route+"\n[Process] args=hevc_nvenc disable_multiplane=1,disable_host_image_copy=1 blend_vulkan=all_mode=overlay,setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc,hwupload=derive_device=cuda"
+        log="[RL R09] pre-encode actual prepared graph PASS: "+route+"\n[Process] args=hevc_nvenc disable_multiplane=1,disable_host_image_copy=1 blend_vulkan=all_mode=overlay,select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)',setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc,hwupload=derive_device=cuda"
         self.assertEqual(actual_route(log,route,hdr),"R09_HDR_PLATE_DIRECT")
+        with self.assertRaises(ValueError):actual_route(log.replace(",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'",""),route,hdr)
         with self.assertRaises(ValueError):actual_route(log.replace("range=tv","range=pc"),route,hdr)
         with self.assertRaises(ValueError):actual_route(log+" -pix_fmt p010le",route,hdr)
 

@@ -597,7 +597,7 @@ public static class RlPlateAudit {
     string oldPreserve=stableHdrCube(Graph(preserveOld)),newPreserve=stableHdrCube(Graph(preserveNew));
     string stamp=",setparams=range="+preserveRange+":color_primaries=bt2020:color_trc="+preserveTrc+":colorspace=bt2020nc";
     string oldTail=",hwdownload,format=p010le"+stamp+",format=p010le[vout]";
-    Must(oldPreserve.EndsWith(oldTail,StringComparison.Ordinal)&&newPreserve==oldPreserve.Substring(0,oldPreserve.Length-oldTail.Length)+stamp+",hwupload=derive_device=cuda[vout]","R09 HDR Preserve tail "+preserveTrc+" "+preserveRange+" LUT="+preserveLut+"\nOLD "+oldPreserve+"\nNEW "+newPreserve);
+    Must(oldPreserve.EndsWith(oldTail,StringComparison.Ordinal)&&newPreserve==oldPreserve.Substring(0,oldPreserve.Length-oldTail.Length)+",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'"+stamp+",hwupload=derive_device=cuda[vout]","R09 HDR Preserve tail "+preserveTrc+" "+preserveRange+" LUT="+preserveLut+"\nOLD "+oldPreserve+"\nNEW "+newPreserve);
     Must(!newPreserve.Contains("lut_type=normalized")&&!newPreserve.Contains("tonemap=")&&newPreserve.Contains("lut3d=")==preserveLut&&preserveOld.Contains("-pix_fmt")&&!preserveNew.Contains("-pix_fmt")&&
       preserveNew[preserveNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&preserveNew[preserveNew.LastIndexOf("-color_range")+1]==preserveRange&&preserveNew[preserveNew.LastIndexOf("-color_trc")+1]==preserveTrc&&preserveNew.Contains("copy"),"R09 original HDR VUI, color and encoding");
    }

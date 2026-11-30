@@ -1,4 +1,4 @@
-"""R09 production HDR Preserve: two independent, gated case groups."""
+"""R09d production HDR Preserve Plate: gated retest and Resize/LUT; Fused already accepted."""
 import argparse
 import json
 from pathlib import Path
@@ -14,8 +14,6 @@ from fractions import Fraction
 def make_cases(source,plate,lut):
     common={"source":str(source),"label":"candidate"}
     return [
-        dict(common,id="R09_HEVC_HDR_FUSED",group="grain",expect_route="r09-hevc-hdr-grain"),
-        dict(common,id="R09_AV1_HDR_FUSED",group="grain",expect_route="r09-av1-hdr-grain"),
         dict(common,id="R09_HDR_PLATE_DIRECT",group="plate",expect_route="r09-hevc-hdr-plate",plate=str(plate)),
         dict(common,id="R09_HDR_PLATE_RESIZE_LUT",group="plate",expect_route="r09-hevc-hdr-plate-resize-lut",plate=str(plate),lut=str(lut)),
     ]
