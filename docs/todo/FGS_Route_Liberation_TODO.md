@@ -576,3 +576,5 @@
 
 ### A09d · RL-R03r F7M2
 - BT.709 TV 已明确标注 SDR 或 HDR→SDR FRUC + 普通 canonical LUT GPU preference + Native Plate：复用 G04c NormalizedFilter 与节点强度混合，HDR 转 SDR 使用实际 BT.709 TV；原 NV12 FRUC、Resize/Crop、HDR merge、时钟与 Plate 原图不变。G02c 运行期精确匹配 normalized LUT/P010 及 SDR 或 HDR merged 末尾后替换下载为 CUDA；CPU、非 canonical、PC/缺标签 SDR、HDR Preserve、合成调色原保护保留。GUI 提示共享资格，四档预览复用 GPU LUT 核心（静态取帧，不模拟插帧）；日志准备态明确 pending FRUC graph validation。契约覆盖 SDR/PQ/HLG、Resize OFF/720、CPU/GPU、75/100%、异常图、非 canonical、PC/缺标签保护。首测 1080p SDR BT.709 TV 23.976、FRUC 2x Medium AUTO、Lanczos720、VEL Warm Film75% GPU Normalized、Plate80%、关闭调色/边框/剪裁、8秒，先看 Plate → CUDA 直通 · FRUC + GPU Normalized LUT · GPU 缩放，四档预览 GPU Normalized。Windows CI 待验。
+
+- F7M2 L2 PASS：Windows run 46351963391、生产 25b30a49bf27fc350887f989ff9d57ffe28802f5，全部生产契约通过。Artifact 15345964891，SHA256 8dd398aa618a3955ebf69c65afcab2a90f0ab2ad71c68d3589d79e1ac4f4140a，内部 EXE hash 尚未独立下载复核。L3 待验，按上述 SDR TV FRUC + GPU Normalized LUT + Resize + Plate 单文件及四档预览检查；CPU LUT 已验收不重测。PC/缺标签 SDR 和 HDR Preserve LUT 仍不扩大。
