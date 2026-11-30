@@ -1,5 +1,5 @@
 import unittest
-from runtime_smoke import short_sample, verify, verify_packets, verify_r03_packets, actual_route, sdr_grade_defaults
+from runtime_smoke import short_sample, verify, verify_packets, verify_r03_packets, actual_route, sdr_grade_defaults, validate_av1_grade_name, cleanup_failed_root
 from runtime_batch import gated, validate_plan
 
 
@@ -28,6 +28,29 @@ class RuntimeTests(unittest.TestCase):
             if route.startswith(("lut-","r03-")) or grade:
                 row["lut"]="x.cube"
             self.assertEqual(validate_plan({"schema":1,"cases":[row]})[0]["expect_route"],route)
+
+    def test_grade_output_names_match_adapter(self):
+        from pathlib import Path
+        adapter=(Path(__file__).resolve().parent/"RouteRuntimeAdapter.cs").read_text(encoding="utf-8-sig")
+        for route in ("r04-av1-hdr-grade-bars-sub-gpu-fruc","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-grade-cpu","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc"):
+            suffix=("_C_SDR_Mobius" if route.endswith("-cpu") else "_G_SDR_Hable") if "-hdr-" in route else ("_C" if route.endswith("-cpu") else "_G")
+            if "-bars-sub-" in route:suffix+="_SUB"
+            self.assertIn('"'+suffix+'.mkv"',adapter)
+            validate_av1_grade_name("sample_CC_abcdef"+suffix+".mkv",route)
+            for bad in ("sample"+suffix+".mkv","sample_CC_abcdef"+(suffix.replace("_SUB","") if "-bars-sub-" in route else suffix+"_SUB")+".mkv"):
+                with self.assertRaises(ValueError):validate_av1_grade_name(bad,route)
+
+    def test_preserve_successful_encode_on_validation_failure(self):
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"isolated & ( ) ^ % !"
+            root.mkdir()
+            output=root/"output.mkv";output.write_bytes(b"completed")
+            cleanup_failed_root(root,{"process":{"status":"PASS"},"error":"naming failure"})
+            self.assertEqual(output.read_bytes(),b"completed")
+            cleanup_failed_root(root,{"process":{"status":"FAIL"}})
+            self.assertFalse(root.exists())
 
     def test_sample_and_verify(self):
         a=sample()

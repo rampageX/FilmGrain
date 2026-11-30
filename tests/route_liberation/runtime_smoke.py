@@ -344,6 +344,27 @@ def locate_ffmpeg(explicit):
     raise FileNotFoundError("Stable FFmpeg not found; pass --ffmpeg explicitly")
 
 
+def validate_av1_grade_name(name, route):
+    if route.startswith(("r04-av1-grade-","r04-av1-hdr-grade-","r04-av1-hdr-resize-grade-")):
+        cpu=route.endswith("-cpu")
+        hdr=route.startswith("r04-av1-hdr")
+        suffix=("_C_SDR_Mobius" if cpu else "_G_SDR_Hable") if hdr else ("_C" if cpu else "_G")
+        if route=="r04-av1-hdr-grade-bars-sub-gpu-fruc":
+            suffix+="_SUB"
+        if "_CC_" not in name or not name.endswith(suffix+".mkv"):
+            raise ValueError("AV1 final LUT route name differs")
+
+
+def cleanup_failed_root(root, summary):
+    # A successful encoder/remux is valuable evidence even if subsequent
+    # naming, probe, packet or hash validation fails. Never discard it.
+    if root is not None and root.is_dir() and summary.get("process",{}).get("status")!="PASS":
+        try:
+            shutil.rmtree(root)
+        except OSError as cleanup:
+            summary["cleanup_error"]=repr(cleanup)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--exe", type=Path, required=True)
@@ -425,15 +446,11 @@ def main():
         outputs = list((root / "output").glob("*.mkv"))
         if len(outputs) != 1:
             raise ValueError("expected one isolated MKV")
-        if a.expect_route.startswith(("r04-av1-grade-","r04-av1-hdr-grade-","r04-av1-hdr-resize-grade-")):
-            cpu_grade=a.expect_route.endswith("-cpu")
-            suffix=("_C_SDR_Mobius.mkv" if cpu_grade else "_G_SDR_Hable.mkv") if hdr_digital else ("_C.mkv" if cpu_grade else "_G.mkv")
-            if "_CC_" not in outputs[0].name or not outputs[0].name.endswith(suffix):
-                raise ValueError("AV1 final LUT route name differs")
-        after = probe(outputs[0], ffprobe)
-        (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
         summary["output"] = str(outputs[0])
         summary["output_sha256"] = rb.sha256(outputs[0])
+        validate_av1_grade_name(outputs[0].name,a.expect_route)
+        after = probe(outputs[0], ffprobe)
+        (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
         summary["checks"] = verify(before, after, hdr, a.expect_route)
         cadence_check=r03 or (r04 and a.expect_route.endswith("-fruc"))
         packet_check=verify_r03_packets if cadence_check else verify_packets
@@ -467,11 +484,7 @@ def main():
     except (Exception, KeyboardInterrupt) as exc:
         cancel.set()
         summary["error"] = repr(exc)
-        if root is not None and root.is_dir() and not (summary.get("process",{}).get("status")=="PASS" and summary.get("output_sha256")):
-            try:
-                shutil.rmtree(root)
-            except OSError as cleanup:
-                summary["cleanup_error"] = repr(cleanup)
+        cleanup_failed_root(root,summary)
     finally:
         print("Results:", rb.package(folder, summary))
     return 0 if summary["status"] == "PASS" else 1
