@@ -576,7 +576,7 @@ namespace FilmGrainStudioPreview
                 // Missing SDR tags use the same interpretation before CPU RGB conversion and GPU upload.
                 // Leave known non-BT.709 and unrelated existing processing graphs unchanged.
                 bool g04cDefaultColor=g04cGraphEligible&&G04cLutCore.MediaEligible(info)&&G04cLutCore.HasDefaults(info)&&!string.IsNullOrEmpty(lutCompatName);
-                if(g04cDefaultColor&&!g04cGpu)colorFilter=G04cLutCore.SignalFor(info)+","+colorFilter;
+                if(g04cDefaultColor&&!g04cGpu&&!g05dDirect)colorFilter=G04cLutCore.SignalFor(info)+","+colorFilter;
                 if ((!h264||g05dGpuLut) && !string.IsNullOrEmpty(lutCompatPath) && !string.IsNullOrEmpty(lutNamingSuffix))
                     lutNamingSuffix += g04cGpu ? "_G" : "_C";
 
@@ -731,6 +731,8 @@ namespace FilmGrainStudioPreview
                 }
 
                 filter=LutStrengthCore.OptimizeGraph(filter);
+                if(g05dDirect&&g05dLut&&!g05dGpuLut&&g05dDefaults.Length>0)
+                    filter=filter.Replace("[0:v:0]","[0:v:0]"+g05dDefaults);
                 string pixelFull = grainEnabled ? filter : null;
                 string pixelClean = grainEnabled ? SharedGrainCore.BuildWithoutGrain(deinterlaceFilter + fpsFilter + colorFilter,
                     EscapeFilterPath(lutCompatName), lutOpacity, frame.Filter + subtitleFilter + (hdrPreserve ? BuildHdrFrameFilter(info) : "") + ",format=p010le") : null;
@@ -750,7 +752,7 @@ namespace FilmGrainStudioPreview
                         File.WriteAllText(gpuGrainPath,G05dDigitalGrainCore.Shader(g05dMedia,processingWidth,processingHeight,procStrength),Encoding.ASCII);
                         temporaryFiles.Add(gpuGrainPath);
                         if(g05dGpuLut){
-                            string gpuPrefix=fpsFilter+a08LutPrefix+G04cLutCore.NormalizedFilter(gpuCubeName,g05dMedia)+G04cLutCore.Download+",";
+                            string gpuPrefix=g05dDefaults+fpsFilter+a08LutPrefix+G04cLutCore.NormalizedFilter(gpuCubeName,g05dMedia)+G04cLutCore.Download+",";
                             pixelFull=G05dDigitalGrainCore.Graph(gpuPrefix,gpuGrainName,false);
                             filter=G05dDigitalGrainCore.EncoderGraph(gpuPrefix,gpuGrainName,h264);
                             // Strength preview compares the same quantized LUT output as the shader.
@@ -764,7 +766,7 @@ namespace FilmGrainStudioPreview
                             pixelFull=G05dDigitalGrainCore.Graph(g05dDefaults+fpsFilter+colorFilter,gpuGrainName,false);
                             filter=G05dDigitalGrainCore.EncoderGraph(g05dDefaults+fpsFilter+colorFilter,gpuGrainName,h264);
                         }
-                        if(g05dDefaults.Length>0)pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]"+g05dDefaults);
+                        if(g05dDefaults.Length>0&&!g05dGpuLut)pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]"+g05dDefaults);
                     }
                     catch(IOException ex){if(g05dGpuLut){reason="cannot stage GPU LUT/Digital Grain hook: "+ex.Message;return false;}TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
                     catch(UnauthorizedAccessException ex){if(g05dGpuLut){reason="cannot stage GPU LUT/Digital Grain hook: "+ex.Message;return false;}TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
@@ -875,7 +877,7 @@ namespace FilmGrainStudioPreview
                         if(device<0||device+1>=hevcArgs.Count)throw new InvalidOperationException("G05d Vulkan device missing.");
                         hevcArgs[device+1]+=G04cLutCore.DirectDeviceFlags;
                     }
-                    if(g04cGpu||g04cDefaultColor)
+                    if(g04cGpu||g04cDefaultColor||(g05dDirect&&g05dLut&&g05dDefaults.Length>0))
                         hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(lutMedia));
                     // Only patched FFmpeg builds accept the host-copy workaround; keep old binaries unchanged.
                     if (s4GpuBorder && SupportsHostImageCopyOption(s4GpuFfmpeg))
@@ -1972,12 +1974,13 @@ namespace FilmGrainStudioPreview
         {
             var m=G04cLutCore.HdrSdrLutMedia();m.Width=source.Width;m.Height=source.Height;return m;
         }
-        // The current CPU LUT returns SDR 8-bit YUV. Qualify the measured BT.709 TV
-        // contract first; other ranges and matrices remain on the existing graph.
+        // Missing tags have the same BT.709 TV interpretation as the validated LUT
+        // path. DefaultSignal is applied before any conversion or interpolation.
+        // Full-range LUT quantization and explicit non-709 signals remain protected.
         internal static bool LutEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c)
         {
             return c!=null&&c.VulkanP010CudaHevcAvailable&&G04cLutCore.MediaEligible(m)&&
-                m.ColorRange=="tv"&&m.ColorSpace=="bt709"&&m.ColorPrimaries=="bt709"&&m.ColorTransfer=="bt709";
+                G04cLutCore.RangeCode(m)=="tv";
         }
         private static bool Missing(string v){return string.IsNullOrEmpty(v)||v=="unknown"||v=="unspecified";}
         private static bool FullRange(MediaProbeInfo m)

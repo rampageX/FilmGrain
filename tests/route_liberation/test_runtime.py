@@ -1,5 +1,5 @@
 import unittest
-from runtime_smoke import short_sample, verify, verify_packets, verify_r03_packets, actual_route
+from runtime_smoke import short_sample, verify, verify_packets, verify_r03_packets, actual_route, sdr_grade_defaults
 from runtime_batch import gated, validate_plan
 
 
@@ -227,6 +227,22 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(actual_route(log,route),"R04_DIGITAL_AV1_FRUC_GPU_GRADE_HDR_SDR_CROP_DIRECT")
         for bad in [log.replace(crop,""),log.replace("x=8:y=12","x=9:y=12"),log.replace("format=yuv420p"+crop,crop[1:]+",format=yuv420p")]:
             with self.assertRaises(ValueError):actual_route(bad,route)
+
+    def test_sdr_grade_defaults(self):
+        a,b=sample("av1","yuv420p10le"),sample("av1","yuv420p10le")
+        a["streams"][0].update(color_primaries="unknown",color_space="",color_transfer="unspecified")
+        defaults="setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709,"
+        self.assertEqual(sdr_grade_defaults(a["streams"][0]),defaults)
+        self.assertEqual(verify(a,b,False,"r04-av1-grade-cpu")["known_color_tags"],"PASS")
+        graph="[0:v:0]"+defaults+"format=gbrp16le,lut3d=file=test.cube:interp=tetrahedral,format=yuv420p,hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_fixture.hook,hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]"
+        log="[SDR defaults] missing/unknown: test\n[Color grade] 33³ composed LUT\n[RL R04] pre-encode actual prepared graph PASS: r04-av1-grade-cpu\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 "+graph+" -highbitdepth 1 -f ivf out.ivf"
+        self.assertEqual(actual_route(log,"r04-av1-grade-cpu",a),"R04_DIGITAL_AV1_GRADE_DIRECT")
+        with self.assertRaises(ValueError):actual_route(log.replace(defaults,""),"r04-av1-grade-cpu",a)
+        with self.assertRaises(ValueError):actual_route(log.replace("[SDR defaults]","[no defaults]"),"r04-av1-grade-cpu",a)
+        a["streams"][0]["color_space"]="smpte170m"
+        with self.assertRaises(ValueError):sdr_grade_defaults(a["streams"][0])
+        a["streams"][0].update(color_space="",color_range="pc")
+        with self.assertRaises(ValueError):sdr_grade_defaults(a["streams"][0])
 
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")

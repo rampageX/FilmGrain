@@ -320,11 +320,15 @@ namespace FilmGrainStudioPreview
             if(digitalDirect){
                 string defaults=G05dDigitalGrainCore.DefaultSignal(digitalMedia);
                 if(digitalGpuLut){
-                    string prefix=resize.Prefix+G04cLutCore.NormalizedFilter(digitalCubeName,digitalMedia)+G04cLutCore.Download+",";
+                    string prefix=defaults+resize.Prefix+G04cLutCore.NormalizedFilter(digitalCubeName,digitalMedia)+G04cLutCore.Download+",";
                     pixelFull=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,false,digitalCrop);
                     pixelClean="[0:v:0]"+prefix+"format=yuv420p"+digitalCrop+",format=p010le[vout]";
                     filterGraph=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,true,digitalCrop);
                 }else if(digitalLut){
+                    if(defaults.Length>0){
+                        filterGraph=filterGraph.Replace("[0:v:0]","[0:v:0]"+defaults);
+                        pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]"+defaults);
+                    }
                     pixelFull=G05dDigitalGrainCore.Av1LutGraphWithCrop(filterGraph,digitalHookName,false,digitalCrop);
                     filterGraph=G05dDigitalGrainCore.Av1LutGraphWithCrop(filterGraph,digitalHookName,true,digitalCrop);
                 }else{
@@ -376,6 +380,7 @@ namespace FilmGrainStudioPreview
             else Add(encode, "-r", fpsText, "-fps_mode:v", "cfr");
             if (hdrPreserve) Add(encode, "-color_range", HdrRange(info), "-color_primaries", HdrPrimaries(info), "-color_trc", info.ColorTransfer, "-colorspace", HdrSpace(info));
             else if (hdrToSdr) Add(encode, "-color_range", "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709");
+            else if(digitalDirect&&digitalLut&&G04cLutCore.HasDefaults(digitalMedia)) encode.AddRange(G04cLutCore.OutputColorArgs(digitalMedia));
             if (!interpolate) SharedOrdinaryTimelineCore.NormalizeVideoOnly(encode);
             NvencRateControlCore.Apply(encode,state);
             NvencMultipassCore.Apply(encode,state,"AV1",caps);
@@ -402,6 +407,7 @@ namespace FilmGrainStudioPreview
             Add(remux, "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy");
             if (hdrPreserve) Add(remux, "-color_range", HdrRange(info), "-color_primaries", HdrPrimaries(info), "-color_trc", info.ColorTransfer, "-colorspace", HdrSpace(info));
             else if (hdrToSdr) Add(remux, "-color_range", "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709");
+            else if(digitalDirect&&digitalLut&&G04cLutCore.HasDefaults(digitalMedia)) remux.AddRange(G04cLutCore.OutputColorArgs(digitalMedia));
             if (container == "MP4") { Add(remux, "-c:a", "aac", "-b:a", "256k"); Mp4FaststartCore.Add(remux,state); }
             else Add(remux, "-c", "copy");
             Add(remux, output);
@@ -537,7 +543,7 @@ namespace FilmGrainStudioPreview
                 // Preserve the old FFV1/MKV boundary: SDR 8-bit or HDR P010-validated
                 // 10-bit 4:2:0, followed by the original millisecond time base.
                 string frucFormat=hdrPreserve?"yuv420p10le":"yuv420p";
-                string sourcePrefix="[0:v:0]"+(digitalDirect&&!digitalLut?G05dDigitalGrainCore.DefaultSignal(digitalMedia):"");
+                string sourcePrefix="[0:v:0]"+(digitalDirect?G05dDigitalGrainCore.DefaultSignal(digitalMedia):"");
                 direct[graph+1]=direct[graph+1].Replace(sourcePrefix,sourcePrefix+SharedFrucCore.InputFilter(fpsText,frucPerf,frucGrid,hdrPreserve)+"format="+frucFormat+",settb=expr=1/1000,");
                 stage.OriginalArguments=new List<string>(direct);stage.DirectArguments=SharedFrucCore.JoinArguments(direct);
                 stage.FrucArguments=new List<string>(direct);stage.FrucProbePath=ffprobe;

@@ -294,6 +294,29 @@ public static class RlPlateAudit {
    var dgGpuGrade=GradePlan(root,input,m,c,digital);string dgGpuGradeGraph=Graph(dgGpuGrade);
    Must(dgGpuGradeGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&dgGpuGradeGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_")&&dgGpuGradeGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_CC_")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_G.")&&!dgGpuGrade.Contains("-pix_fmt"),"A11 composed GPU LUT/8-bit grain boundary/name");
    Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"A11 GPU grade capability guard");Prop(c,"VulkanP010CudaHevcAvailable",true);
+   // Missing source labels are interpreted before FRUC, Resize and CPU RGB conversion.
+   foreach(string defaultCodec in new[]{"HEVC","AV1"})
+   foreach(string defaultMode in new[]{"CPU","GPU"})
+   foreach(bool defaultFruc in new[]{false,true})
+   foreach(string defaultRange in new[]{"tv",""}){
+    Set(m,"ColorRange",defaultRange);Set(m,"ColorSpace","");Set(m,"ColorPrimaries","unknown");Set(m,"ColorTransfer","unspecified");
+    var defaultGrade=new Dictionary<string,string>(avGrade);
+    defaultGrade["FG_MODE"]=defaultCodec;defaultGrade["FG_LUT_PROCESSING_MODE"]=defaultMode;defaultGrade["FG_SVP_INTERPOLATE"]=defaultFruc?"1":"0";
+    string missingPrefix="[0:v:0]setparams="+(defaultRange==""?"range=limited:":"")+"color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
+    var defaultArgs=GradePlan(root,input,m,c,defaultGrade);string defaultGraph=Graph(defaultArgs);
+    int defaultLut=defaultGraph.IndexOf(defaultMode=="GPU"?"lut_type=normalized":"lut3d=",StringComparison.Ordinal);
+    Must(defaultGraph.StartsWith(missingPrefix,StringComparison.Ordinal)&&defaultLut>0&&defaultGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal)>defaultLut&&!defaultArgs.Contains("-pix_fmt"),"A11 missing SDR LUT defaults: "+defaultGraph);
+    foreach(string tag in new[]{"-color_range","-color_primaries","-color_trc","-colorspace"})Must(defaultArgs.Contains(tag)&&defaultArgs[defaultArgs.LastIndexOf(tag)+1]==(tag=="-color_range"?"tv":"bt709"),"Missing SDR output color "+tag);
+    if(defaultFruc){
+     int defaultRoute;
+     var frucDefaults=FrucPlan(root,input,m,c,defaultGrade,out defaultRoute,true);
+     string frucDefaultsGraph=Graph(frucDefaults);
+     Must(frucDefaultsGraph.StartsWith(missingPrefix,StringComparison.Ordinal)&&frucDefaultsGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>=missingPrefix.Length&&frucDefaultsGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<frucDefaultsGraph.IndexOf(defaultMode=="GPU"?"lut_type=normalized":"lut3d=",StringComparison.Ordinal),"Missing SDR defaults before FRUC");
+    }
+   }
+   Set(m,"ColorRange","tv");Set(m,"ColorSpace","smpte170m");Set(m,"ColorPrimaries","smpte170m");Set(m,"ColorTransfer","bt709");
+   Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"Explicit non-709 LUT guard");
+   Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
    Set(m,"ColorRange","pc");Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"A11 PC GPU grade guard");
    // A10: HDR-to-SDR retains the actual tone map, clock and SDR shader basis.
    digital["FG_HDR_POLICY"]="SDR";digital["FG_TONEMAP_ALGO"]="hable";digital["FG_LUT_PROCESSING_MODE"]="GPU";

@@ -195,7 +195,20 @@ def verify_r03_packets(src, dst, src_packets, dst_packets, profile):
     return {"packet_timeline":"PASS","audio_packet_hash":"PASS" if aa else "NOT_APPLICABLE"}
 
 
-def actual_route(log, expected):
+def sdr_grade_defaults(stream):
+    fields=[]
+    for key,option,expected,default in (("color_range","range","tv","limited"),("color_primaries","color_primaries","bt709","bt709"),("color_transfer","color_trc","bt709","bt709"),("color_space","colorspace","bt709","bt709")):
+        value=stream.get(key)
+        if value in (None,"","unknown","unspecified"):
+            fields.append(option+"="+default)
+        elif value!=expected:
+            raise ValueError("R04 grade requires effective BT.709 TV")
+    if stream.get("pix_fmt","").startswith("yuvj"):
+        raise ValueError("Full-range LUT quantization not covered")
+    return "setparams="+":".join(fields)+"," if fields else ""
+
+
+def actual_route(log, expected, source=None):
     # Only check commands emitted by the execution core, not the earlier plan.
     encoder = "av1_nvenc" if expected.startswith("r04-av1") else "h264_nvenc" if expected in R04_DIGITAL and expected.startswith("r04-h264") else "hevc_nvenc"
     commands = [line for line in log.splitlines()
@@ -224,6 +237,10 @@ def actual_route(log, expected):
         if hdr_grade and (not 0<=tone<cmd.find("fruc_vulkan=")<normalized<hook or "_CC_" not in cmd or not cmd.rstrip().rstrip('"').endswith("_G_SDR_Hable.mkv") or "[Color grade] 33³ composed LUT" not in log or "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL" not in cmd or "hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:" not in cmd):
             raise ValueError("R04 actual HDR GPU grade graph differs")
         hdr_av1=expected.startswith("r04-av1-hdr")
+        defaults=sdr_grade_defaults(video(source)) if source is not None and not hdr_av1 and not hdr_grade and (grade or gpu_av1_grade) else ""
+        if defaults and ("[0:v:0]"+defaults not in cmd or "[SDR defaults] missing/unknown:" not in log):
+            raise ValueError("Missing source defaults before conversion or diagnostic")
+        gpu_entry="format=yuv420p,settb=expr=1/1000,"+("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709," if defaults else "")+"format=p010le,"
         if hdr_av1:
             tone_at=tone if fruc else cmd.find("tonemap=tonemap=mobius")
             delete=cmd.find("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")
@@ -242,7 +259,7 @@ def actual_route(log, expected):
             raise ValueError("AV1 actual GPU grade graph differs")
         if not hdr_grade and not gpu_av1_grade and normalized>=0:
             raise ValueError("unexpected R04 normalized LUT")
-        if av1 and ("-f ivf" not in cmd.replace('"','') or "-highbitdepth" not in cmd or (fruc and ("-enc_time_base:v" not in cmd or "passthrough" not in cmd or ("format=yuv420p,settb=expr=1/1000,format=yuv420p10le," if resized else "format=yuv420p,settb=expr=1/1000,format=p010le," if gpu_av1_grade else "format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:") not in cmd)) or (not fruc and "setpts=PTS-STARTPTS[vout]" not in cmd)):
+        if av1 and ("-f ivf" not in cmd.replace('"','') or "-highbitdepth" not in cmd or (fruc and ("-enc_time_base:v" not in cmd or "passthrough" not in cmd or ("format=yuv420p,settb=expr=1/1000,format=yuv420p10le," if resized else gpu_entry if gpu_av1_grade else "format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:") not in cmd)) or (not fruc and "setpts=PTS-STARTPTS[vout]" not in cmd)):
             raise ValueError("AV1 IVF/timeline contract differs")
         if grade and (not 0<=lut<hook or "interp=tetrahedral" not in cmd or "lut_type=normalized" in cmd or (not av1 and "_CC_" not in cmd) or "[Color grade] 33³ composed LUT" not in log):
             raise ValueError("R04 actual CPU LUT/grade prefix differs")
@@ -335,8 +352,8 @@ def main():
         grade_digital=a.expect_route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc"}
         if r04 and (plate or bool(lut)!=grade_digital):
             raise ValueError("R04 digital asset mismatch")
-        if grade_digital and not hdr_digital and any(video(before).get(k)!=v for k,v in {"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}.items()):
-            raise ValueError("R04 grade requires explicit BT.709 TV")
+        if grade_digital and not hdr_digital:
+            sdr_grade_defaults(video(before))
         hdr = r03 or hdr_digital or a.expect_route.startswith("hdr-")
         if not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
@@ -398,7 +415,7 @@ def main():
         packet_args=[before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)]
         if cadence_check:packet_args.append(a.expect_route)
         summary["checks"].update(packet_check(*packet_args))
-        summary["actual_route"] = actual_route((folder / "runtime.log").read_text(encoding="utf-8", errors="replace"), a.expect_route)
+        summary["actual_route"] = actual_route((folder / "runtime.log").read_text(encoding="utf-8", errors="replace"), a.expect_route, before)
         if list(root.rglob("__FGS_G05D_*.hook")) or list(root.rglob("__FGS_G04C_*.cube")):
             raise ValueError("shader residue")
         # Preserve sample for visual review outside ZIP; do not upload media automatically.
