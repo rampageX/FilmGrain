@@ -526,9 +526,16 @@ namespace FilmGrainStudioPreview
                     (!string.IsNullOrEmpty(lutCompatName)?G02cFrucPlateCore.LutRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
                     resize.Enabled?G02cFrucPlateCore.ResizeRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
                     G02cFrucPlateCore.RouteWithReason(info,caps,state,plateWidth,plateHeight,out g02cReason)):G02cFrucPlateCore.Standard;
+                bool a09GpuLut=g02cRoute==G02cFrucPlateCore.LutTail&&G02cFrucPlateCore.GpuLutSignalEligible(info,state);
+                if(a09GpuLut)g04cEligible=true;
                 string gpuCubeName="",gpuCubeText="";
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
                     G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
+                if(a09GpuLut&&g04cGpu){
+                    g02cRoute=G02cFrucPlateCore.GpuLutTail;
+                    a08LutPrefix=resize.Prefix;
+                    if(hdrToSdr)lutMedia=G04cLutCore.HdrSdrLutMedia();
+                }
                 bool g04cLutDirect=g04cGpu&&G04cLutCore.StandaloneTransportEligible(info,caps,state);
                 // PC LUT+Plate GPU route retains the existing blend and CUDA tail;
                 // explicit CPU/noncanonical PC LUT retains its previously validated transport.
@@ -918,7 +925,7 @@ namespace FilmGrainStudioPreview
             if(!h264&&(g04cDirect||!string.IsNullOrEmpty(lutCompatName))){
                 string route=string.IsNullOrEmpty(lutCompatName)?"off":g04cGpu?"GPU Normalized":"CPU tetrahedral";
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G04c] LUT="+route+
-                    (g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":"existing"))+
+                    (g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":g02cRoute==G02cFrucPlateCore.LutTail||g02cRoute==G02cFrucPlateCore.GpuLutTail?"pending FRUC graph validation":"existing"))+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"")+
                     (a08PlateDirect?(autoFps?"; A08d AUTO cadence unchanged; Plate tail only":"; A08a Resize unchanged; Plate tail only"):"")+
                     (a08AutoLut&&g04cGpu?"; A08e AUTO before GPU Normalized LUT":"")+
@@ -927,7 +934,8 @@ namespace FilmGrainStudioPreview
                     (a08HdrTail?"; A08h HDR -> SDR/Resize/Crop unchanged; Plate tail only":"")+
                     (a14CpuToneTail?"; A14a selected CPU tone map unchanged; Plate tail only":"")+
                     (a08HdrGpuLut&&g04cGpu?"; A08j HDR -> SDR BT.709 TV -> GPU Normalized LUT; Plate CUDA tail":"")+
-                    (a08HdrColorTail&&!(a08HdrGpuLut&&g04cGpu)?"; A08i HDR -> SDR/color/LUT unchanged; Plate tail only":"");
+                    (a08HdrColorTail&&!(a08HdrGpuLut&&g04cGpu)?"; A08i HDR -> SDR/color/LUT unchanged; Plate tail only":"")+
+                    (a09GpuLut&&g04cGpu?"; A09d original FRUC/Resize then GPU Normalized LUT":"");
             }
             if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);

@@ -385,7 +385,7 @@ public static class RlPlateAudit {
    }
    s["FG_FRAME_MODE"]="LETTERBOX";s["FG_RESIZE_CROP_AFTER"]="false";int protectedRoute;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09a bars protected");
    s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;
-   // A09c: preserve existing CPU LUT graph, including explicit GPU preference's existing CPU route.
+   // A09c/d: preserve explicit CPU and unsupported GPU LUT graphs, promote eligible GPU LUT only.
    foreach(string lutTransfer in new[]{"bt709","smpte2084","arib-std-b67"})
    foreach(string lutGeometry in new[]{"OFF","720"})
    foreach(string lutModeFruc in new[]{"CPU","GPU"})
@@ -395,9 +395,17 @@ public static class RlPlateAudit {
     int oldLutRoute,newLutRoute;
     Prop(c,"VulkanP010CudaHevcAvailable",false);var oldFrucLut=FrucPlan(root,input,m,c,s,out oldLutRoute);
     Prop(c,"VulkanP010CudaHevcAvailable",true);var newFrucLut=FrucPlan(root,input,m,c,s,out newLutRoute);
-    Must(oldLutRoute==0&&newLutRoute==5&&stableHdrCube(Graph(oldFrucLut))==stableHdrCube(Graph(newFrucLut)),"A09c actual initial graph "+oldLutRoute+"/"+newLutRoute);
-    string lutInitial=Graph(newFrucLut);
-    Must(lutInitial.Contains("lut3d=")&&lutInitial.Contains("interp=tetrahedral")&&!lutInitial.Contains("lut_type=normalized")&&lutInitial.Contains("libplacebo=w=1280:h=")==(lutGeometry=="720"),"A09c LUT/geometry unchanged");
+    bool gpuFrucLut=lutModeFruc=="GPU";
+    string lutInitial=stableHdrCube(Graph(newFrucLut)),oldLutInitial=stableHdrCube(Graph(oldFrucLut));
+    Must(oldLutRoute==0&&newLutRoute==(gpuFrucLut?6:5),"A09c/d actual initial route "+oldLutRoute+"/"+newLutRoute);
+    if(gpuFrucLut){
+     int oldBoundary=oldLutInitial.IndexOf("format=gbrp16le,setpts=PTS-STARTPTS,",StringComparison.Ordinal);
+     int oldBlend=oldLutInitial.IndexOf("[basevk];",StringComparison.Ordinal),newBlend=lutInitial.IndexOf("[basevk];",StringComparison.Ordinal);
+     Must(oldBoundary>0&&oldBlend>0&&newBlend>0&&lutInitial.StartsWith(oldLutInitial.Substring(0,oldBoundary),StringComparison.Ordinal)&&
+       lutInitial.Substring(newBlend)==oldLutInitial.Substring(oldBlend)&&lutInitial.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&
+       !lutInitial.Contains("lut3d=")&&newFrucLut[newFrucLut.Count-1].Contains("_G")&&newFrucLut[newFrucLut.LastIndexOf("-color_range")+1]=="tv","A09d initial prefix/Plate/signal "+lutInitial);
+    }else Must(lutInitial==oldLutInitial&&lutInitial.Contains("lut3d=")&&lutInitial.Contains("interp=tetrahedral")&&!lutInitial.Contains("lut_type=normalized"),"A09c CPU graph unchanged");
+    Must(lutInitial.Contains("libplacebo=w=1280:h=")==(lutGeometry=="720"),"A09c/d geometry unchanged");
     if(lutTransfer!="bt709"){
      var lutTone=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,"hable",false,"",""});
      lutTone=(List<string>)hdrCore.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{lutTone,"","hable"});
@@ -405,11 +413,20 @@ public static class RlPlateAudit {
     }
     string lutPrior=Graph(newFrucLut);var lutPriorArgs=new List<string>(newFrucLut);
     string lutNotice=(string)applyFruc.Invoke(null,new object[]{newFrucLut,newLutRoute});
-    Must(lutNotice.Contains("A09c Plate -> CUDA")&&Graph(newFrucLut)==lutPrior.Replace(",hwdownload,format=p010le,format=p010le",",hwupload=derive_device=cuda")&&!newFrucLut.Contains("-pix_fmt")&&newFrucLut.Contains("copy"),"A09c tail only "+lutNotice+"\nOLD "+lutPrior+"\nNEW "+Graph(newFrucLut));
-    var badLut=new List<string>(lutPriorArgs);badLut[badLut.IndexOf("-filter_complex")+1]=lutPrior.Replace("interp=tetrahedral","interp=trilinear");string badBefore=Graph(badLut);
-    Must(((string)applyFruc.Invoke(null,new object[]{badLut,newLutRoute})).Contains("Existing transport")&&Graph(badLut)==badBefore&&badLut.Contains("-pix_fmt"),"A09c unexpected LUT graph fallback");
+    Must(lutNotice.Contains(gpuFrucLut?"A09d Plate -> CUDA":"A09c Plate -> CUDA")&&Graph(newFrucLut)==lutPrior.Replace(",hwdownload,format=p010le,format=p010le",",hwupload=derive_device=cuda")&&!newFrucLut.Contains("-pix_fmt")&&newFrucLut.Contains("copy"),"A09c/d tail only "+lutNotice+"\nOLD "+lutPrior+"\nNEW "+Graph(newFrucLut));
+    var badLut=new List<string>(lutPriorArgs);badLut[badLut.IndexOf("-filter_complex")+1]=gpuFrucLut?lutPrior.Replace("lut_type=normalized","lut_type=native"):lutPrior.Replace("interp=tetrahedral","interp=trilinear");string badBefore=Graph(badLut);
+    Must(((string)applyFruc.Invoke(null,new object[]{badLut,newLutRoute})).Contains("Existing transport")&&Graph(badLut)==badBefore&&badLut.Contains("-pix_fmt"),"A09c/d unexpected LUT graph fallback");
    }
    s["FG_RESIZE_MODE"]="720";s["FG_LUT_STRENGTH"]="75";s["FG_LUT_PROCESSING_MODE"]="GPU";
+   Set(m,"ColorTransfer","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");
+   foreach(string protectedRange in new[]{"pc",""}){
+    Set(m,"ColorRange",protectedRange);var protectedLut=FrucPlan(root,input,m,c,s,out protectedRoute);
+    Must(protectedRoute==5&&Graph(protectedLut).Contains("lut3d=")&&!Graph(protectedLut).Contains("lut_type=normalized"),"A09d unverified SDR range retains CPU");
+   }
+   Set(m,"ColorRange","tv");s["FG_LUT_PATH"]=noncanonical;
+   var noncanonicalFruc=FrucPlan(root,input,m,c,s,out protectedRoute);
+   Must(protectedRoute==5&&Graph(noncanonicalFruc).Contains("lut3d=")&&!Graph(noncanonicalFruc).Contains("lut_type=normalized"),"A09d noncanonical retains CPU");
+   s["FG_LUT_PATH"]=lut;
    // A09b: isolate the already verified 10-bit preflight cache for graph planning only.
    // No production bypass and no claim of actual GPU execution.
    string frucTool=Path.Combine(root,"ffmpeg.exe");
@@ -443,7 +460,7 @@ public static class RlPlateAudit {
     s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09b LUT protected");
    }finally{frucDepthCache.Remove(frucDepthKey);}
   }finally{Directory.Delete(root,true);}
-  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
+  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c/d, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
  }
 }
 '@

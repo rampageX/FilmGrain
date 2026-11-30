@@ -88,7 +88,7 @@ namespace FilmGrainStudioPreview
 
     internal static class G02cFrucPlateCore
     {
-        internal const int Standard=0, Tail=1, Both=2, ResizeTail=3, HdrResizeTail=4, LutTail=5;
+        internal const int Standard=0, Tail=1, Both=2, ResizeTail=3, HdrResizeTail=4, LutTail=5, GpuLutTail=6;
         private static string Get(IDictionary<string,string> s,string k)
         {string v;return s!=null&&s.TryGetValue(k,out v)?v??"":"";}
         internal static int Route(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph)
@@ -146,6 +146,21 @@ namespace FilmGrainStudioPreview
         }
         internal static int LutRoute(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize)
         {string reason;return LutRouteWithReason(m,c,s,pw,ph,frame,resize,out reason);}
+        // A09d: the existing FRUC NV12 boundary stays; LUT uses the measured SDR signal.
+        // Explicit full range and unknown SDR signal are not promoted without a matching FRUC color contract.
+        internal static bool GpuLutSignalEligible(MediaProbeInfo m,IDictionary<string,string> s)
+        {
+            return G04cLutCore.WantsGpu(s)&&m!=null&&
+                (m.IsHdr?HdrColorProcessingCore.NvencToSdr(m,s):
+                 G04cLutCore.MediaEligible(m)&&m.ColorRange=="tv"&&m.ColorSpace=="bt709"&&
+                 m.ColorPrimaries=="bt709"&&m.ColorTransfer=="bt709");
+        }
+        internal static bool GpuLutHintEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize)
+        {
+            string canonical;
+            return LutRoute(m,c,s,pw,ph,frame,resize)==LutTail&&GpuLutSignalEligible(m,s)&&
+                G04cLutCore.TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out canonical);
+        }
         internal static string SourceDiagnostic(MediaProbeInfo m)
         {
             if(m==null)return "";
@@ -215,20 +230,23 @@ namespace FilmGrainStudioPreview
                 tail=ReplaceOnce(tail,G04cLutCore.Download,"");
                 tail=ReplaceOnce(tail,",format=p010le[vout]",G04cLutCore.Direct+"[vout]");
             }
-            else if(route==LutTail)
+            else if(route==LutTail||route==GpuLutTail)
             {
+                bool lutBoundary=route==GpuLutTail?
+                    System.Text.RegularExpressions.Regex.IsMatch(head,@"libplacebo=lut=__FGS_G04C_[a-f0-9]+\.cube:lut_type=normalized:format=p010le:colorspace=bt709:range=limited:color_primaries=bt709:color_trc=bt709:peak_detect=0:dithering=none\[basevk\]")&&!head.Contains("lut3d="):
+                    head.Contains("lut3d=")&&head.Contains("interp=tetrahedral")&&head.Contains("format=p010le,hwupload[basevk]");
                 if(!System.Text.RegularExpressions.Regex.IsMatch(head,@"fruc_vulkan=fps=[^,:;]+:perf=(slow|medium|fast):grid=(1|2|4|8),hwdownload,format=nv12,")||
-                    !head.Contains("lut3d=")||!head.Contains("interp=tetrahedral")||!head.Contains("format=p010le,hwupload[basevk]")||
+                    !lutBoundary||
                     !(tail.EndsWith(",hwdownload,format=p010le,format=p010le[vout]",StringComparison.Ordinal)||
                     tail.EndsWith(",hwdownload,format=p010le,format=p010le,select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)',setpts=PTS-STARTPTS[vout]",StringComparison.Ordinal)))
-                    throw new InvalidOperationException("A09c FRUC LUT graph boundary changed.");
+                    throw new InvalidOperationException("FRUC LUT graph boundary changed.");
                 tail=ReplaceOnce(tail,",hwdownload,format=p010le,format=p010le",G04cLutCore.Direct);
             }
             else throw new InvalidOperationException("G02c unknown route.");
             args[fi+1]=head+tail;
             args[di+1]+=G04cLutCore.DirectDeviceFlags;
             args.RemoveRange(pi,2);
-            return "[G02c] "+(route==Both?"FRUC -> Plate -> CUDA":route==ResizeTail?"A09a Plate -> CUDA; FRUC and existing Resize/Crop retained":route==HdrResizeTail?"A09b HDR Plate -> CUDA; P010 FRUC and existing Resize/Crop retained":route==LutTail?"A09c Plate -> CUDA; FRUC and CPU tetrahedral LUT retained":"Plate -> CUDA; FRUC CPU conversion retained")+
+            return "[G02c] "+(route==Both?"FRUC -> Plate -> CUDA":route==ResizeTail?"A09a Plate -> CUDA; FRUC and existing Resize/Crop retained":route==HdrResizeTail?"A09b HDR Plate -> CUDA; P010 FRUC and existing Resize/Crop retained":route==LutTail?"A09c Plate -> CUDA; FRUC and CPU tetrahedral LUT retained":route==GpuLutTail?"A09d Plate -> CUDA; FRUC then GPU Normalized LUT":"Plate -> CUDA; FRUC CPU conversion retained")+
                 "; "+(head.Contains("scale_vulkan=")?"GPU scaling":"same size")+"; disable_multiplane=1; disable_host_image_copy=1.\n";
         }
         private static string ReplaceOnce(string graph,string oldValue,string replacement)

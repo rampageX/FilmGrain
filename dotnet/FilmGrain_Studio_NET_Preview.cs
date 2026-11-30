@@ -2345,7 +2345,8 @@ namespace FilmGrainStudioPreview
                                 state.TryGetValue("FG_INTERPOLATION_ENGINE",out engine)&&engine=="FRUC"&&!media.IsInterlaced;
                             bool frucCurrent=frucSelected&&G02cFrucPlateCore.HintProbeCurrent(hardwareCaps,state,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"));
                             int frucRoute=frucCurrent&&hardwareCaps.FrucAvailable&&IsGrainEnabled()&&frame.Filter.Length==0?
-                                (G02cFrucPlateCore.LutRoute(media,hardwareCaps,state,pw,ph,frame,resize)!=G02cFrucPlateCore.Standard?G02cFrucPlateCore.LutTail:
+                                (G02cFrucPlateCore.GpuLutHintEligible(media,hardwareCaps,state,pw,ph,frame,resize)?G02cFrucPlateCore.GpuLutTail:
+                                G02cFrucPlateCore.LutRoute(media,hardwareCaps,state,pw,ph,frame,resize)!=G02cFrucPlateCore.Standard?G02cFrucPlateCore.LutTail:
                                 resize.Enabled?G02cFrucPlateCore.ResizeRoute(media,hardwareCaps,state,pw,ph,frame,resize):
                                 G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph)):G02cFrucPlateCore.Standard;
                             if(frucSelected&&!frucCurrent)route=UiText("FRUC 能力待确认","FRUC capability pending");
@@ -2356,6 +2357,7 @@ namespace FilmGrainStudioPreview
                                 if(frucRoute==G02cFrucPlateCore.ResizeTail)route+=UiText(" · FRUC/Resize 原路线"," · existing FRUC/Resize");
                                 if(frucRoute==G02cFrucPlateCore.HdrResizeTail)route+=UiText(" · HDR P010 FRUC/Resize 原路线"," · existing HDR P010 FRUC/Resize");
                                 if(frucRoute==G02cFrucPlateCore.LutTail)route+=UiText(" · FRUC/CPU LUT 原路线"," · existing FRUC/CPU LUT");
+                                if(frucRoute==G02cFrucPlateCore.GpuLutTail)route+=UiText(" · FRUC + GPU Normalized LUT"," · FRUC + GPU Normalized LUT");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
                             }
                             else if(cpuToneTail)route=UiText("Plate → CUDA 直通 · CPU Tone Map 原路线","Plate → CUDA direct · existing CPU Tone Map")+
@@ -4884,14 +4886,20 @@ namespace FilmGrainStudioPreview
             if(!TryGetHdrColorPreview(media,out hdrPreview,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
             string previewError,canonical;
             var previewState=BuildBridgeEnvironment(out previewError);
-            bool hdrNormalizedPreview=false;
-            if(previewState!=null&&media.IsHdr&&!hdrPreview){
+            bool hdrNormalizedPreview=false,frucNormalizedPreview=false;
+            if(previewState!=null&&!hdrPreview){
                 CinematicFramePlan frame;ResizePlan resize;
                 if(CinematicFrameCore.TryBuild(media,previewState,out frame,out previewError)&&
-                    ResizeCore.TryBuild(media,previewState,frame,out resize,out previewError,false))
-                    hdrNormalizedPreview=G06cHdrCore.GpuLutPlateEligible(media,hardwareCaps,previewState,frame,resize,false);
+                    ResizeCore.TryBuild(media,previewState,frame,out resize,out previewError,false)){
+                    if(media.IsHdr)hdrNormalizedPreview=G06cHdrCore.GpuLutPlateEligible(media,hardwareCaps,previewState,frame,resize,false);
+                    string frucPlate;int pw,ph;
+                    if(previewState.TryGetValue("FG_HEVC_GRAIN_PATH",out frucPlate)&&!string.IsNullOrEmpty(frucPlate)&&
+                        G02cFrucPlateCore.HintProbeCurrent(hardwareCaps,previewState,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"))&&hardwareCaps.FrucAvailable&&
+                        SharedGrainCore.TryProbePlateDimensions(Path.Combine(config.Get("FFMPEG_DIR"),"ffprobe.exe"),frucPlate,out pw,out ph))
+                        frucNormalizedPreview=G02cFrucPlateCore.GpuLutHintEligible(media,hardwareCaps,previewState,pw,ph,frame,resize);
+                }
             }
-            bool normalizedPreview=previewState!=null&&(G04cLutCore.RouteEligible(media,hardwareCaps,previewState)||hdrNormalizedPreview)&&
+            bool normalizedPreview=previewState!=null&&(G04cLutCore.RouteEligible(media,hardwareCaps,previewState)||hdrNormalizedPreview||frucNormalizedPreview)&&
                 G04cLutCore.WantsGpu(previewState)&&G04cLutCore.TryCanonicalCube(selectedLutPath,100,out canonical);
             using(var window=new NativeLutStrengthPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),selectedLutPath,video,lang.Code,media,hdrPreview,config.Get("TONE_MAP_ALGO"),config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO"))),normalizedPreview)) {
                 AttachOwnedTheme(window,this,log);window.ShowDialog(this);
