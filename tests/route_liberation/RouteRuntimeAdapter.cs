@@ -652,8 +652,8 @@ public static class RouteRuntimeAdapter {
         int gpuLut=g.IndexOf("lut_type=normalized",StringComparison.Ordinal),tone=g.IndexOf("libplacebo=tonemapping=hable:",StringComparison.Ordinal),interp=g.IndexOf("fruc_vulkan=",StringComparison.Ordinal);
         int hdrTone=fruc?tone:g.IndexOf("tonemap=tonemap=mobius",StringComparison.Ordinal);
         int delete=g.IndexOf("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",StringComparison.Ordinal);
-        if(hdrAv1&&(hdrTone<0||delete<=hdrTone||hook<=delete||(fruc&&(interp<=delete||hook<=interp))||!g.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]",StringComparison.Ordinal)))
-            throw new InvalidOperationException("AV1 converted HDR actual tone/clock graph differs; encoding NOT_RUN");
+        if(hdrAv1&&(hdrTone<0||delete<=hdrTone||hook<=delete||(fruc&&(interp<=delete||hook<=interp))||!g.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS"+(fruc?"":",setpts=PTS-STARTPTS")+"[vout]",StringComparison.Ordinal)))
+            throw new InvalidOperationException("AV1 converted HDR actual tone/clock graph differs; encoding NOT_RUN: "+g);
         if((grade?(lut<0||lut>=hook||!g.Contains("interp=tetrahedral")||gpuLut>=0||!command.Contains("_CC_")):lut>=0)||
            (hdrGrade?(tone<0||interp<=tone||gpuLut<=interp||hook<=gpuLut||!g.Contains("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")||!g.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")||!outputName.Contains("_CC_")||!outputName.EndsWith("_G_SDR_Hable.mkv",StringComparison.Ordinal)):gpuLut>=0)||
            (av1&&(!tokens.Contains("ivf")||!tokens.Contains("-highbitdepth")||(fruc?(!tokens.Contains("-enc_time_base:v")||!tokens.Contains("passthrough")||tokens.Contains("-r")||!g.Contains("format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:")||!g.EndsWith(hdrAv1?",hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]":",hwupload=derive_device=cuda[vout]")):!g.EndsWith(",setpts=PTS-STARTPTS[vout]"))))||

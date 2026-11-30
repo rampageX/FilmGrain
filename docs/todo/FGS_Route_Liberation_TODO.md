@@ -655,3 +655,5 @@
 - R05c N8Q2：仅 progressive HDR→SDR 普通及 FRUC AV1 Digital Grain（非 HDR Preserve）。复用 R04f 已验收转换、G06c 资格与 BT.709 TV synthetic media；实际 merged encode / merged FRUC 接入已验证 AV1 IVF/remux；识别 AV1 video-only setpts 尾部以保留 Vulkan interop flags；L1 验证 PQ/HLG、CPU/Vulkan Hable 两种实际 merge 图和 HDR Preserve 负例；L2 待验，L3 NOT_RUN。
 
 - R05c N8Q2 L2 PASS：Windows run 46379271360；Artifact 15357617683 SHA256 35e5ac4676c16418cdf88b404c5508e4eb55f887fd58a2661da52b17d48d656e。R05d J6P3 生产代码不变；测试器增加真实 merged Hable Vulkan→FRUC→Digital Grain→AV1 与 Mobius CPU→Digital Grain→AV1 两例，实际 observer 复用生产 MergeFrucArguments/MergeEncodeArguments，验证 HDR metadata 删除、时钟、P010 CUDA、IVF/remux、音频和 PTS；复用同一 HLG 短片，首次画面门后自动继续第二例。L2 待验，L3 NOT_RUN。
+
+- R05d Windows CI 46379712764 在新 observer 自检失败，生产 R05c L2 不受影响；普通 AV1 原 NormalizeVideoOnly + HDR MergeEncodeArguments 各保留一次 video-only PTS 归零。R05e T4M8 仅验收断言及相应真实 graph fixture 修正：FRUC 一次归零，普通合并两次；失败打印完整图，生产代码不变。L2 待验。

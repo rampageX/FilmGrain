@@ -209,7 +209,7 @@ def actual_route(log, expected):
         if hdr_av1:
             tone_at=tone if fruc else cmd.find("tonemap=tonemap=mobius")
             delete=cmd.find("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")
-            if not 0<=tone_at<delete<hook or (fruc and not delete<cmd.find("fruc_vulkan=")<hook) or "hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]" not in cmd:
+            if not 0<=tone_at<delete<hook or (fruc and not delete<cmd.find("fruc_vulkan=")<hook) or ("hwupload=derive_device=cuda,setpts=PTS-STARTPTS"+("" if fruc else ",setpts=PTS-STARTPTS")+"[vout]") not in cmd:
                 raise ValueError("AV1 merged HDR tone/clock differs")
         if not hdr_grade and normalized>=0:
             raise ValueError("unexpected R04 normalized LUT")
