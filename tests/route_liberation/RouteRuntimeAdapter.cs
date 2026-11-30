@@ -636,11 +636,14 @@ public static class RouteRuntimeAdapter {
              !command.Contains("tonemap=tonemap=mobius")))
             throw new InvalidOperationException("R03 actual prepared grade route differs; encoding NOT_RUN");
     }
-    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1"||route=="r04-av1-fruc"||route=="r04-av1-hdr"||route=="r04-av1-hdr-fruc"||route=="r04-av1-grade-cpu"||route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-cpu"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc";}
+    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1"||route=="r04-av1-fruc"||route=="r04-av1-hdr"||route=="r04-av1-hdr-fruc"||route=="r04-av1-grade-cpu"||route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-cpu"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc";}
     static void CheckR04DigitalCommand(string command,string route){
         bool h264=route.StartsWith("r04-h264"),fruc=route.EndsWith("-fruc"),grade=route=="r04-hevc-grade"||route=="r04-av1-grade-cpu"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-resize-grade-cpu",hdrGrade=route=="r04-hdr-grade-fruc",av1=route.StartsWith("r04-av1");
-        bool hdrAv1=route.StartsWith("r04-av1-hdr"),gpuAv1Grade=route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc";
+        bool hdrAv1=route.StartsWith("r04-av1-hdr"),gpuAv1Grade=route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc";
         bool resized=route.Contains("-resize-");
+        bool standaloneCrop=route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc";
+        string cropFilter=standaloneCrop?",crop=w=1904:h=1056:x=8:y=12:exact=1":"";
+        string grainTail="format=yuv420p"+cropFilter+",hwupload,libplacebo=format=p010le:";
         var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
         int fi=tokens.IndexOf("-filter_complex"),ci=tokens.IndexOf("-c:v");
         if(fi<0||fi+1>=tokens.Count||ci<0||ci+1>=tokens.Count||tokens[ci+1]!=(av1?"av1_nvenc":h264?"h264_nvenc":"hevc_nvenc")||tokens.Contains("-pix_fmt"))
@@ -660,12 +663,13 @@ public static class RouteRuntimeAdapter {
             int cropAt=g.IndexOf(exact,StringComparison.Ordinal);
             if(cropAt<=scale||cropAt>=gpuLut||g.Contains("drawbox="))throw new InvalidOperationException("AV1 post-resize crop/chroma order differs; encoding NOT_RUN: "+g);
         }
+        if(standaloneCrop&&(g.IndexOf(cropFilter,StringComparison.Ordinal)<=gpuLut||g.IndexOf(cropFilter,StringComparison.Ordinal)>=hook||scale>=0||g.Contains("drawbox=")))throw new InvalidOperationException("AV1 standalone crop must follow LUT and 8-bit conversion; encoding NOT_RUN: "+g);
         if(hdrAv1&&(hdrTone<0||delete<=hdrTone||hook<=delete||(grade&&lut<=delete)||(fruc&&(interp<=delete||hook<=interp))||!g.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS"+(fruc?"":",setpts=PTS-STARTPTS")+"[vout]",StringComparison.Ordinal)))
             throw new InvalidOperationException("AV1 converted HDR actual tone/clock graph differs; encoding NOT_RUN: "+g);
         if((grade?(lut<0||lut>=hook||!g.Contains("interp=tetrahedral")||gpuLut>=0||(!av1&&!command.Contains("_CC_"))):lut>=0)||
-           (hdrGrade?(tone<0||interp<=tone||gpuLut<=interp||hook<=gpuLut||!g.Contains("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")||!g.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")||!outputName.Contains("_CC_")||!outputName.EndsWith("_G_SDR_Hable.mkv",StringComparison.Ordinal)):gpuAv1Grade?(interp<0||gpuLut<=interp||hook<=gpuLut||!g.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")):gpuLut>=0)||
+           (hdrGrade?(tone<0||interp<=tone||gpuLut<=interp||hook<=gpuLut||!g.Contains("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")||!g.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")||!outputName.Contains("_CC_")||!outputName.EndsWith("_G_SDR_Hable.mkv",StringComparison.Ordinal)):gpuAv1Grade?(interp<0||gpuLut<=interp||hook<=gpuLut||!g.Contains("hwdownload,format=p010le,"+grainTail)):gpuLut>=0)||
            (av1&&(!tokens.Contains("ivf")||!tokens.Contains("-highbitdepth")||(fruc?(!tokens.Contains("-enc_time_base:v")||!tokens.Contains("passthrough")||tokens.Contains("-r")||!g.Contains(resized?"format=yuv420p,settb=expr=1/1000,format=yuv420p10le,":gpuAv1Grade?"format=yuv420p,settb=expr=1/1000,format=p010le,":"format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:")||!g.EndsWith(hdrAv1?",hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]":",hwupload=derive_device=cuda[vout]")):!g.EndsWith(",setpts=PTS-STARTPTS[vout]"))))||
-           hook<0||cuda<=hook||!g.Contains("format=yuv420p,hwupload,libplacebo=format=p010le:")||
+           hook<0||cuda<=hook||!g.Contains(grainTail)||
            g.Contains("fruc_vulkan=")!=fruc||g.Contains("scale_cuda=format=nv12")!=h264||
            (fruc?g.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>hook||!g.Contains("hwdownload,format=nv12,"):!hdrAv1&&g.Contains("hwdownload"))||
            g.IndexOf("hwdownload",hook,StringComparison.Ordinal)>=0||!command.Contains("disable_multiplane=1,disable_host_image_copy=1"))
@@ -757,6 +761,12 @@ public static class RouteRuntimeAdapter {
         foreach(string bad in new[]{resizeGpuCommand,croppedCommand.Replace("format=yuv444p10le,crop=","crop="),croppedCommand.Replace("x=7:y=11","x=8:y=12")}){
             bool rejected=false;try{CheckR04DigitalCommand(bad,"r04-av1-hdr-resize-grade-crop-gpu-fruc");}catch(InvalidOperationException){rejected=true;}
             if(!rejected)throw new Exception("AV1 Crop negative fixture accepted");
+        }
+        string standaloneCommand=hdrGpuCommand.Replace("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:","hwdownload,format=p010le,format=yuv420p,crop=w=1904:h=1056:x=8:y=12:exact=1,hwupload,libplacebo=format=p010le:");
+        CheckR04DigitalCommand(standaloneCommand,"r04-av1-hdr-grade-standalone-crop-gpu-fruc");
+        foreach(string bad in new[]{hdrGpuCommand,standaloneCommand.Replace("x=8:y=12","x=9:y=12"),standaloneCommand.Replace("format=yuv420p,crop=w=1904:h=1056:x=8:y=12:exact=1","crop=w=1904:h=1056:x=8:y=12:exact=1,format=yuv420p")}){
+            bool rejected=false;try{CheckR04DigitalCommand(bad,"r04-av1-hdr-grade-standalone-crop-gpu-fruc");}catch(InvalidOperationException){rejected=true;}
+            if(!rejected)throw new Exception("AV1 standalone Crop negative fixture accepted");
         }
         Console.WriteLine("PASS R05/R06 AV1 FRUC, merged HDR, Resize/Crop and grade observers (no GPU)");
     }
@@ -853,6 +863,10 @@ public static class RouteRuntimeAdapter {
         if(expectRoute=="r04-av1-hdr-resize-grade-crop-gpu-fruc"){
             state["FG_CINEMATIC_FRAME"]="1";state["FG_FRAME_MODE"]="CROP";state["FG_CINEMATIC_BARS"]="0";
             state["FG_RESIZE_CROP_AFTER"]="true";state["FG_RESIZE_CROP_MARGINS"]="7,11,9,13";
+        }
+        if(expectRoute=="r04-av1-hdr-grade-standalone-crop-gpu-fruc"){
+            state["FG_CINEMATIC_FRAME"]="1";state["FG_FRAME_MODE"]="CROP";state["FG_CINEMATIC_BARS"]="0";
+            state["FG_CROP_MARGINS"]="8,12,8,12";state["FG_RESIZE_CROP_AFTER"]="false";
         }
         if(frucDigital){
             state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";

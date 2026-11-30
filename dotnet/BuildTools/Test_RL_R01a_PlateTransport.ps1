@@ -322,7 +322,7 @@ public static class RlPlateAudit {
    foreach(string avTransfer in new[]{"smpte2084","arib-std-b67"})
    foreach(bool avHdrFruc in new[]{false,true})
    foreach(bool avHdrResize in new[]{false,true})
-   foreach(string avCrop in avHdrResize&&avHdrFruc?new[]{"OFF","PRE","POST"}:new[]{"OFF"}){
+   foreach(string avCrop in avHdrResize?(avHdrFruc?new[]{"OFF","PRE","POST"}:new[]{"OFF"}):new[]{"OFF","STANDALONE"}){
     Set(m,"ColorTransfer",avTransfer);
     avHdrGrade["FG_RESIZE_MODE"]=avHdrResize?"720":"OFF";avHdrGrade["FG_RESIZE_ALGORITHM"]="LANCZOS";
     avHdrGrade["FG_CINEMATIC_FRAME"]=avCrop=="OFF"?"0":"1";avHdrGrade["FG_FRAME_MODE"]="CROP";avHdrGrade["FG_RESIZE_CROP_AFTER"]=avCrop=="POST"?"true":"false";
@@ -344,18 +344,19 @@ public static class RlPlateAudit {
      int ahDelete=ahGraph.IndexOf("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",StringComparison.Ordinal),ahLut=ahGraph.IndexOf(avHdrFruc?"lut_type=normalized":"lut3d=",StringComparison.Ordinal),ahHook=ahGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
      Must(ahDelete>=0&&ahLut>ahDelete&&ahHook>ahLut,"AV1 HDR grade processing order "+ahGraph);
      Must(ahGraph.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS"+(avHdrFruc?"":",setpts=PTS-STARTPTS")+"[vout]",StringComparison.Ordinal)&&ahMerged[ahMerged.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&!ahMerged.Contains("-pix_fmt")&&ahMerged.Contains("ivf")&&ahMerged.Contains("-highbitdepth")&&ahMerged[ahMerged.LastIndexOf("-color_trc")+1]=="bt709"&&ahMerged[ahMerged.LastIndexOf("-color_range")+1]=="tv","AV1 HDR grade IVF/SDR transport");
-     Must(avHdrFruc?ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>ahDelete&&ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<ahLut&&ahGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")&&ahMerged.Contains("-enc_time_base:v"):ahGraph.Contains("interp=tetrahedral")&&!ahGraph.Contains("fruc_vulkan="),"AV1 HDR grade cadence and 8-bit boundary");
+     Must(avHdrFruc?ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>ahDelete&&ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<ahLut&&ahGraph.Contains("hwdownload,format=p010le,format=yuv420p"+(avCrop=="STANDALONE"?",crop=w=1904:h=1056:x=8:y=12:exact=1":"")+",hwupload,libplacebo=format=p010le:")&&ahMerged.Contains("-enc_time_base:v"):ahGraph.Contains("interp=tetrahedral")&&!ahGraph.Contains("fruc_vulkan="),"AV1 HDR grade cadence and 8-bit boundary");
      Must(((IList<string>)Read(ahReq,"OutputFiles"))[0].EndsWith(avHdrFruc?"_G_SDR_Hable.mkv":"_C_SDR_Mobius.mkv",StringComparison.Ordinal),"AV1 HDR grade output naming");
      int ahScale=ahGraph.IndexOf(avCrop=="PRE"?"libplacebo=w=1280:h=710":"libplacebo=w=1280:h=720",StringComparison.Ordinal);
-     int ahCrop=ahGraph.IndexOf(avCrop=="PRE"?"crop=w=1904:h=1056:x=8:y=12:exact=1":"crop=w=1264:h=696:x=7:y=11:exact=1",StringComparison.Ordinal);
-     if(avCrop!="OFF")Must(ahCrop>ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)&&ahCrop<ahLut&&(avCrop=="PRE"?ahCrop<ahScale:ahCrop>ahScale&&ahGraph.Contains("format=yuv444p10le,crop=w=1264:h=696:x=7:y=11:exact=1,format=yuv420p10le")),"AV1 consumed crop geometry and chroma order");
+     int ahCrop=ahGraph.IndexOf(avCrop=="PRE"||avCrop=="STANDALONE"?"crop=w=1904:h=1056:x=8:y=12:exact=1":"crop=w=1264:h=696:x=7:y=11:exact=1",StringComparison.Ordinal);
+     if(avCrop=="STANDALONE")Must(ahCrop>ahLut&&ahCrop<ahHook&&ahGraph.Contains("format=yuv420p,crop=w=1904:h=1056:x=8:y=12:exact=1,hwupload,libplacebo=format=p010le:"),"AV1 standalone crop retains post-LUT 8-bit order");
+     if(avCrop=="PRE"||avCrop=="POST")Must(ahCrop>ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)&&ahCrop<ahLut&&(avCrop=="PRE"?ahCrop<ahScale:ahCrop>ahScale&&ahGraph.Contains("format=yuv444p10le,crop=w=1264:h=696:x=7:y=11:exact=1,format=yuv420p10le")),"AV1 consumed crop geometry and chroma order");
      Must(avHdrResize?(ahScale>ahDelete&&ahScale<ahLut&&(!avHdrFruc||ahScale>ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal))&&ahGraph.Contains("setsar=1")):ahScale<0,"AV1 HDR grade Resize order");
      bool ahHookFile=false;
      foreach(string tempFile in (IList<string>)Read(ahReq,"TemporaryFiles")){
       Must(!tempFile.EndsWith("_fruc.mkv")&&!tempFile.EndsWith("_hdr2sdr.mkv"),"Unexpected HDR/FRUC workfile");
       if(Path.GetFileName(tempFile).StartsWith("__FGS_G05D_",StringComparison.Ordinal)){
        ahHookFile=true;string shader=File.ReadAllText(tempFile);
-       Must(shader.Contains(avCrop=="POST"?"//!WIDTH 1264":avHdrResize?"//!WIDTH 1280":"//!WIDTH 1920")&&shader.Contains(avCrop=="POST"?"//!HEIGHT 928":avCrop=="PRE"?"//!HEIGHT 948":avHdrResize?"//!HEIGHT 960":"//!HEIGHT 1440"),"AV1 Digital Grain actual geometry shader");
+       Must(shader.Contains(avCrop=="POST"?"//!WIDTH 1264":avCrop=="STANDALONE"?"//!WIDTH 1904":avHdrResize?"//!WIDTH 1280":"//!WIDTH 1920")&&shader.Contains(avCrop=="POST"?"//!HEIGHT 928":avCrop=="PRE"?"//!HEIGHT 948":avCrop=="STANDALONE"?"//!HEIGHT 1408":avHdrResize?"//!HEIGHT 960":"//!HEIGHT 1440"),"AV1 Digital Grain actual geometry shader");
       }
      }
      Must(ahHookFile,"AV1 Digital Grain staged shader missing");
@@ -364,8 +365,8 @@ public static class RlPlateAudit {
    // A remaining crop or bars must never be treated as a consumed crop.
    avHdrGrade["FG_CINEMATIC_FRAME"]="1";avHdrGrade["FG_FRAME_MODE"]="LETTERBOX";avHdrGrade["FG_RESIZE_CROP_AFTER"]="true";
    Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 FRUC bars retain previous graph");
-   avHdrGrade["FG_FRAME_MODE"]="CROP";avHdrGrade["FG_RESIZE_CROP_AFTER"]="false";avHdrGrade["FG_RESIZE_MODE"]="OFF";
-   Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 FRUC independent crop retains previous graph");
+   avHdrGrade["FG_RESIZE_CROP_AFTER"]="false";avHdrGrade["FG_RESIZE_MODE"]="OFF";
+   Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 standalone bars retain previous graph");
    avHdrGrade["FG_CINEMATIC_FRAME"]="0";avHdrGrade.Remove("FG_FRAME_MODE");avHdrGrade.Remove("FG_CROP_MARGINS");avHdrGrade.Remove("FG_RESIZE_CROP_AFTER");avHdrGrade.Remove("FG_RESIZE_CROP_MARGINS");
    avHdrGrade["FG_SVP_INTERPOLATE"]="0";avHdrGrade["FG_LUT_PROCESSING_MODE"]="CPU";avHdrGrade["FG_RESIZE_MODE"]="OFF";
    Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 HDR grade capability guard");Prop(c,"VulkanP010CudaHevcAvailable",true);

@@ -151,6 +151,7 @@ namespace FilmGrainStudioPreview
             catch (Exception ex) { reason = "cannot create output directory: " + ex.Message; return false; }
 
             string digitalReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
+            string digitalCrop=G05dDigitalGrainCore.StandaloneAv1Crop(state,frame,resize)?frame.Filter:"";
             bool digitalCandidate=grainEnabled&&proceduralGrain&&digitalReason==""&&pixelPercent==100&&resizeBars.Length==0&&colorFilter==resize.Prefix&&deinterlaceFilter.Length==0;
             bool digitalLut=digitalCandidate&&!string.IsNullOrEmpty(Get(state,"FG_LUT_PATH"));
             string digitalCubeText="";
@@ -320,17 +321,17 @@ namespace FilmGrainStudioPreview
                 string defaults=G05dDigitalGrainCore.DefaultSignal(digitalMedia);
                 if(digitalGpuLut){
                     string prefix=resize.Prefix+G04cLutCore.NormalizedFilter(digitalCubeName,digitalMedia)+G04cLutCore.Download+",";
-                    pixelFull=G05dDigitalGrainCore.Graph(prefix,digitalHookName,false);
-                    pixelClean="[0:v:0]"+prefix+"format=yuv420p,format=p010le[vout]";
-                    filterGraph=G05dDigitalGrainCore.EncoderGraph(prefix,digitalHookName,false);
+                    pixelFull=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,false,digitalCrop);
+                    pixelClean="[0:v:0]"+prefix+"format=yuv420p"+digitalCrop+",format=p010le[vout]";
+                    filterGraph=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,true,digitalCrop);
                 }else if(digitalLut){
-                    pixelFull=G05dDigitalGrainCore.Av1LutGraph(filterGraph,digitalHookName,false);
-                    filterGraph=G05dDigitalGrainCore.Av1LutGraph(filterGraph,digitalHookName,true);
+                    pixelFull=G05dDigitalGrainCore.Av1LutGraphWithCrop(filterGraph,digitalHookName,false,digitalCrop);
+                    filterGraph=G05dDigitalGrainCore.Av1LutGraphWithCrop(filterGraph,digitalHookName,true,digitalCrop);
                 }else{
                     string prefix=defaults+resize.Prefix;
-                    pixelFull=G05dDigitalGrainCore.Graph(prefix,digitalHookName,false);
-                    pixelClean="[0:v:0]"+prefix+"format=yuv420p,format=p010le[vout]";
-                    filterGraph=G05dDigitalGrainCore.EncoderGraph(prefix,digitalHookName,false);
+                    pixelFull=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,false,digitalCrop);
+                    pixelClean="[0:v:0]"+prefix+"format=yuv420p"+digitalCrop+",format=p010le[vout]";
+                    filterGraph=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,true,digitalCrop);
                 }
             }
             bool hdrStaticStream=hdrPreserve && NvencHdr10StreamCore.HasSourceHdr10(info);
@@ -408,7 +409,7 @@ namespace FilmGrainStudioPreview
 
             if(digitalDirect){
                 int strength;if(!int.TryParse(Get(state,"FG_PROC_STRENGTH"),NumberStyles.Integer,CultureInfo.InvariantCulture,out strength))strength=55;
-                try{File.WriteAllText(digitalHookPath,G05dDigitalGrainCore.Shader(digitalMedia,resize.Enabled?resize.Width:info.Width,resize.Enabled?resize.Height:info.Height,strength),Encoding.ASCII);if(digitalGpuLut)File.WriteAllText(digitalCubePath,digitalCubeText,Encoding.ASCII);}
+                try{File.WriteAllText(digitalHookPath,G05dDigitalGrainCore.Shader(digitalMedia,resize.Enabled?resize.Width:digitalCrop.Length>0?frame.ActiveWidth:info.Width,resize.Enabled?resize.Height:digitalCrop.Length>0?frame.ActiveHeight:info.Height,strength),Encoding.ASCII);if(digitalGpuLut)File.WriteAllText(digitalCubePath,digitalCubeText,Encoding.ASCII);}
                 catch(IOException ex){TryDelete(digitalHookPath);TryDelete(digitalCubePath);TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 Digital Grain assets: "+ex.Message;return false;}
                 catch(UnauthorizedAccessException ex){TryDelete(digitalHookPath);TryDelete(digitalCubePath);TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 Digital Grain assets: "+ex.Message;return false;}
             }
@@ -1368,10 +1369,11 @@ namespace FilmGrainStudioPreview
             // The caller has qualified actual Resize geometry and retains its original prefix.
             qualified["FG_RESIZE_MODE"]="OFF";
             // Only bypass the old cinematic-frame gate for a real crop already consumed by ResizeCore.
-            // Remaining crop-only filters, bars and subtitle/other effects keep the existing workfile route.
-            if(frame!=null&&resize!=null&&resize.Enabled&&frame.Filter.Length==0&&!frame.CinematicBars&&
+            // Standalone crop is also admitted, preserving its separate post-LUT 8-bit order.
+            // Bars and subtitle/other effects keep the existing workfile route.
+            if(G05dDigitalGrainCore.StandaloneAv1Crop(state,frame,resize)||(frame!=null&&resize!=null&&resize.Enabled&&frame.Filter.Length==0&&!frame.CinematicBars&&
                 Get(state,"FG_CINEMATIC_FRAME")=="1"&&Get(state,"FG_FRAME_MODE")=="CROP"&&Get(state,"FG_CINEMATIC_BARS")!="1"&&
-                (resize.Prefix.StartsWith("crop=",StringComparison.Ordinal)||resize.Prefix.IndexOf(",crop=",StringComparison.Ordinal)>=0))
+                (resize.Prefix.StartsWith("crop=",StringComparison.Ordinal)||resize.Prefix.IndexOf(",crop=",StringComparison.Ordinal)>=0)))
                 qualified["FG_CINEMATIC_FRAME"]="0";
             if(ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive)qualified["FG_COLOR_ENABLED"]="0";
             return FrucEncodeSource(info,qualified,sfe,false,false);

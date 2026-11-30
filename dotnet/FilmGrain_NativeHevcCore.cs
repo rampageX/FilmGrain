@@ -1922,6 +1922,14 @@ namespace FilmGrainStudioPreview
     {
         private static string Get(IDictionary<string,string> s,string k)
         { string v; return s!=null&&s.TryGetValue(k,out v)?v??"":""; }
+        // AV1's existing standalone crop follows its 8-bit base/LUT conversion.
+        // Do not consume bars, Resize-owned crop, or any other post-processing filter.
+        internal static bool StandaloneAv1Crop(IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        {
+            return Get(s,"FG_MODE")=="AV1"&&frame!=null&&resize!=null&&!resize.Enabled&&!frame.CinematicBars&&
+                Get(s,"FG_CINEMATIC_FRAME")=="1"&&Get(s,"FG_CINEMATIC_BARS")!="1"&&string.Equals(Get(s,"FG_FRAME_MODE"),"CROP",StringComparison.OrdinalIgnoreCase)&&
+                frame.Filter.StartsWith(",crop=",StringComparison.Ordinal)&&frame.Filter.IndexOf(',',1)<0;
+        }
         internal static string RouteReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
             if(m==null||!m.HasVideo||frame==null||resize==null)return "media/geometry pending";
@@ -1945,7 +1953,8 @@ namespace FilmGrainStudioPreview
             if((av1||h264||fruc)&&!c.VulkanP010CudaHevcAvailable)return "Vulkan P010/CUDA capability pending/unavailable";
             if(Get(s,"FG_GPU_DECODE")=="1"||Get(s,"FG_HWD_BACKEND")!="")return "hardware decode graph retained";
             string border=Get(s,"FG_FILM_BORDER_MODE");
-            if((border!=""&&border!="OFF")||Get(s,"FG_SUBTITLE")=="1"||!string.IsNullOrEmpty(frame.Filter))
+            bool standaloneCrop=av1&&StandaloneAv1Crop(s,frame,resize);
+            if((border!=""&&border!="OFF")||Get(s,"FG_SUBTITLE")=="1"||(!string.IsNullOrEmpty(frame.Filter)&&!standaloneCrop))
                 return "post-grain processing graph retained";
             int lutStrength;bool lutOff=int.TryParse(Get(s,"FG_LUT_STRENGTH"),out lutStrength)&&lutStrength==0;
             string lut=Get(s,"FG_LUT_PATH");
@@ -1954,7 +1963,7 @@ namespace FilmGrainStudioPreview
                 if(!LutEligible(converted?SdrMedia(m):m,c)||(!lutOff&&lut!=""&&!File.Exists(lut))||Get(s,"FG_COLOR_ENABLED")=="1"&&!grade)
                     return "LUT/color-grade graph retained";
             }
-            int w=resize.Enabled?resize.Width:m.Width,h=resize.Enabled?resize.Height:m.Height;
+            int w=resize.Enabled?resize.Width:standaloneCrop?frame.ActiveWidth:m.Width,h=resize.Enabled?resize.Height:standaloneCrop?frame.ActiveHeight:m.Height;
             if(w<4||h<4||((w|h)&1)!=0)return "P010 plane dimensions incompatible";
             // No gate on source codec/depth, SAR, fps, range, matrix or missing tags.
             return "";
@@ -2029,13 +2038,20 @@ namespace FilmGrainStudioPreview
             graph=prefix+graph.Substring(start.Length);
             return direct&&h264?graph.Substring(0,graph.Length-6)+",scale_cuda=format=nv12[vout]":graph;
         }
+        internal static string Av1Graph(string prefix,string simpleName,bool direct,string crop)
+        {
+            string graph=Graph(prefix,simpleName,direct);
+            return string.IsNullOrEmpty(crop)?graph:graph.Insert("[0:v:0]".Length+prefix.Length+"format=yuv420p".Length,crop);
+        }
         internal static string Av1LutGraph(string existing,string simpleName,bool direct)
+        {return Av1LutGraphWithCrop(existing,simpleName,direct,"");}
+        internal static string Av1LutGraphWithCrop(string existing,string simpleName,bool direct,string crop)
         {
             const string boundary="[baseout];[baseout]split=4[seed][masksrc][base][blacksrc];";
             int at=existing.IndexOf(boundary,StringComparison.Ordinal);
             if(at<0||at!=existing.LastIndexOf(boundary,StringComparison.Ordinal))throw new InvalidOperationException("AV1 Digital Grain LUT boundary changed");
             string prefix=existing.Substring(0,at);
-            if(!prefix.StartsWith("[0:v:0]",StringComparison.Ordinal)||!prefix.Contains("lut3d=")||!prefix.EndsWith(",format=yuv420p",StringComparison.Ordinal))throw new InvalidOperationException("AV1 Digital Grain expected existing CPU LUT/8-bit boundary");
+            if(!prefix.StartsWith("[0:v:0]",StringComparison.Ordinal)||!prefix.Contains("lut3d=")||!prefix.EndsWith(",format=yuv420p"+crop,StringComparison.Ordinal))throw new InvalidOperationException("AV1 Digital Grain expected existing CPU LUT/8-bit/crop boundary");
             return prefix+Graph("",simpleName,direct).Substring("[0:v:0]format=yuv420p".Length);
         }
         internal static bool IsEncoderGraph(string graph)

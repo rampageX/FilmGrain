@@ -21,7 +21,7 @@ class RuntimeTests(unittest.TestCase):
         expected={"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"} | R03_GRADE | R04_DIGITAL
         self.assertEqual(actual,expected)
         for route in sorted(expected):
-            grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc"}
+            grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc"}
             row={"id":"route","source":"x.mkv","label":"candidate","expect_route":route}
             if route.startswith("plate-") or route.startswith("lut-plate-") or route.startswith("r03-"):
                 row["plate"]="p.mov"
@@ -210,6 +210,22 @@ class RuntimeTests(unittest.TestCase):
         log="[Color grade] 33³ composed LUT\n[RL R04] pre-encode actual prepared graph PASS: "+route+"\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 "+graph+" -highbitdepth 1 -enc_time_base:v 1/100 -fps_mode:v passthrough -f ivf out.ivf"
         self.assertEqual(actual_route(log,route),"R04_DIGITAL_AV1_FRUC_GPU_GRADE_HDR_SDR_RESIZE_CROP_DIRECT")
         for bad in [log.replace(exact,""),log.replace("format=yuv444p10le,crop=","crop="),log.replace("x=7:y=11","x=8:y=12")]:
+            with self.assertRaises(ValueError):actual_route(bad,route)
+
+    def test_r06_av1_standalone_crop(self):
+        route="r04-av1-hdr-grade-standalone-crop-gpu-fruc"
+        source=sample("hevc","yuv420p10le")
+        source["streams"][0].update(color_transfer="arib-std-b67",color_primaries="bt2020",color_space="bt2020nc",avg_frame_rate="50/1",nb_read_frames="400",sample_aspect_ratio="1:1")
+        output=sample("av1","yuv420p10le")
+        output["streams"][0].update(width=1904,height=1056,avg_frame_rate="100/1",nb_read_frames="800",time_base="1/1000",sample_aspect_ratio="1:1")
+        self.assertEqual(verify(source,output,True,route)["format_and_frame_count"],"PASS")
+        output["streams"][0]["width"]=1920
+        with self.assertRaises(ValueError):verify(source,output,True,route)
+        crop=",crop=w=1904:h=1056:x=8:y=12:exact=1"
+        graph="libplacebo=tonemapping=hable:color_trc=bt709,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,fruc_vulkan=,hwdownload,format=nv12,format=yuv420p,settb=expr=1/1000,format=p010le,setparams=range=limited,hwupload,libplacebo=lut=test.cube:lut_type=normalized,hwdownload,format=p010le,format=yuv420p"+crop+",hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_x.hook,hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]"
+        log="[Color grade] 33³ composed LUT\n[RL R04] pre-encode actual prepared graph PASS: "+route+"\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 "+graph+" -highbitdepth 1 -enc_time_base:v 1/100 -fps_mode:v passthrough -f ivf out.ivf"
+        self.assertEqual(actual_route(log,route),"R04_DIGITAL_AV1_FRUC_GPU_GRADE_HDR_SDR_CROP_DIRECT")
+        for bad in [log.replace(crop,""),log.replace("x=8:y=12","x=9:y=12"),log.replace("format=yuv420p"+crop,crop[1:]+",format=yuv420p")]:
             with self.assertRaises(ValueError):actual_route(bad,route)
 
     def test_sar(self):
