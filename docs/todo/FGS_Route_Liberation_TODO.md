@@ -636,3 +636,5 @@
 - R04f B6M2 L2 PASS：Windows run 46360556200、Artifact 15349299465 SHA256 7a060829dbc2dfd518a446588b237680583312d1af44b9ae344e284807491452；L3 NOT_RUN。
 - R04g V8J5 L2 PASS：Windows run 46360861869、Artifact 15350405847 SHA256 3136d4bdfe03b92cf42dc55c67cb7d8ce98cedda03aefda3c2da160c74d95c2e；L3 NOT_RUN。
 - R04h T9N4：统一 R04 GPU 运行器新增 HLG→Vulkan Hable→FRUC→GPU normalized composed LUT→原 8bit Digital Grain→HEVC 及 AV1 ordinary Main10 IVF/remux；真实 PreparedObserver 检查以及独立输出和音频/PTS核对。单批次使用已有 HLG50、1080p BT.709 TV CFR SDR 及 VEL Warm Film LUT；各 stream copy 8秒一次，首例 HDR复杂路线自动通过后仅一次视觉门，随后同 SDR 片 H264+FRUC、HEVC CPU composed LUT、AV1 Main10。只需 RTX4080，不重测 Plate 或已验收 K8T5；回传单 Results ZIP。候选 L2 待验、L3 NOT_RUN。
+
+- R04i U6D3：AV1 数字颗粒强度下方同步显示共同 GPU/CPU route hint；部分像素颗粒混合预判保留原图。合并测试启动器修正空默认路径选择器、严格核对 HLG 来源，Windows CI 增加启动器语法及 BOM 检查。未改变已验证编码图。L2 待验，L3 NOT_RUN。

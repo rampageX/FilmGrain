@@ -291,6 +291,10 @@ def main():
         hdr = r03 or hdr_digital or a.expect_route.startswith("hdr-")
         if not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
+        if hdr_digital:
+            v=video(before)
+            if (v["width"],v["height"])!=(1920,1080) or v.get("color_transfer")!="arib-std-b67" or v.get("color_range")!="tv" or v.get("color_space")!="bt2020nc" or v.get("color_primaries")!="bt2020" or Fraction(v["avg_frame_rate"])!=50:
+                raise ValueError("R04 HDR grade requires explicit 1080p50 HLG BT.2020 TV")
         if hdr and not r03 and not hdr_digital and (plate or lut):
             raise ValueError("R01h first smoke excludes Plate and LUT")
         if r03:

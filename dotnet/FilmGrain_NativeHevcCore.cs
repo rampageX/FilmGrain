@@ -1927,6 +1927,7 @@ namespace FilmGrainStudioPreview
             if(m==null||!m.HasVideo||frame==null||resize==null)return "media/geometry pending";
             string mode=Get(s,"FG_MODE");bool h264=mode=="H264",av1=mode=="AV1";
             if((mode!="HEVC"&&!h264&&!av1)||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
+            if(PixelGrainStrengthCore.Read(s)!=100)return "partial pixel-grain blend graph retained";
             if(c==null||!c.Ready||!(av1?c.Av1Available:h264?c.H264Available:c.HevcAvailable)||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
             if(av1&&(m.IsHdr||Get(s,"FG_SVP_INTERPOLATE")=="1"||resize.Enabled||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||PreprocessingCore.Enabled(s)||Get(s,"FG_FPS_MODE")=="AUTO"||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";

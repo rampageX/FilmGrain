@@ -29,6 +29,19 @@ jobs:
           if errorlevel 1 exit /b 1
           python tests/route_liberation/route_benchmark.py --plan-only --work-package RL-R00
           if errorlevel 1 exit /b 1
+      - name: Check launcher syntax and encodings
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ps = 'tests/route_liberation/Start_RL_R04i_U6D3.ps1'
+          $cmd = 'tests/route_liberation/Start_RL_R04i_U6D3.cmd'
+          $tokens=$null; $errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $ps).Path,[ref]$tokens,[ref]$errors)
+          if($errors){throw ($errors | Out-String)}
+          $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $ps).Path)
+          if($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191){throw 'PS1 must have UTF-8 BOM'}
+          $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $cmd).Path)
+          if($bytes[0] -ne 64){throw 'CMD must start with @echo off and no BOM'}
       - name: Build production core
         shell: cmd
         run: call dotnet\build_NET_Preview.bat
@@ -57,7 +70,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04h_Contract_Results
+          name: FGS_RL_R04i_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare candidate and matching complete source
@@ -66,22 +79,22 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R04h L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R04h_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R04h_T9N4_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R04i L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R04i_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R04i_U6D3_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R04h_T9N4.exe'
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04h_T9N4.ps1 -Destination .
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04h_T9N4.cmd -Destination .
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R04i_U6D3.exe'
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04i_U6D3.ps1 -Destination .
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04i_U6D3.cmd -Destination .
       - name: Upload candidate and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04h_T9N4_Test_and_Source
+          name: FGS_RL_R04i_U6D3_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R04h_T9N4.exe
-            FGS_RL_R04h_T9N4_Full_Source.zip
-            RL_R04h_CI_PROOF.txt
-            Start_RL_R04h_T9N4.ps1
-            Start_RL_R04h_T9N4.cmd
+            FilmGrain_Studio_RL_R04i_U6D3.exe
+            FGS_RL_R04i_U6D3_Full_Source.zip
+            RL_R04i_CI_PROOF.txt
+            Start_RL_R04i_U6D3.ps1
+            Start_RL_R04i_U6D3.cmd
             tests/route_liberation/r04_digital_batch.py
             _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy
             tests/route_liberation/runtime_batch.py
