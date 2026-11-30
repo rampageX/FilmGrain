@@ -582,3 +582,5 @@
 - F7M2 L3 SDR 首测 PASS（2026-11-30 12:18）：1080p SDR TV BT.709 H264 8bit 24000/1001 → NV12 FRUC 48000/1001 Medium AUTO grid4 → Lanczos 1280x720 → VEL Warm Film75% GPU Normalized P010 BT.709 TV → Agfa Plate80% GPU 缩放 → CUDA → 原7ms视频偏移恢复 → HEVC Main10 BT.709 TV 47.952fps SAR1:1、Opus copy、exit=0、4.488s，_75_G 命名正确，无视觉异常报告。四档预览未在日志中独立确认。A09d 补测 HLG→SDR GPU Normalized LUT + FRUC merged，1080p HLG50fps Hable、2x Medium AUTO、EWA SharpHQ 720p、后 Crop L8 T12 R8 B12、VEL Warm Film75% GPU、Plate80%、关闭调色/边框、8秒；检查四档预览 GPU Normalized 及色彩。通过关闭代表性 L3，不重测 SDR。
 
 - F7M2 L3 HLG 补测 PASS（2026-11-30 12:21）：HLG TV 1080p50 → Hable Vulkan BT.709 TV → 原 HDR merge clock → NV12 FRUC 100fps Medium AUTO grid4 → EWA SharpHQ 1280x720 → exact post crop L8 T12 R8 B12 1264x696 → VEL Warm Film75% GPU Normalized → Agfa Plate80% GPU scaling → CUDA → 原 select/setpts → HEVC Main10 BT.709 TV 100fps SAR1:1 AAC copy、exit=0、8.700s。实际 A09d 编码代表性 L3 关闭，无视觉异常报告；四档预览画面/模式未独立确认，不视为已验收。输出 BT.709 参数重复但一致，未改变输出语义，暂不重构。后续审查 A09e HDR Preserve LUT/调色尾端，与 SDR normalized 分离；不重复已验收编码组合。
+
+- F7M2 四档 LUT 预览 L3 用户明确确认：GPU Normalized 显示正确、色彩正常。A09d 编码及预览全部关闭，不重测。
