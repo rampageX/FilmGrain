@@ -381,6 +381,10 @@ namespace FilmGrainStudioPreview
 
                 string subtitleFilter=NativeSubtitlePrepareCore.BurnInFilter(subtitleFilterPath);
                 bool expand=filmBorder!=null && filmBorder.ExpandGeometry!=null;
+                // R11: only ordinary progressive, full-strength Plate border graphs.
+                // Merged HDR/field and interpolation clocks remain independently scoped.
+                bool r11PlateClock=filmBorder!=null && plateMode && !interpolate &&
+                    !deinterlace && !info.IsInterlaced && !hdrToSdr && pixelPercent==100;
                 if(expand)
                 {
                     string root;if(!TryResolveTempRoot(input,state,out root,out reason))return false;
@@ -464,7 +468,7 @@ namespace FilmGrainStudioPreview
                         filmBorder.GpuRaw = raw;
                     }
                     filmBorder.GpuInputIndex = filmInputIndex;
-                    filmBorder.GpuClockGated = !expand && !grainEnabled;
+                    filmBorder.GpuClockGated = !expand && (!grainEnabled || r11PlateClock);
                     filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr;
                     filmBorder.SdrAiFullRangeOutput=sdrPcAiBorder;
                     filmBorder.GpuH264 = (s4SdrPlate || expandPlainSdr) && h264;
@@ -636,13 +640,19 @@ namespace FilmGrainStudioPreview
                         baseFilter = "[0:v:0]" + deinterlaceFilter + fpsFilter + (s4GpuBorder && !expand ? (s4Gpu4k30 && !interpolate ? "fps=30," : "fps=" + fps + ",") : "") + colorFilter + "format=p010le," + s4Signal + "setpts=PTS-STARTPTS,hwupload[basevk]";
 
                     if (s4GpuBorder)
+                    {
+                        if(r11PlateClock && filmBorder.GpuClockGated)
+                            baseFilter=FilmBorderEncodingCore.SplitPlateClock(baseFilter);
                         filter = FilmBorderEncodingCore.AppendGpuFilter(
                             baseFilter + ";" + grain + ";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=" + grainOpacity +
+                            (r11PlateClock ? SharedGrainCore.PlatePtsGuard : "") +
                             (expand && frame.Filter.Length!=0 ? ",hwdownload,format=p010le" + frame.Filter + ",hwupload" : "") +
                             "[fgsfilm_gpu_video]",
                             filmBorder);
+                    }
                     else
-                        filter = baseFilter + ";" + grain + ";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=" + grainOpacity + ",hwdownload,format=p010le" + frame.Filter + subtitleFilter + (hdrPreserve ? BuildHdrFrameFilter(info) : "") + ",format=p010le[vout]";
+                        filter = baseFilter + ";" + grain + ";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=" + grainOpacity +
+                            (r11PlateClock ? SharedGrainCore.PlatePtsGuard : "") + ",hwdownload,format=p010le" + frame.Filter + subtitleFilter + (hdrPreserve ? BuildHdrFrameFilter(info) : "") + ",format=p010le[vout]";
 
                 }
 
@@ -2497,6 +2507,17 @@ vec4 hook() {
 
         // Final filter stage: existing color, frame, LUT, subtitles and grain complete first.
         // Dimensions are normalized from the R3 1920x1080 aperture; SAR remains square.
+        // Split the already cadence-normalized software base before its existing Vulkan upload.
+        // Reuse the no-grain texture clock; do not download Plate or compositor frames.
+        internal const string PlateClockSplit=",split=2[fgsfilm_plate_src][fgsfilm_clock_src];[fgsfilm_plate_src]hwupload[basevk]";
+        internal static string SplitPlateClock(string baseFilter)
+        {
+            const string upload=",hwupload[basevk]";
+            if(!baseFilter.EndsWith(upload,StringComparison.Ordinal) || baseFilter.Contains("[fgsfilm_clock_src]"))
+                throw new InvalidOperationException("R11 S4 Plate source clock boundary differs.");
+            return baseFilter.Substring(0,baseFilter.Length-upload.Length)+PlateClockSplit;
+        }
+
         internal static string AppendFilter(string original,Plan plan,int width,int height,int filmInputIndex,string fps,MediaProbeInfo media,string outputFormat="p010le")
         {
             if(plan==null) return original;
@@ -2586,7 +2607,7 @@ vec4 hook() {
                   ":format=p010le:colorspace=bt2020nc:color_primaries=bt2020:"+
                   "color_trc=arib-std-b67:range="+gpuRange+":tonemapping=clip:peak_detect=false:dithering=none"
                 : "";
-            // For no-grain graphs, clock the still texture with the video.  The
+            // Clock the still texture with the original video, not extended Plate EOF. The
             // off-screen overlay keeps every RGBA pixel intact and ends at video EOF.
             string texture = "["+N(plan.GpuInputIndex)+":v:0]format=rgba";
             string input = plan.GpuClockGated
@@ -2650,7 +2671,9 @@ vec4 hook() {
                    ":matrixin=gbr:primariesin=709:transferin=iec61966-2-1:rangein=full"+
                    ":matrix=2020_ncl:primaries=2020:transfer="+plan.HdrTransfer+
                    ":range=limited:npl=100:threads=1,format=yuva420p10le[fgsfilm_png]";
-            graph+=";[fgsfilm_canvas][fgsfilm_png]overlay=eof_action=repeat:format=yuv420p10";
+            // Only the independently guarded ordinary Plate path gets this EOF change.
+            graph+=";[fgsfilm_canvas][fgsfilm_png]overlay=eof_action=repeat"+
+                (graph.Contains(SharedGrainCore.PlatePtsGuard)?":shortest=1":"")+":format=yuv420p10";
             if (plan.Dynamic)
             {
                 // Keep the source-derived frame as the main frame so HDR10 side data survives.

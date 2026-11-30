@@ -31,6 +31,8 @@ jobs:
           if errorlevel 1 exit /b 1
           python tests/route_liberation/r11_border_clock.py --self-test
           if errorlevel 1 exit /b 1
+          python tests/route_liberation/r11b_border_accept.py --self-test
+          if errorlevel 1 exit /b 1
           python tests/route_liberation/r10_plate_eof.py --plan-only
           if errorlevel 1 exit /b 1
           python tests/route_liberation/r04_digital_batch.py
@@ -41,8 +43,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $ps = 'tests/route_liberation/Start_RL_R11a_K8M4.ps1'
-          $cmd = 'tests/route_liberation/Start_RL_R11a_K8M4.cmd'
+          $ps = 'tests/route_liberation/Start_RL_R11b_N6Q2.ps1'
+          $cmd = 'tests/route_liberation/Start_RL_R11b_N6Q2.cmd'
           $tokens=$null; $errors=$null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $ps).Path,[ref]$tokens,[ref]$errors)
           if($errors){throw ($errors | Out-String)}
@@ -84,17 +86,32 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R11a_Contract_Results
+          name: FGS_RL_R11b_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
-      - name: Upload independent R11 diagnostic scripts (no replacement executable)
+      - name: Prepare matching executable and complete source
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R11b Plate border EOF acceptance runner; GPU NOT_RUN') | Set-Content -LiteralPath RL_R11b_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R11b_N6Q2_Full_Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R11b_N6Q2.exe'
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R11b_N6Q2.ps1 -Destination .
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R11b_N6Q2.cmd -Destination .
+      - name: Upload acceptance executable, launcher and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R11a_K8M4_Diagnostic
+          name: FGS_RL_R11b_N6Q2_Test_and_Source
           path: |
-            tests/route_liberation/Start_RL_R11a_K8M4.ps1
-            tests/route_liberation/Start_RL_R11a_K8M4.cmd
-            tests/route_liberation/r11_border_clock.py
+            FilmGrain_Studio_RL_R11b_N6Q2.exe
+            FGS_RL_R11b_N6Q2_Full_Source.zip
+            RL_R11b_CI_PROOF.txt
+            Start_RL_R11b_N6Q2.ps1
+            Start_RL_R11b_N6Q2.cmd
+            tests/route_liberation/r11b_border_accept.py
             tests/route_liberation/r04_digital_batch.py
             tests/route_liberation/runtime_batch.py
             tests/route_liberation/runtime_smoke.py

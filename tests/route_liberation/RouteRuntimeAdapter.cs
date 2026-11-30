@@ -339,6 +339,33 @@ public static class RouteRuntimeAdapter {
                     if(range=="pc")HdrRequire(graph.Contains("scale=in_range=full:out_range=full,format=p010le,setparams=range=full:")&&!graph.Contains("range=limited"),"R02g PC input and output");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
             }
+            // R11: actual prepared HLG Plate graphs, separate GPU Classic, Expand
+            // and CPU Classic. The zscale-only probe fixture never runs a GPU encode.
+            Set(m,"ColorRange","tv");Set(m,"ColorTransfer","arib-std-b67");Set(m,"AvgFrameRate","50/1");
+            string r11Plate=Path.Combine(root,"plate.mov");File.WriteAllText(r11Plate,"contract only");
+            state["FG_GRAIN_ENABLED"]="1";state["FG_GRAIN_ENGINE"]="NATIVE";state["FG_HEVC_GRAIN_PATH"]=r11Plate;
+            state["FG_FILM_BORDER_MODE"]="DARK_STATIC";
+            foreach(string route in new[]{"classic","expand","cpu"}){
+                bool cpu=route=="cpu",expand=route=="expand";
+                Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER",cpu?"0":"1");
+                state["FG_FILM_BORDER_EXPAND_PX"]=expand?"48":"0";
+                object[] p={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,p),"R11 production prepare "+route+": "+p[6]);
+                object req=Read(p[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                    string graph=av[av.IndexOf("-filter_complex")+1];
+                    CheckR11FixedGraph(graph,cpu,expand);
+                    HdrRequire(av.Contains("hevc_nvenc")&&av.Contains("main10")&&av.Contains("0:a?")&&av.Contains("copy")&&
+                        av[av.LastIndexOf("-color_trc")+1]=="arib-std-b67"&&av[av.LastIndexOf("-color_range")+1]=="tv",
+                        "R11 production media/codec contract "+route);
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+            }
+            Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","1");
+            state["FG_FILM_BORDER_EXPAND_PX"]="0";state["FG_GRAIN_ENABLED"]="0";state["FG_GRAIN_ENGINE"]="PROCEDURAL";
+            state.Remove("FG_HEVC_GRAIN_PATH");
+            Set(m,"AvgFrameRate","24/1");
+            Console.WriteLine("PASS R11 actual HLG Plate Classic/Expand/CPU source clock and guard (no GPU)");
             Set(m,"ColorRange","pc");
             object[] forbidden={root,m,state,true,true,null,"",true};
             HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,forbidden),"R02g interpolation guard");
@@ -998,7 +1025,35 @@ public static class RouteRuntimeAdapter {
 
     // R11 diagnostic only: derive raw probes from the actual final production command.
     // Never change the command passed to the production encoder.
-    static List<string> R11TraceArguments(List<string> actual,bool early,bool cpu){
+    const string R11Guard=",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'";
+    const string R11ClockSplit=",split=2[fgsfilm_plate_src][fgsfilm_clock_src];[fgsfilm_plate_src]hwupload[basevk]";
+    static void CheckR11FixedGraph(string graph,bool cpu,bool expand){
+        const string blend="[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=";
+        int b=graph.IndexOf(blend,StringComparison.Ordinal),g=graph.IndexOf(R11Guard,StringComparison.Ordinal);
+        if(b<0||g<0||g!=graph.IndexOf(',',b)||g!=graph.LastIndexOf(R11Guard,StringComparison.Ordinal))
+            throw new InvalidOperationException("R11 post-blend PTS guard absent, misplaced or duplicated");
+        if(cpu){
+            if(!graph.Substring(g).StartsWith(R11Guard+",hwdownload,format=p010le",StringComparison.Ordinal)||
+               !graph.Contains("overlay=eof_action=repeat:shortest=1:format=yuv420p10")||graph.Contains("hwupload=derive_device=cuda"))
+                throw new InvalidOperationException("R11 CPU Overlay guard/EOF differs");
+        }else{
+            if(!graph.Contains("hwupload=derive_device=cuda")||graph.Contains("hwdownload"))
+                throw new InvalidOperationException("R11 GPU border transport changed");
+            if(expand){
+                if(!graph.Substring(g).StartsWith(R11Guard+"[fgsfilm_gpu_video]",StringComparison.Ordinal)||
+                    graph.Contains("[fgsfilm_clock_src]")||!graph.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]")||
+                    !graph.Contains("[fgsart][fgsexact]overlay_vulkan="))
+                    throw new InvalidOperationException("R11 Expand clock differs");
+            }else{
+                if(!graph.Substring(g).StartsWith(R11Guard+"[fgsfilm_gpu_video]",StringComparison.Ordinal)||
+                    !graph.Contains(R11ClockSplit)||!graph.Contains("[fgsfilm_clock_src]scale=2:2,format=rgba[fgsfilm_clock]")||
+                    !graph.Contains("[fgsfilm_texture][fgsfilm_clock]overlay=x=main_w:shortest=1:format=rgb,format=rgba"))
+                    throw new InvalidOperationException("R11 Classic source-clock gate differs");
+            }
+        }
+    }
+
+    static List<string> R11TraceArguments(List<string> actual,bool early,bool cpu,bool uncapped=false){
         int f=actual.IndexOf("-filter_complex");
         if(f<0||f+1>=actual.Count)throw new InvalidOperationException("R11 missing production graph");
         string graph=actual[f+1];
@@ -1011,7 +1066,10 @@ public static class RouteRuntimeAdapter {
             if(inputs.Count!=3||stop<0||!graph.Substring(0,stop).Contains("blend_vulkan="))
                 throw new InvalidOperationException("R11 unrecognized Plate output boundary");
             prefix=actual.GetRange(0,inputs[1]+2);
-            graph=graph.Substring(0,stop)+(cpu?"":",hwdownload,format=p010le")+",showinfo[vout]";
+            // The early Plate diagnostic does not consume texture or its clock branch.
+            // Remove the exact pre-upload split only from this diagnostic copy.
+            graph=graph.Substring(0,stop).Replace(R11ClockSplit,",hwupload[basevk]")+
+                (cpu?"":",hwdownload,format=p010le")+",showinfo[vout]";
         }else{
             prefix=actual.GetRange(0,f);
             const string cuda=",hwupload=derive_device=cuda";
@@ -1026,7 +1084,7 @@ public static class RouteRuntimeAdapter {
         // Do not replace the Plate input duration, and do not impose a new frame cap.
         prefix.InsertRange(0,new[]{"-nostdin","-loglevel","info"});
         prefix.AddRange(new[]{"-filter_complex",graph,"-map","[vout]","-an","-sn","-dn","-fps_mode:v","passthrough"});
-        if(!early){
+        if(!early&&!uncapped){
             for(int i=f+2;i+1<actual.Count;i++)if(actual[i]=="-t"){
                 prefix.Add("-t");prefix.Add(actual[i+1]);break;
             }
@@ -1040,7 +1098,7 @@ public static class RouteRuntimeAdapter {
         string status;
         try{
             using(var writer=new StreamWriter(log,false,new System.Text.UTF8Encoding(false)))
-            using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(100))){
+            using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(200))){
                 writer.AutoFlush=true;
                 Action<string> sink=delegate(string line){lock(writer){writer.WriteLine(line);}};
                 int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,args,cwd,timeout.Token,sink});
@@ -1067,7 +1125,28 @@ public static class RouteRuntimeAdapter {
         cpu[cpu.IndexOf("-filter_complex")+1]="[0:v]hwupload[basevk];[1:v]hwupload[grainvk];[basevk][grainvk]blend_vulkan=all_mode=overlay,hwdownload,format=p010le[fgsfilm_src];[fgsfilm_src][2:v]overlay[vout]";
         var cpuTrace=R11TraceArguments(cpu,true,true);
         if(!cpuTrace[cpuTrace.IndexOf("-filter_complex")+1].EndsWith("hwdownload,format=p010le,showinfo[vout]"))throw new Exception("R11 CPU trace contract");
-        Console.WriteLine("PASS R11 raw boundary, original command immutability and duration contract (no GPU)");
+        var gated=new List<string>(args);
+        gated[gated.IndexOf("-filter_complex")+1]="[0:v]format=p010le"+R11ClockSplit+
+            ";[1:v]hwupload[grainvk];[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=0.80"+R11Guard+
+            "[fgsfilm_gpu_video];[fgsfilm_clock_src]scale=2:2,format=rgba[fgsfilm_clock];[2:v]format=rgba[fgsfilm_texture];"+
+            "[fgsfilm_texture][fgsfilm_clock]overlay=x=main_w:shortest=1:format=rgb,format=rgba,hwupload[fgsfilm_gpu_png];"+
+            "[fgsfilm_gpu_video][fgsfilm_gpu_png]libplacebo=inputs=2,hwupload=derive_device=cuda[vout]";
+        string fixedGraph=gated[gated.IndexOf("-filter_complex")+1];
+        CheckR11FixedGraph(fixedGraph,false,false);
+        var earlyFixed=R11TraceArguments(gated,true,false,true);
+        var fullFixed=R11TraceArguments(gated,false,false,true);
+        if(earlyFixed[earlyFixed.IndexOf("-filter_complex")+1].Contains("[fgsfilm_clock_src]")||
+            !earlyFixed[earlyFixed.IndexOf("-filter_complex")+1].Contains(R11Guard)||
+            !fullFixed[fullFixed.IndexOf("-filter_complex")+1].Contains(R11ClockSplit)||
+            fullFixed.FindAll(x=>x=="-t").Count!=1||
+            gated.FindAll(x=>x=="-t").Count!=2)
+            throw new Exception("R11 fixed raw probe clock/uncapped duration contract");
+        foreach(string bad in new[]{fixedGraph.Replace(R11Guard,""),fixedGraph.Replace(R11Guard,R11Guard+R11Guard),
+                                    fixedGraph.Replace(R11ClockSplit,",hwupload[basevk]")}){
+            bool rejected=false;try{CheckR11FixedGraph(bad,false,false);}catch(InvalidOperationException){rejected=true;}
+            if(!rejected)throw new Exception("R11 malformed fixed graph accepted");
+        }
+        Console.WriteLine("PASS R11 raw boundary, source clock, original command immutability and uncapped probe contract (no GPU)");
     }
 
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
@@ -1328,11 +1407,12 @@ public static class RouteRuntimeAdapter {
                        (r11Expand?!r11Graph.Contains("overlay_vulkan="):r11Cpu?!r11Graph.Contains("overlay=eof_action=repeat"):!r11Graph.Contains("libplacebo=inputs=2"))||
                        (!r11Grain&&!r11Graph.Contains("[fgsfilm_clock_src]")))
                         throw new InvalidOperationException("R11 actual border graph differs; encoding NOT_RUN");
+                    if(r11Grain)CheckR11FixedGraph(r11Graph,r11Cpu,r11Expand);
                     File.WriteAllText(Path.Combine(root,"r11_actual_command.txt"),command);
                     Console.WriteLine("[RL R11] pre-encode production graph PASS: "+expectRoute);
                     string cwd=(string)Read(req,"WorkingDirectory"),tool=(string)Read(stage,"ToolPath");
                     if(r11Grain)R11Trace(tool,cwd,root,R11TraceArguments(actual,true,r11Cpu),"raw_plate");
-                    R11Trace(tool,cwd,root,R11TraceArguments(actual,false,r11Cpu),"raw_border");
+                    R11Trace(tool,cwd,root,R11TraceArguments(actual,false,r11Cpu,r11Grain),"raw_border");
                 }));
             }
             if(r09){
@@ -1433,7 +1513,7 @@ public static class RouteRuntimeAdapter {
                 evt.AddEventHandler(core,handler);
                 try{
                     started=true;
-                    object result=Read(WaitCore(core,new[]{req},r11?420:120),"Result");
+                    object result=Read(WaitCore(core,new[]{req},r11?620:120),"Result");
                     if((int)Read(result,"ExitCode")!=0||(bool)Read(result,"Cancelled")||Read(result,"Exception")!=null)
                         throw new InvalidOperationException("Production execution failed: "+Read(result,"Exception"));
                 }finally{evt.RemoveEventHandler(core,handler);}
