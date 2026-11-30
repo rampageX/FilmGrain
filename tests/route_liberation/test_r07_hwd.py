@@ -11,6 +11,7 @@ class R07EvidenceTest(unittest.TestCase):
         end="[Process] exit=0\n[Process] args=-i a.ivf -i input.mkv -c:v copy\n[Process] exit=0\n"
         self.assertEqual(r07_actual_hwd(start+cmd+probe+thread+good+end),"cuda")
         self.assertEqual(r07_actual_hwd(start+cmd.replace("av1_nvenc","hevc_nvenc")+probe+thread+good+end),"cuda")
+        self.assertEqual(r07_actual_hwd(start+cmd.replace("av1_nvenc","h264_nvenc")+probe+thread+good+end),"cuda")
         for bad in [start+good+cmd+end,start+cmd+probe+good+end,
                     start+cmd+thread+good+probe+end,
                     start+cmd+thread+good.replace("0 decode errors","1 decode errors")+end,

@@ -337,7 +337,7 @@ def r07_actual_hwd(log):
     backend = selected[0]
     lines = log.splitlines()
     commands = [i for i, line in enumerate(lines) if "[Process] args=" in line]
-    enc = [i for i in commands if any(v in lines[i] for v in ("av1_nvenc","hevc_nvenc")) and "custom_shader_path=__FGS_G05D_" in lines[i]]
+    enc = [i for i in commands if any(v in lines[i] for v in ("av1_nvenc","hevc_nvenc","h264_nvenc")) and "custom_shader_path=__FGS_G05D_" in lines[i]]
     if len(enc) != 1:
         raise ValueError("R07 real encoder process missing")
     i = enc[0]
@@ -504,7 +504,7 @@ def main():
         summary["actual_route"] = actual_route(runtime_log, a.expect_route, before)
         hwd_production=os.environ.get("FGS_RL_R07_HWD_PRODUCTION")=="1"
         if hwd_production or os.environ.get("FGS_RL_R07_HWD_DIAGNOSTIC")=="1":
-            if a.expect_route not in {"r04-av1","r04-hevc","r04-av1-fruc","r04-hevc-fruc"}:
+            if a.expect_route not in {"r04-av1","r04-hevc","r04-av1-fruc","r04-hevc-fruc","r04-h264","r04-h264-fruc"}:
                 raise ValueError("R07 wrong representative route")
             summary["hwd_backend"] = r07_actual_hwd(runtime_log)
             if hwd_production and (summary["hwd_backend"]!="cuda" or not outputs[0].stem.endswith("_HWD") or "; PRODUCTION preparation" not in runtime_log):
