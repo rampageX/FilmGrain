@@ -1930,12 +1930,13 @@ namespace FilmGrainStudioPreview
             if(PixelGrainStrengthCore.Read(s)!=100)return "partial pixel-grain blend graph retained";
             if(c==null||!c.Ready||!(av1?c.Av1Available:h264?c.H264Available:c.HevcAvailable)||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
-            if(av1&&(m.IsHdr||Get(s,"FG_SVP_INTERPOLATE")=="1"||resize.Enabled||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||PreprocessingCore.Enabled(s)||Get(s,"FG_FPS_MODE")=="AUTO"||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
+            if(av1&&(m.IsHdr||resize.Enabled||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||PreprocessingCore.Enabled(s)||(Get(s,"FG_FPS_MODE")=="AUTO"&&Get(s,"FG_SVP_INTERPOLATE")!="1")||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
             bool converted=m.IsHdr&&HdrColorProcessingCore.NvencToSdr(m,s);
             if(m.IsHdr&&(!converted||!G06cHdrCore.SourceEligible(m)||!c.VulkanP010CudaHevcAvailable))return "HDR grain/HDR-to-SDR graph retained";
             bool interpolate=Get(s,"FG_SVP_INTERPOLATE")=="1";
             bool fruc=interpolate&&Get(s,"FG_INTERPOLATION_ENGINE")=="FRUC";
             if(m.IsInterlaced||(interpolate&&!fruc))return "field/interpolation graph retained";
+            if(av1&&fruc&&!Av1RouteOptimizationCore.FrucEncodeSource(m,s,0,false,false))return "existing AV1 FRUC workfile route retained";
             // New routes reuse the measured P010 Vulkan/CUDA capability and the
             // existing S4 P010->NV12 H.264 encoder boundary. Preserve old G05d admission.
             if((av1||h264||fruc)&&!c.VulkanP010CudaHevcAvailable)return "Vulkan P010/CUDA capability pending/unavailable";

@@ -107,6 +107,19 @@ public static class G05dAudit {
             var av1Files=(IList<string>)Read(req,"TemporaryFiles");Must(av1Files.Count==2&&File.Exists(av1Files[1]),"AV1 IVF and hook ownership");
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             Must(!File.Exists(av1Files[1]),"AV1 hook cleanup");
+            // Same direct FRUC clock adapter as the existing AV1 no-pixel-effects route.
+            s["FG_SVP_INTERPOLATE"]="1";s["FG_INTERPOLATION_ENGINE"]="FRUC";s["FG_INTERPOLATION_TARGET_FPS"]="2x";s["FG_FRUC_PERF"]="medium";s["FG_FRUC_GRID"]="4";
+            Must(why()=="","AV1 FRUC eligibility: "+why());
+            p=new object[]{root,input,m,s,c,null,""};Must((bool)T("NativeAv1Core").GetMethod("TryPrepare",S).Invoke(null,p),"AV1 FRUC prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+            Must(graph.IndexOf("setparams=range=limited",StringComparison.Ordinal)>=0&&graph.IndexOf("setparams=range=limited",StringComparison.Ordinal)<graph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)&&graph.Contains("hwdownload,format=nv12,format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:")&&graph.EndsWith(",hwupload=derive_device=cuda[vout]"),"AV1 FRUC original SDR format and workfile clock");
+            Must(args.Contains("av1_nvenc")&&args.Contains("ivf")&&args.Contains("-enc_time_base:v")&&!args.Contains("-pix_fmt")&&!args.Contains("-r")&&args[args.IndexOf("-i")+1]==input,"AV1 FRUC direct encode argument contract");
+            var frucStages=(System.Collections.IList)Read(req,"DirectStages");Must(frucStages.Count==2&&((string)Read(frucStages[1],"StageText")).StartsWith("AV1 container remux"),"AV1 FRUC retains IVF/remux only");
+            Must(((IList<string>)Read(frucStages[0],"FrucArguments")).Contains(graph)&&((IList<string>)Read(req,"TemporaryFiles")).Count==2,"AV1 FRUC real stage and hook ownership");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            s["FG_SUBTITLE"]="1";Must(why()!="","AV1 FRUC subtitle guard");s.Remove("FG_SUBTITLE");
+            Prop(c,"VulkanP010CudaHevcAvailable",false);Must(why()!="","AV1 FRUC capability guard");
+            s.Remove("FG_SVP_INTERPOLATE");s.Remove("FG_INTERPOLATION_ENGINE");s.Remove("FG_INTERPOLATION_TARGET_FPS");s.Remove("FG_FRUC_PERF");s.Remove("FG_FRUC_GRID");
             Prop(c,"VulkanP010CudaHevcAvailable",false);Must(why()!="","AV1 capability guard");
             p=new object[]{root,input,m,s,c,null,""};Must((bool)T("NativeAv1Core").GetMethod("TryPrepare",S).Invoke(null,p),"AV1 reference prepare: "+p[6]);
             req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];Must(graph.Contains("noise=c0s=100")&&args.Contains("-pix_fmt"),"AV1 reference CPU grain retained");

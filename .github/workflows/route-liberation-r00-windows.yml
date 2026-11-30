@@ -72,34 +72,26 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04k_Contract_Results
+          name: FGS_RL_R05a_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
-      - name: Prepare test-only patch and matching complete source
+      - name: Prepare candidate and matching complete source
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $patch = Join-Path $env:GITHUB_WORKSPACE 'R04k_patch'
-          $dst = Join-Path $patch 'tests/route_liberation'
-          New-Item -ItemType Directory -Path $dst -Force | Out-Null
-          Copy-Item -LiteralPath tests/route_liberation/RouteRuntimeAdapter.cs -Destination $dst
-          Copy-Item -LiteralPath tests/route_liberation/runtime_smoke.py -Destination $dst
-          Copy-Item -LiteralPath tests/route_liberation/r04_resume.py -Destination $dst
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04k_F5N7.ps1 -Destination $patch
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04k_F5N7.cmd -Destination $patch
-          git archive --format=zip --output=FGS_RL_R04k_F5N7_Full_Source.zip HEAD
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R05a L1/L2 only; GPU NOT_RUN') | Set-Content -LiteralPath RL_R05a_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R05a_M4V7_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-      - name: Upload test-only patch
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R05a_M4V7.exe'
+      - name: Upload candidate and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04k_F5N7_U6D3_Patch
-          path: R04k_patch/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload complete source
-        uses: actions/upload-artifact@v4
-        with:
-          name: FGS_RL_R04k_F5N7_Full_Source
-          path: FGS_RL_R04k_F5N7_Full_Source.zip
+          name: FGS_RL_R05a_M4V7_Test_and_Source
+          path: |
+            FilmGrain_Studio_RL_R05a_M4V7.exe
+            FGS_RL_R05a_M4V7_Full_Source.zip
+            RL_R05a_CI_PROOF.txt
           if-no-files-found: error
           retention-days: 14
