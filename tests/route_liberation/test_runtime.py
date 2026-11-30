@@ -10,6 +10,25 @@ def sample(codec="h264", pix="yuv420p"):
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_powershell_expect_route_whitelist(self):
+        from pathlib import Path
+        import re
+        from runtime_smoke import R03_GRADE, R04_DIGITAL
+        text=(Path(__file__).resolve().parent/"Run_RuntimeAdapter.ps1").read_text(encoding="utf-8-sig")
+        match=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",text)
+        self.assertIsNotNone(match)
+        actual=set(re.findall(r"'([^']+)'",match.group(1)))
+        expected={"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"} | R03_GRADE | R04_DIGITAL
+        self.assertEqual(actual,expected)
+        for route in sorted(expected):
+            grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc"}
+            row={"id":"route","source":"x.mkv","label":"candidate","expect_route":route}
+            if route.startswith("plate-") or route.startswith("lut-plate-") or route.startswith("r03-"):
+                row["plate"]="p.mov"
+            if route.startswith(("lut-","r03-")) or grade:
+                row["lut"]="x.cube"
+            self.assertEqual(validate_plan({"schema":1,"cases":[row]})[0]["expect_route"],route)
+
     def test_sample_and_verify(self):
         a=sample()
         b=sample("hevc","yuv420p10le")
