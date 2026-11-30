@@ -6,7 +6,7 @@
     [string]$Ffmpeg,
     [string]$Plate='',
     [string]$Lut='',
-    [ValidateSet('any','plate-direct','plate-existing','lut-cpu','lut-gpu','lut-plate-cpu','lut-plate-gpu','hdr-existing','hdr-direct','r03-fruc-grade','r03-cpu-tone-grade','r04-h264','r04-hevc-fruc','r04-h264-fruc','r04-hevc-grade','r04-hdr-grade-fruc','r04-av1','r04-av1-fruc','r04-av1-hdr','r04-av1-hdr-fruc','r04-av1-grade-cpu','r04-av1-grade-gpu-fruc','r04-av1-hdr-grade-cpu','r04-av1-hdr-grade-gpu-fruc','r04-av1-hdr-resize-grade-cpu','r04-av1-hdr-resize-grade-gpu-fruc')][string]$ExpectRoute='any'
+    [ValidateSet('any','plate-direct','plate-existing','lut-cpu','lut-gpu','lut-plate-cpu','lut-plate-gpu','hdr-existing','hdr-direct','r03-fruc-grade','r03-cpu-tone-grade','r04-h264','r04-hevc-fruc','r04-h264-fruc','r04-hevc-grade','r04-hdr-grade-fruc','r04-av1','r04-av1-fruc','r04-av1-hdr','r04-av1-hdr-fruc','r04-av1-grade-cpu','r04-av1-grade-gpu-fruc','r04-av1-hdr-grade-cpu','r04-av1-hdr-grade-gpu-fruc','r04-av1-hdr-resize-grade-cpu','r04-av1-hdr-resize-grade-gpu-fruc','r04-av1-hdr-resize-grade-crop-gpu-fruc')][string]$ExpectRoute='any'
 )
 $ErrorActionPreference='Stop'
 $source=Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs'

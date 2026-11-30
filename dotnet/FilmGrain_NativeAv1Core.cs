@@ -192,7 +192,7 @@ namespace FilmGrainStudioPreview
             // Encoding through FRUC is independent of SimpleSource's MOV/direct-container proof.
             // Only the calibrated SDR Digital Grain tail (including its qualified LUT
             // prefix) may bypass the FFV1 stage. Other pixel effects keep existing admission.
-            bool directFruc=fruc && (digitalCandidate?Av1RouteOptimizationCore.DigitalFrucEncodeSource(info,state,sfeEngines):Av1RouteOptimizationCore.FrucEncodeSource(info,state,sfeEngines,hdrToSdr,grainEnabled && !metadataGrain)) &&
+            bool directFruc=fruc && (digitalCandidate?Av1RouteOptimizationCore.DigitalFrucEncodeSource(info,state,sfeEngines,frame,resize):Av1RouteOptimizationCore.FrucEncodeSource(info,state,sfeEngines,hdrToSdr,grainEnabled && !metadataGrain)) &&
                 string.Equals(Path.GetFullPath(frucFfmpeg),Path.GetFullPath(ffmpeg),StringComparison.OrdinalIgnoreCase);
             // OpenSVPFlow already emits Y4M. Preserve the existing HDR-to-SDR workfile route
             // and require its 8/10-bit producer contract to match the source color policy.
@@ -1361,12 +1361,18 @@ namespace FilmGrainStudioPreview
         // process. It never grants permission to bypass IVF, metadata grain or final remux.
         // Called only by the calibrated Digital Grain predicate and its production plan.
         // The ordinary FRUC predicate remains unchanged for all other grain modes.
-        internal static bool DigitalFrucEncodeSource(MediaProbeInfo info,IDictionary<string,string> state,int sfe)
+        internal static bool DigitalFrucEncodeSource(MediaProbeInfo info,IDictionary<string,string> state,int sfe,CinematicFramePlan frame,ResizePlan resize)
         {
             var qualified=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
             qualified.Remove("FG_LUT_PATH");
             // The caller has qualified actual Resize geometry and retains its original prefix.
             qualified["FG_RESIZE_MODE"]="OFF";
+            // Only bypass the old cinematic-frame gate for a real crop already consumed by ResizeCore.
+            // Remaining crop-only filters, bars and subtitle/other effects keep the existing workfile route.
+            if(frame!=null&&resize!=null&&resize.Enabled&&frame.Filter.Length==0&&!frame.CinematicBars&&
+                Get(state,"FG_CINEMATIC_FRAME")=="1"&&Get(state,"FG_FRAME_MODE")=="CROP"&&Get(state,"FG_CINEMATIC_BARS")!="1"&&
+                (resize.Prefix.StartsWith("crop=",StringComparison.Ordinal)||resize.Prefix.IndexOf(",crop=",StringComparison.Ordinal)>=0))
+                qualified["FG_CINEMATIC_FRAME"]="0";
             if(ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive)qualified["FG_COLOR_ENABLED"]="0";
             return FrucEncodeSource(info,qualified,sfe,false,false);
         }

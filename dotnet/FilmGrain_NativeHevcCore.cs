@@ -1939,7 +1939,7 @@ namespace FilmGrainStudioPreview
             bool interpolate=Get(s,"FG_SVP_INTERPOLATE")=="1";
             bool fruc=interpolate&&Get(s,"FG_INTERPOLATION_ENGINE")=="FRUC";
             if(m.IsInterlaced||(interpolate&&!fruc))return "field/interpolation graph retained";
-            if(av1&&fruc&&!Av1RouteOptimizationCore.DigitalFrucEncodeSource(m,s,0))return "existing AV1 FRUC workfile route retained";
+            if(av1&&fruc&&!Av1RouteOptimizationCore.DigitalFrucEncodeSource(m,s,0,frame,resize))return "existing AV1 FRUC workfile route retained";
             // New routes reuse the measured P010 Vulkan/CUDA capability and the
             // existing S4 P010->NV12 H.264 encoder boundary. Preserve old G05d admission.
             if((av1||h264||fruc)&&!c.VulkanP010CudaHevcAvailable)return "Vulkan P010/CUDA capability pending/unavailable";
