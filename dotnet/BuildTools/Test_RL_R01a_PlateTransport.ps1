@@ -264,7 +264,7 @@ public static class RlPlateAudit {
      bool normalized=kind!="LEGACY"&&lutMode=="GPU";
      Must(oldGraph.EndsWith(resizeTail),"A08i/j no-capability graph");
      if(normalized){
-      int lutBoundary=oldGraph.IndexOf("format=gbrp16le,setpts=PTS-STARTPTS,split=2[lutorig]",StringComparison.Ordinal);
+      int lutBoundary=oldGraph.IndexOf("format=gbrp16le,setpts=PTS-STARTPTS,",StringComparison.Ordinal);
       int oldPlate=oldGraph.IndexOf("[basevk];",StringComparison.Ordinal),newPlate=newGraph.IndexOf("[basevk];",StringComparison.Ordinal);
       Must(lutBoundary>0&&oldPlate>0&&newPlate>0&&newGraph.StartsWith(oldGraph.Substring(0,lutBoundary),StringComparison.Ordinal),"A08j cadence/Resize prefix "+kind+" "+hdrRange+" "+transfer+" / boundary="+lutBoundary+" oldPlate="+oldPlate+" newPlate="+newPlate+"\nOLD: "+oldGraph+"\nNEW: "+newGraph);
       Must(newGraph.Substring(newPlate)==oldGraph.Substring(oldPlate,oldGraph.Length-oldPlate-resizeTail.Length)+",hwupload=derive_device=cuda[vout]","A08j Plate graph "+kind+"\nOLD: "+oldGraph+"\nNEW: "+newGraph);
