@@ -328,6 +328,37 @@ def actual_route(log, expected, source=None):
     return "VULKAN_CUDA_DIRECT" if direct else "EXISTING"
 
 
+def r07_actual_hwd(log):
+    """Require hardware selection from the real encode process, not the preflight."""
+    import re
+    selected = re.findall(r"^\[RL R07\] bound backend=(cuda|d3d11va);", log, re.M)
+    if len(selected) != 1 or "[RL R07] actual source injection/remux isolation PASS" not in log:
+        raise ValueError("R07 missing source-bound backend evidence")
+    backend = selected[0]
+    lines = log.splitlines()
+    commands = [i for i, line in enumerate(lines) if "[Process] args=" in line]
+    enc = [i for i in commands if "av1_nvenc" in lines[i] and "custom_shader_path=__FGS_G05D_" in lines[i]]
+    if len(enc) != 1:
+        raise ValueError("R07 real encoder process missing")
+    i = enc[0]
+    cmd = lines[i].replace('"', '')
+    if "-hwaccel "+backend+" -i " not in cmd or "-loglevel debug" not in cmd or "hwaccel_output_format" in cmd:
+        raise ValueError("R07 actual input decode options differ")
+    if any("-hwaccel" in lines[j] for j in commands if j != i):
+        raise ValueError("R07 unexpected HWD on another process")
+    end = next((j for j in range(i+1,len(lines)) if "[Process] exit=" in lines[j]),None)
+    if end is None or lines[end].strip() != "[Process] exit=0":
+        raise ValueError("R07 actual encoder process exit not successful")
+    body = "\n".join(lines[i+1:end])
+    formats = re.findall(r"Format (\w+) chosen by get_format", body, re.I)
+    wanted = "cuda" if backend == "cuda" else "d3d11"
+    if not formats or any(v.lower()!=wanted for v in formats):
+        raise ValueError("R07 actual decoder hardware selection absent or changed: "+repr(formats))
+    if re.search(r"Failed setup for format|hardware accelerator failed|hwaccel initialisation returned error",body,re.I):
+        raise ValueError("R07 actual decoder hardware setup failed")
+    return backend
+
+
 def locate_ffmpeg(explicit):
     if explicit is not None:
         return explicit.resolve(strict=True)
@@ -457,7 +488,14 @@ def main():
         packet_args=[before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)]
         if cadence_check:packet_args.append(a.expect_route)
         summary["checks"].update(packet_check(*packet_args))
-        summary["actual_route"] = actual_route((folder / "runtime.log").read_text(encoding="utf-8", errors="replace"), a.expect_route, before)
+        runtime_log = (folder / "runtime.log").read_text(encoding="utf-8", errors="replace")
+        summary["actual_route"] = actual_route(runtime_log, a.expect_route, before)
+        if os.environ.get("FGS_RL_R07_HWD_DIAGNOSTIC")=="1":
+            if a.expect_route!="r04-av1":
+                raise ValueError("R07 wrong representative route")
+            summary["hwd_backend"] = r07_actual_hwd(runtime_log)
+            summary["actual_route"] += "_HWD_DIAGNOSTIC"
+            summary["test_only"] = True
         if list(root.rglob("__FGS_G05D_*.hook")) or list(root.rglob("__FGS_G04C_*.cube")):
             raise ValueError("shader residue")
         # Preserve sample for visual review outside ZIP; do not upload media automatically.

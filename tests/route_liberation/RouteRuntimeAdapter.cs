@@ -623,6 +623,26 @@ public static class RouteRuntimeAdapter {
         Svp12Contract(exe);
         R04ReplayContract();
         R05Av1FrucObserverContract();
+        R07HardwareBindingContract();
+    }
+    static void R07HardwareBindingContract(){
+        var apply=Static("HardwareDecodeCore","ApplyArguments",3);
+        Static("HardwareDecodeCore","Select",6);
+        var bound=Static("HardwareDecodeCore","ProducerBackend",2);
+        string source=Path.Combine(Path.GetTempPath(),"R07 & ( ) ^ % ! source.mkv");
+        string other=Path.Combine(Path.GetTempPath(),"R07 other.ivf");
+        var state=new Dictionary<string,string>{{"FG_HWD_BACKEND","cuda"},{"FG_HWD_SOURCE",source}};
+        string input="-i "+(string)Static("HardwareDecodeCore","Quote",1).Invoke(null,new object[]{source});
+        string intermediate="-i "+(string)Static("HardwareDecodeCore","Quote",1).Invoke(null,new object[]{other});
+        if((string)bound.Invoke(null,new object[]{source,state})!="cuda"||(string)bound.Invoke(null,new object[]{other,state})!="")throw new Exception("R07 source binding");
+        if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",input,state})!="-hwaccel cuda "+input)throw new Exception("R07 source injection");
+        string remux=intermediate+" "+input+" -c:v copy";
+        if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",remux,state})!=remux)throw new Exception("R07 remux injection");
+        string later=intermediate+" "+input;
+        if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",later,state})!=later)throw new Exception("R07 nonzero input injection");
+        state["FG_S4_GPU_BORDER_ACTIVE"]="1";
+        if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",input,state})!=input)throw new Exception("R07 S4 guard");
+        Console.WriteLine("PASS R07 hardware binding, input zero, remux and S4 contracts (no GPU)");
     }
     static bool R03Grade(string route){return route=="r03-fruc-grade"||route=="r03-cpu-tone-grade";}
     static void CheckR03GradeCommand(string command,string route){
@@ -884,6 +904,8 @@ public static class RouteRuntimeAdapter {
         double duration;
         if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12)
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
+        bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
+        if(hwdDiagnostic&&(expectRoute!="r04-av1"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 diagnostic requires ordinary AV1 Digital Grain");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
         bool hdrAv1=expectRoute.StartsWith("r04-av1-hdr");
@@ -982,6 +1004,22 @@ public static class RouteRuntimeAdapter {
             if(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace<2L*1024*1024*1024)
                 throw new IOException("Insufficient isolated test workspace (2 GiB)");
             var args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+            if(hwdDiagnostic){
+                // Test-only: select on the already prepared G05d graph, leaving production admission unchanged.
+                // The real execution core will inject the source-bound backend at ProcessStart.
+                var requested=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                requested["FG_GPU_DECODE"]="1";
+                object[] selection={root,input,req,requested,null,""};
+                bool selected=(bool)Static("HardwareDecodeCore","Select",6).Invoke(null,selection);
+                Console.WriteLine("[RL R07] selection: "+selection[5]);
+                if(!selected)throw new InvalidOperationException("R07 hardware backend not selected; encoding NOT_RUN");
+                var selectedState=(IDictionary<string,string>)selection[4];
+                string backend=(string)Static("HardwareDecodeCore","ProducerBackend",2).Invoke(null,new object[]{input,selectedState});
+                if(backend!="cuda"&&backend!="d3d11va")throw new InvalidOperationException("R07 source/backend not bound; encoding NOT_RUN");
+                var env=(IDictionary<string,string>)Read(req,"Environment");
+                env["FG_HWD_BACKEND"]=backend;env["FG_HWD_SOURCE"]=selectedState["FG_HWD_SOURCE"];
+                Console.WriteLine("[RL R07] bound backend="+backend+"; TEST ONLY; original G05d graph retained");
+            }
             if(r03){
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
                 if(stages.Count!=1)throw new InvalidOperationException("Expected single merged R03 stage");
@@ -1013,6 +1051,24 @@ public static class RouteRuntimeAdapter {
                     string finalCommand=(string)Read(stage,"DirectArguments");
                     Console.WriteLine("[RL R04] actual prepared command: "+finalCommand);
                     CheckR04DigitalCommand(finalCommand,expectRoute,gradeDefaults,gradeRange);
+                    if(hwdDiagnostic){
+                        var env=(IDictionary<string,string>)Read(req,"Environment");
+                        var apply=Static("HardwareDecodeCore","ApplyArguments",3);
+                        string tool=(string)Read(stage,"ToolPath");
+                        string actual=(string)apply.Invoke(null,new object[]{tool,finalCommand,env});
+                        var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{actual});
+                        int i=tokens.IndexOf("-i"), h=tokens.IndexOf("-hwaccel");
+                        if(i<2||i+1>=tokens.Count||h!=i-2||tokens[h+1]!=env["FG_HWD_BACKEND"]||
+                           !String.Equals(Path.GetFullPath(tokens[i+1]),Path.GetFullPath(input),StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("R07 actual source injection missing; encoding NOT_RUN");
+                        string mux=(string)Read(stages[1],"DirectArguments");
+                        if((string)apply.Invoke(null,new object[]{Read(stages[1],"ToolPath"),mux,env})!=mux)
+                            throw new InvalidOperationException("R07 remux would receive HWD; encoding NOT_RUN");
+                        if(tokens.Contains("-loglevel")||tokens.Contains("-v")||tokens.Contains("-hwaccel_output_format"))
+                            throw new InvalidOperationException("R07 diagnostic command has unexpected decode/log options");
+                        Set(stage,"DirectArguments","-loglevel debug "+finalCommand);
+                        Console.WriteLine("[RL R07] actual source injection/remux isolation PASS");
+                    }
                     if(gradeRange=="pc")CheckPcDigitalFrames(finalCommand,ffmpeg,(string)Read(req,"WorkingDirectory"),frucDigital);
                     Console.WriteLine("[RL R04] pre-encode actual prepared graph PASS: "+expectRoute);
                 }));
