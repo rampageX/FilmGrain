@@ -175,7 +175,7 @@ public static class G05dAudit {
                 Must(graph.Contains("[seedsrc]scale=5120:2880:flags=neighbor,format=yuv420p,lutyuv=y=128:u=128:v=128,noise=c0s=100:c0f=t+u,deflate=threshold0=15,dilation=threshold0=10,eq=contrast=3,scale=3840:2160[n8]")&&
                     !graph.Contains("[seedsrc]format=yuv420p,scale=")&&graph.Contains("[masksrc]scale=in_range="+range+":out_range=tv,format=yuv420p,lutyuv=y='0.55*(182-abs(75-val))'")&&
                     graph.Contains("[base]extractplanes=planes=y+u+v[yb][ub][vb]")&&graph.Contains("[yb][alpha10]lut2=c0='"+black+"+(x-"+black+")*y/1023':d=10[yout]")&&
-                    graph.Contains("[yout][ub][vb]mergeplanes=")&&!graph.Contains("__FGS_G05D_")&&args[args.IndexOf("-pix_fmt")+1]=="p010le"&&args[args.LastIndexOf("-color_range")+1]==range&&args[args.LastIndexOf("-color_trc")+1]==trc,"R08f HDR seed/mask/chroma/format/metadata "+mode+" "+trc+" "+range);
+                    graph.Contains("[yout][ub][vb]mergeplanes=")&&!graph.Contains("__FGS_G05D_")&&args[args.IndexOf("-pix_fmt")+1]=="p010le"&&args[args.IndexOf("-color_range")+1]==range&&args[args.IndexOf("-color_trc")+1]==trc,"R08f HDR seed/mask/chroma/format/metadata "+mode+" "+trc+" "+range);
                 Must(((string)Read(req,"PixelGrainFullFilter")).Contains("[seedsrc]scale=5120:2880:flags=neighbor,format=yuv420p"),"R08f preview graph");
                 T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             }
