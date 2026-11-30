@@ -214,6 +214,28 @@ namespace FilmGrainStudioPreview
             return SourceEligible(m)&&HdrColorProcessingCore.NvencToSdr(m,state)&&G04cLutCore.HdrColorPlateTailEligible(m,caps,state,frame,resize);
         }
 
+        // R09: reuse A09b/e's terminal HDR P010 transport without changing the prefix.
+        internal static bool PreservePlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize,int pw,int ph)
+        {
+            return SourceEligible(m)&&!HdrColorProcessingCore.NvencToSdr(m,state)&&pw>0&&ph>0&&((pw|ph)&1)==0&&
+                (G04cLutCore.HdrPlainPlateTailEligible(m,caps,state,frame,resize)||
+                 G04cLutCore.HdrColorPlateTailEligible(m,caps,state,frame,resize));
+        }
+
+        internal static bool TryPreservePlateTail(string graph,string hdrSignal,out string direct)
+        {
+            direct=graph;
+            if(string.IsNullOrEmpty(graph)||string.IsNullOrEmpty(hdrSignal))return false;
+            string tail=G04cLutCore.Download+hdrSignal+",format=p010le[vout]";
+            const string blend=";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=";
+            int at=graph.LastIndexOf(blend,StringComparison.Ordinal),end=graph.Length-tail.Length;
+            if(at<0||end<=at+blend.Length||!graph.EndsWith(tail,StringComparison.Ordinal))return false;
+            double alpha;
+            if(!double.TryParse(graph.Substring(at+blend.Length,end-at-blend.Length),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out alpha)||alpha<0||alpha>1)return false;
+            direct=graph.Substring(0,end)+hdrSignal+G04cLutCore.Direct+"[vout]";
+            return true;
+        }
+
         internal static bool GpuLutPlateEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize,bool prepared)
         {
             return SourceEligible(m)&&HdrColorProcessingCore.NvencToSdr(m,state)&&G04cLutCore.HdrGpuPlateLutEligible(m,caps,state,frame,resize,prepared);

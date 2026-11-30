@@ -160,6 +160,25 @@ public static class G05dAudit {
             Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"Protected prepare: "+p[6]);
             req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
             Must(graph.Contains("noise=c0s=100:c0f=t+u")&&args.Contains("-pix_fmt")&&!graph.Contains("__FGS_G05D_"),"Original CPU path changed");
+            // R08f: actual shipping HDR Preserve graphs, not a copied graph fixture.
+            s.Remove("FG_GPU_DECODE");s["FG_HDR_POLICY"]="PRESERVE";s["FG_PROC_STRENGTH"]="55";
+            Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");Set(m,"PixelFormat","yuv420p10le");
+            Set(m,"FieldOrder","progressive");Set(m,"SampleAspectRatio","1:1");
+            foreach(string mode in new[]{"HEVC","AV1"})
+            foreach(string trc in new[]{"smpte2084","arib-std-b67"})
+            foreach(string range in new[]{"tv","pc"}){
+                s["FG_MODE"]=mode;Set(m,"ColorTransfer",trc);Set(m,"ColorRange",range);
+                p=new object[]{root,input,m,s,c,null,""};
+                Must((bool)T(mode=="HEVC"?"NativeHevcCore":"NativeAv1Core").GetMethod("TryPrepare",S).Invoke(null,p),"R08f HDR prepare "+mode+" "+p[6]);
+                req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+                string black=range=="pc"?"0":"64";
+                Must(graph.Contains("[seedsrc]scale=5120:2880:flags=neighbor,format=yuv420p,lutyuv=y=128:u=128:v=128,noise=c0s=100:c0f=t+u,deflate=threshold0=15,dilation=threshold0=10,eq=contrast=3,scale=3840:2160[n8]")&&
+                    !graph.Contains("[seedsrc]format=yuv420p,scale=")&&graph.Contains("[masksrc]scale=in_range="+range+":out_range=tv,format=yuv420p,lutyuv=y='0.55*(182-abs(75-val))'")&&
+                    graph.Contains("[base]extractplanes=planes=y+u+v[yb][ub][vb]")&&graph.Contains("[yb][alpha10]lut2=c0='"+black+"+(x-"+black+")*y/1023':d=10[yout]")&&
+                    graph.Contains("[yout][ub][vb]mergeplanes=")&&!graph.Contains("__FGS_G05D_")&&args[args.IndexOf("-pix_fmt")+1]=="p010le"&&args[args.LastIndexOf("-color_range")+1]==range&&args[args.LastIndexOf("-color_trc")+1]==trc,"R08f HDR seed/mask/chroma/format/metadata "+mode+" "+trc+" "+range);
+                Must(((string)Read(req,"PixelGrainFullFilter")).Contains("[seedsrc]scale=5120:2880:flags=neighbor,format=yuv420p"),"R08f preview graph");
+                T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            }
         } finally {Directory.Delete(root,true);}
         Console.WriteLine("PASS G05d route, shader parameters, actual NativeHevcCore graph, special paths and cleanup. GPU execution pending.");
     }

@@ -570,6 +570,12 @@ namespace FilmGrainStudioPreview
                     (string.IsNullOrEmpty(fpsFilter)||autoFps)&&colorFilter==resize.Prefix&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
                     G06cHdrCore.CpuTonePlateTailEligible(info,caps,state,frame,resize,plateWidth,plateHeight);
+                bool hdrPreservePlateCandidate=plateMode&&hdrPreserve&&!h264&&!interpolate&&!deinterlace&&
+                    !s4GpuBorder&&filmBorder==null&&pixelPercent==100&&plateDimensionsKnown&&
+                    string.IsNullOrEmpty(lutCompatName)&&string.IsNullOrEmpty(deinterlaceFilter)&&
+                    string.IsNullOrEmpty(subtitleFilter)&&(string.IsNullOrEmpty(fpsFilter)||autoFps)&&
+                    G06cHdrCore.PreservePlateTailEligible(info,caps,state,frame,resize,plateWidth,plateHeight);
+                bool hdrPreservePlateDirect=false;
                 bool g04cDirect=a14CpuToneTail||a08HdrColorTail||a08HdrTail||a08PlateDirect||((a08AutoLut||a08ResizeLut||a08GradeLut)&&g04cGpu)||(g04cGraphEligible&&plateMode&&
                     (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):
                      g04cEligible&&(G04cLutCore.RangeCode(info)=="tv"||g04cGpu)));
@@ -724,7 +730,7 @@ namespace FilmGrainStudioPreview
 
                         string hdrBase = "[0:v:0]" + deinterlaceFilter + fpsFilter + colorFilter + "format=yuv420p10le[procbase]";
 
-                        filter = hdrBase + ";[procbase]split=3[seedsrc][masksrc][base];[seedsrc]format=yuv420p,scale=" + pw.ToString(CultureInfo.InvariantCulture) + ":" + ph.ToString(CultureInfo.InvariantCulture) + ",lutyuv=y=128:u=128:v=128,noise=c0s=100:c0f=t+u,deflate=threshold0=15,dilation=threshold0=10,eq=contrast=3,scale=" + processingWidth.ToString(CultureInfo.InvariantCulture) + ":" + processingHeight.ToString(CultureInfo.InvariantCulture) + "[n8];[masksrc]scale=in_range=" + range + ":out_range=tv,format=yuv420p,lutyuv=y='" + procMask + "*(182-abs(75-val))':u=128:v=128[o8];[n8][o8]blend=c0_mode=multiply,negate,format=gray,format=gray10le[alpha10];[base]extractplanes=planes=y+u+v[yb][ub][vb];[yb][alpha10]lut2=c0='" + blackValue + "+(x-" + blackValue + ")*y/1023':d=10[yout];[yout][ub][vb]mergeplanes=map0s=0:map0p=0:map1s=1:map1p=0:map2s=2:map2p=0:format=yuv420p10le" + frame.Filter + subtitleFilter + BuildHdrFrameFilter(info) + ",format=p010le[vout]";
+                        filter = hdrBase + ";[procbase]split=3[seedsrc][masksrc][base];[seedsrc]scale=" + pw.ToString(CultureInfo.InvariantCulture) + ":" + ph.ToString(CultureInfo.InvariantCulture) + ":flags=neighbor,format=yuv420p,lutyuv=y=128:u=128:v=128,noise=c0s=100:c0f=t+u,deflate=threshold0=15,dilation=threshold0=10,eq=contrast=3,scale=" + processingWidth.ToString(CultureInfo.InvariantCulture) + ":" + processingHeight.ToString(CultureInfo.InvariantCulture) + "[n8];[masksrc]scale=in_range=" + range + ":out_range=tv,format=yuv420p,lutyuv=y='" + procMask + "*(182-abs(75-val))':u=128:v=128[o8];[n8][o8]blend=c0_mode=multiply,negate,format=gray,format=gray10le[alpha10];[base]extractplanes=planes=y+u+v[yb][ub][vb];[yb][alpha10]lut2=c0='" + blackValue + "+(x-" + blackValue + ")*y/1023':d=10[yout];[yout][ub][vb]mergeplanes=map0s=0:map0p=0:map1s=1:map1p=0:map2s=2:map2p=0:format=yuv420p10le" + frame.Filter + subtitleFilter + BuildHdrFrameFilter(info) + ",format=p010le[vout]";
 
                     }
 
@@ -773,6 +779,12 @@ namespace FilmGrainStudioPreview
                 }
                 // The sampling graph remains CPU-frame output; only the encoder receives CUDA frames.
                 if(g04cDirect)filter=G04cLutCore.PlateDirectGraph(filter);
+                if(hdrPreservePlateCandidate){
+                    string directGraph;
+                    if(G06cHdrCore.TryPreservePlateTail(filter,BuildHdrFrameFilter(info),out directGraph)){
+                        filter=directGraph;hdrPreservePlateDirect=true;g04cDirect=true;
+                    }
+                }
 
                 if (fruc )
 
@@ -949,10 +961,11 @@ namespace FilmGrainStudioPreview
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     " [S4 GPU border unavailable for this configuration: validated CPU border retained.]";
             if((!h264||g05dGpuLut)&&(g04cDirect||!string.IsNullOrEmpty(lutCompatName))){
-                string route=string.IsNullOrEmpty(lutCompatName)?"off":g04cGpu?"GPU Normalized":"CPU tetrahedral";
+                string route=hdrPreservePlateDirect&&!string.IsNullOrEmpty(Get(state,"FG_LUT_PATH"))?"HDR existing":string.IsNullOrEmpty(lutCompatName)?"off":g04cGpu?"GPU Normalized":"CPU tetrahedral";
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G04c] LUT="+route+
                     (g05dGpuLut?"; LUT output -> 8-bit SDR grain boundary":g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":g02cRoute==G02cFrucPlateCore.LutTail||g02cRoute==G02cFrucPlateCore.GpuLutTail?"pending FRUC graph validation":"existing"))+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"")+
+                    (hdrPreservePlateDirect?"; R09 HDR Preserve/color/geometry unchanged; Plate CUDA tail":"")+
                     (a08PlateDirect?(autoFps?"; A08d AUTO cadence unchanged; Plate tail only":"; A08a Resize unchanged; Plate tail only"):"")+
                     (a08AutoLut&&g04cGpu?"; A08e AUTO before GPU Normalized LUT":"")+
                     (a08ResizeLut&&g04cGpu?"; A08f original Resize/Crop before GPU Normalized LUT":"")+
@@ -963,6 +976,8 @@ namespace FilmGrainStudioPreview
                     (a08HdrColorTail&&!(a08HdrGpuLut&&g04cGpu)?"; A08i HDR -> SDR/color/LUT unchanged; Plate tail only":"")+
                     (a09GpuLut&&g04cGpu?"; A09d original FRUC/Resize then GPU Normalized LUT":"");
             }
+            if(hdrPreservePlateCandidate&&!hdrPreservePlateDirect)
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[R09] HDR Preserve Plate boundary not recognized; existing transport retained.";
             if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             if(fruc&&plateMode&&!h264)

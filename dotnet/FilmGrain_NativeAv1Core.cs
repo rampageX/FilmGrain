@@ -681,8 +681,8 @@ namespace FilmGrainStudioPreview
             string range = HdrRange(info);
             string black = range == "pc" ? "0" : "64";
             return baseGraph + ";[baseout]split=3[seedsrc][masksrc][base];" +
-                "[seedsrc]format=yuv420p,scale=" + procWidth.ToString(CultureInfo.InvariantCulture) + ":" + procHeight.ToString(CultureInfo.InvariantCulture) +
-                ",lutyuv=y=128:u=128:v=128,noise=c0s=100:c0f=t+u,deflate=threshold0=15,dilation=threshold0=10,eq=contrast=3,scale=" +
+                "[seedsrc]scale=" + procWidth.ToString(CultureInfo.InvariantCulture) + ":" + procHeight.ToString(CultureInfo.InvariantCulture) +
+                ":flags=neighbor,format=yuv420p,lutyuv=y=128:u=128:v=128,noise=c0s=100:c0f=t+u,deflate=threshold0=15,dilation=threshold0=10,eq=contrast=3,scale=" +
                 width.ToString(CultureInfo.InvariantCulture) + ":" + height.ToString(CultureInfo.InvariantCulture) + "[n8];" +
                 "[masksrc]scale=in_range=" + range + ":out_range=tv,format=yuv420p,lutyuv=y='" + mask + "*(182-abs(75-val))':u=128:v=128[o8];" +
                 "[n8][o8]blend=c0_mode=multiply,negate,format=gray,format=gray10le[alpha10];" +

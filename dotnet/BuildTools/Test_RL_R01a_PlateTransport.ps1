@@ -503,7 +503,9 @@ public static class RlPlateAudit {
     var mergedNew=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{newTone,chosen,false,0.5d,0.32d,"NVIDIA",true});
     Must(Graph(mergedNew)==Graph(mergedOld).Replace(",hwdownload,format=p010le,format=p010le,select=",",hwupload=derive_device=cuda,select=")&&!mergedNew.Contains("-pix_fmt")&&mergedNew[mergedNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&mergedNew[mergedNew.LastIndexOf("-color_range")+1]=="tv"&&Graph(mergedNew).Contains("0.32/TB"),"A14a merged CPU curve/clock/flags/tags "+curve);
    }
-   s["FG_TONEMAP_ALGO"]="mobius";s["FG_HDR_POLICY"]="PRESERVE";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A14a HDR preservation protected");
+   s["FG_TONEMAP_ALGO"]="mobius";s["FG_HDR_POLICY"]="PRESERVE";
+   string preservedPlain=Graph(Plan(root,input,m,c,s));
+   Must(!preservedPlain.Contains("tonemap=")&&preservedPlain.EndsWith(",hwupload=derive_device=cuda[vout]"),"R09 HDR Preserve plain tail");
    s["FG_HDR_POLICY"]="SDR";s["FG_LUT_PATH"]=lut;Must(Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A14b CPU tone plus LUT tail");s.Remove("FG_LUT_PATH");
    s["FG_TONEMAP_ALGO"]="hable";s["FG_RESIZE_ALGORITHM"]="EWA_SHARP_HQ";
    // A08i/j: preserve explicit CPU/legacy routes and admit GPU LUT only after HDR -> SDR.
@@ -582,7 +584,26 @@ public static class RlPlateAudit {
    string noncanonical=Path.Combine(root,"noncanonical.cube");File.WriteAllText(noncanonical,File.ReadAllText(lut).Replace("LUT_3D_SIZE 2","LUT_3D_SIZE 2\nDOMAIN_MIN -0.1 -0.1 -0.1\nDOMAIN_MAX 1 1 1"));
    s["FG_LUT_PATH"]=noncanonical;string originalLut=Graph(Plan(root,input,m,c,s));
    Must(originalLut.Contains("lut3d=")&&!originalLut.Contains("lut_type=normalized")&&originalLut.EndsWith(",hwupload=derive_device=cuda[vout]"),"A08j noncanonical LUT retains A08i");
-   s["FG_LUT_PATH"]=lut;s["FG_HDR_POLICY"]="PRESERVE";string preserved=Graph(Plan(root,input,m,c,s));Must(!preserved.Contains("hwupload=derive_device=cuda")&&!preserved.Contains("lut_type=normalized"),"A08i/j HDR Preserve protected");
+   s["FG_LUT_PATH"]=lut;s["FG_HDR_POLICY"]="PRESERVE";
+   var preserveState=new Dictionary<string,string>(s);
+   foreach(string preserveTrc in new[]{"smpte2084","arib-std-b67"})
+   foreach(string preserveRange in new[]{"tv","pc"})
+   foreach(bool preserveLut in new[]{false,true}){
+    Set(m,"ColorTransfer",preserveTrc);Set(m,"ColorRange",preserveRange);
+    preserveState["FG_RESIZE_MODE"]=preserveLut?"720":"OFF";preserveState["FG_LUT_PROCESSING_MODE"]="GPU";
+    if(preserveLut)preserveState["FG_LUT_PATH"]=lut;else preserveState.Remove("FG_LUT_PATH");
+    Prop(c,"VulkanP010CudaHevcAvailable",false);var preserveOld=Plan(root,input,m,c,preserveState);
+    Prop(c,"VulkanP010CudaHevcAvailable",true);var preserveNew=Plan(root,input,m,c,preserveState);
+    string oldPreserve=stableHdrCube(Graph(preserveOld)),newPreserve=stableHdrCube(Graph(preserveNew));
+    string stamp=",setparams=range="+preserveRange+":color_primaries=bt2020:color_trc="+preserveTrc+":colorspace=bt2020nc";
+    string oldTail=",hwdownload,format=p010le"+stamp+",format=p010le[vout]";
+    Must(oldPreserve.EndsWith(oldTail,StringComparison.Ordinal)&&newPreserve==oldPreserve.Substring(0,oldPreserve.Length-oldTail.Length)+stamp+",hwupload=derive_device=cuda[vout]","R09 HDR Preserve tail "+preserveTrc+" "+preserveRange+" LUT="+preserveLut+"\nOLD "+oldPreserve+"\nNEW "+newPreserve);
+    Must(!newPreserve.Contains("lut_type=normalized")&&!newPreserve.Contains("tonemap=")&&newPreserve.Contains("lut3d=")==preserveLut&&preserveOld.Contains("-pix_fmt")&&!preserveNew.Contains("-pix_fmt")&&
+      preserveNew[preserveNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&preserveNew[preserveNew.LastIndexOf("-color_range")+1]==preserveRange&&preserveNew[preserveNew.LastIndexOf("-color_trc")+1]==preserveTrc&&preserveNew.Contains("copy"),"R09 original HDR VUI, color and encoding");
+   }
+   var preserveTail=T("G06cHdrCore").GetMethod("TryPreservePlateTail",S);
+   object[] badTail={"[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=0.2,hwdownload,format=p010le,format=p010le[vout]",",setparams=range=tv:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",null};
+   Must(!(bool)preserveTail.Invoke(null,badTail)&&(string)badTail[2]==(string)badTail[0],"R09 malformed graph retains original");
    // A09a: actual NativeHevcCore stage; shim provides metadata only, no GPU execution.
    File.Copy(shim,Path.Combine(root,"ffprobe.exe"),true);
    Set(m,"Identity",T("MediaProbeIdentity").GetMethod("Capture",S).Invoke(null,new object[]{input,Path.Combine(root,"ffprobe.exe")}));

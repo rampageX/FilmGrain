@@ -765,3 +765,60 @@
 - R08e F4P7 actual Results_RL_R08e_a1edc7806020.zip SHA256 dc0d966bb0a7049652409294d5c00ac82d41862734c75a8438b1a06c520b4fd8, both pinned EXE/Stable fingerprints match; 12/12 execution/media checks PASS, visual NOT_RUN. Median wall seconds 1080p PQ TV reference 1.065, Noise 8.406, Morph 13.690 (speedups 0.127/0.078); 4K HLG PC reference 6.654, Noise 49.147, Morph 85.064 (0.135/0.078). Both pixel-qualified hybrid candidates rejected for throughput, no production admission; actual graphs add RGBA conversions, upload/download, extraction and merge, individual bottleneck costs not isolated. R08 GPU optimization DEFERRED: Round/Packed failed pixel oracle, Noise/Morph failed throughput. Do not repeat or weaken criteria. Existing HDR 10-bit CPU grain + hardware encoder retained. Future GPU work requires a materially different fused native-plane path, not another mixed-format roundtrip. R08f H3M9 independent CPU exact optimization: both NativeAv1Core and NativeHevcCore use first upscale solely to establish noise seed dimensions, then overwrite every Y/U/V code with 128. Test two candidates (nearest-neighbor seed upscale only; fused 10->8bit seed conversion plus nearest-neighbor upscale) without changing final grain downscale, HDR base, mask, RNG or timestamps. Local FFmpeg 7.1.5 exact 8-frame hashes for both candidates across 20 combinations, 5 sizes, PQ/HLG, PC/TV and 30/55/100; local default-thread SHA256 parser and actual HDR output metadata smoke PASS at 1080p PQ TV and 4K HLG PC. Local timing indicates potential benefit, not Windows performance proof. R08f package 772360 bytes SHA256 af2fb62c58bec56b56e8e1afd6528863535485b25d7f442f817eb4c4d484e4de; unchanged reference EXE, diagnostic sources included, 40 exact candidate comparisons then only eligible candidates benchmarked against reference, two reverse-order trials at the existing 1080p/4K sizes. No new GPU tests, no visual test, no production code changes, no new CI/branch/PR/release. Windows exactness and speed NOT_RUN. Only if actual Stable results justify benefit consider integrating both cores together; otherwise stop this optimization. Return Results_RL_R08f_*.zip.
 
 - R08f H3M9 actual Results_RL_R08f_abb5661aa2de.zip SHA256 12cbcf19e31fe607496d5042038541fdb45b7f983d42f4a174a2666ba5a8a86f, reference EXE f2848c6d5f81132ab6c9b518587eb8689161241876980da01d0babe19b51820f and Stable FFmpeg 2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331 match. Independently parsed all 40 candidate/reference SHA256 framehash files (8 frames each, 320 comparisons including timestamps and sizes), all identical. 12/12 performance/media PASS, P010 PQ TV and HLG PC. Median wall time reference/neighbor/fused 1080p 1.055/1.054/1.040 s (1.001x/1.014x), 4K 6.733/6.569/6.358 s (1.025x/1.059x). Fused wins; both 4K trials faster than both reference trials, but benefit is modest and 1080p essentially flat. Accept as bit-exact graph-level candidate only, not production or GPU/visual acceptance. L0 verified both NativeAv1Core.AppendHdrProceduralFilter and NativeHevcCore HDR Preserve branch contain the same unique [seedsrc]format=yuv420p,scale=W:H,lutyuv=y=128:u=128:v=128,noise= prefix. Pending batched production change: replace only that prefix in both cores with [seedsrc]scale=W:H:flags=neighbor,format=yuv420p,lutyuv=y=128:u=128:v=128,noise=; preserve subsequent grain resize, range, HDR metadata, geometry/subtitle ordering, SDR, FGSIM, AV1 synthesis. Do not independently distribute a 100MB test package for this modest optimization; fold into next meaningful production batch, add actual graph contract in both cores and validate Windows CI and representative production HEVC/AV1 Preserve before claiming production PASS. R08 GPU study CLOSED with GPU fast path DEFERRED, CPU candidate pending integration. No further standalone R08 diagnostics or repeat GPU routes without materially different native-plane method. Production baseline unchanged b53d8bdd6ed5acd8081fd8da1480a06b16cb0918; no new branch/PR/release or CI requested by this documentation-only change. Next L0: inventory remaining A01–E06 restrictions and choose related high-value batch; preserve existing acceptance evidence.
+
+
+## RL-R09 L0 reconciliation (2026-11-30)
+
+Baseline verified: branch at 5b9ea35f50384e1df3819b1f9bdef1300fa92199, 11 commits ahead of accepted b53d8bdd6ed5acd8081fd8da1480a06b16cb0918; only AGENTS, TODO and the R08 pixel checker changed. Artifact 15380312231 and embedded EXE matched the pinned SHA256 values. Status below distinguishes accepted representative routes from unverified residuals; do not count residuals as PASS.
+
+| ID | Reconciled status / residual |
+| --- | --- |
+| A01 | Model gate removed; real capability required; close fixed-model restriction. |
+| A02 | PC/TV BT.709 admitted; explicit BT.601 normalized LUT still needs color-domain equivalence, not generic tag removal. |
+| A03 | Missing SDR defaults implemented and accepted; FRUC GPU LUT admission still separately constrained by intermediate signal. |
+| A04 | R01 SAR representative routes accepted; retain actual geometry protection. |
+| A05 | Source formats expanded (including legacy yuvj); actual 420/P010 conversion and interop constraints remain. |
+| A06 | Plain Plate and LUT admission separated; close shared artificial gate. |
+| A07 | HDR-to-SDR PC/TV PQ/HLG expanded; preserve actual supported input and signal boundaries. |
+| A08 | R03 representative AUTO/Resize/Crop/grade/converted HDR variants accepted; ordinary HDR Preserve Plate still downloads P010; R09 candidate below. |
+| A09 | R03 A09a-f accepted representative FRUC routes; do not expand PC/unknown GPU LUT until FRUC intermediate range semantics are verified. |
+| A10 | SDR/converted HDR Digital Grain expanded to HEVC/H264/AV1; R08 GPU Preserve study closed/deferred; exact CPU seed optimization enters R09. |
+| A11 | R04-R07 accepted selected LUT/grade/FRUC/bars/subtitle/HWD combinations; unvalidated combinations retain guards; not all combinations PASS. |
+| A12 | Closed N/A: PixelGrainStrengthCore.Read returns 100. |
+| A13 | Closed PASS K8V3; no repeat. |
+| A14 | Selected CPU curve semantics retained; A14a/b independent GPU tail accepted, no forced algorithm substitution. |
+| B01 | Ordinary HDR-to-SDR Overlay admitted; interpolated/Expand combinations separate. |
+| B02 | Ordinary PC HDR Overlay accepted representative PQ; remaining HLG/level and complex combinations retain evidence boundaries. |
+| B03 | PC SDR AI Overlay accepted; no repeat. |
+| B04 | S4 mixed effects remain geometry/format-sensitive; separate directed study. |
+| B05 | Expand plus interpolation remains restricted in FilmBorderEncodingCore; distinct order/PTS work, not R09. |
+| B06 | Expand plus interlace remains restricted; actual deinterlaced graph needed. |
+| B07 | PC BT.709 plain Expand accepted; BT.601/noncanonical paths require separate color validation. |
+| B08 | HDR/geometry/effects Expand combinations not closed; keep existing protections. |
+| B09 | AV1 border not integrated; separate native graph and container semantics. |
+| B10 | Explicit experimental FGS_S4_GPU_FFMPEG override remains; no new dependency or global override in R09. |
+| C01 | NVEncC SDR producer still outputs 8-bit; no unverified high-bit-depth admission. |
+| C02 | PC HDR AI representative evidence recorded in R02; do not infer wider combinations. |
+| C03 | R02k 12-bit OpenSVPFlow representative acceptance; close previous blanket rejection. |
+| C04 | Explicit PRESERVE vs AUTO output policy corrected; accepted UI, no repeat. |
+| C05 | HDR AI + FGSIM deferred. |
+| C06 | AV1 source replacement remains separate from interpolated encode; need explicit suppression/synthesis semantics before changes. |
+| C07 | R01i capability/version admission reviewed and accepted; retain genuine tool constraints. |
+| C08 | TrueHdrCore.DownconvertsForAi explicitly handles 10-bit SDR to 8-bit; defer until native higher-depth proof. |
+| C09 | NVEncC AttachProducer uses --avsw; distinct device and pipe synchronization study. |
+| D01 | Av1RouteOptimizationCore.SimpleSource relies on verified regular MOV timeline; other containers not proven. |
+| D02 | Direct AV1 container remains guarded by actual effects/timeline/HDR semantics; no blanket removal. |
+| D03 | Accepted representative AV1 FRUC Digital Grain direct routes R05-R07; retain unvalidated combinations. |
+| D04 | Accepted merged HDR-to-SDR FRUC Digital Grain path; other metadata/FGSIM paths retain intermediate file where needed. |
+| D05 | NativeAv1GrainReplaceCore.CanUseDirectInput requires regular MP4 timeline; other containers retain existing path. |
+| D06 | NvencHdr10StreamCore ordinary HDR optimization retained; expanded format/field-order semantics not yet established. |
+| D07 | NativeAv1BakeCore GPU decode/depth combination requires independent format/visual evidence; not R09. |
+| D08 | SVT-AV1-HDR separate build/FRUC integration deferred; no new software path. |
+| E01 | R02j/m PC SDR preview representative acceptance; no repeat. |
+| E02 | R02m explicit BT.601 and missing-tag preview improvements accepted to recorded extent; do not infer unviewed outputs. |
+| E03 | AV1 replacement advanced GPU preview remains distinct research, deferred. |
+| E04 | LUT preview shares admitted signal/capability routes; retain separately necessary preview constraints. |
+| E05 | R01-R07 prediction/production fixes accepted per route; R09 uses shared admission for new hint. |
+| E06 | R07 CUDA/D3D11VA selected-state G05d admission accepted; S4/NVEncC transport not implied. |
+
+R09a K7M9 candidate: integrate R08f Fused seed-only change in AV1 and HEVC; add eight real TryPrepare graph contracts (mode x transfer x range). Add ordinary HDR Preserve Plate tail candidate using the already verified A09b/e signal stamp and derived CUDA device, independent of HDR LUT/grade/Resize prefix. Gate by actual source/Plate dimensions, measured P010 CUDA capability and existing ordinary route protections. Keep CPU-readable preview, original output metadata, and existing transport if exact terminal boundary differs. Add eight real HEVC capability-on/off comparisons, malformed graph negative, update two obsolete HDR Preserve exclusion assertions. GUI shares admission. L1/L2 pending, L3 NOT_RUN. CI produces matching contract build only, not a user package, until one-click runtime acceptance is ready. No new branch, PR or Release.
