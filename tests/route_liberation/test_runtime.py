@@ -71,6 +71,20 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(validate_plan({"schema":1,"cases":[row]}),[row])
         row["plate"]="p"
         with self.assertRaises(ValueError):validate_plan({"schema":1,"cases":[row]})
+    def test_r04_mkv_fraction_regression(self):
+        a,b=sample("av1","yuv420p10le"),sample("h264","yuv420p")
+        a["streams"][0].update(index=0,avg_frame_rate="30000/1001",nb_read_frames="240",time_base="1/1000")
+        b["streams"][0].update(index=0,avg_frame_rate="19001/317",nb_read_frames="480",time_base="1/1000")
+        self.assertEqual(verify(a,b,False,"r04-h264-fruc")["format_and_frame_count"],"PASS")
+        ap=[{"stream_index":0,"pts":round(i*1001/30)} for i in range(240)]
+        bp=[{"stream_index":0,"pts":round(i*1001/60)} for i in range(480)]
+        self.assertEqual(verify_r03_packets(a,b,ap,bp,"r04-h264-fruc")["packet_timeline"],"PASS")
+        bp[200]["pts"]+=5
+        with self.assertRaises(ValueError):verify_r03_packets(a,b,ap,bp,"r04-h264-fruc")
+        b["streams"][0]["avg_frame_rate"]="60/1"
+        with self.assertRaises(ValueError):verify(a,b,False,"r04-h264-fruc")
+        b["streams"][0].update(avg_frame_rate="19001/317",nb_read_frames="470")
+        with self.assertRaises(ValueError):verify(a,b,False,"r04-h264-fruc")
     def test_r04_grade(self):
         row={"id":"grade","label":"candidate","source":"x","lut":"l","expect_route":"r04-hevc-grade"}
         self.assertEqual(validate_plan({"schema":1,"cases":[row]}),[row])

@@ -51,6 +51,19 @@ def known_sar(stream):
     return n
 
 
+def r04_rate_matches(source, output):
+    target=2*Fraction(source["avg_frame_rate"])
+    reported=Fraction(output["avg_frame_rate"])
+    if target<=0 or reported<=0:
+        return False
+    if reported==target:
+        return True
+    # Container rational estimate is bounded by the full-span PTS rounding tolerance.
+    frames=int(output["nb_read_frames"])
+    tolerance=max(Fraction(2,1000),Fraction(source["time_base"])+Fraction(output["time_base"]))
+    return abs(1/reported-1/target)*max(1,frames-1)<=tolerance
+
+
 def verify(source, output, hdr_to_sdr=False, profile=None):
     a, b = video(source), video(output)
     h264 = profile in R04_DIGITAL and profile.startswith("r04-h264")
@@ -67,7 +80,7 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
     elif profile in R04_DIGITAL and profile.endswith("-fruc"):
         if (b["width"], b["height"]) != (a["width"], a["height"]):
             raise ValueError("R04 geometry mismatch")
-        if Fraction(b["avg_frame_rate"]) != Fraction(a["avg_frame_rate"])*2 or abs(int(b["nb_read_frames"])-2*int(a["nb_read_frames"]))>2:
+        if not r04_rate_matches(a,b) or abs(int(b["nb_read_frames"])-2*int(a["nb_read_frames"]))>2:
             raise ValueError("R04 FRUC cadence/frame count mismatch")
     else:
         for key in ("width", "height", "nb_read_frames"):
@@ -153,7 +166,8 @@ def verify_r03_packets(src, dst, src_packets, dst_packets, profile):
     if len(av)!=1 or len(bv)!=1 or len(aa)!=len(ba):
         raise ValueError("R03 track topology changed")
     x,y=av[0],bv[0]
-    step=1/Fraction(video(dst)["avg_frame_rate"])
+    target=2*Fraction(video(src)["avg_frame_rate"]) if profile in R04_DIGITAL and profile.endswith("-fruc") else Fraction(video(dst)["avg_frame_rate"])
+    step=1/target
     tolerance=max(Fraction(2,1000),x[3]+y[3])
     origin_a,origin_b=x[1][0],y[1][0]
     if any(abs(p-origin_b-i*step)>tolerance for i,p in enumerate(y[1])):
@@ -336,6 +350,8 @@ def main():
             raise ValueError("expected one isolated MKV")
         after = probe(outputs[0], ffprobe)
         (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
+        summary["output"] = str(outputs[0])
+        summary["output_sha256"] = rb.sha256(outputs[0])
         summary["checks"] = verify(before, after, hdr, a.expect_route)
         cadence_check=r03 or (r04 and a.expect_route.endswith("-fruc"))
         packet_check=verify_r03_packets if cadence_check else verify_packets
@@ -343,7 +359,6 @@ def main():
         if cadence_check:packet_args.append(a.expect_route)
         summary["checks"].update(packet_check(*packet_args))
         summary["actual_route"] = actual_route((folder / "runtime.log").read_text(encoding="utf-8", errors="replace"), a.expect_route)
-        summary["output_sha256"] = rb.sha256(outputs[0])
         if list(root.rglob("__FGS_G05D_*.hook")) or list(root.rglob("__FGS_G04C_*.cube")):
             raise ValueError("shader residue")
         # Preserve sample for visual review outside ZIP; do not upload media automatically.
@@ -370,7 +385,7 @@ def main():
     except (Exception, KeyboardInterrupt) as exc:
         cancel.set()
         summary["error"] = repr(exc)
-        if root is not None and root.is_dir():
+        if root is not None and root.is_dir() and not (summary.get("process",{}).get("status")=="PASS" and summary.get("output_sha256")):
             try:
                 shutil.rmtree(root)
             except OSError as cleanup:

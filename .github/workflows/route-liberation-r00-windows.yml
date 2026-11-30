@@ -23,6 +23,8 @@ jobs:
         run: |
           python -m py_compile _OpenSVPFlow\FilmGrain_OpenSVPFlow.vpy
           if errorlevel 1 exit /b 1
+          python -m py_compile tests/route_liberation/r04_resume.py
+          if errorlevel 1 exit /b 1
           python -m unittest discover -s tests/route_liberation -p test_*.py -v
           if errorlevel 1 exit /b 1
           python tests/route_liberation/r04_digital_batch.py
@@ -33,8 +35,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $ps = 'tests/route_liberation/Start_RL_R04j_W3P8.ps1'
-          $cmd = 'tests/route_liberation/Start_RL_R04j_W3P8.cmd'
+          $ps = 'tests/route_liberation/Start_RL_R04k_F5N7.ps1'
+          $cmd = 'tests/route_liberation/Start_RL_R04k_F5N7.cmd'
           $tokens=$null; $errors=$null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $ps).Path,[ref]$tokens,[ref]$errors)
           if($errors){throw ($errors | Out-String)}
@@ -70,33 +72,34 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04j_Contract_Results
+          name: FGS_RL_R04k_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare test-only patch and matching complete source
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $patch = Join-Path $env:GITHUB_WORKSPACE 'R04j_patch'
+          $patch = Join-Path $env:GITHUB_WORKSPACE 'R04k_patch'
           $dst = Join-Path $patch 'tests/route_liberation'
           New-Item -ItemType Directory -Path $dst -Force | Out-Null
           Copy-Item -LiteralPath tests/route_liberation/RouteRuntimeAdapter.cs -Destination $dst
           Copy-Item -LiteralPath tests/route_liberation/runtime_smoke.py -Destination $dst
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04j_W3P8.ps1 -Destination $patch
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04j_W3P8.cmd -Destination $patch
-          git archive --format=zip --output=FGS_RL_R04j_W3P8_Full_Source.zip HEAD
+          Copy-Item -LiteralPath tests/route_liberation/r04_resume.py -Destination $dst
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04k_F5N7.ps1 -Destination $patch
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R04k_F5N7.cmd -Destination $patch
+          git archive --format=zip --output=FGS_RL_R04k_F5N7_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
       - name: Upload test-only patch
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04j_W3P8_U6D3_Patch
-          path: R04j_patch/
+          name: FGS_RL_R04k_F5N7_U6D3_Patch
+          path: R04k_patch/
           if-no-files-found: error
           retention-days: 14
       - name: Upload complete source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04j_W3P8_Full_Source
-          path: FGS_RL_R04j_W3P8_Full_Source.zip
+          name: FGS_RL_R04k_F5N7_Full_Source
+          path: FGS_RL_R04k_F5N7_Full_Source.zip
           if-no-files-found: error
           retention-days: 14
