@@ -549,3 +549,5 @@
 - L0/L1：Mobius、Reinhard、Gamma、Linear、Clip 在实际 SelectTunedAutomatic 中保持 CPU zscale/tonemap（不是 Vulkan 实现）。仅 HEVC 普通 Native Plate、HDR→SDR、实际 Plate 尺寸偶数且 P010 CUDA 能力已验证；保留全部原 CPU 曲线参数、前/后 Crop/Resize、SOURCE/AUTO、色彩标签及时间轴；仅替换 Plate 末端下载为 CUDA。Hable/Spline/BT.2390 现有路线不变；LUT/调色/FRUC/HDR Preserve 不扩大。GUI 预判明确 CPU Tone Map 原路线。新增生产图契约覆盖 5 CPU 曲线、PQ/HLG、SOURCE/AUTO、无 Resize/720p、真实 SelectTunedAutomatic 与 MergeEncodeArguments；首测 1080p PQ 59.94、Mobius 转 SDR、AUTO、Lanczos 720p、Plate80%，关闭 LUT/调色/插帧/剪裁，8秒。先看 Plate → CUDA 直通 · CPU Tone Map 原路线 · Resize 原路线，实际日志 CPU selected algorithm=mobius + A14a。Windows CI 待验。
 
 - M7Q4 Windows run 46349202044：生产编译及旧契约通过；新增测试 Add-Type 内局部变量 `cpu` 与父作用域重名，尚未执行 A14a 契约。R8K5 仅修改测试变量名、候选后缀，不改生产代码。
+
+- R8K5 L2 PASS：Windows run 46349308162、构建 5a610ae737d9faa6db8fa18e77de12ba59077a35、生产 d002713072aeac86f364bae1c5b7cf0bf7b50a6a；全部生产图契约通过（含 A14a 40 组）；Artifact 15345297860，SHA256 89afc426078291065786b1ff25871ad105e4f85759aea35101e2f856bdd4da34，内部 EXE hash 尚未独立下载复核。L3 待验，先按单文件 Mobius/PQ/AUTO/Lanczos 720p/Plate80% 验证 CPU Tone Map 原路线及 CUDA 尾端；不要求重测 A09a 或合成 LUT 命名。A14 GPU 曲线等价及 LUT/调色组合仍待独立审查。
