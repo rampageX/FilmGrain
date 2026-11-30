@@ -656,7 +656,15 @@ public static class RouteRuntimeAdapter {
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unverified backend gate");
         state["FG_HWD_BACKEND"]="cuda";state["FG_SVP_INTERPOLATE"]="1";
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 interpolation gate");
-        state.Remove("FG_SVP_INTERPOLATE");state["FG_HWD_PLAN"]="pending";
+        state["FG_INTERPOLATION_ENGINE"]="FRUC";
+        foreach(string mode in new[]{"AV1","HEVC"}){
+            state["FG_MODE"]=mode;
+            if(!(bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 selected CUDA FRUC gate");
+            if((bool)eligible.Invoke(null,new object[]{media,state,other}))throw new Exception("R07 FRUC wrong source gate");
+        }
+        state["FG_INTERPOLATION_ENGINE"]="NVENC_FRUC";
+        if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 NVEncC FRUC gate");
+        state.Remove("FG_INTERPOLATION_ENGINE");state.Remove("FG_SVP_INTERPOLATE");state["FG_HWD_PLAN"]="pending";
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 planning gate");
         state.Remove("FG_HWD_PLAN");state.Remove("FG_HWD_BACKEND");
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unselected gate");
@@ -924,7 +932,8 @@ public static class RouteRuntimeAdapter {
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
         bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
         bool hwdProduction=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_PRODUCTION")=="1";
-        if((hwdDiagnostic||hwdProduction)&&((expectRoute!="r04-av1"&&expectRoute!="r04-hevc")||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 requires ordinary AV1/HEVC Digital Grain");
+        if(hwdDiagnostic&&(expectRoute!="r04-av1"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 diagnostic requires ordinary AV1 Digital Grain");
+        if(hwdProduction&&((expectRoute!="r04-av1"&&expectRoute!="r04-hevc"&&expectRoute!="r04-av1-fruc"&&expectRoute!="r04-hevc-fruc")||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 requires SDR AV1/HEVC Digital Grain");
         if(hwdDiagnostic&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
