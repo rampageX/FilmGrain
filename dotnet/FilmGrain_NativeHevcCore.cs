@@ -532,10 +532,12 @@ namespace FilmGrainStudioPreview
                     resize.Enabled?G02cFrucPlateCore.ResizeRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
                     G02cFrucPlateCore.RouteWithReason(info,caps,state,plateWidth,plateHeight,out g02cReason)):G02cFrucPlateCore.Standard;
                 bool a09GpuLut=g02cRoute==G02cFrucPlateCore.LutTail&&G02cFrucPlateCore.GpuLutSignalEligible(info,state);
-                if(a09GpuLut)g04cEligible=true;
+                if(a09GpuLut||g05dDirect&&g05dLut)g04cEligible=true;
                 string gpuCubeName="",gpuCubeText="";
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
                     G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
+                bool g05dGpuLut=g05dDirect&&g05dLut&&g04cGpu;
+                if(g05dGpuLut)a08LutPrefix=resize.Prefix;
                 if(a09GpuLut&&g04cGpu){
                     g02cRoute=G02cFrucPlateCore.GpuLutTail;
                     a08LutPrefix=resize.Prefix;
@@ -574,7 +576,7 @@ namespace FilmGrainStudioPreview
                 // Leave known non-BT.709 and unrelated existing processing graphs unchanged.
                 bool g04cDefaultColor=g04cGraphEligible&&G04cLutCore.MediaEligible(info)&&G04cLutCore.HasDefaults(info)&&!string.IsNullOrEmpty(lutCompatName);
                 if(g04cDefaultColor&&!g04cGpu)colorFilter=G04cLutCore.SignalFor(info)+","+colorFilter;
-                if (!h264 && !string.IsNullOrEmpty(lutCompatPath) && !string.IsNullOrEmpty(lutNamingSuffix))
+                if ((!h264||g05dGpuLut) && !string.IsNullOrEmpty(lutCompatPath) && !string.IsNullOrEmpty(lutNamingSuffix))
                     lutNamingSuffix += g04cGpu ? "_G" : "_C";
 
                 string output = Path.Combine(outDir, Path.GetFileNameWithoutExtension(input) + (h264?"_H264_NVENC_":"_HEVC_") + speedSuffix + "_" + NvencRateControlCore.FileToken(state,bitrate) + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + grainFileName + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subSuffix + borderSuffix + HardwareDecodeCore.FileSuffix(state) + (mkv ? ".mkv" : ".mp4"));
@@ -746,7 +748,13 @@ namespace FilmGrainStudioPreview
                     {
                         File.WriteAllText(gpuGrainPath,G05dDigitalGrainCore.Shader(info,processingWidth,processingHeight,procStrength),Encoding.ASCII);
                         temporaryFiles.Add(gpuGrainPath);
-                        if(g05dLut){
+                        if(g05dGpuLut){
+                            string gpuPrefix=fpsFilter+a08LutPrefix+G04cLutCore.NormalizedFilter(gpuCubeName,info)+G04cLutCore.Download+",";
+                            pixelFull=G05dDigitalGrainCore.Graph(gpuPrefix,gpuGrainName,false);
+                            filter=G05dDigitalGrainCore.EncoderGraph(gpuPrefix,gpuGrainName,h264);
+                            // Strength preview compares the same quantized LUT output as the shader.
+                            pixelClean="[0:v:0]"+gpuPrefix+"format=yuv420p,format=p010le[vout]";
+                        }else if(g05dLut){
                             // Keep the exact optimized CPU tetrahedral/opacity prefix and its 8-bit
                             // grain-input boundary. GPU Normalized LUT is not claimed here.
                             pixelFull=G05dDigitalGrainCore.LutGraph(filter,gpuGrainName,false,false);
@@ -757,8 +765,8 @@ namespace FilmGrainStudioPreview
                         }
                         if(g05dDefaults.Length>0)pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]"+g05dDefaults);
                     }
-                    catch(IOException ex){TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
-                    catch(UnauthorizedAccessException ex){TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
+                    catch(IOException ex){if(g05dGpuLut){reason="cannot stage GPU LUT/Digital Grain hook: "+ex.Message;return false;}TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
+                    catch(UnauthorizedAccessException ex){if(g05dGpuLut){reason="cannot stage GPU LUT/Digital Grain hook: "+ex.Message;return false;}TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
                 }
                 // The sampling graph remains CPU-frame output; only the encoder receives CUDA frames.
                 if(g04cDirect)filter=G04cLutCore.PlateDirectGraph(filter);
@@ -937,10 +945,10 @@ namespace FilmGrainStudioPreview
             else if (s4GpuRequested && filmBorder != null && !s4GpuBorder && !expand)
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     " [S4 GPU border unavailable for this configuration: validated CPU border retained.]";
-            if(!h264&&(g04cDirect||!string.IsNullOrEmpty(lutCompatName))){
+            if((!h264||g05dGpuLut)&&(g04cDirect||!string.IsNullOrEmpty(lutCompatName))){
                 string route=string.IsNullOrEmpty(lutCompatName)?"off":g04cGpu?"GPU Normalized":"CPU tetrahedral";
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G04c] LUT="+route+
-                    (g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":g02cRoute==G02cFrucPlateCore.LutTail||g02cRoute==G02cFrucPlateCore.GpuLutTail?"pending FRUC graph validation":"existing"))+
+                    (g05dGpuLut?"; LUT output -> 8-bit SDR grain boundary":g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":g02cRoute==G02cFrucPlateCore.LutTail||g02cRoute==G02cFrucPlateCore.GpuLutTail?"pending FRUC graph validation":"existing"))+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"")+
                     (a08PlateDirect?(autoFps?"; A08d AUTO cadence unchanged; Plate tail only":"; A08a Resize unchanged; Plate tail only"):"")+
                     (a08AutoLut&&g04cGpu?"; A08e AUTO before GPU Normalized LUT":"")+
@@ -959,7 +967,7 @@ namespace FilmGrainStudioPreview
                     (g02cRoute==G02cFrucPlateCore.Standard?Environment.NewLine+"[G02c eligibility] existing transport: "+g02cReason:"");
             if(grainEnabled&&!plateMode&&!fgsimMode)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+
-                    (g05dDirect?"GPU / P010 / Vulkan -> CUDA"+(h264?" -> NV12":"")+"; strength="+procStrength.ToString(CultureInfo.InvariantCulture)+(fruc?"; FRUC NV12 original cadence":"")+(g05dLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+g05dReason);
+                    (g05dDirect?"GPU / P010 / Vulkan -> CUDA"+(h264?" -> NV12":"")+"; strength="+procStrength.ToString(CultureInfo.InvariantCulture)+(fruc?"; FRUC NV12 original cadence":"")+(g05dGpuLut?"; GPU Normalized LUT -> CPU 8-bit quantization -> GPU grain":g05dLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+g05dReason);
             if(g05dDirect&&g05dDefaults.Length>0)
                 request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             prepared = new BridgePreparedExecution(request, false, ffmpeg, requestInputs);

@@ -624,3 +624,6 @@
 
 - R04c N5V7 L2 PASS：Windows run 46359189795，构建 42ed11173d684b231dffb2f4ae7eb81360490116，候选 Artifact 15349543069 SHA256 fc7d7e536b492da143ac9a49e15e5166a6e030d1cf6e45788865c55640972b02；首轮测试局部变量名冲突已修正，生产核心未变。L3 NOT_RUN。
 - RL-R04d H8Q4：仅扩展既有统一验收框架 r04-hevc-grade，真实 CPU tetrahedral LUT/33³ 合成调色在 Digital Grain hook 前，预执行 PreparedObserver 拦截错图、检查 _CC_、禁止无关素材，独立核验颜色/编码/时钟/音频；与 r04-h264-fruc 共用 SDR 样片的代表性覆盖候选。暂不单独交付，L2 待验，L3 NOT_RUN。
+
+- R04d H8Q4 L2 PASS：Windows run 46359470710，构建 580d71076f89094824674db212f47d5f45ad351b，Artifact 15350031532 SHA256 38ccd8ab26df3516a9e41a259023dafae40dfab94a9f055d0c719786e1455729。L3 NOT_RUN。
+- RL-R04e P7K9：A11 SDR BT.709 TV GPU Normalized LUT/合成调色与 Digital Grain 共用真实 G04c CUBE staging/强度/标签，保留原 8-bit 粒子校准边界：GPU LUT P010 → 下载 P010 → yuv420p → 上传 Vulkan → G05d → CUDA。此候选并非零拷贝，不主张提速或全程10bit；避免未经证实的 Vulkan P010→420p 平面转换改变校准。原 CPU LUT 路线与不支持 canonical LUT 的处理不变；新增 GPU 组合的 hook staging 失败明确退出，不生成误标 LUT 输出。L1 增加 FRUC/合成 LUT、能力负例。L2 待验、L3 NOT_RUN，继续合并验收。
