@@ -264,6 +264,32 @@ public static class RlPlateAudit {
    var dgGpuFruc=FrucPlan(root,input,m,c,digital,out dgFrucRoute);string dgGpuFrucGraph=Graph(dgGpuFruc);
    Must(dgGpuFrucGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<dgGpuFrucGraph.IndexOf("lut_type=normalized",StringComparison.Ordinal)&&dgGpuFrucGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_")&&dgGpuFrucGraph.EndsWith(",hwupload=derive_device=cuda[vout]"),"A11 GPU LUT/FRUC quantization and CUDA boundary");
    digital.Remove("FG_SVP_INTERPOLATE");digital.Remove("FG_INTERPOLATION_ENGINE");digital.Remove("FG_INTERPOLATION_TARGET_FPS");
+   // AV1 uses its own original tetrahedral prefix and IVF clock; verify through production grade composition.
+   var avGrade=new Dictionary<string,string>(digital);
+   avGrade["FG_MODE"]="AV1";avGrade["FG_COLOR_ENABLED"]="1";avGrade["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";avGrade["FG_LUT_PROCESSING_MODE"]="CPU";
+   Prop(c,"Av1Available",true);
+   Prop(c,"VulkanP010CudaHevcAvailable",false);var avOld=GradePlan(root,input,m,c,avGrade);
+   Prop(c,"VulkanP010CudaHevcAvailable",true);var avNew=GradePlan(root,input,m,c,avGrade);
+   string avBefore=Graph(avOld),avAfter=Graph(avNew);
+   int avOldBoundary=avBefore.IndexOf("[baseout];[baseout]split=4",StringComparison.Ordinal),avNewBoundary=avAfter.IndexOf(",hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+   Must(avOldBoundary>0&&avNewBoundary>0&&stableDg(avBefore.Substring(0,avOldBoundary))==stableDg(avAfter.Substring(0,avNewBoundary)),"AV1 composed CPU LUT prefix changed");
+   Must(avAfter.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]")&&!avNew.Contains("-pix_fmt")&&avNew.Contains("ivf"),"AV1 CPU grade grain tail");
+   avGrade["FG_LUT_PROCESSING_MODE"]="GPU";
+   avGrade["FG_SVP_INTERPOLATE"]="1";avGrade["FG_INTERPOLATION_ENGINE"]="FRUC";avGrade["FG_INTERPOLATION_TARGET_FPS"]="2x";avGrade["FG_FRUC_PERF"]="medium";avGrade["FG_FRUC_GRID"]="4";
+   object[] avP={root,input,m,avGrade,c,false,null,""};
+   Must((bool)T("NativeExecutionPreparationCore").GetMethod("TryPrepareCore",S).Invoke(null,avP),"AV1 FRUC grade prepare: "+avP[7]);
+   object avReq=Read(avP[6],"ExecutionRequest");
+   try{
+    var avStages=(System.Collections.IList)Read(avReq,"DirectStages");
+    var avArgs=(IList<string>)Read(avStages[0],"FrucArguments");string avGraph=avArgs[avArgs.IndexOf("-filter_complex")+1];
+    Must(avStages.Count==2&&((string)Read(avStages[1],"StageText")).StartsWith("AV1 container remux"),"AV1 FRUC grade must retain IVF/remux only");
+    Must(avGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>=0&&avGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<avGraph.IndexOf("lut_type=normalized",StringComparison.Ordinal)&&avGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_")&&avGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&!avArgs.Contains("-pix_fmt")&&avArgs.Contains("ivf")&&avArgs.Contains("-enc_time_base:v"),"AV1 GPU grade FRUC graph");
+    var avFiles=(IList<string>)Read(avReq,"TemporaryFiles");
+    Must(avFiles.Count==5&&File.Exists(avFiles[1])&&File.Exists(avFiles[2])&&Path.GetDirectoryName(avFiles[1])==(string)Read(avReq,"WorkingDirectory")&&Path.GetDirectoryName(avFiles[2])==(string)Read(avReq,"WorkingDirectory"),"AV1 LUT/hook staging and ownership");
+    Must(((IList<string>)Read(avReq,"OutputFiles"))[0].EndsWith("_G.mkv")&&((string)Read(avReq,"PixelGrainCleanFilter")).Contains("lut_type=normalized"),"AV1 GPU grade name and clean sample");
+   }finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{avReq});}
+   avGrade["FG_LUT_PROCESSING_MODE"]="CPU";var avCpuFruc=GradePlan(root,input,m,c,avGrade);Must(Graph(avCpuFruc).IndexOf("fruc_vulkan=",StringComparison.Ordinal)<Graph(avCpuFruc).IndexOf("lut3d=",StringComparison.Ordinal)&&Graph(avCpuFruc).Contains("custom_shader_path=__FGS_G05D_"),"AV1 CPU grade FRUC");
+   Set(m,"ColorRange","pc");Must(!Graph(GradePlan(root,input,m,c,avGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 non-TV LUT guard");Set(m,"ColorRange","tv");
    digital["FG_COLOR_ENABLED"]="1";digital["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";
    var dgGpuGrade=GradePlan(root,input,m,c,digital);string dgGpuGradeGraph=Graph(dgGpuGrade);
    Must(dgGpuGradeGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&dgGpuGradeGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_")&&dgGpuGradeGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_CC_")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_G.")&&!dgGpuGrade.Contains("-pix_fmt"),"A11 composed GPU LUT/8-bit grain boundary/name");

@@ -1930,13 +1930,14 @@ namespace FilmGrainStudioPreview
             if(PixelGrainStrengthCore.Read(s)!=100)return "partial pixel-grain blend graph retained";
             if(c==null||!c.Ready||!(av1?c.Av1Available:h264?c.H264Available:c.HevcAvailable)||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
-            if(av1&&(resize.Enabled||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||PreprocessingCore.Enabled(s)||(Get(s,"FG_FPS_MODE")=="AUTO"&&Get(s,"FG_SVP_INTERPOLATE")!="1")||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
+            bool av1Grade=ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
+            if(av1&&(resize.Enabled||(Get(s,"FG_COLOR_ENABLED")=="1"&&!av1Grade)||(m.IsHdr&&(Get(s,"FG_LUT_PATH")!=""||av1Grade))||PreprocessingCore.Enabled(s)||(Get(s,"FG_FPS_MODE")=="AUTO"&&Get(s,"FG_SVP_INTERPOLATE")!="1")||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
             bool converted=m.IsHdr&&HdrColorProcessingCore.NvencToSdr(m,s);
             if(m.IsHdr&&(!converted||!G06cHdrCore.SourceEligible(m)||!c.VulkanP010CudaHevcAvailable))return "HDR grain/HDR-to-SDR graph retained";
             bool interpolate=Get(s,"FG_SVP_INTERPOLATE")=="1";
             bool fruc=interpolate&&Get(s,"FG_INTERPOLATION_ENGINE")=="FRUC";
             if(m.IsInterlaced||(interpolate&&!fruc))return "field/interpolation graph retained";
-            if(av1&&fruc&&!Av1RouteOptimizationCore.FrucEncodeSource(m,s,0,false,false))return "existing AV1 FRUC workfile route retained";
+            if(av1&&fruc&&!Av1RouteOptimizationCore.DigitalFrucEncodeSource(m,s,0))return "existing AV1 FRUC workfile route retained";
             // New routes reuse the measured P010 Vulkan/CUDA capability and the
             // existing S4 P010->NV12 H.264 encoder boundary. Preserve old G05d admission.
             if((av1||h264||fruc)&&!c.VulkanP010CudaHevcAvailable)return "Vulkan P010/CUDA capability pending/unavailable";
@@ -2025,6 +2026,15 @@ namespace FilmGrainStudioPreview
             const string start="[0:v:0]format=yuv420p";
             graph=prefix+graph.Substring(start.Length);
             return direct&&h264?graph.Substring(0,graph.Length-6)+",scale_cuda=format=nv12[vout]":graph;
+        }
+        internal static string Av1LutGraph(string existing,string simpleName,bool direct)
+        {
+            const string boundary="[baseout];[baseout]split=4[seed][masksrc][base][blacksrc];";
+            int at=existing.IndexOf(boundary,StringComparison.Ordinal);
+            if(at<0||at!=existing.LastIndexOf(boundary,StringComparison.Ordinal))throw new InvalidOperationException("AV1 Digital Grain LUT boundary changed");
+            string prefix=existing.Substring(0,at);
+            if(!prefix.StartsWith("[0:v:0]",StringComparison.Ordinal)||!prefix.Contains("lut3d=")||!prefix.EndsWith(",format=yuv420p",StringComparison.Ordinal))throw new InvalidOperationException("AV1 Digital Grain expected existing CPU LUT/8-bit boundary");
+            return prefix+Graph("",simpleName,direct).Substring("[0:v:0]format=yuv420p".Length);
         }
         internal static bool IsEncoderGraph(string graph)
         {

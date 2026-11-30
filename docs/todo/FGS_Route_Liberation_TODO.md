@@ -657,3 +657,6 @@
 - R05c N8Q2 L2 PASS：Windows run 46379271360；Artifact 15357617683 SHA256 35e5ac4676c16418cdf88b404c5508e4eb55f887fd58a2661da52b17d48d656e。R05d J6P3 生产代码不变；测试器增加真实 merged Hable Vulkan→FRUC→Digital Grain→AV1 与 Mobius CPU→Digital Grain→AV1 两例，实际 observer 复用生产 MergeFrucArguments/MergeEncodeArguments，验证 HDR metadata 删除、时钟、P010 CUDA、IVF/remux、音频和 PTS；复用同一 HLG 短片，首次画面门后自动继续第二例。L2 待验，L3 NOT_RUN。
 
 - R05d Windows CI 46379712764 在新 observer 自检失败，生产 R05c L2 不受影响；普通 AV1 原 NormalizeVideoOnly + HDR MergeEncodeArguments 各保留一次 video-only PTS 归零。R05e T4M8 仅验收断言及相应真实 graph fixture 修正：FRUC 一次归零，普通合并两次；失败打印完整图，生产代码不变。L2 待验。
+
+- T4M8 R05e L2 PASS (46379918795; Artifact 15357423409), L3 Results_RL_Batch_0010584b9cea.zip SHA256 630aa7349d92c2e36eeba6e8d5c4784361fc2f298e74f26d7a1119d238770ad5; EXE 81ccb9d8f98786d09c18b989423aba9cce7edd313831d16a9c2e7250a891dd92. HLG 403→806 Hable Vulkan FRUC AV1、403→403 CPU Mobius AV1 均 PASS，Main10 SDR BT.709 TV，实际 CUDA尾链、音频hash/PTS、视觉 PASS，关闭两个代表例。
+- R05f V7K2：AV1 SDR LUT/合成调色 + Digital Grain，保留原 AV1 tetrahedral/8bit 边界；GPU Normalized 复用已验证 G04c，保留量化边界；FRUC 仍使用原 1/1000 时钟及 IVF/remux，仅校准 LUT 组合解除工作文件。新的合格 AV1 LUT 命名 _G/_C；未合格旧路径不变；HDR+LUT、Resize、字幕、硬解、HDR Preserve 保持原路径。L1 真实组合、负例及资产清理，L2 待验。仅后续两条 SDR 代表例需要实机。
