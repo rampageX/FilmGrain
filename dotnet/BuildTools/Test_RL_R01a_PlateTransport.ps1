@@ -273,6 +273,32 @@ public static class RlPlateAudit {
    string hdrCrop=Graph(Plan(root,input,m,c,s));Must(hdrCrop.Contains("crop=w=1264:h=696")&&hdrCrop.Contains("scale_vulkan=w=1264:h=696")&&hdrCrop.EndsWith(",hwupload=derive_device=cuda[vout]"),"A08h prepared crop");
    s["FG_FRAME_MODE"]="LETTERBOX";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A08h bars protected");
    s.Remove("FG_CINEMATIC_FRAME");s.Remove("FG_FRAME_MODE");s.Remove("FG_RESIZE_CROP_AFTER");s.Remove("FG_RESIZE_CROP_MARGINS");
+   // A14a: keep the exact CPU algorithm and parameters, only the terminal Plate transport changes.
+   File.Copy(shim,Path.Combine(root,"ffprobe.exe"),true);
+   Set(m,"Identity",T("MediaProbeIdentity").GetMethod("Capture",S).Invoke(null,new object[]{input,Path.Combine(root,"ffprobe.exe")}));
+   s["FG_RESIZE_ALGORITHM"]="LANCZOS";
+   foreach(string curve in new[]{"mobius","reinhard","gamma","linear","clip"})
+   foreach(string transfer in new[]{"smpte2084","arib-std-b67"})
+   foreach(string geometry in new[]{"OFF","720"})
+   foreach(string cadence in new[]{"SOURCE","AUTO"}){
+    s["FG_TONEMAP_ALGO"]=curve;s["FG_RESIZE_MODE"]=geometry;s["FG_FPS_MODE"]=cadence;
+    Set(m,"ColorTransfer",transfer);Set(m,"ColorRange","tv");Set(m,"AvgFrameRate","30000/1001");
+    Prop(c,"VulkanP010CudaHevcAvailable",false);var oldTone=Plan(root,input,m,c,s);
+    Prop(c,"VulkanP010CudaHevcAvailable",true);var newTone=Plan(root,input,m,c,s);
+    string expected=Graph(oldTone).Replace(",hwdownload,format=p010le,format=p010le[vout]",",hwupload=derive_device=cuda[vout]");
+    Must(expected!=Graph(oldTone)&&Graph(newTone)==expected,"A14a unchanged original plan "+curve+" "+geometry+" "+cadence+"\nOLD "+Graph(oldTone)+"\nNEW "+Graph(newTone));
+    string settings=curve=="clip"?"150:250:3:80":"40:250:0:3:80";
+    var cpu=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,curve,false,"",settings});
+    object[] selectArgs={Path.Combine(root,"ffmpeg.exe"),cpu,curve,"","NVIDIA",null,settings};
+    var chosen=(List<string>)hdrCore.GetMethod("SelectTunedAutomatic",S).Invoke(null,selectArgs);
+    Must(chosen[chosen.IndexOf("-vf")+1]==cpu[cpu.IndexOf("-vf")+1]&&chosen[chosen.IndexOf("-vf")+1].Contains("tonemap=tonemap="+curve)&&!chosen[chosen.IndexOf("-vf")+1].Contains("libplacebo="),"A14a selected CPU algorithm preserved");
+    var mergedOld=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{oldTone,chosen,false,0.5d,0.32d,"NVIDIA",true});
+    var mergedNew=(List<string>)hdrCore.GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{newTone,chosen,false,0.5d,0.32d,"NVIDIA",true});
+    Must(Graph(mergedNew)==Graph(mergedOld).Replace(",hwdownload,format=p010le,format=p010le,select=",",hwupload=derive_device=cuda,select=")&&!mergedNew.Contains("-pix_fmt")&&mergedNew[mergedNew.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&mergedNew[mergedNew.LastIndexOf("-color_range")+1]=="tv"&&Graph(mergedNew).Contains("0.32/TB"),"A14a merged CPU curve/clock/flags/tags "+curve);
+   }
+   s["FG_TONEMAP_ALGO"]="mobius";s["FG_HDR_POLICY"]="PRESERVE";Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A14a HDR preservation protected");
+   s["FG_HDR_POLICY"]="SDR";s["FG_LUT_PATH"]=lut;Must(!Graph(Plan(root,input,m,c,s)).Contains("hwupload=derive_device=cuda"),"A14a LUT not expanded");s.Remove("FG_LUT_PATH");
+   s["FG_TONEMAP_ALGO"]="hable";s["FG_RESIZE_ALGORITHM"]="EWA_SHARP_HQ";
    // A08i/j: preserve explicit CPU/legacy routes and admit GPU LUT only after HDR -> SDR.
    Func<string,string> stableHdrCube=x=>System.Text.RegularExpressions.Regex.Replace(x,@"__FGS_(LUT|G04C)_[a-f0-9]+\.cube","stage.cube");
    foreach(string transfer in new[]{"smpte2084","arib-std-b67"})

@@ -200,6 +200,13 @@ namespace FilmGrainStudioPreview
                 G04cLutCore.ResizePlateTransportEligible(m,caps,state,frame,resize,hdrToSdr:true);
         }
 
+        internal static bool CpuTonePlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize,int pw,int ph)
+        {
+            string curve=HdrToneSettings.Normalize(Get(state,"FG_TONEMAP_ALGO"));
+            return pw>0&&ph>0&&((pw|ph)&1)==0&&curve!="hable"&&!HdrToneSettings.RequiresVulkan(curve)&&
+                HdrColorProcessingCore.NvencToSdr(m,state)&&G04cLutCore.HdrPlainPlateTailEligible(m,caps,state,frame,resize);
+        }
+
         internal static bool ColorPlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize)
         {
             return SourceEligible(m)&&ToneEligible(m,state,true)&&G04cLutCore.HdrColorPlateTailEligible(m,caps,state,frame,resize);

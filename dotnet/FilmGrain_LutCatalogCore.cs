@@ -231,6 +231,17 @@ namespace FilmGrainStudioPreview
             return resize.Enabled?ResizePlateTransportEligible(m,c,s,frame,resize,true,true):
                 OrdinaryBaseEligibleCore(c,s,false,false,false,AutoPlateCadenceEligible(m,s),true);
         }
+        // A14a: the CPU tone mapper has already produced P010 BT.709 TV.
+        // Preserve all preceding filters and allow only the ordinary Plate transport.
+        internal static bool HdrPlainPlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        {
+            if(m==null||!m.HasVideo||!m.IsHdr||m.IsInterlaced||m.Width<8||m.Height<8||((m.Width|m.Height)&1)!=0||
+                frame==null||resize==null||frame.Filter.Length!=0||
+                !SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
+                Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_SVP_INTERPOLATE")=="1")return false;
+            return resize.Enabled?ResizePlateTransportEligible(m,c,s,frame,resize,hdrToSdr:true):
+                OrdinaryBaseEligibleCore(c,s,false,false,false,AutoPlateCadenceEligible(m,s));
+        }
         // A08i: color processing stays on its existing software-frame route.
         // CPU/GPU LUT preference does not change the independent Plate transport.
         internal static bool HdrColorPlateTailEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)

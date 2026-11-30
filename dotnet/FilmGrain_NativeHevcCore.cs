@@ -548,7 +548,13 @@ namespace FilmGrainStudioPreview
                     (!string.IsNullOrEmpty(lutCompatName)||colorFilter!=resize.Prefix)&&string.IsNullOrEmpty(deinterlaceFilter)&&
                     (string.IsNullOrEmpty(fpsFilter)||autoFps)&&string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
                     G06cHdrCore.ColorPlateTailEligible(info,caps,state,frame,resize);
-                bool g04cDirect=a08HdrColorTail||a08HdrTail||a08PlateDirect||((a08AutoLut||a08ResizeLut||a08GradeLut)&&g04cGpu)||(g04cGraphEligible&&plateMode&&
+                bool a14CpuToneTail=plateMode&&hdrToSdr&&!h264&&!interpolate&&!hdrPreserve&&!deinterlace&&
+                    !s4GpuBorder&&filmBorder==null&&pixelPercent==100&&plateDimensionsKnown&&
+                    string.IsNullOrEmpty(lutCompatName)&&string.IsNullOrEmpty(deinterlaceFilter)&&
+                    (string.IsNullOrEmpty(fpsFilter)||autoFps)&&colorFilter==resize.Prefix&&
+                    string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
+                    G06cHdrCore.CpuTonePlateTailEligible(info,caps,state,frame,resize,plateWidth,plateHeight);
+                bool g04cDirect=a14CpuToneTail||a08HdrColorTail||a08HdrTail||a08PlateDirect||((a08AutoLut||a08ResizeLut||a08GradeLut)&&g04cGpu)||(g04cGraphEligible&&plateMode&&
                     (string.IsNullOrEmpty(lutCompatName)?G04cLutCore.PlateTransportEligible(info,caps,state):
                      g04cEligible&&(G04cLutCore.RangeCode(info)=="tv"||g04cGpu)));
                 // Missing SDR tags use the same interpretation before CPU RGB conversion and GPU upload.
@@ -918,6 +924,7 @@ namespace FilmGrainStudioPreview
                     (a08ResizeLut&&g04cGpu?"; A08f original Resize/Crop before GPU Normalized LUT":"")+
                     (a08GradeLut&&g04cGpu?"; A08g composed color grade GPU Normalized LUT":"")+
                     (a08HdrTail?"; A08h HDR -> SDR/Resize/Crop unchanged; Plate tail only":"")+
+                    (a14CpuToneTail?"; A14a selected CPU tone map unchanged; Plate tail only":"")+
                     (a08HdrGpuLut&&g04cGpu?"; A08j HDR -> SDR BT.709 TV -> GPU Normalized LUT; Plate CUDA tail":"")+
                     (a08HdrColorTail&&!(a08HdrGpuLut&&g04cGpu)?"; A08i HDR -> SDR/color/LUT unchanged; Plate tail only":"");
             }

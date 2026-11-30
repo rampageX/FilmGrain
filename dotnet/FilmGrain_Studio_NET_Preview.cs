@@ -2331,6 +2331,7 @@ namespace FilmGrainStudioPreview
                             size+=" → "+w+"×"+h;
                             bool gradeDirect=G04cLutCore.GradePlateLutEligible(media,hardwareCaps,state,frame,resize,false);
                             bool hdrColorTail=G06cHdrCore.ColorPlateTailEligible(media,hardwareCaps,state,frame,resize);
+                            bool cpuToneTail=G06cHdrCore.CpuTonePlateTailEligible(media,hardwareCaps,state,frame,resize,pw,ph);
                             bool hdrGpuLut=G06cHdrCore.GpuLutPlateEligible(media,hardwareCaps,state,frame,resize,false);
                             bool resizeDirect=G04cLutCore.ResizePlateTransportEligible(media,hardwareCaps,state,frame,resize)||
                                 G04cLutCore.ResizeGpuPlateLutHintEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&gradeDirect)||
@@ -2354,6 +2355,8 @@ namespace FilmGrainStudioPreview
                                 if(frucRoute==G02cFrucPlateCore.ResizeTail)route+=UiText(" · FRUC/Resize 原路线"," · existing FRUC/Resize");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
                             }
+                            else if(cpuToneTail)route=UiText("Plate → CUDA 直通 · CPU Tone Map 原路线","Plate → CUDA direct · existing CPU Tone Map")+
+                                (resize.Enabled?UiText(" · Resize 原路线"," · existing Resize"):pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling"));
                             else if(hdrGpuLut)route=UiText("GPU Normalized LUT + Plate → CUDA 直通","GPU Normalized LUT + Plate → CUDA direct")+
                                 (resize.Enabled?UiText(" · Resize 原路线"," · existing Resize"):pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling"));
                             else if(resizeDirect)route=UiText("Plate → CUDA 直通 · Resize 原路线","Plate → CUDA direct · existing Resize");
