@@ -480,7 +480,10 @@ namespace FilmGrainStudioPreview
                 { reason = "S4 GPU route requires FGS_S4_GPU_FFMPEG pointing to the verified FFmpeg build: " + s4GpuFfmpeg; return false; }
 
                 string g05dReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
-                if(g05dReason==""&&(plateMode||fgsimMode||hdrToSdr||hdrPreserve||deinterlace||(interpolate&&!fruc)||filmBorder!=null||!string.IsNullOrEmpty(subtitleFilter)||!string.IsNullOrEmpty(lutCompatName)||pixelPercent!=100))
+                bool g05dLut=!string.IsNullOrEmpty(lutCompatName);
+                if(g05dReason==""&&(plateMode||fgsimMode||hdrToSdr||hdrPreserve||deinterlace||(interpolate&&!fruc)||filmBorder!=null||!string.IsNullOrEmpty(subtitleFilter)||pixelPercent!=100||
+                    (g05dLut&&(!G05dDigitalGrainCore.LutEligible(info,caps)||colorFilter!=resize.Prefix))||
+                    (!g05dLut&&ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive)))
                     g05dReason="existing combined graph retained";
                 bool g05dDirect=g05dReason=="";
                 string g05dDefaults=g05dDirect?G05dDigitalGrainCore.DefaultSignal(info):"";
@@ -743,8 +746,15 @@ namespace FilmGrainStudioPreview
                     {
                         File.WriteAllText(gpuGrainPath,G05dDigitalGrainCore.Shader(info,processingWidth,processingHeight,procStrength),Encoding.ASCII);
                         temporaryFiles.Add(gpuGrainPath);
-                        pixelFull=G05dDigitalGrainCore.Graph(g05dDefaults+fpsFilter+colorFilter,gpuGrainName,false);
-                        filter=G05dDigitalGrainCore.EncoderGraph(g05dDefaults+fpsFilter+colorFilter,gpuGrainName,h264);
+                        if(g05dLut){
+                            // Keep the exact optimized CPU tetrahedral/opacity prefix and its 8-bit
+                            // grain-input boundary. GPU Normalized LUT is not claimed here.
+                            pixelFull=G05dDigitalGrainCore.LutGraph(filter,gpuGrainName,false,false);
+                            filter=G05dDigitalGrainCore.LutGraph(filter,gpuGrainName,true,h264);
+                        }else{
+                            pixelFull=G05dDigitalGrainCore.Graph(g05dDefaults+fpsFilter+colorFilter,gpuGrainName,false);
+                            filter=G05dDigitalGrainCore.EncoderGraph(g05dDefaults+fpsFilter+colorFilter,gpuGrainName,h264);
+                        }
                         if(g05dDefaults.Length>0)pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]"+g05dDefaults);
                     }
                     catch(IOException ex){TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
@@ -949,7 +959,7 @@ namespace FilmGrainStudioPreview
                     (g02cRoute==G02cFrucPlateCore.Standard?Environment.NewLine+"[G02c eligibility] existing transport: "+g02cReason:"");
             if(grainEnabled&&!plateMode&&!fgsimMode)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+
-                    (g05dDirect?"GPU / P010 / Vulkan -> CUDA"+(h264?" -> NV12":"")+"; strength="+procStrength.ToString(CultureInfo.InvariantCulture)+(fruc?"; FRUC NV12 original cadence":""):"CPU / "+g05dReason);
+                    (g05dDirect?"GPU / P010 / Vulkan -> CUDA"+(h264?" -> NV12":"")+"; strength="+procStrength.ToString(CultureInfo.InvariantCulture)+(fruc?"; FRUC NV12 original cadence":"")+(g05dLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+g05dReason);
             if(g05dDirect&&g05dDefaults.Length>0)
                 request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             prepared = new BridgePreparedExecution(request, false, ffmpeg, requestInputs);
@@ -1922,12 +1932,23 @@ namespace FilmGrainStudioPreview
             if((border!=""&&border!="OFF")||Get(s,"FG_SUBTITLE")=="1"||!string.IsNullOrEmpty(frame.Filter))
                 return "post-grain processing graph retained";
             int lutStrength;bool lutOff=int.TryParse(Get(s,"FG_LUT_STRENGTH"),out lutStrength)&&lutStrength==0;
-            if((!lutOff&&!string.IsNullOrWhiteSpace(Get(s,"FG_LUT_PATH")))||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive)
-                return "LUT/color-grade graph retained";
+            string lut=Get(s,"FG_LUT_PATH");
+            bool grade=ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
+            if((!lutOff&&!string.IsNullOrWhiteSpace(lut))||grade){
+                if(!LutEligible(m,c)||(!lutOff&&lut!=""&&!File.Exists(lut))||Get(s,"FG_COLOR_ENABLED")=="1"&&!grade)
+                    return "LUT/color-grade graph retained";
+            }
             int w=resize.Enabled?resize.Width:m.Width,h=resize.Enabled?resize.Height:m.Height;
             if(w<4||h<4||((w|h)&1)!=0)return "P010 plane dimensions incompatible";
             // No gate on source codec/depth, SAR, fps, range, matrix or missing tags.
             return "";
+        }
+        // The current CPU LUT returns SDR 8-bit YUV. Qualify the measured BT.709 TV
+        // contract first; other ranges and matrices remain on the existing graph.
+        internal static bool LutEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c)
+        {
+            return c!=null&&c.VulkanP010CudaHevcAvailable&&G04cLutCore.MediaEligible(m)&&
+                m.ColorRange=="tv"&&m.ColorSpace=="bt709"&&m.ColorPrimaries=="bt709"&&m.ColorTransfer=="bt709";
         }
         private static bool Missing(string v){return string.IsNullOrEmpty(v)||v=="unknown"||v=="unspecified";}
         private static bool FullRange(MediaProbeInfo m)
@@ -1973,6 +1994,20 @@ namespace FilmGrainStudioPreview
         {
             string graph=Graph(prefix,simpleName,true);
             return h264?graph.Substring(0,graph.Length-6)+",scale_cuda=format=nv12[vout]":graph;
+        }
+        internal static string LutGraph(string existing,string simpleName,bool direct,bool h264)
+        {
+            const string boundary="[procbase];[procbase]split=4[seed][masksrc][base][blacksrc];";
+            int at=existing.IndexOf(boundary,StringComparison.Ordinal);
+            if(at<0||at!=existing.LastIndexOf(boundary,StringComparison.Ordinal))
+                throw new InvalidOperationException("G05d LUT grain boundary changed");
+            string prefix=existing.Substring(0,at);
+            if(!prefix.StartsWith("[0:v:0]",StringComparison.Ordinal)||!prefix.Contains("lut3d=")||!prefix.EndsWith(",format=yuv420p",StringComparison.Ordinal))
+                throw new InvalidOperationException("G05d expected existing CPU LUT/8-bit boundary");
+            string graph=Graph("",simpleName,direct);
+            const string start="[0:v:0]format=yuv420p";
+            graph=prefix+graph.Substring(start.Length);
+            return direct&&h264?graph.Substring(0,graph.Length-6)+",scale_cuda=format=nv12[vout]":graph;
         }
         internal static bool IsEncoderGraph(string graph)
         {

@@ -618,3 +618,6 @@
 
 - Q7M3 L2 PASS：Windows run 46357995488，构建 9f7da0c2b266619da5de62670f4d3f0551c32b42，候选 Artifact 15349805466 SHA256 87f3da1b32cbc7dd42145b875b40a0721df608ee69ac8fc7c405332dff423455；原回归契约通过。L3 NOT_RUN，不要求用户测试。
 - RL-R04b M2J8：仅扩展统一 runtime adapter/smoke/batch 三个 SDR Digital Grain 期望（H264、HEVC+FRUC、H264+FRUC），用真实 PreparedObserver 检查最终 hook、FRUC 次序、CUDA 尾、NV12、无软件 pix_fmt；独立核对色彩/编码格式/尺寸/帧数/PTS/音频包，能力不足停止。未改变生产代码。L2 待验，L3 未执行。后续与其他 A10/A11 组合统一验收，不单独交付测试。
+
+- R04b M2J8 Windows CI 46358432648 PASS，构建 9936f80314ae40c2d18ed06f92be0df40469b042；L3 NOT_RUN。
+- RL-R04c N5V7：A11 SDR BT.709 TV 现有 CPU tetrahedral LUT/合成调色 + Digital Grain GPU 尾链候选。直接复用经过 OptimizeGraph 的原生产 LUT/强度前缀与 yuv420p 边界，不更换 LUT 算法、不将 CPU LUT 冒称 GPU Normalized，要求实测 P010/CUDA 能力；PC/非709/缺标签组合暂保留原图。L1 增加真实合成图前缀一致性、名称、负例。GPU Normalized LUT 与 HDR/AV1 等仍未解除，L2 待验，L3 NOT_RUN。

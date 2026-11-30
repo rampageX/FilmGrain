@@ -238,6 +238,29 @@ public static class RlPlateAudit {
    var otherPlan=GradePlan(root,input,m,c,s);Must(Path.GetFileName(otherPlan[otherPlan.Count-1])!=name75,"Same basename distinct LUT content collision");
    s["FG_LUT_STRENGTH"]="0";var zeroGrade=GradePlan(root,input,m,c,s);s.Remove("FG_LUT_PATH");var noBaseGrade=GradePlan(root,input,m,c,s);
    Must(Path.GetFileName(zeroGrade[zeroGrade.Count-1])==Path.GetFileName(noBaseGrade[noBaseGrade.Count-1])&&!zeroGrade[zeroGrade.Count-1].Contains("_LUT_"),"Inactive base grade-only naming");
+   // A11: only change the Digital Grain tail, not the existing CPU LUT or composed recipe.
+   var digital=new Dictionary<string,string>(s);
+   digital["FG_GRAIN_ENGINE"]="PROCEDURAL";digital["FG_GRAIN_ENABLED"]="1";digital["FG_LUT_PATH"]=lut;digital["FG_LUT_STRENGTH"]="75";
+   digital["FG_LUT_PROCESSING_MODE"]="CPU";digital["FG_COLOR_ENABLED"]="1";
+   Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+   Prop(c,"VulkanP010CudaHevcAvailable",false);var dgOld=GradePlan(root,input,m,c,digital);
+   Prop(c,"VulkanP010CudaHevcAvailable",true);var dgNew=GradePlan(root,input,m,c,digital);
+   Func<string,string> stableDg=x=>System.Text.RegularExpressions.Regex.Replace(x,@"__FGS_LUT_[a-f0-9]+\.cube","stage.cube");
+   string dgBefore=Graph(dgOld),dgAfter=Graph(dgNew);
+   int oldBoundary=dgBefore.IndexOf("[procbase];[procbase]split=4",StringComparison.Ordinal),newBoundary=dgAfter.IndexOf(",hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+   Must(oldBoundary>0&&newBoundary>0&&stableDg(dgBefore.Substring(0,oldBoundary))==stableDg(dgAfter.Substring(0,newBoundary)),"A11 composed CPU LUT prefix changed");
+   Must(dgAfter.EndsWith(",hwupload=derive_device=cuda[vout]")&&!dgNew.Contains("-pix_fmt")&&!dgAfter.Contains("noise=c0s=100")&&dgNew[dgNew.Count-1].Contains("_CC_"),"A11 composed LUT Digital Grain tail/name");
+   digital.Remove("FG_COLOR_GRADE");digital["FG_COLOR_ENABLED"]="0";
+   var dgPlain=Plan(root,input,m,c,digital);Must(Graph(dgPlain).Contains("lut3d=")&&Graph(dgPlain).Contains("custom_shader_path=__FGS_G05D_"),"A11 plain CPU LUT");
+   Set(m,"ColorRange","pc");Must(!Graph(Plan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"A11 PC LUT guard");
+   Set(m,"ColorRange","tv");
+   Prop(c,"H264Available",true);digital["FG_MODE"]="H264";
+   var dgH264=Plan(root,input,m,c,digital);Must(Graph(dgH264).Contains("lut3d=")&&Graph(dgH264).EndsWith(",hwupload=derive_device=cuda,scale_cuda=format=nv12[vout]")&&!dgH264.Contains("-pix_fmt"),"A11 H264 CPU LUT");
+   digital["FG_MODE"]="HEVC";digital["FG_SVP_INTERPOLATE"]="1";digital["FG_INTERPOLATION_ENGINE"]="FRUC";digital["FG_INTERPOLATION_TARGET_FPS"]="2x";digital["FG_FRUC_PERF"]="medium";digital["FG_FRUC_GRID"]="4";
+   T("SharedFrucCore").GetMethod("RestoreVerifiedPreflight",S).Invoke(null,new object[]{Path.Combine(root,"ffmpeg.exe"),"medium","4","plan-only","grid_supported=1,2,4"});
+   int dgFrucRoute;var dgFruc=FrucPlan(root,input,m,c,digital,out dgFrucRoute);string dgFrucGraph=Graph(dgFruc);
+   Must(dgFrucGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>=0&&dgFrucGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<dgFrucGraph.IndexOf("lut3d=",StringComparison.Ordinal)&&dgFrucGraph.IndexOf("lut3d=",StringComparison.Ordinal)<dgFrucGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal)&&dgFrucGraph.EndsWith(",hwupload=derive_device=cuda[vout]"),"A11 FRUC -> CPU LUT -> GPU grain order");
+   Set(m,"ColorRange","pc");
    var gradeCore=T("ColorGradeCore");
    var preparedState=new Dictionary<string,string>{{"FG_COLOR_GRADE_BASE_LUT",lut},{"FG_COLOR_GRADE_OUTPUT_SUFFIX","_LUT_test_75_CC_proof"},{"FG_COLOR_GRADE",s["FG_COLOR_GRADE"]}};
    foreach(string encoder in new[]{"NativeHevcCore","NativeAv1Core","NativeX264DigitalGrainCore"})
