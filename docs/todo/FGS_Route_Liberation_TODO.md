@@ -598,3 +598,6 @@
 
 ### A09f · RL-R03t W6K4
 - SDR/HDR→SDR FRUC + 合成调色（可选 base LUT）+ Native Plate：只扩展 A09c/d 现有准入，生产必须存在真实 bridge 合成 cube、100%及原 LUT marker，继续实际 canonical 判定；CPU精确/非canonical原 CPU tetrahedral，符合 A09d 信号合同的 canonical GPU preference 复用 NormalizedFilter，实际图验证及 HDR merge/时钟不变。GUI 预判合成 LUT GPU 待验证而非虚报已选 GPU；现有调色预览不改。12组真实 bridge 契约覆盖 SDR/PQ/HLG、CPU/GPU、仅调色/合成 base LUT+Resize，核对原图/名称、CUDA末端。首测 1080p SDR BT.709 TV 23.976、FRUC2x Medium AUTO、Lanczos720、VEL Warm Film75% GPU、曝光+0.2 EV、Plate80%、无边框/Crop、8秒，预判 Plate → CUDA 直通 · FRUC/合成 LUT（GPU 待验证） · GPU 缩放。Windows CI 待验。PC/缺标签 FRUC GPU LUT 保留已有路径，需独立色彩合同审查；不重测 A09e。
+
+- W6K4 L2 PASS：Windows run 46354518823，生产 4bd6480cff5b21c30bf790f1a7e372fd21bac227，Artifact 15347716769，SHA256 1a1608cbabcabbd728cda84b8a0a13c65395a8d28c59e58bfa8112ea995de8c5，内部 EXE hash 未独立下载复核。A09f L3 待验，不单独交付用户测试。
+- 2026-11-30 测试流程整改：用户指出 A09 连续小版本重复手动使用相同素材，现有 AGENTS 统一路线验证与测试资源保护规范未充分执行。开发子项和实机批次分离；后续相关子项完成 L0-L2 后合并交付，以共享生产 CLI/统一 Route Benchmark 自动定位现有素材、首个代表例通过后串行执行必要差异测试，自动核对图/输出/日志并一次回传 Results ZIP。人工只验收必要的视觉/UI 差异。A09a-e 已通过且未受影响的组合不重测；A09f 待验并入下一批，不视为 PASS。未确认实机前不正式发布。下一步审查 A09 剩余关键限制及 A10/A11 可复用路径，优先设计批量验收而非逐子项交付。
