@@ -1,4 +1,4 @@
-"""R07f: one HLG Main10 CUDA decode + HDR-to-SDR + FRUC + AV1 Digital Grain case."""
+"""R07g: D3D11VA fallback diagnostic on the established Main10 HLG graph."""
 import argparse
 import json
 import os
@@ -31,9 +31,9 @@ def main():
     if not short_sample(report, True) or v.get("codec_name")!="hevc" or v.get("pix_fmt") not in {"yuv420p10le","p010le"} or v.get("color_transfer")!="arib-std-b67":
         raise ValueError("R07f requires a short progressive HEVC Main10 HLG source")
     manifest=root/"manifest.json"
-    manifest.write_text(json.dumps({"schema":1,"cases":[{"id":"R07_HWD_HLG_AV1_FRUC","label":"candidate","source":str(hlg),"expect_route":"r04-av1-hdr-fruc"}]},indent=2),encoding="utf-8")
-    env=dict(os.environ,FGS_RL_R07_HWD_PRODUCTION="1")
-    env.pop("FGS_RL_R07_HWD_DIAGNOSTIC",None)
+    manifest.write_text(json.dumps({"schema":1,"cases":[{"id":"R07_D3D11VA_HLG_AV1_FRUC","label":"candidate","source":str(hlg),"expect_route":"r04-av1-hdr-fruc"}]},indent=2),encoding="utf-8")
+    env=dict(os.environ,FGS_RL_R07_HWD_DIAGNOSTIC="d3d11va")
+    env.pop("FGS_RL_R07_HWD_PRODUCTION",None)
     return subprocess.call([sys.executable,str(Path(__file__).with_name("runtime_batch.py")),"--manifest",str(manifest),"--candidate",str(candidate),"--ffmpeg",str(ffmpeg),"--out",str(out),"--visual-gate","--run"],env=env,shell=False)
 
 if __name__=="__main__":

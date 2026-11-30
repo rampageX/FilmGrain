@@ -12,7 +12,12 @@ class R07EvidenceTest(unittest.TestCase):
         self.assertEqual(r07_actual_hwd(start+cmd+probe+thread+good+end),"cuda")
         self.assertEqual(r07_actual_hwd(start+cmd.replace("av1_nvenc","hevc_nvenc")+probe+thread+good+end),"cuda")
         self.assertEqual(r07_actual_hwd(start+cmd.replace("av1_nvenc","h264_nvenc")+probe+thread+good+end),"cuda")
-        for bad in [start+good+cmd+end,start+cmd+probe+good+end,
+        d3d_start=start.replace("cuda","d3d11va").replace("PRODUCTION preparation","TEST ONLY; original G05d graph retained")
+        d3d_cmd=cmd.replace("-hwaccel cuda","-hwaccel d3d11va")
+        d3d_good=good.replace("Format cuda","Format d3d11").replace("h264_nvdec","h264_d3d11va2")
+        self.assertEqual(r07_actual_hwd(d3d_start+d3d_cmd+probe+thread+d3d_good+end),"d3d11va")
+        for bad in [d3d_start+d3d_cmd+probe+thread+good+end,d3d_start+cmd+probe+thread+d3d_good+end,
+                    start+good+cmd+end,start+cmd+probe+good+end,
                     start+cmd+thread+good+probe+end,
                     start+cmd+thread+good.replace("0 decode errors","1 decode errors")+end,
                     start+cmd+thread+good+end.replace("-i a.ivf","-hwaccel cuda -i a.ivf"),

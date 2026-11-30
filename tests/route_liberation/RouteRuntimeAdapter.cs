@@ -654,6 +654,7 @@ public static class RouteRuntimeAdapter {
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unsupported encoder gate");
         state["FG_MODE"]="AV1";state["FG_HWD_BACKEND"]="d3d11va";
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 unverified backend gate");
+        if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",input,state})!="-hwaccel d3d11va "+input||(string)apply.Invoke(null,new object[]{"ffmpeg.exe",remux,state})!=remux||(string)apply.Invoke(null,new object[]{"ffmpeg.exe",later,state})!=later)throw new Exception("R07 D3D11VA injection/remux source contract");
         state["FG_HWD_BACKEND"]="cuda";state["FG_SVP_INTERPOLATE"]="1";
         if((bool)eligible.Invoke(null,new object[]{media,state,source}))throw new Exception("R07 interpolation gate");
         state["FG_INTERPOLATION_ENGINE"]="FRUC";
@@ -942,10 +943,12 @@ public static class RouteRuntimeAdapter {
         if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12)
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
         bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
+        bool hwdD3dDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="d3d11va";
         bool hwdProduction=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_PRODUCTION")=="1";
         if(hwdDiagnostic&&(expectRoute!="r04-av1"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 diagnostic requires ordinary AV1 Digital Grain");
         if(hwdProduction&&((expectRoute!="r04-av1"&&expectRoute!="r04-hevc"&&expectRoute!="r04-av1-fruc"&&expectRoute!="r04-hevc-fruc"&&expectRoute!="r04-h264"&&expectRoute!="r04-h264-fruc"&&expectRoute!="r04-av1-hdr-fruc")||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 requires SDR or HDR-to-SDR AV1/HEVC/H264 Digital Grain");
-        if(hwdDiagnostic&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
+        if(hwdD3dDiagnostic&&(expectRoute!="r04-av1-hdr-fruc"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 D3D11VA diagnostic requires HDR-to-SDR AV1 FRUC Digital Grain");
+        if((hwdDiagnostic||hwdD3dDiagnostic)&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
         bool hdrAv1=expectRoute.StartsWith("r04-av1-hdr");
@@ -1061,6 +1064,17 @@ public static class RouteRuntimeAdapter {
                 env["FG_HWD_BACKEND"]=backend;env["FG_HWD_SOURCE"]=selectedState["FG_HWD_SOURCE"];
                 Console.WriteLine("[RL R07] bound backend="+backend+"; TEST ONLY; original G05d graph retained");
             }
+            if(hwdD3dDiagnostic){
+                // Test adapter only: exercise the otherwise unreachable fallback backend.
+                // No independent probe or simulated capability is counted as proof.
+                var env=(IDictionary<string,string>)Read(req,"Environment");
+                if(env.ContainsKey("FG_S4_GPU_BORDER_ACTIVE")&&env["FG_S4_GPU_BORDER_ACTIVE"]=="1")
+                    throw new InvalidOperationException("R07 D3D11VA S4 exclusion; encoding NOT_RUN");
+                env["FG_HWD_BACKEND"]="d3d11va";env["FG_HWD_SOURCE"]=input;
+                if((string)Static("HardwareDecodeCore","ProducerBackend",2).Invoke(null,new object[]{input,env})!="d3d11va")
+                    throw new InvalidOperationException("R07 D3D11VA source binding failed; encoding NOT_RUN");
+                Console.WriteLine("[RL R07] bound backend=d3d11va; TEST ONLY; original G05d graph retained");
+            }
             if(hwdProduction){
                 var env=(IDictionary<string,string>)Read(req,"Environment");
                 string backend=(string)Static("HardwareDecodeCore","ProducerBackend",2).Invoke(null,new object[]{input,env});
@@ -1099,7 +1113,7 @@ public static class RouteRuntimeAdapter {
                     string finalCommand=(string)Read(stage,"DirectArguments");
                     Console.WriteLine("[RL R04] actual prepared command: "+finalCommand);
                     CheckR04DigitalCommand(finalCommand,expectRoute,gradeDefaults,gradeRange);
-                    if(hwdDiagnostic||hwdProduction){
+                    if(hwdDiagnostic||hwdD3dDiagnostic||hwdProduction){
                         var env=(IDictionary<string,string>)Read(req,"Environment");
                         var apply=Static("HardwareDecodeCore","ApplyArguments",3);
                         string tool=(string)Read(stage,"ToolPath");

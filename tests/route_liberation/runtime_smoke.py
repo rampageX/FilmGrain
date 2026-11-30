@@ -503,12 +503,15 @@ def main():
         runtime_log = (folder / "runtime.log").read_text(encoding="utf-8", errors="replace")
         summary["actual_route"] = actual_route(runtime_log, a.expect_route, before)
         hwd_production=os.environ.get("FGS_RL_R07_HWD_PRODUCTION")=="1"
-        if hwd_production or os.environ.get("FGS_RL_R07_HWD_DIAGNOSTIC")=="1":
+        hwd_diagnostic=os.environ.get("FGS_RL_R07_HWD_DIAGNOSTIC")
+        if hwd_production or hwd_diagnostic in {"1","d3d11va"}:
             if a.expect_route not in {"r04-av1","r04-hevc","r04-av1-fruc","r04-hevc-fruc","r04-h264","r04-h264-fruc","r04-av1-hdr-fruc"}:
                 raise ValueError("R07 wrong representative route")
             summary["hwd_backend"] = r07_actual_hwd(runtime_log)
             if hwd_production and (summary["hwd_backend"]!="cuda" or not outputs[0].stem.endswith("_HWD") or "; PRODUCTION preparation" not in runtime_log):
                 raise ValueError("R07 production binding/name differs")
+            if hwd_diagnostic=="d3d11va" and (summary["hwd_backend"]!="d3d11va" or "; TEST ONLY;" not in runtime_log):
+                raise ValueError("R07 D3D11VA diagnostic backend differs")
             summary["actual_route"] += "_HWD" if hwd_production else "_HWD_DIAGNOSTIC"
             summary["test_only"] = not hwd_production
         if list(root.rglob("__FGS_G05D_*.hook")) or list(root.rglob("__FGS_G04C_*.cube")):
