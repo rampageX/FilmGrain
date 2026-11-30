@@ -117,7 +117,7 @@ public static class G05dAudit {
             var frucStages=(System.Collections.IList)Read(req,"DirectStages");Must(frucStages.Count==2&&((string)Read(frucStages[1],"StageText")).StartsWith("AV1 container remux"),"AV1 FRUC retains IVF/remux only");
             Must(((IList<string>)Read(frucStages[0],"FrucArguments")).Contains(graph)&&((IList<string>)Read(req,"TemporaryFiles")).Count==2,"AV1 FRUC real stage and hook ownership");
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
-            s["FG_SUBTITLE"]="1";Must(why()!="","AV1 FRUC subtitle guard");s.Remove("FG_SUBTITLE");
+            s["FG_SUBTITLE"]="1";Must(why()=="","AV1 pre-grain subtitle eligibility");s.Remove("FG_SUBTITLE");
             Prop(c,"VulkanP010CudaHevcAvailable",false);Must(why()!="","AV1 FRUC capability guard");
             s.Remove("FG_SVP_INTERPOLATE");s.Remove("FG_INTERPOLATION_ENGINE");s.Remove("FG_INTERPOLATION_TARGET_FPS");s.Remove("FG_FRUC_PERF");s.Remove("FG_FRUC_GRID");
             Prop(c,"VulkanP010CudaHevcAvailable",false);Must(why()!="","AV1 capability guard");

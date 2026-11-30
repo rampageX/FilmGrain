@@ -1932,6 +1932,13 @@ namespace FilmGrainStudioPreview
                 Get(s,"FG_CINEMATIC_FRAME")=="1"&&Get(s,"FG_CINEMATIC_BARS")!="1"&&string.Equals(Get(s,"FG_FRAME_MODE"),"CROP",StringComparison.OrdinalIgnoreCase)&&
                 frame.Filter.StartsWith(",crop=",StringComparison.Ordinal)&&frame.Filter.IndexOf(',',1)<0;
         }
+        // AV1 standalone bars are applied before procedural grain; Resize bars
+        // are applied after it and must not be moved across the grain boundary.
+        internal static bool StandaloneAv1Bars(IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
+        {
+            return Get(s,"FG_MODE")=="AV1"&&frame!=null&&resize!=null&&!resize.Enabled&&
+                Get(s,"FG_CINEMATIC_FRAME")=="1"&&frame.Filter.StartsWith(",drawbox=",StringComparison.Ordinal);
+        }
         internal static string RouteReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
             if(m==null||!m.HasVideo||frame==null||resize==null)return "media/geometry pending";
@@ -1956,7 +1963,7 @@ namespace FilmGrainStudioPreview
             if(Get(s,"FG_GPU_DECODE")=="1"||Get(s,"FG_HWD_BACKEND")!="")return "hardware decode graph retained";
             string border=Get(s,"FG_FILM_BORDER_MODE");
             bool standaloneCrop=av1&&StandaloneAv1Crop(s,frame,resize);
-            if((border!=""&&border!="OFF")||Get(s,"FG_SUBTITLE")=="1"||(!string.IsNullOrEmpty(frame.Filter)&&!standaloneCrop))
+            if((border!=""&&border!="OFF")||(!av1&&Get(s,"FG_SUBTITLE")=="1")||(!string.IsNullOrEmpty(frame.Filter)&&!standaloneCrop&&!StandaloneAv1Bars(s,frame,resize)))
                 return "post-grain processing graph retained";
             int lutStrength;bool lutOff=int.TryParse(Get(s,"FG_LUT_STRENGTH"),out lutStrength)&&lutStrength==0;
             string lut=Get(s,"FG_LUT_PATH");

@@ -18,7 +18,7 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
-R04_DIGITAL = {"r04-av1-hdr-grade-standalone-crop-gpu-fruc", "r04-av1-hdr-resize-grade-crop-gpu-fruc", "r04-av1-hdr-resize-grade-cpu", "r04-av1-hdr-resize-grade-gpu-fruc", "r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
+R04_DIGITAL = {"r04-av1-hdr-grade-bars-sub-gpu-fruc", "r04-av1-hdr-grade-standalone-crop-gpu-fruc", "r04-av1-hdr-resize-grade-crop-gpu-fruc", "r04-av1-hdr-resize-grade-cpu", "r04-av1-hdr-resize-grade-gpu-fruc", "r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
 
 
 def probe(path, ffprobe):
@@ -235,7 +235,7 @@ def actual_route(log, expected, source=None):
         hook=cmd.find("custom_shader_path=__FGS_G05D_")
         cuda=cmd.find("hwupload=derive_device=cuda")
         grade=expected in {"r04-hevc-grade","r04-av1-grade-cpu","r04-av1-hdr-grade-cpu","r04-av1-hdr-resize-grade-cpu"}
-        gpu_av1_grade=expected in {"r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc"}
+        gpu_av1_grade=expected in {"r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc"}
         resized="-resize-" in expected
         standalone_crop=expected=="r04-av1-hdr-grade-standalone-crop-gpu-fruc"
         crop_filter=",crop=w=1904:h=1056:x=8:y=12:exact=1" if standalone_crop else ""
@@ -259,6 +259,13 @@ def actual_route(log, expected, source=None):
         if defaults and ("[0:v:0]"+defaults not in cmd or "[SDR defaults] missing/unknown:" not in log):
             raise ValueError("Missing source defaults before conversion or diagnostic")
         gpu_entry="format=yuv420p,settb=expr=1/1000,"+("setparams=range="+("full" if grade_range=="pc" else "limited")+":color_primaries=bt709:color_trc=bt709:colorspace=bt709," if defaults else "")+"format=p010le,"
+        if expected=="r04-av1-hdr-grade-bars-sub-gpu-fruc":
+            import re
+            bars="format=yuv420p,drawbox=x=0:y=0:w=iw:h=80:color=black:t=fill,drawbox=x=0:y=1000:w=iw:h=80:color=black:t=fill"
+            match=re.search(re.escape(bars)+r",format=yuv420p10le,subtitles=filename='(?:__FGSUB_|__FGS_SUB_)[0-9a-f]{32}\.ass',format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:",cmd)
+            if not match or not normalized<match.start()<hook or "drawbox=" in cmd[hook:]:
+                raise ValueError("AV1 pre-grain bars/subtitles order differs")
+            grain_tail="hwdownload,format=p010le,"+match.group(0)
         if hdr_av1:
             tone_at=tone if fruc else cmd.find("tonemap=tonemap=mobius")
             delete=cmd.find("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")
@@ -288,7 +295,7 @@ def actual_route(log, expected, source=None):
             "disable_multiplane=1,disable_host_image_copy=1" not in cmd or "-pix_fmt" in cmd or
             "hwdownload" in cmd[hook:] or (fruc and not 0<=cmd.find("fruc_vulkan=")<hook)):
             raise ValueError("R04 actual digital route differs")
-        return "R04_DIGITAL_"+("AV1" if av1 else "H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+("_HDR_GPU_GRADE" if hdr_grade else "_GPU_GRADE" if gpu_av1_grade else "_GRADE" if grade else "")+("_HDR_SDR" if hdr_av1 else "")+("_RESIZE" if resized else "")+("_CROP" if "-crop-" in expected else "")+"_DIRECT"
+        return "R04_DIGITAL_"+("AV1" if av1 else "H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+("_HDR_GPU_GRADE" if hdr_grade else "_GPU_GRADE" if gpu_av1_grade else "_GRADE" if grade else "")+("_HDR_SDR" if hdr_av1 else "")+("_RESIZE" if resized else "")+("_CROP" if "-crop-" in expected else "")+("_BARS_SUB" if expected=="r04-av1-hdr-grade-bars-sub-gpu-fruc" else "")+"_DIRECT"
     if expected in R03_GRADE:
         fruc=expected=="r03-fruc-grade"
         if ("[RL R03] pre-encode actual prepared graph PASS: "+expected not in log or
@@ -367,7 +374,7 @@ def main():
         r03=a.expect_route in R03_GRADE
         r04=a.expect_route in R04_DIGITAL
         hdr_digital=a.expect_route=="r04-hdr-grade-fruc" or a.expect_route.startswith("r04-av1-hdr")
-        grade_digital=a.expect_route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc"}
+        grade_digital=a.expect_route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc"}
         if r04 and (plate or bool(lut)!=grade_digital):
             raise ValueError("R04 digital asset mismatch")
         if grade_digital and not hdr_digital:

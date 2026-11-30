@@ -301,7 +301,7 @@ namespace FilmGrainStudioPreview
                     : AppendProceduralFilter(filterGraph, frame.ActiveWidth, frame.ActiveHeight, strength);
             }
 
-            bool digitalDirect=digitalCandidate&&subtitleFilter.Length==0&&(digitalLut==!string.IsNullOrEmpty(lutCompatName))&&(!fruc||directFruc);
+            bool digitalDirect=digitalCandidate&&((Get(state,"FG_SUBTITLE")=="1")==!string.IsNullOrEmpty(subtitleFilter))&&(digitalLut==!string.IsNullOrEmpty(lutCompatName))&&(!fruc||directFruc);
             if(digitalCandidate&&!digitalDirect){TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="AV1 Digital Grain FRUC prepared boundary changed";return false;}
             string digitalHookName=digitalDirect?"__FGS_G05D_"+Guid.NewGuid().ToString("N")+".hook":"",digitalHookPath=digitalDirect?Path.Combine(encodeWorkingDirectory,digitalHookName):"";
             string digitalCubeName=digitalDirect&&digitalGpuLut?"__FGS_G04C_"+Guid.NewGuid().ToString("N")+".cube":"",digitalCubePath=digitalCubeName.Length>0?Path.Combine(encodeWorkingDirectory,digitalCubeName):"";
@@ -318,24 +318,28 @@ namespace FilmGrainStudioPreview
             }
             MediaProbeInfo digitalMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
             if(digitalDirect){
+                // Preserve BuildFilterGraph's existing order: quantize, standalone
+                // frame filter, burn text subtitles, quantize again, then grain.
+                string digitalBeforeGrain=digitalCrop.Length>0?digitalCrop:G05dDigitalGrainCore.StandaloneAv1Bars(state,frame,resize)?frame.Filter:"";
+                if(subtitleFilter.Length>0)digitalBeforeGrain+=subtitleFilter+",format=yuv420p";
                 string defaults=G05dDigitalGrainCore.DefaultSignal(digitalMedia);
                 if(digitalGpuLut){
                     string prefix=defaults+resize.Prefix+G04cLutCore.NormalizedFilter(digitalCubeName,digitalMedia)+G04cLutCore.Download+",";
-                    pixelFull=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,false,digitalCrop);
-                    pixelClean="[0:v:0]"+prefix+"format=yuv420p"+digitalCrop+",format=p010le[vout]";
-                    filterGraph=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,true,digitalCrop);
+                    pixelFull=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,false,digitalBeforeGrain);
+                    pixelClean="[0:v:0]"+prefix+"format=yuv420p"+digitalBeforeGrain+",format=p010le[vout]";
+                    filterGraph=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,true,digitalBeforeGrain);
                 }else if(digitalLut){
                     if(defaults.Length>0){
                         filterGraph=filterGraph.Replace("[0:v:0]","[0:v:0]"+defaults);
                         pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]"+defaults);
                     }
-                    pixelFull=G05dDigitalGrainCore.Av1LutGraphWithCrop(filterGraph,digitalHookName,false,digitalCrop);
-                    filterGraph=G05dDigitalGrainCore.Av1LutGraphWithCrop(filterGraph,digitalHookName,true,digitalCrop);
+                    pixelFull=G05dDigitalGrainCore.Av1LutGraphWithCrop(filterGraph,digitalHookName,false,digitalBeforeGrain);
+                    filterGraph=G05dDigitalGrainCore.Av1LutGraphWithCrop(filterGraph,digitalHookName,true,digitalBeforeGrain);
                 }else{
                     string prefix=defaults+resize.Prefix;
-                    pixelFull=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,false,digitalCrop);
-                    pixelClean="[0:v:0]"+prefix+"format=yuv420p"+digitalCrop+",format=p010le[vout]";
-                    filterGraph=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,true,digitalCrop);
+                    pixelFull=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,false,digitalBeforeGrain);
+                    pixelClean="[0:v:0]"+prefix+"format=yuv420p"+digitalBeforeGrain+",format=p010le[vout]";
+                    filterGraph=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,true,digitalBeforeGrain);
                 }
             }
             bool hdrStaticStream=hdrPreserve && NvencHdr10StreamCore.HasSourceHdr10(info);
@@ -1376,11 +1380,13 @@ namespace FilmGrainStudioPreview
             qualified["FG_RESIZE_MODE"]="OFF";
             // Only bypass the old cinematic-frame gate for a real crop already consumed by ResizeCore.
             // Standalone crop is also admitted, preserving its separate post-LUT 8-bit order.
-            // Bars and subtitle/other effects keep the existing workfile route.
-            if(G05dDigitalGrainCore.StandaloneAv1Crop(state,frame,resize)||(frame!=null&&resize!=null&&resize.Enabled&&frame.Filter.Length==0&&!frame.CinematicBars&&
+            // Only the AV1 pre-grain bars and text subtitle sequence is admitted.
+            if(G05dDigitalGrainCore.StandaloneAv1Crop(state,frame,resize)||G05dDigitalGrainCore.StandaloneAv1Bars(state,frame,resize)||(frame!=null&&resize!=null&&resize.Enabled&&frame.Filter.Length==0&&!frame.CinematicBars&&
                 Get(state,"FG_CINEMATIC_FRAME")=="1"&&Get(state,"FG_FRAME_MODE")=="CROP"&&Get(state,"FG_CINEMATIC_BARS")!="1"&&
                 (resize.Prefix.StartsWith("crop=",StringComparison.Ordinal)||resize.Prefix.IndexOf(",crop=",StringComparison.Ordinal)>=0)))
                 qualified["FG_CINEMATIC_FRAME"]="0";
+            // Actual subtitle conversion/staging still must succeed in TryPrepare.
+            qualified["FG_SUBTITLE"]="0";
             if(ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive)qualified["FG_COLOR_ENABLED"]="0";
             return FrucEncodeSource(info,qualified,sfe,false,false);
         }

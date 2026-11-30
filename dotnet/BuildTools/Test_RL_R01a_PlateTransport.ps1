@@ -404,11 +404,32 @@ public static class RlPlateAudit {
      Must(ahHookFile,"AV1 Digital Grain staged shader missing");
     }finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{ahReq});}
    }
-   // A remaining crop or bars must never be treated as a consumed crop.
-   avHdrGrade["FG_CINEMATIC_FRAME"]="1";avHdrGrade["FG_FRAME_MODE"]="LETTERBOX";avHdrGrade["FG_RESIZE_CROP_AFTER"]="true";
-   Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 FRUC bars retain previous graph");
+   // Resize-owned bars retain their post-grain position. Standalone AV1 bars
+   // and text subtitles are pre-grain and can reuse the calibrated tail.
+   avHdrGrade["FG_CINEMATIC_FRAME"]="1";avHdrGrade["FG_FRAME_MODE"]="LETTERBOX";avHdrGrade["FG_RESIZE_CROP_AFTER"]="true";avHdrGrade["FG_RESIZE_MODE"]="720";
+   Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 Resize bars retain previous graph");
    avHdrGrade["FG_RESIZE_CROP_AFTER"]="false";avHdrGrade["FG_RESIZE_MODE"]="OFF";
-   Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 standalone bars retain previous graph");
+   string rl06fAss=Path.Combine(root,"RL06f subtitle & ( ).ass");
+   File.WriteAllText(rl06fAss,"[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV\nStyle: Default,Arial,48,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,1,1,2,10,10,10\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,RL06f\n");
+   foreach(bool rl06fFruc in new[]{false,true})
+   foreach(bool rl06fBars in new[]{false,true})
+   foreach(bool rl06fSub in new[]{false,true}){
+    if(!rl06fBars&&!rl06fSub)continue;
+    var rl06fState=new Dictionary<string,string>(avHdrGrade);
+    rl06fState["FG_CINEMATIC_FRAME"]=rl06fBars?"1":"0";rl06fState["FG_CROP_MARGINS"]="0,80,0,80";
+    rl06fState["FG_SVP_INTERPOLATE"]=rl06fFruc?"1":"0";rl06fState["FG_TONEMAP_ALGO"]=rl06fFruc?"hable":"mobius";rl06fState["FG_LUT_PROCESSING_MODE"]=rl06fFruc?"GPU":"CPU";
+    rl06fState["FG_SUBTITLE"]=rl06fSub?"1":"0";rl06fState["FG_SUB_MODE"]="EXTERNAL";rl06fState["FG_SUB_PATH"]=rl06fAss;rl06fState["FG_SUB_FONT"]="Arial";
+    var rl06fArgs=GradePlan(root,input,m,c,rl06fState);string rl06fGraph=Graph(rl06fArgs);
+    int rl06fLut=rl06fGraph.IndexOf(rl06fFruc?"lut_type=normalized":"lut3d=",StringComparison.Ordinal),rl06fHook=rl06fGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal),rl06fBar=rl06fGraph.IndexOf("drawbox=",StringComparison.Ordinal),rl06fBurn=rl06fGraph.IndexOf("subtitles=filename=",StringComparison.Ordinal);
+    Must(rl06fLut>=0&&rl06fHook>rl06fLut&&!rl06fArgs.Contains("-pix_fmt")&&rl06fArgs.Contains("ivf"),"AV1 bars/subtitle calibrated GPU tail: "+rl06fGraph);
+    Must(rl06fBars?(rl06fBar>rl06fLut&&rl06fBar<rl06fHook&&rl06fGraph.Contains("drawbox=x=0:y=0:w=iw:h=80:color=black:t=fill")):rl06fBar<0,"AV1 standalone bars order");
+    Must(rl06fSub?(rl06fBurn>Math.Max(rl06fLut,rl06fBar)&&rl06fBurn<rl06fHook&&rl06fGraph.Contains(",format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")):rl06fBurn<0,"AV1 subtitle original quantization/order");
+    Must(rl06fFruc?(rl06fGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<rl06fLut&&rl06fGraph.Contains("fruc_vulkan=")):!rl06fGraph.Contains("fruc_vulkan="),"AV1 FRUC direct order");
+   }
+   var rl06fMissing=new Dictionary<string,string>(avHdrGrade);rl06fMissing["FG_CINEMATIC_FRAME"]="0";rl06fMissing["FG_SUBTITLE"]="1";rl06fMissing["FG_SUB_MODE"]="EXTERNAL";rl06fMissing["FG_SUB_PATH"]=Path.Combine(root,"missing.ass");
+   object[] rl06fMissingPlan={root,input,m,rl06fMissing,c,false,null,""};
+   Must(!(bool)T("NativeExecutionPreparationCore").GetMethod("TryPrepareCore",S).Invoke(null,rl06fMissingPlan),"AV1 missing subtitle must fail preparation");
+
    avHdrGrade["FG_CINEMATIC_FRAME"]="0";avHdrGrade.Remove("FG_FRAME_MODE");avHdrGrade.Remove("FG_CROP_MARGINS");avHdrGrade.Remove("FG_RESIZE_CROP_AFTER");avHdrGrade.Remove("FG_RESIZE_CROP_MARGINS");
    avHdrGrade["FG_SVP_INTERPOLATE"]="0";avHdrGrade["FG_LUT_PROCESSING_MODE"]="CPU";avHdrGrade["FG_RESIZE_MODE"]="OFF";
    Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 HDR grade capability guard");Prop(c,"VulkanP010CudaHevcAvailable",true);
@@ -737,7 +758,7 @@ public static class RlPlateAudit {
 '@
 $shim=Join-Path ([IO.Path]::GetTempPath()) ('FGS_RL_LutPlan_'+[Guid]::NewGuid().ToString('N')+'.exe')
 try{
-    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { if(System.Array.IndexOf(args,"stream=width,height")>=0){System.Console.WriteLine("width=1920");System.Console.WriteLine("height=1080");} if(System.Array.IndexOf(args,"encoder=ffv1")>=0)System.Console.WriteLine("Encoder ffv1 [plan-only]"); return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
+    Add-Type -TypeDefinition 'public static class RlLutPlanShim { public static int Main(string[] args) { if(System.Array.IndexOf(args,"stream=width,height")>=0){System.Console.WriteLine("width=1920");System.Console.WriteLine("height=1080");} if(System.Array.IndexOf(args,"encoder=ffv1")>=0)System.Console.WriteLine("Encoder ffv1 [plan-only]"); if(System.Array.IndexOf(args,"-c:s")>=0 && System.Array.IndexOf(args,"ass")>=0){int i=System.Array.IndexOf(args,"-i");if(i>=0&&i+1<args.Length)System.IO.File.Copy(args[i+1],args[args.Length-1],true);} return 0; } }' -OutputAssembly $shim -OutputType ConsoleApplication
     [RlPlateAudit]::Run((Resolve-Path -LiteralPath $Exe).Path,$shim)
 }catch{
     Write-Host $_.Exception.ToString()

@@ -636,7 +636,7 @@ public static class RouteRuntimeAdapter {
              !command.Contains("tonemap=tonemap=mobius")))
             throw new InvalidOperationException("R03 actual prepared grade route differs; encoding NOT_RUN");
     }
-    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1"||route=="r04-av1-fruc"||route=="r04-av1-hdr"||route=="r04-av1-hdr-fruc"||route=="r04-av1-grade-cpu"||route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-cpu"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc";}
+    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1"||route=="r04-av1-fruc"||route=="r04-av1-hdr"||route=="r04-av1-hdr-fruc"||route=="r04-av1-grade-cpu"||route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-cpu"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc"||route=="r04-av1-hdr-grade-bars-sub-gpu-fruc";}
     static string SdrGradeRange(object media){
         string range=(string)Read(media,"ColorRange");
         bool legacy=((string)Read(media,"PixelFormat")??"").StartsWith("yuvj",StringComparison.Ordinal);
@@ -656,10 +656,11 @@ public static class RouteRuntimeAdapter {
     }
     static void CheckR04DigitalCommand(string command,string route,string expectedDefaults="",string expectedRange="tv"){
         bool h264=route.StartsWith("r04-h264"),fruc=route.EndsWith("-fruc"),grade=route=="r04-hevc-grade"||route=="r04-av1-grade-cpu"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-resize-grade-cpu",hdrGrade=route=="r04-hdr-grade-fruc",av1=route.StartsWith("r04-av1");
-        bool hdrAv1=route.StartsWith("r04-av1-hdr"),gpuAv1Grade=route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc";
+        bool hdrAv1=route.StartsWith("r04-av1-hdr"),gpuAv1Grade=route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc"||route=="r04-av1-hdr-grade-bars-sub-gpu-fruc";
         bool resized=route.Contains("-resize-");
         bool standaloneCrop=route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc";
         string cropFilter=standaloneCrop?",crop=w=1904:h=1056:x=8:y=12:exact=1":"";
+        bool barsSub=route=="r04-av1-hdr-grade-bars-sub-gpu-fruc";
         string grainTail="format=yuv420p"+cropFilter+",hwupload,libplacebo=format=p010le:";
         var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
         int fi=tokens.IndexOf("-filter_complex"),ci=tokens.IndexOf("-c:v");
@@ -680,6 +681,12 @@ public static class RouteRuntimeAdapter {
         string outputName=Path.GetFileName(tokens[tokens.Count-1]);
         int lut=g.IndexOf("lut3d=",StringComparison.Ordinal);
         int gpuLut=g.IndexOf("lut_type=normalized",StringComparison.Ordinal),tone=g.IndexOf("libplacebo=tonemapping=hable:",StringComparison.Ordinal),interp=g.IndexOf("fruc_vulkan=",StringComparison.Ordinal);
+        if(barsSub){
+            const string bars="format=yuv420p,drawbox=x=0:y=0:w=iw:h=80:color=black:t=fill,drawbox=x=0:y=1000:w=iw:h=80:color=black:t=fill";
+            var match=System.Text.RegularExpressions.Regex.Match(g,System.Text.RegularExpressions.Regex.Escape(bars)+@",format=yuv420p10le,subtitles=filename='(?:__FGSUB_|__FGS_SUB_)[0-9a-f]{32}\.ass',format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:");
+            if(!match.Success||match.Index<=gpuLut||match.Index>=hook||g.IndexOf("drawbox=",hook,StringComparison.Ordinal)>=0)throw new InvalidOperationException("AV1 pre-grain bars/subtitle boundary differs; encoding NOT_RUN: "+g);
+            grainTail=match.Value;
+        }
         int hdrTone=fruc?tone:g.IndexOf("tonemap=tonemap=mobius",StringComparison.Ordinal);
         int delete=g.IndexOf("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",StringComparison.Ordinal);
         int scale=g.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal);
@@ -845,7 +852,14 @@ public static class RouteRuntimeAdapter {
             bool rejected=false;try{CheckR04DigitalCommand(bad,"r04-av1-hdr-grade-standalone-crop-gpu-fruc");}catch(InvalidOperationException){rejected=true;}
             if(!rejected)throw new Exception("AV1 standalone Crop negative fixture accepted");
         }
-        Console.WriteLine("PASS R05/R06 AV1 FRUC, merged HDR, Resize/Crop and grade observers (no GPU)");
+        const string barsSubTail="format=yuv420p,drawbox=x=0:y=0:w=iw:h=80:color=black:t=fill,drawbox=x=0:y=1000:w=iw:h=80:color=black:t=fill,format=yuv420p10le,subtitles=filename='__FGS_SUB_0123456789abcdef0123456789abcdef.ass',format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:";
+        string barsSubCommand=hdrGpuCommand.Replace("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:","hwdownload,format=p010le,"+barsSubTail);
+        CheckR04DigitalCommand(barsSubCommand,"r04-av1-hdr-grade-bars-sub-gpu-fruc");
+        foreach(string bad in new[]{hdrGpuCommand,barsSubCommand.Replace("h=80","h=40"),barsSubCommand.Replace(",format=p010le,format=yuv420p,hwupload,libplacebo=",",format=p010le,hwupload,libplacebo=")}){
+            bool rejected=false;try{CheckR04DigitalCommand(bad,"r04-av1-hdr-grade-bars-sub-gpu-fruc");}catch(InvalidOperationException){rejected=true;}
+            if(!rejected)throw new Exception("AV1 pre-grain bars/subtitle negative fixture accepted");
+        }
+        Console.WriteLine("PASS R05/R06 AV1 FRUC, merged HDR, Resize/Crop, bars/subtitles and grade observers (no GPU)");
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
@@ -946,6 +960,12 @@ public static class RouteRuntimeAdapter {
             state["FG_CINEMATIC_FRAME"]="1";state["FG_FRAME_MODE"]="CROP";state["FG_CINEMATIC_BARS"]="0";
             state["FG_CROP_MARGINS"]="8,12,8,12";state["FG_RESIZE_CROP_AFTER"]="false";
         }
+        if(expectRoute=="r04-av1-hdr-grade-bars-sub-gpu-fruc"){
+            state["FG_CINEMATIC_FRAME"]="1";state["FG_FRAME_MODE"]="LETTERBOX";state["FG_CINEMATIC_BARS"]="0";state["FG_CROP_MARGINS"]="0,80,0,80";
+            string subtitle=Path.Combine(root,"RL06f test & ( ) ^ % !.srt");
+            File.WriteAllText(subtitle,"1\r\n00:00:00,500 --> 00:00:02,500\r\nFGS R06f - FIRST\r\n\r\n2\r\n00:00:03,500 --> 00:00:06,500\r\nFGS R06f - SECOND\r\n",new System.Text.UTF8Encoding(false));
+            state["FG_SUBTITLE"]="1";state["FG_SUB_MODE"]="EXTERNAL";state["FG_SUB_PATH"]=subtitle;state["FG_SUB_FONT"]="Arial";state["FG_SUB_FONT_SIZE"]="58";state["FG_SUB_MARGINV"]="100";
+        }
         if(frucDigital){
             state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
         }
@@ -986,7 +1006,7 @@ public static class RouteRuntimeAdapter {
                 object stage=stages[0];
                 if(frucDigital)args=(IList<string>)Read(stage,"FrucArguments");
                 if(gradeDigital&&(!((string)Read(req,"ExecutionNotice")).Contains("[Color grade] 33³ composed LUT")||!Path.GetFileName(outputs[0]).Contains("_CC_")))throw new InvalidOperationException("R04 composed grade missing; encoding NOT_RUN");
-                if(av1Grade&&!outputs[0].EndsWith(hdrAv1?(frucDigital?"_G_SDR_Hable.mkv":"_C_SDR_Mobius.mkv"):(expectRoute.EndsWith("-cpu")?"_C.mkv":"_G.mkv"),StringComparison.Ordinal))throw new InvalidOperationException("AV1 final LUT route name differs");
+                if(av1Grade&&!outputs[0].EndsWith(hdrAv1?(frucDigital?(expectRoute=="r04-av1-hdr-grade-bars-sub-gpu-fruc"?"_G_SDR_Hable_SUB.mkv":"_G_SDR_Hable.mkv"):"_C_SDR_Mobius.mkv"):(expectRoute.EndsWith("-cpu")?"_C.mkv":"_G.mkv"),StringComparison.Ordinal))throw new InvalidOperationException("AV1 final LUT route name differs");
                 Action observer=(Action)Read(stage,"PreparedObserver");
                 Set(stage,"PreparedObserver",new Action(delegate{
                     if(observer!=null)observer();

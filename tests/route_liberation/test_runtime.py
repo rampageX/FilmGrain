@@ -21,7 +21,7 @@ class RuntimeTests(unittest.TestCase):
         expected={"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"} | R03_GRADE | R04_DIGITAL
         self.assertEqual(actual,expected)
         for route in sorted(expected):
-            grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc"}
+            grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc"}
             row={"id":"route","source":"x.mkv","label":"candidate","expect_route":route}
             if route.startswith("plate-") or route.startswith("lut-plate-") or route.startswith("r03-"):
                 row["plate"]="p.mov"
@@ -258,6 +258,16 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(actual_route(log,"r04-av1-grade-cpu",a),"R04_DIGITAL_AV1_GRADE_DIRECT")
         for bad in [log.replace("PC actual frame signal PASS:","PC sample missing:"),log.replace("-color_range pc","-color_range tv")]:
             with self.assertRaises(ValueError):actual_route(bad,"r04-av1-grade-cpu",a)
+
+    def test_r06_av1_bars_sub(self):
+        route="r04-av1-hdr-grade-bars-sub-gpu-fruc"
+        bars="format=yuv420p,drawbox=x=0:y=0:w=iw:h=80:color=black:t=fill,drawbox=x=0:y=1000:w=iw:h=80:color=black:t=fill"
+        sub=",format=yuv420p10le,subtitles=filename='__FGS_SUB_0123456789abcdef0123456789abcdef.ass',format=p010le,format=yuv420p,"
+        graph="libplacebo=tonemapping=hable:color_trc=bt709,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,fruc_vulkan=,hwdownload,format=nv12,format=yuv420p,settb=expr=1/1000,format=p010le,setparams=range=limited,hwupload,libplacebo=lut=test.cube:lut_type=normalized,hwdownload,format=p010le,"+bars+sub+"hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_x.hook,hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]"
+        log="[Color grade] 33³ composed LUT\n[RL R04] pre-encode actual prepared graph PASS: "+route+"\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 "+graph+" -highbitdepth 1 -enc_time_base:v 1/100 -fps_mode:v passthrough -f ivf out.ivf"
+        self.assertEqual(actual_route(log,route),"R04_DIGITAL_AV1_FRUC_GPU_GRADE_HDR_SDR_BARS_SUB_DIRECT")
+        for bad in [log.replace(bars,"format=yuv420p"),log.replace(sub,","),log.replace("h=80","h=40")]:
+            with self.assertRaises(ValueError):actual_route(bad,route)
 
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")
