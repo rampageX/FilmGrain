@@ -1,5 +1,5 @@
 import unittest
-from runtime_smoke import short_sample, verify, verify_packets, actual_route
+from runtime_smoke import short_sample, verify, verify_packets, verify_r03_packets, actual_route
 from runtime_batch import gated, validate_plan
 
 
@@ -35,6 +35,27 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(actual_route(base+"hwdownload","hdr-existing"),"HDR_VULKAN_DOWNLOAD_EXISTING")
         self.assertEqual(actual_route(base+"hwupload=derive_device=cuda disable_multiplane=1,disable_host_image_copy=1","hdr-direct"),"HDR_VULKAN_CUDA_DIRECT")
         with self.assertRaises(ValueError):actual_route(base+"hwdownload","hdr-direct")
+
+    def test_r03_grade(self):
+        a,b=sample(),sample("hevc","yuv420p10le")
+        a["streams"][0].update(color_transfer="arib-std-b67",color_primaries="bt2020",color_space="bt2020nc",avg_frame_rate="50/1",nb_read_frames="400")
+        b["streams"][0].update(width=1280,height=720,avg_frame_rate="100/1",nb_read_frames="800")
+        self.assertEqual(verify(a,b,True,"r03-fruc-grade")["format_and_frame_count"],"PASS")
+        with self.assertRaises(ValueError):verify(a,b,True,"r03-cpu-tone-grade")
+        log="[RL R03] pre-encode actual prepared graph PASS: r03-fruc-grade\n[Color grade] 33³ composed LUT\n[Process] args=hevc_nvenc fruc_vulkan= libplacebo=w=1280:h=720 lut_type=normalized blend_vulkan hwupload=derive_device=cuda output_CC_.mkv"
+        self.assertEqual(actual_route(log,"r03-fruc-grade"),"R03_FRUC_GRADE_DIRECT")
+        with self.assertRaises(ValueError):actual_route(log.replace("hwupload=derive_device=cuda","hwdownload"),"r03-fruc-grade")
+        row={"id":"x","label":"candidate","source":"x","plate":"p","lut":"l","expect_route":"r03-fruc-grade"}
+        self.assertEqual(validate_plan({"schema":1,"cases":[row]}),[row])
+        del row["plate"]
+        with self.assertRaises(ValueError):validate_plan({"schema":1,"cases":[row]})
+        a["streams"][0].update(index=0,time_base="1/1000")
+        b["streams"][0].update(index=0,time_base="1/1000")
+        ap=[{"stream_index":0,"pts":20*i,"dts":20*i} for i in range(4)]
+        bp=[{"stream_index":0,"pts":10*i,"dts":10*i} for i in range(8)]
+        self.assertEqual(verify_r03_packets(a,b,ap,bp,"r03-fruc-grade")["packet_timeline"],"PASS")
+        bp[4]["pts"]=35
+        with self.assertRaises(ValueError):verify_r03_packets(a,b,ap,bp,"r03-fruc-grade")
 
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")

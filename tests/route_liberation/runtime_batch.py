@@ -27,7 +27,7 @@ def validate_plan(data):
         seen.add(cid)
         if not row.get("source") or row.get("label") not in {"baseline","candidate"}:
             raise ValueError("missing source or label")
-        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"}:
+        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade"}:
             raise ValueError("unknown route expectation")
         if row.get("expect_route","any").startswith("plate-") and not row.get("plate"):
             raise ValueError("missing Plate")
@@ -35,6 +35,8 @@ def validate_plan(data):
             raise ValueError("missing LUT or mismatched Plate")
         if row.get("expect_route","any").startswith("hdr-") and (row.get("plate") or row.get("lut")):
             raise ValueError("R01h first smoke excludes Plate and LUT")
+        if row.get("expect_route","any").startswith("r03-") and (not row.get("plate") or not row.get("lut")):
+            raise ValueError("R03 grade requires both assets")
         if set(row)-{"id","source","label","expect_route","plate","lut"}:
             raise ValueError("unknown case fields")
     return data["cases"]
@@ -64,6 +66,7 @@ def main():
     p.add_argument("--ffmpeg",type=Path)
     p.add_argument("--out",type=Path,default=Path.cwd()/"RouteBenchmarkResults")
     p.add_argument("--run",action="store_true")
+    p.add_argument("--visual-gate",action="store_true",help="Confirm first representative output before remaining cases")
     a=p.parse_args()
     cases=validate_plan(json.loads(a.manifest.read_text(encoding="utf-8-sig")))
     if not a.run:
@@ -91,10 +94,15 @@ def main():
         with zipfile.ZipFile(files[0]) as z:
             summary=json.loads(z.read("summary.json"))
         ok=p["status"]=="PASS" and summary.get("status")=="PASS" and summary.get("gpu")=="PASS"
-        return {"status":"PASS" if ok else "FAIL","summary":summary,"archive":str(files[0].relative_to(root))}
+        visual="NOT_RUN"
+        if ok and a.visual_gate and row is cases[0]:
+            print("Inspect representative output:",summary.get("output"),flush=True)
+            visual="PASS" if input("Colour, grain and motion correct? [y/N] ").strip().lower()=="y" else "FAIL"
+            ok=visual=="PASS"
+        return {"status":"PASS" if ok else "FAIL","summary":summary,"visual":visual,"archive":str(files[0].relative_to(root))}
     results=gated(cases,dispatch)
     status="PASS" if all(x["status"]=="PASS" for x in results) else "FAIL"
-    summary={"schema":1,"status":status,"visual":"NOT_RUN","results":results,"manifest_sha256":rb.sha256(a.manifest)}
+    summary={"schema":1,"status":status,"visual":"FIRST_CASE_PASS" if results[0].get("visual")=="PASS" else "NOT_RUN","results":results,"manifest_sha256":rb.sha256(a.manifest)}
     (root/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     archive=root.with_suffix(".zip")
     with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED) as z:

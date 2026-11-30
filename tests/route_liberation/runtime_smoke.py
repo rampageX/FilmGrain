@@ -17,6 +17,7 @@ STABLE = Path(r"E:\EnCoder\FFMpeg\x64\bin\ffmpeg.exe")
 FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
+R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
 
 
 def probe(path, ffprobe):
@@ -49,13 +50,22 @@ def known_sar(stream):
     return n
 
 
-def verify(source, output, hdr_to_sdr=False):
+def verify(source, output, hdr_to_sdr=False, profile=None):
     a, b = video(source), video(output)
     if b.get("codec_name") != "hevc" or b.get("pix_fmt") not in {"yuv420p10le", "p010le"}:
         raise ValueError("expected HEVC Main10")
-    for key in ("width", "height", "nb_read_frames"):
-        if not a.get(key) or a[key] != b.get(key):
-            raise ValueError("video mismatch: " + key)
+    if profile in R03_GRADE:
+        factor = 2 if profile == "r03-fruc-grade" else 1
+        if (b.get("width"),b.get("height")) != (1280,720):
+            raise ValueError("R03 geometry mismatch")
+        if Fraction(b["avg_frame_rate"]) != Fraction(a["avg_frame_rate"])*factor:
+            raise ValueError("R03 output cadence mismatch")
+        if abs(int(b["nb_read_frames"])-int(a["nb_read_frames"])*factor)>factor:
+            raise ValueError("R03 output frame count mismatch")
+    else:
+        for key in ("width", "height", "nb_read_frames"):
+            if not a.get(key) or a[key] != b.get(key):
+                raise ValueError("video mismatch: " + key)
     sar = known_sar(a)
     if sar is not None and sar != known_sar(b):
         raise ValueError("sample aspect ratio changed")
@@ -127,6 +137,28 @@ def verify_packets(src, dst, src_packets, dst_packets):
             "max_relative_pts_error_seconds":float(worst)}
 
 
+def verify_r03_packets(src, dst, src_packets, dst_packets, profile):
+    a,b=packet_timeline(src,src_packets),packet_timeline(dst,dst_packets)
+    av=[t for t in a if t[0]=="video"];bv=[t for t in b if t[0]=="video"]
+    aa=[t for t in a if t[0]=="audio"];ba=[t for t in b if t[0]=="audio"]
+    if len(av)!=1 or len(bv)!=1 or len(aa)!=len(ba):
+        raise ValueError("R03 track topology changed")
+    x,y=av[0],bv[0]
+    step=1/Fraction(video(dst)["avg_frame_rate"])
+    tolerance=max(Fraction(2,1000),x[3]+y[3])
+    origin_a,origin_b=x[1][0],y[1][0]
+    if any(abs(p-origin_b-i*step)>tolerance for i,p in enumerate(y[1])):
+        raise ValueError("R03 video cadence/PTS mismatch")
+    if abs((x[1][-1]-origin_a)-(y[1][-1]-origin_b))>2*step+tolerance:
+        raise ValueError("R03 video endpoint mismatch")
+    for u,v in zip(aa,ba):
+        if len(u[1])!=len(v[1]) or None in u[2] or u[2]!=v[2]:
+            raise ValueError("R03 copied audio packet count/payload changed")
+        if any(abs((p-origin_a)-(q-origin_b))>max(tolerance,u[3]+v[3]) for p,q in zip(u[1],v[1])):
+            raise ValueError("R03 copied audio timeline changed")
+    return {"packet_timeline":"PASS","audio_packet_hash":"PASS" if aa else "NOT_APPLICABLE"}
+
+
 def actual_route(log, expected):
     # Only check commands emitted by the execution core, not the earlier plan.
     commands = [line for line in log.splitlines()
@@ -137,6 +169,16 @@ def actual_route(log, expected):
     if expected.startswith("plate-") and "blend_vulkan" not in cmd:
         raise ValueError("actual Plate filter absent")
     direct = "hwupload=derive_device=cuda" in cmd
+    if expected in R03_GRADE:
+        fruc=expected=="r03-fruc-grade"
+        if ("[RL R03] pre-encode actual prepared graph PASS: "+expected not in log or
+            "[Color grade] 33³ composed LUT" not in log or "_CC_" not in cmd or
+            not direct or "blend_vulkan" not in cmd or "lut_type=normalized" not in cmd or
+            "lut3d=" in cmd or ("fruc_vulkan=" in cmd)!=fruc or
+            "libplacebo=w=1280:h=720" not in cmd or
+            (not fruc and "tonemap=tonemap=mobius" not in cmd)):
+            raise ValueError("R03 actual grade route differs")
+        return "R03_FRUC_GRADE_DIRECT" if fruc else "R03_CPU_TONE_GRADE_DIRECT"
     if expected == "plate-direct" and not direct:
         raise ValueError("actual Plate direct route absent")
     if expected == "plate-existing" and direct:
@@ -183,7 +225,7 @@ def main():
     ap.add_argument("--plate", type=Path)
     ap.add_argument("--lut", type=Path)
     ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
-    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct"], default="any")
+    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R03_GRADE)], default="any")
     ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
     a = ap.parse_args()
     if not a.run:
@@ -202,11 +244,19 @@ def main():
         plate = a.plate.resolve(strict=True) if a.plate else None
         lut = a.lut.resolve(strict=True) if a.lut else None
         before = probe(source, ffprobe)
-        hdr = a.expect_route.startswith("hdr-")
+        r03=a.expect_route in R03_GRADE
+        hdr = r03 or a.expect_route.startswith("hdr-")
         if not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
-        if hdr and (plate or lut):
+        if hdr and not r03 and (plate or lut):
             raise ValueError("R01h first smoke excludes Plate and LUT")
+        if r03:
+            v=video(before)
+            if not plate or not lut or (v["width"],v["height"])!=(1920,1080) or v.get("color_transfer")!="arib-std-b67" or v.get("color_range")!="tv" or Fraction(v["avg_frame_rate"])!=50 or known_sar(v)!=1:
+                raise ValueError("R03 requires 1080p50 HLG TV SAR1:1 and both assets")
+            pv=video(probe(plate,ffprobe))
+            if (pv["width"],pv["height"])!=(1920,1080):
+                raise ValueError("R03 Plate geometry mismatch")
         root = folder / "isolated & ( ) ^ % !"
         root.mkdir()
         inp = root / source.name
@@ -237,8 +287,11 @@ def main():
             raise ValueError("expected one isolated MKV")
         after = probe(outputs[0], ffprobe)
         (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
-        summary["checks"] = verify(before, after, hdr)
-        summary["checks"].update(verify_packets(before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)))
+        summary["checks"] = verify(before, after, hdr, a.expect_route)
+        packet_check=verify_r03_packets if r03 else verify_packets
+        packet_args=[before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)]
+        if r03:packet_args.append(a.expect_route)
+        summary["checks"].update(packet_check(*packet_args))
         summary["actual_route"] = actual_route((folder / "runtime.log").read_text(encoding="utf-8", errors="replace"), a.expect_route)
         summary["output_sha256"] = rb.sha256(outputs[0])
         if list(root.rglob("__FGS_G05D_*.hook")) or list(root.rglob("__FGS_G04C_*.cube")):

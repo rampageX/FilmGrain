@@ -610,6 +610,8 @@ public static class RouteRuntimeAdapter {
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         if(state["FG_MODE"]!="HEVC"||state["FG_GRAIN_ENABLED"]!="0")throw new Exception("Production environment adapter failed");
         Console.WriteLine("PASS RL-R00b production adapter binding (no GPU, no execution)");
+        // Fail CI if the real post-preparation observer binding changes.
+        if(T("BridgeExecutionStage").GetProperty("PreparedObserver",I).PropertyType!=typeof(Action))throw new Exception("R03 prepared observer binding changed");
         HdrPolicyContract();
         BorderSdrContract(exe);
         ExpandSdrContract(exe);
@@ -619,6 +621,18 @@ public static class RouteRuntimeAdapter {
         PcSdrPreviewContract();
         Sdr601PreviewContract();
         Svp12Contract(exe);
+    }
+    static bool R03Grade(string route){return route=="r03-fruc-grade"||route=="r03-cpu-tone-grade";}
+    static void CheckR03GradeCommand(string command,string route){
+        bool fruc=route=="r03-fruc-grade";
+        if(!command.Contains("hevc_nvenc")||!command.Contains("lut_type=normalized")||command.Contains("lut3d=")||
+           !command.Contains("blend_vulkan=all_mode=overlay:all_opacity=0.80")||
+           !command.Contains("hwupload=derive_device=cuda")||!command.Contains("disable_multiplane=1,disable_host_image_copy=1")||
+           command.Contains("fruc_vulkan=")!=fruc||!command.Contains("libplacebo=w=1280:h=720")||
+           !command.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")||
+           (fruc?(!command.Contains("format=nv12")||!(command.Contains("tonemapping=hable")||command.Contains("tonemap=tonemap=hable"))):
+             !command.Contains("tonemap=tonemap=mobius")))
+            throw new InvalidOperationException("R03 actual prepared grade route differs; encoding NOT_RUN");
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
@@ -643,9 +657,11 @@ public static class RouteRuntimeAdapter {
         double duration;
         if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12)
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
-        bool hdr=expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
+        bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
+        bool hdr=r03||expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
-        if(hdr&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
+        if(hdr&&!r03&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
+        if(r03&&(String.IsNullOrEmpty(plate)||String.IsNullOrEmpty(lut)))throw new ArgumentException("R03 grade requires both assets");
         object hw=New("HardwareCapabilityRequest");
         Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
         Set(hw,"SpecialFfmpegPath",ffmpeg);Set(hw,"FrucPerf","medium");Set(hw,"FrucGrid","auto");
@@ -673,9 +689,9 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"BitrateMode","MANUAL");Set(snapshot,"Bitrate",20000L);
         Set(snapshot,"NvencRateControl","CQ");Set(snapshot,"NvencCq","21");
         Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy",hdr?"SDR":"PRESERVE");
-        if(hdr)Set(snapshot,"TonemapAlgo","spline");
+        if(hdr)Set(snapshot,"TonemapAlgo",r03?(frucGrade?"hable":"mobius"):"spline");
         Set(snapshot,"AudioMode","COPY");Set(snapshot,"HevcSpatialAq","8");
-        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-")));
+        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"GrainEnabled",r03||!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-")));
         Set(snapshot,"GrainMode",String.IsNullOrEmpty(plate)?0:1);Set(snapshot,"ProceduralStrength",55);
         Set(snapshot,"GrainPlatePath",plate??"");Set(snapshot,"GrainRoot",String.IsNullOrEmpty(plate)?"":Path.GetDirectoryName(plate));
         Set(snapshot,"ScannedGrainStrengthPercent",80);
@@ -687,6 +703,14 @@ public static class RouteRuntimeAdapter {
         state["FG_ENCODE_PREVIEW"]="0";
         state["FG_KEEP_FAILED"]="0";
         state["FG_LUT_PROCESSING_MODE"]=expectRoute.EndsWith("-cpu")?"CPU":"GPU";
+        if(r03){
+            state["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";state["FG_COLOR_ENABLED"]="1";
+            state["FG_RESIZE_MODE"]="720";state["FG_RESIZE_ALGORITHM"]="LANCZOS";
+            if(frucGrade){
+                state["FG_FPS_MODE"]="AUTO";state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";
+                state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
+            }
+        }
         object[] prepare={root,input,media,state,caps,false,null,""};
         if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,prepare))
             throw new InvalidOperationException("Production preparation rejected: "+prepare[7]);
@@ -700,6 +724,23 @@ public static class RouteRuntimeAdapter {
             if(new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace<2L*1024*1024*1024)
                 throw new IOException("Insufficient isolated test workspace (2 GiB)");
             var args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+            if(r03){
+                var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                if(stages.Count!=1)throw new InvalidOperationException("Expected single merged R03 stage");
+                object stage=stages[0];
+                if(frucGrade){
+                    args=(IList<string>)Read(stage,"FrucArguments");
+                    if((int)Read(stage,"FrucPlateDirectRoute")!=6)throw new InvalidOperationException("A09f normalized FRUC transport not planned; encoding NOT_RUN");
+                }
+                if(!((string)Read(req,"ExecutionNotice")).Contains("[Color grade] 33³ composed LUT")||!Path.GetFileName(outputs[0]).Contains("_CC_"))
+                    throw new InvalidOperationException("R03 composed grade missing; encoding NOT_RUN");
+                Action observer=(Action)Read(stage,"PreparedObserver");
+                Set(stage,"PreparedObserver",new Action(delegate{
+                    if(observer!=null)observer();
+                    CheckR03GradeCommand((string)Read(stage,"DirectArguments"),expectRoute);
+                    Console.WriteLine("[RL R03] pre-encode actual prepared graph PASS: "+expectRoute);
+                }));
+            }
             if(args==null||!args.Contains("hevc_nvenc"))throw new InvalidOperationException("Production plan is not HEVC NVENC");
             int graphIndex=args.IndexOf("-filter_complex");
             string graph=graphIndex>=0&&graphIndex+1<args.Count?args[graphIndex+1]:"";
@@ -731,7 +772,7 @@ public static class RouteRuntimeAdapter {
                     if(rc!=0||tagged<4)throw new InvalidOperationException("Pre-encode LUT sample failed or expected frame signal differs");
                 }
             }
-            if(hdr){
+            if(hdr&&!r03){
                 // HDR graph is built by the existing worker preparation, not the initial plan.
                 // Wrap that exact delegate once so a mismatched route stops before NVENC.
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
