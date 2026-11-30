@@ -2353,6 +2353,7 @@ namespace FilmGrainStudioPreview
                             {
                                 route=frucRoute==G02cFrucPlateCore.Both?UiText("FRUC + Plate 双段 GPU 直通","FRUC + Plate GPU direct"):UiText("Plate → CUDA 直通","Plate → CUDA direct");
                                 if(frucRoute==G02cFrucPlateCore.ResizeTail)route+=UiText(" · FRUC/Resize 原路线"," · existing FRUC/Resize");
+                                if(frucRoute==G02cFrucPlateCore.HdrResizeTail)route+=UiText(" · HDR P010 FRUC/Resize 原路线"," · existing HDR P010 FRUC/Resize");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
                             }
                             else if(cpuToneTail)route=UiText("Plate → CUDA 直通 · CPU Tone Map 原路线","Plate → CUDA direct · existing CPU Tone Map")+

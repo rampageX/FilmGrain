@@ -385,8 +385,40 @@ public static class RlPlateAudit {
    }
    s["FG_FRAME_MODE"]="LETTERBOX";s["FG_RESIZE_CROP_AFTER"]="false";int protectedRoute;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09a bars protected");
    s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09a LUT protected");
+   // A09b: isolate the already verified 10-bit preflight cache for graph planning only.
+   // No production bypass and no claim of actual GPU execution.
+   string frucTool=Path.Combine(root,"ffmpeg.exe");
+   string frucDevice=(string)T("VulkanDevicePolicy").GetProperty("DeviceName",S).GetValue(null,null);
+   string frucDepthKey=Path.GetFullPath(frucTool)+"|"+frucDevice+"|"+new FileInfo(frucTool).Length+"|"+File.GetLastWriteTimeUtc(frucTool).Ticks+"|medium|4";
+   var frucDepthCache=(HashSet<string>)T("SharedFrucCore").GetField("depthCache",S).GetValue(null);
+   frucDepthCache.Add(frucDepthKey);
+   try{
+    s.Remove("FG_LUT_PATH");s["FG_HDR_POLICY"]="PRESERVE";
+    foreach(string hdrTransfer in new[]{"smpte2084","arib-std-b67"})
+    foreach(string hdrRange in new[]{"tv","pc"})
+    foreach(string resizeAlgorithm in new[]{"LANCZOS","EWA_SHARP","EWA_SHARP_HQ"})
+    foreach(string cropOrder in new[]{"OFF","PRE","POST"}){
+     Set(m,"ColorTransfer",hdrTransfer);Set(m,"ColorRange",hdrRange);Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");Set(m,"PixelFormat","yuv420p10le");
+     s["FG_RESIZE_ALGORITHM"]=resizeAlgorithm;s["FG_CINEMATIC_FRAME"]=cropOrder=="OFF"?"0":"1";s["FG_FRAME_MODE"]="CROP";s["FG_RESIZE_CROP_AFTER"]=cropOrder=="POST"?"true":"false";
+     int priorHdrRoute,nextHdrRoute;
+     Prop(c,"VulkanP010CudaHevcAvailable",false);var priorHdrFruc=FrucPlan(root,input,m,c,s,out priorHdrRoute);
+     Prop(c,"VulkanP010CudaHevcAvailable",true);var nextHdrFruc=FrucPlan(root,input,m,c,s,out nextHdrRoute);
+     string priorHdrGraph=Graph(priorHdrFruc);
+     Must(priorHdrRoute==0&&nextHdrRoute==4&&priorHdrGraph==Graph(nextHdrFruc),"A09b actual stage route "+priorHdrRoute+"/"+nextHdrRoute);
+     Must(priorHdrGraph.Contains("fruc_vulkan=fps=48000/1001:perf=medium:grid=4,hwdownload,format=p010le,")&&priorHdrGraph.Contains("libplacebo=w=1280:h=")&&priorHdrGraph.Contains("crop=")==(cropOrder!="OFF"),"A09b original P010 FRUC/geometry");
+     string hdrSignal=",setparams=range="+hdrRange+":color_primaries=bt2020:color_trc="+hdrTransfer+":colorspace=bt2020nc";
+     string hdrOldTail=",hwdownload,format=p010le"+hdrSignal+",format=p010le[vout]";
+     Must(priorHdrGraph.EndsWith(hdrOldTail),"A09b original HDR signal "+priorHdrGraph);
+     string hdrNotice=(string)applyFruc.Invoke(null,new object[]{nextHdrFruc,nextHdrRoute});
+     Must(hdrNotice.Contains("A09b HDR Plate -> CUDA")&&Graph(nextHdrFruc)==priorHdrGraph.Substring(0,priorHdrGraph.Length-hdrOldTail.Length)+hdrSignal+",hwupload=derive_device=cuda[vout]"&&!nextHdrFruc.Contains("-pix_fmt")&&nextHdrFruc[nextHdrFruc.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&nextHdrFruc[nextHdrFruc.LastIndexOf("-color_range")+1]==hdrRange&&nextHdrFruc[nextHdrFruc.LastIndexOf("-color_trc")+1]==hdrTransfer&&nextHdrFruc.Contains("copy"),"A09b HDR tail only "+hdrNotice+"\nOLD "+priorHdrGraph+"\nNEW "+Graph(nextHdrFruc));
+     var badHdrGraph=new List<string>(priorHdrFruc);badHdrGraph[badHdrGraph.IndexOf("-filter_complex")+1]=priorHdrGraph.Replace(hdrSignal,"");string badHdrBefore=Graph(badHdrGraph);
+     Must(((string)applyFruc.Invoke(null,new object[]{badHdrGraph,nextHdrRoute})).Contains("Existing transport")&&Graph(badHdrGraph)==badHdrBefore&&badHdrGraph.Contains("-pix_fmt"),"A09b missing HDR signal fallback");
+    }
+    s["FG_FRAME_MODE"]="LETTERBOX";s["FG_RESIZE_CROP_AFTER"]="false";FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09b bars protected");
+    s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09b LUT protected");
+   }finally{frucDepthCache.Remove(frucDepthKey);}
   }finally{Directory.Delete(root,true);}
-  Console.WriteLine("PASS RL-R01a, A13, A08a-j and A09a production graph contracts; actual GPU acceptance pending.");
+  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
  }
 }
 '@

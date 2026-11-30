@@ -88,7 +88,7 @@ namespace FilmGrainStudioPreview
 
     internal static class G02cFrucPlateCore
     {
-        internal const int Standard=0, Tail=1, Both=2, ResizeTail=3;
+        internal const int Standard=0, Tail=1, Both=2, ResizeTail=3, HdrResizeTail=4;
         private static string Get(IDictionary<string,string> s,string k)
         {string v;return s!=null&&s.TryGetValue(k,out v)?v??"":"";}
         internal static int Route(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph)
@@ -122,12 +122,11 @@ namespace FilmGrainStudioPreview
             reason="";
             if(m==null||!m.HasVideo||m.IsInterlaced){reason="missing progressive FRUC source";return Standard;}
             if(m.Width<=0||m.Height<=0||((m.Width|m.Height)&1)!=0||pw<=0||ph<=0||((pw|ph)&1)!=0){reason="P010 4:2:0 source/Plate dimensions";return Standard;}
-            // HDR preservation has a separate P010 / final HDR signal contract.
-            if(m.IsHdr&&!HdrColorProcessingCore.NvencToSdr(m,s)){reason="HDR-preserving FRUC Resize not yet verified";return Standard;}
+            // HDR preservation retains the P010 FRUC and Resize boundaries.
             if(!G04cLutCore.FrucResizeBaseEligible(c,s,frame,resize)){reason="FRUC Resize/Crop or CUDA capability requirements";return Standard;}
             if(!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||Get(s,"FG_LUT_PATH")!=""||
                 Get(s,"FG_SVP_INTERPOLATE")!="1"||Get(s,"FG_INTERPOLATION_ENGINE")!="FRUC"){reason="grain, LUT or interpolation settings";return Standard;}
-            return ResizeTail;
+            return m.IsHdr&&!HdrColorProcessingCore.NvencToSdr(m,s)?HdrResizeTail:ResizeTail;
         }
         internal static int ResizeRoute(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,int pw,int ph,CinematicFramePlan frame,ResizePlan resize)
         {string reason;return ResizeRouteWithReason(m,c,s,pw,ph,frame,resize,out reason);}
@@ -189,11 +188,22 @@ namespace FilmGrainStudioPreview
                     throw new InvalidOperationException("A09a FRUC Resize graph boundary changed.");
                 tail=ReplaceOnce(tail,",hwdownload,format=p010le,format=p010le",G04cLutCore.Direct);
             }
+            else if(route==HdrResizeTail)
+            {
+                // A09b: preserve the P010 FRUC download and original HDR Resize/Crop.
+                // Move only the terminal Plate transport to the proven G02c HDR path.
+                if(!System.Text.RegularExpressions.Regex.IsMatch(head,@"fruc_vulkan=fps=[^,:;]+:perf=(slow|medium|fast):grid=(1|2|4|8),hwdownload,format=p010le,")||
+                    !head.Contains("libplacebo=w=")||!head.Contains("format=p010le,setpts=PTS-STARTPTS,hwupload[basevk]")||
+                    !System.Text.RegularExpressions.Regex.IsMatch(tail,@",hwdownload,format=p010le,setparams=range=(tv|pc):color_primaries=[^,:;]+:color_trc=(smpte2084|arib-std-b67):colorspace=[^,:;]+,format=p010le\[vout\]$"))
+                    throw new InvalidOperationException("A09b HDR FRUC Resize graph boundary changed.");
+                tail=ReplaceOnce(tail,G04cLutCore.Download,"");
+                tail=ReplaceOnce(tail,",format=p010le[vout]",G04cLutCore.Direct+"[vout]");
+            }
             else throw new InvalidOperationException("G02c unknown route.");
             args[fi+1]=head+tail;
             args[di+1]+=G04cLutCore.DirectDeviceFlags;
             args.RemoveRange(pi,2);
-            return "[G02c] "+(route==Both?"FRUC -> Plate -> CUDA":route==ResizeTail?"A09a Plate -> CUDA; FRUC and existing Resize/Crop retained":"Plate -> CUDA; FRUC CPU conversion retained")+
+            return "[G02c] "+(route==Both?"FRUC -> Plate -> CUDA":route==ResizeTail?"A09a Plate -> CUDA; FRUC and existing Resize/Crop retained":route==HdrResizeTail?"A09b HDR Plate -> CUDA; P010 FRUC and existing Resize/Crop retained":"Plate -> CUDA; FRUC CPU conversion retained")+
                 "; "+(head.Contains("scale_vulkan=")?"GPU scaling":"same size")+"; disable_multiplane=1; disable_host_image_copy=1.\n";
         }
         private static string ReplaceOnce(string graph,string oldValue,string replacement)

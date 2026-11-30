@@ -553,3 +553,6 @@
 - R8K5 L2 PASS：Windows run 46349308162、构建 5a610ae737d9faa6db8fa18e77de12ba59077a35、生产 d002713072aeac86f364bae1c5b7cf0bf7b50a6a；全部生产图契约通过（含 A14a 40 组）；Artifact 15345297860，SHA256 89afc426078291065786b1ff25871ad105e4f85759aea35101e2f856bdd4da34，内部 EXE hash 尚未独立下载复核。L3 待验，先按单文件 Mobius/PQ/AUTO/Lanczos 720p/Plate80% 验证 CPU Tone Map 原路线及 CUDA 尾端；不要求重测 A09a 或合成 LUT 命名。A14 GPU 曲线等价及 LUT/调色组合仍待独立审查。
 
 - R8K5 L3 PASS（2026-11-30 11:53）：PQ TV 1080p 60000/1001 → 原 CPU zscale/tonemap Mobius desat=2 → AUTO 24000/1001 → Lanczos 1280x720 → Agfa Plate80% GPU 缩放 → CUDA → 原 HDR merged select/PTS → HEVC Main10 BT.709 TV 23.976fps、AAC copy、exit=0、5.887s，无视觉异常报告。首段独立 HDRtoSDR 工具不计入 A14a；第二段实际新路线生效。A14a 代表性 L3 关闭，其他四个 CPU 曲线共用相同已验证尾端、L2 已覆盖，不重复 GPU 测试。A14 GPU 曲线等价仍未证明。
+
+### A09b · RL-R03p J6V9
+- A09b 保留 HDR FRUC P010 预检、插帧下载、原 Resize/Crop、原 HDR 信号及时间轴，仅复用 G02c Both 已验证的最终 setparams → CUDA 尾端；实际图必须匹配 P010 FRUC、Resize、最终 HDR 信号，失败保持原图。与 A09a 共用资格及 UI，增加明确 HDR P010 提示。生产契约调用真实 NativeHevcCore 和 Apply，反射隔离已有 P010 预检缓存仅用于无 GPU 的 L1；PQ/HLG、PC/TV、三种 Resize、前后 Crop、异常 HDR 标签边界与保护。首测 1080p PQ 29.97 或 59.94fps、HDR Preserve、FRUC Vulkan 2x Medium AUTO、Lanczos 720p、HEVC、Plate80%、关闭 LUT/调色/边框/剪裁、8秒。先看 Plate → CUDA 直通 · HDR P010 FRUC/Resize 原路线 · GPU 缩放。Windows CI 待验。
