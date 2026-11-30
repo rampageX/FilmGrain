@@ -615,3 +615,6 @@
 ### A10/A11 · RL-R04a Q7M3 — SDR transport first
 - 核对 HEAD 4d8534e9a6608122e93707886c5fbe80a869486f、完整 Git Tree 294fe2ee0e62806877520804f0679dce9ebde08e；复核 G05a-d/G09 历史、HEVC/H264/AV1/CPU 生产图及预览。现有 HDR Preserve Digital Grain 使用原10-bit Y平面、保留U/V；SDR G05d 为RGB alpha，不能直接套用。HDR→SDR 合并器当前仅为 Plate 保留互操作标志，四档颗粒预览也需核对实际转换；暂不扩大 HDR。AV1 Main10 需要独立编码帧、IVF时钟及hook生命周期审查，暂不扩大。现有10bit SDR Digital Grain算法仍为8bit中间处理，不宣称全程10bit。LUT/调色/字幕/边框/硬解仍保持现有保护，不冒称全解限。
 - 首批生产候选：纠正G05d缺矩阵按分辨率猜601的旧逻辑，缺项默认BT.709/TV或明确JPEG全范围，保留显式标签；真实图在转换前补缺项并记录。普通 SDR H264 复用G05d P010 shader与S4 CUDA→NV12，SDR FRUC保留原NV12下载、时钟和前处理，再接G05d；两条新增路线需真实P010/CUDA能力，旧普通HEVC准入不变。H264提示共享准入；四档预览保持CPU可读P010。新增生产图契约与能力负例、720x480缺标签和显式601。Windows CI待验；不单独交用户实机，待相邻组合L0-L2及批量运行器准备完成再交付。
+
+- Q7M3 L2 PASS：Windows run 46357995488，构建 9f7da0c2b266619da5de62670f4d3f0551c32b42，候选 Artifact 15349805466 SHA256 87f3da1b32cbc7dd42145b875b40a0721df608ee69ac8fc7c405332dff423455；原回归契约通过。L3 NOT_RUN，不要求用户测试。
+- RL-R04b M2J8：仅扩展统一 runtime adapter/smoke/batch 三个 SDR Digital Grain 期望（H264、HEVC+FRUC、H264+FRUC），用真实 PreparedObserver 检查最终 hook、FRUC 次序、CUDA 尾、NV12、无软件 pix_fmt；独立核对色彩/编码格式/尺寸/帧数/PTS/音频包，能力不足停止。未改变生产代码。L2 待验，L3 未执行。后续与其他 A10/A11 组合统一验收，不单独交付测试。

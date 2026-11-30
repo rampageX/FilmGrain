@@ -6,7 +6,7 @@
     [string]$Ffmpeg,
     [string]$Plate='',
     [string]$Lut='',
-    [ValidateSet('any','plate-direct','plate-existing','lut-cpu','lut-gpu','lut-plate-cpu','lut-plate-gpu','hdr-existing','hdr-direct','r03-fruc-grade','r03-cpu-tone-grade')][string]$ExpectRoute='any'
+    [ValidateSet('any','plate-direct','plate-existing','lut-cpu','lut-gpu','lut-plate-cpu','lut-plate-gpu','hdr-existing','hdr-direct','r03-fruc-grade','r03-cpu-tone-grade','r04-h264','r04-hevc-fruc','r04-h264-fruc')][string]$ExpectRoute='any'
 )
 $ErrorActionPreference='Stop'
 $source=Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs'

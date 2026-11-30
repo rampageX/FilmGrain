@@ -634,6 +634,22 @@ public static class RouteRuntimeAdapter {
              !command.Contains("tonemap=tonemap=mobius")))
             throw new InvalidOperationException("R03 actual prepared grade route differs; encoding NOT_RUN");
     }
+    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc";}
+    static void CheckR04DigitalCommand(string command,string route){
+        bool h264=route.StartsWith("r04-h264"),fruc=route.EndsWith("-fruc");
+        var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
+        int fi=tokens.IndexOf("-filter_complex"),ci=tokens.IndexOf("-c:v");
+        if(fi<0||fi+1>=tokens.Count||ci<0||ci+1>=tokens.Count||tokens[ci+1]!=(h264?"h264_nvenc":"hevc_nvenc")||tokens.Contains("-pix_fmt"))
+            throw new InvalidOperationException("R04 encoder format contract differs; encoding NOT_RUN");
+        string g=tokens[fi+1];
+        int hook=g.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+        int cuda=g.IndexOf("hwupload=derive_device=cuda",StringComparison.Ordinal);
+        if(hook<0||cuda<=hook||!g.Contains("format=yuv420p,hwupload,libplacebo=format=p010le:")||
+           g.Contains("fruc_vulkan=")!=fruc||g.Contains("scale_cuda=format=nv12")!=h264||
+           (fruc?g.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>hook||!g.Contains("hwdownload,format=nv12,"):g.Contains("hwdownload"))||
+           g.IndexOf("hwdownload",hook,StringComparison.Ordinal)>=0||!command.Contains("disable_multiplane=1,disable_host_image_copy=1"))
+            throw new InvalidOperationException("R04 actual prepared Digital Grain graph differs; encoding NOT_RUN");
+    }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
@@ -658,6 +674,8 @@ public static class RouteRuntimeAdapter {
         if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12)
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
+        bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
+        if(r04&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital excludes Plate and LUT");
         bool hdr=r03||expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         if(hdr&&!r03&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
@@ -675,7 +693,8 @@ public static class RouteRuntimeAdapter {
                 throw new InvalidOperationException("HEVC hardware unavailable: "+Read(caps,"Error"));
             Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
         }
-        if(hdr){
+        if(r04&&h264Digital&&!(bool)Read(caps,"H264Available"))throw new InvalidOperationException("H264 capability absent; encoding NOT_RUN");
+        if(hdr||r04){
             if(!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("Real Vulkan P010 CUDA HEVC probe failed; encoding NOT_RUN");
             // Reference disables only the test object's positive interop qualification,
             // never forces a capability true or changes production settings.
@@ -685,7 +704,7 @@ public static class RouteRuntimeAdapter {
             }
         }
         object snapshot=New("BridgeEnvironmentSnapshot");
-        Set(snapshot,"Mode","HEVC");Set(snapshot,"Speed","FAST");Set(snapshot,"Container","MKV");
+        Set(snapshot,"Mode",h264Digital?"H264":"HEVC");Set(snapshot,"Speed","FAST");Set(snapshot,"Container","MKV");
         Set(snapshot,"BitrateMode","MANUAL");Set(snapshot,"Bitrate",20000L);
         Set(snapshot,"NvencRateControl","CQ");Set(snapshot,"NvencCq","21");
         Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy",hdr?"SDR":"PRESERVE");
@@ -710,6 +729,9 @@ public static class RouteRuntimeAdapter {
                 state["FG_FPS_MODE"]="AUTO";state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";
                 state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
             }
+        }
+        if(frucDigital){
+            state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
         }
         object[] prepare={root,input,media,state,caps,false,null,""};
         if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,prepare))
@@ -741,7 +763,19 @@ public static class RouteRuntimeAdapter {
                     Console.WriteLine("[RL R03] pre-encode actual prepared graph PASS: "+expectRoute);
                 }));
             }
-            if(args==null||!args.Contains("hevc_nvenc"))throw new InvalidOperationException("Production plan is not HEVC NVENC");
+            if(r04){
+                var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                if(stages.Count!=1)throw new InvalidOperationException("Expected single R04 stage");
+                object stage=stages[0];
+                if(frucDigital)args=(IList<string>)Read(stage,"FrucArguments");
+                Action observer=(Action)Read(stage,"PreparedObserver");
+                Set(stage,"PreparedObserver",new Action(delegate{
+                    if(observer!=null)observer();
+                    CheckR04DigitalCommand((string)Read(stage,"DirectArguments"),expectRoute);
+                    Console.WriteLine("[RL R04] pre-encode actual prepared graph PASS: "+expectRoute);
+                }));
+            }
+            if(args==null||!args.Contains(h264Digital?"h264_nvenc":"hevc_nvenc"))throw new InvalidOperationException("Production plan encoder differs");
             int graphIndex=args.IndexOf("-filter_complex");
             string graph=graphIndex>=0&&graphIndex+1<args.Count?args[graphIndex+1]:"";
             bool direct=graph.Contains("hwupload=derive_device=cuda");

@@ -57,6 +57,20 @@ class RuntimeTests(unittest.TestCase):
         bp[4]["pts"]=35
         with self.assertRaises(ValueError):verify_r03_packets(a,b,ap,bp,"r03-fruc-grade")
 
+    def test_r04_digital(self):
+        a,b=sample(),sample("h264","yuv420p")
+        a["streams"][0].update(avg_frame_rate="24/1",color_space="unknown")
+        b["streams"][0].update(avg_frame_rate="48/1",nb_read_frames="384")
+        self.assertEqual(verify(a,b,False,"r04-h264-fruc")["format_and_frame_count"],"PASS")
+        b["streams"][0]["color_space"]="smpte170m"
+        with self.assertRaises(ValueError):verify(a,b,False,"r04-h264-fruc")
+        log="[RL R04] pre-encode actual prepared graph PASS: r04-h264-fruc\n[Process] args=h264_nvenc disable_multiplane=1,disable_host_image_copy=1 fruc_vulkan= hwdownload,format=nv12, custom_shader_path=__FGS_G05D_x.hook hwupload=derive_device=cuda,scale_cuda=format=nv12"
+        self.assertEqual(actual_route(log,"r04-h264-fruc"),"R04_DIGITAL_H264_FRUC_DIRECT")
+        with self.assertRaises(ValueError):actual_route(log.replace("scale_cuda=format=nv12","hwdownload"),"r04-h264-fruc")
+        row={"id":"digital","label":"candidate","source":"x","expect_route":"r04-h264-fruc"}
+        self.assertEqual(validate_plan({"schema":1,"cases":[row]}),[row])
+        row["plate"]="p"
+        with self.assertRaises(ValueError):validate_plan({"schema":1,"cases":[row]})
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")
         a["streams"][0]["sample_aspect_ratio"]="4:3"

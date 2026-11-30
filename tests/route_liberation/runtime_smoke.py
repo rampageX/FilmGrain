@@ -18,6 +18,7 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
+R04_DIGITAL = {"r04-h264", "r04-hevc-fruc", "r04-h264-fruc"}
 
 
 def probe(path, ffprobe):
@@ -52,8 +53,9 @@ def known_sar(stream):
 
 def verify(source, output, hdr_to_sdr=False, profile=None):
     a, b = video(source), video(output)
-    if b.get("codec_name") != "hevc" or b.get("pix_fmt") not in {"yuv420p10le", "p010le"}:
-        raise ValueError("expected HEVC Main10")
+    h264 = profile in R04_DIGITAL and profile.startswith("r04-h264")
+    if b.get("codec_name") != ("h264" if h264 else "hevc") or b.get("pix_fmt") not in ({"yuv420p", "nv12"} if h264 else {"yuv420p10le", "p010le"}):
+        raise ValueError("output encoder/bit depth differs")
     if profile in R03_GRADE:
         factor = 2 if profile == "r03-fruc-grade" else 1
         if (b.get("width"),b.get("height")) != (1280,720):
@@ -62,6 +64,11 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
             raise ValueError("R03 output cadence mismatch")
         if abs(int(b["nb_read_frames"])-int(a["nb_read_frames"])*factor)>factor:
             raise ValueError("R03 output frame count mismatch")
+    elif profile in R04_DIGITAL and profile.endswith("-fruc"):
+        if (b["width"], b["height"]) != (a["width"], a["height"]):
+            raise ValueError("R04 geometry mismatch")
+        if Fraction(b["avg_frame_rate"]) != Fraction(a["avg_frame_rate"])*2 or abs(int(b["nb_read_frames"])-2*int(a["nb_read_frames"]))>2:
+            raise ValueError("R04 FRUC cadence/frame count mismatch")
     else:
         for key in ("width", "height", "nb_read_frames"):
             if not a.get(key) or a[key] != b.get(key):
@@ -71,6 +78,8 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
         raise ValueError("sample aspect ratio changed")
     for key in ("color_range", "color_space", "color_primaries", "color_transfer"):
         expected = ("tv" if key == "color_range" else "bt709") if hdr_to_sdr else a.get(key)
+        if profile in R04_DIGITAL and expected in (None, "", "unknown", "unspecified"):
+            expected = ("pc" if a.get("pix_fmt","").startswith("yuvj") else "tv") if key == "color_range" else "bt709"
         if expected not in (None, "", "unknown", "unspecified") and expected != b.get(key):
             raise ValueError("tag mismatch: " + key)
     sa = [s for s in source["streams"] if s["codec_type"] == "audio"]
@@ -161,14 +170,25 @@ def verify_r03_packets(src, dst, src_packets, dst_packets, profile):
 
 def actual_route(log, expected):
     # Only check commands emitted by the execution core, not the earlier plan.
+    encoder = "h264_nvenc" if expected in R04_DIGITAL and expected.startswith("r04-h264") else "hevc_nvenc"
     commands = [line for line in log.splitlines()
-                if "[Process] args=" in line and "hevc_nvenc" in line]
+                if "[Process] args=" in line and encoder in line]
     if len(commands) != 1:
         raise ValueError("expected one actual HEVC NVENC command")
     cmd = commands[0]
     if expected.startswith("plate-") and "blend_vulkan" not in cmd:
         raise ValueError("actual Plate filter absent")
     direct = "hwupload=derive_device=cuda" in cmd
+    if expected in R04_DIGITAL:
+        fruc=expected.endswith("-fruc")
+        hook=cmd.find("custom_shader_path=__FGS_G05D_")
+        cuda=cmd.find("hwupload=derive_device=cuda")
+        if ("[RL R04] pre-encode actual prepared graph PASS: "+expected not in log or hook<0 or cuda<=hook or
+            ("fruc_vulkan=" in cmd)!=fruc or ("scale_cuda=format=nv12" in cmd)!=expected.startswith("r04-h264") or
+            "disable_multiplane=1,disable_host_image_copy=1" not in cmd or "-pix_fmt" in cmd or
+            "hwdownload" in cmd[hook:] or (fruc and not 0<=cmd.find("fruc_vulkan=")<hook)):
+            raise ValueError("R04 actual digital route differs")
+        return "R04_DIGITAL_"+("H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+"_DIRECT"
     if expected in R03_GRADE:
         fruc=expected=="r03-fruc-grade"
         if ("[RL R03] pre-encode actual prepared graph PASS: "+expected not in log or
@@ -225,7 +245,7 @@ def main():
     ap.add_argument("--plate", type=Path)
     ap.add_argument("--lut", type=Path)
     ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
-    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R03_GRADE)], default="any")
+    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R03_GRADE | R04_DIGITAL)], default="any")
     ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
     a = ap.parse_args()
     if not a.run:
@@ -245,6 +265,9 @@ def main():
         lut = a.lut.resolve(strict=True) if a.lut else None
         before = probe(source, ffprobe)
         r03=a.expect_route in R03_GRADE
+        r04=a.expect_route in R04_DIGITAL
+        if r04 and (plate or lut):
+            raise ValueError("R04 digital excludes Plate and LUT")
         hdr = r03 or a.expect_route.startswith("hdr-")
         if not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
@@ -290,9 +313,10 @@ def main():
         after = probe(outputs[0], ffprobe)
         (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
         summary["checks"] = verify(before, after, hdr, a.expect_route)
-        packet_check=verify_r03_packets if r03 else verify_packets
+        cadence_check=r03 or (r04 and a.expect_route.endswith("-fruc"))
+        packet_check=verify_r03_packets if cadence_check else verify_packets
         packet_args=[before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)]
-        if r03:packet_args.append(a.expect_route)
+        if cadence_check:packet_args.append(a.expect_route)
         summary["checks"].update(packet_check(*packet_args))
         summary["actual_route"] = actual_route((folder / "runtime.log").read_text(encoding="utf-8", errors="replace"), a.expect_route)
         summary["output_sha256"] = rb.sha256(outputs[0])
