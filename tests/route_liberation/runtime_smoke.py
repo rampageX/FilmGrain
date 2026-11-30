@@ -18,7 +18,7 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
-R04_DIGITAL = {"r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
+R04_DIGITAL = {"r04-av1-hdr-resize-grade-cpu", "r04-av1-hdr-resize-grade-gpu-fruc", "r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
 
 
 def probe(path, ffprobe):
@@ -69,7 +69,16 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
     h264 = profile in R04_DIGITAL and profile.startswith("r04-h264")
     if b.get("codec_name") != ("av1" if profile and profile.startswith("r04-av1") else "h264" if h264 else "hevc") or b.get("pix_fmt") not in ({"yuv420p", "nv12"} if h264 else {"yuv420p10le", "p010le"}):
         raise ValueError("output encoder/bit depth differs")
-    if profile in R03_GRADE:
+    resized=profile in R04_DIGITAL and "-resize-" in profile
+    if resized:
+        if (b["width"],b["height"])!=(1280,720) or known_sar(b)!=1:
+            raise ValueError("R06 Resize geometry/SAR mismatch")
+        if profile.endswith("-fruc"):
+            if not r04_rate_matches(a,b) or abs(int(b["nb_read_frames"])-2*int(a["nb_read_frames"]))>2:
+                raise ValueError("R06 FRUC cadence/frame count mismatch")
+        elif Fraction(b["avg_frame_rate"])!=Fraction(a["avg_frame_rate"]) or b["nb_read_frames"]!=a["nb_read_frames"]:
+            raise ValueError("R06 ordinary cadence/frame count mismatch")
+    elif profile in R03_GRADE:
         factor = 2 if profile == "r03-fruc-grade" else 1
         if (b.get("width"),b.get("height")) != (1280,720):
             raise ValueError("R03 geometry mismatch")
@@ -86,7 +95,7 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
         for key in ("width", "height", "nb_read_frames"):
             if not a.get(key) or a[key] != b.get(key):
                 raise ValueError("video mismatch: " + key)
-    sar = known_sar(a)
+    sar = 1 if resized else known_sar(a)
     if sar is not None and sar != known_sar(b):
         raise ValueError("sample aspect ratio changed")
     for key in ("color_range", "color_space", "color_primaries", "color_transfer"):
@@ -197,8 +206,9 @@ def actual_route(log, expected):
         fruc=expected.endswith("-fruc")
         hook=cmd.find("custom_shader_path=__FGS_G05D_")
         cuda=cmd.find("hwupload=derive_device=cuda")
-        grade=expected in {"r04-hevc-grade","r04-av1-grade-cpu","r04-av1-hdr-grade-cpu"}
-        gpu_av1_grade=expected in {"r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-gpu-fruc"}
+        grade=expected in {"r04-hevc-grade","r04-av1-grade-cpu","r04-av1-hdr-grade-cpu","r04-av1-hdr-resize-grade-cpu"}
+        gpu_av1_grade=expected in {"r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-gpu-fruc"}
+        resized="-resize-" in expected
         hdr_grade=expected=="r04-hdr-grade-fruc"
         av1=expected.startswith("r04-av1")
         lut=cmd.find("lut3d=")
@@ -210,13 +220,16 @@ def actual_route(log, expected):
         if hdr_av1:
             tone_at=tone if fruc else cmd.find("tonemap=tonemap=mobius")
             delete=cmd.find("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")
+            scale=cmd.find("libplacebo=w=1280:h=720")
+            if resized and (not delete<scale<(lut if grade else normalized) or (fruc and not cmd.find("fruc_vulkan=")<scale) or "setsar=1" not in cmd):
+                raise ValueError("AV1 resized grade geometry/order differs")
             if not 0<=tone_at<delete<hook or (grade and not delete<lut<hook) or (fruc and not delete<cmd.find("fruc_vulkan=")<hook) or ("hwupload=derive_device=cuda,setpts=PTS-STARTPTS"+("" if fruc else ",setpts=PTS-STARTPTS")+"[vout]") not in cmd:
                 raise ValueError("AV1 merged HDR tone/clock differs")
         if gpu_av1_grade and (not 0<=cmd.find("fruc_vulkan=")<normalized<hook or "hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:" not in cmd or "[Color grade] 33³ composed LUT" not in log):
             raise ValueError("AV1 actual GPU grade graph differs")
         if not hdr_grade and not gpu_av1_grade and normalized>=0:
             raise ValueError("unexpected R04 normalized LUT")
-        if av1 and ("-f ivf" not in cmd.replace('"','') or "-highbitdepth" not in cmd or (fruc and ("-enc_time_base:v" not in cmd or "passthrough" not in cmd or ("format=yuv420p,settb=expr=1/1000,format=p010le," if gpu_av1_grade else "format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:") not in cmd)) or (not fruc and "setpts=PTS-STARTPTS[vout]" not in cmd)):
+        if av1 and ("-f ivf" not in cmd.replace('"','') or "-highbitdepth" not in cmd or (fruc and ("-enc_time_base:v" not in cmd or "passthrough" not in cmd or ("format=yuv420p,settb=expr=1/1000,format=yuv420p10le," if resized else "format=yuv420p,settb=expr=1/1000,format=p010le," if gpu_av1_grade else "format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:") not in cmd)) or (not fruc and "setpts=PTS-STARTPTS[vout]" not in cmd)):
             raise ValueError("AV1 IVF/timeline contract differs")
         if grade and (not 0<=lut<hook or "interp=tetrahedral" not in cmd or "lut_type=normalized" in cmd or (not av1 and "_CC_" not in cmd) or "[Color grade] 33³ composed LUT" not in log):
             raise ValueError("R04 actual CPU LUT/grade prefix differs")
@@ -227,7 +240,7 @@ def actual_route(log, expected):
             "disable_multiplane=1,disable_host_image_copy=1" not in cmd or "-pix_fmt" in cmd or
             "hwdownload" in cmd[hook:] or (fruc and not 0<=cmd.find("fruc_vulkan=")<hook)):
             raise ValueError("R04 actual digital route differs")
-        return "R04_DIGITAL_"+("AV1" if av1 else "H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+("_HDR_GPU_GRADE" if hdr_grade else "_GPU_GRADE" if gpu_av1_grade else "_GRADE" if grade else "")+("_HDR_SDR" if hdr_av1 else "")+"_DIRECT"
+        return "R04_DIGITAL_"+("AV1" if av1 else "H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+("_HDR_GPU_GRADE" if hdr_grade else "_GPU_GRADE" if gpu_av1_grade else "_GRADE" if grade else "")+("_HDR_SDR" if hdr_av1 else "")+("_RESIZE" if resized else "")+"_DIRECT"
     if expected in R03_GRADE:
         fruc=expected=="r03-fruc-grade"
         if ("[RL R03] pre-encode actual prepared graph PASS: "+expected not in log or
@@ -306,7 +319,7 @@ def main():
         r03=a.expect_route in R03_GRADE
         r04=a.expect_route in R04_DIGITAL
         hdr_digital=a.expect_route=="r04-hdr-grade-fruc" or a.expect_route.startswith("r04-av1-hdr")
-        grade_digital=a.expect_route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc"}
+        grade_digital=a.expect_route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc"}
         if r04 and (plate or bool(lut)!=grade_digital):
             raise ValueError("R04 digital asset mismatch")
         if grade_digital and not hdr_digital and any(video(before).get(k)!=v for k,v in {"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}.items()):
@@ -357,7 +370,7 @@ def main():
         outputs = list((root / "output").glob("*.mkv"))
         if len(outputs) != 1:
             raise ValueError("expected one isolated MKV")
-        if a.expect_route.startswith(("r04-av1-grade-","r04-av1-hdr-grade-")):
+        if a.expect_route.startswith(("r04-av1-grade-","r04-av1-hdr-grade-","r04-av1-hdr-resize-grade-")):
             cpu_grade=a.expect_route.endswith("-cpu")
             suffix=("_C_SDR_Mobius.mkv" if cpu_grade else "_G_SDR_Hable.mkv") if hdr_digital else ("_C.mkv" if cpu_grade else "_G.mkv")
             if "_CC_" not in outputs[0].name or not outputs[0].name.endswith(suffix):

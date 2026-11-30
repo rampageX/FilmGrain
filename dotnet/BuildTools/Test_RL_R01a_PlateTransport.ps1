@@ -320,8 +320,10 @@ public static class RlPlateAudit {
    avHdrGrade["FG_HDR_POLICY"]="SDR";
    Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");
    foreach(string avTransfer in new[]{"smpte2084","arib-std-b67"})
-   foreach(bool avHdrFruc in new[]{false,true}){
+   foreach(bool avHdrFruc in new[]{false,true})
+   foreach(bool avHdrResize in new[]{false,true}){
     Set(m,"ColorTransfer",avTransfer);
+    avHdrGrade["FG_RESIZE_MODE"]=avHdrResize?"720":"OFF";avHdrGrade["FG_RESIZE_ALGORITHM"]="LANCZOS";
     avHdrGrade["FG_SVP_INTERPOLATE"]=avHdrFruc?"1":"0";
     avHdrGrade["FG_TONEMAP_ALGO"]=avHdrFruc?"hable":"mobius";
     avHdrGrade["FG_LUT_PROCESSING_MODE"]=avHdrFruc?"GPU":"CPU";
@@ -341,13 +343,33 @@ public static class RlPlateAudit {
      Must(ahGraph.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS"+(avHdrFruc?"":",setpts=PTS-STARTPTS")+"[vout]",StringComparison.Ordinal)&&ahMerged[ahMerged.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&!ahMerged.Contains("-pix_fmt")&&ahMerged.Contains("ivf")&&ahMerged.Contains("-highbitdepth")&&ahMerged[ahMerged.LastIndexOf("-color_trc")+1]=="bt709"&&ahMerged[ahMerged.LastIndexOf("-color_range")+1]=="tv","AV1 HDR grade IVF/SDR transport");
      Must(avHdrFruc?ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>ahDelete&&ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<ahLut&&ahGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")&&ahMerged.Contains("-enc_time_base:v"):ahGraph.Contains("interp=tetrahedral")&&!ahGraph.Contains("fruc_vulkan="),"AV1 HDR grade cadence and 8-bit boundary");
      Must(((IList<string>)Read(ahReq,"OutputFiles"))[0].EndsWith(avHdrFruc?"_G_SDR_Hable.mkv":"_C_SDR_Mobius.mkv",StringComparison.Ordinal),"AV1 HDR grade output naming");
-     foreach(string tempFile in (IList<string>)Read(ahReq,"TemporaryFiles"))Must(!tempFile.EndsWith("_fruc.mkv")&&!tempFile.EndsWith("_hdr2sdr.mkv"),"Unexpected HDR/FRUC workfile");
+     int ahScale=ahGraph.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal);
+     Must(avHdrResize?(ahScale>ahDelete&&ahScale<ahLut&&(!avHdrFruc||ahScale>ahGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal))&&ahGraph.Contains("setsar=1")):ahScale<0,"AV1 HDR grade Resize order");
+     bool ahHookFile=false;
+     foreach(string tempFile in (IList<string>)Read(ahReq,"TemporaryFiles")){
+      Must(!tempFile.EndsWith("_fruc.mkv")&&!tempFile.EndsWith("_hdr2sdr.mkv"),"Unexpected HDR/FRUC workfile");
+      if(Path.GetFileName(tempFile).StartsWith("__FGS_G05D_",StringComparison.Ordinal)){
+       ahHookFile=true;string shader=File.ReadAllText(tempFile);
+       Must(shader.Contains(avHdrResize?"//!WIDTH 1280":"//!WIDTH 1920")&&shader.Contains(avHdrResize?"//!HEIGHT 960":"//!HEIGHT 1440"),"AV1 Digital Grain actual geometry shader");
+      }
+     }
+     Must(ahHookFile,"AV1 Digital Grain staged shader missing");
     }finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{ahReq});}
    }
-   avHdrGrade["FG_SVP_INTERPOLATE"]="0";avHdrGrade["FG_LUT_PROCESSING_MODE"]="CPU";
+   avHdrGrade["FG_SVP_INTERPOLATE"]="0";avHdrGrade["FG_LUT_PROCESSING_MODE"]="CPU";avHdrGrade["FG_RESIZE_MODE"]="OFF";
    Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 HDR grade capability guard");Prop(c,"VulkanP010CudaHevcAvailable",true);
    avHdrGrade["FG_HDR_POLICY"]="PRESERVE";Must(!Graph(GradePlan(root,input,m,c,avHdrGrade)).Contains("custom_shader_path=__FGS_G05D_"),"AV1 HDR Preserve grade retains original grain algorithm");
-   Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");Set(m,"ColorTransfer","bt709");
+   Set(m,"ColorRange","tv");Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");Set(m,"ColorTransfer","bt709");
+   var avResizePlain=new Dictionary<string,string>(avGrade);
+   avResizePlain.Remove("FG_LUT_PATH");avResizePlain.Remove("FG_COLOR_GRADE");avResizePlain["FG_COLOR_ENABLED"]="0";avResizePlain["FG_RESIZE_MODE"]="720";avResizePlain["FG_RESIZE_ALGORITHM"]="LANCZOS";
+   foreach(bool avResizeFruc in new[]{false,true}){
+    avResizePlain["FG_SVP_INTERPOLATE"]=avResizeFruc?"1":"0";
+    var avResizeArgs=GradePlan(root,input,m,c,avResizePlain);string avResizeGraph=Graph(avResizeArgs);
+    int avResizeAt=avResizeGraph.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal);
+    Must(avResizeAt>=0&&avResizeAt<avResizeGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal)&&avResizeGraph.Contains("setsar=1")&&!avResizeArgs.Contains("-pix_fmt")&&avResizeArgs.Contains("ivf"),"AV1 ordinary resized Digital Grain");
+    Must(avResizeFruc?avResizeGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>=0&&avResizeGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<avResizeAt:!avResizeGraph.Contains("fruc_vulkan="),"AV1 ordinary Resize/FRUC order");
+   }
+   Set(m,"ColorRange","pc");
    var gradeCore=T("ColorGradeCore");
    var preparedState=new Dictionary<string,string>{{"FG_COLOR_GRADE_BASE_LUT",lut},{"FG_COLOR_GRADE_OUTPUT_SUFFIX","_LUT_test_75_CC_proof"},{"FG_COLOR_GRADE",s["FG_COLOR_GRADE"]}};
    foreach(string encoder in new[]{"NativeHevcCore","NativeAv1Core","NativeX264DigitalGrainCore"})

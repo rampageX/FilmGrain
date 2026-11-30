@@ -151,7 +151,7 @@ namespace FilmGrainStudioPreview
             catch (Exception ex) { reason = "cannot create output directory: " + ex.Message; return false; }
 
             string digitalReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
-            bool digitalCandidate=grainEnabled&&proceduralGrain&&digitalReason==""&&pixelPercent==100&&resizeBars.Length==0&&colorFilter.Length==0&&deinterlaceFilter.Length==0;
+            bool digitalCandidate=grainEnabled&&proceduralGrain&&digitalReason==""&&pixelPercent==100&&resizeBars.Length==0&&colorFilter==resize.Prefix&&deinterlaceFilter.Length==0;
             bool digitalLut=digitalCandidate&&!string.IsNullOrEmpty(Get(state,"FG_LUT_PATH"));
             string digitalCubeText="";
             bool digitalGpuLut=digitalLut&&G04cLutCore.WantsGpu(state)&&G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out digitalCubeText);
@@ -319,7 +319,7 @@ namespace FilmGrainStudioPreview
             if(digitalDirect){
                 string defaults=G05dDigitalGrainCore.DefaultSignal(digitalMedia);
                 if(digitalGpuLut){
-                    string prefix=G04cLutCore.NormalizedFilter(digitalCubeName,digitalMedia)+G04cLutCore.Download+",";
+                    string prefix=resize.Prefix+G04cLutCore.NormalizedFilter(digitalCubeName,digitalMedia)+G04cLutCore.Download+",";
                     pixelFull=G05dDigitalGrainCore.Graph(prefix,digitalHookName,false);
                     pixelClean="[0:v:0]"+prefix+"format=yuv420p,format=p010le[vout]";
                     filterGraph=G05dDigitalGrainCore.EncoderGraph(prefix,digitalHookName,false);
@@ -327,9 +327,10 @@ namespace FilmGrainStudioPreview
                     pixelFull=G05dDigitalGrainCore.Av1LutGraph(filterGraph,digitalHookName,false);
                     filterGraph=G05dDigitalGrainCore.Av1LutGraph(filterGraph,digitalHookName,true);
                 }else{
-                    pixelFull=G05dDigitalGrainCore.Graph(defaults,digitalHookName,false);
-                    pixelClean="[0:v:0]"+defaults+"format=yuv420p,format=p010le[vout]";
-                    filterGraph=G05dDigitalGrainCore.EncoderGraph(defaults,digitalHookName,false);
+                    string prefix=defaults+resize.Prefix;
+                    pixelFull=G05dDigitalGrainCore.Graph(prefix,digitalHookName,false);
+                    pixelClean="[0:v:0]"+prefix+"format=yuv420p,format=p010le[vout]";
+                    filterGraph=G05dDigitalGrainCore.EncoderGraph(prefix,digitalHookName,false);
                 }
             }
             bool hdrStaticStream=hdrPreserve && NvencHdr10StreamCore.HasSourceHdr10(info);
@@ -407,7 +408,7 @@ namespace FilmGrainStudioPreview
 
             if(digitalDirect){
                 int strength;if(!int.TryParse(Get(state,"FG_PROC_STRENGTH"),NumberStyles.Integer,CultureInfo.InvariantCulture,out strength))strength=55;
-                try{File.WriteAllText(digitalHookPath,G05dDigitalGrainCore.Shader(digitalMedia,info.Width,info.Height,strength),Encoding.ASCII);if(digitalGpuLut)File.WriteAllText(digitalCubePath,digitalCubeText,Encoding.ASCII);}
+                try{File.WriteAllText(digitalHookPath,G05dDigitalGrainCore.Shader(digitalMedia,resize.Enabled?resize.Width:info.Width,resize.Enabled?resize.Height:info.Height,strength),Encoding.ASCII);if(digitalGpuLut)File.WriteAllText(digitalCubePath,digitalCubeText,Encoding.ASCII);}
                 catch(IOException ex){TryDelete(digitalHookPath);TryDelete(digitalCubePath);TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 Digital Grain assets: "+ex.Message;return false;}
                 catch(UnauthorizedAccessException ex){TryDelete(digitalHookPath);TryDelete(digitalCubePath);TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 Digital Grain assets: "+ex.Message;return false;}
             }
@@ -1364,6 +1365,8 @@ namespace FilmGrainStudioPreview
         {
             var qualified=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
             qualified.Remove("FG_LUT_PATH");
+            // The caller has qualified actual Resize geometry and retains its original prefix.
+            qualified["FG_RESIZE_MODE"]="OFF";
             if(ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive)qualified["FG_COLOR_ENABLED"]="0";
             return FrucEncodeSource(info,qualified,sfe,false,false);
         }

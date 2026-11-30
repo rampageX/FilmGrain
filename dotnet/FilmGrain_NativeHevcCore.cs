@@ -1933,7 +1933,7 @@ namespace FilmGrainStudioPreview
             bool av1Grade=ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
             // HDR-to-SDR qualifies the LUT against the converted SDR signal below.
             // HDR Preserve still retains its original 10-bit grain graph.
-            if(av1&&(resize.Enabled||(Get(s,"FG_COLOR_ENABLED")=="1"&&!av1Grade)||PreprocessingCore.Enabled(s)||(Get(s,"FG_FPS_MODE")=="AUTO"&&Get(s,"FG_SVP_INTERPOLATE")!="1")||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
+            if(av1&&((Get(s,"FG_COLOR_ENABLED")=="1"&&!av1Grade)||PreprocessingCore.Enabled(s)||(Get(s,"FG_FPS_MODE")=="AUTO"&&Get(s,"FG_SVP_INTERPOLATE")!="1")||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
             bool converted=m.IsHdr&&HdrColorProcessingCore.NvencToSdr(m,s);
             if(m.IsHdr&&(!converted||!G06cHdrCore.SourceEligible(m)||!c.VulkanP010CudaHevcAvailable))return "HDR grain/HDR-to-SDR graph retained";
             bool interpolate=Get(s,"FG_SVP_INTERPOLATE")=="1";

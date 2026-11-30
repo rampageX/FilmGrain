@@ -11,8 +11,13 @@ from runtime_batch import validate_plan
 
 HERE=Path(__file__).resolve().parent
 
-def make_cases(source,lut):
+def make_cases(source,lut,resize=False):
     common={"label":"candidate","source":str(source),"lut":str(lut)}
+    if resize:
+        return [
+            dict(common,id="A11_AV1_HDR_RESIZE_GPU_GRADE_FRUC",expect_route="r04-av1-hdr-resize-grade-gpu-fruc"),
+            dict(common,id="A11_AV1_HDR_RESIZE_CPU_GRADE",expect_route="r04-av1-hdr-resize-grade-cpu"),
+        ]
     return [
         dict(common,id="A11_AV1_HDR_GPU_GRADE_FRUC",expect_route="r04-av1-hdr-grade-gpu-fruc"),
         dict(common,id="A11_AV1_HDR_CPU_GRADE",expect_route="r04-av1-hdr-grade-cpu"),
@@ -44,6 +49,7 @@ def main():
     for key in ("candidate","hlg","lut","ffmpeg","out"):
         p.add_argument("--"+key,type=Path)
     p.add_argument("--plan-only",action="store_true")
+    p.add_argument("--resize",action="store_true")
     p.add_argument("--check-lut",type=Path)
     a=p.parse_args()
     if a.check_lut is not None:
@@ -52,7 +58,7 @@ def main():
         except (OSError,ValueError):
             return 1
     if a.plan_only:
-        cases=validate_plan({"schema":1,"cases":make_cases("HLG.mkv","LUT.cube")})
+        cases=validate_plan({"schema":1,"cases":make_cases("HLG.mkv","LUT.cube",a.resize)})
         print(json.dumps({"status":"NOT_RUN","cases":cases},indent=2))
         return 0
     if any(getattr(a,k) is None for k in ("candidate","hlg","lut","ffmpeg","out")):
@@ -73,7 +79,7 @@ def main():
         clip(source,dest,ffmpeg)
         source=dest
     manifest=root/"manifest.json"
-    cases=validate_plan({"schema":1,"cases":make_cases(source,lut)})
+    cases=validate_plan({"schema":1,"cases":make_cases(source,lut,a.resize)})
     manifest.write_text(json.dumps({"schema":1,"cases":cases},indent=2),encoding="utf-8")
     return subprocess.call([sys.executable,str(HERE/"runtime_batch.py"),"--manifest",str(manifest),"--candidate",str(a.candidate.resolve(strict=True)),"--ffmpeg",str(ffmpeg),"--out",str(a.out.resolve()),"--visual-gate","--run"],shell=False)
 

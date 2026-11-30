@@ -21,7 +21,7 @@ class RuntimeTests(unittest.TestCase):
         expected={"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"} | R03_GRADE | R04_DIGITAL
         self.assertEqual(actual,expected)
         for route in sorted(expected):
-            grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc"}
+            grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc"}
             row={"id":"route","source":"x.mkv","label":"candidate","expect_route":route}
             if route.startswith("plate-") or route.startswith("lut-plate-") or route.startswith("r03-"):
                 row["plate"]="p.mov"
@@ -171,6 +171,30 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(validate_plan({"schema":1,"cases":[{"id":"grade","label":"candidate","source":"h.mkv","lut":"x.cube","expect_route":route}]})[0]["expect_route"],route)
             for bad in [log.replace("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL","null"),log.replace("interp=tetrahedral","interp=invalid").replace("lut_type=normalized","lut_type=invalid"),log.replace("hwupload=derive_device=cuda","hwdownload")]:
                 with self.assertRaises(ValueError):actual_route(bad,route)
+    def test_r06_av1_hdr_resize(self):
+        source=sample("hevc","yuv420p10le")
+        source["streams"][0].update(color_transfer="arib-std-b67",color_primaries="bt2020",color_space="bt2020nc",avg_frame_rate="50/1",nb_read_frames="400",sample_aspect_ratio="1:1")
+        output=sample("av1","yuv420p10le")
+        v=output["streams"][0]
+        v.update(width=1280,height=720,avg_frame_rate="100/1",nb_read_frames="800",time_base="1/1000",sample_aspect_ratio="1:1")
+        self.assertEqual(verify(source,output,True,"r04-av1-hdr-resize-grade-gpu-fruc")["format_and_frame_count"],"PASS")
+        v.update(avg_frame_rate="50/1",nb_read_frames="400")
+        self.assertEqual(verify(source,output,True,"r04-av1-hdr-resize-grade-cpu")["format_and_frame_count"],"PASS")
+        v["width"]=1920
+        with self.assertRaises(ValueError):verify(source,output,True,"r04-av1-hdr-resize-grade-cpu")
+        v.update(width=1280,sample_aspect_ratio="4:3")
+        with self.assertRaises(ValueError):verify(source,output,True,"r04-av1-hdr-resize-grade-cpu")
+        scale="format=yuv420p10le,hwupload,libplacebo=w=1280:h=720,hwdownload,format=yuv420p10le,setsar=1,"
+        tail="format=yuv420p,hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_x.hook,hwupload=derive_device=cuda"
+        head="[Color grade] 33³ composed LUT\n[RL R04] pre-encode actual prepared graph PASS: "
+        for route,pre,clock,suffix in [
+            ("r04-av1-hdr-resize-grade-cpu","tonemap=tonemap=mobius,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,"+scale+"format=gbrp16le,lut3d=file=test.cube:interp=tetrahedral,",",setpts=PTS-STARTPTS,setpts=PTS-STARTPTS[vout]","_GRADE"),
+            ("r04-av1-hdr-resize-grade-gpu-fruc","libplacebo=tonemapping=hable:color_trc=bt709,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,fruc_vulkan=,hwdownload,format=nv12,format=yuv420p,settb=expr=1/1000,"+scale+"format=p010le,setparams=range=limited,hwupload,libplacebo=lut=test.cube:lut_type=normalized,hwdownload,format=p010le,",",setpts=PTS-STARTPTS[vout]","_FRUC_GPU_GRADE")]:
+            log=head+route+"\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 "+pre+tail+clock+" -highbitdepth 1 -enc_time_base:v 1/100 -fps_mode:v passthrough -f ivf out.ivf"
+            self.assertEqual(actual_route(log,route),"R04_DIGITAL_AV1"+suffix+"_HDR_SDR_RESIZE_DIRECT")
+            for bad in [log.replace("w=1280:h=720","w=1920:h=1080"),log.replace("setsar=1,","")]:
+                with self.assertRaises(ValueError):actual_route(bad,route)
+
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")
         a["streams"][0]["sample_aspect_ratio"]="4:3"
