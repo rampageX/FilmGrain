@@ -1925,10 +1925,11 @@ namespace FilmGrainStudioPreview
         internal static string RouteReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
             if(m==null||!m.HasVideo||frame==null||resize==null)return "media/geometry pending";
-            string mode=Get(s,"FG_MODE");bool h264=mode=="H264";
-            if((mode!="HEVC"&&!h264)||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
-            if(c==null||!c.Ready||!(h264?c.H264Available:c.HevcAvailable)||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
+            string mode=Get(s,"FG_MODE");bool h264=mode=="H264",av1=mode=="AV1";
+            if((mode!="HEVC"&&!h264&&!av1)||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
+            if(c==null||!c.Ready||!(av1?c.Av1Available:h264?c.H264Available:c.HevcAvailable)||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
+            if(av1&&(m.IsHdr||Get(s,"FG_SVP_INTERPOLATE")=="1"||resize.Enabled||Get(s,"FG_LUT_PATH")!=""||Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||PreprocessingCore.Enabled(s)||Get(s,"FG_FPS_MODE")=="AUTO"||(Get(s,"FG_SFE_ENGINES")!=""&&Get(s,"FG_SFE_ENGINES")!="0")))return "existing AV1 IVF processing graph retained";
             bool converted=m.IsHdr&&HdrColorProcessingCore.NvencToSdr(m,s);
             if(m.IsHdr&&(!converted||!G06cHdrCore.SourceEligible(m)||!c.VulkanP010CudaHevcAvailable))return "HDR grain/HDR-to-SDR graph retained";
             bool interpolate=Get(s,"FG_SVP_INTERPOLATE")=="1";
@@ -1936,7 +1937,7 @@ namespace FilmGrainStudioPreview
             if(m.IsInterlaced||(interpolate&&!fruc))return "field/interpolation graph retained";
             // New routes reuse the measured P010 Vulkan/CUDA capability and the
             // existing S4 P010->NV12 H.264 encoder boundary. Preserve old G05d admission.
-            if((h264||fruc)&&!c.VulkanP010CudaHevcAvailable)return "Vulkan P010/CUDA capability pending/unavailable";
+            if((av1||h264||fruc)&&!c.VulkanP010CudaHevcAvailable)return "Vulkan P010/CUDA capability pending/unavailable";
             if(Get(s,"FG_GPU_DECODE")=="1"||Get(s,"FG_HWD_BACKEND")!="")return "hardware decode graph retained";
             string border=Get(s,"FG_FILM_BORDER_MODE");
             if((border!=""&&border!="OFF")||Get(s,"FG_SUBTITLE")=="1"||!string.IsNullOrEmpty(frame.Filter))

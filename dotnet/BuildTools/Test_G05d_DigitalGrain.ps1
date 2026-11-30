@@ -95,6 +95,23 @@ public static class G05dAudit {
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             Prop(c,"VulkanP010CudaHevcAvailable",false);Must(why()!="","FRUC must require measured interop");
             s.Remove("FG_SVP_INTERPOLATE");s.Remove("FG_INTERPOLATION_ENGINE");s.Remove("FG_INTERPOLATION_TARGET_FPS");s.Remove("FG_FRUC_PERF");s.Remove("FG_FRUC_GRID");
+            // A10 AV1: keep IVF/remux timeline and original 10-bit output.
+            s["FG_MODE"]="AV1";Prop(c,"Av1Available",true);Prop(c,"VulkanP010CudaHevcAvailable",true);
+            Must(why()=="","AV1 SDR eligibility: "+why());
+            p=new object[]{root,input,m,s,c,null,""};
+            Must((bool)T("NativeAv1Core").GetMethod("TryPrepare",S).Invoke(null,p),"AV1 prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+            Must(args.Contains("av1_nvenc")&&args.Contains("ivf")&&args.Contains("-highbitdepth")&&!args.Contains("-pix_fmt")&&graph.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]"),"AV1 P010 CUDA + IVF clock");
+            Must(args[args.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"AV1 verified interop");
+            Must(((string)Read(req,"PixelGrainFullFilter")).EndsWith(",hwdownload,format=p010le[vout]"),"AV1 CPU readable preview");
+            var av1Files=(IList<string>)Read(req,"TemporaryFiles");Must(av1Files.Count==2&&File.Exists(av1Files[1]),"AV1 IVF and hook ownership");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            Must(!File.Exists(av1Files[1]),"AV1 hook cleanup");
+            Prop(c,"VulkanP010CudaHevcAvailable",false);Must(why()!="","AV1 capability guard");
+            p=new object[]{root,input,m,s,c,null,""};Must((bool)T("NativeAv1Core").GetMethod("TryPrepare",S).Invoke(null,p),"AV1 reference prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];Must(graph.Contains("noise=c0s=100")&&args.Contains("-pix_fmt"),"AV1 reference CPU grain retained");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            s["FG_MODE"]="HEVC";
             // Protected path: different output configuration, existing CPU grain graph.
             s["FG_GPU_DECODE"]="1";p=new object[]{root,input,m,s,c,null,""};
             Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"Protected prepare: "+p[6]);

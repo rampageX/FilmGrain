@@ -293,6 +293,9 @@ namespace FilmGrainStudioPreview
                     : AppendProceduralFilter(filterGraph, frame.ActiveWidth, frame.ActiveHeight, strength);
             }
 
+            string digitalReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
+            bool digitalDirect=grainEnabled&&proceduralGrain&&digitalReason==""&&pixelPercent==100&&resizeBars.Length==0&&colorFilter.Length==0&&deinterlaceFilter.Length==0&&subtitleFilter.Length==0&&lutCompatName.Length==0;
+            string digitalHookName=digitalDirect?"__FGS_G05D_"+Guid.NewGuid().ToString("N")+".hook":"",digitalHookPath=digitalDirect?Path.Combine(encodeWorkingDirectory,digitalHookName):"";
             if(resizeBars.Length>0)filterGraph=filterGraph.Replace("[vout]",resizeBars+"[vout]");
             string pixelFull = grainEnabled && !metadataGrain ? filterGraph : null;
             string pixelClean = null;
@@ -304,13 +307,19 @@ namespace FilmGrainStudioPreview
                 if(resizeBars.Length>0)pixelClean=pixelClean.Replace("[vout]",resizeBars+"[vout]");
                 filterGraph=PixelGrainStrengthCore.Wrap(filterGraph,pixelClean,pixelPercent);
             }
+            if(digitalDirect){
+                string defaults=G05dDigitalGrainCore.DefaultSignal(info);
+                pixelFull=G05dDigitalGrainCore.Graph(defaults,digitalHookName,false);
+                pixelClean="[0:v:0]"+defaults+"format=yuv420p,format=p010le[vout]";
+                filterGraph=G05dDigitalGrainCore.EncoderGraph(defaults,digitalHookName,false);
+            }
             bool hdrStaticStream=hdrPreserve && NvencHdr10StreamCore.HasSourceHdr10(info);
             bool hdrOrdinaryStream=hdrPreserve && !interpolate && !deinterlace && !resize.Enabled && preprocessing.Length==0 && colorFilter.Length==0 && frame.Filter.Length==0 && string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleAss) && (!grainEnabled||metadataGrain) && NvencHdr10StreamCore.Eligible(info,state);
             // grav1synth inspect derives model event times from nominal FPS; retain its old clock for the existing HDR ISO-strength fallback.
             bool hdrOrdinaryClock=hdrOrdinaryStream && !(metadataGrain && Eq(state,"FG_AV1_GRAIN_MODE","ISO") && Av1GrainStrengthCore.Read(state)!=100);
             List<string> encode = new List<string>();
             Add(encode, "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y");
-            if (directFruc || resize.Enabled || fgsimGrain || (bwdifVulkan && !fieldWorkfile && !separateDeint)) Add(encode, "-init_hw_device", VulkanDevicePolicy.Spec("vk"), "-filter_hw_device", "vk");
+            if (digitalDirect || directFruc || resize.Enabled || fgsimGrain || (bwdifVulkan && !fieldWorkfile && !separateDeint)) Add(encode, "-init_hw_device", VulkanDevicePolicy.Spec("vk")+(digitalDirect?G04cLutCore.DirectDeviceFlags:""), "-filter_hw_device", "vk");
             if (interpolate) Add(encode, "-copyts");
             if (directSvp || directNvencAi || directNvencFruc) Add(encode, "-f", "yuv4mpegpipe");
             Add(encode, "-i", encodeInput);
@@ -318,8 +327,9 @@ namespace FilmGrainStudioPreview
                 filterGraph = ConvertedSdrPipeGraph(filterGraph);
             if (!string.IsNullOrWhiteSpace(filterGraph)) Add(encode, "-filter_complex", filterGraph, "-map", "[vout]");
             else Add(encode, "-map", "0:v:0");
-            Add(encode, "-an", "-sn", "-dn", "-c:v", "av1_nvenc", "-gpu", "0", "-pix_fmt", "p010le",
-                "-highbitdepth", "1", "-preset", preset, "-tune", tune, "-rc", "vbr", "-b:v", bitrate.ToString(CultureInfo.InvariantCulture) + "k",
+            Add(encode, "-an", "-sn", "-dn", "-c:v", "av1_nvenc", "-gpu", "0");
+            if(!digitalDirect)Add(encode,"-pix_fmt","p010le");
+            Add(encode, "-highbitdepth", "1", "-preset", preset, "-tune", tune, "-rc", "vbr", "-b:v", bitrate.ToString(CultureInfo.InvariantCulture) + "k",
                 "-maxrate:v", maxRate.ToString(CultureInfo.InvariantCulture) + "k", "-bufsize:v", bufferSize.ToString(CultureInfo.InvariantCulture) + "k");
             if (highMotionEncoderProfile && caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
             else if (Eq(state, "FG_SPEED", "FAST"))
@@ -376,6 +386,12 @@ namespace FilmGrainStudioPreview
             Add(remux, output);
             AudioOutputCore.Apply(remux,state,info,container=="MKV",false,false);
 
+            if(digitalDirect){
+                int strength;if(!int.TryParse(Get(state,"FG_PROC_STRENGTH"),NumberStyles.Integer,CultureInfo.InvariantCulture,out strength))strength=55;
+                try{File.WriteAllText(digitalHookPath,G05dDigitalGrainCore.Shader(info,info.Width,info.Height,strength),Encoding.ASCII);}
+                catch(IOException ex){TryDelete(digitalHookPath);reason="cannot stage AV1 Digital Grain hook: "+ex.Message;return false;}
+                catch(UnauthorizedAccessException ex){TryDelete(digitalHookPath);reason="cannot stage AV1 Digital Grain hook: "+ex.Message;return false;}
+            }
             BridgeExecutionRequest request = new BridgeExecutionRequest();
             request.PixelGrainHdr = hdrPreserve;
             request.PixelGrainEncodeArguments = encode;
@@ -392,6 +408,7 @@ namespace FilmGrainStudioPreview
             request.OutputFiles = new List<string> { output };
             
             request.TemporaryFiles = metadataGrain ? new List<string> { cleanIvf, grainIvf } : new List<string> { cleanIvf };
+            if(digitalDirect)request.TemporaryFiles.Add(digitalHookPath);
             if (needsHdrWorkfile || separateDeint) request.TemporaryFiles.Add(hdrWorkfile);
             if (interpolate && !directFruc && !directSvp && !directNvencAi && !directNvencFruc) request.TemporaryFiles.Add(frucWorkfile);
             if (hdrPreserve) request.PostRunValidation = delegate { return VerifyHdrOutput(ffprobe, output, info); };
@@ -533,6 +550,10 @@ namespace FilmGrainStudioPreview
             if(hdrPreserve&&!hdrStaticStream)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[HDR metadata] 当前源格式未接入静态信息提取；现有输出校验仅核对颜色标记，不代表 mastering-display/CLLI 已保留。";
             if(hdrOrdinaryStream)request.ExecutionNotice+=Environment.NewLine+(hdrOrdinaryClock?"[NVENC HDR10 cadence] ordinary SOURCE/KEEP: demux time base and passthrough; original video-only origin normalization and final A/V clock binding retained.":"[NVENC HDR10 cadence] ISO non100% uses the existing nominal-FPS model-inspect fallback and retains legacy CFR; variable source cadence is not preserved by this combination. This combination is outside the R7 cadence fix.");
             HdrColorProcessingCore.Notice(request,info,state,hdrPreserve);
+            if(grainEnabled&&proceduralGrain){
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+(digitalDirect?"GPU / P010 / Vulkan -> CUDA / AV1 IVF":"CPU / "+(digitalReason.Length==0?"existing combined graph retained":digitalReason));
+                if(digitalDirect&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
+            }
             prepared = new BridgePreparedExecution(request, false, ffmpeg, new List<string> { input });
             return true;
         }

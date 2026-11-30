@@ -55,7 +55,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04f_Contract_Results
+          name: FGS_RL_R04g_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare candidate and matching complete source
@@ -64,18 +64,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R04f L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R04f_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R04f_B6M2_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R04g L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R04g_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R04g_V8J5_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R04f_B6M2.exe'
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R04g_V8J5.exe'
       - name: Upload candidate and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R04f_B6M2_Test_and_Source
+          name: FGS_RL_R04g_V8J5_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R04f_B6M2.exe
-            FGS_RL_R04f_B6M2_Full_Source.zip
-            RL_R04f_CI_PROOF.txt
+            FilmGrain_Studio_RL_R04g_V8J5.exe
+            FGS_RL_R04g_V8J5_Full_Source.zip
+            RL_R04g_CI_PROOF.txt
             _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy
             tests/route_liberation/runtime_batch.py
             tests/route_liberation/runtime_smoke.py
