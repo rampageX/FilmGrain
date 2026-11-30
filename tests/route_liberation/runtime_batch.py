@@ -28,7 +28,7 @@ def validate_plan(data):
         seen.add(cid)
         if not row.get("source") or row.get("label") not in {"baseline","candidate"}:
             raise ValueError("missing source or label")
-        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade","r04-h264","r04-hevc-fruc","r04-h264-fruc","r04-hevc-grade"}:
+        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade","r04-h264","r04-hevc-fruc","r04-h264-fruc","r04-hevc-grade","r04-hdr-grade-fruc","r04-av1"}:
             raise ValueError("unknown route expectation")
         if row.get("expect_route","any").startswith("plate-") and not row.get("plate"):
             raise ValueError("missing Plate")
@@ -39,7 +39,7 @@ def validate_plan(data):
         if row.get("expect_route","any").startswith("r03-") and (not row.get("plate") or not row.get("lut")):
             raise ValueError("R03 grade requires both assets")
         route=row.get("expect_route","any")
-        if route.startswith("r04-") and (row.get("plate") or bool(row.get("lut"))!=(route=="r04-hevc-grade")):
+        if route.startswith("r04-") and (row.get("plate") or bool(row.get("lut"))!=(route in {"r04-hevc-grade","r04-hdr-grade-fruc"})):
             raise ValueError("R04 digital asset mismatch")
         if set(row)-{"id","source","label","expect_route","plate","lut"}:
             raise ValueError("unknown case fields")

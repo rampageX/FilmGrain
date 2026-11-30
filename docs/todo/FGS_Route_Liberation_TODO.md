@@ -631,3 +631,8 @@
 - RL-R04f B6M2：A10 progressive PQ/HLG → SDR Digital Grain，使用原 G06c source 资格和实际 P010/CUDA 能力，合并转换及原时钟、BT.709 TV 标记不变；G05d 只看转换后 SDR 信号，不以 HDR 源 range/matrix 计算 RGB alpha。合并器仅为实际 G05d CUDA 尾保留互操作标志。四档数字颗粒 HDR→SDR 预览先对同一短片用真实所选 tone map 转一次 FFV1 10bit，再运行四档；HDR Preserve 仍走原 10bit YUV。CI 契约验证 CPU/GPU tone-map 合并图、预览参数和 Preserve 负例。L2 待验，L3 NOT_RUN。
 
 - RL-R04g V8J5：A10 AV1 SDR ordinary SOURCE/KEEP、无 LUT/Resize/FRUC/SFE 等复杂效果，真实 Av1Available + 已实测 P010/CUDA capability。保留原 IVF→remux、video-only setpts、Main10/highbitdepth、音频及输出名称；只将原 SDR Digital Grain filter 换成校准 G05d、Vulkan→CUDA，并注册临时 hook/预览 CPU 可读图。L1 测真实 NativeAv1Core 参数、所有权、缺能力 CPU 图保留。AV1 HDR/FRUC/LUT 继续保护，L2 待验，L3 NOT_RUN。
+
+- R04e P7K9 L2 PASS：Windows run 46360272431、Artifact 15349689112 SHA256 31bf4b03886d8e52b6a60e4b678da0059c75656bbb3725ae5cc8aa8a6d35c08e。
+- R04f B6M2 L2 PASS：Windows run 46360556200、Artifact 15349299465 SHA256 7a060829dbc2dfd518a446588b237680583312d1af44b9ae344e284807491452；L3 NOT_RUN。
+- R04g V8J5 L2 PASS：Windows run 46360861869、Artifact 15350405847 SHA256 3136d4bdfe03b92cf42dc55c67cb7d8ce98cedda03aefda3c2da160c74d95c2e；L3 NOT_RUN。
+- R04h T9N4：统一 R04 GPU 运行器新增 HLG→Vulkan Hable→FRUC→GPU normalized composed LUT→原 8bit Digital Grain→HEVC 及 AV1 ordinary Main10 IVF/remux；真实 PreparedObserver 检查以及独立输出和音频/PTS核对。单批次使用已有 HLG50、1080p BT.709 TV CFR SDR 及 VEL Warm Film LUT；各 stream copy 8秒一次，首例 HDR复杂路线自动通过后仅一次视觉门，随后同 SDR 片 H264+FRUC、HEVC CPU composed LUT、AV1 Main10。只需 RTX4080，不重测 Plate 或已验收 K8T5；回传单 Results ZIP。候选 L2 待验、L3 NOT_RUN。
