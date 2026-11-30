@@ -627,3 +627,5 @@
 
 - R04d H8Q4 L2 PASS：Windows run 46359470710，构建 580d71076f89094824674db212f47d5f45ad351b，Artifact 15350031532 SHA256 38ccd8ab26df3516a9e41a259023dafae40dfab94a9f055d0c719786e1455729。L3 NOT_RUN。
 - RL-R04e P7K9：A11 SDR BT.709 TV GPU Normalized LUT/合成调色与 Digital Grain 共用真实 G04c CUBE staging/强度/标签，保留原 8-bit 粒子校准边界：GPU LUT P010 → 下载 P010 → yuv420p → 上传 Vulkan → G05d → CUDA。此候选并非零拷贝，不主张提速或全程10bit；避免未经证实的 Vulkan P010→420p 平面转换改变校准。原 CPU LUT 路线与不支持 canonical LUT 的处理不变；新增 GPU 组合的 hook staging 失败明确退出，不生成误标 LUT 输出。L1 增加 FRUC/合成 LUT、能力负例。L2 待验、L3 NOT_RUN，继续合并验收。
+
+- RL-R04f B6M2：A10 progressive PQ/HLG → SDR Digital Grain，使用原 G06c source 资格和实际 P010/CUDA 能力，合并转换及原时钟、BT.709 TV 标记不变；G05d 只看转换后 SDR 信号，不以 HDR 源 range/matrix 计算 RGB alpha。合并器仅为实际 G05d CUDA 尾保留互操作标志。四档数字颗粒 HDR→SDR 预览先对同一短片用真实所选 tone map 转一次 FFV1 10bit，再运行四档；HDR Preserve 仍走原 10bit YUV。CI 契约验证 CPU/GPU tone-map 合并图、预览参数和 Preserve 负例。L2 待验，L3 NOT_RUN。

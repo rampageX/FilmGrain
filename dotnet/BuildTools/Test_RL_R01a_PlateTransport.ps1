@@ -269,6 +269,27 @@ public static class RlPlateAudit {
    Must(dgGpuGradeGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&dgGpuGradeGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_")&&dgGpuGradeGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_CC_")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_G.")&&!dgGpuGrade.Contains("-pix_fmt"),"A11 composed GPU LUT/8-bit grain boundary/name");
    Prop(c,"VulkanP010CudaHevcAvailable",false);Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"A11 GPU grade capability guard");Prop(c,"VulkanP010CudaHevcAvailable",true);
    Set(m,"ColorRange","pc");Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"A11 PC GPU grade guard");
+   // A10: HDR-to-SDR retains the actual tone map, clock and SDR shader basis.
+   digital["FG_HDR_POLICY"]="SDR";digital["FG_TONEMAP_ALGO"]="hable";digital["FG_LUT_PROCESSING_MODE"]="GPU";
+   Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");Set(m,"ColorTransfer","smpte2084");
+   var dgHdrPlan=GradePlan(root,input,m,c,digital);
+   string dgHdrGraph=Graph(dgHdrPlan);
+   Must(dgHdrGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&dgHdrGraph.EndsWith(",hwupload=derive_device=cuda[vout]"),"A10 HDR converted LUT must use SDR TV");
+   var dgHdrCore=T("SharedHdrPreprocessCore");var dgMerge=dgHdrCore.GetMethod("MergeEncodeArguments",S);
+   foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
+    Set(m,"ColorTransfer",transfer);
+    var dgTone=(List<string>)dgHdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,"hable",false,"",""});
+    var dgGpuTone=(List<string>)dgHdrCore.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{dgTone,"","hable"});
+    foreach(var dgSelected in new[]{dgTone,dgGpuTone}){
+     var dgMerged=(List<string>)dgMerge.Invoke(null,new object[]{dgHdrPlan,dgSelected,false,0.0,0.007,"NVIDIA GeForce RTX 4080",true});
+     string dgMergedGraph=Graph(dgMerged);
+     Must(dgMergedGraph.IndexOf("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",StringComparison.Ordinal)<dgMergedGraph.IndexOf("lut_type=normalized",StringComparison.Ordinal)&&dgMergedGraph.IndexOf("lut_type=normalized",StringComparison.Ordinal)<dgMergedGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal)&&dgMergedGraph.EndsWith(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS+0.007/TB[vout]")&&dgMerged[dgMerged.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1")&&dgMerged[dgMerged.LastIndexOf("-color_trc")+1]=="bt709"&&!dgMerged.Contains("-pix_fmt"),"A10 merged HDR SDR grain transport");
+     var dgPreview=(List<string>)T("NativeGrainPreviewForm").GetMethod("BuildSdrPixelSampleArguments",S).Invoke(null,new object[]{dgSelected,"preview.mkv"});
+     Must(dgPreview[dgPreview.IndexOf("-vf")+1]==dgSelected[dgSelected.IndexOf("-vf")+1]&&dgPreview.Contains("ffv1")&&dgPreview.Contains("yuv420p10le")&&dgPreview[dgPreview.LastIndexOf("-color_trc")+1]=="bt709"&&!dgPreview.Contains("hevc_nvenc"),"A10 preview uses production tone map losslessly");
+    }
+   }
+   digital["FG_HDR_POLICY"]="PRESERVE";Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"HDR Preserve must not use SDR grain");
+   Set(m,"ColorRange","pc");Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");Set(m,"ColorTransfer","bt709");
    var gradeCore=T("ColorGradeCore");
    var preparedState=new Dictionary<string,string>{{"FG_COLOR_GRADE_BASE_LUT",lut},{"FG_COLOR_GRADE_OUTPUT_SUFFIX","_LUT_test_75_CC_proof"},{"FG_COLOR_GRADE",s["FG_COLOR_GRADE"]}};
    foreach(string encoder in new[]{"NativeHevcCore","NativeAv1Core","NativeX264DigitalGrainCore"})

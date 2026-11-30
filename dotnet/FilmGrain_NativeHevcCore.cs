@@ -481,12 +481,13 @@ namespace FilmGrainStudioPreview
 
                 string g05dReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
                 bool g05dLut=!string.IsNullOrEmpty(lutCompatName);
-                if(g05dReason==""&&(plateMode||fgsimMode||hdrToSdr||hdrPreserve||deinterlace||(interpolate&&!fruc)||filmBorder!=null||!string.IsNullOrEmpty(subtitleFilter)||pixelPercent!=100||
-                    (g05dLut&&(!G05dDigitalGrainCore.LutEligible(info,caps)||colorFilter!=resize.Prefix))||
+                MediaProbeInfo g05dMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
+                if(g05dReason==""&&(plateMode||fgsimMode||hdrPreserve||deinterlace||(interpolate&&!fruc)||filmBorder!=null||!string.IsNullOrEmpty(subtitleFilter)||pixelPercent!=100||
+                    (g05dLut&&(!G05dDigitalGrainCore.LutEligible(g05dMedia,caps)||colorFilter!=resize.Prefix))||
                     (!g05dLut&&ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive)))
                     g05dReason="existing combined graph retained";
                 bool g05dDirect=g05dReason=="";
-                string g05dDefaults=g05dDirect?G05dDigitalGrainCore.DefaultSignal(info):"";
+                string g05dDefaults=g05dDirect?G05dDigitalGrainCore.DefaultSignal(g05dMedia):"";
                 string gpuGrainName="";
                 bool g04cGraphEligible=!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
@@ -537,7 +538,7 @@ namespace FilmGrainStudioPreview
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
                     G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
                 bool g05dGpuLut=g05dDirect&&g05dLut&&g04cGpu;
-                if(g05dGpuLut)a08LutPrefix=resize.Prefix;
+                if(g05dGpuLut){a08LutPrefix=resize.Prefix;lutMedia=g05dMedia;}
                 if(a09GpuLut&&g04cGpu){
                     g02cRoute=G02cFrucPlateCore.GpuLutTail;
                     a08LutPrefix=resize.Prefix;
@@ -746,10 +747,10 @@ namespace FilmGrainStudioPreview
                     gpuGrainPath=Path.Combine(workingDirectory,gpuGrainName);
                     try
                     {
-                        File.WriteAllText(gpuGrainPath,G05dDigitalGrainCore.Shader(info,processingWidth,processingHeight,procStrength),Encoding.ASCII);
+                        File.WriteAllText(gpuGrainPath,G05dDigitalGrainCore.Shader(g05dMedia,processingWidth,processingHeight,procStrength),Encoding.ASCII);
                         temporaryFiles.Add(gpuGrainPath);
                         if(g05dGpuLut){
-                            string gpuPrefix=fpsFilter+a08LutPrefix+G04cLutCore.NormalizedFilter(gpuCubeName,info)+G04cLutCore.Download+",";
+                            string gpuPrefix=fpsFilter+a08LutPrefix+G04cLutCore.NormalizedFilter(gpuCubeName,g05dMedia)+G04cLutCore.Download+",";
                             pixelFull=G05dDigitalGrainCore.Graph(gpuPrefix,gpuGrainName,false);
                             filter=G05dDigitalGrainCore.EncoderGraph(gpuPrefix,gpuGrainName,h264);
                             // Strength preview compares the same quantized LUT output as the shader.
@@ -967,7 +968,7 @@ namespace FilmGrainStudioPreview
                     (g02cRoute==G02cFrucPlateCore.Standard?Environment.NewLine+"[G02c eligibility] existing transport: "+g02cReason:"");
             if(grainEnabled&&!plateMode&&!fgsimMode)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+
-                    (g05dDirect?"GPU / P010 / Vulkan -> CUDA"+(h264?" -> NV12":"")+"; strength="+procStrength.ToString(CultureInfo.InvariantCulture)+(fruc?"; FRUC NV12 original cadence":"")+(g05dGpuLut?"; GPU Normalized LUT -> CPU 8-bit quantization -> GPU grain":g05dLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+g05dReason);
+                    (g05dDirect?(hdrToSdr?"HDR -> SDR / ":"")+"GPU / P010 / Vulkan -> CUDA"+(h264?" -> NV12":"")+"; strength="+procStrength.ToString(CultureInfo.InvariantCulture)+(fruc?"; FRUC NV12 original cadence":"")+(g05dGpuLut?"; GPU Normalized LUT -> CPU 8-bit quantization -> GPU grain":g05dLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+g05dReason);
             if(g05dDirect&&g05dDefaults.Length>0)
                 request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             prepared = new BridgePreparedExecution(request, false, ffmpeg, requestInputs);
@@ -1928,7 +1929,8 @@ namespace FilmGrainStudioPreview
             if((mode!="HEVC"&&!h264)||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
             if(c==null||!c.Ready||!(h264?c.H264Available:c.HevcAvailable)||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
-            if(m.IsHdr)return "HDR grain/HDR-to-SDR graph retained";
+            bool converted=m.IsHdr&&HdrColorProcessingCore.NvencToSdr(m,s);
+            if(m.IsHdr&&(!converted||!G06cHdrCore.SourceEligible(m)||!c.VulkanP010CudaHevcAvailable))return "HDR grain/HDR-to-SDR graph retained";
             bool interpolate=Get(s,"FG_SVP_INTERPOLATE")=="1";
             bool fruc=interpolate&&Get(s,"FG_INTERPOLATION_ENGINE")=="FRUC";
             if(m.IsInterlaced||(interpolate&&!fruc))return "field/interpolation graph retained";
@@ -1943,13 +1945,17 @@ namespace FilmGrainStudioPreview
             string lut=Get(s,"FG_LUT_PATH");
             bool grade=ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
             if((!lutOff&&!string.IsNullOrWhiteSpace(lut))||grade){
-                if(!LutEligible(m,c)||(!lutOff&&lut!=""&&!File.Exists(lut))||Get(s,"FG_COLOR_ENABLED")=="1"&&!grade)
+                if(!LutEligible(converted?SdrMedia(m):m,c)||(!lutOff&&lut!=""&&!File.Exists(lut))||Get(s,"FG_COLOR_ENABLED")=="1"&&!grade)
                     return "LUT/color-grade graph retained";
             }
             int w=resize.Enabled?resize.Width:m.Width,h=resize.Enabled?resize.Height:m.Height;
             if(w<4||h<4||((w|h)&1)!=0)return "P010 plane dimensions incompatible";
             // No gate on source codec/depth, SAR, fps, range, matrix or missing tags.
             return "";
+        }
+        internal static MediaProbeInfo SdrMedia(MediaProbeInfo source)
+        {
+            var m=G04cLutCore.HdrSdrLutMedia();m.Width=source.Width;m.Height=source.Height;return m;
         }
         // The current CPU LUT returns SDR 8-bit YUV. Qualify the measured BT.709 TV
         // contract first; other ranges and matrices remain on the existing graph.

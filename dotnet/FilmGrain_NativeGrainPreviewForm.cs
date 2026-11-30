@@ -252,7 +252,7 @@ namespace FilmGrainStudioPreview
                             if(cleanFrames.Count==0)throw new InvalidDataException(T("未生成预览画面。","No preview frames were generated."));
                             frame.Maximum=cleanFrames.Count-1;frame.Value=0;ShowFrame();
                             play.Enabled=frame.Enabled=showClean.Enabled=true;for(int i=0;i<4;i++)choose[i].Enabled=true;
-                            status.Text=(automatic?T("随机选点：","Random position: "):T("请求起始：","Requested start: "))+requestedTime+T("；实际片段起始：","; actual sample start: ")+TimeSpan.FromSeconds(actualStart).ToString()+T("。同帧同种子，点击档位应用。\r\n仅比较颗粒；HDR 转换仅用于显示，不包含 LUT、调色或插帧。1:1 居中可检查颗粒细节。",". Same frames and seed; click a strength to apply.\r\nGrain only; HDR conversion is for display. LUTs, color correction and interpolation are excluded. Use 1:1 centered to inspect detail.");
+                            status.Text=(automatic?T("随机选点：","Random position: "):T("请求起始：","Requested start: "))+requestedTime+T("；实际片段起始：","; actual sample start: ")+TimeSpan.FromSeconds(actualStart).ToString()+T("。同帧同种子，点击档位应用。\r\n仅比较颗粒；HDR 保留时转 SDR 仅用于显示；HDR→SDR 数字颗粒先按所选曲线转换。不包含 LUT、调色或插帧。1:1 居中可检查颗粒细节。",". Same frames and seed; click a strength to apply.\r\nGrain only; HDR preservation is converted only for display; HDR-to-SDR Digital Grain uses the selected tone map first. LUTs, color correction and interpolation are excluded. Use 1:1 centered to inspect detail.");
                         }catch(Exception ex){ReleaseImages();status.Text=T("预览失败：","Preview failed: ")+ex.Message;}
                     }));}catch{running=false;Cleanup();}
                 }
@@ -282,10 +282,34 @@ namespace FilmGrainStudioPreview
                 "-fps_mode","passthrough",output};
         }
 
+        internal static List<string> BuildSdrPixelSampleArguments(IList<string> selected,string output)
+        {
+            var args=new List<string>(selected);int codec=args.IndexOf("-c:v");
+            if(codec<0||!args.Contains("-vf"))throw new InvalidDataException("HDR grain preview conversion layout changed");
+            args.RemoveRange(codec,args.Count-codec);
+            args.AddRange(new[]{"-c:v","ffv1","-level","3","-threads","2","-pix_fmt","yuv420p10le","-fps_mode","passthrough","-color_range","tv","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709",output});
+            return args;
+        }
+
         private void RenderPixelSample(string sample,string probe,bool skipOpening)
         {
             string normalized=sample;
             var media=SharedEncodePreviewCore.Probe(normalized,probe,delegate {return closing;});
+            // For procedural HDR->SDR, apply the selected production tone map once
+            // before all four grain levels. Otherwise the old merged plan samples PQ/HLG
+            // code values as SDR because it intentionally bypasses worker preparation.
+            if(pixelKind=="PROCEDURAL"&&media.IsHdr&&!media.IsInterlaced&&HdrColorProcessingCore.NvencToSdr(media,pixelState)){
+                string curve,settings,notice;
+                pixelState.TryGetValue("FG_TONEMAP_ALGO",out curve);pixelState.TryGetValue("FG_TONEMAP_OPTIONS",out settings);
+                curve=HdrToneSettings.Normalize(curve??"");settings=settings??"";
+                normalized=Path.Combine(temporary,"pixel_sdr.mkv");
+                var cpu=SharedHdrPreprocessCore.BuildTunedToSdr(sample,normalized,media,curve,false,"",settings);
+                var selected=SharedHdrPreprocessCore.SelectTunedAutomatic(ffmpeg,cpu,curve,out notice,settings:settings);
+                if(closing)throw new OperationCanceledException();
+                Run(ffmpeg,BuildSdrPixelSampleArguments(selected,normalized));
+                media=SharedEncodePreviewCore.Probe(normalized,probe,delegate{return closing;});
+                if(media.IsHdr||media.ColorSpace!="bt709"||media.ColorRange!="tv")throw new InvalidDataException("HDR-to-SDR grain preview signal differs");
+            }
             int first=0;
             for(int level=0;level<4;level++) {
                 if(closing)throw new OperationCanceledException();

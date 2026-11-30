@@ -171,7 +171,7 @@ namespace FilmGrainStudioPreview
     {
         static string Get(IDictionary<string,string> state,string key)
         {string value;return state!=null&&state.TryGetValue(key,out value)?value??"":"";}
-        static bool SourceEligible(MediaProbeInfo m)
+        internal static bool SourceEligible(MediaProbeInfo m)
         {
             if(m==null||!m.HasVideo||!m.IsHdr||m.IsInterlaced||
                 !(m.FieldOrder=="progressive"||m.FieldOrder==""||m.FieldOrder=="unknown"||m.FieldOrder=="unspecified")||
@@ -539,7 +539,8 @@ namespace FilmGrainStudioPreview
                 bool plateTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&
                     args[graph+1].EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal)&&
                     args[graph+1].Contains("[basevk][grainvk]blend_vulkan=");
-                args[init+1]=name+":"+(VulkanDevicePolicy.DeviceName)+(plateTail?G04cLutCore.DirectDeviceFlags:"");
+                bool digitalTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&G05dDigitalGrainCore.IsEncoderGraph(args[graph+1]);
+                args[init+1]=name+":"+(VulkanDevicePolicy.DeviceName)+(plateTail||digitalTail?G04cLutCore.DirectDeviceFlags:"");
             } else {
                 var devices=new List<string>();
                 foreach(string option in new[]{"-init_hw_device","-filter_hw_device"})
