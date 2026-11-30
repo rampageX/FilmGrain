@@ -252,7 +252,7 @@ public static class RlPlateAudit {
    Must(dgAfter.EndsWith(",hwupload=derive_device=cuda[vout]")&&!dgNew.Contains("-pix_fmt")&&!dgAfter.Contains("noise=c0s=100")&&dgNew[dgNew.Count-1].Contains("_CC_"),"A11 composed LUT Digital Grain tail/name");
    digital.Remove("FG_COLOR_GRADE");digital["FG_COLOR_ENABLED"]="0";
    var dgPlain=Plan(root,input,m,c,digital);Must(Graph(dgPlain).Contains("lut3d=")&&Graph(dgPlain).Contains("custom_shader_path=__FGS_G05D_"),"A11 plain CPU LUT");
-   Set(m,"ColorRange","pc");Must(!Graph(Plan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"A11 PC LUT guard");
+   Set(m,"ColorRange","pc");var pcPlain=Plan(root,input,m,c,digital);Must(Graph(pcPlain).Contains("lut3d=")&&Graph(pcPlain).Contains("custom_shader_path=__FGS_G05D_")&&pcPlain[pcPlain.LastIndexOf("-color_range")+1]=="pc","A11 PC CPU LUT");
    Set(m,"ColorRange","tv");
    Prop(c,"H264Available",true);digital["FG_MODE"]="H264";
    var dgH264=Plan(root,input,m,c,digital);Must(Graph(dgH264).Contains("lut3d=")&&Graph(dgH264).EndsWith(",hwupload=derive_device=cuda,scale_cuda=format=nv12[vout]")&&!dgH264.Contains("-pix_fmt"),"A11 H264 CPU LUT");
@@ -289,7 +289,7 @@ public static class RlPlateAudit {
     Must(((IList<string>)Read(avReq,"OutputFiles"))[0].EndsWith("_G.mkv")&&((string)Read(avReq,"PixelGrainCleanFilter")).Contains("lut_type=normalized"),"AV1 GPU grade name and clean sample");
    }finally{T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{avReq});}
    avGrade["FG_LUT_PROCESSING_MODE"]="CPU";var avCpuFruc=GradePlan(root,input,m,c,avGrade);Must(Graph(avCpuFruc).IndexOf("fruc_vulkan=",StringComparison.Ordinal)<Graph(avCpuFruc).IndexOf("lut3d=",StringComparison.Ordinal)&&Graph(avCpuFruc).Contains("custom_shader_path=__FGS_G05D_"),"AV1 CPU grade FRUC");
-   Set(m,"ColorRange","pc");var avGuard=GradePlan(root,input,m,c,avGrade);Must(!Graph(avGuard).Contains("custom_shader_path=__FGS_G05D_")&&avGuard.Contains("-pix_fmt")&&avGuard[avGuard.IndexOf("-i")+1].EndsWith("_fruc.mkv"),"AV1 non-TV LUT guard retains FFV1");Set(m,"ColorRange","tv");
+   Set(m,"ColorRange","pc");var avPc=GradePlan(root,input,m,c,avGrade);Must(Graph(avPc).Contains("custom_shader_path=__FGS_G05D_")&&!avPc.Contains("-pix_fmt")&&avPc[avPc.LastIndexOf("-color_range")+1]=="pc"&&Graph(avPc).Contains("fruc_vulkan="),"AV1 PC CPU grade FRUC");Set(m,"ColorRange","tv");
    digital["FG_COLOR_ENABLED"]="1";digital["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";
    var dgGpuGrade=GradePlan(root,input,m,c,digital);string dgGpuGradeGraph=Graph(dgGpuGrade);
    Must(dgGpuGradeGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&dgGpuGradeGraph.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path=__FGS_G05D_")&&dgGpuGradeGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_CC_")&&dgGpuGrade[dgGpuGrade.Count-1].Contains("_G.")&&!dgGpuGrade.Contains("-pix_fmt"),"A11 composed GPU LUT/8-bit grain boundary/name");
@@ -317,7 +317,26 @@ public static class RlPlateAudit {
    Set(m,"ColorRange","tv");Set(m,"ColorSpace","smpte170m");Set(m,"ColorPrimaries","smpte170m");Set(m,"ColorTransfer","bt709");
    Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"Explicit non-709 LUT guard");
    Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
-   Set(m,"ColorRange","pc");Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"A11 PC GPU grade guard");
+   // Full-range PC LUT uses the original quantization and full-range shader.
+   foreach(string pcCodec in new[]{"HEVC","AV1","H264"})
+   foreach(string pcMode in new[]{"CPU","GPU"})
+   foreach(bool pcFruc in new[]{false,true}){
+    Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+    var pcGrade=new Dictionary<string,string>(avGrade);
+    pcGrade["FG_MODE"]=pcCodec;pcGrade["FG_LUT_PROCESSING_MODE"]=pcMode;pcGrade["FG_SVP_INTERPOLATE"]=pcFruc?"1":"0";
+    var pcArgs=GradePlan(root,input,m,c,pcGrade);string pcGraph=Graph(pcArgs);
+    int pcLut=pcGraph.IndexOf(pcMode=="GPU"?"lut_type=normalized":"lut3d=",StringComparison.Ordinal);
+    Must(pcLut>=0&&pcGraph.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal)>pcLut&&!pcArgs.Contains("-pix_fmt")&&pcArgs[pcArgs.LastIndexOf("-color_range")+1]=="pc","A11 full-range LUT/encoder "+pcCodec+" "+pcMode+": "+pcGraph);
+    if(pcMode=="GPU")Must(pcGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=full"),"PC GPU LUT full signal");
+    if(pcFruc)Must(pcGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>=0&&pcGraph.IndexOf("fruc_vulkan=",StringComparison.Ordinal)<pcLut,"PC FRUC order");
+   }
+   Set(m,"ColorRange","pc");
+   var fullShader=(string)T("G05dDigitalGrainCore").GetMethod("Shader",S).Invoke(null,new object[]{m,1920,1080,55});
+   Must(fullShader.Contains("*255.0+0.0")&&fullShader.Contains("(alpha8-0.0)*255.0/255.0"),"PC full-range shader coefficients");
+   // Contradictory TV legacy yuvj must not enter this LUT path.
+   Set(m,"ColorRange","tv");Set(m,"PixelFormat","yuvj420p");
+   Must(!Graph(GradePlan(root,input,m,c,digital)).Contains("custom_shader_path=__FGS_G05D_"),"Contradictory TV yuvj guard");
+   Set(m,"PixelFormat","yuv420p");Set(m,"ColorRange","pc");
    // A10: HDR-to-SDR retains the actual tone map, clock and SDR shader basis.
    digital["FG_HDR_POLICY"]="SDR";digital["FG_TONEMAP_ALGO"]="hable";digital["FG_LUT_PROCESSING_MODE"]="GPU";
    Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");Set(m,"ColorTransfer","smpte2084");

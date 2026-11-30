@@ -877,8 +877,8 @@ namespace FilmGrainStudioPreview
                         if(device<0||device+1>=hevcArgs.Count)throw new InvalidOperationException("G05d Vulkan device missing.");
                         hevcArgs[device+1]+=G04cLutCore.DirectDeviceFlags;
                     }
-                    if(g04cGpu||g04cDefaultColor||(g05dDirect&&g05dLut&&g05dDefaults.Length>0))
-                        hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(lutMedia));
+                    if(g04cGpu||g04cDefaultColor||(g05dDirect&&g05dLut&&(g05dDefaults.Length>0||G04cLutCore.RangeCode(g05dMedia)=="pc")))
+                        hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(g05dDirect&&g05dLut?g05dMedia:lutMedia));
                     // Only patched FFmpeg builds accept the host-copy workaround; keep old binaries unchanged.
                     if (s4GpuBorder && SupportsHostImageCopyOption(s4GpuFfmpeg))
                     {
@@ -1976,11 +1976,12 @@ namespace FilmGrainStudioPreview
         }
         // Missing tags have the same BT.709 TV interpretation as the validated LUT
         // path. DefaultSignal is applied before any conversion or interpolation.
-        // Full-range LUT quantization and explicit non-709 signals remain protected.
+        // Full-range BT.709 uses the same existing 8-bit quantization, with
+        // the full-range shader coefficients and explicit output range. Non-709
+        // and contradictory legacy range/format remain on the existing graph.
         internal static bool LutEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c)
         {
-            return c!=null&&c.VulkanP010CudaHevcAvailable&&G04cLutCore.MediaEligible(m)&&
-                G04cLutCore.RangeCode(m)=="tv";
+            return c!=null&&c.VulkanP010CudaHevcAvailable&&G04cLutCore.MediaEligible(m);
         }
         private static bool Missing(string v){return string.IsNullOrEmpty(v)||v=="unknown"||v=="unspecified";}
         private static bool FullRange(MediaProbeInfo m)

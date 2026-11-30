@@ -243,6 +243,21 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):sdr_grade_defaults(a["streams"][0])
         a["streams"][0].update(color_space="",color_range="pc")
         with self.assertRaises(ValueError):sdr_grade_defaults(a["streams"][0])
+        self.assertIn("colorspace=bt709",sdr_grade_defaults(a["streams"][0],allow_pc=True))
+        a["streams"][0].update(color_range="tv",pix_fmt="yuvj420p")
+        with self.assertRaises(ValueError):sdr_grade_defaults(a["streams"][0],allow_pc=True)
+        a["streams"][0].update(color_range="",pix_fmt="yuvj420p")
+        self.assertTrue(sdr_grade_defaults(a["streams"][0],allow_pc=True).startswith("setparams=range=full:"))
+
+    def test_pc_grade_evidence(self):
+        a,b=sample("av1","yuv420p10le"),sample("av1","yuv420p10le")
+        a["streams"][0]["color_range"]=b["streams"][0]["color_range"]="pc"
+        self.assertEqual(verify(a,b,False,"r04-av1-grade-cpu")["known_color_tags"],"PASS")
+        graph="[0:v:0]format=gbrp16le,lut3d=file=test.cube:interp=tetrahedral,format=yuv420p,hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_fixture.hook,hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]"
+        log="[RL R06e] PC actual frame signal PASS: 2 boundaries, >=4 frames each\n[Color grade] 33³ composed LUT\n[RL R04] pre-encode actual prepared graph PASS: r04-av1-grade-cpu\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 "+graph+" -color_range pc -highbitdepth 1 -f ivf out.ivf"
+        self.assertEqual(actual_route(log,"r04-av1-grade-cpu",a),"R04_DIGITAL_AV1_GRADE_DIRECT")
+        for bad in [log.replace("PC actual frame signal PASS:","PC sample missing:"),log.replace("-color_range pc","-color_range tv")]:
+            with self.assertRaises(ValueError):actual_route(bad,"r04-av1-grade-cpu",a)
 
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")

@@ -637,17 +637,24 @@ public static class RouteRuntimeAdapter {
             throw new InvalidOperationException("R03 actual prepared grade route differs; encoding NOT_RUN");
     }
     static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1"||route=="r04-av1-fruc"||route=="r04-av1-hdr"||route=="r04-av1-hdr-fruc"||route=="r04-av1-grade-cpu"||route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-cpu"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc";}
+    static string SdrGradeRange(object media){
+        string range=(string)Read(media,"ColorRange");
+        bool legacy=((string)Read(media,"PixelFormat")??"").StartsWith("yuvj",StringComparison.Ordinal);
+        if(String.IsNullOrEmpty(range)||range=="unknown"||range=="unspecified")return legacy?"pc":"tv";
+        if(range=="pc"||range=="tv"&&!legacy)return range;
+        throw new InvalidOperationException("R04 grade range/format incompatible; encoding NOT_RUN");
+    }
     static string SdrGradeDefaults(object media){
+        string range=SdrGradeRange(media);
         var fields=new List<string>();
-        foreach(var pair in new[]{new[]{"ColorRange","range","tv","limited"},new[]{"ColorPrimaries","color_primaries","bt709","bt709"},new[]{"ColorTransfer","color_trc","bt709","bt709"},new[]{"ColorSpace","colorspace","bt709","bt709"}}){
+        foreach(var pair in new[]{new[]{"ColorRange","range",range,range=="pc"?"full":"limited"},new[]{"ColorPrimaries","color_primaries","bt709","bt709"},new[]{"ColorTransfer","color_trc","bt709","bt709"},new[]{"ColorSpace","colorspace","bt709","bt709"}}){
             string value=(string)Read(media,pair[0]);
             if(String.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified")fields.Add(pair[1]+"="+pair[3]);
-            else if(value!=pair[2])throw new InvalidOperationException("R04 grade requires effective BT.709 TV; encoding NOT_RUN");
+            else if(value!=pair[2])throw new InvalidOperationException("R04 grade requires effective BT.709; encoding NOT_RUN");
         }
-        if(((string)Read(media,"PixelFormat")??"").StartsWith("yuvj",StringComparison.Ordinal))throw new InvalidOperationException("Full-range LUT quantization not covered");
         return fields.Count==0?"":"setparams="+String.Join(":",fields.ToArray())+",";
     }
-    static void CheckR04DigitalCommand(string command,string route,string expectedDefaults=""){
+    static void CheckR04DigitalCommand(string command,string route,string expectedDefaults="",string expectedRange="tv"){
         bool h264=route.StartsWith("r04-h264"),fruc=route.EndsWith("-fruc"),grade=route=="r04-hevc-grade"||route=="r04-av1-grade-cpu"||route=="r04-av1-hdr-grade-cpu"||route=="r04-av1-hdr-resize-grade-cpu",hdrGrade=route=="r04-hdr-grade-fruc",av1=route.StartsWith("r04-av1");
         bool hdrAv1=route.StartsWith("r04-av1-hdr"),gpuAv1Grade=route=="r04-av1-grade-gpu-fruc"||route=="r04-av1-hdr-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-gpu-fruc"||route=="r04-av1-hdr-resize-grade-crop-gpu-fruc"||route=="r04-av1-hdr-grade-standalone-crop-gpu-fruc";
         bool resized=route.Contains("-resize-");
@@ -659,14 +666,15 @@ public static class RouteRuntimeAdapter {
         if(fi<0||fi+1>=tokens.Count||ci<0||ci+1>=tokens.Count||tokens[ci+1]!=(av1?"av1_nvenc":h264?"h264_nvenc":"hevc_nvenc")||tokens.Contains("-pix_fmt"))
             throw new InvalidOperationException("R04 encoder format contract differs; encoding NOT_RUN");
         string g=tokens[fi+1];
-        if(expectedDefaults.Length>0){
-            if(!g.StartsWith("[0:v:0]"+expectedDefaults,StringComparison.Ordinal))throw new InvalidOperationException("Missing SDR defaults before first conversion");
+        if(expectedDefaults.Length>0&&!g.StartsWith("[0:v:0]"+expectedDefaults,StringComparison.Ordinal))throw new InvalidOperationException("Missing SDR defaults before first conversion");
+        if(expectedDefaults.Length>0||expectedRange=="pc"){
             foreach(string tag in new[]{"-color_range","-color_primaries","-color_trc","-colorspace"}){
                 int ti=tokens.LastIndexOf(tag);
-                if(ti<0||ti+1>=tokens.Count||tokens[ti+1]!=(tag=="-color_range"?"tv":"bt709"))throw new InvalidOperationException("Missing SDR output color "+tag);
+                if(ti<0||ti+1>=tokens.Count||tokens[ti+1]!=(tag=="-color_range"?expectedRange:"bt709"))throw new InvalidOperationException("Missing SDR output color "+tag);
             }
         }
-        string gpuEntry="format=yuv420p,settb=expr=1/1000,"+(expectedDefaults.Length>0?"setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,":"")+"format=p010le,";
+        string gpuEntry="format=yuv420p,settb=expr=1/1000,"+(expectedDefaults.Length>0?"setparams=range="+(expectedRange=="pc"?"full":"limited")+":color_primaries=bt709:color_trc=bt709:colorspace=bt709,":"")+"format=p010le,";
+        if(expectedRange=="pc"&&gpuAv1Grade&&!g.Contains("lut_type=normalized:format=p010le:colorspace=bt709:range=full"))throw new InvalidOperationException("PC normalized LUT output range differs");
         int hook=g.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
         int cuda=g.IndexOf("hwupload=derive_device=cuda",StringComparison.Ordinal);
         string outputName=Path.GetFileName(tokens[tokens.Count-1]);
@@ -692,6 +700,44 @@ public static class RouteRuntimeAdapter {
            (fruc?g.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>hook||!g.Contains("hwdownload,format=nv12,"):!hdrAv1&&g.Contains("hwdownload"))||
            g.IndexOf("hwdownload",hook,StringComparison.Ordinal)>=0||!command.Contains("disable_multiplane=1,disable_host_image_copy=1"))
             throw new InvalidOperationException("R04 actual prepared Digital Grain graph differs; encoding NOT_RUN: "+g);
+    }
+    // Diagnostic only: inspect four real frames at the quantized grain input and
+    // the final Vulkan output. Never stamp frame range or substitute a sample for NVENC.
+    static void CheckPcDigitalFrames(string command,string ffmpeg,string workingDirectory,bool fruc){
+        var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
+        int fi=tokens.IndexOf("-filter_complex");
+        if(fi<0||fi+1>=tokens.Count)throw new InvalidOperationException("PC sample graph absent");
+        string g=tokens[fi+1];
+        const string grainEntry="format=yuv420p,hwupload,libplacebo=format=p010le:";
+        int entry=g.LastIndexOf(grainEntry,StringComparison.Ordinal);
+        if(entry<0||!g.Contains("hwupload=derive_device=cuda"))throw new InvalidOperationException("PC sample boundary differs");
+        g=g.Substring(0,entry)+g.Substring(entry).Replace(grainEntry,"format=yuv420p,showinfo,hwupload,libplacebo=format=p010le:");
+        g=g.Replace("hwupload=derive_device=cuda","hwdownload,format=p010le,showinfo");
+        if(fruc){
+            const string frucBoundary="hwdownload,format=nv12,format=yuv420p,settb=expr=1/1000,";
+            if(!g.Contains(frucBoundary))throw new InvalidOperationException("PC FRUC sample boundary differs");
+            g=g.Replace(frucBoundary,"hwdownload,format=nv12,format=yuv420p,showinfo,settb=expr=1/1000,");
+        }
+        var sample=new List<string>();for(int i=0;i<=fi+1;i++)sample.Add(tokens[i]);
+        sample[fi+1]=g;
+        sample.AddRange(new[]{"-map","[vout]","-an","-sn","-dn","-frames:v","4","-f","null","NUL"});
+        var counts=new Dictionary<string,int>();bool wrong=false;
+        using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60))){
+            Action<string> log=delegate(string line){
+                if(!line.Contains("color_range:")||!line.Contains("Parsed_showinfo_"))return;
+                Console.WriteLine(line);
+                var match=System.Text.RegularExpressions.Regex.Match(line,@"Parsed_showinfo_\d+");
+                if(!match.Success)return;
+                lock(counts){
+                    if(!line.Contains("color_range:pc")||!line.Contains("color_space:bt709")||!line.Contains("color_primaries:bt709")||!line.Contains("color_trc:bt709"))wrong=true;
+                    int n;counts.TryGetValue(match.Value,out n);counts[match.Value]=n+1;
+                }
+            };
+            int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,sample,workingDirectory,timeout.Token,log});
+            if(rc!=0||wrong||counts.Count!=(fruc?3:2))throw new InvalidOperationException("PC actual frame signal sample failed");
+            foreach(int n in counts.Values)if(n<4)throw new InvalidOperationException("PC actual frame signal sample incomplete");
+        }
+        Console.WriteLine("[RL R06e] PC actual frame signal PASS: "+counts.Count+" boundaries, >=4 frames each");
     }
     // Regression for U6D3 uploaded result: replay the observed initial plan through
     // the real HDR merge. The observer must accept the actual output suffix.
@@ -834,6 +880,7 @@ public static class RouteRuntimeAdapter {
         bool hdr=r03||hdrDigital||expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         string gradeDefaults=gradeDigital&&!hdrDigital?SdrGradeDefaults(media):"";
+        string gradeRange=gradeDigital&&!hdrDigital?SdrGradeRange(media):"tv";
         if(hdr&&!r03&&!hdrDigital&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
         if(r03&&(String.IsNullOrEmpty(plate)||String.IsNullOrEmpty(lut)))throw new ArgumentException("R03 grade requires both assets");
         object hw=New("HardwareCapabilityRequest");
@@ -945,7 +992,8 @@ public static class RouteRuntimeAdapter {
                     if(observer!=null)observer();
                     string finalCommand=(string)Read(stage,"DirectArguments");
                     Console.WriteLine("[RL R04] actual prepared command: "+finalCommand);
-                    CheckR04DigitalCommand(finalCommand,expectRoute,gradeDefaults);
+                    CheckR04DigitalCommand(finalCommand,expectRoute,gradeDefaults,gradeRange);
+                    if(gradeRange=="pc")CheckPcDigitalFrames(finalCommand,ffmpeg,(string)Read(req,"WorkingDirectory"),frucDigital);
                     Console.WriteLine("[RL R04] pre-encode actual prepared graph PASS: "+expectRoute);
                 }));
             }

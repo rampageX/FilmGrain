@@ -195,16 +195,27 @@ def verify_r03_packets(src, dst, src_packets, dst_packets, profile):
     return {"packet_timeline":"PASS","audio_packet_hash":"PASS" if aa else "NOT_APPLICABLE"}
 
 
-def sdr_grade_defaults(stream):
+def sdr_grade_range(stream):
+    value=stream.get("color_range")
+    legacy=stream.get("pix_fmt","").startswith("yuvj")
+    if value in (None,"","unknown","unspecified"):
+        return "pc" if legacy else "tv"
+    if value=="pc" or (value=="tv" and not legacy):
+        return value
+    raise ValueError("R04 grade range/format incompatible")
+
+
+def sdr_grade_defaults(stream,allow_pc=False):
+    range_code=sdr_grade_range(stream)
+    if range_code=="pc" and not allow_pc:
+        raise ValueError("This runner requires SDR TV")
     fields=[]
-    for key,option,expected,default in (("color_range","range","tv","limited"),("color_primaries","color_primaries","bt709","bt709"),("color_transfer","color_trc","bt709","bt709"),("color_space","colorspace","bt709","bt709")):
+    for key,option,expected,default in (("color_range","range",range_code,"full" if range_code=="pc" else "limited"),("color_primaries","color_primaries","bt709","bt709"),("color_transfer","color_trc","bt709","bt709"),("color_space","colorspace","bt709","bt709")):
         value=stream.get(key)
         if value in (None,"","unknown","unspecified"):
             fields.append(option+"="+default)
         elif value!=expected:
             raise ValueError("R04 grade requires effective BT.709 TV")
-    if stream.get("pix_fmt","").startswith("yuvj"):
-        raise ValueError("Full-range LUT quantization not covered")
     return "setparams="+":".join(fields)+"," if fields else ""
 
 
@@ -237,10 +248,17 @@ def actual_route(log, expected, source=None):
         if hdr_grade and (not 0<=tone<cmd.find("fruc_vulkan=")<normalized<hook or "_CC_" not in cmd or not cmd.rstrip().rstrip('"').endswith("_G_SDR_Hable.mkv") or "[Color grade] 33³ composed LUT" not in log or "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL" not in cmd or "hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:" not in cmd):
             raise ValueError("R04 actual HDR GPU grade graph differs")
         hdr_av1=expected.startswith("r04-av1-hdr")
-        defaults=sdr_grade_defaults(video(source)) if source is not None and not hdr_av1 and not hdr_grade and (grade or gpu_av1_grade) else ""
+        source_grade=video(source) if source is not None and not hdr_av1 and not hdr_grade and (grade or gpu_av1_grade) else None
+        defaults=sdr_grade_defaults(source_grade,allow_pc=True) if source_grade is not None else ""
+        grade_range=sdr_grade_range(source_grade) if source_grade is not None else "tv"
+        if grade_range=="pc":
+            if "-color_range pc" not in cmd.replace('"','') or "[RL R06e] PC actual frame signal PASS:" not in log:
+                raise ValueError("PC actual frame range proof or encoder tags missing")
+            if gpu_av1_grade and "lut_type=normalized:format=p010le:colorspace=bt709:range=full" not in cmd:
+                raise ValueError("PC normalized LUT range differs")
         if defaults and ("[0:v:0]"+defaults not in cmd or "[SDR defaults] missing/unknown:" not in log):
             raise ValueError("Missing source defaults before conversion or diagnostic")
-        gpu_entry="format=yuv420p,settb=expr=1/1000,"+("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709," if defaults else "")+"format=p010le,"
+        gpu_entry="format=yuv420p,settb=expr=1/1000,"+("setparams=range="+("full" if grade_range=="pc" else "limited")+":color_primaries=bt709:color_trc=bt709:colorspace=bt709," if defaults else "")+"format=p010le,"
         if hdr_av1:
             tone_at=tone if fruc else cmd.find("tonemap=tonemap=mobius")
             delete=cmd.find("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")
@@ -353,7 +371,7 @@ def main():
         if r04 and (plate or bool(lut)!=grade_digital):
             raise ValueError("R04 digital asset mismatch")
         if grade_digital and not hdr_digital:
-            sdr_grade_defaults(video(before))
+            sdr_grade_defaults(video(before),allow_pc=True)
         hdr = r03 or hdr_digital or a.expect_route.startswith("hdr-")
         if not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
