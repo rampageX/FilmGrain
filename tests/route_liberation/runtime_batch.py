@@ -1,4 +1,4 @@
-"""Sequential runtime cases with a mandatory first-case gate. No commands from JSON."""
+"""Sequential runtime cases with per-output visual gates when requested. No commands from JSON."""
 import argparse
 import json
 import os
@@ -62,6 +62,34 @@ def gated(cases, dispatch):
     return results
 
 
+def review_output(case_id, output, opener=None, confirm=None):
+    """Only explicit confirmation of this output counts as visual PASS."""
+    print("Inspect output:",case_id,output,flush=True)
+    if not output or not Path(output).is_file():
+        print("Visual output missing.",flush=True)
+        return "FAIL"
+    if opener is None and os.name=="nt":
+        opener=os.startfile
+    if opener is not None:
+        try:
+            opener(str(output))
+        except OSError as exc:
+            print("Player launch failed; open the displayed path manually:",exc,flush=True)
+    else:
+        print("Open the displayed path manually.",flush=True)
+    if confirm is None:
+        confirm=input
+    return "PASS" if confirm("Colour, grain and motion correct for "+case_id+"? [y/N] ").strip().lower()=="y" else "FAIL"
+
+
+def visual_status(results):
+    states=[r.get("visual","NOT_RUN") for r in results]
+    if "FAIL" in states:return "FAIL"
+    if states and all(v=="PASS" for v in states):return "ALL_CASES_PASS"
+    if "PASS" in states:return "PARTIAL"
+    return "NOT_RUN"
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--manifest",type=Path,required=True)
@@ -70,7 +98,7 @@ def main():
     p.add_argument("--ffmpeg",type=Path)
     p.add_argument("--out",type=Path,default=Path.cwd()/"RouteBenchmarkResults")
     p.add_argument("--run",action="store_true")
-    p.add_argument("--visual-gate",action="store_true",help="Confirm first representative output before remaining cases")
+    p.add_argument("--visual-gate",action="store_true",help="Open and confirm every successful output before the next case")
     a=p.parse_args()
     cases=validate_plan(json.loads(a.manifest.read_text(encoding="utf-8-sig")))
     if not a.run:
@@ -100,17 +128,13 @@ def main():
             summary=json.loads(z.read("summary.json"))
         ok=p["status"]=="PASS" and summary.get("status")=="PASS" and summary.get("gpu")=="PASS"
         visual="NOT_RUN"
-        if ok and a.visual_gate and row is cases[0]:
-            print("Inspect representative output:",summary.get("output"),flush=True)
-            if os.name=="nt" and summary.get("output"):
-                try:os.startfile(summary["output"])
-                except OSError:pass
-            visual="PASS" if input("Colour, grain and motion correct? [y/N] ").strip().lower()=="y" else "FAIL"
+        if ok and a.visual_gate:
+            visual=review_output(row["id"],summary.get("output"))
             ok=visual=="PASS"
         return {"status":"PASS" if ok else "FAIL","summary":summary,"visual":visual,"archive":str(files[0].relative_to(root))}
     results=gated(cases,dispatch)
     status="PASS" if all(x["status"]=="PASS" for x in results) else "FAIL"
-    summary={"schema":1,"status":status,"visual":"FIRST_CASE_PASS" if results[0].get("visual")=="PASS" else "NOT_RUN","results":results,"manifest_sha256":rb.sha256(a.manifest)}
+    summary={"schema":1,"status":status,"visual":visual_status(results),"results":results,"manifest_sha256":rb.sha256(a.manifest)}
     (root/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     archive=root.with_suffix(".zip")
     with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED) as z:
