@@ -244,6 +244,28 @@ namespace FilmGrainStudioPreview
             return resize.Enabled?ResizePlateTransportEligible(m,c,s,frame,resize,hdrToSdr:true,hdrColorTail:true):
                 OrdinaryBaseEligibleCore(c,s,false,false,false,AutoPlateCadenceEligible(m,s),true);
         }
+        // A08j: tone mapping already produced canonical BT.709 TV, regardless of HDR source range.
+        internal static MediaProbeInfo HdrSdrLutMedia()
+        {
+            return new MediaProbeInfo {HasVideo=true,ColorRange="tv",ColorSpace="bt709",ColorPrimaries="bt709",
+                ColorTransfer="bt709",PixelFormat="yuv420p10le",FieldOrder="progressive"};
+        }
+        internal static bool HdrGpuPlateLutEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,bool prepared)
+        {
+            if(!HdrColorPlateTailEligible(m,c,s,frame,resize)||!WantsGpu(s))return false;
+            bool grade=ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive;
+            bool composed=s.ContainsKey(ColorGradeCore.OriginalLutKey);
+            string path=Get(s,"FG_LUT_PATH"),strength=Get(s,"FG_LUT_STRENGTH");
+            if(grade){
+                if(prepared!=composed)return false;
+                if(prepared&&(path==""||strength!="100"||Get(s,"FG_COLOR_ENABLED")=="1"))return false;
+                // The real bridge produces the cube; the production graph still validates it.
+                return true;
+            }
+            if(composed||Get(s,"FG_COLOR_ENABLED")=="1"||path==""||strength=="0")return false;
+            string canonical;
+            return prepared||TryCanonicalCube(path,100,out canonical);
+        }
         internal static bool OrdinaryRouteEligible(HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
             return Get(s,"FG_SVP_INTERPOLATE")!="1"&&OrdinaryBaseEligible(c,s);

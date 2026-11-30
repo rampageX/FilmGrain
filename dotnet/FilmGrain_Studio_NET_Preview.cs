@@ -2331,6 +2331,7 @@ namespace FilmGrainStudioPreview
                             size+=" → "+w+"×"+h;
                             bool gradeDirect=G04cLutCore.GradePlateLutEligible(media,hardwareCaps,state,frame,resize,false);
                             bool hdrColorTail=G06cHdrCore.ColorPlateTailEligible(media,hardwareCaps,state,frame,resize);
+                            bool hdrGpuLut=G06cHdrCore.GpuLutPlateEligible(media,hardwareCaps,state,frame,resize,false);
                             bool resizeDirect=G04cLutCore.ResizePlateTransportEligible(media,hardwareCaps,state,frame,resize)||
                                 G04cLutCore.ResizeGpuPlateLutHintEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&gradeDirect)||
                                 G06cHdrCore.ResizePlateTailEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&hdrColorTail);
@@ -2351,6 +2352,8 @@ namespace FilmGrainStudioPreview
                                 route=frucRoute==G02cFrucPlateCore.Both?UiText("FRUC + Plate 双段 GPU 直通","FRUC + Plate GPU direct"):UiText("Plate → CUDA 直通","Plate → CUDA direct");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
                             }
+                            else if(hdrGpuLut)route=UiText("GPU Normalized LUT + Plate → CUDA 直通","GPU Normalized LUT + Plate → CUDA direct")+
+                                (resize.Enabled?UiText(" · Resize 原路线"," · existing Resize"):pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling"));
                             else if(resizeDirect)route=UiText("Plate → CUDA 直通 · Resize 原路线","Plate → CUDA direct · existing Resize");
                             else if(hdrColorTail&&!resize.Enabled)route=UiText("Plate → CUDA 直通 · 调色/LUT 原路线","Plate → CUDA direct · existing color/LUT");
                             else if(direct)route=pw==w&&ph==h?UiText("GPU 直通 · 同尺寸","GPU direct · same size"):UiText("GPU 直通 · GPU 缩放","GPU direct · GPU scaling");
@@ -4873,7 +4876,14 @@ namespace FilmGrainStudioPreview
             if(!TryGetHdrColorPreview(media,out hdrPreview,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
             string previewError,canonical;
             var previewState=BuildBridgeEnvironment(out previewError);
-            bool normalizedPreview=previewState!=null&&G04cLutCore.RouteEligible(media,hardwareCaps,previewState)&&
+            bool hdrNormalizedPreview=false;
+            if(previewState!=null&&media.IsHdr&&!hdrPreview){
+                CinematicFramePlan frame;ResizePlan resize;
+                if(CinematicFrameCore.TryBuild(media,previewState,out frame,out previewError)&&
+                    ResizeCore.TryBuild(media,previewState,frame,out resize,out previewError,false))
+                    hdrNormalizedPreview=G06cHdrCore.GpuLutPlateEligible(media,hardwareCaps,previewState,frame,resize,false);
+            }
+            bool normalizedPreview=previewState!=null&&(G04cLutCore.RouteEligible(media,hardwareCaps,previewState)||hdrNormalizedPreview)&&
                 G04cLutCore.WantsGpu(previewState)&&G04cLutCore.TryCanonicalCube(selectedLutPath,100,out canonical);
             using(var window=new NativeLutStrengthPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),selectedLutPath,video,lang.Code,media,hdrPreview,config.Get("TONE_MAP_ALGO"),config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO"))),normalizedPreview)) {
                 AttachOwnedTheme(window,this,log);window.ShowDialog(this);

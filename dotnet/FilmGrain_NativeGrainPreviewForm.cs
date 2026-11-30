@@ -1234,6 +1234,19 @@ namespace FilmGrainStudioPreview
             if(preserve)args.AddRange(new[]{"-c:v","ffv1"});
             args.Add(output);return args;
         }
+        // Use the same selected HDR conversion as the encoding core, but save one SDR reference frame.
+        internal static List<string> NormalizedHdrSampleArguments(IList<string> selected,string video,double position,string output)
+        {
+            var args=new List<string>{"-hide_banner","-v","error","-y"};
+            for(int i=0;i+1<selected.Count;i++)
+                if(selected[i]=="-init_hw_device"||selected[i]=="-filter_hw_device")args.AddRange(new[]{selected[i],selected[i+1]});
+            int vf=selected.IndexOf("-vf");
+            if(vf<0||vf+1>=selected.Count)throw new InvalidOperationException("Missing shared HDR conversion filter.");
+            args.AddRange(new[]{"-ss",position.ToString("0.######",CultureInfo.InvariantCulture),"-i",video,
+                "-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",selected[vf+1]+",format=yuv420p10le","-c:v","ffv1"});
+            args.AddRange(G04cLutCore.OutputColorArgs(G04cLutCore.HdrSdrLutMedia()));
+            args.Add(output);return args;
+        }
         private void RequestRender()
         {
             if(closing)return;
@@ -1255,18 +1268,29 @@ namespace FilmGrainStudioPreview
                     Action<List<string>> run=delegate(List<string> args) {var log=new StringBuilder();int rc=NativeLibraryTools.RunProcess(ffmpeg,args,dir,cancel.Token,delegate(string line){lock(log)log.AppendLine(line);});if(rc!=0)throw new InvalidOperationException(log.ToString());};
                     if(normalizedLut){
                         string sample=Path.Combine(dir,"source.sdr.mkv");
-                        var sampleArgs=new List<string>{"-hide_banner","-v","error","-y","-ss",position.ToString("0.######",CultureInfo.InvariantCulture),"-i",video,
-                            "-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",(G04cLutCore.HasDefaults(media)?G04cLutCore.SignalFor(media)+",":"")+"format=yuv420p10le,"+G04cLutCore.SignalFor(media),"-c:v","ffv1"};
-                        if(G04cLutCore.RangeCode(media)=="pc"||G04cLutCore.HasDefaults(media))sampleArgs.AddRange(G04cLutCore.OutputColorArgs(media));
-                        sampleArgs.Add(sample);run(sampleArgs);
-                        run(new List<string>{"-hide_banner","-v","error","-y","-i",sample,"-frames:v","1","-vf","format=p010le,"+G04cLutCore.DisplayRgbFilter(media),Path.Combine(dir,"original.png")});
+                        bool hdrSdr=media!=null&&media.IsHdr;
+                        MediaProbeInfo lutMedia=hdrSdr?G04cLutCore.HdrSdrLutMedia():media;
+                        if(hdrSdr){
+                            string curve=HdrToneSettings.Normalize(tone),notice;
+                            cancel.Token.ThrowIfCancellationRequested();
+                            var cpu=SharedHdrPreprocessCore.BuildTunedToSdr(video,sample,media,curve,false,"",toneSettings);
+                            var selected=SharedHdrPreprocessCore.SelectTunedAutomatic(ffmpeg,cpu,curve,out notice,settings:toneSettings);
+                            cancel.Token.ThrowIfCancellationRequested();
+                            run(NormalizedHdrSampleArguments(selected,video,position,sample));
+                        }else{
+                            var sampleArgs=new List<string>{"-hide_banner","-v","error","-y","-ss",position.ToString("0.######",CultureInfo.InvariantCulture),"-i",video,
+                                "-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",(G04cLutCore.HasDefaults(media)?G04cLutCore.SignalFor(media)+",":"")+"format=yuv420p10le,"+G04cLutCore.SignalFor(media),"-c:v","ffv1"};
+                            if(G04cLutCore.RangeCode(media)=="pc"||G04cLutCore.HasDefaults(media))sampleArgs.AddRange(G04cLutCore.OutputColorArgs(media));
+                            sampleArgs.Add(sample);run(sampleArgs);
+                        }
+                        run(new List<string>{"-hide_banner","-v","error","-y","-i",sample,"-frames:v","1","-vf","format=p010le,"+G04cLutCore.DisplayRgbFilter(lutMedia),Path.Combine(dir,"original.png")});
                         for(int i=0;i<4;i++){
                             cancel.Token.ThrowIfCancellationRequested();string name="strength"+levels[i]+".cube",table;
                             if(!G04cLutCore.TryCanonicalCube(lut,levels[i],out table))throw new InvalidDataException("LUT no longer qualifies for GPU preview.");
                             File.WriteAllText(Path.Combine(dir,name),table,Encoding.ASCII);
                             run(new List<string>{"-hide_banner","-v","error","-y","-init_hw_device",VulkanDevicePolicy.Spec("vk"),"-filter_hw_device","vk",
-                                "-i",sample,"-frames:v","1","-vf",G04cLutCore.NormalizedFilter(name,media)+G04cLutCore.Download+
-                                ","+G04cLutCore.DisplayRgbFilter(media),Path.Combine(dir,"preview"+i+".png")});
+                                "-i",sample,"-frames:v","1","-vf",G04cLutCore.NormalizedFilter(name,lutMedia)+G04cLutCore.Download+
+                                ","+G04cLutCore.DisplayRgbFilter(lutMedia),Path.Combine(dir,"preview"+i+".png")});
                         }
                     }else{
                     string frame=Path.Combine(dir,preserveHdr?"source.hdr.mkv":"original.png");run(SnapshotArguments(video,media,position,frame,preserveHdr,tone,toneSettings));
@@ -1291,7 +1315,8 @@ namespace FilmGrainStudioPreview
                                 nextOriginal=LoadCopy(Path.Combine(dir,"original.png"));for(int i=0;i<4;i++)next.Add(LoadCopy(Path.Combine(dir,"preview"+i+".png")));
                                 ReleaseImages();original=nextOriginal;nextOriginal=null;rendered.AddRange(next);next.Clear();ShowImages();foreach(var b in apply)b.Enabled=true;
                                 status.Text=T("视频取帧时刻：","Video frame time: ")+NativeSeekStrip.FormatTime(position)+(normalizedLut?
-                                    T("；GPU Normalized，原始分辨率，和编码使用同一 LUT 核心。","; GPU Normalized, native resolution, same LUT core as encoding."):preserveHdr?T("；先在HDR上应用LUT，再转SDR显示；不含CC，非HDR亮度校准。","; LUT on HDR before SDR display; CC excluded, not HDR luminance calibration."):T("；同一基础帧，仅比较 LUT。HDR 输入先转为 SDR 供预览。","; one shared frame, LUT only. HDR input is converted to SDR for preview."));
+                                    (media!=null&&media.IsHdr?T("；HDR → SDR BT.709 TV · GPU Normalized，和编码使用同一转换及 LUT 核心。","; HDR → SDR BT.709 TV · GPU Normalized, same conversion and LUT core as encoding."):
+                                    T("；GPU Normalized，原始分辨率，和编码使用同一 LUT 核心。","; GPU Normalized, native resolution, same LUT core as encoding.")):preserveHdr?T("；先在HDR上应用LUT，再转SDR显示；不含CC，非HDR亮度校准。","; LUT on HDR before SDR display; CC excluded, not HDR luminance calibration."):T("；同一基础帧，仅比较 LUT。HDR 输入先转为 SDR 供预览。","; one shared frame, LUT only. HDR input is converted to SDR for preview."));
                             }finally {if(nextOriginal!=null)nextOriginal.Dispose();foreach(var b in next)b.Dispose();}
                         }catch(Exception ex){status.Text=ex.Message;}finally {Cleanup(dir);if(closing)Cleanup(temporary);}
                     }));}catch{Cleanup(dir);cancel.Dispose();}

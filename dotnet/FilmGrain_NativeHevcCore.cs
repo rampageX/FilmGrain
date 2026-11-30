@@ -503,9 +503,15 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(deinterlaceFilter)&&colorFilter==resize.Prefix&&
                     (string.IsNullOrEmpty(fpsFilter)||autoFps)&&string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
                     G04cLutCore.GradePlateLutEligible(info,caps,state,frame,resize,true);
-                bool g04cEligible=(g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state))||a08AutoLut||a08ResizeLut||a08GradeLut;
+                bool a08HdrGpuLut=plateMode&&hdrToSdr&&!h264&&!interpolate&&!hdrPreserve&&!deinterlace&&
+                    !s4GpuBorder&&filmBorder==null&&pixelPercent==100&&!string.IsNullOrEmpty(lutCompatName)&&
+                    string.IsNullOrEmpty(deinterlaceFilter)&&colorFilter==resize.Prefix&&
+                    (string.IsNullOrEmpty(fpsFilter)||autoFps)&&string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
+                    G06cHdrCore.GpuLutPlateEligible(info,caps,state,frame,resize,true);
+                bool g04cEligible=(g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state))||a08AutoLut||a08ResizeLut||a08GradeLut||a08HdrGpuLut;
                 // The original Resize prefix returns software frames. Keep it intact before GPU LUT.
-                string a08LutPrefix=(a08ResizeLut||(a08GradeLut&&resize.Enabled))?(G04cLutCore.HasDefaults(info)?G04cLutCore.SignalFor(info)+",":"")+resize.Prefix:"";
+                string a08LutPrefix=(a08ResizeLut||((a08GradeLut||a08HdrGpuLut)&&resize.Enabled))?(G04cLutCore.HasDefaults(info)?G04cLutCore.SignalFor(info)+",":"")+resize.Prefix:"";
+                MediaProbeInfo lutMedia=a08HdrGpuLut?G04cLutCore.HdrSdrLutMedia():info;
                 bool g06cDirect=G06cHdrCore.RouteEligible(info,caps,state)&&hdrToSdr&&!h264&&!interpolate&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
                     (!grainEnabled||plateMode&&plateDimensionsKnown&&((plateWidth|plateHeight)&1)==0)&&
@@ -588,7 +594,7 @@ namespace FilmGrainStudioPreview
                     string baseFilter;
 
                     if(g04cGpu)
-                        baseFilter="[0:v:0]"+fpsFilter+a08LutPrefix+G04cLutCore.NormalizedFilter(gpuCubeName,info)+"[basevk]";
+                        baseFilter="[0:v:0]"+fpsFilter+a08LutPrefix+G04cLutCore.NormalizedFilter(gpuCubeName,lutMedia)+"[basevk]";
                     else if (!string.IsNullOrEmpty(lutCompatName))
 
                         baseFilter = s4GpuBorder && s4SdrPlate
@@ -831,7 +837,7 @@ namespace FilmGrainStudioPreview
                         hevcArgs[device+1]+=G04cLutCore.DirectDeviceFlags;
                     }
                     if(g04cGpu||g04cDefaultColor)
-                        hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(info));
+                        hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(lutMedia));
                     // Only patched FFmpeg builds accept the host-copy workaround; keep old binaries unchanged.
                     if (s4GpuBorder && SupportsHostImageCopyOption(s4GpuFfmpeg))
                     {
@@ -911,7 +917,8 @@ namespace FilmGrainStudioPreview
                     (a08ResizeLut&&g04cGpu?"; A08f original Resize/Crop before GPU Normalized LUT":"")+
                     (a08GradeLut&&g04cGpu?"; A08g composed color grade GPU Normalized LUT":"")+
                     (a08HdrTail?"; A08h HDR -> SDR/Resize/Crop unchanged; Plate tail only":"")+
-                    (a08HdrColorTail?"; A08i HDR -> SDR/color/LUT unchanged; Plate tail only":"");
+                    (a08HdrGpuLut&&g04cGpu?"; A08j HDR -> SDR BT.709 TV -> GPU Normalized LUT; Plate CUDA tail":"")+
+                    (a08HdrColorTail&&!(a08HdrGpuLut&&g04cGpu)?"; A08i HDR -> SDR/color/LUT unchanged; Plate tail only":"");
             }
             if(g04cDefaultColor||g04cGpu&&G04cLutCore.HasDefaults(info))
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);

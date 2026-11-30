@@ -205,6 +205,11 @@ namespace FilmGrainStudioPreview
             return SourceEligible(m)&&ToneEligible(m,state,true)&&G04cLutCore.HdrColorPlateTailEligible(m,caps,state,frame,resize);
         }
 
+        internal static bool GpuLutPlateEligible(MediaProbeInfo m,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize,bool prepared)
+        {
+            return SourceEligible(m)&&ToneEligible(m,state,true)&&G04cLutCore.HdrGpuPlateLutEligible(m,caps,state,frame,resize,prepared);
+        }
+
         static string ReplaceOnce(string graph,string oldValue,string newValue)
         {
             int index=graph.IndexOf(oldValue,StringComparison.Ordinal);
