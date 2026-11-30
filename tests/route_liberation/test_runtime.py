@@ -121,6 +121,15 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):actual_route(log.replace(bad,"invalid"),"r04-av1-fruc")
         row={"id":"av1fruc","label":"candidate","source":"x","expect_route":"r04-av1-fruc"}
         self.assertEqual(validate_plan({"schema":1,"cases":[row]}),[row])
+    def test_r05_hdr_av1(self):
+        a,b=sample("hevc","yuv420p10le"),sample("av1","yuv420p10le")
+        a["streams"][0].update(color_transfer="arib-std-b67",color_primaries="bt2020",color_space="bt2020nc",avg_frame_rate="50/1",nb_read_frames="403",time_base="1/1000")
+        b["streams"][0].update(avg_frame_rate="100/1",nb_read_frames="806",time_base="1/1000")
+        self.assertEqual(verify(a,b,True,"r04-av1-hdr-fruc")["format_and_frame_count"],"PASS")
+        for route,pre in [("r04-av1-hdr-fruc","libplacebo=tonemapping=hable:color_trc=bt709,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,fruc_vulkan=,hwdownload,format=nv12,format=yuv420p,settb=expr=1/1000,"),("r04-av1-hdr","tonemap=tonemap=mobius,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,")]:
+            log="[RL R04] pre-encode actual prepared graph PASS: "+route+"\n[Process] args=av1_nvenc disable_multiplane=1,disable_host_image_copy=1 "+pre+"format=yuv420p,hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_x.hook,hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout] -highbitdepth 1 -enc_time_base:v 1/100 -fps_mode:v passthrough -f ivf out.ivf"
+            self.assertEqual(actual_route(log,route),"R04_DIGITAL_AV1"+("_FRUC" if route.endswith("-fruc") else "")+"_HDR_SDR_DIRECT")
+            with self.assertRaises(ValueError):actual_route(log.replace("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL","null"),route)
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")
         a["streams"][0]["sample_aspect_ratio"]="4:3"

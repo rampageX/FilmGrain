@@ -18,7 +18,7 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
-R04_DIGITAL = {"r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc"}
+R04_DIGITAL = {"r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc"}
 
 
 def probe(path, ffprobe):
@@ -67,7 +67,7 @@ def r04_rate_matches(source, output):
 def verify(source, output, hdr_to_sdr=False, profile=None):
     a, b = video(source), video(output)
     h264 = profile in R04_DIGITAL and profile.startswith("r04-h264")
-    if b.get("codec_name") != ("av1" if profile in {"r04-av1","r04-av1-fruc"} else "h264" if h264 else "hevc") or b.get("pix_fmt") not in ({"yuv420p", "nv12"} if h264 else {"yuv420p10le", "p010le"}):
+    if b.get("codec_name") != ("av1" if profile and profile.startswith("r04-av1") else "h264" if h264 else "hevc") or b.get("pix_fmt") not in ({"yuv420p", "nv12"} if h264 else {"yuv420p10le", "p010le"}):
         raise ValueError("output encoder/bit depth differs")
     if profile in R03_GRADE:
         factor = 2 if profile == "r03-fruc-grade" else 1
@@ -184,7 +184,7 @@ def verify_r03_packets(src, dst, src_packets, dst_packets, profile):
 
 def actual_route(log, expected):
     # Only check commands emitted by the execution core, not the earlier plan.
-    encoder = "av1_nvenc" if expected in {"r04-av1","r04-av1-fruc"} else "h264_nvenc" if expected in R04_DIGITAL and expected.startswith("r04-h264") else "hevc_nvenc"
+    encoder = "av1_nvenc" if expected.startswith("r04-av1") else "h264_nvenc" if expected in R04_DIGITAL and expected.startswith("r04-h264") else "hevc_nvenc"
     commands = [line for line in log.splitlines()
                 if "[Process] args=" in line and encoder in line]
     if len(commands) != 1:
@@ -199,12 +199,18 @@ def actual_route(log, expected):
         cuda=cmd.find("hwupload=derive_device=cuda")
         grade=expected=="r04-hevc-grade"
         hdr_grade=expected=="r04-hdr-grade-fruc"
-        av1=expected in {"r04-av1","r04-av1-fruc"}
+        av1=expected.startswith("r04-av1")
         lut=cmd.find("lut3d=")
         normalized=cmd.find("lut_type=normalized")
         tone=cmd.find("libplacebo=tonemapping=hable:")
         if hdr_grade and (not 0<=tone<cmd.find("fruc_vulkan=")<normalized<hook or "_CC_" not in cmd or not cmd.rstrip().rstrip('"').endswith("_G_SDR_Hable.mkv") or "[Color grade] 33³ composed LUT" not in log or "sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL" not in cmd or "hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:" not in cmd):
             raise ValueError("R04 actual HDR GPU grade graph differs")
+        hdr_av1=expected.startswith("r04-av1-hdr")
+        if hdr_av1:
+            tone_at=tone if fruc else cmd.find("tonemap=tonemap=mobius")
+            delete=cmd.find("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")
+            if not 0<=tone_at<delete<hook or (fruc and not delete<cmd.find("fruc_vulkan=")<hook) or "hwupload=derive_device=cuda,setpts=PTS-STARTPTS[vout]" not in cmd:
+                raise ValueError("AV1 merged HDR tone/clock differs")
         if not hdr_grade and normalized>=0:
             raise ValueError("unexpected R04 normalized LUT")
         if av1 and ("-f ivf" not in cmd.replace('"','') or "-highbitdepth" not in cmd or (fruc and ("-enc_time_base:v" not in cmd or "passthrough" not in cmd or "format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:" not in cmd)) or (not fruc and "setpts=PTS-STARTPTS[vout]" not in cmd)):
@@ -218,7 +224,7 @@ def actual_route(log, expected):
             "disable_multiplane=1,disable_host_image_copy=1" not in cmd or "-pix_fmt" in cmd or
             "hwdownload" in cmd[hook:] or (fruc and not 0<=cmd.find("fruc_vulkan=")<hook)):
             raise ValueError("R04 actual digital route differs")
-        return "R04_DIGITAL_"+("AV1" if av1 else "H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+("_HDR_GPU_GRADE" if hdr_grade else "_GRADE" if grade else "")+"_DIRECT"
+        return "R04_DIGITAL_"+("AV1" if av1 else "H264" if expected.startswith("r04-h264") else "HEVC")+("_FRUC" if fruc else "")+("_HDR_GPU_GRADE" if hdr_grade else "_GRADE" if grade else "")+("_HDR_SDR" if hdr_av1 else "")+"_DIRECT"
     if expected in R03_GRADE:
         fruc=expected=="r03-fruc-grade"
         if ("[RL R03] pre-encode actual prepared graph PASS: "+expected not in log or
@@ -296,8 +302,8 @@ def main():
         before = probe(source, ffprobe)
         r03=a.expect_route in R03_GRADE
         r04=a.expect_route in R04_DIGITAL
-        hdr_digital=a.expect_route=="r04-hdr-grade-fruc"
-        grade_digital=a.expect_route=="r04-hevc-grade" or hdr_digital
+        hdr_digital=a.expect_route=="r04-hdr-grade-fruc" or a.expect_route.startswith("r04-av1-hdr")
+        grade_digital=a.expect_route in {"r04-hevc-grade","r04-hdr-grade-fruc"}
         if r04 and (plate or bool(lut)!=grade_digital):
             raise ValueError("R04 digital asset mismatch")
         if grade_digital and not hdr_digital and any(video(before).get(k)!=v for k,v in {"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}.items()):

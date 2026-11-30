@@ -28,7 +28,7 @@ def validate_plan(data):
         seen.add(cid)
         if not row.get("source") or row.get("label") not in {"baseline","candidate"}:
             raise ValueError("missing source or label")
-        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade","r04-h264","r04-hevc-fruc","r04-h264-fruc","r04-hevc-grade","r04-hdr-grade-fruc","r04-av1","r04-av1-fruc"}:
+        if row.get("expect_route","any") not in {"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct","r03-fruc-grade","r03-cpu-tone-grade","r04-h264","r04-hevc-fruc","r04-h264-fruc","r04-hevc-grade","r04-hdr-grade-fruc","r04-av1","r04-av1-fruc","r04-av1-hdr","r04-av1-hdr-fruc"}:
             raise ValueError("unknown route expectation")
         if row.get("expect_route","any").startswith("plate-") and not row.get("plate"):
             raise ValueError("missing Plate")
