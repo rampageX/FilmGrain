@@ -520,10 +520,11 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter);
                 string g02cReason="other processing enabled or Plate dimensions not established";
                 int g02cRoute=fruc&&plateMode&&grainEnabled&&!h264&&!deinterlace&&!s4GpuBorder&&filmBorder==null&&
-                    pixelPercent==100&&plateDimensionsKnown&&string.IsNullOrEmpty(lutCompatName)&&
+                    pixelPercent==100&&plateDimensionsKnown&&
                     string.IsNullOrEmpty(deinterlaceFilter)&&string.IsNullOrEmpty(fpsFilter)&&colorFilter==resize.Prefix&&
                     string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)?
-                    (resize.Enabled?G02cFrucPlateCore.ResizeRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
+                    (!string.IsNullOrEmpty(lutCompatName)?G02cFrucPlateCore.LutRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
+                    resize.Enabled?G02cFrucPlateCore.ResizeRouteWithReason(info,caps,state,plateWidth,plateHeight,frame,resize,out g02cReason):
                     G02cFrucPlateCore.RouteWithReason(info,caps,state,plateWidth,plateHeight,out g02cReason)):G02cFrucPlateCore.Standard;
                 string gpuCubeName="",gpuCubeText="";
                 bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&

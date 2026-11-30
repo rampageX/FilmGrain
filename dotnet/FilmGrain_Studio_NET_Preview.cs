@@ -2345,7 +2345,8 @@ namespace FilmGrainStudioPreview
                                 state.TryGetValue("FG_INTERPOLATION_ENGINE",out engine)&&engine=="FRUC"&&!media.IsInterlaced;
                             bool frucCurrent=frucSelected&&G02cFrucPlateCore.HintProbeCurrent(hardwareCaps,state,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"));
                             int frucRoute=frucCurrent&&hardwareCaps.FrucAvailable&&IsGrainEnabled()&&frame.Filter.Length==0?
-                                (resize.Enabled?G02cFrucPlateCore.ResizeRoute(media,hardwareCaps,state,pw,ph,frame,resize):
+                                (G02cFrucPlateCore.LutRoute(media,hardwareCaps,state,pw,ph,frame,resize)!=G02cFrucPlateCore.Standard?G02cFrucPlateCore.LutTail:
+                                resize.Enabled?G02cFrucPlateCore.ResizeRoute(media,hardwareCaps,state,pw,ph,frame,resize):
                                 G02cFrucPlateCore.Route(media,hardwareCaps,state,pw,ph)):G02cFrucPlateCore.Standard;
                             if(frucSelected&&!frucCurrent)route=UiText("FRUC 能力待确认","FRUC capability pending");
                             else if(frucSelected&&!hardwareCaps.FrucAvailable)route=UiText("FRUC 不可用","FRUC unavailable");
@@ -2354,6 +2355,7 @@ namespace FilmGrainStudioPreview
                                 route=frucRoute==G02cFrucPlateCore.Both?UiText("FRUC + Plate 双段 GPU 直通","FRUC + Plate GPU direct"):UiText("Plate → CUDA 直通","Plate → CUDA direct");
                                 if(frucRoute==G02cFrucPlateCore.ResizeTail)route+=UiText(" · FRUC/Resize 原路线"," · existing FRUC/Resize");
                                 if(frucRoute==G02cFrucPlateCore.HdrResizeTail)route+=UiText(" · HDR P010 FRUC/Resize 原路线"," · existing HDR P010 FRUC/Resize");
+                                if(frucRoute==G02cFrucPlateCore.LutTail)route+=UiText(" · FRUC/CPU LUT 原路线"," · existing FRUC/CPU LUT");
                                 route+=pw==w&&ph==h?UiText(" · 同尺寸"," · same size"):UiText(" · GPU 缩放"," · GPU scaling");
                             }
                             else if(cpuToneTail)route=UiText("Plate → CUDA 直通 · CPU Tone Map 原路线","Plate → CUDA direct · existing CPU Tone Map")+

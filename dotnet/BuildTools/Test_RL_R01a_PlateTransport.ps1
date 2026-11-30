@@ -384,7 +384,32 @@ public static class RlPlateAudit {
     }
    }
    s["FG_FRAME_MODE"]="LETTERBOX";s["FG_RESIZE_CROP_AFTER"]="false";int protectedRoute;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09a bars protected");
-   s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09a LUT protected");
+   s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;
+   // A09c: preserve existing CPU LUT graph, including explicit GPU preference's existing CPU route.
+   foreach(string lutTransfer in new[]{"bt709","smpte2084","arib-std-b67"})
+   foreach(string lutGeometry in new[]{"OFF","720"})
+   foreach(string lutModeFruc in new[]{"CPU","GPU"})
+   foreach(string lutStrengthFruc in new[]{"75","100"}){
+    Set(m,"ColorTransfer",lutTransfer);Set(m,"ColorPrimaries",lutTransfer=="bt709"?"bt709":"bt2020");Set(m,"ColorSpace",lutTransfer=="bt709"?"bt709":"bt2020nc");
+    s["FG_RESIZE_MODE"]=lutGeometry;s["FG_LUT_PROCESSING_MODE"]=lutModeFruc;s["FG_LUT_STRENGTH"]=lutStrengthFruc;
+    int oldLutRoute,newLutRoute;
+    Prop(c,"VulkanP010CudaHevcAvailable",false);var oldFrucLut=FrucPlan(root,input,m,c,s,out oldLutRoute);
+    Prop(c,"VulkanP010CudaHevcAvailable",true);var newFrucLut=FrucPlan(root,input,m,c,s,out newLutRoute);
+    Must(oldLutRoute==0&&newLutRoute==5&&stableHdrCube(Graph(oldFrucLut))==stableHdrCube(Graph(newFrucLut)),"A09c actual initial graph "+oldLutRoute+"/"+newLutRoute);
+    string lutInitial=Graph(newFrucLut);
+    Must(lutInitial.Contains("lut3d=")&&lutInitial.Contains("interp=tetrahedral")&&!lutInitial.Contains("lut_type=normalized")&&lutInitial.Contains("libplacebo=w=1280:h=")==(lutGeometry=="720"),"A09c LUT/geometry unchanged");
+    if(lutTransfer!="bt709"){
+     var lutTone=(List<string>)hdrCore.GetMethod("BuildTunedToSdr",S).Invoke(null,new object[]{input,"unused.mkv",m,"hable",false,"",""});
+     lutTone=(List<string>)hdrCore.GetMethod("BuildTunedGpuArguments",S).Invoke(null,new object[]{lutTone,"","hable"});
+     newFrucLut=(List<string>)hdrCore.GetMethod("MergeFrucArguments",S).Invoke(null,new object[]{newFrucLut,lutTone,"NVIDIA","24000/1001"});
+    }
+    string lutPrior=Graph(newFrucLut);var lutPriorArgs=new List<string>(newFrucLut);
+    string lutNotice=(string)applyFruc.Invoke(null,new object[]{newFrucLut,newLutRoute});
+    Must(lutNotice.Contains("A09c Plate -> CUDA")&&Graph(newFrucLut)==lutPrior.Replace(",hwdownload,format=p010le,format=p010le",",hwupload=derive_device=cuda")&&!newFrucLut.Contains("-pix_fmt")&&newFrucLut.Contains("copy"),"A09c tail only "+lutNotice+"\nOLD "+lutPrior+"\nNEW "+Graph(newFrucLut));
+    var badLut=new List<string>(lutPriorArgs);badLut[badLut.IndexOf("-filter_complex")+1]=lutPrior.Replace("interp=tetrahedral","interp=trilinear");string badBefore=Graph(badLut);
+    Must(((string)applyFruc.Invoke(null,new object[]{badLut,newLutRoute})).Contains("Existing transport")&&Graph(badLut)==badBefore&&badLut.Contains("-pix_fmt"),"A09c unexpected LUT graph fallback");
+   }
+   s["FG_RESIZE_MODE"]="720";s["FG_LUT_STRENGTH"]="75";s["FG_LUT_PROCESSING_MODE"]="GPU";
    // A09b: isolate the already verified 10-bit preflight cache for graph planning only.
    // No production bypass and no claim of actual GPU execution.
    string frucTool=Path.Combine(root,"ffmpeg.exe");
@@ -418,7 +443,7 @@ public static class RlPlateAudit {
     s["FG_CINEMATIC_FRAME"]="0";s["FG_LUT_PATH"]=lut;FrucPlan(root,input,m,c,s,out protectedRoute);Must(protectedRoute==0,"A09b LUT protected");
    }finally{frucDepthCache.Remove(frucDepthKey);}
   }finally{Directory.Delete(root,true);}
-  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
+  Console.WriteLine("PASS RL-R01a, A13, A08a-j, A09a/b/c, A14a and composed LUT naming production graph contracts; actual GPU acceptance pending.");
  }
 }
 '@
