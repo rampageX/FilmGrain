@@ -33,6 +33,17 @@ public static class G05dAudit {
         Must(full.Contains("0.30*(182.0")&&full.Contains("(alpha8-0.0)*255.0/255.0")&&full.Contains("//!WIDTH 5120")&&!full.Contains("@"),"PC shader parameters");
         Set(m,"ColorRange","tv");string tv=(string)shader.Invoke(null,new object[]{m,1920,1080,55});
         Must(tv.Contains("0.55*(182.0")&&tv.Contains("(alpha8-16.0)*255.0/219.0")&&tv.Contains("//!WIDTH 2560")&&!tv.Contains("@"),"TV shader parameters");
+        var defaults=t.GetMethod("DefaultSignal",S);
+        Set(m,"ColorSpace","");Set(m,"ColorPrimaries","smpte170m");Set(m,"ColorTransfer","unknown");
+        string sd=(string)shader.Invoke(null,new object[]{m,720,480,55});
+        Must(sd.Contains("vec3(0.2126,0.7152,0.0722)"),"Unknown SD matrix must be BT.709");
+        string missing=(string)defaults.Invoke(null,new[]{m});
+        Must(missing=="setparams=color_trc=bt709:colorspace=bt709,","Only missing SDR fields may be defaulted: "+missing);
+        Set(m,"ColorSpace","smpte170m");
+        Must(((string)shader.Invoke(null,new object[]{m,720,480,55})).Contains("vec3(0.299,0.587,0.114)"),"Explicit BT.601 changed");
+        Set(m,"ColorRange","");Set(m,"PixelFormat","yuvj420p");
+        Must(((string)defaults.Invoke(null,new[]{m})).StartsWith("setparams=range=full:"),"Legacy JPEG full range default");
+        Set(m,"ColorRange","tv");Set(m,"PixelFormat","yuv420p");Set(m,"ColorSpace","bt709");
         foreach(var kv in new Dictionary<string,string>{{"FG_MODE","H264"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","FGSIM"},{"FG_SVP_INTERPOLATE","1"},{"FG_GPU_DECODE","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","DARK_STATIC"},{"FG_LUT_PATH","a.cube"}}){
             string old;bool had=s.TryGetValue(kv.Key,out old);s[kv.Key]=kv.Value;Must(why()!="","Protected graph admitted: "+kv.Key);if(had)s[kv.Key]=old;else s.Remove(kv.Key);
         }
@@ -58,6 +69,32 @@ public static class G05dAudit {
             Must(((string)Read(req,"PixelGrainFullFilter")).Contains("hwdownload,format=p010le"),"Grain preview must retain CPU-readable output");
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             Must(!File.Exists(tmp[0]),"Hook cleanup");
+            // A10/A11: reuse the same P010 shader, H.264 NV12 encoder tail and
+            // existing FRUC NV12 input boundary. Simulated flags are L1 only.
+            Must(graph.Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,"),"SDR defaults missing from real graph");
+            Must(((string)Read(req,"PixelGrainCleanFilter")).Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,"),"Clean preview signal must match grain preview");
+            Prop(c,"H264Available",true);s["FG_MODE"]="H264";
+            Must(why()!="","H.264 must require measured interop");
+            Prop(c,"VulkanP010CudaHevcAvailable",true);
+            Must(why()=="","H.264 eligibility: "+why());
+            p=new object[]{root,input,m,s,c,null,""};
+            Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"H.264 prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+            Must(args.Contains("h264_nvenc")&&args.Contains("high")&&!args.Contains("-pix_fmt")&&graph.EndsWith(",hwupload=derive_device=cuda,scale_cuda=format=nv12[vout]")&&!graph.Contains("hwdownload"),"H.264 actual NV12 GPU encoder boundary");
+            Must(((string)Read(req,"PixelGrainFullFilter")).EndsWith(",hwdownload,format=p010le[vout]"),"H.264 preview must remain CPU readable");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            s["FG_MODE"]="HEVC";s["FG_SVP_INTERPOLATE"]="1";s["FG_INTERPOLATION_ENGINE"]="FRUC";
+            s["FG_INTERPOLATION_TARGET_FPS"]="2x";s["FG_FRUC_PERF"]="medium";s["FG_FRUC_GRID"]="4";
+            T("SharedFrucCore").GetMethod("RestoreVerifiedPreflight",S).Invoke(null,new object[]{Path.Combine(root,"ffmpeg.exe"),"medium","4","plan-only","grid_supported=1,2,4"});
+            Must(why()=="","FRUC eligibility: "+why());
+            p=new object[]{root,input,m,s,c,null,""};
+            Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"FRUC prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+            Must(graph.IndexOf("setparams=range=limited")<graph.IndexOf("fruc_vulkan=")&&graph.Contains(",hwdownload,format=nv12,format=yuv420p,hwupload,libplacebo=format=p010le:")&&graph.EndsWith(",hwupload=derive_device=cuda[vout]")&&!args.Contains("-pix_fmt")&&!args.Contains("-r"),"FRUC input/clock/G05d tail contract");
+            Must(args[args.IndexOf("-init_hw_device")+1].EndsWith(",disable_multiplane=1,disable_host_image_copy=1"),"FRUC interop flags");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            Prop(c,"VulkanP010CudaHevcAvailable",false);Must(why()!="","FRUC must require measured interop");
+            s.Remove("FG_SVP_INTERPOLATE");s.Remove("FG_INTERPOLATION_ENGINE");s.Remove("FG_INTERPOLATION_TARGET_FPS");s.Remove("FG_FRUC_PERF");s.Remove("FG_FRUC_GRID");
             // Protected path: different output configuration, existing CPU grain graph.
             s["FG_GPU_DECODE"]="1";p=new object[]{root,input,m,s,c,null,""};
             Must((bool)T("NativeHevcCore").GetMethod("TryPrepare",S).Invoke(null,p),"Protected prepare: "+p[6]);

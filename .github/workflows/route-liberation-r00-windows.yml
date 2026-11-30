@@ -55,7 +55,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R03v_Contract_Results
+          name: FGS_RL_R04a_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare candidate and matching complete source
@@ -64,24 +64,19 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R03v L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R03v_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R03v_K8T5_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=RL-R04a L1/L2 only; UI and runtime NOT_RUN') | Set-Content -LiteralPath RL_R04a_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R04a_Q7M3_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R03v_K8T5.exe'
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R03v_K8T5.cmd -Destination .
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R03v_K8T5.ps1 -Destination .
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R04a_Q7M3.exe'
       - name: Upload candidate and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R03v_K8T5_Test_and_Source
+          name: FGS_RL_R04a_Q7M3_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R03v_K8T5.exe
-            FGS_RL_R03v_K8T5_Full_Source.zip
-            RL_R03v_CI_PROOF.txt
+            FilmGrain_Studio_RL_R04a_Q7M3.exe
+            FGS_RL_R04a_Q7M3_Full_Source.zip
+            RL_R04a_CI_PROOF.txt
             _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy
-            Start_RL_R03v_K8T5.cmd
-            Start_RL_R03v_K8T5.ps1
-            tests/route_liberation/r03_grade_batch.py
             tests/route_liberation/runtime_batch.py
             tests/route_liberation/runtime_smoke.py
             tests/route_liberation/route_benchmark.py

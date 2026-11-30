@@ -480,9 +480,10 @@ namespace FilmGrainStudioPreview
                 { reason = "S4 GPU route requires FGS_S4_GPU_FFMPEG pointing to the verified FFmpeg build: " + s4GpuFfmpeg; return false; }
 
                 string g05dReason=G05dDigitalGrainCore.RouteReason(info,caps,state,frame,resize);
-                if(g05dReason==""&&(plateMode||fgsimMode||h264||hdrToSdr||hdrPreserve||deinterlace||interpolate||filmBorder!=null||!string.IsNullOrEmpty(subtitleFilter)||!string.IsNullOrEmpty(lutCompatName)||pixelPercent!=100))
+                if(g05dReason==""&&(plateMode||fgsimMode||hdrToSdr||hdrPreserve||deinterlace||(interpolate&&!fruc)||filmBorder!=null||!string.IsNullOrEmpty(subtitleFilter)||!string.IsNullOrEmpty(lutCompatName)||pixelPercent!=100))
                     g05dReason="existing combined graph retained";
                 bool g05dDirect=g05dReason=="";
+                string g05dDefaults=g05dDirect?G05dDigitalGrainCore.DefaultSignal(info):"";
                 string gpuGrainName="";
                 bool g04cGraphEligible=!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
@@ -742,8 +743,9 @@ namespace FilmGrainStudioPreview
                     {
                         File.WriteAllText(gpuGrainPath,G05dDigitalGrainCore.Shader(info,processingWidth,processingHeight,procStrength),Encoding.ASCII);
                         temporaryFiles.Add(gpuGrainPath);
-                        pixelFull=G05dDigitalGrainCore.Graph(fpsFilter+colorFilter,gpuGrainName,false);
-                        filter=G05dDigitalGrainCore.Graph(fpsFilter+colorFilter,gpuGrainName,true);
+                        pixelFull=G05dDigitalGrainCore.Graph(g05dDefaults+fpsFilter+colorFilter,gpuGrainName,false);
+                        filter=G05dDigitalGrainCore.EncoderGraph(g05dDefaults+fpsFilter+colorFilter,gpuGrainName,h264);
+                        if(g05dDefaults.Length>0)pixelClean=pixelClean.Replace("[0:v:0]","[0:v:0]"+g05dDefaults);
                     }
                     catch(IOException ex){TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
                     catch(UnauthorizedAccessException ex){TryDelete(gpuGrainPath);gpuGrainPath="";g05dDirect=false;g05dReason="cannot stage hook: "+ex.Message;}
@@ -763,7 +765,9 @@ namespace FilmGrainStudioPreview
 
                     if (grid != "auto" && grid != "1" && grid != "2" && grid != "4" && grid != "8") { reason = "unsupported FRUC grid setting"; return false; }
 
-                    filter = filter.Replace("[0:v:0]", "[0:v:0]" + SharedFrucCore.InputFilter(fps,perf,grid,hdrPreserve));
+                    // SDR defaults must be established before FRUC's NV12 conversion.
+                    string sourcePrefix="[0:v:0]"+(g05dDirect?g05dDefaults:"");
+                    filter = filter.Replace(sourcePrefix, sourcePrefix + SharedFrucCore.InputFilter(fps,perf,grid,hdrPreserve));
 
 
                 }
@@ -943,9 +947,11 @@ namespace FilmGrainStudioPreview
             if(fruc&&plateMode&&!h264)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+G02cFrucPlateCore.SourceDiagnostic(info)+
                     (g02cRoute==G02cFrucPlateCore.Standard?Environment.NewLine+"[G02c eligibility] existing transport: "+g02cReason:"");
-            if(!h264&&grainEnabled&&!plateMode&&!fgsimMode)
+            if(grainEnabled&&!plateMode&&!fgsimMode)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+
-                    (g05dDirect?"GPU / P010 / Vulkan -> CUDA; strength="+procStrength.ToString(CultureInfo.InvariantCulture):"CPU / "+g05dReason);
+                    (g05dDirect?"GPU / P010 / Vulkan -> CUDA"+(h264?" -> NV12":"")+"; strength="+procStrength.ToString(CultureInfo.InvariantCulture)+(fruc?"; FRUC NV12 original cadence":""):"CPU / "+g05dReason);
+            if(g05dDirect&&g05dDefaults.Length>0)
+                request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             prepared = new BridgePreparedExecution(request, false, ffmpeg, requestInputs);
 
                 lutCompatPath = "";
@@ -1185,7 +1191,8 @@ namespace FilmGrainStudioPreview
 
             bool h264=Eq(state,"FG_MODE","H264");
             bool expand=filmBorder!=null && filmBorder.ExpandGeometry!=null;
-            if(h264 && (filmBorder == null || !filmBorder.GpuH264))filter=filter.Replace("[vout]",",format=yuv420p[vout]");
+            bool digitalDirect=G05dDigitalGrainCore.IsEncoderGraph(filter);
+            if(h264 && !digitalDirect && (filmBorder == null || !filmBorder.GpuH264))filter=filter.Replace("[vout]",",format=yuv420p[vout]");
             List<string> a = new List<string>{"-hide_banner","-stats","-progress","pipe:2","-stats_period","0.5","-y"};
 
             if (plateMode || filter.Contains("libplacebo=") || filter.Contains("fruc_vulkan=") || (expand && filmBorder.ExpandGpu)) { a.Add("-init_hw_device"); a.Add(VulkanDevicePolicy.Spec("vk") + (filmBorder != null && (filmBorder.GpuRaw != null || filmBorder.ExpandGpu) ? ",disable_multiplane=1" : "")); a.Add("-filter_hw_device"); a.Add("vk"); }
@@ -1226,7 +1233,7 @@ namespace FilmGrainStudioPreview
             a.Add("-c:v"); a.Add(h264?"h264_nvenc":"hevc_nvenc");
             // CUDA hardware frames preserve the verified Vulkan->CUDA path; no CPU pix_fmt conversion.
             if ((filmBorder == null || (filmBorder.GpuRaw == null && !filmBorder.ExpandGpu)) &&
-                !filter.EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal))
+                !digitalDirect && !filter.EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal))
             { a.Add("-pix_fmt"); a.Add(h264?"yuv420p":"p010le"); }
             a.Add("-gpu"); a.Add("0"); a.Add("-profile:v"); a.Add(h264?"high":"main10");
 
@@ -1899,11 +1906,17 @@ namespace FilmGrainStudioPreview
         internal static string RouteReason(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize)
         {
             if(m==null||!m.HasVideo||frame==null||resize==null)return "media/geometry pending";
-            if(Get(s,"FG_MODE")!="HEVC"||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
-            if(c==null||!c.Ready||!c.HevcAvailable||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
+            string mode=Get(s,"FG_MODE");bool h264=mode=="H264";
+            if((mode!="HEVC"&&!h264)||SharedGrainCore.Engine(s)!="PROCEDURAL")return "existing encoder/grain route";
+            if(c==null||!c.Ready||!(h264?c.H264Available:c.HevcAvailable)||string.IsNullOrEmpty(c.GpuName)||c.GpuName.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)<0)
                 return "NVENC capability pending/unavailable";
             if(m.IsHdr)return "HDR grain/HDR-to-SDR graph retained";
-            if(m.IsInterlaced||Get(s,"FG_SVP_INTERPOLATE")=="1")return "field/interpolation graph retained";
+            bool interpolate=Get(s,"FG_SVP_INTERPOLATE")=="1";
+            bool fruc=interpolate&&Get(s,"FG_INTERPOLATION_ENGINE")=="FRUC";
+            if(m.IsInterlaced||(interpolate&&!fruc))return "field/interpolation graph retained";
+            // New routes reuse the measured P010 Vulkan/CUDA capability and the
+            // existing S4 P010->NV12 H.264 encoder boundary. Preserve old G05d admission.
+            if((h264||fruc)&&!c.VulkanP010CudaHevcAvailable)return "Vulkan P010/CUDA capability pending/unavailable";
             if(Get(s,"FG_GPU_DECODE")=="1"||Get(s,"FG_HWD_BACKEND")!="")return "hardware decode graph retained";
             string border=Get(s,"FG_FILM_BORDER_MODE");
             if((border!=""&&border!="OFF")||Get(s,"FG_SUBTITLE")=="1"||!string.IsNullOrEmpty(frame.Filter))
@@ -1916,9 +1929,23 @@ namespace FilmGrainStudioPreview
             // No gate on source codec/depth, SAR, fps, range, matrix or missing tags.
             return "";
         }
+        private static bool Missing(string v){return string.IsNullOrEmpty(v)||v=="unknown"||v=="unspecified";}
+        private static bool FullRange(MediaProbeInfo m)
+        {return m.ColorRange=="pc"||m.ColorRange=="jpeg"||(Missing(m.ColorRange)&&(m.PixelFormat??"").StartsWith("yuvj",StringComparison.Ordinal));}
+        // Default only absent fields, never rewrite a valid BT.601/BT.2020/etc. tag.
+        internal static string DefaultSignal(MediaProbeInfo m)
+        {
+            if(m==null||m.IsHdr)return "";
+            var fields=new List<string>();
+            if(Missing(m.ColorRange))fields.Add("range="+(FullRange(m)?"full":"limited"));
+            if(Missing(m.ColorPrimaries))fields.Add("color_primaries=bt709");
+            if(Missing(m.ColorTransfer))fields.Add("color_trc=bt709");
+            if(Missing(m.ColorSpace))fields.Add("colorspace=bt709");
+            return fields.Count==0?"":"setparams="+string.Join(":",fields.ToArray())+",";
+        }
         internal static string Shader(MediaProbeInfo m,int w,int h,int strength)
         {
-            bool full=m.ColorRange=="pc"||m.ColorRange=="jpeg"||(m.PixelFormat??"").StartsWith("yuvj",StringComparison.Ordinal);
+            bool full=FullRange(m);
             string weights;
             switch(m.ColorSpace)
             {
@@ -1927,7 +1954,7 @@ namespace FilmGrainStudioPreview
                 case "smpte240m": weights="0.212,0.701,0.087";break;
                 case "fcc": weights="0.30,0.59,0.11";break;
                 case "bt709": weights="0.2126,0.7152,0.0722";break;
-                default: weights=w>=1024||h>576?"0.2126,0.7152,0.0722":"0.299,0.587,0.114";break;
+                default: weights="0.2126,0.7152,0.0722";break;
             }
             int pw=(((w*4+2)/3)+1)&~1,ph=(((h*4+2)/3)+1)&~1;
             return Template.Replace("@PW@",pw.ToString(CultureInfo.InvariantCulture)).Replace("@PH@",ph.ToString(CultureInfo.InvariantCulture))
@@ -1941,6 +1968,17 @@ namespace FilmGrainStudioPreview
                 throw new ArgumentException("G05d requires staged relative hook filename.");
             return "[0:v:0]"+prefix+"format=yuv420p,hwupload,libplacebo=format=p010le:peak_detect=0:dithering=none:custom_shader_path="+simpleName+
                 (direct?G04cLutCore.Direct:G04cLutCore.Download)+"[vout]";
+        }
+        internal static string EncoderGraph(string prefix,string simpleName,bool h264)
+        {
+            string graph=Graph(prefix,simpleName,true);
+            return h264?graph.Substring(0,graph.Length-6)+",scale_cuda=format=nv12[vout]":graph;
+        }
+        internal static bool IsEncoderGraph(string graph)
+        {
+            return graph.Contains(":custom_shader_path=__FGS_G05D_")&&
+                (graph.EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal)||
+                 graph.EndsWith(G04cLutCore.Direct+",scale_cuda=format=nv12[vout]",StringComparison.Ordinal));
         }
         private const string Template=@"//!HOOK MAIN
 //!BIND HOOKED

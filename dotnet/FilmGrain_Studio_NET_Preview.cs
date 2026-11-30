@@ -1746,7 +1746,7 @@ namespace FilmGrainStudioPreview
             {
                 BuildUnifiedGrainSlider(t, 0, "DIGITAL");
                 Label note = MutedLabel(lang.T("digital_grain.tip"));
-                if(!av1 && cmbCodec.SelectedIndex==1)
+                if(!av1 && (cmbCodec.SelectedIndex==1||cmbCodec.SelectedIndex==3))
                 {
                     var routeNote=MutedLabel("");routeNote.AutoEllipsis=true;
                     t.Controls.Add(routeNote,0,1);t.SetColumnSpan(routeNote,2);
