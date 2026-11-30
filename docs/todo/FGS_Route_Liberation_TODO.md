@@ -567,3 +567,5 @@
 - SDR/HDR→SDR HEVC FRUC + 普通 LUT + Native Plate：保留原 NV12 FRUC、CPU tetrahedral LUT（即使选 GPU 时现有路线实际仍为 CPU）、Resize/Crop、HDR merge 与时钟，只将 Plate 尾端下载换成 CUDA。沿用 A09a 的几何资格，实际 LUT 文件与已验证互操作；合成调色、HDR Preserve LUT 暂不扩大。共享 GUI 显示 FRUC/CPU LUT 原路线，实际图严格检查 FRUC、tetrahedral、P010 上传与末尾边界。真实生产 stage 契约覆盖 SDR/PQ/HLG 转 SDR、Resize OFF/720、CPU/GPU 偏好、75/100% 及图异常保护。首测 1080p SDR 23.976fps、FRUC 2x Medium AUTO、Lanczos 720p、VEL Warm Film 75% CPU LUT、Plate80%、无调色/边框/剪裁，8秒。先看 Plate → CUDA 直通 · FRUC/CPU LUT 原路线 · GPU 缩放。Windows CI 待验。
 
 - T4H7 提交后复核真实 MergeFrucArguments：HDR→SDR 路线在 Plate 下载后追加既有 select/setpts，原 A09c 严格末尾检查仅识别 SDR 未合并图。N5P8 仅扩展为这两种精确末尾边界；不删改 HDR merge 时间轴，不放宽其他图。重新执行 Windows CI。
+
+- T4H7 run 46350935037 失败证据确认：HDR merge 保留 select/setpts，而原严格尾端未匹配，未破坏原图。N5P8 L2 PASS：Windows run 46351040662、生产 d3cb1223ca4c906af9ad815ac2152c2832f4e136，全部契约通过。Artifact 15345814142，SHA256 de1952378444a812f3d121009eb8754cc8147d7368c9d1919bc1c84026a28a41，内部 EXE hash 未独立下载复核。L3 待验，按上述 SDR FRUC/CPU LUT + Resize + Plate 先单文件验收。A09a/b 不重复测试。
