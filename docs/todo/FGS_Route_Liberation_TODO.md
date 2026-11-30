@@ -648,3 +648,5 @@
 
 ### RL-R05a M4V7 — AV1 SDR FRUC + Digital Grain
 - 以 R04 已验收 U6D3 生产代码及 R04k 测试器为基准。L0 对照已验证 H264 FRUC G05d 与 AV1 自有 directFruc IVF/remux：复用 FRUC 8-bit NV12→yuv420p、原 Matroska 1/1000 时钟和 AV1 `-enc_time_base:v`，缺标签在 FRUC 前补齐。仅 SDR 无其他效果且同一既有 directFruc 资格及真实 AV1/P010 CUDA capability，解除 FFV1 文件；保留原 AV1 IVF→remux、音频和 cadence。FGS_AV1_ROUTES_LEGACY/字幕/Resize/LUT/非 FRUC/HDR 保持保护。L1 真实生产图/两阶段/临时文件及准入负例；L2 待验，L3 NOT_RUN，暂不交用户测试。
+
+- R05a M4V7 L2 PASS：Windows run 46363741929；Artifact 15351144390 SHA256 9421292003697c57ea8a1d32b2d38e9f769458a32a1f02fda8322dc074d75d51。R05b C7K4 生产代码不变，加入 AV1 FRUC 真实 PreparedObserver、两阶段 IVF/remux、FRUC 目标 cadence/PTS/audio hash/标签/Main10 检验，生产 InputFilter+EncoderGraph 观察器回归及错误时钟/直通负例；唯一新用例 D03_AV1_FRUC_DIGITAL 复用 R04 SDR 8s clip，不重测四个已验收例。L2 待验；L3 NOT_RUN。

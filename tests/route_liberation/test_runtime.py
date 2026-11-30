@@ -107,6 +107,20 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(actual_route(avlog,"r04-av1"),"R04_DIGITAL_AV1_DIRECT")
         with self.assertRaises(ValueError):actual_route(avlog.replace("-f ivf","-f matroska"),"r04-av1")
         self.assertEqual(verify(sample(),sample("av1","yuv420p10le"),False,"r04-av1")["format_and_frame_count"],"PASS")
+    def test_r05_av1_fruc(self):
+        a,b=sample("av1","yuv420p10le"),sample("av1","yuv420p10le")
+        a["streams"][0].update(index=0,avg_frame_rate="30000/1001",nb_read_frames="240",time_base="1/1000")
+        b["streams"][0].update(index=0,avg_frame_rate="19001/317",nb_read_frames="480",time_base="1/1000")
+        self.assertEqual(verify(a,b,False,"r04-av1-fruc")["format_and_frame_count"],"PASS")
+        ap=[{"stream_index":0,"pts":round(i*1001/30)} for i in range(240)]
+        bp=[{"stream_index":0,"pts":round(i*1001/60)} for i in range(480)]
+        self.assertEqual(verify_r03_packets(a,b,ap,bp,"r04-av1-fruc")["packet_timeline"],"PASS")
+        log='[RL R04] pre-encode actual prepared graph PASS: r04-av1-fruc\n[Process] args="-c:v" "av1_nvenc" disable_multiplane=1,disable_host_image_copy=1 fruc_vulkan= hwdownload,format=nv12,format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:custom_shader_path=__FGS_G05D_x.hook,hwupload=derive_device=cuda[vout] "-highbitdepth" "1" "-enc_time_base:v" "1001/60000" "-fps_mode:v" "passthrough" "-f" "ivf" "out.ivf"'
+        self.assertEqual(actual_route(log,"r04-av1-fruc"),"R04_DIGITAL_AV1_FRUC_DIRECT")
+        for bad in ("settb=expr=1/1000","-enc_time_base:v","hwupload=derive_device=cuda"):
+            with self.assertRaises(ValueError):actual_route(log.replace(bad,"invalid"),"r04-av1-fruc")
+        row={"id":"av1fruc","label":"candidate","source":"x","expect_route":"r04-av1-fruc"}
+        self.assertEqual(validate_plan({"schema":1,"cases":[row]}),[row])
     def test_sar(self):
         a,b=sample(),sample("hevc","yuv420p10le")
         a["streams"][0]["sample_aspect_ratio"]="4:3"

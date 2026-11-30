@@ -622,6 +622,7 @@ public static class RouteRuntimeAdapter {
         Sdr601PreviewContract();
         Svp12Contract(exe);
         R04ReplayContract();
+        R05Av1FrucObserverContract();
     }
     static bool R03Grade(string route){return route=="r03-fruc-grade"||route=="r03-cpu-tone-grade";}
     static void CheckR03GradeCommand(string command,string route){
@@ -635,9 +636,9 @@ public static class RouteRuntimeAdapter {
              !command.Contains("tonemap=tonemap=mobius")))
             throw new InvalidOperationException("R03 actual prepared grade route differs; encoding NOT_RUN");
     }
-    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1";}
+    static bool R04Digital(string route){return route=="r04-h264"||route=="r04-hevc-fruc"||route=="r04-h264-fruc"||route=="r04-hevc-grade"||route=="r04-hdr-grade-fruc"||route=="r04-av1"||route=="r04-av1-fruc";}
     static void CheckR04DigitalCommand(string command,string route){
-        bool h264=route.StartsWith("r04-h264"),fruc=route.EndsWith("-fruc"),grade=route=="r04-hevc-grade",hdrGrade=route=="r04-hdr-grade-fruc",av1=route=="r04-av1";
+        bool h264=route.StartsWith("r04-h264"),fruc=route.EndsWith("-fruc"),grade=route=="r04-hevc-grade",hdrGrade=route=="r04-hdr-grade-fruc",av1=route=="r04-av1"||route=="r04-av1-fruc";
         var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
         int fi=tokens.IndexOf("-filter_complex"),ci=tokens.IndexOf("-c:v");
         if(fi<0||fi+1>=tokens.Count||ci<0||ci+1>=tokens.Count||tokens[ci+1]!=(av1?"av1_nvenc":h264?"h264_nvenc":"hevc_nvenc")||tokens.Contains("-pix_fmt"))
@@ -650,7 +651,7 @@ public static class RouteRuntimeAdapter {
         int gpuLut=g.IndexOf("lut_type=normalized",StringComparison.Ordinal),tone=g.IndexOf("libplacebo=tonemapping=hable:",StringComparison.Ordinal),interp=g.IndexOf("fruc_vulkan=",StringComparison.Ordinal);
         if((grade?(lut<0||lut>=hook||!g.Contains("interp=tetrahedral")||gpuLut>=0||!command.Contains("_CC_")):lut>=0)||
            (hdrGrade?(tone<0||interp<=tone||gpuLut<=interp||hook<=gpuLut||!g.Contains("sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL")||!g.Contains("hwdownload,format=p010le,format=yuv420p,hwupload,libplacebo=format=p010le:")||!outputName.Contains("_CC_")||!outputName.EndsWith("_G_SDR_Hable.mkv",StringComparison.Ordinal)):gpuLut>=0)||
-           (av1&&(!tokens.Contains("ivf")||!tokens.Contains("-highbitdepth")||!g.EndsWith(",setpts=PTS-STARTPTS[vout]")))||
+           (av1&&(!tokens.Contains("ivf")||!tokens.Contains("-highbitdepth")||(fruc?(!tokens.Contains("-enc_time_base:v")||!tokens.Contains("passthrough")||tokens.Contains("-r")||!g.Contains("format=yuv420p,settb=expr=1/1000,format=yuv420p,hwupload,libplacebo=format=p010le:")||!g.EndsWith(",hwupload=derive_device=cuda[vout]")):!g.EndsWith(",setpts=PTS-STARTPTS[vout]"))))||
            hook<0||cuda<=hook||!g.Contains("format=yuv420p,hwupload,libplacebo=format=p010le:")||
            g.Contains("fruc_vulkan=")!=fruc||g.Contains("scale_cuda=format=nv12")!=h264||
            (fruc?g.IndexOf("fruc_vulkan=",StringComparison.Ordinal)>hook||!g.Contains("hwdownload,format=nv12,"):g.Contains("hwdownload"))||
@@ -677,6 +678,20 @@ public static class RouteRuntimeAdapter {
         }
         Console.WriteLine("PASS R04 U6D3 observed plan / real HDR FRUC merge / observer naming regression (no GPU)");
     }
+    static void R05Av1FrucObserverContract(){
+        string hook="__FGS_G05D_0123456789abcdef0123456789abcdef.hook";
+        string graph="[0:v:0]"+(string)Static("SharedFrucCore","InputFilter",4).Invoke(null,new object[]{"60000/1001","medium","4",false})+"format=yuv420p,settb=expr=1/1000,"+
+            ((string)Static("G05dDigitalGrainCore","EncoderGraph",3).Invoke(null,new object[]{"",hook,false})).Substring(7);
+        var args=new List<string>{"-init_hw_device","vulkan=vk:NVIDIA GeForce RTX 4080,disable_multiplane=1,disable_host_image_copy=1","-filter_hw_device","vk","-i",@"C:\R05 & ( ) ^ % !\sdr.mkv","-filter_complex",graph,"-map","[vout]","-c:v","av1_nvenc","-highbitdepth","1","-enc_time_base:v","1001/60000","-fps_mode:v","passthrough","-f","ivf",@"C:\R05 & ( ) ^ % !\clean.ivf"};
+        string command=(string)Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{args});
+        CheckR04DigitalCommand(command,"r04-av1-fruc");
+        foreach(string invalid in new[]{command.Replace("settb=expr=1/1000","settb=expr=1/30"),command.Replace("-enc_time_base:v","-time_base"),command.Replace("hwupload=derive_device=cuda","hwdownload")}){
+            bool rejected=false;
+            try{CheckR04DigitalCommand(invalid,"r04-av1-fruc");}catch(InvalidOperationException){rejected=true;}
+            if(!rejected)throw new Exception("AV1 FRUC observer negative accepted");
+        }
+        Console.WriteLine("PASS R05 AV1 FRUC observer contract (no GPU)");
+    }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
@@ -702,7 +717,7 @@ public static class RouteRuntimeAdapter {
             throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
-        bool hdrDigital=expectRoute=="r04-hdr-grade-fruc",av1Digital=expectRoute=="r04-av1";
+        bool hdrDigital=expectRoute=="r04-hdr-grade-fruc",av1Digital=expectRoute=="r04-av1"||expectRoute=="r04-av1-fruc";
         bool gradeDigital=expectRoute=="r04-hevc-grade"||hdrDigital;
         if(r04&&(!String.IsNullOrEmpty(plate)||gradeDigital==String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital asset mismatch");
         bool hdr=r03||hdrDigital||expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
