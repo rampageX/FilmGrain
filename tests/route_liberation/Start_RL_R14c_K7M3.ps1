@@ -108,21 +108,19 @@ $sdr=''
 try{$sdr=Resolve-Asset -Key 'video.sdr.effective-bt709.tv.1080p' -Explicit $Sdr -Defaults $sdrDefaults -Check {Test-SdrAsset $args[0]} -Title 'Select 1080p SDR effective BT.709 TV (8/10-bit; missing tags accepted)' -Filter 'Video|*.mp4;*.mkv;*.mov' -Initial $benchmark}catch{Write-Warning ('SDR LUT group unavailable: '+$_.Exception.Message)}
 function Test-PalAsset([string]$Asset){
     if(-not (Test-Path -LiteralPath $Asset -PathType Leaf)){return $false}
-    try{
-        $raw=& $probe -v error -probesize 100M -analyzeduration 100M -select_streams v:0 -show_entries 'stream=width,height,color_range,color_space,color_transfer,color_primaries,field_order,avg_frame_rate,sample_aspect_ratio' -of json $Asset
-        if($LASTEXITCODE -ne 0){return $false}
-        $info=($raw -join [Environment]::NewLine) | ConvertFrom-Json
-        if(-not $info.streams){return $false}
-        $v=$info.streams[0]
-        return ($v.width -in @(704,720) -and $v.height -eq 576 -and $v.color_range -eq 'tv' -and $v.color_space -eq 'bt470bg' -and $v.color_primaries -eq 'bt470m' -and $v.color_transfer -eq 'bt470m' -and $v.field_order -in @('tt','tb','bt','bb') -and $v.avg_frame_rate -eq '25/1')
-    }catch{return $false}
+    & $python $runner --check-dvd-asset $Asset --ffmpeg $ffmpeg | Out-Host
+    return ($LASTEXITCODE -eq 0)
 }
+$dvdDefaults=@((Join-Path $benchmark 'BT.601 VTS_01_1.VOB'))
+if($remember['video.pal.bt470bg.bt470m.tv.576i']){$dvdDefaults=@($remember['video.pal.bt470bg.bt470m.tv.576i'])+$dvdDefaults}
+# Reuse cached local video paths from previous tests without assuming their format.
+$dvdDefaults+=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'video.*'} | ForEach-Object {$_.Value})
 $pal=''
 try{
-    $pal=Resolve-Asset -Key 'video.pal.bt470bg.bt470m.tv.576i' -Explicit $Pal -Defaults @((Join-Path $benchmark 'BT.601 VTS_01_1.VOB')) -Check {Test-PalAsset $args[0]} -Title 'Select actual PAL 576i25 DVD BT.470BG / BT.470M / BT.470M TV' -Filter 'Video|*.vob;*.mpg;*.mpeg;*.mkv;*.ts;*.mp4' -Initial $benchmark
-}catch{Write-Warning ('PAL group unavailable: '+$_.Exception.Message)}
+    $pal=Resolve-Asset -Key 'video.dvd.bt470bg.bt470m.effective-tv.interlaced' -Explicit $Pal -Defaults $dvdDefaults -Check {Test-PalAsset $args[0]} -Title 'Select interlaced BT.601 DVD (NTSC or PAL; missing range defaults to TV)' -Filter 'Video|*.vob;*.mpg;*.mpeg;*.mkv;*.ts;*.mp4' -Initial $benchmark
+}catch{Write-Warning ('DVD group unavailable: '+$_.Exception.Message)}
 
-Write-Host 'R14c: PAL Bob, HDR mixed Plate, GPU Normalized LUT with Resize/Crop/Expand. Confirm each output.'
+Write-Host 'R14c: DVD Bob (NTSC/PAL), HDR mixed Plate, GPU Normalized LUT with Resize/Crop/Expand. Confirm each output.'
 $argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proof',$proof)
 if($pal){$argv+=@('--pal',$pal)}
 if($hlg -and $plate){$argv+=@('--hlg',$hlg,'--plate',$plate)}

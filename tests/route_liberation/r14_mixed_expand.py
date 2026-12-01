@@ -26,11 +26,22 @@ ROUTES=("r14-pal-bob","r14-hlg-plate-cpu","r14-gpu-expand")
 def write(path,obj):
     path.write_text(json.dumps(obj,indent=2,ensure_ascii=False),encoding="utf-8")
 
-def validate_pal(info):
+DVD_TAGS={"color_range":"tv","color_space":"bt470bg","color_primaries":"bt470m","color_transfer":"bt470m"}
+
+def validate_pal(info,short=True):
     v=video(info)
-    tags={"color_range":"tv","color_space":"bt470bg","color_primaries":"bt470m","color_transfer":"bt470m"}
-    if not 0<float(info["format"]["duration"])<=12 or v["width"] not in (704,720) or v["height"]!=576 or Fraction(v["avg_frame_rate"])!=25 or v.get("field_order") not in {"tt","tb","bt","bb"} or any(v.get(k)!=x for k,x in tags.items()):
-        raise ValueError("PAL source is not actual 576i25 BT.470BG/BT.470M TV")
+    # Exercise the explicit BT.470M signal and actual interlaced picture, not a PAL raster or rate.
+    if v.get("field_order") not in {"tt","tb","bt","bb"} or Fraction(v["avg_frame_rate"])<=0:
+        raise ValueError("BT.601 Bob requires an interlaced source with valid frame rate")
+    for key,expected in DVD_TAGS.items():
+        value=v.get(key)
+        if key=="color_range" and value in MISSING and not v.get("pix_fmt","").startswith("yuvj"):
+            continue
+        if value!=expected:raise ValueError("BT.601 Bob signal mismatch: "+key+"="+str(value))
+    if short:
+        duration=float(info["format"]["duration"])
+        if not math.isfinite(duration) or not 0<duration<=12:raise ValueError("short clip duration")
+    return {"color_range":"tv"} if v.get("color_range") in MISSING else {}
 
 SDR_TAGS={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 MISSING=(None,"","unknown","unspecified")
@@ -54,11 +65,11 @@ def validate_sdr(info,short=True):
     sdr_grade_defaults(v)
     return {key:expected for key,expected in SDR_TAGS.items() if v.get(key) in MISSING}
 
-def check_sdr_asset(path,ffmpeg):
+def check_sdr_asset(path,ffmpeg,validator=validate_sdr):
     ffprobe=ffmpeg.with_name("ffprobe.exe" if os.name=="nt" else "ffprobe")
     p=subprocess.run([str(ffprobe),"-v","error","-show_streams","-show_format","-of","json",str(path)],capture_output=True,check=True,timeout=30,shell=False)
-    defaults=validate_sdr(json.loads(p.stdout),short=False)
-    if defaults:print("[SDR defaults] "+json.dumps(defaults,ensure_ascii=False))
+    defaults=validator(json.loads(p.stdout),short=False)
+    if defaults:print("[Signal defaults] "+json.dumps(defaults,ensure_ascii=False))
     return defaults
 
 def self_test():
@@ -83,7 +94,20 @@ def self_test():
         try:validate_sdr(badsample)
         except ValueError:pass
         else:raise AssertionError("explicit conflicting tag accepted: "+key)
-    print("PASS R14 grouped plan, geometry, adapter binding, strict PTS and effective SDR defaults (no GPU)")
+    for height,rate,field,sar in ((480,"30000/1001","bb","8:9"),(576,"25/1","tt","16:15")):
+        dvd={"streams":[dict(DVD_TAGS,codec_type="video",width=720,height=height,pix_fmt="yuv420p",field_order=field,avg_frame_rate=rate,sample_aspect_ratio=sar)],"format":{"duration":"30.063"}}
+        del video(dvd)["color_range"]
+        assert validate_pal(dvd,short=False)=={"color_range":"tv"}
+        dvd["format"]["duration"]="8.1"
+        assert validate_pal(dvd)=={"color_range":"tv"}
+        video(dvd)["color_range"]="tv"
+        assert validate_pal(dvd)=={}
+        for key,bad in (("field_order","progressive"),("color_space","bt709"),("color_range","pc")):
+            wrong=copy.deepcopy(dvd);video(wrong)[key]=bad
+            try:validate_pal(wrong)
+            except ValueError:pass
+            else:raise AssertionError("DVD conflicting tag accepted: "+key)
+    print("PASS R14 grouped plan, geometry, adapter binding, strict PTS and SDR/NTSC/PAL signal defaults (no GPU)")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -91,12 +115,13 @@ def main():
         p.add_argument("--"+k,type=Path)
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--check-sdr-asset",type=Path)
+    p.add_argument("--check-dvd-asset",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
-    if a.check_sdr_asset:
+    if a.check_sdr_asset or a.check_dvd_asset:
         if a.ffmpeg is None:p.error("--ffmpeg required")
-        try:check_sdr_asset(a.check_sdr_asset,a.ffmpeg);return 0
-        except Exception as exc:print("[SDR selection] "+str(exc));return 1
+        try:check_sdr_asset(a.check_dvd_asset or a.check_sdr_asset,a.ffmpeg,validate_pal if a.check_dvd_asset else validate_sdr);return 0
+        except Exception as exc:print("[Asset selection] "+str(exc));return 1
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("missing runtime paths")
     exe,ffmpeg=(getattr(a,k).resolve(strict=True) for k in ("candidate","ffmpeg"))
     ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
@@ -120,7 +145,9 @@ def main():
                 row["source_sha256"]=rb.sha256(source)
                 src=make_clip(source,case/"short.mkv",ffmpeg,ffprobe)
                 before=probe(src,ffprobe);v=video(before)
-                if is_pal:validate_pal(before)
+                if is_pal:
+                    row["dvd_defaults"]=validate_pal(before)
+                    if row["dvd_defaults"]:print("[DVD defaults] "+json.dumps(row["dvd_defaults"]),flush=True)
                 elif is_plate:validate_source(before,"tv")
                 else:
                     row["sdr_defaults"]=validate_sdr(before)
@@ -153,7 +180,8 @@ def main():
                 after=probe(output,ffprobe);dp=packets(output,ffprobe);write(case/"output_probe.json",after);write(case/"output_packets.json",dp)
                 expected=copy.deepcopy(before);ev=video(expected)
                 ev["width"],ev["height"]=canvas(v["width"],v["height"]) if is_pal or is_plate else canvas(1264,696)
-                if not is_pal:ev["sample_aspect_ratio"]="1:1"
+                if is_pal:ev.update(DVD_TAGS)
+                else:ev["sample_aspect_ratio"]="1:1"
                 if not is_pal and not is_plate:ev.update(SDR_TAGS) # output tags must match effective input even when original tags were absent
                 got=next(t for t in packet_timeline(after,dp) if t[0]=="video")
                 if is_pal:
