@@ -20,6 +20,15 @@ from r11b_border_accept import raw_pts
 
 HERE=Path(__file__).resolve().parent
 ROUTES=("r13-hlg-pc-preserve","r13-hlg-tv-sdr")
+MIXED=("r13-hlg-mixed-sdr",)
+
+def write_lut(path):
+    rows=['TITLE "R13c controlled color LUT"',"LUT_3D_SIZE 2"]
+    for b in (0,1):
+        for g in (0,1):
+            for r in (0,1):
+                rows.append("%.6f %.6f %.6f"%(0.04+0.92*r,0.02+0.94*g,0.03+0.90*b))
+    path.write_text("\n".join(rows)+"\n",encoding="ascii")
 
 def fixture_cmd(source,target,ffmpeg):
     vf="zscale=matrixin=2020_ncl:matrix=2020_ncl:primariesin=2020:primaries=2020:transferin=arib-std-b67:transfer=arib-std-b67:rangein=limited:range=full:dither=none,format=yuv420p10le,setsar=1"
@@ -81,7 +90,7 @@ def self_test():
         else:raise AssertionError("bad processed clock accepted")
     wrapper=(HERE/"Run_R13Adapter.ps1").read_text(encoding="utf-8-sig")
     match=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
-    assert match and tuple(re.findall(r"'([^']+)'",match.group(1)))==ROUTES
+    assert match and tuple(re.findall(r"'([^']+)'",match.group(1)))==ROUTES+MIXED
     cmd=fixture_cmd("in","out","ffmpeg")
     assert "rangein=limited:range=full" in cmd[cmd.index("-vf")+1] and cmd[cmd.index("-color_range")+1]=="pc" and cmd[cmd.index("-c:a")+1]=="copy"
     print("PASS R13b actual range conversion plan and route binding (no GPU)")
@@ -91,6 +100,7 @@ def main():
     for k in ("candidate","hlg","ffmpeg","out","proof"):
         p.add_argument("--"+k,type=Path)
     p.add_argument("--self-test",action="store_true")
+    p.add_argument("--mixed-only",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if any(getattr(a,k) is None for k in ("candidate","hlg","ffmpeg","out","proof")):p.error("missing runtime paths")
@@ -99,7 +109,8 @@ def main():
     proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="ascii").splitlines() if "=" in line)
     if not re.fullmatch(r"[0-9a-f]{40}",proof.get("GitCommit","")) or rb.sha256(exe)!=proof.get("ExecutableSHA256","").lower():
         raise ValueError("candidate/CI proof mismatch")
-    root=a.out.resolve()/("Results_RL_R13b_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
+    routes=MIXED if a.mixed_only else ROUTES
+    root=a.out.resolve()/(("Results_RL_R13c_" if a.mixed_only else "Results_RL_R13b_")+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
     summary={"schema":1,"commit":proof["GitCommit"],"status":"FAIL","visual":"NOT_RUN","cases":[]}
     cancel=threading.Event()
     try:
@@ -107,8 +118,12 @@ def main():
         source=make_clip(source,root/"hlg.mkv",ffmpeg,ffprobe)
         validate_source(probe(source,ffprobe),"tv")
         summary["hashes"]["short_source"]=rb.sha256(source)
-        for route in ROUTES:
+        lut=root/"mixed.cube"
+        if a.mixed_only:
+            write_lut(lut);summary["hashes"]["lut"]=rb.sha256(lut)
+        for route in routes:
             preserve=route.endswith("-preserve")
+            mixed=route in MIXED
             row={"route":route,"status":"FAIL","visual":"NOT_RUN"}
             summary["cases"].append(row)
             case=root/route;case.mkdir()
@@ -120,6 +135,7 @@ def main():
                 isolated=case/"isolated & ( ) ^ % !";isolated.mkdir()
                 inp=isolated/src.name;shutil.copy2(src,inp)
                 argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/"Run_R13Adapter.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
+                if mixed:argv+=["-Lut",lut]
                 print("Running:",route,flush=True)
                 row["process"]=rb.run_process(argv,root,case/"runtime.log",850,cancel)
                 log=(case/"runtime.log").read_text(encoding="utf-8",errors="replace")
@@ -141,7 +157,7 @@ def main():
                 if len(want)!=n or Fraction(video(before)["avg_frame_rate"])!=Fraction(video(after)["avg_frame_rate"]):
                     raise ValueError("HDR Expand cadence differs")
                 expected=copy.deepcopy(before)
-                ev=video(expected);ev.update(width=2196,height=1460,sample_aspect_ratio="1:1")
+                ev=video(expected);ev.update(width=1444 if mixed else 2196,height=944 if mixed else 1460,sample_aspect_ratio="1:1")
                 row["media"]=verify(expected,after,hdr_to_sdr=not preserve)
                 row["media"].update(verify_packets(before,after,sp,dp))
                 if video(after).get("field_order")!="progressive":raise ValueError("output is not progressive")
@@ -167,7 +183,7 @@ def main():
             # Do not traverse SVP junctions, real dependencies or media.
             for f in root.glob("*"):
                 if f.is_file() and f.suffix in {".json",".log",".txt"}:z.write(f,f.name)
-            for route in ROUTES:
+            for route in routes:
                 case=root/route
                 if case.is_dir():
                     for f in case.glob("*"):

@@ -3,7 +3,8 @@
     [string]$Root,
     [string]$InputFile,
     [string]$Ffmpeg,
-    [ValidateSet('r13-hlg-pc-preserve','r13-hlg-tv-sdr')][string]$ExpectRoute
+    [string]$Lut='',
+    [ValidateSet('r13-hlg-pc-preserve','r13-hlg-tv-sdr','r13-hlg-mixed-sdr')][string]$ExpectRoute
 )
 $ErrorActionPreference='Stop'
 $source=Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs'
@@ -12,4 +13,4 @@ $env:FGS_S4_GPU_BORDER='1'
 Remove-Item Env:FGS_S4_GPU_FFMPEG -ErrorAction SilentlyContinue
 Remove-Item Env:FGS_RL_R07_HWD_PRODUCTION -ErrorAction SilentlyContinue
 Remove-Item Env:FGS_RL_R07_HWD_DIAGNOSTIC -ErrorAction SilentlyContinue
-[RouteRuntimeAdapter]::Run((Resolve-Path -LiteralPath $Exe).Path,$Root,$InputFile,$Ffmpeg,'','',$ExpectRoute)
+[RouteRuntimeAdapter]::Run((Resolve-Path -LiteralPath $Exe).Path,$Root,$InputFile,$Ffmpeg,'',$Lut,$ExpectRoute)

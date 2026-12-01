@@ -286,9 +286,9 @@ namespace FilmGrainStudioPreview
                         "scale="+width.ToString(CultureInfo.InvariantCulture)+":"+height.ToString(CultureInfo.InvariantCulture)+":flags=bicubic"+
                         (!media.IsHdr?"":fullRange?":in_range=full:out_range=full":":in_range=limited:out_range=limited")+",format=yuv420p10le",
                         "-f","rawvideo",frame};
-                    ApplyExpandPreviewFilter(ffArgs,expandPreview);
+                    if(!sdrBorder)ApplyExpandPreviewFilter(ffArgs,expandPreview);
                     string sdrFilter="",sdrDevice="";
-                    if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice);
+                    if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview);
                     else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(ffArgs,media,width,height,parity);
                     else if(sdr601Preview && expandPreview==null) sdrFilter=ApplySdr601OrDefaultPreview(ffArgs,media,width,height,parity);
                     // Start both independent FFmpeg decoders before waiting for
@@ -387,7 +387,7 @@ namespace FilmGrainStudioPreview
                             "--film-focus-x",FilmBorderFramingCore.N(FilmBorderFramingCore.Parse(config.Get(FilmBorderFramingCore.FocusXKey),0.5,0,1)),
                             "--film-focus-y",FilmBorderFramingCore.N(FilmBorderFramingCore.Parse(config.Get(FilmBorderFramingCore.FocusYKey),0.5,0,1)),
                             "--film-zoom",FilmBorderFramingCore.N(FilmBorderFramingCore.Parse(config.Get(FilmBorderFramingCore.ZoomKey),1,1,3))});
-                        AddExpandPreviewArguments(args,expandPreview,expandPx);
+                        AddExpandPreviewArguments(args,expandPreview,expandPx,!sdrBorder);
                     }
                     if (plateCycle>0) args.AddRange(new[]{"--plate-cycle",plateCycle.ToString("0.#########",CultureInfo.InvariantCulture)});
                     // grav1synth advances AV1 grain seeds per output frame. Use the
@@ -594,9 +594,9 @@ namespace FilmGrainStudioPreview
                         "-ss", seconds.ToString("0.######",CultureInfo.InvariantCulture), "-i", input,
                         "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1", "-vf", filter,
                         "-f", "rawvideo", frame };
-                    ApplyExpandPreviewFilter(fargs,expandPreview);
+                    if(!sdrBorder)ApplyExpandPreviewFilter(fargs,expandPreview);
                     string sdrFilter="",sdrDevice="";
-                    if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(fargs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice);
+                    if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(fargs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview);
                     else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(fargs,media,width,height,parity);
                     else if(sdr601Preview && expandPreview==null) sdrFilter=ApplySdr601OrDefaultPreview(fargs,media,width,height,parity);
                     var decodeLog=new StringBuilder();
@@ -622,7 +622,7 @@ namespace FilmGrainStudioPreview
                          "--film-focus-y",FilmBorderFramingCore.N(focusY),
                          "--film-zoom",FilmBorderFramingCore.N(zoom),
                          "--border-choices-file",choices};
-                    AddExpandPreviewArguments(args,expandPreview,expandPx);
+                    AddExpandPreviewArguments(args,expandPreview,expandPx,!sdrBorder);
                     if(duration>0)args.AddRange(new[]{"--video",input,"--ffmpeg",ffmpeg,"--duration",
                         Math.Min(86400,duration).ToString("0.######",CultureInfo.InvariantCulture)});
                     AddPicturePreviewArguments(args,sdrFilter,sdrDevice);
@@ -787,15 +787,18 @@ namespace FilmGrainStudioPreview
         // Reuse the production tone mapper, including its existing capability decision.
         // The native viewer already accepts these same picture arguments for every seek.
         private static string PrepareHdrSdrBorderPreview(List<string> args,string ffmpeg,string input,MediaProbeInfo media,
-            string tone,string settings,int width,int height,out string device)
+            string tone,string settings,int width,int height,out string device,ExpandPreviewPlan expand=null)
         {
             var hdr=SharedHdrPreprocessCore.BuildTunedToSdr(input,"-",media,tone,false,"",settings);
             string notice;
             var selected=SharedHdrPreprocessCore.SelectTunedAutomatic(ffmpeg,hdr,tone,out notice,settings:settings);
-            return ApplyHdrSdrBorderPreview(args,selected,width,height,out device);
+            return ApplyHdrSdrBorderPreviewPicture(args,selected,width,height,out device,expand);
         }
 
         private static string ApplyHdrSdrBorderPreview(List<string> args,IList<string> selected,int width,int height,out string device)
+        {return ApplyHdrSdrBorderPreviewPicture(args,selected,width,height,out device,null);}
+
+        private static string ApplyHdrSdrBorderPreviewPicture(List<string> args,IList<string> selected,int width,int height,out string device,ExpandPreviewPlan expand)
         {
             int vf=-1,init=-1;
             for(int i=0;i<selected.Count-1;i++) {
@@ -804,7 +807,8 @@ namespace FilmGrainStudioPreview
             }
             if(vf<0 || !selected[vf+1].Contains("setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"))
                 throw new InvalidOperationException("HDR to SDR preview filter is missing the production SDR output signal.");
-            string filter=selected[vf+1]+",scale="+width.ToString(CultureInfo.InvariantCulture)+":"+
+            string filter=expand!=null && expand.Filter.Length!=0?selected[vf+1]+","+expand.Filter:
+                selected[vf+1]+",scale="+width.ToString(CultureInfo.InvariantCulture)+":"+
                 height.ToString(CultureInfo.InvariantCulture)+":flags=bicubic:in_range=tv:out_range=tv,format=yuv420p10le";
             device="";
             if(init>=0) {
@@ -812,8 +816,9 @@ namespace FilmGrainStudioPreview
                 if(!spec.StartsWith("vulkan=hdrvk:",StringComparison.Ordinal))
                     throw new InvalidOperationException("Unexpected HDR preview Vulkan device.");
                 device="vulkan=vk:"+spec.Substring("vulkan=hdrvk:".Length);
-                args.InsertRange(0,new[]{"-init_hw_device",device,"-filter_hw_device","vk"});
             }
+            else if(expand!=null)device=expand.Device;
+            if(device.Length!=0)args.InsertRange(0,new[]{"-init_hw_device",device,"-filter_hw_device","vk"});
             int at=args.IndexOf("-vf");
             if(at<0||at+1>=args.Count)throw new InvalidOperationException("Preview filter argument missing.");
             args[at+1]=filter;
@@ -919,13 +924,13 @@ namespace FilmGrainStudioPreview
                 args.InsertRange(0,new[]{"-init_hw_device",plan.Device,"-filter_hw_device","vk"});
         }
 
-        private static void AddExpandPreviewArguments(List<string> args,ExpandPreviewPlan plan,int pixels)
+        private static void AddExpandPreviewArguments(List<string> args,ExpandPreviewPlan plan,int pixels,bool picture=true)
         {
             if(plan==null)return;
             args.AddRange(new[]{"--film-expand-px",pixels.ToString(CultureInfo.InvariantCulture),
                 "--film-expand-sar",(plan.SarNum/(double)plan.SarDen).ToString("0.########",CultureInfo.InvariantCulture)});
-            if(plan.Filter.Length!=0)args.AddRange(new[]{"--picture-filter",plan.Filter});
-            if(plan.Device.Length!=0)args.AddRange(new[]{"--picture-device",plan.Device});
+            if(picture&&plan.Filter.Length!=0)args.AddRange(new[]{"--picture-filter",plan.Filter});
+            if(picture&&plan.Device.Length!=0)args.AddRange(new[]{"--picture-device",plan.Device});
             if(plan.PlateFilter.Length!=0)args.AddRange(new[]{"--picture-plate-filter",plan.PlateFilter});
         }
 
@@ -950,13 +955,11 @@ namespace FilmGrainStudioPreview
                 CinematicFramePlan frame;
                 ResizePlan resize;
                 string reason;
-                if(!CinematicFrameCore.TryBuild(media,state,out frame,out reason) ||
-                    !ResizeCore.TryBuild(media,state,frame,out resize,out reason))
-                    throw new ArgumentException(reason);
                 bool preserve;string policyError;
                 if(!TryGetHdrColorPreview(media,out preserve,out policyError))throw new ArgumentException(policyError);
-                if(media.IsHdr && !preserve && (resize.Enabled || frame.Filter.Length!=0))
-                    throw new ArgumentException(UiText("HDR 转 SDR 外扩目前要求保持原画面几何。","HDR-to-SDR Expand Canvas currently requires unchanged picture geometry."));
+                if(!CinematicFrameCore.TryBuild(media,state,out frame,out reason) ||
+                    !ResizeCore.TryBuild(media,state,frame,out resize,out reason,media.IsHdr&&preserve))
+                    throw new ArgumentException(reason);
                 FilmBorderChoice choice;
                 string choiceError;
                 var border=new FilmBorderEncodingCore.Plan { ExpandThickness=FilmBorderExpandCanvasCore.DefaultThickness };

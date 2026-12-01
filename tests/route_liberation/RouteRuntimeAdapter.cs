@@ -385,7 +385,35 @@ public static class RouteRuntimeAdapter {
                     var av=new List<string>((IList<string>)Read(bobMixedReq,"PixelGrainEncodeArguments"));
                     CheckR12Graph(av,"r12-mixed-bob");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{bobMixedReq});}
-                Set(m,"FieldOrder","progressive");state["FG_SVP_INTERPOLATE"]="1";
+                // Real output-domain HDR tone conversion, geometry, correction and CPU LUT graph.
+                Set(m,"FieldOrder","progressive");Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");Set(m,"ColorTransfer","arib-std-b67");Set(m,"ColorRange","tv");
+                state["FG_SVP_INTERPOLATE"]="0";state["FG_HDR_POLICY"]="SDR";state["FG_TONEMAP_ALGO"]="hable";
+                object[] hdrMixed={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,hdrMixed),"R13c HDR mixed Expand prepare: "+hdrMixed[6]);
+                object hdrMixedReq=Read(hdrMixed[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(hdrMixedReq,"PixelGrainEncodeArguments"));
+                    CheckR12Graph(av,"r13-hlg-mixed-sdr");
+                    var cpu=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedToSdr",7).Invoke(null,new object[]{input,"-",m,"hable",false,"",""});
+                    var gpu=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedGpuArguments",3).Invoke(null,new object[]{cpu,"","hable"});
+                    object frame=New("MainForm+ExpandPreviewPlan");
+                    Set(frame,"Filter","format=yuv420p10le,hwupload,libplacebo=w=1280:h=720:format=yuv420p10le,hwdownload,format=yuv420p10le,crop=w=1264:h=696:x=8:y=12:exact=1");
+                    Set(frame,"Device","vulkan=vk:");
+                    foreach(var tone in new[]{cpu,gpu}){
+                        var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeEncodeArguments",7).Invoke(null,new object[]{av,tone,false,0.08,0.32,"",true});
+                        CheckR12Graph(merged,"r13-hlg-mixed-sdr");
+                        string graph=merged[merged.IndexOf("-filter_complex")+1];
+                        HdrRequire(graph.IndexOf(tone[tone.IndexOf("-vf")+1],StringComparison.Ordinal)<graph.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal)&&graph.Contains("setpts=PTS-STARTPTS+0.32/TB[vout]"),"R13c tone before resize and preserved delay");
+                        var fargs=new List<string>{"-i",input,"-vf","old","-f","rawvideo","frame.yuv"};
+                        object[] pp={fargs,tone,1264,696,"",frame};
+                        string picture=(string)Static("MainForm","ApplyHdrSdrBorderPreviewPicture",6).Invoke(null,pp);
+                        HdrRequire(picture==tone[tone.IndexOf("-vf")+1]+","+Read(frame,"Filter")&&fargs.FindAll(x=>x=="-init_hw_device").Count==1&&fargs[fargs.IndexOf("-vf")+1]==picture,"R13c preview tone + exact crop and one device");
+                    }
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{hdrMixedReq});}
+                state["FG_LUT_PROCESSING_MODE"]="GPU";object[] hdrGpu={root,m,state,false,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,hdrGpu),"R13c unsupported GPU LUT guard");
+                Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");Set(m,"ColorRange","tv");
+                state["FG_HDR_POLICY"]="AUTO";state["FG_SVP_INTERPOLATE"]="1";
                 state["FG_LUT_PROCESSING_MODE"]="GPU";object[] gpuLut={root,input,m,state,caps,null,""};
                 HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,gpuLut),"R12d unsupported GPU LUT must not silently fall back");
                 state.Remove("FG_LUT_PATH");state.Remove("FG_LUT_STRENGTH");state.Remove("FG_LUT_PROCESSING_MODE");state["FG_COLOR_ENABLED"]="0";state["FG_RESIZE_MODE"]="OFF";
@@ -1339,8 +1367,8 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"SvpAnalyse","ENCODEGUI");Set(snapshot,"SvpAlgo","13");
         Set(snapshot,"SvpSceneMode","0");Set(snapshot,"SvpMaskArea","100");
     }
-    static bool R13Hdr(string route){return route=="r13-hlg-pc-preserve"||route=="r13-hlg-tv-sdr";}
-    static bool R12Mixed(string route){return route=="r12-mixed-bob"||route=="r12-mixed-svp";}
+    static bool R13Hdr(string route){return route=="r13-hlg-pc-preserve"||route=="r13-hlg-tv-sdr"||route=="r13-hlg-mixed-sdr";}
+    static bool R12Mixed(string route){return route=="r12-mixed-bob"||route=="r12-mixed-svp"||route=="r13-hlg-mixed-sdr";}
     static bool R12601(string route){return route=="r12-601-tv"||route=="r12-601-pc";}
     static bool R12Field(string route){return route=="r12-bob-cuda"||route=="r12-bob-vulkan"||route=="r12-bob-w3fdif"||route=="r12-mixed-bob";}
     static bool R12Temporal(string route){return R12Field(route)||route=="r12-svp"||route=="r12-ai"||route=="r12-mixed-svp";}
@@ -1436,7 +1464,7 @@ public static class RouteRuntimeAdapter {
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         string gradeDefaults=gradeDigital&&!hdrDigital?SdrGradeDefaults(media):"";
         string gradeRange=gradeDigital&&!hdrDigital?SdrGradeRange(media):"tv";
-        if(hdr&&!r03&&!hdrDigital&&!r09&&!r10&&!r11&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
+        if(hdr&&!r03&&!hdrDigital&&!r09&&!r10&&!r11&&!r12Mixed&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
         if(r03&&(String.IsNullOrEmpty(plate)||String.IsNullOrEmpty(lut)))throw new ArgumentException("R03 grade requires both assets");
         object hw=New("HardwareCapabilityRequest");
         Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
@@ -1734,6 +1762,7 @@ public static class RouteRuntimeAdapter {
                         if(expectRoute.EndsWith("-sdr")){
                             int tone=hdrGraph.IndexOf("libplacebo=tonemapping=hable:",StringComparison.Ordinal);
                             HdrRequire(tone>=0&&tone<hdrGraph.IndexOf(R12PictureBoundary,StringComparison.Ordinal)&&
+                                (!r12Mixed||tone<hdrGraph.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal))&&
                                 hdrGraph.Split(new[]{"libplacebo=tonemapping=hable:"},StringSplitOptions.None).Length==2,
                                 "R13 actual Vulkan Hable conversion exactly once before Expand");
                         }else HdrRequire(!hdrGraph.Contains("libplacebo=tonemapping=")&&!hdrGraph.Contains("tonemap=tonemap="),"R13 Preserve has no tone mapper");

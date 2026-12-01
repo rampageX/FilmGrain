@@ -49,8 +49,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $ps = 'tests/route_liberation/Start_RL_R13b_K9M3.ps1'
-          $cmd = 'tests/route_liberation/Start_RL_R13b_K9M3.cmd'
+          $ps = 'tests/route_liberation/Start_RL_R13c_V4K8.ps1'
+          $cmd = 'tests/route_liberation/Start_RL_R13c_V4K8.cmd'
           $tokens=$null; $errors=$null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $ps).Path,[ref]$tokens,[ref]$errors)
           if($errors){throw ($errors | Out-String)}
@@ -92,7 +92,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R13b_Contract_Results
+          name: FGS_RL_R13c_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare matching executable and complete source
@@ -101,22 +101,22 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R13b PC HDR and HDR to SDR Expand acceptance candidate; GPU NOT_RUN') | Set-Content -LiteralPath RL_R13b_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R13b_K9M3_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R13c HDR to SDR mixed Expand acceptance candidate; GPU NOT_RUN') | Set-Content -LiteralPath RL_R13c_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R13c_V4K8_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R13b_K9M3.exe'
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R13b_K9M3.ps1 -Destination .
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R13b_K9M3.cmd -Destination .
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R13c_V4K8.exe'
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R13c_V4K8.ps1 -Destination .
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R13c_V4K8.cmd -Destination .
       - name: Upload acceptance executable, launcher and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R13b_K9M3_Test_and_Source
+          name: FGS_RL_R13c_V4K8_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R13b_K9M3.exe
-            FGS_RL_R13b_K9M3_Full_Source.zip
-            RL_R13b_CI_PROOF.txt
-            Start_RL_R13b_K9M3.ps1
-            Start_RL_R13b_K9M3.cmd
+            FilmGrain_Studio_RL_R13c_V4K8.exe
+            FGS_RL_R13c_V4K8_Full_Source.zip
+            RL_R13c_CI_PROOF.txt
+            Start_RL_R13c_V4K8.ps1
+            Start_RL_R13c_V4K8.cmd
             tests/route_liberation/r13_hdr_expand.py
             tests/route_liberation/r10_plate_eof.py
             tests/route_liberation/r11b_border_accept.py

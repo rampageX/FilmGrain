@@ -424,14 +424,15 @@ namespace FilmGrainStudioPreview
                 bool expandGeometryChanged=expand && (resize.Enabled || frame.Filter.Length!=0);
                 bool expandPlainSdr=expand && !info.IsHdr && !grainEnabled;
                 bool expandHdrSdr=expand && filmBorder.SdrFromHdr;
-                if(expandHdrSdr && expandGeometryChanged)
-                {reason="HDR-to-SDR Expand Canvas currently requires unchanged picture geometry.";return false;}
+                // After tone mapping, reuse the accepted SDR processed-picture geometry and CPU LUT.
                 bool expandTemporal=expand && (interpolate || info.IsInterlaced) &&
                     FilmBorderEncodingCore.ExpandTemporalEligible(info,state,interpolate,fgb02);
                 // Extend only the processed-picture Expand route; existing Classic aperture mapping stays unchanged.
                 bool s4TemporalExpandEffects=expandTemporal && !grainEnabled && !info.IsHdr &&
                     G04cLutCore.RangeCode(info)=="tv" && string.IsNullOrEmpty(preprocessing) &&
                     (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
+                bool s4SdrExpandEffects=s4TemporalExpandEffects || (expandHdrSdr && !grainEnabled &&
+                    string.IsNullOrEmpty(preprocessing) && (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU")));
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
                     ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr) &&
                     ((!h264 || s4SdrPlate) || expandPlainSdr) && (!interpolate || fgb02) &&
@@ -440,8 +441,8 @@ namespace FilmGrainStudioPreview
                         frame.ActiveWidth == info.Width && frame.ActiveHeight == info.Height)) &&
                     (expand && !grainEnabled || FilmBorderEncodingCore.ValidDimensions(info.Width, info.Height)) && ParseFps(fps) > 0 &&
                     (string.IsNullOrEmpty(preprocessing) || (s4SdrPlate && PreprocessingCore.IsOnlyBilateral(state,preprocessing))) &&
-                    ((string.IsNullOrEmpty(colorFilter) || s4SdrPlate || s4HdrGrade || s4TemporalExpandEffects) || (expand && colorFilter==resize.Prefix)) &&
-                    (string.IsNullOrEmpty(lutCompatName) || s4SdrPlate || s4TemporalExpandEffects) && string.IsNullOrEmpty(subtitleFilter) &&
+                    ((string.IsNullOrEmpty(colorFilter) || s4SdrPlate || s4HdrGrade || s4SdrExpandEffects) || (expand && colorFilter==resize.Prefix)) &&
+                    (string.IsNullOrEmpty(lutCompatName) || s4SdrPlate || s4SdrExpandEffects) && string.IsNullOrEmpty(subtitleFilter) &&
                     pixelPercent == 100;
                 if(filmBorder!=null && filmBorder.HdrFullRange && !s4GpuBorder)
                 {reason="PC HDR Overlay requires the existing S4 Vulkan/CUDA route; no CPU border fallback.";return false;}
@@ -619,7 +620,7 @@ namespace FilmGrainStudioPreview
                 {
                     if (s4GpuBorder)
                         filter = FilmBorderEncodingCore.AppendGpuFilter(
-                            expand ? (s4TemporalExpandEffects && !string.IsNullOrEmpty(lutCompatName) ?
+                            expand ? (s4SdrExpandEffects && !string.IsNullOrEmpty(lutCompatName) ?
                                 FilmBorderEncodingCore.ExpandGpuLutPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal,EscapeFilterPath(lutCompatName),lutOpacity) :
                                 FilmBorderEncodingCore.ExpandGpuPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal)) :
                             "[0:v:0]" + deinterlaceFilter + fpsFilter + (s4Gpu4k30 ? "fps=30," : "fps=" + fps + ",") +
@@ -2354,6 +2355,10 @@ vec4 hook() {
             Read(state,"FG_COLOR_ENABLED")!="1"&&!ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive&&
             (String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0")&&Read(state,"FG_SUBTITLE")!="1";}
 
+        private static bool ExpandHdrSdrPicture(IDictionary<string,string> state)
+        {return !SharedGrainCore.IsEnabled(state)&&!PreprocessingCore.Enabled(state)&&Read(state,"FG_SUBTITLE")!="1"&&
+            (String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0"||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU");}
+
         // Admit only the existing no-grain HEVC SDR producer/bob picture contract.
         // Color/effects/geometry and actual device checks remain in the production graph.
         internal static bool ExpandTemporalEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu)
@@ -2409,8 +2414,8 @@ vec4 hook() {
             if(media.IsHdr && !hdrPreserve)
             {
                 if(!CanHdrSdrOverlay(media,interpolating,thickness) &&
-                    !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)) && ExpandPlainPicture(state)))
-                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC and grain/Resize/color/LUT/subtitles off.";return false;}
+                    !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)) && ExpandHdrSdrPicture(state)))
+                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, grain/preprocessing/subtitles off and CPU LUT if selected.";return false;}
                 plan.SdrFromHdr=true;
                 // This is the existing SDR software Overlay compositor, not the HDR GPU border.
                 plan.GpuRaw=null;
