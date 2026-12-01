@@ -15,25 +15,78 @@ import uuid
 import zipfile
 import route_benchmark as rb
 from runtime_batch import review_output, visual_status
-from runtime_smoke import probe, video, known_sar, packets, packet_timeline, verify_packets, sdr_grade_defaults
+from runtime_smoke import probe, video, known_sar, packets, packet_timeline, verify_packets, sdr_grade_defaults, sdr_grade_range
 from r13_hdr_expand import strict_open, yes_no, write_lut
 from r12_mixed_601 import canvas
 
 HERE=Path(__file__).resolve().parent
 ROUTES=("r15-hdr-mixed-preserve","r15-hdr-digital-preserve","r15-sdr-digital","r15-hdr-digital-sdr")
+PC_ROUTES=("r15-hdr-pc-mixed-preserve","r15-hdr-pc-digital-preserve","r15-sdr-pc-digital")
+MIXED=(ROUTES[0],PC_ROUTES[0])
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
 def write(path,obj):
     path.write_text(json.dumps(obj,indent=2,ensure_ascii=False),encoding="utf-8")
 
-def signal(info,kind):
+def signal(info,kind,allow_pc=False,require_pc=False):
     v=video(info)
     if kind=="hdr":
-        if v.get("color_transfer") not in ("smpte2084","arib-std-b67") or any(v.get(k)!=x for k,x in {"color_space":"bt2020nc","color_primaries":"bt2020","color_range":"tv"}.items()):
-            raise ValueError("HDR Preserve group requires BT.2020 TV PQ or HLG")
+        ranges=("tv","pc") if allow_pc else ("tv",)
+        if v.get("color_transfer") not in ("smpte2084","arib-std-b67") or any(v.get(k)!=x for k,x in {"color_space":"bt2020nc","color_primaries":"bt2020"}.items()) or v.get("color_range") not in ranges:
+            raise ValueError("HDR Preserve group requires BT.2020 PQ or HLG and the requested range")
+        if require_pc and v.get("color_range")!="pc":raise ValueError("PC fixture not present")
     else:
-        return sdr_grade_defaults(v)
+        if require_pc and sdr_grade_range(v)!="pc":raise ValueError("PC fixture not present")
+        return sdr_grade_defaults(v,allow_pc=allow_pc)
     return ""
+
+def pc_fixture_cmd(source,target,ffmpeg,info,kind):
+    signal(info,kind,allow_pc=True)
+    v=video(info)
+    if (v.get("color_range") if kind=="hdr" else sdr_grade_range(v))!="tv":
+        raise ValueError("range conversion requires TV input")
+    trc=v["color_transfer"] if kind=="hdr" else "bt709"
+    matrix="2020_ncl" if kind=="hdr" else "709"
+    prim="2020" if kind=="hdr" else "709"
+    vf="zscale=matrixin="+matrix+":matrix="+matrix+":primariesin="+prim+":primaries="+prim+":transferin="+trc+":transfer="+trc+":rangein=limited:range=full:dither=none,format=yuv420p10le"
+    # Retain field semantics when explicitly signalled; the production route will
+    # decide actual support. Do not deinterlace or force square pixels / CFR.
+    if v.get("field_order") in ("tt","bt"):vf+=",setfield=tff"
+    elif v.get("field_order") in ("bb","tb"):vf+=",setfield=bff"
+    return [str(ffmpeg),"-hide_banner","-nostdin","-n","-copyts","-i",str(source),"-map","0:v:0","-map","0:a?","-vf",vf,
+            "-c:v","ffv1","-level","3","-pix_fmt","yuv420p10le","-fps_mode:v","passthrough",
+            "-color_range","pc","-colorspace","bt2020nc" if kind=="hdr" else "bt709","-color_primaries","bt2020" if kind=="hdr" else "bt709","-color_trc",trc,"-c:a","copy",str(target)]
+
+def frame_fields(path,ffprobe):
+    result=subprocess.run([str(ffprobe),"-v","error","-select_streams","v:0","-show_frames","-show_entries","frame=interlaced_frame,top_field_first","-of","json",str(path)],capture_output=True,check=True,timeout=300)
+    return [(int(x.get("interlaced_frame",0)),int(x.get("top_field_first",0)) if int(x.get("interlaced_frame",0)) else 0) for x in json.loads(result.stdout)["frames"]]
+
+def prepare_pc(source,kind,root,ffmpeg,ffprobe):
+    before=probe(source,ffprobe);v=video(before)
+    signal(before,kind,allow_pc=True)
+    range_code=v.get("color_range") if kind=="hdr" else sdr_grade_range(v)
+    if range_code=="pc":
+        return source,{"mode":"existing-pc","original":str(source),"sha256":rb.sha256(source)}
+    target=root/("pc-"+kind+".mkv")
+    evidence=root/("pc-"+kind+"-evidence");evidence.mkdir(exist_ok=True)
+    write(evidence/"source_probe.json",before)
+    sp=packets(source,ffprobe);write(evidence/"source_packets.json",sp)
+    argv=pc_fixture_cmd(source,target,ffmpeg,before,kind)
+    write(evidence/"command.json",argv)
+    with (evidence/"conversion.log").open("wb") as log:
+        subprocess.run(argv,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600,shell=False)
+    after=probe(target,ffprobe);dp=packets(target,ffprobe);w=video(after)
+    write(evidence/"fixture_probe.json",after);write(evidence/"fixture_packets.json",dp)
+    signal(after,kind,allow_pc=True,require_pc=True)
+    if (v["width"],v["height"],known_sar(v) or 1,v.get("nb_read_frames"))!=(w["width"],w["height"],known_sar(w) or 1,w.get("nb_read_frames")):
+        raise ValueError("PC fixture geometry, SAR or frames changed")
+    if kind=="hdr" and v["color_transfer"]!=w["color_transfer"]:raise ValueError("PC fixture transfer changed")
+    fields=frame_fields(source,ffprobe);after_fields=frame_fields(target,ffprobe)
+    if fields!=after_fields:raise ValueError("PC fixture decoded field flags changed")
+    result=verify_packets(before,after,sp,dp)
+    info=dict(result,mode="TV-to-PC-zscale-lossless",original=str(source),original_sha256=rb.sha256(source),fixture=str(target),sha256=rb.sha256(target),fields="PASS")
+    write(root/("pc-"+kind+"-verified.json"),info)
+    return target,info
 
 def geometry(v,mixed):
     w,h=v["width"],v["height"]
@@ -49,15 +102,15 @@ def geometry(v,mixed):
 
 def validate(before,after,sp,dp,route,name):
     a,b=video(before),video(after)
-    if (b["width"],b["height"])!=geometry(a,route==ROUTES[0]):
-        raise ValueError("output geometry differs: expected "+str(geometry(a,route==ROUTES[0])))
-    sar=1 if route==ROUTES[0] else known_sar(a) or 1
+    if (b["width"],b["height"])!=geometry(a,route in MIXED):
+        raise ValueError("output geometry differs: expected "+str(geometry(a,route in MIXED)))
+    sar=1 if route in MIXED else known_sar(a) or 1
     if known_sar(b)!=sar:raise ValueError("output SAR differs")
     if b.get("codec_name")!="hevc" or b.get("pix_fmt") not in ("yuv420p10le","p010le"):
         raise ValueError("HEVC Main10 output required")
     if a.get("nb_read_frames")!=b.get("nb_read_frames") or not a.get("nb_read_frames"):
         raise ValueError("frame count differs")
-    tags={k:a.get(k) for k in SDR} if route.endswith("-preserve") else SDR
+    tags={k:a.get(k) for k in SDR} if route.endswith("-preserve") else dict(SDR,color_range="pc" if route in PC_ROUTES else "tv")
     if any(b.get(k)!=x for k,x in tags.items()):raise ValueError("output signal differs: "+str(tags))
     if b.get("field_order")!="progressive":raise ValueError("output not progressive")
     for info,ps in ((before,sp),(after,dp)):
@@ -66,7 +119,7 @@ def validate(before,after,sp,dp,route,name):
             raise ValueError("video packet count or monotonic PTS differs")
     if [s.get("codec_name") for s in before["streams"] if s["codec_type"]=="audio"]!=[s.get("codec_name") for s in after["streams"] if s["codec_type"]=="audio"]:
         raise ValueError("audio codec differs")
-    if "_EXPNAT" not in name or ("_FG_DG55" in name)!=(route!=ROUTES[0]):
+    if "_EXPNAT" not in name or ("_FG_DG55" in name)!=(route not in MIXED):
         raise ValueError("output name differs")
     return dict(verify_packets(before,after,sp,dp),geometry="PASS",signal="PASS",frames="PASS",codec="PASS")
 
@@ -80,7 +133,18 @@ def self_test():
         try:signal({"streams":[dict(v,color_range=x)]},"hdr")
         except ValueError:pass
         else:raise AssertionError("incorrect HDR range admitted")
-    print("PASS R15 independent signal/geometry self-test")
+    assert signal({"streams":[dict(v,color_range="pc")]},"hdr",allow_pc=True,require_pc=True)==""
+    s={"codec_type":"video","width":720,"height":480,"color_range":"pc","pix_fmt":"yuv420p","sample_aspect_ratio":"8:9"}
+    assert signal({"streams":[s]},"sdr",allow_pc=True,require_pc=True).startswith("setparams=")
+    for kind,source in (("hdr",v),("hdr",dict(v,color_transfer="smpte2084")),("sdr",dict(s,color_range="tv"))):
+        cmd=pc_fixture_cmd("input","output","ffmpeg",{"streams":[source]},kind)
+        vf=cmd[cmd.index("-vf")+1]
+        assert "rangein=limited:range=full" in vf and "setsar" not in vf and cmd[cmd.index("-color_range")+1]=="pc"
+        assert cmd[cmd.index("-c:a")+1]=="copy" and cmd[cmd.index("-fps_mode:v")+1]=="passthrough"
+    wrapper=(HERE/"Run_R15bAdapter.ps1").read_text(encoding="utf-8-sig")
+    m=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
+    assert m and tuple(re.findall(r"'([^']+)'",m.group(1)))==PC_ROUTES
+    print("PASS R15 independent signal/geometry and PC fixture plan self-test")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -88,27 +152,32 @@ def main():
         p.add_argument("--"+k,type=Path)
     p.add_argument("--signal",choices=("hdr","sdr"))
     p.add_argument("--self-test",action="store_true")
+    p.add_argument("--pc-batch",action="store_true")
+    p.add_argument("--require-pc",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if a.check_asset:
         try:
             ffprobe=a.ffmpeg.with_name("ffprobe.exe" if os.name=="nt" else "ffprobe")
             data=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_streams","-show_format","-of","json",str(a.check_asset)],capture_output=True,check=True,timeout=30).stdout)
-            print("[Signal]",signal(data,a.signal));return 0
+            print("[Signal]",signal(data,a.signal,allow_pc=a.pc_batch,require_pc=a.require_pc));return 0
         except Exception as exc:print("[Asset]",exc);return 1
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("missing runtime paths")
     exe,ffmpeg=(getattr(a,k).resolve(strict=True) for k in ("candidate","ffmpeg"))
     ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
     proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="ascii").splitlines() if "=" in line)
     if not re.fullmatch(r"[0-9a-f]{40}",proof.get("GitCommit","")) or rb.sha256(exe)!=proof.get("ExecutableSHA256","").lower():raise ValueError("candidate/CI proof mismatch")
-    root=a.out.resolve()/("Results_RL_R15a_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
+    root=a.out.resolve()/(("Results_RL_R15b_" if a.pc_batch else "Results_RL_R15a_")+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
     summary={"schema":1,"commit":proof["GitCommit"],"status":"FAIL","visual":"NOT_RUN","cases":[]}
     cancel=threading.Event()
     try:
         summary["hashes"]={k:rb.sha256(v) for k,v in {"exe":exe,"ffmpeg":ffmpeg,"ffprobe":ffprobe}.items()}
         lut=root/"r15_controlled.cube";write_lut(lut)
+        routes=PC_ROUTES if a.pc_batch else ROUTES
+        pc_prepared={};pc_failed={}
+        inputs=(a.hdr,a.hdr,a.sdr) if a.pc_batch else (a.hdr,a.hdr,a.sdr,a.hdr)
         summary["hashes"]["lut"]=rb.sha256(lut)
-        for route,source in zip(ROUTES,(a.hdr,a.hdr,a.sdr,a.hdr)):
+        for route,source in zip(routes,inputs):
             row={"route":route,"status":"FAIL","visual":"NOT_RUN"};summary["cases"].append(row)
             if source is None:row.update(status="NOT_RUN",reason="source not available");continue
             if route==ROUTES[3] and a.sdr is not None and summary["cases"][-2]["status"]!="PASS":
@@ -117,11 +186,19 @@ def main():
             output=None;src=None
             try:
                 source=source.resolve(strict=True)
+                row["original_source"]=str(source);row["original_sha256"]=rb.sha256(source)
+                if a.pc_batch:
+                    kind="hdr" if route.endswith("-preserve") else "sdr"
+                    if kind in pc_failed:row.update(status="NOT_RUN",reason=pc_failed[kind]);continue
+                    if kind not in pc_prepared:
+                        try:pc_prepared[kind]=prepare_pc(source,kind,root,ffmpeg,ffprobe)
+                        except Exception as exc:pc_failed[kind]="PC fixture preparation: "+repr(exc);raise
+                    source,row["fixture"]=pc_prepared[kind]
                 row["source"]=str(source);row["source_sha256"]=rb.sha256(source)
                 isolated=case/"isolated & ( ) ^ % !";isolated.mkdir()
                 src=isolated/("input"+source.suffix);shutil.copy2(source,src)
-                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/"Run_R15Adapter.ps1","-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
-                if route==ROUTES[0]:argv+=["-Lut",lut]
+                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/("Run_R15bAdapter.ps1" if a.pc_batch else "Run_R15Adapter.ps1"),"-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
+                if route in MIXED:argv+=["-Lut",lut]
                 print("Running:",route,flush=True)
                 row["process"]=rb.run_process(argv,root,case/"runtime.log",850,cancel)
                 outputs=list((isolated/"output").glob("*.mkv"))
@@ -151,7 +228,7 @@ def main():
                     try:write(case/"source_probe.json",probe(src,ffprobe))
                     except Exception as e:row["source_probe_error"]=repr(e)
         states=[r["status"] for r in summary["cases"]]
-        summary["status"]="PASS" if len(states)==4 and all(s=="PASS" for s in states) else "PARTIAL" if "PASS" in states else "FAIL"
+        summary["status"]="PASS" if len(states)==len(routes) and all(s=="PASS" for s in states) else "PARTIAL" if "PASS" in states else "FAIL"
     except KeyboardInterrupt:cancel.set();summary["reason"]="cancelled"
     except Exception as exc:summary["reason"]=repr(exc)
     finally:
