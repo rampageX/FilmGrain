@@ -33,3 +33,6 @@
 - 旧 Deep Dig 专项以原结项和 Deferred 边界为准，不重开 G03b/G07/G08/FGSIM。
 
 每阶段只追加当前结论、待办、必要证据链接；阶段发布后历史日志留 Git 固定版本，活跃卡保持简洁。禁止新分支/PR/Release 除非用户明确授权；遵循 AGENTS 的 Windows CI 和单次集中交付要求。
+
+### 新基线 R15m N6W9（2026-12-01）
+- 已授权新建 `test/route-liberation-r00`，master 保持 `d656f62a71d0ddaab834c310eaad1698527f84a9`。恢复准确 R15m 生产差异，修复 R12 observer 误入并新增真实图/分派正反契约。N6W9 生产提交 `97accf48571b43369a2ffb4c261e2faca689f6df`，Windows CI [46678764520](https://github.com/rampageX/FilmGrain/actions/runs/46678764520) PASS，完整 Artifact 15503577955 SHA256 `20f8355196f54902d65f4e87678042607b5f4a6d3cb258cb30a7cc4bd1c38b9a`；EXE SHA256 `63d23212d9b93420a29a0a84c6a9fed6d3659e1d49c10d522deaeee8b4e8b08c`。后续仅加 R13c UI 驱动和统一启动器，真实 MainForm/真实探测/原有 GPU 渲染器，隔离配置，不重复 R13c 编码。R15m 与 R13c GPU/UI NOT_RUN；通过 Windows 驱动编译与绑定检查后集中交付，唯一下一步为实机验收。

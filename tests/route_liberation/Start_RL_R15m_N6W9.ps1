@@ -76,7 +76,7 @@ $cached=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'video.*'} | Fo
 $hdrDefaults=@((Join-Path $benchmark '1080p HLG 50 30s HEVC.mp4'),(Join-Path 'E:\EnCoder\FilmGrain_Studio\RouteBenchmarkResults' 'R04_inputs_1830254de72b\hlg.mkv'))+$cached
 $hdrAsset='';$sdrAsset=''
 try{$hdrAsset=Resolve-Asset -Key 'video.hdr.expand' -Explicit $Hdr -Defaults $hdrDefaults -Check {Test-SignalAsset $args[0] 'hdr'} -Title 'Select HDR PQ or HLG BT.2020 PC/TV' -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.m2ts;*.avi;*.webm;*.vob;*.mpg|All files|*.*' -Initial $benchmark}catch{Write-Warning ('HDR group unavailable: '+$_.Exception.Message)}
-$argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proof',$proof,'--grade-hdr-sub-batch')
+$argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proof',$proof,'--grade-hdr-sub-batch','--r13c-ui')
 if($hdrAsset){$argv+=@('--hdr',$hdrAsset)}
 & $python @argv
 $rc=$LASTEXITCODE

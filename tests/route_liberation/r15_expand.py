@@ -388,6 +388,7 @@ def main():
     p.add_argument("--pc-batch",action="store_true")
     p.add_argument("--plate-batch",action="store_true")
     p.add_argument("--grade-hdr-sub-batch",action="store_true")
+    p.add_argument("--r13c-ui",action="store_true")
     p.add_argument("--grade-hdr-batch",action="store_true")
     p.add_argument("--grade-digital-batch",action="store_true")
     p.add_argument("--grade-grain-batch",action="store_true")
@@ -401,6 +402,7 @@ def main():
     p.add_argument("--require-pc",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
+    if a.r13c_ui and not a.grade_hdr_sub_batch:p.error("--r13c-ui requires --grade-hdr-sub-batch")
     if sum((a.pc_batch,a.plate_batch,a.r15d_batch,a.subtitle_batch,a.digital_mixed_batch,a.gpu_digital_batch,a.hdr_lut_plate_batch,a.source_lut_batch,a.grade_grain_batch,a.grade_digital_batch,a.grade_hdr_batch,a.grade_hdr_sub_batch))>1:p.error("select one batch")
     if a.resume_hdr and (not a.pc_batch or a.hdr or a.sdr):p.error("--resume-hdr requires --pc-batch without new asset selections")
     if a.check_asset:
@@ -506,8 +508,11 @@ def main():
                 if src is not None and src.exists() and not (case/"source_probe.json").exists():
                     try:write(case/"source_probe.json",probe(src,ffprobe))
                     except Exception as e:row["source_probe_error"]=repr(e)
+        if a.r13c_ui:
+            import r13c_ui
+            summary["cases"].append(r13c_ui.run(exe,a.hdr,ffmpeg,lut,root,cancel))
         states=[r["status"] for r in summary["cases"]]
-        summary["status"]="PASS" if len(states)==len(routes) and all(s=="PASS" for s in states) else "PARTIAL" if "PASS" in states else "FAIL"
+        summary["status"]="PASS" if len(states)==len(routes)+int(a.r13c_ui) and all(s=="PASS" for s in states) else "PARTIAL" if "PASS" in states else "FAIL"
     except KeyboardInterrupt:cancel.set();summary["reason"]="cancelled"
     except Exception as exc:summary["reason"]=repr(exc)
     finally:

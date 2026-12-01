@@ -98,6 +98,17 @@ jobs:
       - name: Build production core
         shell: cmd
         run: call dotnet\build_NET_Preview.bat
+      - name: Compile and bind R13c real UI driver
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /utf8output /target:exe /reference:System.dll /reference:System.Windows.Forms.dll /out:R13cPreviewAudit.exe tests\route_liberation\R13cPreviewAudit.cs
+          if ($LASTEXITCODE -ne 0) { throw 'R13c UI driver compile failed' }
+          & .\R13cPreviewAudit.exe --check (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'R13c UI binding check failed' }
+          python -m py_compile tests/route_liberation/r13c_ui.py tests/route_liberation/r15_expand.py
+          if ($LASTEXITCODE -ne 0) { throw 'R13c UI Python syntax check failed' }
       - name: R13e actual production texture regeneration and retained-stock replay
         shell: powershell
         run: |
@@ -172,6 +183,8 @@ jobs:
           name: FGS_RL_R15m_N6W9_Test_and_Source
           path: |
             FilmGrain_Studio_RL_R15m_N6W9.exe
+            R13cPreviewAudit.exe
+            tests/route_liberation/r13c_ui.py
             FGS_RL_R15m_N6W9_Full_Source.zip
             RL_R15m_CI_PROOF.txt
             Start_RL_R15m_N6W9.ps1
