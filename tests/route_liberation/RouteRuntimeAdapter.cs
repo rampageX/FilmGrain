@@ -1551,21 +1551,21 @@ public static class RouteRuntimeAdapter {
         HdrRequire(av[av.LastIndexOf("-color_range")+1]=="tv"&&av[av.LastIndexOf("-color_trc")+1]==trc&&
             av[av.LastIndexOf("-color_primaries")+1]==prim&&av[av.LastIndexOf("-colorspace")+1]==matrix&&
             g.Contains(":matrix="+(preserve?"2020_ncl":"709")+":primaries="+(preserve?"2020":"709")+":transfer="+trc+":range=limited"),"R15 signal/art/VUI");
-        string prefix=g.Substring(0,picture);
+        string prefix=g.Substring(0,g.IndexOf("[fgsfilm_gpu_video]",StringComparison.Ordinal));
         if(preserve)HdrRequire(!prefix.Contains("libplacebo=tonemapping=")&&!prefix.Contains("tonemap=tonemap="),"R15 Preserve tone mapper prohibited");
         if(route=="r15-hdr-mixed-preserve"){
             int crop=prefix.IndexOf("crop=",StringComparison.Ordinal),cc=prefix.IndexOf("lutyuv=y=",StringComparison.Ordinal),lut=prefix.IndexOf("lut3d=",StringComparison.Ordinal);
             HdrRequire(crop>=0&&cc>crop&&lut>cc&&prefix.Contains("matrixin=bt2020nc:matrix=gbr:rangein=tv:range=pc")&&
-                prefix.Contains("matrixin=gbr:matrix=bt2020nc:rangein=pc:range=tv")&&prefix.EndsWith("hwupload",StringComparison.Ordinal),"R15 HDR mixed geometry/color/LUT order");
+                prefix.Contains("matrixin=gbr:matrix=bt2020nc:rangein=pc:range=tv")&&prefix.EndsWith("hwupload",StringComparison.Ordinal),"R15 HDR mixed geometry/color/LUT order: "+prefix);
         }else if(route=="r15-hdr-digital-preserve"){
             HdrRequire(prefix.Contains("format=yuv420p10le[procbase]")&&prefix.Contains("[yb][alpha10]lut2=c0='64+(x-64)*y/1023':d=10")&&
-                prefix.Contains("[yout][ub][vb]mergeplanes=")&&prefix.EndsWith(",format=p010le,hwupload",StringComparison.Ordinal)&&!prefix.Contains("__FGS_G05D_"),"R15 original HDR luma and chroma");
+                prefix.Contains("[yout][ub][vb]mergeplanes=")&&prefix.EndsWith(",format=p010le,hwupload",StringComparison.Ordinal)&&!prefix.Contains("__FGS_G05D_"),"R15 original HDR luma and chroma: "+prefix);
         }else{
             int shader=prefix.IndexOf(":custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
             string device=av[av.IndexOf("-init_hw_device")+1];
             HdrRequire(shader>=0&&!prefix.Substring(shader).Contains("hwdownload")&&
                 device.Split(new[]{"disable_multiplane=1"},StringSplitOptions.None).Length==2&&
-                device.Split(new[]{"disable_host_image_copy=1"},StringSplitOptions.None).Length==2,"R15 G05d direct Vulkan shader and unique interop flags");
+                device.Split(new[]{"disable_host_image_copy=1"},StringSplitOptions.None).Length==2,"R15 G05d direct Vulkan shader and unique interop flags: "+prefix+" DEVICE="+device);
             if(route=="r15-hdr-digital-sdr"&&merged)
                 HdrRequire((prefix.Contains("libplacebo=tonemapping=")||prefix.Contains("tonemap=tonemap="))&&av.Contains("-copyts"),"R15 actual merged tone and source clock");
         }
