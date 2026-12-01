@@ -1681,7 +1681,7 @@ public static class RouteRuntimeAdapter {
         string g=args[args.IndexOf("-filter_complex")+1];
         int crop=g.IndexOf("crop=",StringComparison.Ordinal),lut=g.IndexOf("lut3d=",StringComparison.Ordinal),
             grain=g.IndexOf(preserve?"[procbase];[procbase]split=3":":custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
-        HdrRequire(crop>=0&&lut>crop&&grain>lut&&!g.Contains("setpts=PTS-STARTPTS,")&&!g.Contains(":lut_type=normalized:"),
+        HdrRequire(crop>=0&&lut>crop&&grain>lut&&!g.Substring(crop,grain-crop).Contains("setpts=PTS-STARTPTS")&&(merged||!g.Contains("setpts=PTS-STARTPTS,"))&&!g.Contains(":lut_type=normalized:"),
             "R15f pre-grain geometry/CPU LUT/source clock: "+g);
         if(preserve)HdrRequire(g.IndexOf("lutyuv=y=",StringComparison.Ordinal)>crop&&g.IndexOf("lutyuv=y=",StringComparison.Ordinal)<lut,"R15f HDR CC before LUT");
         else if(merged&&route.EndsWith("-sdr")){
