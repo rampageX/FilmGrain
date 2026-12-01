@@ -93,25 +93,19 @@ $plate=''
 if($hlg){try{$plate=Resolve-Asset -Key 'plate.1080p' -Explicit $Plate -Defaults @('D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov') -Check {Test-PlateAsset $args[0]} -Title 'Select 1920x1080 Grain Plate' -Filter 'Video|*.mov;*.mkv;*.mp4' -Initial 'D:\Film_Grain\1080p'}catch{Write-Warning ('Plate group unavailable: '+$_.Exception.Message)}}
 function Test-SdrAsset([string]$Asset){
     if(-not (Test-Path -LiteralPath $Asset -PathType Leaf)){return $false}
-    try{
-        $raw=& $probe -v error -select_streams v:0 -show_entries 'stream=width,height,pix_fmt,sample_aspect_ratio,color_range,color_space,color_transfer,color_primaries,field_order,avg_frame_rate' -of json $Asset
-        if($LASTEXITCODE -ne 0){return $false}
-        $info=($raw -join [Environment]::NewLine) | ConvertFrom-Json
-        if(-not $info.streams){return $false}
-        $v=$info.streams[0]
-        $audio=& $probe -v error -select_streams a:0 -show_entries 'stream=index' -of csv=p=0 $Asset
-        if($LASTEXITCODE -ne 0 -or -not ($audio -join '')){return $false}
-        return ($v.width -eq 1920 -and $v.height -eq 1080 -and $v.pix_fmt -eq 'yuv420p' -and $v.sample_aspect_ratio -eq '1:1' -and $v.color_range -eq 'tv' -and $v.color_space -eq 'bt709' -and $v.color_transfer -eq 'bt709' -and $v.color_primaries -eq 'bt709' -and $v.field_order -in @('progressive','unknown',$null) -and $v.avg_frame_rate -eq '25/1')
-    }catch{return $false}
+    # The same effective-signal validator is used here and after the short clip is prepared.
+    & $python $runner --check-sdr-asset $Asset --ffmpeg $ffmpeg | Out-Host
+    return ($LASTEXITCODE -eq 0)
 }
 $sdrDefaults=@((Join-Path $out 'R04_inputs_1830254de72b\sdr.mkv'),(Join-Path 'E:\EnCoder\FilmGrain_Studio\RouteBenchmarkResults' 'R04_inputs_1830254de72b\sdr.mkv'))
 if(Test-Path -LiteralPath $benchmark -PathType Container){
-    $sdrDefaults+=@(Get-ChildItem -LiteralPath $benchmark -File | Where-Object {$_.Name -like '1080p SDR *' -and $_.Name -notmatch 'PC|Untagged|VFR' -and $_.Extension -in @('.mp4','.mkv','.mov')} | Sort-Object Name | Select-Object -First 16 | ForEach-Object {$_.FullName})
+    $sdrDefaults+=@(Get-ChildItem -LiteralPath $benchmark -File | Where-Object {$_.Name -like '1080p SDR *' -and $_.Extension -in @('.mp4','.mkv','.mov')} | Sort-Object Name | ForEach-Object {$_.FullName})
 }
 if($remember['video.sdr.bt709.tv.1080p25']){$sdrDefaults=@($remember['video.sdr.bt709.tv.1080p25'])+$sdrDefaults}
+if($remember['video.sdr.bt709.tv.1080p25.8bit']){$sdrDefaults=@($remember['video.sdr.bt709.tv.1080p25.8bit'])+$sdrDefaults}
 if($remember['video.sdr.effective-bt709.tv.1080p']){$sdrDefaults=@($remember['video.sdr.effective-bt709.tv.1080p'])+$sdrDefaults}
 $sdr=''
-try{$sdr=Resolve-Asset -Key 'video.sdr.bt709.tv.1080p25.8bit' -Explicit $Sdr -Defaults $sdrDefaults -Check {Test-SdrAsset $args[0]} -Title 'Select 1080p25 8-bit progressive SDR BT.709 TV SAR1:1' -Filter 'Video|*.mp4;*.mkv;*.mov' -Initial $benchmark}catch{Write-Warning ('SDR LUT group unavailable: '+$_.Exception.Message)}
+try{$sdr=Resolve-Asset -Key 'video.sdr.effective-bt709.tv.1080p' -Explicit $Sdr -Defaults $sdrDefaults -Check {Test-SdrAsset $args[0]} -Title 'Select 1080p SDR effective BT.709 TV (8/10-bit; missing tags accepted)' -Filter 'Video|*.mp4;*.mkv;*.mov' -Initial $benchmark}catch{Write-Warning ('SDR LUT group unavailable: '+$_.Exception.Message)}
 function Test-PalAsset([string]$Asset){
     if(-not (Test-Path -LiteralPath $Asset -PathType Leaf)){return $false}
     try{

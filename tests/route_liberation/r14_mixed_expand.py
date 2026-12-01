@@ -3,6 +3,7 @@ import argparse
 import copy
 from fractions import Fraction
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -14,7 +15,7 @@ import uuid
 import zipfile
 import route_benchmark as rb
 from runtime_batch import review_output, visual_status
-from runtime_smoke import probe, video, known_sar, packets, packet_timeline, verify, verify_packets, verify_r03_packets, r04_rate_matches
+from runtime_smoke import probe, video, known_sar, packets, packet_timeline, verify, verify_packets, verify_r03_packets, r04_rate_matches, sdr_grade_defaults
 from r10_plate_eof import make_clip
 from r11b_border_accept import trace, inspect_pts
 from r13_hdr_expand import validate_source, yes_no, strict_open, picture_pts, check_clock, write_lut
@@ -31,11 +32,34 @@ def validate_pal(info):
     if not 0<float(info["format"]["duration"])<=12 or v["width"] not in (704,720) or v["height"]!=576 or Fraction(v["avg_frame_rate"])!=25 or v.get("field_order") not in {"tt","tb","bt","bb"} or any(v.get(k)!=x for k,x in tags.items()):
         raise ValueError("PAL source is not actual 576i25 BT.470BG/BT.470M TV")
 
-def validate_sdr(info):
+SDR_TAGS={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
+MISSING=(None,"","unknown","unspecified")
+
+def validate_sdr(info,short=True):
     v=video(info)
-    tags={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
-    if not 0<float(info["format"]["duration"])<=12 or (v["width"],v["height"])!=(1920,1080) or known_sar(v)!=1 or v.get("pix_fmt")!="yuv420p" or Fraction(v["avg_frame_rate"])!=25 or v.get("field_order") not in {"progressive","unknown",None} or any(v.get(k)!=x for k,x in tags.items()):
-        raise ValueError("expected short 1080p25 8-bit BT.709 TV source")
+    # Fixed 1080 geometry is required by the existing R14 graph oracle, not a production gate.
+    sar=known_sar(v)
+    if sar is None:
+        dar=v.get("display_aspect_ratio")
+        if dar in (None,"","N/A","0:1","unknown","unspecified","16:9"):
+            sar=Fraction(1)
+    if (v["width"],v["height"])!=(1920,1080) or sar!=1 or v.get("pix_fmt") not in {"yuv420p","yuv420p10le","nv12","p010le"} or v.get("field_order") not in {"progressive","unknown","",None,"unspecified"}:
+        raise ValueError("expected 1080p progressive 8/10-bit 4:2:0 SDR with square display pixels")
+    if Fraction(v["avg_frame_rate"])<=0:
+        raise ValueError("invalid source frame rate")
+    if short:
+        duration=float(info["format"]["duration"])
+        if not math.isfinite(duration) or not 0<duration<=12:raise ValueError("short clip duration")
+    # Reuse the existing effective BT.709 TV policy. Explicit conflicting tags are NOT relabeled.
+    sdr_grade_defaults(v)
+    return {key:expected for key,expected in SDR_TAGS.items() if v.get(key) in MISSING}
+
+def check_sdr_asset(path,ffmpeg):
+    ffprobe=ffmpeg.with_name("ffprobe.exe" if os.name=="nt" else "ffprobe")
+    p=subprocess.run([str(ffprobe),"-v","error","-show_streams","-show_format","-of","json",str(path)],capture_output=True,check=True,timeout=30,shell=False)
+    defaults=validate_sdr(json.loads(p.stdout),short=False)
+    if defaults:print("[SDR defaults] "+json.dumps(defaults,ensure_ascii=False))
+    return defaults
 
 def self_test():
     wrapper=(HERE/"Run_R14Adapter.ps1").read_text(encoding="utf-8-sig")
@@ -44,15 +68,35 @@ def self_test():
     assert canvas(720,576)==(824,720) and canvas(1264,696)==(1444,944) and canvas(1920,1080)==(2196,1460)
     p=[Fraction(0),Fraction(1,50),Fraction(2,50)]
     assert inspect_pts(p,p)["exact_relative_pts"] and not inspect_pts(p+[p[-1]],p)["exact_relative_pts"]
-    print("PASS R14 grouped plan, geometry, adapter binding and strict PTS oracle (no GPU)")
+    sample={"streams":[{"codec_type":"video","width":1920,"height":1080,"pix_fmt":"yuv420p","display_aspect_ratio":"16:9","field_order":"progressive","avg_frame_rate":"25/1","color_range":"tv","color_primaries":"bt709","color_transfer":"bt709"}],"format":{"duration":"30"}}
+    assert validate_sdr(sample,short=False)=={"color_space":"bt709"}
+    sample["format"]["duration"]="8"
+    assert validate_sdr(sample)=={"color_space":"bt709"}
+    for value in (None,"","unknown","unspecified"):
+        v=video(sample)
+        for k in SDR_TAGS:v[k]=value
+        v["field_order"]=value
+        v["pix_fmt"]="yuv420p10le";v["avg_frame_rate"]="30000/1001"
+        assert validate_sdr(sample)==SDR_TAGS
+    for key,bad in (("color_space","bt470bg"),("color_primaries","bt2020"),("color_transfer","arib-std-b67"),("color_range","pc")):
+        badsample=copy.deepcopy(sample);video(badsample)[key]=bad
+        try:validate_sdr(badsample)
+        except ValueError:pass
+        else:raise AssertionError("explicit conflicting tag accepted: "+key)
+    print("PASS R14 grouped plan, geometry, adapter binding, strict PTS and effective SDR defaults (no GPU)")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("candidate","pal","sdr","hlg","plate","ffmpeg","out","proof"):
         p.add_argument("--"+k,type=Path)
     p.add_argument("--self-test",action="store_true")
+    p.add_argument("--check-sdr-asset",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
+    if a.check_sdr_asset:
+        if a.ffmpeg is None:p.error("--ffmpeg required")
+        try:check_sdr_asset(a.check_sdr_asset,a.ffmpeg);return 0
+        except Exception as exc:print("[SDR selection] "+str(exc));return 1
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("missing runtime paths")
     exe,ffmpeg=(getattr(a,k).resolve(strict=True) for k in ("candidate","ffmpeg"))
     ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
@@ -78,7 +122,9 @@ def main():
                 before=probe(src,ffprobe);v=video(before)
                 if is_pal:validate_pal(before)
                 elif is_plate:validate_source(before,"tv")
-                else:validate_sdr(before)
+                else:
+                    row["sdr_defaults"]=validate_sdr(before)
+                    if row["sdr_defaults"]:print("[SDR defaults] "+json.dumps(row["sdr_defaults"],ensure_ascii=False),flush=True)
                 sp=packets(src,ffprobe);want=next(t[1] for t in packet_timeline(before,sp) if t[0]=="video")
                 if len(want)!=int(v["nb_read_frames"]) or any(y<=x for x,y in zip(want,want[1:])):raise ValueError("source PTS differs")
                 row["fixture_sha256"]=rb.sha256(src)
@@ -108,6 +154,7 @@ def main():
                 expected=copy.deepcopy(before);ev=video(expected)
                 ev["width"],ev["height"]=canvas(v["width"],v["height"]) if is_pal or is_plate else canvas(1264,696)
                 if not is_pal:ev["sample_aspect_ratio"]="1:1"
+                if not is_pal and not is_plate:ev.update(SDR_TAGS) # output tags must match effective input even when original tags were absent
                 got=next(t for t in packet_timeline(after,dp) if t[0]=="video")
                 if is_pal:
                     picture=picture_pts(log);row["clock"]=check_clock(got[1],picture,got[3])
