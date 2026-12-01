@@ -903,7 +903,16 @@ public static class RouteRuntimeAdapter {
         }
         Console.WriteLine("PASS RL-R02f NVEncC 10-bit range propagation (no GPU)");
     }
+    // The DVD retry already has a verified complete 30-second lossless remux.
+    // A resource budget, not a production input qualification.
+    static bool RuntimeSampleDurationAllowed(string route,double seconds){
+        return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&seconds<=(route=="r14-pal-bob"?60.0:12.0);
+    }
     public static void SelfTest(string exe){
+        HdrRequire(RuntimeSampleDurationAllowed("r14-pal-bob",30.096)&&RuntimeSampleDurationAllowed("r14-pal-bob",12)&&
+            !RuntimeSampleDurationAllowed("r14-pal-bob",61)&&!RuntimeSampleDurationAllowed("r14-pal-bob",double.NaN)&&
+            !RuntimeSampleDurationAllowed("r14-pal-bob",0)&&!RuntimeSampleDurationAllowed("r12-bob-cuda",30.096)&&
+            RuntimeSampleDurationAllowed("r12-bob-cuda",12),"R14 verified DVD retry duration budget");
         asm=Assembly.LoadFrom(exe);
         Static("NativeExecutionPreparationCore","TryPrepare",8);
         Static("BridgeEnvironmentCore","Build",1);
@@ -1557,8 +1566,8 @@ public static class RouteRuntimeAdapter {
             if(media==null || !(bool)Read(media,"HasVideo"))throw new InvalidOperationException("Production media probe failed: "+Read(report,"FailureMessage"));
         }
         double duration;
-        if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||duration>12)
-            throw new InvalidOperationException("R00b single smoke case requires an isolated short sample (<=12 s)");
+        if(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||!RuntimeSampleDurationAllowed(expectRoute,duration))
+            throw new InvalidOperationException("Runtime test sample duration outside resource budget: "+expectRoute+" ("+(expectRoute=="r14-pal-bob"?"<=60 s":"<=12 s")+")");
         bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
         bool hwdD3dDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="d3d11va";
         bool hwdD3dSelected=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_PRODUCTION")=="d3d11va";

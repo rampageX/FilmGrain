@@ -156,7 +156,34 @@ def dvd_clip(source,target,ffmpeg,ffprobe):
             print("[DVD fixture] "+mode+": "+str(exc),flush=True)
     raise ValueError("Both DVD fixture paths failed; see dvd_fixture.json and retained logs")
 
+# Exact evidence from the returned V5M8 result, not a production asset path or rule.
+DVD_REUSE_RUN="Results_RL_R14c_f7d7e8e420f7"
+DVD_REUSE_HASHES={"source":"82464fd5fd5f78e5c01ebdf84fd4ea0b0151e49aa3693bc80c95d1232976f8df","fixture":"2865cbc976d096b1498d3240851135a6038a85eba23778a20f4e879187203c2b","ffmpeg":"2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331","ffprobe":"23a37632acda6290da7dcec91e24f447cd99fb61622b9f04a60eafee99260de3"}
+
+def reuse_dvd_fixture(out,source_hash,tool_hashes):
+    if source_hash!=DVD_REUSE_HASHES["source"] or any(tool_hashes.get(k)!=DVD_REUSE_HASHES[k] for k in ("ffmpeg","ffprobe")):
+        return None
+    previous=out/DVD_REUSE_RUN/"r14-pal-bob"/"short.mkv"
+    if previous.is_file() and rb.sha256(previous)==DVD_REUSE_HASHES["fixture"]:
+        return previous
+    return None
+
 def self_test():
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    with TemporaryDirectory() as t:
+        root=Path(t)
+        old=root/DVD_REUSE_RUN/"r14-pal-bob"/"short.mkv"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"fixture")
+        tools={k:DVD_REUSE_HASHES[k] for k in ("ffmpeg","ffprobe")}
+        with patch.object(rb,"sha256",return_value=DVD_REUSE_HASHES["fixture"]):
+            assert reuse_dvd_fixture(root,DVD_REUSE_HASHES["source"],tools)==old
+            assert reuse_dvd_fixture(root,"different",tools) is None
+            assert reuse_dvd_fixture(root,DVD_REUSE_HASHES["source"],dict(tools,ffmpeg="different")) is None
+        with patch.object(rb,"sha256",return_value="different"):
+            assert reuse_dvd_fixture(root,DVD_REUSE_HASHES["source"],tools) is None
+
     header={"streams":[{"codec_type":"video","pix_fmt":"yuv420p","field_order":"bb"}, {"codec_type":"audio","codec_name":"ac3"},{"codec_type":"audio","codec_name":"pcm_dvd","sample_fmt":"s16"},{"codec_type":"audio","codec_name":"pcm_dvd","sample_fmt":"s32"}]}
     args=dvd_clip_command("source.vob","short.mkv","ffmpeg",header)
     assert args[args.index("-c")+1]=="copy" and args[args.index("-fflags")+1]=="+genpts" and "-ss" not in args and "-t" not in args and "-c:a:0" not in args and args[args.index("-c:a:1")+1]=="pcm_s16le" and args[args.index("-c:a:2")+1]=="pcm_s32le"
@@ -236,7 +263,13 @@ def main():
             try:
                 source=source.resolve(strict=True)
                 row["source_sha256"]=rb.sha256(source)
-                src=dvd_clip(source,case/"short.mkv",ffmpeg,ffprobe) if is_pal else make_clip(source,case/"short.mkv",ffmpeg,ffprobe)
+                cached=reuse_dvd_fixture(a.out.resolve(),row["source_sha256"],summary["hashes"]) if is_pal else None
+                if cached is not None:
+                    src=cached
+                    row["fixture_reuse"]={"run":DVD_REUSE_RUN,"sha256":DVD_REUSE_HASHES["fixture"],"prior_results_sha256":"9f25ac245729cd2ffc2c7e2db9c9b38b9549e8620655a46795ae004cd0d00cd5"}
+                    print("[DVD fixture] reuse verified full remux: "+str(src),flush=True)
+                else:
+                    src=dvd_clip(source,case/"short.mkv",ffmpeg,ffprobe) if is_pal else make_clip(source,case/"short.mkv",ffmpeg,ffprobe)
                 before=probe(src,ffprobe);v=video(before)
                 if is_pal:
                     row["dvd_defaults"]=validate_pal(before,short=False)
