@@ -35,7 +35,7 @@ GRADE_GRAIN=("r15j-pc-grade-plate-cpu","r15j-pc-grade-digital-gpu","r15j-tv-grad
 GRADE_DIGITAL=("r15k-pc-grade-digital-cpu","r15k-hdr-grade-digital-cpu","r15k-hdr-grade-digital-gpu")
 GRADE_HDR=("r15l-hdr-grade-lut-gpu","r15l-hdr-grade-plate-gpu")
 GRADE_HDR_SUB=("r15m-hdr-grade-gpu-sub",)
-MIXED=(ROUTES[0],PC_ROUTES[0])+PLATE_ROUTES+SDR_MIXED+SUB_ROUTES+HDR_LUT_PLATE+SOURCE_LUT+GRADE_GRAIN[:1]+GRADE_HDR
+MIXED=(ROUTES[0],PC_ROUTES[0])+PLATE_ROUTES+SDR_MIXED+SUB_ROUTES+HDR_LUT_PLATE+SOURCE_LUT+GRADE_GRAIN[:1]+GRADE_HDR+GRADE_HDR_SUB
 PLATE_CASES=PLATE_ROUTES+(SDR_MIXED[1],)+HDR_LUT_PLATE[1:]+(SOURCE_LUT[1],GRADE_GRAIN[0],GRADE_HDR[1])
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -267,7 +267,7 @@ def validate(before,after,sp,dp,route,name,log=""):
         raise ValueError("audio codec differs")
     if "_EXPNAT" not in name or ("_FG_DG55" in name)!=(route not in MIXED):
         raise ValueError("output name differs")
-    if ("_SUB_" in name)!=(route in SUB_ROUTES):raise ValueError("subtitle name differs")
+    if ("_SUB_" in name)!=(route in SUB_ROUTES+GRADE_HDR_SUB):raise ValueError("subtitle name differs")
     if route in DIGITAL_MIXED and ("_LUT_" not in name or "_C_" not in name):raise ValueError("Digital Grain CPU LUT name differs")
     if route in GPU_DIGITAL and ("_LUT_" not in name or "_G_" not in name):raise ValueError("Digital Grain GPU LUT name differs")
     if route in PLATE_CASES and ("_STR80" not in name or "_FG_" not in name or
@@ -348,6 +348,18 @@ def self_test():
     wrapper=(HERE/"Run_R15mAdapter.ps1").read_text(encoding="utf-8-sig")
     m=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
     assert m and tuple(re.findall(r"'([^']+)'",m.group(1)))==GRADE_HDR_SUB
+    # Exercise the actual final validator, including common predicates which
+    # previously rejected an otherwise successful R15m output.
+    route=GRADE_HDR_SUB[0]
+    src=dict(v,index=0,nb_read_frames="2",time_base="1/50",sample_aspect_ratio="1:1")
+    dst=dict(src,**SDR);dst.update(width=1444,height=944,codec_name="hevc",pix_fmt="yuv420p10le",field_order="progressive")
+    ps=[dict(stream_index=0,pts=i,dts=i) for i in range(2)]
+    name="input_HEVC_LUT_test_CC_grade_G_SDR_Hable_SUB_FILMCLASSIC35D_EXPNAT.mkv"
+    assert validate({"streams":[src]},{"streams":[dst]},ps,ps,route,name)["geometry"]=="PASS"
+    for bad,badname in ((dict(dst,width=2196,height=1460),name),(dst,name.replace("_SUB_","_")),(dst,name.replace("_G_","_C_")),(dst,name.replace("_SUB_","_FG_DG55_SUB_"))):
+        try:validate({"streams":[src]},{"streams":[bad]},ps,ps,route,badname)
+        except ValueError:pass
+        else:raise AssertionError("invalid R15m geometry/name accepted")
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
     with TemporaryDirectory() as tmp:

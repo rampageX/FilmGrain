@@ -5,7 +5,7 @@
 ## 1. 唯一优先工作
 
 - [ ] **R15m（B08/A11/B04）：GPU Normalized LUT 后烧录字幕再动态外扩。** 旧候选 [`6fbc64781ec7`](https://github.com/rampageX/FilmGrain/commit/6fbc64781ec73e69701afa83a5cfdd2e8db47213)，旧 CI [46669089933](https://github.com/rampageX/FilmGrain/actions/runs/46669089933) PASS；实际结果 Results_RL_R15m_b7b47c81daea.zip，SHA256 d50d631af9cd435fb70b16707381646bf7394cf054290402898d059ae8ea2e46，L3 FAIL / visual NOT_RUN。原因：RouteRuntimeAdapter.cs 旧 R12 observer 分派遗漏 `!r15m`，异常 RL-R02b R12 producer, texture and original audio mapping；尚未实际编码，不是生产 GPU 失败。旧完整 CI Artifact ID **15499537599**（历史误写 15500610770 是 R13e helper），outer SHA256 3b59b119ad382fe48d51bcbb49966df321b9a6587b07b0ffdde5b2462895b44e。新阶段从 v5.1.12 master 按需重用准确旧 diff，保留版本信息，补分派正/负契约。先 HDR→SDR Hable→Resize/Crop→GPU Normalized LUT+Color Grade→10-bit libass→P010 Vulkan 动态外扩→CUDA HEVC，无颗粒，无 CPU LUT 回退。复用已知 HLG 50fps 源，两个字幕 0.5–2.5s/3.5–6.5s。L0–L2 后与下一条 UI 及独立相关必要用例集中交付；仅看字幕颜色、位置、时机、画质并回传 ZIP。
-- [ ] **R13c 高级 GPU 预览 UI**：HDR→SDR+Resize/Crop+动态 Expand 的初帧/seek/色彩/电平及真实几何，生产编码 L3 PASS、预览 L1/L2 PASS，实际 UI NOT_RUN。不要重复已经接受的编码。仅有实际 UI 证据才关闭。
+- [x] **R13c 高级 GPU 预览 UI**：HDR→SDR+Resize/Crop+动态 Expand 的初帧/seek/色彩/电平及真实几何，生产编码 L3 PASS、预览 L1/L2 PASS，实际 UI 已于 N6W9 PASS，见下方实机证据。不重复编码或 UI。
 
 ## 2. 按实际收益和证据安排的剩余审查
 
@@ -36,3 +36,8 @@
 
 ### 新基线 R15m N6W9（2026-12-01）
 - 已授权新建 `test/route-liberation-r00`，master 保持 `d656f62a71d0ddaab834c310eaad1698527f84a9`。恢复准确 R15m 生产差异，修复 R12 observer 误入并新增真实图/分派正反契约。N6W9 生产提交 `97accf48571b43369a2ffb4c261e2faca689f6df`，Windows CI [46678764520](https://github.com/rampageX/FilmGrain/actions/runs/46678764520) PASS，完整 Artifact 15503577955 SHA256 `20f8355196f54902d65f4e87678042607b5f4a6d3cb258cb30a7cc4bd1c38b9a`；EXE SHA256 `63d23212d9b93420a29a0a84c6a9fed6d3659e1d49c10d522deaeee8b4e8b08c`。后续仅加 R13c UI 驱动和统一启动器，真实 MainForm/真实探测/原有 GPU 渲染器，隔离配置，不重复 R13c 编码。R15m 与 R13c GPU/UI NOT_RUN；通过 Windows 驱动编译与绑定检查后集中交付，唯一下一步为实机验收。
+
+### N6W9 实机证据（2026-12-01）
+- 最终测试提交 `348dec323c23aa9662eca23c3c4378e7af09d2cb`，Windows CI [46680717141](https://github.com/rampageX/FilmGrain/actions/runs/46680717141) PASS，Artifact 15503059563 SHA256 `139d7fb4e7f321aaa468fc2972961d22e6c6cd96089d6c8c197dca1ea076d8d8`；EXE `fb02ba9f2ecb50bf90d3589f1a0797a82dd019c83fe1b47dac64608a553f8d37`。用户返回 Results_RL_R15m_b18e0937cc23.zip SHA256 `04be460c1e1284cb514fd3f05a6678862bf75ca68e6d933e369dcb09eb876976`，CRC PASS。
+- R13c UI/visual PASS；真实 MainForm、实际 HLG RTX 4080 GPU 预览、Hable→1280x720→1264x696→动态 Expand，9 次真实 seek；driver `42990ba99da0012cc273874d961291db4960f544d43260cde55fcccf31789118`，renderer `4b3376853e365d7b616150d5bd2beb9c7738e72e81ff7572bbe8ea212ad90d1d`。关闭 R13c，勿重测。
+- R15m 生产进程 exit 0、实际图 PASS，真实 Hable→Resize/Crop→GPU Normalized LUT+Grade→10-bit libass→Vulkan Expand→CUDA HEVC Main10，BT.709 TV、1444x944、1504 帧及 1407 AAC 包；离线使用原始 probe/packet 证据通过修正后的完整 validate，PTS 误差 0、音频 payload 一致。原错误为 Python MIXED 和 SUB 分类遗漏 GRADE_HDR_SUB，同时导致几何、DG 和字幕通用命名判据错误。修正两处分类并增加实际最终 validator 正例及四个负例，本地 self-test 与 35 项 unittest PASS。无生产代码改动。成品 SHA256 `2d4672c444b3e7ca3738f33c79621b6b69af3e6196eba9cd7303ac035f33aed7` 已记录；visual NOT_RUN。唯一下一步：仅补观看既有成品，确认 0.5–2.5s/3.5–6.5s 两条字幕及画面，不重新编码、不复测 R13c。
