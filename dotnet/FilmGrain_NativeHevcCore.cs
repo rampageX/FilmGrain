@@ -442,6 +442,8 @@ namespace FilmGrainStudioPreview
                 string s4ExpandCube="";
                 // R15h: HDR-to-SDR LUT consumes the actual converted BT.709 picture.
                 MediaProbeInfo expandLutMedia=expandHdrSdr?G05dDigitalGrainCore.SdrMedia(info):info;
+                // R15m: keep the normalized LUT on Vulkan; download only after LUT for 10-bit libass,
+                // then upload P010 again before the exact Expand region copy. No CPU LUT fallback or grain.
                 bool s4ExpandGpuLutEligible=s4ExpandGpuLutRequested && caps!=null && caps.Ready && caps.HevcAvailable &&
                     caps.VulkanP010CudaHevcAvailable && G04cLutCore.MediaEligible(expandLutMedia) &&
                     (!expandHdrSdr||G06cHdrCore.SourceEligible(info)) &&

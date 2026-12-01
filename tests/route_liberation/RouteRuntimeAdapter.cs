@@ -2153,7 +2153,7 @@ public static class RouteRuntimeAdapter {
             if(media==null || !(bool)Read(media,"HasVideo"))throw new InvalidOperationException("Production media probe failed: "+Read(report,"FailureMessage"));
         }
         double duration;
-        if(!R15Route(expectRoute)&&!R15cRoute(expectRoute)&&!R15dRoute(expectRoute)&&!R15eRoute(expectRoute)&&!R15fRoute(expectRoute)&&!R15gRoute(expectRoute)&&!R15hRoute(expectRoute)&&!R15iRoute(expectRoute)&&!R15jRoute(expectRoute)&&!R15kRoute(expectRoute)&&(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||!RuntimeSampleDurationAllowed(expectRoute,duration)))
+        if(!R15Route(expectRoute)&&!R15cRoute(expectRoute)&&!R15dRoute(expectRoute)&&!R15eRoute(expectRoute)&&!R15fRoute(expectRoute)&&!R15gRoute(expectRoute)&&!R15hRoute(expectRoute)&&!R15iRoute(expectRoute)&&!R15jRoute(expectRoute)&&!R15kRoute(expectRoute)&&!R15mRoute(expectRoute)&&(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||!RuntimeSampleDurationAllowed(expectRoute,duration)))
             throw new InvalidOperationException("Runtime test sample duration outside resource budget: "+expectRoute+" ("+(expectRoute=="r14-pal-bob"?"<=60 s":"<=12 s")+")");
         bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
         bool hwdD3dDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="d3d11va";
