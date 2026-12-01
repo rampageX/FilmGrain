@@ -83,6 +83,7 @@ $sdrDefaults=@((Join-Path $out 'R04_inputs_1830254de72b\sdr.mkv'),(Join-Path 'E:
 if(Test-Path -LiteralPath $benchmark -PathType Container){
     $sdrDefaults+=@(Get-ChildItem -LiteralPath $benchmark -File | Where-Object {$_.Name -like '1080p SDR *' -and $_.Name -notmatch 'PC|Untagged|VFR' -and $_.Extension -in @('.mp4','.mkv','.mov')} | Sort-Object Name | Select-Object -First 16 | ForEach-Object {$_.FullName})
 }
+if($remember['video.sdr.bt709.tv.1080p25']){$sdrDefaults=@($remember['video.sdr.bt709.tv.1080p25'])+$sdrDefaults}
 if($remember['video.sdr.effective-bt709.tv.1080p']){$sdrDefaults=@($remember['video.sdr.effective-bt709.tv.1080p'])+$sdrDefaults}
 $sdr=Resolve-Asset -Key 'video.sdr.bt709.tv.1080p25.8bit' -Explicit $Sdr -Defaults $sdrDefaults -Check {Test-SdrAsset $args[0]} -Title 'Select 1080p25 8-bit progressive SDR BT.709 TV SAR1:1' -Filter 'Video|*.mp4;*.mkv;*.mov' -Initial $benchmark
 function Test-SvpAsset([string]$Asset){
@@ -95,8 +96,10 @@ function Test-SvpAsset([string]$Asset){
 }
 $svpRoot=''
 if(-not $OnlyAi){
+    try{
     $vsp=Resolve-Asset -Key 'svp.vspipe' -Explicit $Vspipe -Defaults @('E:\EnCoder\FilmGrain_Studio\_OpenSVPFlow\.venv\Scripts\vspipe.exe') -Check {Test-SvpAsset $args[0]} -Title 'Select installed OpenSVPFlow vspipe.exe' -Filter 'vspipe|vspipe.exe' -Initial 'E:\EnCoder\FilmGrain_Studio\_OpenSVPFlow\.venv\Scripts'
     $svpRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $vsp))
+    }catch{Write-Warning ('OpenSVPFlow unavailable; continuing Bob tests: '+$_.Exception.Message)}
 }
 function Test-NvencAsset([string]$Asset){
     return ($Asset -and (Test-Path -LiteralPath $Asset -PathType Leaf) -and [IO.Path]::GetFileName($Asset) -eq 'NVEncC64.exe')
