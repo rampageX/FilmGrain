@@ -147,7 +147,7 @@ namespace FilmGrainStudioPreview
                 FgsMessageBox.Show(this,UiText("PC HDR 覆盖式边框要求逐行 HEVC NVENC，关闭颗粒、插帧和外扩。",
                     "PC HDR Overlay requires progressive HEVC NVENC without grain, interpolation or Expand Canvas."));return;
             }
-            bool filmBorder = borderRoute && !chkInterpolation.Checked && selectedBorder;
+            bool filmBorder = borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0) && selectedBorder;
             if(media.IsHdr && !hdrPreview && !(sdrBorder && filmBorder)) {
                 FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览暂仅开放逐行、不插帧的覆盖式边框；其他路线请使用原有预览。",
                     "HDR-to-SDR advanced GPU preview currently requires a progressive Overlay border without interpolation."));return;
@@ -932,14 +932,18 @@ namespace FilmGrainStudioPreview
             preview=null;
             try
             {
-                if(media.IsInterlaced || chkInterpolation.Checked)
-                    throw new ArgumentException(UiText("外扩仅支持逐行、不插帧。","Expand Canvas requires progressive input without interpolation."));
                 if(!media.IsHdr && !FilmBorderEncodingCore.ExpandSdrColorEligible(media))
                     throw new ArgumentException(UiText("外扩目前仅支持 BT.709 SDR 或有限范围 PQ/HLG。","Expand Canvas requires BT.709 SDR or limited PQ/HLG."));
                 var state=PreprocessEnvironment();
                 string codec=cmbCodec.SelectedIndex==3?"H264":cmbCodec.SelectedIndex==1?"HEVC":
                     cmbCodec.SelectedIndex==2?CpuCodec():"AV1";
                 state["FG_MODE"]=codec;
+                state["FG_GRAIN_ENABLED"]=IsGrainEnabled()?"1":"0";
+                state["FG_DEINTERLACE"]=cmbDeint==null||cmbDeint.SelectedIndex==0||chkInterpolation.Checked?"AUTO":"OFF";
+                bool interpolating=chkInterpolation.Checked&&!media.IsInterlaced;
+                bool supportedProducer=interpolating && (cmbInterpolationMode.SelectedIndex==0 || cmbInterpolationMode.SelectedIndex==1 || cmbInterpolationMode.SelectedIndex==3);
+                if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer))
+                    throw new ArgumentException(UiText("插帧或反交错外扩目前要求关闭颗粒，使用 HEVC BT.709 TV SDR 及受支持的插帧或自动反交错。","Temporal Expand Canvas requires no-grain HEVC BT.709 TV SDR with supported interpolation or automatic bob."));
                 CinematicFramePlan frame;
                 ResizePlan resize;
                 string reason;
@@ -971,6 +975,12 @@ namespace FilmGrainStudioPreview
                     preview.Filter=G04cLutCore.SignalFor(media)+","+preview.Filter;
                     if(G04cLutCore.RangeCode(media)=="pc")
                         preview.Filter+=",scale=in_range=pc:out_range=tv,format=yuv420p10le,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+                }
+                if(media.IsInterlaced)
+                {
+                    // Still-frame preview and seek share the same existing single-frame BWDIF.
+                    if(preview.Filter.Length==0)preview.Filter="format=yuv420p10le";
+                    preview.Filter=SharedHdrPreprocessCore.ResolveDeinterlaceParity("bwdif=mode=send_frame:parity=auto:deint=all,",media)+preview.Filter;
                 }
                 if(resize.Enabled)preview.Device=VulkanDevicePolicy.Spec("vk");
                 else if(frame.Filter.StartsWith(",crop=",StringComparison.Ordinal))

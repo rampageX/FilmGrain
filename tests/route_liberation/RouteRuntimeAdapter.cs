@@ -283,10 +283,65 @@ public static class RouteRuntimeAdapter {
                     }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
                 }
             }
+            // R12a: actual field and OpenSVP production plan, no GPU execution here.
+            state["FG_MODE"]="HEVC";state["FG_DEINTERLACE"]="AUTO";
+            Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+            Set(m,"PixelFormat","yuv420p");Set(m,"FieldOrder","tt");
+            string oldGpu=Environment.GetEnvironmentVariable("FGS_S4_GPU_BORDER"),oldFfmpeg=Environment.GetEnvironmentVariable("FGS_S4_GPU_FFMPEG");
+            try{
+                Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","1");Environment.SetEnvironmentVariable("FGS_S4_GPU_FFMPEG",null);
+                foreach(string method in new[]{"W3FDIF","BWDIF_CUDA","BWDIF_VULKAN"}){
+                    state["FG_DEINT_METHOD"]=method;
+                    object[] field={root,input,m,state,caps,null,""};
+                    HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,field),"R12a actual bob prepare "+method+": "+field[6]);
+                    object req=Read(field[5],"ExecutionRequest");
+                    try{
+                        var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                        string graph=av[av.IndexOf("-filter_complex")+1];
+                        string bob=method=="W3FDIF"?"w3fdif=":method=="BWDIF_CUDA"?"bwdif_cuda=":"bwdif_vulkan=";
+                        HdrRequire(graph.IndexOf(bob)>=0&&graph.IndexOf(bob)<graph.IndexOf("[fgsfilm_gpu_video]")&&graph.Contains("[fgsfilm_gpu_video]settb=AVTB")&&graph.Contains("hwupload=derive_device=cuda"),"R12a processed bob picture "+method);
+                        HdrRequire(!av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R12a bob cadence "+method);
+                    }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+                }
+                state["FG_DEINTERLACE"]="OFF";
+                object[] off={root,m,state,false,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,off),"R12a fields OFF guard");
+                state["FG_DEINTERLACE"]="AUTO";Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","0");
+                object[] disabled={root,input,m,state,caps,null,""};
+                HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,disabled)&&((string)disabled[6]).Contains("Temporal Expand Canvas"),"R12a no CPU fallback");
+                Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","1");
+                Set(m,"FieldOrder","progressive");
+                string svp=Path.Combine(root,"_OpenSVPFlow"),plugins=Path.Combine(svp,"Plugins"),scripts=Path.Combine(svp,".venv","Scripts");
+                Directory.CreateDirectory(plugins);Directory.CreateDirectory(scripts);
+                foreach(string name in new[]{"svpflow1_vs.dll","svpflow2_vs.dll"})File.WriteAllText(Path.Combine(plugins,name),"contract only");
+                File.WriteAllText(Path.Combine(scripts,"vspipe.exe"),"contract only");
+                File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),"_OpenSVPFlow","FilmGrain_OpenSVPFlow.vpy"),Path.Combine(svp,"FilmGrain_OpenSVPFlow.vpy"));
+                state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="SVP";state["FG_INTERPOLATION_TARGET_FPS"]="48/1";
+                object[] piped={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,piped),"R12a OpenSVP production prepare: "+piped[6]);
+                object pipeReq=Read(piped[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(pipeReq,"PixelGrainEncodeArguments"));
+                    string graph=av[av.IndexOf("-filter_complex")+1];
+                    HdrRequire(av.Contains("pipe:0")&&av.Contains("1:a?")&&graph.Contains("[2:v:0]")&&graph.Contains("[fgsfilm_gpu_video]settb=AVTB")&&graph.Contains("hwupload=derive_device=cuda"),"R12a pipe/texture/audio mapping");
+                    HdrRequire(!av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av.IndexOf("-enc_time_base:v")==av.LastIndexOf("-enc_time_base:v")&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R12a pipe filter time base");
+                    object stage=null;foreach(object st in (IEnumerable)Read(pipeReq,"DirectStages"))if(!String.IsNullOrEmpty((string)Read(st,"PipeProducerArguments")))stage=st;
+                    HdrRequire(stage!=null&&Read(stage,"BeforeRunPreparation")!=null,"R12a actual producer and timeline adapter");
+                    var clock=(List<string>)Static("SharedPipeTimelineCore","Build",5).Invoke(null,new object[]{av,input,0.08,0.32,false});
+                    HdrRequire(clock.Contains("-copyts")&&clock[clock.IndexOf("-enc_time_base:v")+1]=="filter"&&clock[clock.IndexOf("-filter_complex")+1].Contains("setpts=PTS+round(0.32/TB)[vout]"),"R12a nonzero source delay restoration");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{pipeReq});}
+                Set(m,"ColorRange","pc");object[] pc={root,m,state,true,false,null,"",true};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,pc),"R12a PC producer guard");
+                Set(m,"ColorRange","tv");object[] unsupported={root,m,state,true,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,unsupported),"R12a unsupported producer guard");
+                state["FG_GRAIN_ENABLED"]="1";object[] grain={root,m,state,true,false,null,"",true};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,grain),"R12a interpolated grain guard");
+                state["FG_GRAIN_ENABLED"]="0";state["FG_SVP_INTERPOLATE"]="0";state["FG_DEINTERLACE"]="OFF";
+            }finally{Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER",oldGpu);Environment.SetEnvironmentVariable("FGS_S4_GPU_FFMPEG",oldFfmpeg);}
             Set(m,"ColorSpace","smpte170m");object[] reject={root,m,state,false,false,null,"",false};
             HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,reject),"R02e explicit BT.601 guard");
         }finally{Directory.Delete(root,true);}
-        Console.WriteLine("PASS RL-R02e Expand Canvas SDR range, texture, GPU/CPU and encoder VUI (no GPU)");
+        Console.WriteLine("PASS RL-R02e/R12a Expand Canvas range, GPU/CPU, bob and OpenSVP production clocks (no GPU)");
     }
     static void BorderHdrRangeContract(string exe){
         string root=Path.Combine(Path.GetTempPath(),"FGS_R02g & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));

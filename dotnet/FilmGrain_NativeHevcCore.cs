@@ -423,10 +423,12 @@ namespace FilmGrainStudioPreview
                 bool s4HdrGrade = hdrPreserve && plateMode && !interpolate && !string.IsNullOrEmpty(colorFilter);
                 bool expandGeometryChanged=expand && (resize.Enabled || frame.Filter.Length!=0);
                 bool expandPlainSdr=expand && !info.IsHdr && !grainEnabled;
+                bool expandTemporal=expand && (interpolate || info.IsInterlaced) &&
+                    FilmBorderEncodingCore.ExpandTemporalEligible(info,state,interpolate,fgb02);
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
                     ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr) &&
                     ((!h264 || s4SdrPlate) || expandPlainSdr) && (!interpolate || fgb02) &&
-                    (!grainEnabled || plateMode) && durationSeconds > 0.0 && !info.IsInterlaced &&
+                    (!grainEnabled || plateMode) && durationSeconds > 0.0 && (!info.IsInterlaced || (expandTemporal && deinterlace)) &&
                     (expandGeometryChanged || s4PlateGeometry || (!resize.Enabled && !cropAfterGrain &&
                         frame.ActiveWidth == info.Width && frame.ActiveHeight == info.Height)) &&
                     (expand && !grainEnabled || FilmBorderEncodingCore.ValidDimensions(info.Width, info.Height)) && ParseFps(fps) > 0 &&
@@ -436,6 +438,8 @@ namespace FilmGrainStudioPreview
                     pixelPercent == 100;
                 if(filmBorder!=null && filmBorder.HdrFullRange && !s4GpuBorder)
                 {reason="PC HDR Overlay requires the existing S4 Vulkan/CUDA route; no CPU border fallback.";return false;}
+                if(expandTemporal && !s4GpuBorder)
+                { reason="Temporal Expand Canvas requires the S4 Vulkan/CUDA processed-picture route; no CPU fallback.";return false; }
                 if(expand && (hdrPreserve || expandGeometryChanged) && !s4GpuBorder)
                 { reason="Expand Canvas with HDR or Crop/Resize on NVENC requires S4 Vulkan/CUDA, supported color and dimensions, no subtitles or partial pixel-grain strength, and either no grain or a supported Grain Plate combination.";return false; }
                 if(expand)filmBorder.ExpandGpu=s4GpuBorder;
@@ -920,7 +924,8 @@ namespace FilmGrainStudioPreview
                         ConvertToPipeInput(hevcArgs, encodeInput, mpegTsSvp && !preserveSvpTransportTimeline ? mpegTsVideoOffset : null);
                         // FGB-02 clocks the interpolated frames before Vulkan upload; do not append software fps after CUDA.
                         if(!NvencInterpolationCore.Enabled(state) && !s4GpuBorder)SharedInterpolationEncodeCore.NormalizeRenderedCadence(hevcArgs,fps);
-                        hevcArgs.InsertRange(hevcArgs.Count-1,new[]{"-enc_time_base:v",fps.Contains("/")?fps.Split('/')[1]+"/"+fps.Split('/')[0]:"1/"+fps});
+                        // Expand uses the actual processed-picture AVTB; keep the filter time base.
+                        if(!expand)hevcArgs.InsertRange(hevcArgs.Count-1,new[]{"-enc_time_base:v",fps.Contains("/")?fps.Split('/')[1]+"/"+fps.Split('/')[0]:"1/"+fps});
                     }
 
                         string mainStageText = h264?"H.264 NVENC final encode":"HEVC final encode";
@@ -932,7 +937,7 @@ namespace FilmGrainStudioPreview
 
                         if (svp) SharedSvpCore.AttachProducer(mainStage, vspipe, vpy, svpPlugins, encodeInput, state, fps);
                         if (svp && hdrToSdr) SharedHdrPreprocessCore.AttachPipeTimeline(mainStage,ffprobe,encodeInput,info,hevcArgs,input);
-                        else if (preserveSvpTransportTimeline || NvencInterpolationCore.Enabled(state)) SharedPipeTimelineCore.AttachTransportSource(mainStage,ffprobe,encodeInput,info,hevcArgs);
+                        else if (preserveSvpTransportTimeline || NvencInterpolationCore.Enabled(state) || (svp && expandTemporal)) SharedPipeTimelineCore.AttachTransportSource(mainStage,ffprobe,encodeInput,info,hevcArgs);
 
                         if((fieldWorkfile && !mergedFields) || separateDeint || hdrOffSdr)SharedHdrPreprocessCore.AttachFieldTimeline(mainStage,ffprobe,encodeInput,info,hdrToSdr,!hdrOffSdr);
                         if(inlineVulkanPlate) {
@@ -2311,6 +2316,16 @@ vec4 hook() {
                 (!(media.PixelFormat??"").StartsWith("yuvj",StringComparison.Ordinal)||G04cLutCore.RangeCode(media)=="pc");
         }
 
+        // Admit only the existing no-grain HEVC SDR producer/bob picture contract.
+        // Color/effects/geometry and actual device checks remain in the production graph.
+        internal static bool ExpandTemporalEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu)
+        {
+            if(media==null || media.IsHdr || Read(state,"FG_MODE")!="HEVC" || SharedGrainCore.IsEnabled(state) ||
+                !ExpandSdrColorEligible(media) || G04cLutCore.RangeCode(media)!="tv")return false;
+            if(media.IsInterlaced)return !interpolating && Read(state,"FG_DEINTERLACE")=="AUTO";
+            return interpolating && allowInterpolatedGpu;
+        }
+
         internal static bool TryCreate(string appRoot,MediaProbeInfo media,IDictionary<string,string> state,
             bool interpolating,bool hdrPreserve,out Plan plan,out string reason,bool allowInterpolatedGpu=false)
         {
@@ -2362,9 +2377,9 @@ vec4 hook() {
             }
             if(thickness>0)
             {
-                // Initial scope is deliberate. Existing Overlay routes are untouched.
-                if(interpolating || media.IsInterlaced)
-                { plan=null;reason="Expand Canvas candidate requires progressive video without interpolation.";return false; }
+                // Temporal admission is limited to the processed-picture S4 route.
+                if((interpolating || media.IsInterlaced) && !ExpandTemporalEligible(media,state,interpolating,allowInterpolatedGpu))
+                { plan=null;reason="Temporal Expand Canvas currently requires no-grain HEVC BT.709 TV SDR with supported interpolation or automatic bob.";return false; }
                 if(!hdrPreserve)
                 {
                     if(!ExpandSdrColorEligible(media))

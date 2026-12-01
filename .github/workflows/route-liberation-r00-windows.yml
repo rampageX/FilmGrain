@@ -86,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R11b_Contract_Results
+          name: FGS_RL_R12a_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare matching executable and complete source
@@ -95,28 +95,17 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R11b Plate border EOF acceptance runner; GPU NOT_RUN') | Set-Content -LiteralPath RL_R11b_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R11b_N6Q2_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R12a internal production contract candidate; GPU NOT_RUN') | Set-Content -LiteralPath RL_R12a_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R12a_J6V3_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R11b_N6Q2.exe'
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R11b_N6Q2.ps1 -Destination .
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R11b_N6Q2.cmd -Destination .
-      - name: Upload acceptance executable, launcher and source
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R12a_J6V3.exe'
+      - name: Upload internal contract candidate executable and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R11b_N6Q2_Test_and_Source
+          name: FGS_RL_R12a_J6V3_Internal_and_Source
           path: |
-            FilmGrain_Studio_RL_R11b_N6Q2.exe
-            FGS_RL_R11b_N6Q2_Full_Source.zip
-            RL_R11b_CI_PROOF.txt
-            Start_RL_R11b_N6Q2.ps1
-            Start_RL_R11b_N6Q2.cmd
-            tests/route_liberation/r11b_border_accept.py
-            tests/route_liberation/r04_digital_batch.py
-            tests/route_liberation/runtime_batch.py
-            tests/route_liberation/runtime_smoke.py
-            tests/route_liberation/route_benchmark.py
-            tests/route_liberation/Run_R11Adapter.ps1
-            tests/route_liberation/RouteRuntimeAdapter.cs
+            FilmGrain_Studio_RL_R12a_J6V3.exe
+            FGS_RL_R12a_J6V3_Full_Source.zip
+            RL_R12a_CI_PROOF.txt
           if-no-files-found: error
           retention-days: 14
