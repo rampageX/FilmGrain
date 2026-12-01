@@ -483,6 +483,8 @@ namespace FilmGrainStudioPreview
                     }
                     filmBorder.GpuInputIndex = filmInputIndex;
                     filmBorder.GpuClockGated = !expand && (!grainEnabled || r11PlateClock);
+                    // R13e: dynamic artwork must not inherit the blend EOF status.
+                    filmBorder.ExpandIndependentClock = expandHdrSdr && r11PlateClock && filmBorder.Dynamic;
                     filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr || expandHdrSdr;
                     filmBorder.SdrAiFullRangeOutput=sdrPcAiBorder;
                     filmBorder.GpuH264 = (s4SdrPlate || expandPlainSdr) && h264;
@@ -657,7 +659,9 @@ namespace FilmGrainStudioPreview
 
                     if (s4GpuBorder)
                     {
-                        if(r11PlateClock && filmBorder.GpuClockGated)
+                        if(filmBorder.ExpandIndependentClock)
+                            baseFilter=FilmBorderExpandCanvasCore.SplitIndependentClock(baseFilter);
+                        else if(r11PlateClock && filmBorder.GpuClockGated)
                             baseFilter=FilmBorderEncodingCore.SplitPlateClock(baseFilter);
                         filter = FilmBorderEncodingCore.AppendGpuFilter(
                             baseFilter + ";" + grain + ";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=" + grainOpacity +
@@ -2281,7 +2285,7 @@ vec4 hook() {
             internal bool ExpandSdr601;
             internal string ExpandPrimaries="bt709",ExpandTransfer="bt709",ExpandMatrix="bt709";
             internal FilmBorderExpandGeometry ExpandGeometry;
-            internal bool ExpandGpu;
+            internal bool ExpandGpu,ExpandIndependentClock;
             internal string ExpandTexture;
         }
 
@@ -2678,6 +2682,7 @@ vec4 hook() {
                     plan.Dynamic?plan.MoveX:"",plan.Dynamic?plan.MoveY:""):
                     FilmBorderExpandCanvasCore.GpuGraph(plan.ExpandGeometry,plan.ExpandSarNum,plan.ExpandSarDen,transfer,plan.ExpandFullRange,
                     plan.Dynamic?plan.MoveX:"",plan.Dynamic?plan.MoveY:"",true);
+                if(plan.ExpandIndependentClock)expandKernel=FilmBorderExpandCanvasCore.UseIndependentClock(graph,expandKernel);
                 if(plan.GpuH264)expandKernel=expandKernel.Replace("[vout]",",scale_cuda=format=nv12[vout]");
                 return graph+";["+N(plan.GpuInputIndex)+":v:0]"+expandTexture+"[fgstexture];"+expandKernel;
             }

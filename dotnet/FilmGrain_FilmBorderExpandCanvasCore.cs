@@ -293,6 +293,26 @@ namespace FilmGrainStudioPreview
             return "setsar=sar="+N(num)+"/"+N(den)+":max=65535";
         }
 
+        internal const string PictureClockSplit="[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]";
+        internal const string IndependentClockSplit=",hwupload,split=2[basevk][fgsclock]";
+        internal const string IndependentPictureClock="[fgsfilm_gpu_video]settb=AVTB[fgsexact];[fgsclock]settb=AVTB";
+        internal static string SplitIndependentClock(string graph)
+        {
+            const string boundary=",hwupload[basevk]";
+            if(!graph.EndsWith(boundary,StringComparison.Ordinal)||graph.Contains("[fgsclock]"))
+                throw new InvalidOperationException("Expand source clock boundary differs.");
+            return graph.Substring(0,graph.Length-boundary.Length)+IndependentClockSplit;
+        }
+        internal static string UseIndependentClock(string picture,string kernel)
+        {
+            const string prefix=PictureClockSplit+";[fgsclock]";
+            if(!picture.Contains(IndependentClockSplit)||!kernel.StartsWith(prefix,StringComparison.Ordinal)||!kernel.Contains("[fgsmoved]"))
+                throw new InvalidOperationException("Expand independent artwork clock contract differs.");
+            return IndependentPictureClock+","+kernel.Substring(prefix.Length);
+        }
+        internal static bool HasGpuPictureClock(string graph)
+        {return graph.Contains(PictureClockSplit)||(graph.Contains(IndependentClockSplit)&&graph.Contains(IndependentPictureClock));}
+
         // The background's main input is a branch of the source, NOT a looping CFR
         // texture. overlay_vulkan copies its main input's frame properties. The
         // scaled clock branch is entirely overwritten before the actual picture
@@ -319,7 +339,7 @@ namespace FilmGrainStudioPreview
             // without rescaling to the output link time base. Align both inputs
             // to AVTB before framesync; this does not force a CFR or change N.
             // T600 R9D2: 720/720 PTS match, 418/471 MiB static/dynamic NVENC.
-            string graph="[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock];"+
+            string graph=PictureClockSplit+";"+
                 "[fgsclock]scale_vulkan=w="+w+":h="+h+":scaler=nearest[fgsbase];"+
                 "[fgsbase][fgstexture]overlay_vulkan=x=0:y=0[fgsart]";
             string art="fgsart";

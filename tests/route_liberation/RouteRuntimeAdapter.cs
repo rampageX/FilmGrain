@@ -257,12 +257,16 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,noGrain),"R13 HDR SDR digital grain guard");
                 string testPlate=Path.Combine(root,"r13d_plate.mov");File.WriteAllText(testPlate,"contract only");
                 state["FG_GRAIN_ENGINE"]="NATIVE";state["FG_HEVC_GRAIN_PATH"]=testPlate;
+                foreach(string plateBorder in new[]{"DARK_STATIC","DARK_WEAVE"}){
+                state["FG_FILM_BORDER_MODE"]=plateBorder;
                 object[] platePlan={root,input,m,state,caps,null,""};
-                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,platePlan),"R13d HDR SDR Plate Expand prepare: "+platePlan[6]);
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,platePlan),"R13f HDR SDR Plate Expand prepare: "+platePlan[6]);
                 object plateReq=Read(platePlan[5],"ExecutionRequest");
                 try{
                     var av=new List<string>((IList<string>)Read(plateReq,"PixelGrainEncodeArguments"));
                     CheckR13PlateGraph(av,false);
+                    string planned=av[av.IndexOf("-filter_complex")+1];
+                    HdrRequire(planned.Contains(",hwupload,split=2[basevk][fgsclock]")==(plateBorder=="DARK_WEAVE"),"R13f dynamic-only independent clock");
                     foreach(var tone in new[]{hdr,vulkan}){
                         var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeEncodeArguments",7).Invoke(null,new object[]{av,tone,false,0.08,0.32,"",true});
                         CheckR13PlateGraph(merged,true);
@@ -270,9 +274,11 @@ public static class RouteRuntimeAdapter {
                         HdrRequire(graph.IndexOf(tone[tone.IndexOf("-vf")+1],StringComparison.Ordinal)<graph.IndexOf("[basevk]",StringComparison.Ordinal)&&graph.Contains("setpts=PTS-STARTPTS+0.32/TB[vout]"),"R13d output-domain blend and delayed picture clock");
                         var early=R11TraceArguments(merged,true,false,true);var final=R11TraceArguments(merged,false,false,true);
                         HdrRequire(early.FindAll(x=>x=="-t").Count==1&&final.FindAll(x=>x=="-t").Count==1&&
-                            early[early.IndexOf("-filter_complex")+1].Contains(R11Guard)&&final[final.IndexOf("-filter_complex")+1].Contains(R11Guard),"R13d uncapped diagnostic keeps only Plate input bound");
+                            early[early.IndexOf("-filter_complex")+1].Contains(R11Guard)&&final[final.IndexOf("-filter_complex")+1].Contains(R11Guard)&&
+                            !early[early.IndexOf("-filter_complex")+1].Contains("[fgsclock]"),"R13f uncapped diagnostic keeps only Plate input bound and consumes every label");
                     }
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{plateReq});}
+                }
                 state["FG_COLOR_ENABLED"]="1";
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,noGrain),"R13d Plate + grade guard");
                 state["FG_COLOR_ENABLED"]="0";state["FG_GRAIN_ENGINE"]="PROCEDURAL";state.Remove("FG_HEVC_GRAIN_PATH");state["FG_GRAIN_ENABLED"]="0";
@@ -1302,7 +1308,8 @@ public static class RouteRuntimeAdapter {
             prefix=actual.GetRange(0,inputs[1]+2);
             // The early Plate diagnostic does not consume texture or its clock branch.
             // Remove the exact pre-upload split only from this diagnostic copy.
-            graph=graph.Substring(0,stop).Replace(R11ClockSplit,",hwupload[basevk]")+
+            graph=graph.Substring(0,stop).Replace(R11ClockSplit,",hwupload[basevk]")
+                .Replace(",hwupload,split=2[basevk][fgsclock]",",hwupload[basevk]")+
                 (cpu?"":",hwdownload,format=p010le")+",showinfo[vout]";
         }else{
             prefix=actual.GetRange(0,f);
@@ -1392,11 +1399,16 @@ public static class RouteRuntimeAdapter {
         var av=new List<string>(a);int f=av.IndexOf("-filter_complex");string g=av[f+1];
         const string blend="[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=";
         int b=g.IndexOf(blend,StringComparison.Ordinal),guard=g.IndexOf(R11Guard,StringComparison.Ordinal);
-        HdrRequire(b>=0&&guard==g.IndexOf(',',b)&&guard==g.LastIndexOf(R11Guard,StringComparison.Ordinal)&&
+        bool moving=g.Contains("[fgsart]libplacebo=inputs=1:");
+        bool clock=moving?g.IndexOf(",hwupload,split=2[basevk][fgsclock]",StringComparison.Ordinal)>=0&&
+            g.IndexOf(",hwupload,split=2[basevk][fgsclock]",StringComparison.Ordinal)<b&&
+            g.Contains("[fgsfilm_gpu_video]settb=AVTB[fgsexact];[fgsclock]settb=AVTB,scale_vulkan=")&&
+            !g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]"):
+            !g.Contains(",hwupload,split=2[basevk][fgsclock]")&&g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]");
+        HdrRequire(clock&&b>=0&&guard==g.IndexOf(',',b)&&guard==g.LastIndexOf(R11Guard,StringComparison.Ordinal)&&
             g.Substring(guard).StartsWith(R11Guard+"[fgsfilm_gpu_video]",StringComparison.Ordinal)&&
             g.Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709")&&
             g.Contains("[2:v:0]trim=end_frame=1")&&g.Contains(":matrix=709:primaries=709:transfer=bt709:range=limited")&&
-            g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]")&&
             g.Split(new[]{"overlay_vulkan="},StringSplitOptions.None).Length==3&&
             g.Contains("hwupload=derive_device=cuda")&&!g.Substring(guard).Contains("hwdownload")&&
             av[av.IndexOf("-init_hw_device")+1].Contains(",disable_multiplane=1")&&av.Contains("hevc_nvenc")&&av.Contains("0:a?")&&
@@ -1484,7 +1496,7 @@ public static class RouteRuntimeAdapter {
         if((hwdDiagnostic||hwdD3dDiagnostic)&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
-        bool r13Plate=expectRoute=="r13-hlg-plate-sdr";
+        bool r13Plate=expectRoute=="r13-hlg-plate-sdr"||expectRoute=="r13-hlg-plate-pc-sdr";
         bool r13Hdr=R13Hdr(expectRoute)||r13Plate;
         bool r12=R12Temporal(expectRoute)||R12601(expectRoute)||R13Hdr(expectRoute),r12Field=R12Field(expectRoute),r12Ai=expectRoute=="r12-ai",r12Mixed=R12Mixed(expectRoute),r12601=R12601(expectRoute);
         if(r13Plate&&(String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new ArgumentException("R13d Plate asset mismatch");
@@ -1798,7 +1810,7 @@ public static class RouteRuntimeAdapter {
                     CheckR13PlateGraph(actual,true);
                     string plateGraph=actual[actual.IndexOf("-filter_complex")+1];
                     int tone=plateGraph.IndexOf("libplacebo=tonemapping=hable:",StringComparison.Ordinal);
-                    HdrRequire(tone>=0&&tone<plateGraph.IndexOf("[basevk]",StringComparison.Ordinal)&&
+                    HdrRequire(plateGraph.Contains(",hwupload,split=2[basevk][fgsclock]")&&tone>=0&&tone<plateGraph.IndexOf("[basevk]",StringComparison.Ordinal)&&
                         plateGraph.Split(new[]{"libplacebo=tonemapping=hable:"},StringSplitOptions.None).Length==2&&plateGraph.Contains("[fgsart]libplacebo=inputs=1:"),"R13d Vulkan tone before Plate and dynamic art");
                     File.WriteAllText(Path.Combine(root,"r13_actual_command.txt"),command);
                     Console.WriteLine("[RL R13d] actual prepared graph PASS: "+expectRoute);
