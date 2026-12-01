@@ -1025,3 +1025,8 @@ R09c demonstrated the historical download graph itself emits three extra frames 
 
 ### RL-R15j M4K8 candidate (2026-12-01)
 - R15i L3 accepted; base HEAD 9e8a0bc04f0b5dbb4dc1b6729faa3ae2a0571360. Three independent cases reuse explicit PC RGB LUT round-trip, R15c/R15h independent pre-blend clock and existing composed LUT/G05d quantization for PC GPU and TV CPU. Keep PC CPU Digital Grain, non-BT.709 Grade and unsupported subtitle/temporal guards. L2 pending, L3/UI NOT_RUN. No new branch/PR/release.
+
+
+### RL-R15j M4K8 L2 PASS / L3 NOT_RUN (2026-12-01)
+- Production/test commit 0232dc9f8b1c1191a2450c624f4808e8590734fa; Windows CI 46658368724 job 142680883741 success. Artifact 15492573039, 112354307 bytes, independently recomputed outer SHA256 0f142667c4ea6055c62cb89cd62bc8643f4b85279c3d5d0d7bd245cdc80aaecb; outer/nested CRC PASS, nested source comment exact commit, EXE SHA256 9d166e96d2ed329cf634791f3b7e953df198158b09ec51f1a1bcb48311a7640b matches proof. All 15 scripts byte-match source, PS1 BOM/no curly quotes and CMD no BOM/trailing continuation whitespace, exact Python self-test exit 0. Retained full source SHA256 fb9aa44b6fc7a35f3be47967f0a5107ad3af19b012a73807b41ed3d1bed352bb; incremental 858949-byte test ZIP SHA256 4a2c90de400719ff19561bc48ad799996c604b85eaad2134544bca4fab962d29.
+- Start_RL_R15j_M4K8.cmd; return Results_RL_R15j_*.zip. PC CPU LUT/CC/Plate explicit range and independent pre-blend clock; PC GPU normalized LUT/CC/Digital Grain retains original 8-bit shader boundary; TV CPU LUT/CC/Digital Grain reuses G05d. Existing 28 accepted R15a-i routes not repeated. GPU/visual/UI NOT_RUN. PC CPU Digital Grain and non-BT.709 Grade remain guarded. No new branch/PR/release.
