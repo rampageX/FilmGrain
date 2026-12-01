@@ -69,6 +69,34 @@ jobs:
       - name: Build production core
         shell: cmd
         run: call dotnet\build_NET_Preview.bat
+      - name: R13e actual production texture regeneration and retained-stock replay
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $helper = Join-Path $env:GITHUB_WORKSPACE 'tests\route_liberation\R13e_Texture_H4V8.ps1'
+          $bytes=[IO.File]::ReadAllBytes($helper)
+          if($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191){throw 'PS1 must have UTF-8 BOM'}
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'FGS R13e & ( ) ^ % !'
+          [void][IO.Directory]::CreateDirectory($dir)
+          $stock = Join-Path $dir 'Utils\_FilmBorders\fgs_classic_black_135.png'
+          $one = Join-Path $dir 'first.png'
+          $two = Join-Path $dir 'second.png'
+          $ps = Join-Path $PSHOME 'powershell.exe'
+          & $ps -NoProfile -STA -ExecutionPolicy Bypass -File $helper -Exe $exe -Output $one -Stock $stock
+          if($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $stock)){throw 'Production regeneration failed'}
+          $hash = (Get-FileHash -LiteralPath $stock -Algorithm SHA256).Hash
+          & $ps -NoProfile -STA -ExecutionPolicy Bypass -File $helper -Exe $exe -Output $two -Stock $stock
+          if($LASTEXITCODE -ne 0){throw 'Production retained-stock replay failed'}
+          if((Get-FileHash -LiteralPath $stock -Algorithm SHA256).Hash -ne $hash){throw 'Stock modified'}
+          if((Get-FileHash -LiteralPath $one -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $two -Algorithm SHA256).Hash){throw 'Texture replay differs'}
+          Write-Host 'PASS R13e actual production texture generation and retained-stock replay'
+      - name: Upload R13e validated diagnostic helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RL_R13e_H4V8_Helper
+          path: tests/route_liberation/R13e_Texture_H4V8.ps1
+          if-no-files-found: error
       - name: Verify production runtime adapter bindings (no GPU)
         shell: powershell
         run: |
