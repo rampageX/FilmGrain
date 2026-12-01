@@ -401,7 +401,7 @@ def main():
         try:
             ffprobe=a.ffmpeg.with_name("ffprobe.exe" if os.name=="nt" else "ffprobe")
             data=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_streams","-show_format","-of","json",str(a.check_asset)],capture_output=True,check=True,timeout=30).stdout)
-            print("[Signal]",signal(data,a.signal,allow_pc=a.pc_batch or a.r15d_batch or a.source_lut_batch or ((a.digital_mixed_batch or a.gpu_digital_batch or a.hdr_lut_plate_batch or a.grade_grain_batch or a.grade_digital_batch) and a.require_pc),require_pc=a.require_pc));return 0
+            print("[Signal]",signal(data,a.signal,allow_pc=a.grade_hdr_batch or a.pc_batch or a.r15d_batch or a.source_lut_batch or ((a.digital_mixed_batch or a.gpu_digital_batch or a.hdr_lut_plate_batch or a.grade_grain_batch or a.grade_digital_batch) and a.require_pc),require_pc=a.require_pc));return 0
         except Exception as exc:print("[Asset]",exc);return 1
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("missing runtime paths")
     exe,ffmpeg=(getattr(a,k).resolve(strict=True) for k in ("candidate","ffmpeg"))

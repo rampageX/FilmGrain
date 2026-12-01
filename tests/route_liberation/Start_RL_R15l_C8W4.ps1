@@ -69,13 +69,13 @@ if(-not (Test-Path -LiteralPath $benchmark -PathType Container)){$benchmark='H:\
 $out=Join-Path $here 'RouteBenchmarkResults'
 function Test-SignalAsset([string]$Asset,[string]$Signal){
     if(-not (Test-Path -LiteralPath $Asset -PathType Leaf)){return $false}
-    & $python $runner --check-asset $Asset --signal $Signal --ffmpeg $ffmpeg | Out-Host
+    & $python $runner --check-asset $Asset --signal $Signal --ffmpeg $ffmpeg --grade-hdr-batch | Out-Host
     return ($LASTEXITCODE -eq 0)
 }
 $cached=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'video.*'} | ForEach-Object {$_.Value})
 $hdrDefaults=@((Join-Path $benchmark '1080p HLG 50 30s HEVC.mp4'),(Join-Path 'E:\EnCoder\FilmGrain_Studio\RouteBenchmarkResults' 'R04_inputs_1830254de72b\hlg.mkv'))+$cached
 $hdrAsset='';$sdrAsset=''
-try{$hdrAsset=Resolve-Asset -Key 'video.hdr.bt2020.tv' -Explicit $Hdr -Defaults $hdrDefaults -Check {Test-SignalAsset $args[0] 'hdr'} -Title 'Select HDR PQ or HLG BT.2020 TV' -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.m2ts;*.avi;*.webm;*.vob;*.mpg|All files|*.*' -Initial $benchmark}catch{Write-Warning ('HDR group unavailable: '+$_.Exception.Message)}
+try{$hdrAsset=Resolve-Asset -Key 'video.hdr.expand' -Explicit $Hdr -Defaults $hdrDefaults -Check {Test-SignalAsset $args[0] 'hdr'} -Title 'Select HDR PQ or HLG BT.2020 PC/TV' -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.m2ts;*.avi;*.webm;*.vob;*.mpg|All files|*.*' -Initial $benchmark}catch{Write-Warning ('HDR group unavailable: '+$_.Exception.Message)}
 $plateAsset=''
 $plateDefaults=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'plate.*'} | ForEach-Object {$_.Value})+@('D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov','D:\Film_Grain\1080p\Ilford_Delta_3200_1920x1080_24fps_Soft.mov')
 if($hdrAsset){
