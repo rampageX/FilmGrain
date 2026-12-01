@@ -280,7 +280,7 @@ public static class RouteRuntimeAdapter {
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{plateReq});}
                 }
                 state["FG_COLOR_ENABLED"]="1";
-                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,noGrain),"R13d Plate + grade guard");
+                HdrRequire((bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,noGrain),"R14 mixed Plate grade admission");
                 state["FG_COLOR_ENABLED"]="0";state["FG_GRAIN_ENGINE"]="PROCEDURAL";state.Remove("FG_HEVC_GRAIN_PATH");state["FG_GRAIN_ENABLED"]="0";
                 state["FG_FILM_BORDER_EXPAND_PX"]="0";
                 object[] interpolated={root,m,state,true,false,null,"",true};
@@ -437,7 +437,32 @@ public static class RouteRuntimeAdapter {
                         HdrRequire(picture==tone[tone.IndexOf("-vf")+1]+","+Read(frame,"Filter")&&fargs.FindAll(x=>x=="-init_hw_device").Count==1&&fargs[fargs.IndexOf("-vf")+1]==picture,"R13c preview tone + exact crop and one device");
                     }
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{hdrMixedReq});}
-                state["FG_LUT_PROCESSING_MODE"]="GPU";object[] hdrGpu={root,m,state,false,false,null,"",false};
+                // R14 CPU LUT and grade in the output SDR domain, before the Plate blend and independent border clock.
+                state["FG_RESIZE_MODE"]="OFF";state.Remove("FG_CINEMATIC_FRAME");state.Remove("FG_FRAME_MODE");state.Remove("FG_CINEMATIC_BARS");state.Remove("FG_RESIZE_CROP_AFTER");state.Remove("FG_RESIZE_CROP_MARGINS");
+                string plate=Path.Combine(root,"r14_plate.mov");File.WriteAllText(plate,"contract only");
+                state["FG_GRAIN_ENABLED"]="1";state["FG_GRAIN_ENGINE"]="NATIVE";state["FG_HEVC_GRAIN_PATH"]=plate;
+                object[] hdrPlate={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,hdrPlate),"R14 mixed CPU LUT Plate: "+hdrPlate[6]);
+                object hdrPlateReq=Read(hdrPlate[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(hdrPlateReq,"PixelGrainEncodeArguments"));
+                    CheckR13PlateGraph(av,false);
+                    var cpu=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedToSdr",7).Invoke(null,new object[]{input,"-",m,"hable",false,"",""});
+                    var gpu=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedGpuArguments",3).Invoke(null,new object[]{cpu,"","hable"});
+                    foreach(var tone in new[]{cpu,gpu}){
+                        var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeEncodeArguments",7).Invoke(null,new object[]{av,tone,false,0.08,0.32,"",true});
+                        CheckR13PlateGraph(merged,true);
+                        string g=merged[merged.IndexOf("-filter_complex")+1];
+                        int eq=g.IndexOf("eq=contrast="),lut=g.IndexOf("lut3d="),clock=g.IndexOf(",hwupload,split=2[basevk][fgsclock]");
+                        HdrRequire(eq>g.IndexOf(tone[tone.IndexOf("-vf")+1],StringComparison.Ordinal)&&eq<lut&&lut<clock&&
+                            g.Contains("format=p010le,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,hwupload,split=2"),"R14 mixed output-domain order and tags");
+                    }
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{hdrPlateReq});}
+                state["FG_LUT_PROCESSING_MODE"]="GPU";object[] plateGpu={root,m,state,false,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,plateGpu),"R14 GPU LUT Plate guard");
+                state["FG_GRAIN_ENABLED"]="0";state["FG_GRAIN_ENGINE"]="PROCEDURAL";state.Remove("FG_HEVC_GRAIN_PATH");
+                state["FG_RESIZE_MODE"]="720";state["FG_CINEMATIC_FRAME"]="1";state["FG_FRAME_MODE"]="CROP";state["FG_CINEMATIC_BARS"]="0";state["FG_RESIZE_CROP_AFTER"]="true";state["FG_RESIZE_CROP_MARGINS"]="8,12,8,12";
+                object[] hdrGpu={root,m,state,false,false,null,"",false};
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,hdrGpu),"R13c unsupported GPU LUT guard");
                 Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");Set(m,"ColorRange","tv");
                 state["FG_HDR_POLICY"]="AUTO";state["FG_SVP_INTERPOLATE"]="1";
@@ -474,6 +499,25 @@ public static class RouteRuntimeAdapter {
                             av[av.LastIndexOf("-color_trc")+1]=="bt709"&&av[av.LastIndexOf("-color_range")+1]==range,"R12d 601 encoder VUI");
                     }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
                 }
+                // R14 explicit PAL signal and automatic Bob; real production filter and VUI, not GPU execution.
+                Set(m,"Width",720);Set(m,"Height",576);Set(m,"SampleAspectRatio","16:15");Set(m,"AvgFrameRate","25/1");
+                Set(m,"PixelFormat","yuv420p");Set(m,"ColorSpace","bt470bg");Set(m,"ColorPrimaries","bt470m");Set(m,"ColorTransfer","bt470m");Set(m,"ColorRange","tv");
+                foreach(string field in new[]{"progressive","tt"}){
+                    Set(m,"FieldOrder",field);state["FG_DEINTERLACE"]=field=="tt"?"AUTO":"OFF";state["FG_DEINT_METHOD"]="BWDIF_CUDA";
+                    object[] pal={root,input,m,state,caps,null,""};
+                    HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,pal),"R14 actual PAL "+field+": "+pal[6]);
+                    object req=Read(pal[5],"ExecutionRequest");
+                    try{
+                        var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                        string g=av[av.IndexOf("-filter_complex")+1];
+                        HdrRequire(g.Contains("setparams=range=limited:color_primaries=bt470m:color_trc=bt470m:colorspace=bt470bg")&&
+                            g.Contains(":matrix=bt470bg:primaries=bt470m:transfer=bt470m:range=limited")&&
+                            g.Contains(":color_primaries=bt470m:colorspace=bt470bg:color_trc=bt470m")&&
+                            av[av.LastIndexOf("-colorspace")+1]=="bt470bg"&&av[av.LastIndexOf("-color_primaries")+1]=="bt470m"&&av[av.LastIndexOf("-color_trc")+1]=="bt470m","R14 PAL actual output signal");
+                        if(field=="tt")CheckR12Graph(av,"r12-bob-cuda");
+                    }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+                }
+                Set(m,"FieldOrder","progressive");state["FG_DEINTERLACE"]="OFF";
                 state["FG_GRAIN_ENABLED"]="1";object[] reject={root,m,state,false,false,null,"",false};
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,reject),"R12d 601 grain guard");
                 state["FG_GRAIN_ENABLED"]="0";Set(m,"ColorRange","tv");Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","0");

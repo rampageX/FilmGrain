@@ -431,7 +431,9 @@ namespace FilmGrainStudioPreview
                 bool s4TemporalExpandEffects=expandTemporal && !grainEnabled && !info.IsHdr &&
                     G04cLutCore.RangeCode(info)=="tv" && string.IsNullOrEmpty(preprocessing) &&
                     (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
-                bool s4SdrExpandEffects=s4TemporalExpandEffects || (expandHdrSdr && !grainEnabled &&
+                bool s4HdrSdrPlateEffects=expandHdrSdr && plateMode && !expandGeometryChanged &&
+                    string.IsNullOrEmpty(preprocessing) && (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
+                bool s4SdrExpandEffects=s4TemporalExpandEffects || s4HdrSdrPlateEffects || (expandHdrSdr && !grainEnabled &&
                     string.IsNullOrEmpty(preprocessing) && (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU")));
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
                     ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr) &&
@@ -650,7 +652,7 @@ namespace FilmGrainStudioPreview
 
                         baseFilter = s4GpuBorder && s4SdrPlate
                             ? BuildSdrPlateLutGpuBaseFilter(deinterlaceFilter, fpsFilter, colorFilter, lutCompatName, lutOpacity, fps, s4Signal)
-                            : "[0:v:0]" + deinterlaceFilter + fpsFilter + colorFilter + "format=gbrp16le,setpts=PTS-STARTPTS,split=2[lutorig][lutsrc];[lutsrc]lut3d=file='" + EscapeFilterPath(lutCompatName) + "':interp=tetrahedral[lutgraded];[lutgraded][lutorig]blend=all_mode=normal:all_opacity=" + lutOpacity + ",format=p010le,hwupload[basevk]";
+                            : "[0:v:0]" + deinterlaceFilter + fpsFilter + colorFilter + "format=gbrp16le,setpts=PTS-STARTPTS,split=2[lutorig][lutsrc];[lutsrc]lut3d=file='" + EscapeFilterPath(lutCompatName) + "':interp=tetrahedral[lutgraded];[lutgraded][lutorig]blend=all_mode=normal:all_opacity=" + lutOpacity + ",format=p010le," + (s4GpuBorder && s4HdrSdrPlateEffects ? s4Signal : "") + "hwupload[basevk]";
 
                     else if (inlineVulkanPlate && string.IsNullOrEmpty(colorFilter))
                         baseFilter = "[0:v:0]" + SharedHdrPreprocessCore.InlineVulkanPlateFilter(info,fps) + "[basevk]";
@@ -2348,7 +2350,7 @@ vec4 hook() {
         {
             if(media==null || media.IsHdr || (media.ColorSpace!="smpte170m" && media.ColorSpace!="bt470bg"))return false;
             string p=EffectiveExpandTag(media.ColorPrimaries),t=EffectiveExpandTag(media.ColorTransfer);
-            return (p=="bt709"||p=="smpte170m"||p=="bt470bg") && (t=="bt709"||t=="smpte170m"||t=="bt470bg") &&
+            return (p=="bt709"||p=="smpte170m"||p=="bt470bg"||p=="bt470m") && (t=="bt709"||t=="smpte170m"||t=="bt470bg"||t=="bt470m") &&
                 (ExpandTag(media.ColorRange,"tv")||media.ColorRange=="pc") &&
                 (!(media.PixelFormat??"").StartsWith("yuvj",StringComparison.Ordinal)||G04cLutCore.RangeCode(media)=="pc");
         }
@@ -2364,10 +2366,12 @@ vec4 hook() {
             if(PreprocessingCore.Enabled(state)||Read(state,"FG_SUBTITLE")=="1")return false;
             bool lut=!(String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0");
             if(!SharedGrainCore.IsEnabled(state))return !lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU";
-            // The existing Plate branch uses output-domain SDR signal and applies geometry before or after blend.
-            // Mixed LUT/grade with Plate requires independent color/clock validation.
-            return SharedGrainCore.Engine(state)=="NATIVE"&&!lut&&Read(state,"FG_COLOR_ENABLED")!="1"&&
-                !ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive;
+            if(SharedGrainCore.Engine(state)!="NATIVE")return false;
+            bool mixed=lut||Read(state,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive;
+            if(!mixed)return true; // Keep the previously admitted geometry path intact.
+            // R14 first mixed Plate contract: ordinary picture, explicit CPU LUT, no extra geometry.
+            return !ResizeCore.Enabled(state)&&Read(state,"FG_CINEMATIC_FRAME")!="1"&&
+                (!lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU");
         }
 
         // Admit only the existing no-grain HEVC SDR producer/bob picture contract.
@@ -2375,9 +2379,11 @@ vec4 hook() {
         internal static bool ExpandTemporalEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu)
         {
             if(media==null || media.IsHdr || Read(state,"FG_MODE")!="HEVC" || SharedGrainCore.IsEnabled(state) ||
-                !ExpandSdrColorEligible(media) || G04cLutCore.RangeCode(media)!="tv")return false;
-            if(media.IsInterlaced)return !interpolating && Read(state,"FG_DEINTERLACE")=="AUTO";
-            return interpolating && allowInterpolatedGpu;
+                G04cLutCore.RangeCode(media)!="tv")return false;
+            // R14: explicit 601 is qualified only for ordinary automatic bob, not the external interpolation producer.
+            if(media.IsInterlaced)return !interpolating && Read(state,"FG_DEINTERLACE")=="AUTO" &&
+                (ExpandSdrColorEligible(media)||(ExpandSdr601ColorEligible(media)&&ExpandPlainPicture(state)));
+            return ExpandSdrColorEligible(media) && interpolating && allowInterpolatedGpu;
         }
 
         internal static bool TryCreate(string appRoot,MediaProbeInfo media,IDictionary<string,string> state,
@@ -2426,7 +2432,7 @@ vec4 hook() {
             {
                 if(!CanHdrSdrOverlay(media,interpolating,thickness) &&
                     !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)!="NATIVE") && ExpandHdrSdrPicture(state)))
-                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing/subtitles, no grain or Grain Plate without LUT/grade; no-grain LUT requires CPU mode.";return false;}
+                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing/subtitles, no grain or Grain Plate; mixed Plate effects require ordinary geometry, and LUT requires CPU mode.";return false;}
                 plan.SdrFromHdr=true;
                 // This is the existing SDR software Overlay compositor, not the HDR GPU border.
                 plan.GpuRaw=null;
@@ -2435,14 +2441,14 @@ vec4 hook() {
             {
                 // Temporal admission is limited to the processed-picture S4 route.
                 if((interpolating || media.IsInterlaced) && !ExpandTemporalEligible(media,state,interpolating,allowInterpolatedGpu))
-                { plan=null;reason="Temporal Expand Canvas currently requires no-grain HEVC BT.709 TV SDR with supported interpolation or automatic bob.";return false; }
+                { plan=null;reason="Temporal Expand Canvas requires no-grain HEVC TV SDR: BT.709 with supported interpolation or automatic bob, or plain BT.601 with automatic bob.";return false; }
                 if(!hdrPreserve && !plan.SdrFromHdr)
                 {
                     bool sdr601=ExpandSdr601ColorEligible(media);
                     if(!ExpandSdrColorEligible(media) && !sdr601)
                     { plan=null;reason="Expand Canvas requires supported BT.709/BT.601 SDR or existing limited PQ/HLG HDR preserve.";return false; }
-                    if(sdr601 && (Read(state,"FG_MODE")!="HEVC" || interpolating || media.IsInterlaced || !ExpandPlainPicture(state)))
-                    {plan=null;reason="BT.601 Expand Canvas requires ordinary progressive HEVC NVENC without grain, Resize, color processing, LUT or subtitles.";return false;}
+                    if(sdr601 && (Read(state,"FG_MODE")!="HEVC" || interpolating || !ExpandPlainPicture(state)))
+                    {plan=null;reason="BT.601 Expand Canvas requires HEVC NVENC, ordinary progressive or automatic bob, without grain, Resize, color processing, LUT or subtitles.";return false;}
                     plan.ExpandSdr601=sdr601;
                     plan.ExpandFullRange=G04cLutCore.RangeCode(media)=="pc";
                     // Full-range expansion is initially scoped to the ordinary picture:
