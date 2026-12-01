@@ -3954,7 +3954,7 @@ namespace FilmGrainStudioPreview
             else if (reason.Contains("S2 film border with interpolation is not yet validated"))
                 message="该编码器或插帧引擎尚不支持与胶片边框同时使用。\n请选择已验证的 HEVC NVENC＋SVP／NVEncC AI 组合，或单独使用其中一项。";
             else if (reason.Contains("HDR-to-SDR border requires"))
-                message="HDR 转 SDR 边框要求逐行、不插帧；外扩要求 HEVC NVENC，关闭颗粒、预处理和字幕，LUT 选择 CPU 精确模式。";
+                message="HDR 转 SDR 边框要求逐行、不插帧；外扩要求 HEVC NVENC，关闭预处理和字幕；Grain Plate 暂不与 LUT/调色混用，无颗粒 LUT 选择 CPU 精确模式。";
             return message.Length==0 ? reason : message.Replace("\n",Environment.NewLine)+
                 Environment.NewLine+Environment.NewLine+"[Detail] "+reason;
         }

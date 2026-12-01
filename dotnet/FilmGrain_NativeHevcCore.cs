@@ -382,9 +382,9 @@ namespace FilmGrainStudioPreview
                 string subtitleFilter=NativeSubtitlePrepareCore.BurnInFilter(subtitleFilterPath);
                 bool expand=filmBorder!=null && filmBorder.ExpandGeometry!=null;
                 // R11: only ordinary progressive, full-strength Plate border graphs.
-                // Merged HDR/field and interpolation clocks remain independently scoped.
+                // HDR-to-SDR Expand also uses the immediate guard before the compositor; other merged/field and interpolation clocks remain scoped.
                 bool r11PlateClock=filmBorder!=null && plateMode && !interpolate &&
-                    !deinterlace && !info.IsInterlaced && !hdrToSdr && pixelPercent==100;
+                    !deinterlace && !info.IsInterlaced && (!hdrToSdr || (expand && filmBorder.SdrFromHdr)) && pixelPercent==100;
                 if(expand)
                 {
                     string root;if(!TryResolveTempRoot(input,state,out root,out reason))return false;
@@ -2314,8 +2314,8 @@ vec4 hook() {
         internal static bool CanHdrSdrOverlay(MediaProbeInfo media,bool interpolating,int thickness)
         {return media!=null && media.IsHdr && !media.IsInterlaced && !interpolating && thickness==0;}
 
-        internal static bool CanHdrSdrExpand(MediaProbeInfo media,bool interpolating,int thickness,bool hevc,bool grain)
-        {return thickness>0 && hevc && !grain && CanHdrSdrOverlay(media,interpolating,0) &&
+        internal static bool CanHdrSdrExpand(MediaProbeInfo media,bool interpolating,int thickness,bool hevc,bool unsupportedGrain)
+        {return thickness>0 && hevc && !unsupportedGrain && CanHdrSdrOverlay(media,interpolating,0) &&
             media.ColorPrimaries=="bt2020" && media.ColorSpace=="bt2020nc" &&
             (media.ColorRange=="tv"||media.ColorRange=="pc") &&
             (media.ColorTransfer=="smpte2084"||media.ColorTransfer=="arib-std-b67");}
@@ -2356,8 +2356,15 @@ vec4 hook() {
             (String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0")&&Read(state,"FG_SUBTITLE")!="1";}
 
         private static bool ExpandHdrSdrPicture(IDictionary<string,string> state)
-        {return !SharedGrainCore.IsEnabled(state)&&!PreprocessingCore.Enabled(state)&&Read(state,"FG_SUBTITLE")!="1"&&
-            (String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0"||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU");}
+        {
+            if(PreprocessingCore.Enabled(state)||Read(state,"FG_SUBTITLE")=="1")return false;
+            bool lut=!(String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0");
+            if(!SharedGrainCore.IsEnabled(state))return !lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU";
+            // The existing Plate branch uses output-domain SDR signal and applies geometry before or after blend.
+            // Mixed LUT/grade with Plate requires independent color/clock validation.
+            return SharedGrainCore.Engine(state)=="NATIVE"&&!lut&&Read(state,"FG_COLOR_ENABLED")!="1"&&
+                !ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive;
+        }
 
         // Admit only the existing no-grain HEVC SDR producer/bob picture contract.
         // Color/effects/geometry and actual device checks remain in the production graph.
@@ -2414,8 +2421,8 @@ vec4 hook() {
             if(media.IsHdr && !hdrPreserve)
             {
                 if(!CanHdrSdrOverlay(media,interpolating,thickness) &&
-                    !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)) && ExpandHdrSdrPicture(state)))
-                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, grain/preprocessing/subtitles off and CPU LUT if selected.";return false;}
+                    !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)!="NATIVE") && ExpandHdrSdrPicture(state)))
+                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing/subtitles, no grain or Grain Plate without LUT/grade; no-grain LUT requires CPU mode.";return false;}
                 plan.SdrFromHdr=true;
                 // This is the existing SDR software Overlay compositor, not the HDR GPU border.
                 plan.GpuRaw=null;
