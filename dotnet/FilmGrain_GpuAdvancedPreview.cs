@@ -955,7 +955,7 @@ namespace FilmGrainStudioPreview
                 bool interpolating=chkInterpolation.Checked&&!media.IsInterlaced;
                 bool supportedProducer=interpolating && (cmbInterpolationMode.SelectedIndex==0 || cmbInterpolationMode.SelectedIndex==1 || cmbInterpolationMode.SelectedIndex==3);
                 if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer))
-                    throw new ArgumentException(UiText("插帧或反交错外扩要求关闭颗粒并使用 HEVC TV SDR：BT.709 支持合格插帧或自动反交错，普通 BT.601 支持自动反交错。","Temporal Expand Canvas requires no-grain HEVC TV SDR: BT.709 with supported interpolation or automatic bob, or plain BT.601 with automatic bob."));
+                    throw new ArgumentException(UiText("插帧或反交错外扩要求关闭颗粒并使用 HEVC TV SDR：BT.709 支持合格插帧或自动反交错，BT.601 支持自动反交错及缩放／剪裁。","Temporal Expand Canvas requires no-grain HEVC TV SDR: BT.709 with supported interpolation or automatic bob, or BT.601 with automatic bob and supported geometry."));
                 CinematicFramePlan frame;
                 ResizePlan resize;
                 string reason;
