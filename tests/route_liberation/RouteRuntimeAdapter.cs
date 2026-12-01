@@ -758,6 +758,30 @@ public static class RouteRuntimeAdapter {
                     try{CheckR15kGraph((IList<string>)Read(req,"PixelGrainEncodeArguments"),route,(string)Read(m,"ColorTransfer"),false);}
                     finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
                 }
+                r15i["FG_HDR_POLICY"]="SDR";r15i["FG_GRAIN_ENGINE"]="NATIVE";r15i["FG_LUT_PROCESSING_MODE"]="GPU";
+                Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");Set(m,"PixelFormat","yuv420p10le");
+                foreach(string route in new[]{"r15l-hdr-grade-lut-gpu","r15l-hdr-grade-plate-gpu"}){
+                    r15i["FG_GRAIN_ENABLED"]=R15hPlate(route)?"1":"0";
+                    foreach(string transfer in new[]{"arib-std-b67","smpte2084"})foreach(string range in new[]{"tv","pc"}){
+                        Set(m,"ColorTransfer",transfer);Set(m,"ColorRange",range);
+                        object[] plan={root,input,m,r15i,caps,null,""};
+                        HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,plan),"R15l prepare "+route+": "+plan[6]);
+                        object req=Read(plan[5],"ExecutionRequest");
+                        try{
+                            var av=(IList<string>)Read(req,"PixelGrainEncodeArguments");CheckR15hGraph(av,route,transfer,false);
+                            var cpu=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedToSdr",7).Invoke(null,new object[]{input,"-",m,"hable",false,"",""});
+                            var gpu=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedGpuArguments",3).Invoke(null,new object[]{cpu,"","hable"});
+                            foreach(var tone in new[]{cpu,gpu}){
+                                var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeEncodeArguments",7).Invoke(null,new object[]{av,tone,false,0.08,0.32,"",true});
+                                CheckR15hGraph(merged,route,transfer,true);
+                            }
+                        }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+                        var rawGrade=new Dictionary<string,string>(r15i,StringComparer.OrdinalIgnoreCase);
+                        rawGrade.Remove("FG_COLOR_GRADE_BASE_LUT");
+                        object[] rejected={root,m,rawGrade,false,false,null,"",false};
+                        HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,rejected),"R15l unprepared Grade must be rejected");
+                    }
+                }
                 Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");r15i["FG_HDR_POLICY"]="AUTO";r15i["FG_GRAIN_ENGINE"]="NATIVE";
                 r15i.Remove("FG_COLOR_GRADE");r15i.Remove("FG_COLOR_GRADE_BASE_LUT");
                 r15i["FG_LUT_PATH"]=baseCube;r15i["FG_LUT_STRENGTH"]="75";r15i["FG_LUT_PROCESSING_MODE"]="CPU";r15i["FG_GRAIN_ENABLED"]="0";
@@ -1842,8 +1866,9 @@ public static class RouteRuntimeAdapter {
         HdrRequire(av[av.LastIndexOf("-color_range")+1]==range&&av[av.LastIndexOf("-color_primaries")+1]==prim&&av[av.LastIndexOf("-color_trc")+1]==trc&&av[av.LastIndexOf("-colorspace")+1]==matrix,"R15i actual output signal");
         if((bool)Read(m,"IsInterlaced"))HdrRequire(g.IndexOf("bwdif_cuda=",StringComparison.Ordinal)>=0&&g.IndexOf("bwdif_cuda=",StringComparison.Ordinal)<crop,"R15i Bob before geometry/LUT");
     }
-    static bool R15hRoute(string route){return route=="r15h-hdr-lut-gpu"||route=="r15h-hdr-plate-gpu"||route=="r15h-hdr-pc-plate-preserve";}
-    static bool R15hPlate(string route){return R15hRoute(route)&&route!="r15h-hdr-lut-gpu";}
+    static bool R15lRoute(string route){return route=="r15l-hdr-grade-lut-gpu"||route=="r15l-hdr-grade-plate-gpu";}
+    static bool R15hRoute(string route){return route=="r15h-hdr-lut-gpu"||route=="r15h-hdr-plate-gpu"||route=="r15h-hdr-pc-plate-preserve"||R15lRoute(route);}
+    static bool R15hPlate(string route){return R15hRoute(route)&&route!="r15h-hdr-lut-gpu"&&route!="r15l-hdr-grade-lut-gpu";}
     static void CheckR15hGraph(IList<string> args,string route,string transfer,bool merged){
         bool preserve=route.EndsWith("-preserve");
         if(R15hPlate(route))CheckR15cGraph(args,preserve?"r15c-hdr-plate-preserve":"r15c-sdr-plate-gpu",transfer,merged,preserve);
@@ -2217,7 +2242,7 @@ public static class RouteRuntimeAdapter {
         state["FG_KEEP_FAILED"]="0";
         state["FG_LUT_PROCESSING_MODE"]=expectRoute.EndsWith("-cpu")||r12Mixed||r15Mixed||r15c&&r13Hdr||r15e||r15f||r15h&&expectRoute.EndsWith("-preserve")?"CPU":"GPU";
         if(r15e)SetupR15eSubtitles(root,state);
-        if(r15k||r15j||(r15i&&expectRoute!="r15i-601-lut-cpu")){state["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";state["FG_COLOR_ENABLED"]="1";}
+        if(R15lRoute(expectRoute)||r15k||r15j||(r15i&&expectRoute!="r15i-601-lut-cpu")){state["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";state["FG_COLOR_ENABLED"]="1";}
         if(r15Mixed||r15c&&r13Hdr||(r15f||r15h)&&expectRoute.EndsWith("-preserve")){state["FG_COLOR_ENABLED"]="1";state["FG_COLOR_CONTRAST"]="1.08";state["FG_COLOR_BRIGHTNESS"]="0";state["FG_COLOR_SATURATION"]="1.10";state["FG_COLOR_GAMMA"]="1";}
         if(r14Plate||r12Mixed){
             state["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";state["FG_COLOR_ENABLED"]="1";
@@ -2574,6 +2599,9 @@ public static class RouteRuntimeAdapter {
                 string name=Path.GetFileName(outputs[0]);
                 HdrRequire(name.Contains("_EXPNAT")&&name.Contains("_LUT_")&&name.Contains("_STR80")==R15hPlate(expectRoute)&&
                     (expectRoute.EndsWith("-preserve")||name.Contains("_G_")),"R15h output naming: "+name);
+                if(R15lRoute(expectRoute)){
+                    HdrRequire(name.Contains("_CC_")&&((string)Read(req,"ExecutionNotice")).Contains("[Color grade] 33³ composed LUT"),"R15l composed LUT naming/notice");
+                }
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
                 HdrRequire(stages.Count==1,"R15h one actual encode stage");
                 object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
@@ -2582,8 +2610,9 @@ public static class RouteRuntimeAdapter {
                     string command=(string)Read(stage,"DirectArguments");
                     var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
                     CheckR15hGraph(actual,expectRoute,transfer,true);
-                    Console.WriteLine("[RL R15h] actual command: "+command);
-                    Console.WriteLine("[RL R15h] actual prepared graph PASS: "+expectRoute);
+                    string marker=R15lRoute(expectRoute)?"[RL R15l] ":"[RL R15h] ";
+                    Console.WriteLine(marker+"actual command: "+command);
+                    Console.WriteLine(marker+"actual prepared graph PASS: "+expectRoute);
                 }));
             }
             if(r15k){

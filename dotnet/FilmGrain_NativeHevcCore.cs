@@ -2538,13 +2538,13 @@ vec4 hook() {
                 Read(state,"FG_COLOR_ENABLED")!="1"&&ExpandPreparedGrade(state)&&(!lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU"||G04cLutCore.WantsGpu(state));
             if(SharedGrainCore.Engine(state)!="NATIVE")return false;
             if(!mixed)return true; // Keep the previously admitted geometry path intact.
-            // CPU LUT or a qualified output-domain normalized LUT; retain mixed grade guards.
+            // CPU LUT or a qualified output-domain normalized LUT, including the prepared BT.709 grade.
             return !lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU"||ExpandHdrSdrNormalizedLut(state);
         }
 
         private static bool ExpandHdrSdrNormalizedLut(IDictionary<string,string> state)
         {return G04cLutCore.WantsGpu(state)&&Read(state,"FG_COLOR_ENABLED")!="1"&&
-            !ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive&&Read(state,"FG_SUBTITLE")!="1";}
+            ExpandPreparedGrade(state)&&Read(state,"FG_SUBTITLE")!="1";}
 
         // Admit only the existing no-grain HEVC SDR producer/bob picture contract.
         // Color/effects/geometry and actual device checks remain in the production graph.
