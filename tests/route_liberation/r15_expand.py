@@ -2,6 +2,7 @@
 import argparse
 import copy
 from fractions import Fraction
+from functools import lru_cache
 import json
 import math
 import os
@@ -15,7 +16,7 @@ import uuid
 import zipfile
 import route_benchmark as rb
 from runtime_batch import review_output, visual_status
-from runtime_smoke import probe, video, known_sar, packets, packet_timeline, verify_packets, sdr_grade_defaults, sdr_grade_range
+from runtime_smoke import video, known_sar, packet_timeline, verify_packets, sdr_grade_defaults, sdr_grade_range
 from r13_hdr_expand import strict_open, yes_no, write_lut
 from r12_mixed_601 import canvas
 
@@ -57,11 +58,89 @@ def pc_fixture_cmd(source,target,ffmpeg,info,kind):
             "-c:v","ffv1","-level","3","-pix_fmt","yuv420p10le","-fps_mode:v","passthrough",
             "-color_range","pc","-colorspace","bt2020nc" if kind=="hdr" else "bt709","-color_primaries","bt2020" if kind=="hdr" else "bt709","-color_trc",trc,"-c:a","copy",str(target)]
 
-def frame_fields(path,ffprobe):
-    result=subprocess.run([str(ffprobe),"-v","error","-select_streams","v:0","-show_frames","-show_entries","frame=interlaced_frame,top_field_first","-of","json",str(path)],capture_output=True,check=True,timeout=300)
-    return [(int(x.get("interlaced_frame",0)),int(x.get("top_field_first",0)) if int(x.get("interlaced_frame",0)) else 0) for x in json.loads(result.stdout)["frames"]]
+# Media scans are test-only. Keep one decoded scan per unchanged file, with
+# explicit decoder threading and a bounded but non-duration-gating timeout.
+MEDIA_TIMEOUT=900
 
-def prepare_pc(source,kind,root,ffmpeg,ffprobe):
+def media_key(path,ffprobe):
+    path=Path(path).resolve(strict=True)
+    stat=path.stat()
+    return str(path),stat.st_size,stat.st_mtime_ns,str(Path(ffprobe).resolve(strict=True))
+
+def probe_json(argv):
+    p=subprocess.run(argv,capture_output=True,check=True,timeout=MEDIA_TIMEOUT,shell=False)
+    if p.stderr.strip():
+        raise ValueError("media scan reported errors: "+p.stderr.decode("utf-8",errors="replace"))
+    return json.loads(p.stdout)
+
+@lru_cache(maxsize=12)
+def scan_cached(path,size,mtime,ffprobe):
+    print("[Media] decoded scan:",path,flush=True)
+    data=probe_json([ffprobe,"-v","error","-threads","0","-count_frames","-show_frames",
+                     "-show_streams","-show_format","-show_entries",
+                     "frame=media_type,stream_index,interlaced_frame,top_field_first",
+                     "-of","json",path])
+    frames=data.pop("frames",[])
+    v=video(data)
+    fields=[(int(x.get("interlaced_frame",0)),int(x.get("top_field_first",0)) if int(x.get("interlaced_frame",0)) else 0)
+            for x in frames if x.get("stream_index")==v["index"] and x.get("media_type")=="video"]
+    if len(fields)!=int(v["nb_read_frames"]):raise ValueError("decoded frame/field evidence differs")
+    return data,fields
+
+def probe(path,ffprobe):
+    return scan_cached(*media_key(path,ffprobe))[0]
+
+def frame_fields(path,ffprobe):
+    return scan_cached(*media_key(path,ffprobe))[1]
+
+@lru_cache(maxsize=12)
+def packets_cached(path,size,mtime,ffprobe):
+    return probe_json([ffprobe,"-v","error","-show_packets","-show_data_hash","sha256",
+                       "-show_entries","packet=stream_index,pts,dts,duration,data_hash",
+                       "-of","json",path])["packets"]
+
+def packets(path,ffprobe):
+    return packets_cached(*media_key(path,ffprobe))
+
+def decoded_sha256(path,ffmpeg,vf=""):
+    argv=[str(ffmpeg),"-hide_banner","-v","error","-xerror","-nostdin","-threads","0",
+          "-i",str(path),"-map","0:v:0","-an","-sn","-dn"]
+    if vf:argv+=["-vf",vf]
+    argv+=["-c:v","rawvideo","-threads:v","1","-pix_fmt","yuv420p10le",
+           "-fps_mode:v","passthrough","-f","hash","-hash","sha256","-"]
+    p=subprocess.run(argv,capture_output=True,check=True,timeout=MEDIA_TIMEOUT,shell=False)
+    if p.stderr.strip():raise ValueError("decoded pixel verification reported errors: "+p.stderr.decode("utf-8",errors="replace"))
+    match=re.fullmatch(r"SHA256=([0-9a-fA-F]{64})",p.stdout.decode("ascii").strip())
+    if not match:raise ValueError("missing decoded SHA256")
+    return match.group(1).lower()
+
+def resume_hdr_source(prior,proof,exe_hash):
+    data=json.loads((prior/"summary.json").read_text(encoding="utf-8-sig"))
+    if data.get("commit")!=proof["GitCommit"] or data.get("hashes",{}).get("exe")!=exe_hash:
+        raise ValueError("prior run does not match retained production EXE")
+    rows={x["route"]:x for x in data["cases"]}
+    if rows.get(PC_ROUTES[2],{}).get("status")!="PASS" or rows[PC_ROUTES[2]].get("visual")!="PASS":
+        raise ValueError("prior SDR acceptance not present; this is an HDR-only continuation")
+    if any(rows.get(route,{}).get("status")=="PASS" for route in PC_ROUTES[:2]):
+        raise ValueError("already accepted HDR case; do not repeat it with this continuation")
+    row=rows[PC_ROUTES[0]]
+    source=Path(row["original_source"]).resolve(strict=True)
+    if rb.sha256(source)!=row["original_sha256"]:raise ValueError("original HDR source changed since prior attempt")
+    return source,data
+
+def retained_fixture(prior,source,kind,ffmpeg,before):
+    if prior is None:return None
+    target=prior/("pc-"+kind+".mkv")
+    command=prior/("pc-"+kind+"-evidence")/"command.json"
+    if not target.is_file() or not command.is_file():return None
+    old=json.loads(command.read_text(encoding="utf-8-sig"))
+    expected=pc_fixture_cmd(source,target,ffmpeg,before,kind)
+    # The original tool path may change; all actual conversion arguments must match.
+    if old[1:]!=expected[1:]:return None
+    if target.stat().st_size==0:return None
+    return target
+
+def prepare_pc(source,kind,root,ffmpeg,ffprobe,prior=None):
     before=probe(source,ffprobe);v=video(before)
     signal(before,kind,allow_pc=True)
     range_code=v.get("color_range") if kind=="hdr" else sdr_grade_range(v)
@@ -71,10 +150,15 @@ def prepare_pc(source,kind,root,ffmpeg,ffprobe):
     evidence=root/("pc-"+kind+"-evidence");evidence.mkdir(exist_ok=True)
     write(evidence/"source_probe.json",before)
     sp=packets(source,ffprobe);write(evidence/"source_packets.json",sp)
+    retained=retained_fixture(prior,source,kind,ffmpeg,before)
+    if retained is not None:
+        target=retained
+        print("[Resume] verify retained PC fixture without encoding:",target,flush=True)
     argv=pc_fixture_cmd(source,target,ffmpeg,before,kind)
     write(evidence/"command.json",argv)
-    with (evidence/"conversion.log").open("wb") as log:
-        subprocess.run(argv,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600,shell=False)
+    if retained is None:
+        with (evidence/"conversion.log").open("wb") as log:
+            subprocess.run(argv,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=MEDIA_TIMEOUT,shell=False)
     after=probe(target,ffprobe);dp=packets(target,ffprobe);w=video(after)
     write(evidence/"fixture_probe.json",after);write(evidence/"fixture_packets.json",dp)
     signal(after,kind,allow_pc=True,require_pc=True)
@@ -85,6 +169,13 @@ def prepare_pc(source,kind,root,ffmpeg,ffprobe):
     if fields!=after_fields:raise ValueError("PC fixture decoded field flags changed")
     result=verify_packets(before,after,sp,dp)
     info=dict(result,mode="TV-to-PC-zscale-lossless",original=str(source),original_sha256=rb.sha256(source),fixture=str(target),sha256=rb.sha256(target),fields="PASS")
+    if retained is not None:
+        # The previous run timed out before recording a fixture hash. Verify the
+        # actual converted pixels, not merely the tags or prior success log.
+        expected_pixels=decoded_sha256(source,ffmpeg,argv[argv.index("-vf")+1])
+        actual_pixels=decoded_sha256(target,ffmpeg)
+        if expected_pixels!=actual_pixels:raise ValueError("retained PC fixture decoded pixels differ")
+        info.update(mode="retained-PC-fixture-verified",decoded_sha256=actual_pixels,pixel_equivalence="PASS",prior=str(prior))
     write(root/("pc-"+kind+"-verified.json"),info)
     return target,info
 
@@ -144,7 +235,36 @@ def self_test():
     wrapper=(HERE/"Run_R15bAdapter.ps1").read_text(encoding="utf-8-sig")
     m=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
     assert m and tuple(re.findall(r"'([^']+)'",m.group(1)))==PC_ROUTES
-    print("PASS R15 independent signal/geometry and PC fixture plan self-test")
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+    with TemporaryDirectory() as tmp:
+        root=Path(tmp);source=root/"source.mkv";source.write_bytes(b"source")
+        target=root/"pc-hdr.mkv";target.write_bytes(b"completed fixture")
+        ff=Path(sys.executable)
+        evidence=root/"pc-hdr-evidence";evidence.mkdir()
+        before={"streams":[v]}
+        write(evidence/"command.json",pc_fixture_cmd(source,target,ff,before,"hdr"))
+        rows=[{"route":PC_ROUTES[0],"status":"FAIL","original_source":str(source),"original_sha256":rb.sha256(source)},
+              {"route":PC_ROUTES[1],"status":"NOT_RUN"},
+              {"route":PC_ROUTES[2],"status":"PASS","visual":"PASS","output_sha256":"0"*64}]
+        write(root/"summary.json",{"commit":"test","hashes":{"exe":"proof"},"cases":rows})
+        assert resume_hdr_source(root,{"GitCommit":"test"},"proof")[0]==source.resolve()
+        assert retained_fixture(root,source,"hdr",ff,before)==target
+        assert len(PC_ROUTES[:2])==2 and PC_ROUTES[2] not in PC_ROUTES[:2]
+        report={"streams":[dict(v,index=0,nb_read_frames="1")],"format":{},"frames":[{"media_type":"video","stream_index":0,"interlaced_frame":0}]}
+        scan_cached.cache_clear()
+        with patch(__name__+".probe_json",return_value=report) as mocked:
+            assert probe(source,ff)["streams"][0]["nb_read_frames"]=="1"
+            assert frame_fields(source,ff)==[(0,0)]
+            assert mocked.call_count==1
+            argv=mocked.call_args.args[0]
+            assert argv[argv.index("-threads")+1]=="0" and MEDIA_TIMEOUT>60
+        scan_cached.cache_clear()
+        source.write_bytes(b"changed")
+        try:resume_hdr_source(root,{"GitCommit":"test"},"proof")
+        except ValueError:pass
+        else:raise AssertionError("changed source accepted")
+    print("PASS R15 independent signal/geometry, retained fixture and shared media scan self-test")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -153,9 +273,11 @@ def main():
     p.add_argument("--signal",choices=("hdr","sdr"))
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--pc-batch",action="store_true")
+    p.add_argument("--resume-hdr",type=Path,help="Resume only the two pending PC HDR cases")
     p.add_argument("--require-pc",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
+    if a.resume_hdr and (not a.pc_batch or a.hdr or a.sdr):p.error("--resume-hdr requires --pc-batch without new asset selections")
     if a.check_asset:
         try:
             ffprobe=a.ffmpeg.with_name("ffprobe.exe" if os.name=="nt" else "ffprobe")
@@ -173,7 +295,13 @@ def main():
     try:
         summary["hashes"]={k:rb.sha256(v) for k,v in {"exe":exe,"ffmpeg":ffmpeg,"ffprobe":ffprobe}.items()}
         lut=root/"r15_controlled.cube";write_lut(lut)
-        routes=PC_ROUTES if a.pc_batch else ROUTES
+        prior=None
+        if a.resume_hdr:
+            prior=a.resume_hdr.resolve(strict=True)
+            a.hdr,previous=resume_hdr_source(prior,proof,summary["hashes"]["exe"])
+            summary["resumed_from"]=str(prior)
+            summary["prior_accepted"]=[{"route":PC_ROUTES[2],"status":"PASS","visual":"PASS","output_sha256":next(x["output_sha256"] for x in previous["cases"] if x["route"]==PC_ROUTES[2])}]
+        routes=PC_ROUTES[:2] if prior is not None else PC_ROUTES if a.pc_batch else ROUTES
         pc_prepared={};pc_failed={}
         inputs=(a.hdr,a.hdr,a.sdr) if a.pc_batch else (a.hdr,a.hdr,a.sdr,a.hdr)
         summary["hashes"]["lut"]=rb.sha256(lut)
@@ -191,12 +319,14 @@ def main():
                     kind="hdr" if route.endswith("-preserve") else "sdr"
                     if kind in pc_failed:row.update(status="NOT_RUN",reason=pc_failed[kind]);continue
                     if kind not in pc_prepared:
-                        try:pc_prepared[kind]=prepare_pc(source,kind,root,ffmpeg,ffprobe)
+                        try:pc_prepared[kind]=prepare_pc(source,kind,root,ffmpeg,ffprobe,prior=prior)
                         except Exception as exc:pc_failed[kind]="PC fixture preparation: "+repr(exc);raise
                     source,row["fixture"]=pc_prepared[kind]
                 row["source"]=str(source);row["source_sha256"]=rb.sha256(source)
                 isolated=case/"isolated & ( ) ^ % !";isolated.mkdir()
                 src=isolated/("input"+source.suffix);shutil.copy2(source,src)
+                row["isolated_sha256"]=rb.sha256(src)
+                if row["isolated_sha256"]!=row["source_sha256"]:raise ValueError("isolated input copy differs")
                 argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/("Run_R15bAdapter.ps1" if a.pc_batch else "Run_R15Adapter.ps1"),"-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
                 if route in MIXED:argv+=["-Lut",lut]
                 print("Running:",route,flush=True)
@@ -205,7 +335,7 @@ def main():
                 if len(outputs)==1:
                     output=outputs[0];row.update(output=str(output),output_sha256=rb.sha256(output))
                 log=(case/"runtime.log").read_text(encoding="utf-8",errors="replace")
-                before=probe(src,ffprobe);sp=packets(src,ffprobe)
+                before=probe(source,ffprobe);sp=packets(source,ffprobe)
                 write(case/"source_probe.json",before);write(case/"source_packets.json",sp)
                 if output is not None:
                     after=probe(output,ffprobe);dp=packets(output,ffprobe)
