@@ -72,7 +72,27 @@ def check_sdr_asset(path,ffmpeg,validator=validate_sdr):
     if defaults:print("[Signal defaults] "+json.dumps(defaults,ensure_ascii=False))
     return defaults
 
+def dvd_clip_command(source,target,ffmpeg,audio):
+    cmd=[str(ffmpeg),"-hide_banner","-nostdin","-n","-noaccurate_seek","-ss","0","-i",str(source),"-t","8","-map","0:v:0","-map","0:a?","-c","copy"]
+    # MKV cannot carry DVD-packed LPCM. Unpack only that audio track, losslessly.
+    for i,s in enumerate(audio):
+        if s.get("codec_name")=="pcm_dvd":
+            cmd += ["-c:a:"+str(i),"pcm_s16le" if s.get("sample_fmt")=="s16" else "pcm_s32le"]
+    return cmd+["-avoid_negative_ts","make_zero",str(target)]
+
+def dvd_clip(source,target,ffmpeg,ffprobe):
+    header=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_streams","-show_format","-of","json",str(source)],capture_output=True,check=True,timeout=30).stdout)
+    audio=[s for s in header["streams"] if s["codec_type"]=="audio"]
+    cmd=dvd_clip_command(source,target,ffmpeg,audio)
+    with target.with_suffix(".log").open("wb") as log:
+        subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60,shell=False)
+    return target
+
 def self_test():
+    args=dvd_clip_command("source.vob","short.mkv","ffmpeg",[{"codec_name":"ac3"},{"codec_name":"pcm_dvd","sample_fmt":"s16"},{"codec_name":"pcm_dvd","sample_fmt":"s32"}])
+    assert args[args.index("-c")+1]=="copy" and "-c:a:0" not in args and args[args.index("-c:a:1")+1]=="pcm_s16le" and args[args.index("-c:a:2")+1]=="pcm_s32le"
+    assert not any(x.startswith("-c:a") for x in dvd_clip_command("source.vob","short.mkv","ffmpeg",[]))
+
     wrapper=(HERE/"Run_R14Adapter.ps1").read_text(encoding="utf-8-sig")
     assert "[ValidateSet("+",".join("'"+x+"'" for x in ROUTES)+")]" in wrapper
     assert "$Ffmpeg,$Plate,$Lut,$ExpectRoute" in wrapper
@@ -113,6 +133,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("candidate","pal","sdr","hlg","plate","ffmpeg","out","proof"):
         p.add_argument("--"+k,type=Path)
+    p.add_argument("--dvd-only",action="store_true")
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--check-sdr-asset",type=Path)
     p.add_argument("--check-dvd-asset",type=Path)
@@ -134,7 +155,8 @@ def main():
     try:
         summary["hashes"]={k:rb.sha256(v) for k,v in {"exe":exe,"ffmpeg":ffmpeg,"ffprobe":ffprobe}.items()}
         lut=root/"r14_controlled.cube";write_lut(lut);summary["hashes"]["lut"]=rb.sha256(lut)
-        for route,source in zip(ROUTES,(a.pal,a.hlg,a.sdr)):
+        selected=list(zip(ROUTES,(a.pal,a.hlg,a.sdr)))[:1] if a.dvd_only else list(zip(ROUTES,(a.pal,a.hlg,a.sdr)))
+        for route,source in selected:
             row={"route":route,"status":"FAIL","visual":"NOT_RUN"};summary["cases"].append(row)
             is_pal=route==ROUTES[0];is_plate=route==ROUTES[1]
             if source is None or (is_plate and a.plate is None):
@@ -143,7 +165,7 @@ def main():
             try:
                 source=source.resolve(strict=True)
                 row["source_sha256"]=rb.sha256(source)
-                src=make_clip(source,case/"short.mkv",ffmpeg,ffprobe)
+                src=dvd_clip(source,case/"short.mkv",ffmpeg,ffprobe) if is_pal else make_clip(source,case/"short.mkv",ffmpeg,ffprobe)
                 before=probe(src,ffprobe);v=video(before)
                 if is_pal:
                     row["dvd_defaults"]=validate_pal(before)
@@ -205,7 +227,7 @@ def main():
             except KeyboardInterrupt:cancel.set();row["reason"]="cancelled";break
             except Exception as exc:row["reason"]=repr(exc)
         states=[r["status"] for r in summary["cases"]]
-        summary["status"]="PASS" if len(states)==len(ROUTES) and all(s=="PASS" for s in states) else "PARTIAL" if "PASS" in states else "FAIL"
+        summary["status"]="PASS" if len(states)==len(selected) and all(s=="PASS" for s in states) else "PARTIAL" if "PASS" in states else "FAIL"
     except KeyboardInterrupt:cancel.set();summary["reason"]="cancelled"
     except Exception as exc:summary["reason"]=repr(exc)
     finally:
