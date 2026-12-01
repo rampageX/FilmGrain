@@ -433,7 +433,17 @@ namespace FilmGrainStudioPreview
                     (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
                 bool s4HdrSdrPlateEffects=expandHdrSdr && plateMode && !expandGeometryChanged &&
                     string.IsNullOrEmpty(preprocessing) && (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
-                bool s4SdrExpandEffects=s4TemporalExpandEffects || s4HdrSdrPlateEffects || (expandHdrSdr && !grainEnabled &&
+                // R14: a prepared SDR picture can feed the existing normalized LUT and exact region compositor.
+                // Keep the source clock; no extra fps conversion or software readback after the LUT.
+                bool s4ExpandGpuLutRequested=expandPlainSdr && !h264 && !interpolate && !info.IsInterlaced &&
+                    !string.IsNullOrEmpty(lutCompatName) && G04cLutCore.WantsGpu(state);
+                string s4ExpandCube="";
+                bool s4ExpandGpuLut=s4ExpandGpuLutRequested && caps!=null && caps.Ready && caps.HevcAvailable &&
+                    caps.VulkanP010CudaHevcAvailable && G04cLutCore.MediaEligible(info) && G04cLutCore.RangeCode(info)=="tv" &&
+                    string.IsNullOrEmpty(deinterlaceFilter) && string.IsNullOrEmpty(fpsFilter) &&
+                    string.IsNullOrEmpty(preprocessing) && string.IsNullOrEmpty(subtitleFilter) && frame.Filter.Length==0 &&
+                    colorFilter==resize.Prefix && G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out s4ExpandCube);
+                bool s4SdrExpandEffects=s4ExpandGpuLut || s4TemporalExpandEffects || s4HdrSdrPlateEffects || (expandHdrSdr && !grainEnabled &&
                     string.IsNullOrEmpty(preprocessing) && (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU")));
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
                     ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr) &&
@@ -446,6 +456,8 @@ namespace FilmGrainStudioPreview
                     ((string.IsNullOrEmpty(colorFilter) || s4SdrPlate || s4HdrGrade || s4SdrExpandEffects) || (expand && colorFilter==resize.Prefix)) &&
                     (string.IsNullOrEmpty(lutCompatName) || s4SdrPlate || s4SdrExpandEffects) && string.IsNullOrEmpty(subtitleFilter) &&
                     pixelPercent == 100;
+                if(s4ExpandGpuLutRequested && !(s4GpuBorder && s4ExpandGpuLut))
+                { reason="GPU Normalized LUT with SDR Expand requires the qualified ordinary HEVC picture, canonical LUT and Vulkan/CUDA capability; select CPU mode explicitly for other combinations.";return false; }
                 if(filmBorder!=null && filmBorder.HdrFullRange && !s4GpuBorder)
                 {reason="PC HDR Overlay requires the existing S4 Vulkan/CUDA route; no CPU border fallback.";return false;}
                 if(expand && filmBorder.ExpandSdr601 && !s4GpuBorder)
@@ -535,7 +547,7 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(deinterlaceFilter)&&colorFilter==resize.Prefix&&
                     (string.IsNullOrEmpty(fpsFilter)||autoFps)&&string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
                     G06cHdrCore.GpuLutPlateEligible(info,caps,state,frame,resize,true);
-                bool g04cEligible=(g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state))||a08AutoLut||a08ResizeLut||a08GradeLut||a08HdrGpuLut;
+                bool g04cEligible=(s4GpuBorder&&s4ExpandGpuLut)||(g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state))||a08AutoLut||a08ResizeLut||a08GradeLut||a08HdrGpuLut;
                 // The original Resize prefix returns software frames. Keep it intact before GPU LUT.
                 string a08LutPrefix=(a08ResizeLut||((a08GradeLut||a08HdrGpuLut)&&resize.Enabled))?(G04cLutCore.HasDefaults(info)?G04cLutCore.SignalFor(info)+",":"")+resize.Prefix:"";
                 MediaProbeInfo lutMedia=a08HdrGpuLut?G04cLutCore.HdrSdrLutMedia():info;
@@ -556,9 +568,9 @@ namespace FilmGrainStudioPreview
                     G02cFrucPlateCore.RouteWithReason(info,caps,state,plateWidth,plateHeight,out g02cReason)):G02cFrucPlateCore.Standard;
                 bool a09GpuLut=g02cRoute==G02cFrucPlateCore.LutTail&&G02cFrucPlateCore.GpuLutSignalEligible(info,state);
                 if(a09GpuLut||g05dDirect&&g05dLut)g04cEligible=true;
-                string gpuCubeName="",gpuCubeText="";
-                bool g04cGpu=g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
-                    G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText);
+                string gpuCubeName="",gpuCubeText=s4ExpandCube;
+                bool g04cGpu=(s4GpuBorder&&s4ExpandGpuLut)||(g04cEligible&&G04cLutCore.WantsGpu(state)&&!string.IsNullOrEmpty(lutCompatName)&&
+                    G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out gpuCubeText));
                 bool g05dGpuLut=g05dDirect&&g05dLut&&g04cGpu;
                 if(g05dGpuLut){a08LutPrefix=resize.Prefix;lutMedia=g05dMedia;}
                 if(a09GpuLut&&g04cGpu){
@@ -624,7 +636,10 @@ namespace FilmGrainStudioPreview
                 {
                     if (s4GpuBorder)
                         filter = FilmBorderEncodingCore.AppendGpuFilter(
-                            expand ? (s4SdrExpandEffects && !string.IsNullOrEmpty(lutCompatName) ?
+                            expand ? (s4ExpandGpuLut ?
+                                "[0:v:0]"+(G04cLutCore.HasDefaults(info)?G04cLutCore.SignalFor(info)+",":"")+resize.Prefix+
+                                G04cLutCore.NormalizedFilter(gpuCubeName,info).Replace(",setpts=PTS-STARTPTS,hwupload",",hwupload")+"[fgsfilm_gpu_video]" :
+                                s4SdrExpandEffects && !string.IsNullOrEmpty(lutCompatName) ?
                                 FilmBorderEncodingCore.ExpandGpuLutPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal,EscapeFilterPath(lutCompatName),lutOpacity) :
                                 FilmBorderEncodingCore.ExpandGpuPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal)) :
                             "[0:v:0]" + deinterlaceFilter + fpsFilter + (s4Gpu4k30 ? "fps=30," : "fps=" + fps + ",") +
@@ -1004,7 +1019,7 @@ namespace FilmGrainStudioPreview
             if((!h264||g05dGpuLut)&&(g04cDirect||!string.IsNullOrEmpty(lutCompatName))){
                 string route=hdrPreservePlateDirect&&!string.IsNullOrEmpty(Get(state,"FG_LUT_PATH"))?"HDR existing":string.IsNullOrEmpty(lutCompatName)?"off":g04cGpu?"GPU Normalized":"CPU tetrahedral";
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G04c] LUT="+route+
-                    (g05dGpuLut?"; LUT output -> 8-bit SDR grain boundary":g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":g02cRoute==G02cFrucPlateCore.LutTail||g02cRoute==G02cFrucPlateCore.GpuLutTail?"pending FRUC graph validation":"existing"))+
+                    (g05dGpuLut?"; LUT output -> 8-bit SDR grain boundary":s4GpuBorder&&s4ExpandGpuLut?"; LUT -> Vulkan region copy -> CUDA -> NVENC":g04cLutDirect?"; LUT transport=Vulkan -> CUDA -> NVENC":"; Plate transport="+(g04cDirect?"Vulkan -> CUDA":g02cRoute==G02cFrucPlateCore.LutTail||g02cRoute==G02cFrucPlateCore.GpuLutTail?"pending FRUC graph validation":"existing"))+
                     (!g04cGpu&&!string.IsNullOrEmpty(lutCompatName)&&G04cLutCore.WantsGpu(state)?"; GPU not eligible, original LUT route retained":"")+
                     (hdrPreservePlateDirect?"; R09 HDR Preserve/color/geometry unchanged; Plate CUDA tail":"")+
                     (a08PlateDirect?(autoFps?"; A08d AUTO cadence unchanged; Plate tail only":"; A08a Resize unchanged; Plate tail only"):"")+
