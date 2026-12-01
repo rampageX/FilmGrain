@@ -451,7 +451,7 @@ namespace FilmGrainStudioPreview
                     !info.IsInterlaced && pixelPercent==100 && caps.VulkanP010CudaHevcAvailable &&
                     string.IsNullOrEmpty(preprocessing) && string.IsNullOrEmpty(subtitleFilter) &&
                     string.IsNullOrEmpty(lutCompatName) && colorFilter==resize.Prefix;
-                bool s4HdrDigitalExpand=s4DigitalCandidate && hdrPreserve && info.ColorRange=="tv";
+                bool s4HdrDigitalExpand=s4DigitalCandidate && hdrPreserve && (info.ColorRange=="tv"||info.ColorRange=="pc");
                 bool s4SdrDigitalExpand=s4DigitalCandidate && !hdrPreserve &&
                     G05dDigitalGrainCore.CanExpandPicture(info,caps,state,frame,resize,input);
                 bool s4DigitalExpand=s4HdrDigitalExpand||s4SdrDigitalExpand;
@@ -470,6 +470,8 @@ namespace FilmGrainStudioPreview
                 { reason="GPU Normalized LUT with SDR Expand requires the qualified ordinary HEVC picture, canonical LUT and Vulkan/CUDA capability; select CPU mode explicitly for other combinations.";return false; }
                 if(filmBorder!=null && filmBorder.HdrFullRange && !s4GpuBorder)
                 {reason="PC HDR Overlay requires the existing S4 Vulkan/CUDA route; no CPU border fallback.";return false;}
+                if(expand && filmBorder.ExpandFullRange && !hdrPreserve && grainEnabled && !s4GpuBorder)
+                {reason="PC SDR Digital Grain Expand requires the qualified G05d Vulkan/CUDA region path; no CPU fallback.";return false;}
                 if(expand && filmBorder.ExpandSdr601 && !s4GpuBorder)
                 { reason="BT.601 Expand Canvas requires S4 Vulkan/CUDA region copy.";return false; }
                 if(expandTemporal && !s4GpuBorder)
@@ -2066,7 +2068,7 @@ namespace FilmGrainStudioPreview
                 (!String.IsNullOrWhiteSpace(Get(s,"FG_LUT_PATH"))&&Get(s,"FG_LUT_STRENGTH")!="0")||
                 !FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))return false;
             if(m.IsHdr){if(!HdrColorProcessingCore.NvencToSdr(m,s)||!FilmBorderEncodingCore.CanHdrSdrExpand(m,false,thickness,true,false))return false;}
-            else if(!FilmBorderEncodingCore.ExpandSdrColorEligible(m)||G04cLutCore.RangeCode(m)!="tv")return false;
+            else if(!FilmBorderEncodingCore.ExpandSdrColorEligible(m))return false;
             return RouteReasonForSource(m,c,s,frame,resize,input,true)=="";
         }
         internal static string RouteReasonForSource(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s,CinematicFramePlan frame,ResizePlan resize,string input,bool expandPicture=false)
@@ -2389,9 +2391,8 @@ vec4 hook() {
             (media.ColorRange=="tv"||media.ColorRange=="pc") &&
             (media.ColorTransfer=="smpte2084"||media.ColorTransfer=="arib-std-b67");}
 
-        // Full-range HDR Overlay remains independently qualified; Expand is admitted only for the plain picture.
-        // Other effects retain the independently
-        // limited CPU/Expand/interpolation/Plate composition paths.
+        // Full-range Classic Overlay retains its independently qualified no-grain contract.
+        // Expand has a separate processed-picture admission (R15b).
         internal static bool CanFullRangeHdrOverlay(MediaProbeInfo media,bool interpolating,int thickness,bool hevc,bool grain)
         {return media!=null && media.IsHdr && media.ColorRange=="pc" &&
             media.ColorPrimaries=="bt2020" && media.ColorSpace=="bt2020nc" &&
@@ -2423,6 +2424,18 @@ vec4 hook() {
         {return !SharedGrainCore.IsEnabled(state)&&!ResizeCore.Enabled(state)&&!PreprocessingCore.Enabled(state)&&
             Read(state,"FG_COLOR_ENABLED")!="1"&&!ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive&&
             (String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0")&&Read(state,"FG_SUBTITLE")!="1";}
+
+        internal static bool CanFullRangeHdrExpand(MediaProbeInfo media,bool interpolating,int thickness,bool hevc,bool unsupportedGrain)
+        {return thickness>0&&!unsupportedGrain&&CanFullRangeHdrOverlay(media,interpolating,0,hevc,false);}
+
+        private static bool ExpandDigitalPlainEffects(IDictionary<string,string> state)
+        {return SharedGrainCore.Engine(state)=="PROCEDURAL"&&PixelGrainStrengthCore.Read(state)==100&&
+            !PreprocessingCore.Enabled(state)&&Read(state,"FG_COLOR_ENABLED")!="1"&&!ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive&&
+            (String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0")&&Read(state,"FG_SUBTITLE")!="1";}
+
+        private static bool ExpandHdrPreservePcPicture(IDictionary<string,string> state)
+        {return !PreprocessingCore.Enabled(state)&&Read(state,"FG_SUBTITLE")!="1"&&
+            (!SharedGrainCore.IsEnabled(state)||ExpandDigitalPlainEffects(state));}
 
         private static bool ExpandHdrSdrPicture(IDictionary<string,string> state)
         {
@@ -2487,8 +2500,11 @@ vec4 hook() {
             plan.ExpandThickness=thickness;
             if(hdrPreserve && media.ColorRange=="pc")
             {
-                if(!CanFullRangeHdrOverlay(media,interpolating,0,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)) || (thickness>0 && !ExpandPlainPicture(state)))
-                {plan=null;reason="PC HDR border requires progressive HEVC NVENC without grain or interpolation; Expand also requires other color/Resize/subtitle processing off.";return false;}
+                bool hevc=Read(state,"FG_MODE")=="HEVC",grain=SharedGrainCore.IsEnabled(state);
+                bool eligible=thickness==0?CanFullRangeHdrOverlay(media,interpolating,0,hevc,grain):
+                    CanFullRangeHdrExpand(media,interpolating,thickness,hevc,grain&&SharedGrainCore.Engine(state)!="PROCEDURAL")&&ExpandHdrPreservePcPicture(state);
+                if(!eligible)
+                {plan=null;reason="PC HDR border requires progressive HEVC NVENC without interpolation. Classic Overlay requires grain off; Expand supports no-grain HDR color/geometry or ordinary Digital Grain without mixed color, preprocessing or subtitles.";return false;}
                 plan.HdrFullRange=true;
                 if(thickness>0)plan.ExpandFullRange=true;
             }
@@ -2515,14 +2531,16 @@ vec4 hook() {
                     {plan=null;reason="BT.601 Expand Canvas requires HEVC NVENC, ordinary progressive or automatic bob, without grain, Resize, color processing, LUT or subtitles.";return false;}
                     plan.ExpandSdr601=sdr601;
                     plan.ExpandFullRange=G04cLutCore.RangeCode(media)=="pc";
-                    // Full-range expansion is initially scoped to the ordinary picture:
-                    // do not assume other effects preserve PC levels before region copy.
-                    if(plan.ExpandFullRange&&(SharedGrainCore.IsEnabled(state)||ResizeCore.Enabled(state)||
+                    // R15b qualifies ordinary full-range BT.709 Digital Grain on the same G05d shader.
+                    // Keep the other full-range mixed effects and BT.601 guards.
+                    bool pcDigital=!sdr601&&Read(state,"FG_MODE")=="HEVC"&&!interpolating&&!media.IsInterlaced&&
+                        SharedGrainCore.IsEnabled(state)&&ExpandDigitalPlainEffects(state)&&!ResizeCore.Enabled(state)&&Read(state,"FG_CINEMATIC_FRAME")!="1";
+                    if(plan.ExpandFullRange&&!pcDigital&&(SharedGrainCore.IsEnabled(state)||ResizeCore.Enabled(state)||
                         PreprocessingCore.Enabled(state)||Read(state,"FG_COLOR_ENABLED")=="1"||
                         ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive||
                         (!String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))&&Read(state,"FG_LUT_STRENGTH")!="0")||
                         Read(state,"FG_SUBTITLE")=="1"))
-                    {plan=null;reason="Full-range Expand Canvas currently requires grain, Resize, color processing and subtitles off.";return false;}
+                    {plan=null;reason="Full-range SDR Expand supports ordinary no-grain or HEVC Digital Grain; mixed Resize, color processing, subtitles and other grain engines remain unavailable.";return false;}
                     if(sdr601)
                     {
                         plan.ExpandPrimaries=EffectiveExpandTag(media.ColorPrimaries);plan.ExpandTransfer=EffectiveExpandTag(media.ColorTransfer);plan.ExpandMatrix=media.ColorSpace;

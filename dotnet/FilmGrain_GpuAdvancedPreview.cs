@@ -134,8 +134,10 @@ namespace FilmGrainStudioPreview
             bool sdrBorder=media.IsHdr && !hdrPreview &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
                 FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))));
-            bool pcHdrBorder=hdrPreview && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
-                0,cmbCodec.SelectedIndex==1,IsGrainEnabled());
+            bool pcHdrBorder=hdrPreview && (FilmBorderExpandPx()>0?
+                FilmBorderEncodingCore.CanFullRangeHdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,
+                    IsGrainEnabled()&&(ParameterGrainSelected()||CurrentGrainMode()!=0)):
+                FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,0,cmbCodec.SelectedIndex==1,IsGrainEnabled()));
             bool borderRoute = media.IsHdr && hdrPreview ? pcHdrBorder || (!fullRange &&
                 (cmbCodec.SelectedIndex == 1 || (softwareBorder && CpuCodec() == "X265"))) :
                 cmbCodec.SelectedIndex == 1 || cmbCodec.SelectedIndex == 3 || softwareBorder;
@@ -145,8 +147,8 @@ namespace FilmGrainStudioPreview
                 previewBorderChoice.Mode!=FilmBorderCatalogCore.Off;
             if(media.IsHdr && hdrPreview && fullRange && selectedBorder && !pcHdrBorder)
             {
-                FgsMessageBox.Show(this,UiText("PC HDR 边框要求逐行 HEVC NVENC，关闭颗粒和插帧。",
-                    "PC HDR border requires progressive HEVC NVENC without grain or interpolation."));return;
+                FgsMessageBox.Show(this,UiText("PC HDR 边框要求逐行 HEVC NVENC，关闭插帧；Overlay 关闭颗粒，外扩支持普通 Digital Grain。",
+                    "PC HDR border requires progressive HEVC NVENC without interpolation; Overlay requires grain off, Expand supports ordinary Digital Grain."));return;
             }
             bool filmBorder = borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0) && selectedBorder;
             if(media.IsHdr && !hdrPreview && !(sdrBorder && filmBorder)) {
@@ -525,8 +527,10 @@ namespace FilmGrainStudioPreview
             string borderTone=HdrToneSettings.Normalize(config.Get("TONE_MAP_ALGO"));
             string borderToneSettings=config.Get(HdrToneSettings.Key(borderTone));
             bool full = media.ColorRange == "pc" || media.ColorRange == "jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
-            bool pcHdrBorder=borderHdrPreserved && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
-                0,cmbCodec.SelectedIndex==1,IsGrainEnabled());
+            bool pcHdrBorder=borderHdrPreserved && (FilmBorderExpandPx()>0?
+                FilmBorderEncodingCore.CanFullRangeHdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,
+                    IsGrainEnabled()&&(ParameterGrainSelected()||CurrentGrainMode()!=0)):
+                FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,0,cmbCodec.SelectedIndex==1,IsGrainEnabled()));
             bool pcSdrPreview=CanPcSdrPreview(media);
             bool sdr601Preview=CanSdr601OrDefaultPreview(media);
             bool colorOk = media.IsHdr
