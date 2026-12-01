@@ -967,6 +967,8 @@ namespace FilmGrainStudioPreview
                         }
                         else if(needsHdrWorkfile && !interpolate && !info.IsInterlaced)
                             SharedHdrPreprocessCore.AttachSharedWorkfileEncode(mainStage,ffprobe,encodeInput,caps.GpuName);
+                        else if(expand && hdrPreserve && filmBorder.HdrFullRange)
+                            SharedOrdinaryTimelineCore.Attach(mainStage,ffprobe,input);
 
                         stages.Add(mainStage);
 
