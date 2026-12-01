@@ -437,11 +437,14 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(preprocessing) && (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
                 // R14: a prepared SDR picture can feed the existing normalized LUT and exact region compositor.
                 // Keep the source clock; no extra fps conversion or software readback after the LUT.
-                bool s4ExpandGpuLutRequested=(expandPlainSdr || (expand && !info.IsHdr && plateMode)) && !h264 && !interpolate && !info.IsInterlaced &&
+                bool s4ExpandGpuLutRequested=(expandPlainSdr || (expand && !info.IsHdr && plateMode) || (expandHdrSdr && (!grainEnabled||plateMode))) && !h264 && !interpolate && !info.IsInterlaced &&
                     !string.IsNullOrEmpty(lutCompatName) && G04cLutCore.WantsGpu(state);
                 string s4ExpandCube="";
+                // R15h: HDR-to-SDR LUT consumes the actual converted BT.709 picture.
+                MediaProbeInfo expandLutMedia=expandHdrSdr?G05dDigitalGrainCore.SdrMedia(info):info;
                 bool s4ExpandGpuLut=s4ExpandGpuLutRequested && caps!=null && caps.Ready && caps.HevcAvailable &&
-                    caps.VulkanP010CudaHevcAvailable && G04cLutCore.MediaEligible(info) &&
+                    caps.VulkanP010CudaHevcAvailable && G04cLutCore.MediaEligible(expandLutMedia) &&
+                    (!expandHdrSdr||G06cHdrCore.SourceEligible(info)) &&
                     string.IsNullOrEmpty(deinterlaceFilter) && string.IsNullOrEmpty(fpsFilter) &&
                     string.IsNullOrEmpty(preprocessing) && string.IsNullOrEmpty(subtitleFilter) && frame.Filter.Length==0 &&
                     colorFilter==resize.Prefix && G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out s4ExpandCube);
@@ -580,7 +583,7 @@ namespace FilmGrainStudioPreview
                 bool g04cEligible=(s4GpuBorder&&s4ExpandGpuLut)||(g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state))||a08AutoLut||a08ResizeLut||a08GradeLut||a08HdrGpuLut;
                 // The original Resize prefix returns software frames. Keep it intact before GPU LUT.
                 string a08LutPrefix=(a08ResizeLut||((a08GradeLut||a08HdrGpuLut)&&resize.Enabled))?(G04cLutCore.HasDefaults(info)?G04cLutCore.SignalFor(info)+",":"")+resize.Prefix:"";
-                MediaProbeInfo lutMedia=a08HdrGpuLut?G04cLutCore.HdrSdrLutMedia():info;
+                MediaProbeInfo lutMedia=s4ExpandGpuLut?expandLutMedia:a08HdrGpuLut?G04cLutCore.HdrSdrLutMedia():info;
                 bool g06cDirect=G06cHdrCore.RouteEligible(info,caps,state)&&hdrToSdr&&!h264&&!interpolate&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
                     (!grainEnabled||plateMode&&plateDimensionsKnown&&((plateWidth|plateHeight)&1)==0)&&
@@ -668,8 +671,8 @@ namespace FilmGrainStudioPreview
                     if (s4GpuBorder)
                         filter = FilmBorderEncodingCore.AppendGpuFilter(
                             expand ? (s4ExpandGpuLut ?
-                                "[0:v:0]"+((G04cLutCore.HasDefaults(info)||G04cLutCore.RangeCode(info)=="pc")?G04cLutCore.SignalFor(info)+",":"")+resize.Prefix+
-                                G04cLutCore.NormalizedFilter(gpuCubeName,info).Replace(",setpts=PTS-STARTPTS,hwupload",",hwupload")+"[fgsfilm_gpu_video]" :
+                                "[0:v:0]"+((expandHdrSdr||G04cLutCore.HasDefaults(info)||G04cLutCore.RangeCode(info)=="pc")?G04cLutCore.SignalFor(lutMedia)+",":"")+resize.Prefix+
+                                G04cLutCore.NormalizedFilter(gpuCubeName,lutMedia).Replace(",setpts=PTS-STARTPTS,hwupload",",hwupload")+"[fgsfilm_gpu_video]" :
                                 s4SdrExpandEffects && !string.IsNullOrEmpty(lutCompatName) ?
                                 FilmBorderEncodingCore.ExpandGpuLutPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal,EscapeFilterPath(lutCompatName),lutOpacity,subtitleFilter) :
                                 FilmBorderEncodingCore.ExpandGpuPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal,subtitleFilter)) :
@@ -693,7 +696,7 @@ namespace FilmGrainStudioPreview
                     string baseFilter;
 
                     if(g04cGpu)
-                        baseFilter="[0:v:0]"+fpsFilter+(s4GpuBorder&&s4ExpandGpuLut?((G04cLutCore.HasDefaults(info)||G04cLutCore.RangeCode(info)=="pc")?G04cLutCore.SignalFor(info)+",":"")+resize.Prefix:a08LutPrefix)+G04cLutCore.NormalizedFilter(gpuCubeName,lutMedia)+"[basevk]";
+                        baseFilter="[0:v:0]"+fpsFilter+(s4GpuBorder&&s4ExpandGpuLut?((expandHdrSdr||G04cLutCore.HasDefaults(info)||G04cLutCore.RangeCode(info)=="pc")?G04cLutCore.SignalFor(lutMedia)+",":"")+resize.Prefix:a08LutPrefix)+G04cLutCore.NormalizedFilter(gpuCubeName,lutMedia)+"[basevk]";
                     else if (!string.IsNullOrEmpty(lutCompatName))
 
                         baseFilter = s4GpuBorder && s4SdrPlate
@@ -2464,22 +2467,25 @@ vec4 hook() {
 
         private static bool ExpandHdrPreservePcPicture(IDictionary<string,string> state)
         {return !PreprocessingCore.Enabled(state)&&Read(state,"FG_SUBTITLE")!="1"&&
-            (!SharedGrainCore.IsEnabled(state)||(SharedGrainCore.Engine(state)=="PROCEDURAL"&&PixelGrainStrengthCore.Read(state)==100));}
+            (!SharedGrainCore.IsEnabled(state)||((SharedGrainCore.Engine(state)=="PROCEDURAL"||SharedGrainCore.Engine(state)=="NATIVE")&&PixelGrainStrengthCore.Read(state)==100));}
 
         private static bool ExpandHdrSdrPicture(IDictionary<string,string> state)
         {
             if(PreprocessingCore.Enabled(state)||(SharedGrainCore.IsEnabled(state)&&Read(state,"FG_SUBTITLE")=="1"))return false;
             bool lut=!(String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))||Read(state,"FG_LUT_STRENGTH")=="0");
-            if(!SharedGrainCore.IsEnabled(state))return !lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU";
+            if(!SharedGrainCore.IsEnabled(state))return !lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU"||ExpandHdrSdrNormalizedLut(state);
             bool mixed=lut||Read(state,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive;
             if(SharedGrainCore.Engine(state)=="PROCEDURAL")return PixelGrainStrengthCore.Read(state)==100&&
                 Read(state,"FG_COLOR_ENABLED")!="1"&&!ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive&&(!lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU"||G04cLutCore.WantsGpu(state));
             if(SharedGrainCore.Engine(state)!="NATIVE")return false;
             if(!mixed)return true; // Keep the previously admitted geometry path intact.
-            // Mixed HDR-to-SDR Plate keeps explicit CPU LUT; the actual graph qualifies
-            // geometry completed before grain (R15c), not arbitrary post-blend effects.
-            return !lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU";
+            // CPU LUT or a qualified output-domain normalized LUT; retain mixed grade guards.
+            return !lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU"||ExpandHdrSdrNormalizedLut(state);
         }
+
+        private static bool ExpandHdrSdrNormalizedLut(IDictionary<string,string> state)
+        {return G04cLutCore.WantsGpu(state)&&Read(state,"FG_COLOR_ENABLED")!="1"&&
+            !ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive&&Read(state,"FG_SUBTITLE")!="1";}
 
         // Admit only the existing no-grain HEVC SDR producer/bob picture contract.
         // Color/effects/geometry and actual device checks remain in the production graph.
@@ -2532,9 +2538,9 @@ vec4 hook() {
             {
                 bool hevc=Read(state,"FG_MODE")=="HEVC",grain=SharedGrainCore.IsEnabled(state);
                 bool eligible=thickness==0?CanFullRangeHdrOverlay(media,interpolating,0,hevc,grain):
-                    CanFullRangeHdrExpand(media,interpolating,thickness,hevc,grain&&SharedGrainCore.Engine(state)!="PROCEDURAL")&&ExpandHdrPreservePcPicture(state);
+                    CanFullRangeHdrExpand(media,interpolating,thickness,hevc,grain&&SharedGrainCore.Engine(state)!="PROCEDURAL"&&SharedGrainCore.Engine(state)!="NATIVE")&&ExpandHdrPreservePcPicture(state);
                 if(!eligible)
-                {plan=null;reason="PC HDR border requires progressive HEVC NVENC without interpolation. Classic Overlay requires grain off; Expand supports HDR color/geometry with no grain or Digital Grain, without preprocessing or subtitles.";return false;}
+                {plan=null;reason="PC HDR border requires progressive HEVC NVENC without interpolation. Classic Overlay requires grain off; Expand supports HDR color/geometry with no grain, Grain Plate or Digital Grain, without preprocessing or subtitles.";return false;}
                 plan.HdrFullRange=true;
                 if(thickness>0)plan.ExpandFullRange=true;
             }
@@ -2542,7 +2548,7 @@ vec4 hook() {
             {
                 if(!CanHdrSdrOverlay(media,interpolating,thickness) &&
                     !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)!="NATIVE"&&SharedGrainCore.Engine(state)!="PROCEDURAL") && ExpandHdrSdrPicture(state)))
-                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing, subtitles only on the qualified no-grain route, no grain, Grain Plate or ordinary Digital Grain; mixed Plate effects require supported pre-grain geometry and CPU LUT; Digital Grain supports pre-grain geometry and CPU or qualified GPU Normalized LUT without additional color correction.";return false;}
+                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing, subtitles only on the qualified no-grain route, no grain, Grain Plate or ordinary Digital Grain; mixed Plate effects require supported pre-grain geometry and CPU or qualified GPU Normalized LUT; Digital Grain supports pre-grain geometry and CPU or qualified GPU Normalized LUT without additional color correction.";return false;}
                 plan.SdrFromHdr=true;
                 // This is the existing SDR software Overlay compositor, not the HDR GPU border.
                 plan.GpuRaw=null;

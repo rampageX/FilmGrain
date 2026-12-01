@@ -136,7 +136,7 @@ namespace FilmGrainStudioPreview
                 FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))));
             bool pcHdrBorder=hdrPreview && (FilmBorderExpandPx()>0?
                 FilmBorderEncodingCore.CanFullRangeHdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,
-                    IsGrainEnabled()&&(ParameterGrainSelected()||CurrentGrainMode()!=0)):
+                    IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=0&&CurrentGrainMode()!=1))):
                 FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,0,cmbCodec.SelectedIndex==1,IsGrainEnabled()));
             bool borderRoute = media.IsHdr && hdrPreview ? pcHdrBorder || (!fullRange &&
                 (cmbCodec.SelectedIndex == 1 || (softwareBorder && CpuCodec() == "X265"))) :
@@ -147,8 +147,8 @@ namespace FilmGrainStudioPreview
                 previewBorderChoice.Mode!=FilmBorderCatalogCore.Off;
             if(media.IsHdr && hdrPreview && fullRange && selectedBorder && !pcHdrBorder)
             {
-                FgsMessageBox.Show(this,UiText("PC HDR 边框要求逐行 HEVC NVENC，关闭插帧；Overlay 关闭颗粒，外扩支持普通 Digital Grain。",
-                    "PC HDR border requires progressive HEVC NVENC without interpolation; Overlay requires grain off, Expand supports ordinary Digital Grain."));return;
+                FgsMessageBox.Show(this,UiText("PC HDR 边框要求逐行 HEVC NVENC，关闭插帧；Overlay 关闭颗粒，外扩支持 Grain Plate 或 Digital Grain。",
+                    "PC HDR border requires progressive HEVC NVENC without interpolation; Overlay requires grain off, Expand supports Grain Plate or Digital Grain."));return;
             }
             bool filmBorder = borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0) && selectedBorder;
             if(media.IsHdr && !hdrPreview && !(sdrBorder && filmBorder)) {
@@ -529,7 +529,7 @@ namespace FilmGrainStudioPreview
             bool full = media.ColorRange == "pc" || media.ColorRange == "jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
             bool pcHdrBorder=borderHdrPreserved && (FilmBorderExpandPx()>0?
                 FilmBorderEncodingCore.CanFullRangeHdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,
-                    IsGrainEnabled()&&(ParameterGrainSelected()||CurrentGrainMode()!=0)):
+                    IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=0&&CurrentGrainMode()!=1))):
                 FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,0,cmbCodec.SelectedIndex==1,IsGrainEnabled()));
             bool pcSdrPreview=CanPcSdrPreview(media);
             bool sdr601Preview=CanSdr601OrDefaultPreview(media);
