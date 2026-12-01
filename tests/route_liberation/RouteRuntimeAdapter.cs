@@ -343,6 +343,8 @@ public static class RouteRuntimeAdapter {
                 state["FG_LUT_PATH"]=cube;state["FG_LUT_STRENGTH"]="75";state["FG_LUT_PROCESSING_MODE"]="CPU";
                 state["FG_COLOR_ENABLED"]="1";state["FG_COLOR_CONTRAST"]="1.08";state["FG_COLOR_BRIGHTNESS"]="0";state["FG_COLOR_SATURATION"]="1.1";state["FG_COLOR_GAMMA"]="1";
                 state["FG_RESIZE_MODE"]="720";state["FG_RESIZE_ALGORITHM"]="LANCZOS";
+                state["FG_CINEMATIC_FRAME"]="1";state["FG_FRAME_MODE"]="CROP";state["FG_CINEMATIC_BARS"]="0";
+                state["FG_RESIZE_CROP_AFTER"]="true";state["FG_RESIZE_CROP_MARGINS"]="8,12,8,12";
                 object[] mixed={root,input,m,state,caps,null,""};
                 HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,mixed),"R12d SVP mixed Expand prepare: "+mixed[6]);
                 object mixedReq=Read(mixed[5],"ExecutionRequest");
@@ -351,10 +353,21 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(g.IndexOf("eq=contrast=")>=0&&g.IndexOf("eq=contrast=")<g.IndexOf("lut3d=")&&g.IndexOf("lut3d=")<g.IndexOf("[fgsfilm_gpu_video]")&&
                         g.Contains("1280")&&g.Contains("720")&&g.Contains("hwupload=derive_device=cuda")&&!g.Contains("setpts=PTS-STARTPTS,lut3d=")&&
                         !g.Contains("setpts=PTS-STARTPTS,split=2[lutorig]"),"R12d real mixed picture order/clock");
+                    CheckR12Graph(av,"r12-mixed-svp");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{mixedReq});}
+                Set(m,"FieldOrder","tt");state["FG_DEINT_METHOD"]="BWDIF_CUDA";state["FG_SVP_INTERPOLATE"]="0";
+                object[] bobMixed={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,bobMixed),"R12g mixed Bob production prepare: "+bobMixed[6]);
+                object bobMixedReq=Read(bobMixed[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(bobMixedReq,"PixelGrainEncodeArguments"));
+                    CheckR12Graph(av,"r12-mixed-bob");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{bobMixedReq});}
+                Set(m,"FieldOrder","progressive");state["FG_SVP_INTERPOLATE"]="1";
                 state["FG_LUT_PROCESSING_MODE"]="GPU";object[] gpuLut={root,input,m,state,caps,null,""};
                 HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,gpuLut),"R12d unsupported GPU LUT must not silently fall back");
                 state.Remove("FG_LUT_PATH");state.Remove("FG_LUT_STRENGTH");state.Remove("FG_LUT_PROCESSING_MODE");state["FG_COLOR_ENABLED"]="0";state["FG_RESIZE_MODE"]="OFF";
+                state.Remove("FG_CINEMATIC_FRAME");state.Remove("FG_FRAME_MODE");state.Remove("FG_CINEMATIC_BARS");state.Remove("FG_RESIZE_CROP_AFTER");state.Remove("FG_RESIZE_CROP_MARGINS");
                 Set(m,"ColorRange","pc");object[] pc={root,m,state,true,false,null,"",true};
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,pc),"R12a PC producer guard");
                 Set(m,"ColorRange","tv");object[] unsupported={root,m,state,true,false,null,"",false};
@@ -1313,9 +1326,9 @@ public static class RouteRuntimeAdapter {
         }
         else HdrRequire(a.Contains("pipe:0")&&a.Contains("1:a?")&&g.Contains("[2:v:0]"),"R12 producer, texture and original audio mapping");
         if(R12Mixed(route)){
-            int scale=g.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal),crop=g.IndexOf("crop=1264:696:8:12",StringComparison.Ordinal),lut=g.IndexOf("lut3d=",StringComparison.Ordinal);
+            int scale=g.IndexOf("libplacebo=w=1280:h=720",StringComparison.Ordinal),crop=g.IndexOf("crop=w=1264:h=696:x=8:y=12:exact=1",StringComparison.Ordinal),lut=g.IndexOf("lut3d=",StringComparison.Ordinal);
             HdrRequire(scale>=0&&scale<crop&&crop<lut&&lut<upload&&
-                !g.Contains("setpts=PTS-STARTPTS,lut3d=")&&!g.Contains("setpts=PTS-STARTPTS,split=2[lutorig]"),"R12 actual Resize/Crop/LUT order and preserved picture clock");
+                !g.Contains("setpts=PTS-STARTPTS,lut3d=")&&!g.Contains("setpts=PTS-STARTPTS,split=2[lutorig]"),"R12 actual Resize/Crop/LUT order and preserved picture clock; scale="+scale+" crop="+crop+" lut="+lut+" upload="+upload+" graph="+g);
         }
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
