@@ -27,6 +27,7 @@ PC_ROUTES=("r15-hdr-pc-mixed-preserve","r15-hdr-pc-digital-preserve","r15-sdr-pc
 PLATE_ROUTES=("r15c-sdr-plate-gpu","r15c-hdr-plate-preserve","r15c-hdr-plate-sdr")
 SDR_MIXED=("r15d-pc-lut","r15d-pc-plate","r15d-601-geometry")
 SUB_ROUTES=("r15e-sdr-sub","r15e-hdr-sub-preserve","r15e-hdr-sub-sdr")
+DIGITAL_MIXED=("r15f-sdr-digital-lut","r15f-hdr-digital-sdr","r15f-hdr-pc-digital-preserve")
 MIXED=(ROUTES[0],PC_ROUTES[0])+PLATE_ROUTES+SDR_MIXED+SUB_ROUTES
 PLATE_CASES=PLATE_ROUTES+(SDR_MIXED[1],)
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
@@ -237,9 +238,10 @@ def geometry(v,mixed):
 
 def validate(before,after,sp,dp,route,name,log=""):
     a,b=video(before),video(after)
-    if (b["width"],b["height"])!=geometry(a,route in MIXED):
-        raise ValueError("output geometry differs: expected "+str(geometry(a,route in MIXED)))
-    sar=1 if route in MIXED else known_sar(a) or 1
+    mixed=route in MIXED+ DIGITAL_MIXED
+    if (b["width"],b["height"])!=geometry(a,mixed):
+        raise ValueError("output geometry differs: expected "+str(geometry(a,mixed)))
+    sar=1 if mixed else known_sar(a) or 1
     if known_sar(b)!=sar:raise ValueError("output SAR differs")
     if b.get("codec_name")!="hevc" or b.get("pix_fmt") not in ("yuv420p10le","p010le"):
         raise ValueError("HEVC Main10 output required")
@@ -259,6 +261,7 @@ def validate(before,after,sp,dp,route,name,log=""):
     if "_EXPNAT" not in name or ("_FG_DG55" in name)!=(route not in MIXED):
         raise ValueError("output name differs")
     if ("_SUB_" in name)!=(route in SUB_ROUTES):raise ValueError("subtitle name differs")
+    if route in DIGITAL_MIXED and ("_LUT_" not in name or "_C_" not in name):raise ValueError("Digital Grain CPU LUT name differs")
     if route in PLATE_CASES and ("_STR80" not in name or "_FG_" not in name or
             (route in (PLATE_ROUTES[0],SDR_MIXED[1]) and "_G_" not in name) or
             (route==PLATE_ROUTES[2] and "_C_" not in name)):
@@ -306,6 +309,10 @@ def self_test():
     wrapper=(HERE/"Run_R15eAdapter.ps1").read_text(encoding="utf-8-sig")
     m=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
     assert m and tuple(re.findall(r"'([^']+)'",m.group(1)))==SUB_ROUTES
+    wrapper=(HERE/"Run_R15fAdapter.ps1").read_text(encoding="utf-8-sig")
+    m=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
+    assert m and tuple(re.findall(r"'([^']+)'",m.group(1)))==DIGITAL_MIXED
+    assert all(x not in MIXED for x in DIGITAL_MIXED)
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
     with TemporaryDirectory() as tmp:
@@ -339,7 +346,7 @@ def self_test():
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for k in ("candidate","ffmpeg","out","proof","hdr","sdr","plate","source601","check-asset"):
+    for k in ("candidate","ffmpeg","out","proof","hdr","hdr-pc","sdr","plate","source601","check-asset"):
         p.add_argument("--"+k,type=Path)
     p.add_argument("--signal",choices=("hdr","sdr","plate","601"))
     p.add_argument("--self-test",action="store_true")
@@ -347,24 +354,25 @@ def main():
     p.add_argument("--plate-batch",action="store_true")
     p.add_argument("--r15d-batch",action="store_true")
     p.add_argument("--subtitle-batch",action="store_true")
+    p.add_argument("--digital-mixed-batch",action="store_true")
     p.add_argument("--resume-hdr",type=Path,help="Resume only the two pending PC HDR cases")
     p.add_argument("--require-pc",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
-    if sum((a.pc_batch,a.plate_batch,a.r15d_batch,a.subtitle_batch))>1:p.error("select one batch")
+    if sum((a.pc_batch,a.plate_batch,a.r15d_batch,a.subtitle_batch,a.digital_mixed_batch))>1:p.error("select one batch")
     if a.resume_hdr and (not a.pc_batch or a.hdr or a.sdr):p.error("--resume-hdr requires --pc-batch without new asset selections")
     if a.check_asset:
         try:
             ffprobe=a.ffmpeg.with_name("ffprobe.exe" if os.name=="nt" else "ffprobe")
             data=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_streams","-show_format","-of","json",str(a.check_asset)],capture_output=True,check=True,timeout=30).stdout)
-            print("[Signal]",signal(data,a.signal,allow_pc=a.pc_batch or a.r15d_batch,require_pc=a.require_pc));return 0
+            print("[Signal]",signal(data,a.signal,allow_pc=a.pc_batch or a.r15d_batch or (a.digital_mixed_batch and a.require_pc),require_pc=a.require_pc));return 0
         except Exception as exc:print("[Asset]",exc);return 1
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("missing runtime paths")
     exe,ffmpeg=(getattr(a,k).resolve(strict=True) for k in ("candidate","ffmpeg"))
     ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
     proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="ascii").splitlines() if "=" in line)
     if not re.fullmatch(r"[0-9a-f]{40}",proof.get("GitCommit","")) or rb.sha256(exe)!=proof.get("ExecutableSHA256","").lower():raise ValueError("candidate/CI proof mismatch")
-    root=a.out.resolve()/(("Results_RL_R15e_" if a.subtitle_batch else "Results_RL_R15d_" if a.r15d_batch else "Results_RL_R15c_" if a.plate_batch else "Results_RL_R15b_" if a.pc_batch else "Results_RL_R15a_")+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
+    root=a.out.resolve()/(("Results_RL_R15f_" if a.digital_mixed_batch else "Results_RL_R15e_" if a.subtitle_batch else "Results_RL_R15d_" if a.r15d_batch else "Results_RL_R15c_" if a.plate_batch else "Results_RL_R15b_" if a.pc_batch else "Results_RL_R15a_")+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
     summary={"schema":1,"commit":proof["GitCommit"],"status":"FAIL","visual":"NOT_RUN","cases":[]}
     cancel=threading.Event()
     try:
@@ -376,9 +384,9 @@ def main():
             a.hdr,previous=resume_hdr_source(prior,proof,summary["hashes"]["exe"])
             summary["resumed_from"]=str(prior)
             summary["prior_accepted"]=[{"route":PC_ROUTES[2],"status":"PASS","visual":"PASS","output_sha256":next(x["output_sha256"] for x in previous["cases"] if x["route"]==PC_ROUTES[2])}]
-        routes=SUB_ROUTES if a.subtitle_batch else SDR_MIXED if a.r15d_batch else PLATE_ROUTES if a.plate_batch else PC_ROUTES[:2] if prior is not None else PC_ROUTES if a.pc_batch else ROUTES
+        routes=DIGITAL_MIXED if a.digital_mixed_batch else SUB_ROUTES if a.subtitle_batch else SDR_MIXED if a.r15d_batch else PLATE_ROUTES if a.plate_batch else PC_ROUTES[:2] if prior is not None else PC_ROUTES if a.pc_batch else ROUTES
         pc_prepared={};pc_failed={}
-        inputs=(a.sdr,a.hdr,a.hdr) if a.subtitle_batch else (a.sdr,a.sdr,a.source601) if a.r15d_batch else (a.sdr,a.hdr,a.hdr) if a.plate_batch else (a.hdr,a.hdr,a.sdr) if a.pc_batch else (a.hdr,a.hdr,a.sdr,a.hdr)
+        inputs=(a.sdr,a.hdr,a.hdr_pc or a.hdr) if a.digital_mixed_batch else (a.sdr,a.hdr,a.hdr) if a.subtitle_batch else (a.sdr,a.sdr,a.source601) if a.r15d_batch else (a.sdr,a.hdr,a.hdr) if a.plate_batch else (a.hdr,a.hdr,a.sdr) if a.pc_batch else (a.hdr,a.hdr,a.sdr,a.hdr)
         plate=a.plate.resolve(strict=True) if (a.plate_batch or a.r15d_batch) and a.plate else None
         if plate:summary["plate"]={"path":str(plate),"sha256":rb.sha256(plate)}
         summary["hashes"]["lut"]=rb.sha256(lut)
@@ -386,6 +394,8 @@ def main():
             row={"route":route,"status":"FAIL","visual":"NOT_RUN"};summary["cases"].append(row)
             if source is None:row.update(status="NOT_RUN",reason="source not available");continue
             if route in PLATE_CASES and plate is None:row.update(status="NOT_RUN",reason="Plate not available");continue
+            if route==DIGITAL_MIXED[1] and a.sdr is not None and summary["cases"][0]["status"]!="PASS":
+                row.update(status="NOT_RUN",reason="dependent G05d CPU LUT representative did not pass");continue
             if route==SDR_MIXED[1] and summary["cases"][0]["status"]!="PASS":
                 row.update(status="NOT_RUN",reason="dependent PC LUT representative did not pass");continue
             if route==ROUTES[3] and a.sdr is not None and summary["cases"][-2]["status"]!="PASS":
@@ -395,7 +405,7 @@ def main():
             try:
                 source=source.resolve(strict=True)
                 row["original_source"]=str(source);row["original_sha256"]=rb.sha256(source)
-                if a.pc_batch or route in SDR_MIXED[:2]:
+                if a.pc_batch or route in SDR_MIXED[:2] or route==DIGITAL_MIXED[2]:
                     kind="hdr" if route.endswith("-preserve") else "sdr"
                     if kind in pc_failed:row.update(status="NOT_RUN",reason=pc_failed[kind]);continue
                     if kind not in pc_prepared:
@@ -417,8 +427,8 @@ def main():
                 src=isolated/("input"+source.suffix);shutil.copy2(source,src)
                 row["isolated_sha256"]=rb.sha256(src)
                 if row["isolated_sha256"]!=row["source_sha256"]:raise ValueError("isolated input copy differs")
-                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/("Run_R15eAdapter.ps1" if a.subtitle_batch else "Run_R15dAdapter.ps1" if a.r15d_batch else "Run_R15cAdapter.ps1" if a.plate_batch else "Run_R15bAdapter.ps1" if a.pc_batch else "Run_R15Adapter.ps1"),"-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
-                if route in MIXED and route!=SDR_MIXED[2]:argv+=["-Lut",lut]
+                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/("Run_R15fAdapter.ps1" if a.digital_mixed_batch else "Run_R15eAdapter.ps1" if a.subtitle_batch else "Run_R15dAdapter.ps1" if a.r15d_batch else "Run_R15cAdapter.ps1" if a.plate_batch else "Run_R15bAdapter.ps1" if a.pc_batch else "Run_R15Adapter.ps1"),"-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
+                if route in MIXED+ DIGITAL_MIXED and route!=SDR_MIXED[2]:argv+=["-Lut",lut]
                 if route in PLATE_CASES:argv+=["-Plate",plate]
                 print("Running:",route,flush=True)
                 row["process"]=rb.run_process(argv,root,case/"runtime.log",850,cancel)
@@ -433,7 +443,7 @@ def main():
                     write(case/"output_probe.json",after);write(case/"output_packets.json",dp)
                 if "R12_CAPABILITY_NOT_RUN:" in log:row.update(status="NOT_RUN",reason="real GPU capability absent");continue
                 if row["process"]["status"]!="PASS" or output is None:raise ValueError("actual production execution failed or target not admitted; inspect runtime.log")
-                marker="[RL R15e] " if route in SUB_ROUTES else "[RL R15d] " if route in SDR_MIXED else "[RL R15c] " if route in PLATE_ROUTES else "[RL R15] "
+                marker="[RL R15f] " if route in DIGITAL_MIXED else "[RL R15e] " if route in SUB_ROUTES else "[RL R15d] " if route in SDR_MIXED else "[RL R15c] " if route in PLATE_ROUTES else "[RL R15] "
                 if marker+"actual prepared graph PASS: "+route not in log:raise ValueError("actual graph marker absent")
                 row["media"]=validate(before,after,sp,dp,route,output.name,log)
                 for k in ("dup","drop"):
