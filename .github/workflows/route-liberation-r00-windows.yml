@@ -84,14 +84,14 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach($path in @('tests/route_liberation/Start_RL_R15a_M8Q7.ps1','tests/route_liberation/Run_R15Adapter.ps1','tests/route_liberation/Start_RL_R15b_Q9V4.ps1','tests/route_liberation/Run_R15bAdapter.ps1','tests/route_liberation/Start_RL_R15b_HDR_N7K2.ps1')){
+          foreach($path in @('tests/route_liberation/Start_RL_R15a_M8Q7.ps1','tests/route_liberation/Run_R15Adapter.ps1','tests/route_liberation/Start_RL_R15b_Q9V4.ps1','tests/route_liberation/Run_R15bAdapter.ps1','tests/route_liberation/Start_RL_R15b_HDR_N7K2.ps1','tests/route_liberation/Start_RL_R15c_V6K8.ps1','tests/route_liberation/Run_R15cAdapter.ps1')){
             $tokens=$null; $errors=$null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $path).Path,[ref]$tokens,[ref]$errors)
             if($errors){throw ($errors | Out-String)}
             $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $path).Path)
             if($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191){throw 'PS1 BOM missing'}
           }
-          foreach($path in @('tests/route_liberation/Start_RL_R15a_M8Q7.cmd','tests/route_liberation/Start_RL_R15b_Q9V4.cmd','tests/route_liberation/Start_RL_R15b_HDR_N7K2.cmd')){
+          foreach($path in @('tests/route_liberation/Start_RL_R15a_M8Q7.cmd','tests/route_liberation/Start_RL_R15b_Q9V4.cmd','tests/route_liberation/Start_RL_R15b_HDR_N7K2.cmd','tests/route_liberation/Start_RL_R15c_V6K8.cmd')){
             $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $path).Path)
             if($bytes[0] -ne 64){throw 'CMD BOM or first character differs'}
           }
@@ -160,26 +160,24 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R15b PC HDR mixed Preserve and HDR/SDR PC Digital Grain Expand; GPU NOT_RUN') | Set-Content -LiteralPath RL_R15b_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R15b_Q9V4_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R15c normalized GPU LUT Plate and HDR mixed geometry Plate Expand; GPU NOT_RUN') | Set-Content -LiteralPath RL_R15c_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R15c_V6K8_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R15b_Q9V4.exe'
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R15b_Q9V4.ps1 -Destination .
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R15b_Q9V4.cmd -Destination .
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R15c_V6K8.exe'
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R15c_V6K8.ps1 -Destination .
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R15c_V6K8.cmd -Destination .
       - name: Upload acceptance executable, launcher and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R15b_Q9V4_Test_and_Source
+          name: FGS_RL_R15c_V6K8_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R15b_Q9V4.exe
-            FGS_RL_R15b_Q9V4_Full_Source.zip
-            RL_R15b_CI_PROOF.txt
-            Start_RL_R15b_Q9V4.ps1
-            Start_RL_R15b_Q9V4.cmd
+            FilmGrain_Studio_RL_R15c_V6K8.exe
+            FGS_RL_R15c_V6K8_Full_Source.zip
+            RL_R15c_CI_PROOF.txt
+            Start_RL_R15c_V6K8.ps1
+            Start_RL_R15c_V6K8.cmd
             tests/route_liberation/r13_hdr_expand.py
             tests/route_liberation/r15_expand.py
-            tests/route_liberation/Start_RL_R15b_HDR_N7K2.ps1
-            tests/route_liberation/Start_RL_R15b_HDR_N7K2.cmd
             tests/route_liberation/r12_mixed_601.py
             tests/route_liberation/r10_plate_eof.py
             tests/route_liberation/r11b_border_accept.py
@@ -188,7 +186,7 @@ jobs:
             tests/route_liberation/runtime_batch.py
             tests/route_liberation/runtime_smoke.py
             tests/route_liberation/route_benchmark.py
-            tests/route_liberation/Run_R15bAdapter.ps1
+            tests/route_liberation/Run_R15cAdapter.ps1
             tests/route_liberation/RouteRuntimeAdapter.cs
           if-no-files-found: error
           retention-days: 14
