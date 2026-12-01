@@ -1729,14 +1729,14 @@ public static class RouteRuntimeAdapter {
                     var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
                     CheckR12Graph(actual,expectRoute);
                     if(r13Hdr){
-                        string graph=actual[actual.IndexOf("-filter_complex")+1];
-                        HdrRequire(graph.Contains("[fgsart]libplacebo=inputs=1:")&&actual.Contains("-copyts"),"R13 dynamic artwork and actual common clock");
+                        string hdrGraph=actual[actual.IndexOf("-filter_complex")+1];
+                        HdrRequire(hdrGraph.Contains("[fgsart]libplacebo=inputs=1:")&&actual.Contains("-copyts"),"R13 dynamic artwork and actual common clock");
                         if(expectRoute.EndsWith("-sdr")){
-                            int tone=graph.IndexOf("libplacebo=tonemapping=hable:",StringComparison.Ordinal);
-                            HdrRequire(tone>=0&&tone<graph.IndexOf(R12PictureBoundary,StringComparison.Ordinal)&&
-                                graph.Split(new[]{"libplacebo=tonemapping=hable:"},StringSplitOptions.None).Length==2,
+                            int tone=hdrGraph.IndexOf("libplacebo=tonemapping=hable:",StringComparison.Ordinal);
+                            HdrRequire(tone>=0&&tone<hdrGraph.IndexOf(R12PictureBoundary,StringComparison.Ordinal)&&
+                                hdrGraph.Split(new[]{"libplacebo=tonemapping=hable:"},StringSplitOptions.None).Length==2,
                                 "R13 actual Vulkan Hable conversion exactly once before Expand");
-                        }else HdrRequire(!graph.Contains("libplacebo=tonemapping=")&&!graph.Contains("tonemap=tonemap="),"R13 Preserve has no tone mapper");
+                        }else HdrRequire(!hdrGraph.Contains("libplacebo=tonemapping=")&&!hdrGraph.Contains("tonemap=tonemap="),"R13 Preserve has no tone mapper");
                     }
                     Console.WriteLine("[RL R12] actual prepared graph PASS: "+expectRoute);
                     Console.WriteLine("[RL R12] original command: "+Read(stage,"DirectArguments"));
