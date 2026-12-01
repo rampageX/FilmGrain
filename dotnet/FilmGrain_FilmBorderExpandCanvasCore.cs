@@ -297,7 +297,17 @@ namespace FilmGrainStudioPreview
         internal const string IndependentClockSplit=",hwupload,split=2[basevk][fgsclock]";
         internal const string IndependentPictureClock="[fgsfilm_gpu_video]settb=AVTB[fgsexact];[fgsclock]settb=AVTB";
         internal static string SplitIndependentClock(string graph)
+        {return SplitIndependentClock(graph,false);}
+        internal static string SplitIndependentClock(string graph,bool normalizedLut)
         {
+            if(normalizedLut)
+            {
+                const string end="[basevk]";
+                if(!graph.EndsWith(end,StringComparison.Ordinal)||graph.Contains("[fgsclock]")||
+                    !graph.Contains(",hwupload,libplacebo=lut=")||!graph.Contains(":lut_type=normalized:"))
+                    throw new InvalidOperationException("Expand normalized LUT clock boundary differs.");
+                return graph.Substring(0,graph.Length-end.Length)+",split=2[basevk][fgsclock]";
+            }
             const string boundary=",hwupload[basevk]";
             if(!graph.EndsWith(boundary,StringComparison.Ordinal)||graph.Contains("[fgsclock]"))
                 throw new InvalidOperationException("Expand source clock boundary differs.");
@@ -306,12 +316,14 @@ namespace FilmGrainStudioPreview
         internal static string UseIndependentClock(string picture,string kernel)
         {
             const string prefix=PictureClockSplit+";[fgsclock]";
-            if(!picture.Contains(IndependentClockSplit)||!kernel.StartsWith(prefix,StringComparison.Ordinal)||!kernel.Contains("[fgsmoved]"))
+            if(!HasIndependentBaseClock(picture)||!kernel.StartsWith(prefix,StringComparison.Ordinal)||!kernel.Contains("[fgsmoved]"))
                 throw new InvalidOperationException("Expand independent artwork clock contract differs.");
             return IndependentPictureClock+","+kernel.Substring(prefix.Length);
         }
+        private static bool HasIndependentBaseClock(string graph)
+        {return graph.Contains(IndependentClockSplit)||(graph.Contains(":lut_type=normalized:")&&graph.Contains(",split=2[basevk][fgsclock]"));}
         internal static bool HasGpuPictureClock(string graph)
-        {return graph.Contains(PictureClockSplit)||(graph.Contains(IndependentClockSplit)&&graph.Contains(IndependentPictureClock));}
+        {return graph.Contains(PictureClockSplit)||(HasIndependentBaseClock(graph)&&graph.Contains(IndependentPictureClock));}
 
         // The background's main input is a branch of the source, NOT a looping CFR
         // texture. overlay_vulkan copies its main input's frame properties. The

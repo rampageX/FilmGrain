@@ -431,11 +431,13 @@ namespace FilmGrainStudioPreview
                 bool s4TemporalExpandEffects=expandTemporal && !grainEnabled && !info.IsHdr &&
                     G04cLutCore.RangeCode(info)=="tv" && string.IsNullOrEmpty(preprocessing) &&
                     (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
-                bool s4HdrSdrPlateEffects=expandHdrSdr && plateMode && !expandGeometryChanged &&
+                // R15c: only geometry completed before the Plate blend enters the new mixed route.
+                bool r15cPlateGeometry=expand && r11PlateClock && resize.Enabled && frame.Filter.Length==0 && !h264 && caps.VulkanP010CudaHevcAvailable;
+                bool s4HdrSdrPlateEffects=expandHdrSdr && plateMode && (!expandGeometryChanged || r15cPlateGeometry) &&
                     string.IsNullOrEmpty(preprocessing) && (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
                 // R14: a prepared SDR picture can feed the existing normalized LUT and exact region compositor.
                 // Keep the source clock; no extra fps conversion or software readback after the LUT.
-                bool s4ExpandGpuLutRequested=expandPlainSdr && !h264 && !interpolate && !info.IsInterlaced &&
+                bool s4ExpandGpuLutRequested=(expandPlainSdr || (expand && !info.IsHdr && plateMode)) && !h264 && !interpolate && !info.IsInterlaced &&
                     !string.IsNullOrEmpty(lutCompatName) && G04cLutCore.WantsGpu(state);
                 string s4ExpandCube="";
                 bool s4ExpandGpuLut=s4ExpandGpuLutRequested && caps!=null && caps.Ready && caps.HevcAvailable &&
@@ -456,7 +458,7 @@ namespace FilmGrainStudioPreview
                     G05dDigitalGrainCore.CanExpandPicture(info,caps,state,frame,resize,input);
                 bool s4DigitalExpand=s4HdrDigitalExpand||s4SdrDigitalExpand;
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
-                    ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand) &&
+                    ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut) &&
                     ((!h264 || s4SdrPlate) || expandPlainSdr) && (!interpolate || fgb02) &&
                     (!grainEnabled || plateMode || s4DigitalExpand) && durationSeconds > 0.0 && (!info.IsInterlaced || (expandTemporal && deinterlace)) &&
                     (expandGeometryChanged || s4PlateGeometry || (!resize.Enabled && !cropAfterGrain &&
@@ -510,8 +512,8 @@ namespace FilmGrainStudioPreview
                     filmBorder.GpuInputIndex = filmInputIndex;
                     filmBorder.GpuClockGated = !expand && (!grainEnabled || r11PlateClock);
                     // R13e: dynamic artwork must not inherit the blend EOF status.
-                    filmBorder.ExpandIndependentClock = expandHdrSdr && r11PlateClock && filmBorder.Dynamic;
-                    filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand;
+                    filmBorder.ExpandIndependentClock = r11PlateClock && filmBorder.Dynamic && (expandHdrSdr || (expand && (s4ExpandGpuLut || (hdrPreserve && r15cPlateGeometry))));
+                    filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut;
                     filmBorder.SdrAiFullRangeOutput=sdrPcAiBorder;
                     filmBorder.GpuH264 = (s4SdrPlate || expandPlainSdr) && h264;
                     filmBorder.GpuUseLegacy4k = !expand && hdrPreserve && s4Gpu4k30 && !interpolate && !filmBorder.User &&
@@ -676,7 +678,7 @@ namespace FilmGrainStudioPreview
                     string baseFilter;
 
                     if(g04cGpu)
-                        baseFilter="[0:v:0]"+fpsFilter+a08LutPrefix+G04cLutCore.NormalizedFilter(gpuCubeName,lutMedia)+"[basevk]";
+                        baseFilter="[0:v:0]"+fpsFilter+(s4GpuBorder&&s4ExpandGpuLut?resize.Prefix:a08LutPrefix)+G04cLutCore.NormalizedFilter(gpuCubeName,lutMedia)+"[basevk]";
                     else if (!string.IsNullOrEmpty(lutCompatName))
 
                         baseFilter = s4GpuBorder && s4SdrPlate
@@ -691,7 +693,7 @@ namespace FilmGrainStudioPreview
                     if (s4GpuBorder)
                     {
                         if(filmBorder.ExpandIndependentClock)
-                            baseFilter=FilmBorderExpandCanvasCore.SplitIndependentClock(baseFilter);
+                            baseFilter=FilmBorderExpandCanvasCore.SplitIndependentClock(baseFilter,s4ExpandGpuLut&&g04cGpu);
                         else if(r11PlateClock && filmBorder.GpuClockGated)
                             baseFilter=FilmBorderEncodingCore.SplitPlateClock(baseFilter);
                         filter = FilmBorderEncodingCore.AppendGpuFilter(
@@ -1012,7 +1014,7 @@ namespace FilmGrainStudioPreview
                         }
                         else if(needsHdrWorkfile && !interpolate && !info.IsInterlaced)
                             SharedHdrPreprocessCore.AttachSharedWorkfileEncode(mainStage,ffprobe,encodeInput,caps.GpuName);
-                        else if(expand && (hdrPreserve && filmBorder.HdrFullRange || s4GpuBorder && (s4DigitalExpand || (s4HdrGrade&&!grainEnabled))))
+                        else if(expand && (hdrPreserve && filmBorder.HdrFullRange || s4GpuBorder && (s4DigitalExpand || (s4HdrGrade&&!grainEnabled) || (plateMode && (s4ExpandGpuLut || (hdrPreserve && r15cPlateGeometry))))))
                             SharedOrdinaryTimelineCore.Attach(mainStage,ffprobe,input);
 
                         stages.Add(mainStage);
@@ -2446,9 +2448,9 @@ vec4 hook() {
             if(SharedGrainCore.Engine(state)=="PROCEDURAL")return !mixed&&PixelGrainStrengthCore.Read(state)==100;
             if(SharedGrainCore.Engine(state)!="NATIVE")return false;
             if(!mixed)return true; // Keep the previously admitted geometry path intact.
-            // R14 first mixed Plate contract: ordinary picture, explicit CPU LUT, no extra geometry.
-            return !ResizeCore.Enabled(state)&&Read(state,"FG_CINEMATIC_FRAME")!="1"&&
-                (!lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU");
+            // Mixed HDR-to-SDR Plate keeps explicit CPU LUT; the actual graph qualifies
+            // geometry completed before grain (R15c), not arbitrary post-blend effects.
+            return !lut||Read(state,"FG_LUT_PROCESSING_MODE")=="CPU";
         }
 
         // Admit only the existing no-grain HEVC SDR producer/bob picture contract.
@@ -2512,7 +2514,7 @@ vec4 hook() {
             {
                 if(!CanHdrSdrOverlay(media,interpolating,thickness) &&
                     !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)!="NATIVE"&&SharedGrainCore.Engine(state)!="PROCEDURAL") && ExpandHdrSdrPicture(state)))
-                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing/subtitles, no grain, Grain Plate or ordinary Digital Grain; mixed Plate effects require ordinary geometry and CPU LUT; Digital Grain mixed color effects are not enabled.";return false;}
+                {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing/subtitles, no grain, Grain Plate or ordinary Digital Grain; mixed Plate effects require supported pre-grain geometry and CPU LUT; Digital Grain mixed color effects are not enabled.";return false;}
                 plan.SdrFromHdr=true;
                 // This is the existing SDR software Overlay compositor, not the HDR GPU border.
                 plan.GpuRaw=null;
