@@ -203,7 +203,7 @@ if (-not $hevcSource.Contains('(string.IsNullOrEmpty(colorFilter) || s4SdrPlate 
 if (-not $hevcSource.Contains('(string.IsNullOrEmpty(preprocessing) || (s4SdrPlate && PreprocessingCore.IsOnlyBilateral(state,preprocessing)))')) {
     throw 'Only the validated SDR Grain Plate Bilateral prefix may use S4.'
 }
-if (-not $hevcSource.Contains('(string.IsNullOrEmpty(subtitleFilter)||s4ExpandSubtitle||s4ExpandGpuLutSubtitle)')) {
+if (-not $hevcSource.Contains('(string.IsNullOrEmpty(subtitleFilter)||s4ExpandSubtitle||s4ExpandGpuLutSubtitle||s4PlateSubtitle||(s4SdrDigitalExpand&&s4SdrSubtitlePicture))')) {
     throw 'Subtitle ordering protection must remain in the S4 gate.'
 }
 $gradedPrefix = [string]$plateLutBuilder.Invoke($null, @('', '', 'eq=contrast=1.05:gamma=1.1,', 'test.cube', '1.00', '24000/1001', $bt709Signal))
