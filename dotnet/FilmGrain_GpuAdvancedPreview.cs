@@ -133,7 +133,7 @@ namespace FilmGrainStudioPreview
                 (CpuCodec() == "X265" || CpuCodec() == "X264");
             bool sdrBorder=media.IsHdr && !hdrPreview &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
-                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||CurrentGrainMode()!=1)));
+                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))));
             bool pcHdrBorder=hdrPreview && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
                 0,cmbCodec.SelectedIndex==1,IsGrainEnabled());
             bool borderRoute = media.IsHdr && hdrPreview ? pcHdrBorder || (!fullRange &&
@@ -517,7 +517,7 @@ namespace FilmGrainStudioPreview
             if(!TryGetHdrColorPreview(media,out borderHdrPreserved,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
             bool sdrBorder=media.IsHdr && !borderHdrPreserved &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
-                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||CurrentGrainMode()!=1)));
+                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))));
             if (media.IsHdr && !borderHdrPreserved && !sdrBorder) {
                 FgsMessageBox.Show(this, UiText("HDR 转 SDR 边框要求逐行、不插帧及受支持的处理组合。",
                     "HDR-to-SDR requires a supported progressive border without interpolation.")); return;

@@ -254,7 +254,9 @@ public static class RouteRuntimeAdapter {
                     }
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{expReq});}
                 state["FG_GRAIN_ENABLED"]="1";object[] noGrain={root,m,state,false,false,null,"",false};
-                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,noGrain),"R13 HDR SDR digital grain guard");
+                HdrRequire((bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,noGrain),"R15 ordinary HDR SDR digital admission");
+                state["FG_GRAIN_ENGINE"]="FGSIM";
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,noGrain),"R15 FGSIM guard retained");
                 string testPlate=Path.Combine(root,"r13d_plate.mov");File.WriteAllText(testPlate,"contract only");
                 state["FG_GRAIN_ENGINE"]="NATIVE";state["FG_HEVC_GRAIN_PATH"]=testPlate;
                 foreach(string plateBorder in new[]{"DARK_STATIC","DARK_WEAVE"}){
@@ -306,7 +308,7 @@ public static class RouteRuntimeAdapter {
             using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
                 var cp=new System.CodeDom.Compiler.CompilerParameters();
                 cp.GenerateExecutable=true;cp.GenerateInMemory=false;cp.OutputAssembly=Path.Combine(root,"ffmpeg.exe");
-                var result=provider.CompileAssemblyFromSource(cp,"using System; public static class FakeFfmpeg { public static int Main(string[] a) { int v=Array.IndexOf(a,\"-vf\"), n=Array.IndexOf(a,\"-frames:v\"); if(v<0||v+1>=a.Length||n<0||n+1>=a.Length||a[n+1]!=\"1\"||Array.IndexOf(a,\"lavfi\")<0||Array.IndexOf(a,\"null\")<0)return 1; string f=a[v+1]; return (f.Contains(\"libplacebo=w=128:h=128\")&&Array.IndexOf(a,\"testsrc2=s=64x64:d=0.04\")>=0)||(f.StartsWith(\"format=gbrp16le,lut3d=file=\")&&Array.IndexOf(a,\"color=c=gray:s=32x32:d=0.04\")>=0)?0:1; } }");
+                var result=provider.CompileAssemblyFromSource(cp,"using System; public static class FakeFfmpeg { public static int Main(string[] a) { if(Array.IndexOf(a,\"filter=zscale\")>=0){Console.WriteLine(\"Filter zscale\");return 0;} int v=Array.IndexOf(a,\"-vf\"), n=Array.IndexOf(a,\"-frames:v\"); if(v<0||v+1>=a.Length||n<0||n+1>=a.Length||a[n+1]!=\"1\"||Array.IndexOf(a,\"lavfi\")<0||Array.IndexOf(a,\"null\")<0)return 1; string f=a[v+1]; return (f.Contains(\"libplacebo=w=128:h=128\")&&Array.IndexOf(a,\"testsrc2=s=64x64:d=0.04\")>=0)||(f.StartsWith(\"format=gbrp16le,lut3d=file=\")&&Array.IndexOf(a,\"color=c=gray:s=32x32:d=0.04\")>=0)?0:1; } }");
                 HdrRequire(!result.Errors.HasErrors,"R12d isolated plan-only FFmpeg fixture compile");
             }
             File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
@@ -437,6 +439,49 @@ public static class RouteRuntimeAdapter {
                         HdrRequire(picture==tone[tone.IndexOf("-vf")+1]+","+Read(frame,"Filter")&&fargs.FindAll(x=>x=="-init_hw_device").Count==1&&fargs[fargs.IndexOf("-vf")+1]==picture,"R13c preview tone + exact crop and one device");
                     }
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{hdrMixedReq});}
+                // R15 real production plans; no GPU execution in Windows CI.
+                var r15State=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                r15State["FG_HDR_POLICY"]="PRESERVE";
+                Set(caps,"VulkanP010CudaHevcAvailable",true);
+                foreach(string transfer in new[]{"smpte2084","arib-std-b67"})foreach(string border in new[]{"DARK_STATIC","DARK_WEAVE"}){
+                    Set(m,"ColorTransfer",transfer);r15State["FG_FILM_BORDER_MODE"]=border;
+                    object[] r15Mixed={root,input,m,r15State,caps,null,""};
+                    HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,r15Mixed),"R15 mixed Preserve: "+r15Mixed[6]);
+                    object r15Req=Read(r15Mixed[5],"ExecutionRequest");
+                    try{CheckR15Graph((IList<string>)Read(r15Req,"PixelGrainEncodeArguments"),"r15-hdr-mixed-preserve",transfer,false);}
+                    finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{r15Req});}
+                }
+                r15State.Remove("FG_LUT_PATH");r15State["FG_COLOR_ENABLED"]="0";r15State["FG_RESIZE_MODE"]="OFF";
+                r15State.Remove("FG_CINEMATIC_FRAME");r15State.Remove("FG_FRAME_MODE");r15State.Remove("FG_RESIZE_CROP_AFTER");r15State.Remove("FG_RESIZE_CROP_MARGINS");
+                r15State["FG_GRAIN_ENABLED"]="1";r15State["FG_GRAIN_ENGINE"]="PROCEDURAL";
+                foreach(string transfer in new[]{"smpte2084","arib-std-b67"})foreach(string policy in new[]{"PRESERVE","SDR"}){
+                    Set(m,"ColorTransfer",transfer);r15State["FG_HDR_POLICY"]=policy;
+                    string route=policy=="PRESERVE"?"r15-hdr-digital-preserve":"r15-hdr-digital-sdr";
+                    object[] digital={root,input,m,r15State,caps,null,""};
+                    HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,digital),"R15 Digital: "+digital[6]);
+                    object r15Req=Read(digital[5],"ExecutionRequest");
+                    try{
+                        var av=(IList<string>)Read(r15Req,"PixelGrainEncodeArguments");CheckR15Graph(av,route,transfer,false);
+                        if(policy=="SDR"){
+                            var cpu=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedToSdr",7).Invoke(null,new object[]{input,"-",m,"hable",false,"",""});
+                            var gpu=(List<string>)Static("SharedHdrPreprocessCore","BuildTunedGpuArguments",3).Invoke(null,new object[]{cpu,"","hable"});
+                            foreach(var tone in new[]{cpu,gpu}){
+                                var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeEncodeArguments",7).Invoke(null,new object[]{av,tone,false,0.08,0.32,"",true});
+                                CheckR15Graph(merged,route,transfer,true);
+                            }
+                        }
+                    }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{r15Req});}
+                }
+                Set(m,"ColorTransfer","unknown");Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","unknown");Set(m,"ColorRange","unknown");
+                r15State["FG_HDR_POLICY"]="AUTO";
+                object[] sdrDigital={root,input,m,r15State,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,sdrDigital),"R15 default-tag SDR Digital: "+sdrDigital[6]);
+                object sdrDigitalReq=Read(sdrDigital[5],"ExecutionRequest");
+                try{CheckR15Graph((IList<string>)Read(sdrDigitalReq,"PixelGrainEncodeArguments"),"r15-sdr-digital","bt709",false);}
+                finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{sdrDigitalReq});}
+                Set(m,"ColorTransfer","arib-std-b67");Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");Set(m,"ColorRange","tv");
+                Set(caps,"VulkanP010CudaHevcAvailable",false);
+                Console.WriteLine("PASS R15 actual mixed HDR and Digital Grain Expand graph contracts (GPU NOT_RUN)");
                 // R14 CPU LUT and grade in the output SDR domain, before the Plate blend and independent border clock.
                 state["FG_RESIZE_MODE"]="OFF";state.Remove("FG_CINEMATIC_FRAME");state.Remove("FG_FRAME_MODE");state.Remove("FG_CINEMATIC_BARS");state.Remove("FG_RESIZE_CROP_AFTER");state.Remove("FG_RESIZE_CROP_MARGINS");
                 string plate=Path.Combine(root,"r14_plate.mov");File.WriteAllText(plate,"contract only");
@@ -1491,6 +1536,39 @@ public static class RouteRuntimeAdapter {
             av.Contains("hevc_nvenc")&&av.Contains("0:a?")&&!av.Contains("-r")&&av[av.IndexOf("-enc_time_base:v")+1]=="filter"&&
             av[av.LastIndexOf("-color_range")+1]=="tv"&&av[av.LastIndexOf("-colorspace")+1]=="bt709"&&
             av[av.LastIndexOf("-color_primaries")+1]=="bt709"&&av[av.LastIndexOf("-color_trc")+1]=="bt709","R14 actual normalized LUT and exact region clock: "+g);
+    }
+    static bool R15Route(string route){return route=="r15-hdr-mixed-preserve"||route=="r15-hdr-digital-preserve"||route=="r15-hdr-digital-sdr"||route=="r15-sdr-digital";}
+    static void CheckR15Graph(IList<string> a,string route,string transfer,bool merged){
+        var av=new List<string>(a);
+        int at=av.IndexOf("-filter_complex");HdrRequire(at>=0&&at+1<av.Count,"R15 missing graph");
+        string g=av[at+1];int picture=g.IndexOf("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]",StringComparison.Ordinal);
+        HdrRequire(picture>0&&g.Split(new[]{"overlay_vulkan="},StringSplitOptions.None).Length==3&&
+            g.Contains("hwupload=derive_device=cuda")&&!g.Substring(picture).Contains("hwdownload")&&!g.Contains("blend_vulkan")&&
+            !g.Contains("fps=")&&!g.Contains("select=")&&av.Contains("hevc_nvenc")&&av.Contains("main10")&&av.Contains("0:a?")&&
+            !av.Contains("-pix_fmt")&&!av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R15 exact region / encoder clock: "+g);
+        bool preserve=route.EndsWith("-preserve");
+        string trc=preserve?transfer:"bt709",prim=preserve?"bt2020":"bt709",matrix=preserve?"bt2020nc":"bt709";
+        HdrRequire(av[av.LastIndexOf("-color_range")+1]=="tv"&&av[av.LastIndexOf("-color_trc")+1]==trc&&
+            av[av.LastIndexOf("-color_primaries")+1]==prim&&av[av.LastIndexOf("-colorspace")+1]==matrix&&
+            g.Contains(":matrix="+(preserve?"2020_ncl":"709")+":primaries="+(preserve?"2020":"709")+":transfer="+trc+":range=limited"),"R15 signal/art/VUI");
+        string prefix=g.Substring(0,picture);
+        if(preserve)HdrRequire(!prefix.Contains("libplacebo=tonemapping=")&&!prefix.Contains("tonemap=tonemap="),"R15 Preserve tone mapper prohibited");
+        if(route=="r15-hdr-mixed-preserve"){
+            int crop=prefix.IndexOf("crop=",StringComparison.Ordinal),cc=prefix.IndexOf("lutyuv=y=",StringComparison.Ordinal),lut=prefix.IndexOf("lut3d=",StringComparison.Ordinal);
+            HdrRequire(crop>=0&&cc>crop&&lut>cc&&prefix.Contains("matrixin=bt2020nc:matrix=gbr:rangein=tv:range=pc")&&
+                prefix.Contains("matrixin=gbr:matrix=bt2020nc:rangein=pc:range=tv")&&prefix.EndsWith("hwupload",StringComparison.Ordinal),"R15 HDR mixed geometry/color/LUT order");
+        }else if(route=="r15-hdr-digital-preserve"){
+            HdrRequire(prefix.Contains("format=yuv420p10le[procbase]")&&prefix.Contains("[yb][alpha10]lut2=c0='64+(x-64)*y/1023':d=10")&&
+                prefix.Contains("[yout][ub][vb]mergeplanes=")&&prefix.EndsWith(",format=p010le,hwupload",StringComparison.Ordinal)&&!prefix.Contains("__FGS_G05D_"),"R15 original HDR luma and chroma");
+        }else{
+            int shader=prefix.IndexOf(":custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+            string device=av[av.IndexOf("-init_hw_device")+1];
+            HdrRequire(shader>=0&&!prefix.Substring(shader).Contains("hwdownload")&&
+                device.Split(new[]{"disable_multiplane=1"},StringSplitOptions.None).Length==2&&
+                device.Split(new[]{"disable_host_image_copy=1"},StringSplitOptions.None).Length==2,"R15 G05d direct Vulkan shader and unique interop flags");
+            if(route=="r15-hdr-digital-sdr"&&merged)
+                HdrRequire((prefix.Contains("libplacebo=tonemapping=")||prefix.Contains("tonemap=tonemap="))&&av.Contains("-copyts"),"R15 actual merged tone and source clock");
+        }
     }
     static bool R13Hdr(string route){return route=="r13-hlg-pc-preserve"||route=="r13-hlg-tv-sdr"||route=="r13-hlg-mixed-sdr";}
     static bool R12Mixed(string route){return route=="r12-mixed-bob"||route=="r12-mixed-svp"||route=="r13-hlg-mixed-sdr";}
