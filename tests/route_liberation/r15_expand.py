@@ -26,7 +26,8 @@ ROUTES=("r15-hdr-mixed-preserve","r15-hdr-digital-preserve","r15-sdr-digital","r
 PC_ROUTES=("r15-hdr-pc-mixed-preserve","r15-hdr-pc-digital-preserve","r15-sdr-pc-digital")
 PLATE_ROUTES=("r15c-sdr-plate-gpu","r15c-hdr-plate-preserve","r15c-hdr-plate-sdr")
 SDR_MIXED=("r15d-pc-lut","r15d-pc-plate","r15d-601-geometry")
-MIXED=(ROUTES[0],PC_ROUTES[0])+PLATE_ROUTES+SDR_MIXED
+SUB_ROUTES=("r15e-sdr-sub","r15e-hdr-sub-preserve","r15e-hdr-sub-sdr")
+MIXED=(ROUTES[0],PC_ROUTES[0])+PLATE_ROUTES+SDR_MIXED+SUB_ROUTES
 PLATE_CASES=PLATE_ROUTES+(SDR_MIXED[1],)
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -257,6 +258,7 @@ def validate(before,after,sp,dp,route,name,log=""):
         raise ValueError("audio codec differs")
     if "_EXPNAT" not in name or ("_FG_DG55" in name)!=(route not in MIXED):
         raise ValueError("output name differs")
+    if ("_SUB_" in name)!=(route in SUB_ROUTES):raise ValueError("subtitle name differs")
     if route in PLATE_CASES and ("_STR80" not in name or "_FG_" not in name or
             (route in (PLATE_ROUTES[0],SDR_MIXED[1]) and "_G_" not in name) or
             (route==PLATE_ROUTES[2] and "_C_" not in name)):
@@ -301,6 +303,9 @@ def self_test():
     try:signal({"streams":[dict(v,color_space="bt709")]},"601")
     except ValueError:pass
     else:raise AssertionError("BT.709 admitted as explicit 601")
+    wrapper=(HERE/"Run_R15eAdapter.ps1").read_text(encoding="utf-8-sig")
+    m=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
+    assert m and tuple(re.findall(r"'([^']+)'",m.group(1)))==SUB_ROUTES
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
     with TemporaryDirectory() as tmp:
@@ -341,11 +346,12 @@ def main():
     p.add_argument("--pc-batch",action="store_true")
     p.add_argument("--plate-batch",action="store_true")
     p.add_argument("--r15d-batch",action="store_true")
+    p.add_argument("--subtitle-batch",action="store_true")
     p.add_argument("--resume-hdr",type=Path,help="Resume only the two pending PC HDR cases")
     p.add_argument("--require-pc",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
-    if sum((a.pc_batch,a.plate_batch,a.r15d_batch))>1:p.error("select one batch")
+    if sum((a.pc_batch,a.plate_batch,a.r15d_batch,a.subtitle_batch))>1:p.error("select one batch")
     if a.resume_hdr and (not a.pc_batch or a.hdr or a.sdr):p.error("--resume-hdr requires --pc-batch without new asset selections")
     if a.check_asset:
         try:
@@ -358,7 +364,7 @@ def main():
     ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
     proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="ascii").splitlines() if "=" in line)
     if not re.fullmatch(r"[0-9a-f]{40}",proof.get("GitCommit","")) or rb.sha256(exe)!=proof.get("ExecutableSHA256","").lower():raise ValueError("candidate/CI proof mismatch")
-    root=a.out.resolve()/(("Results_RL_R15d_" if a.r15d_batch else "Results_RL_R15c_" if a.plate_batch else "Results_RL_R15b_" if a.pc_batch else "Results_RL_R15a_")+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
+    root=a.out.resolve()/(("Results_RL_R15e_" if a.subtitle_batch else "Results_RL_R15d_" if a.r15d_batch else "Results_RL_R15c_" if a.plate_batch else "Results_RL_R15b_" if a.pc_batch else "Results_RL_R15a_")+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
     summary={"schema":1,"commit":proof["GitCommit"],"status":"FAIL","visual":"NOT_RUN","cases":[]}
     cancel=threading.Event()
     try:
@@ -370,9 +376,9 @@ def main():
             a.hdr,previous=resume_hdr_source(prior,proof,summary["hashes"]["exe"])
             summary["resumed_from"]=str(prior)
             summary["prior_accepted"]=[{"route":PC_ROUTES[2],"status":"PASS","visual":"PASS","output_sha256":next(x["output_sha256"] for x in previous["cases"] if x["route"]==PC_ROUTES[2])}]
-        routes=SDR_MIXED if a.r15d_batch else PLATE_ROUTES if a.plate_batch else PC_ROUTES[:2] if prior is not None else PC_ROUTES if a.pc_batch else ROUTES
+        routes=SUB_ROUTES if a.subtitle_batch else SDR_MIXED if a.r15d_batch else PLATE_ROUTES if a.plate_batch else PC_ROUTES[:2] if prior is not None else PC_ROUTES if a.pc_batch else ROUTES
         pc_prepared={};pc_failed={}
-        inputs=(a.sdr,a.sdr,a.source601) if a.r15d_batch else (a.sdr,a.hdr,a.hdr) if a.plate_batch else (a.hdr,a.hdr,a.sdr) if a.pc_batch else (a.hdr,a.hdr,a.sdr,a.hdr)
+        inputs=(a.sdr,a.hdr,a.hdr) if a.subtitle_batch else (a.sdr,a.sdr,a.source601) if a.r15d_batch else (a.sdr,a.hdr,a.hdr) if a.plate_batch else (a.hdr,a.hdr,a.sdr) if a.pc_batch else (a.hdr,a.hdr,a.sdr,a.hdr)
         plate=a.plate.resolve(strict=True) if (a.plate_batch or a.r15d_batch) and a.plate else None
         if plate:summary["plate"]={"path":str(plate),"sha256":rb.sha256(plate)}
         summary["hashes"]["lut"]=rb.sha256(lut)
@@ -411,7 +417,7 @@ def main():
                 src=isolated/("input"+source.suffix);shutil.copy2(source,src)
                 row["isolated_sha256"]=rb.sha256(src)
                 if row["isolated_sha256"]!=row["source_sha256"]:raise ValueError("isolated input copy differs")
-                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/("Run_R15dAdapter.ps1" if a.r15d_batch else "Run_R15cAdapter.ps1" if a.plate_batch else "Run_R15bAdapter.ps1" if a.pc_batch else "Run_R15Adapter.ps1"),"-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
+                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/("Run_R15eAdapter.ps1" if a.subtitle_batch else "Run_R15dAdapter.ps1" if a.r15d_batch else "Run_R15cAdapter.ps1" if a.plate_batch else "Run_R15bAdapter.ps1" if a.pc_batch else "Run_R15Adapter.ps1"),"-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
                 if route in MIXED and route!=SDR_MIXED[2]:argv+=["-Lut",lut]
                 if route in PLATE_CASES:argv+=["-Plate",plate]
                 print("Running:",route,flush=True)
@@ -427,7 +433,7 @@ def main():
                     write(case/"output_probe.json",after);write(case/"output_packets.json",dp)
                 if "R12_CAPABILITY_NOT_RUN:" in log:row.update(status="NOT_RUN",reason="real GPU capability absent");continue
                 if row["process"]["status"]!="PASS" or output is None:raise ValueError("actual production execution failed or target not admitted; inspect runtime.log")
-                marker="[RL R15d] " if route in SDR_MIXED else "[RL R15c] " if route in PLATE_ROUTES else "[RL R15] "
+                marker="[RL R15e] " if route in SUB_ROUTES else "[RL R15d] " if route in SDR_MIXED else "[RL R15c] " if route in PLATE_ROUTES else "[RL R15] "
                 if marker+"actual prepared graph PASS: "+route not in log:raise ValueError("actual graph marker absent")
                 row["media"]=validate(before,after,sp,dp,route,output.name,log)
                 for k in ("dup","drop"):
@@ -435,7 +441,8 @@ def main():
                     row[k+"_frames"]=n
                     if n not in (None,0):raise ValueError("nonzero "+k+" count")
                 row["automatic"]="PASS"
-                row["visual"]=review_output(route,output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
+                visual_name=route+" (check the first two FGS R15e subtitle cues remain inside the picture)" if route in SUB_ROUTES else route
+                row["visual"]=review_output(visual_name,output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
                 row["status"]="PASS" if row["visual"]=="PASS" else "FAIL"
             except KeyboardInterrupt:cancel.set();row["reason"]="cancelled";break
             except Exception as exc:
@@ -452,7 +459,7 @@ def main():
         archive=root.with_suffix(".zip")
         with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
             for f in root.rglob("*"):
-                if f.is_file() and f.suffix in (".json",".log",".txt"):z.write(f,f.relative_to(root))
+                if f.is_file() and f.suffix in (".json",".log",".txt",".srt"):z.write(f,f.relative_to(root))
         print(json.dumps(summary,ensure_ascii=False,indent=2));print("Return:",archive)
     return 0 if summary["status"]=="PASS" else 1
 if __name__=="__main__":sys.exit(main())
