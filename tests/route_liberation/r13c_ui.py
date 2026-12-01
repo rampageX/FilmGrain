@@ -5,7 +5,7 @@ import shutil
 import route_benchmark as rb
 
 
-def run(exe, source, ffmpeg, lut, root, cancel):
+def run(exe, source, ffmpeg, lut, root, cancel, driver_hash=None):
     row = {"route": "r13c-advanced-preview-ui", "status": "NOT_RUN", "visual": "NOT_RUN"}
     case = root / row["route"]
     case.mkdir()
@@ -38,6 +38,8 @@ def run(exe, source, ffmpeg, lut, root, cancel):
         driver = exe.parent / "R13cPreviewAudit.exe"
         if not driver.is_file():
             raise FileNotFoundError(driver)
+        if not driver_hash or rb.sha256(driver) != driver_hash.lower():
+            raise ValueError("R13c UI driver/CI proof mismatch")
         app = case / "Isolated FGS & ( ) ^ % !"
         app.mkdir()
         production = app / "FilmGrain_Studio.exe"

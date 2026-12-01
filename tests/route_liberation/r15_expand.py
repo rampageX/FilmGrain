@@ -510,7 +510,7 @@ def main():
                     except Exception as e:row["source_probe_error"]=repr(e)
         if a.r13c_ui:
             import r13c_ui
-            summary["cases"].append(r13c_ui.run(exe,a.hdr,ffmpeg,lut,root,cancel))
+            summary["cases"].append(r13c_ui.run(exe,a.hdr,ffmpeg,lut,root,cancel,proof.get("R13cUiDriverSHA256")))
         states=[r["status"] for r in summary["cases"]]
         summary["status"]="PASS" if len(states)==len(routes)+int(a.r13c_ui) and all(s=="PASS" for s in states) else "PARTIAL" if "PASS" in states else "FAIL"
     except KeyboardInterrupt:cancel.set();summary["reason"]="cancelled"

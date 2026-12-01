@@ -171,7 +171,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R15m HDR to SDR composed GPU Normalized LUT then 10-bit libass then Expand; L3 pending') | Set-Content -LiteralPath RL_R15m_CI_PROOF.txt -Encoding Ascii
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), ('R13cUiDriverSHA256=' + (Get-FileHash -LiteralPath R13cPreviewAudit.exe -Algorithm SHA256).Hash), 'Status=R15m HDR to SDR composed GPU Normalized LUT then 10-bit libass then Expand; L3 pending') | Set-Content -LiteralPath RL_R15m_CI_PROOF.txt -Encoding Ascii
           git archive --format=zip --output=FGS_RL_R15m_N6W9_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
           Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R15m_N6W9.exe'

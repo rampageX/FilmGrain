@@ -17,6 +17,7 @@ internal static class R13cPreviewAudit {
     static object Call(string n,params object[] a){return M(main,n,a.Length,I).Invoke(form,a);}
     static void Require(bool ok,string why){if(!ok)throw new InvalidOperationException(why);}
     static void Note(string s){File.AppendAllText(report,s+Environment.NewLine,new UTF8Encoding(false));Console.WriteLine(s);}
+    static bool WeaveArg(string a){return a.Contains("\"--film-weave\" \"1\"");}
     static void Bind(Assembly asm){
         main=asm.GetType("FilmGrainStudioPreview.MainForm",true);
         foreach(string n in new[]{"startupInputs","hardwareCapsReady","hardwareCaps","gpuAdvancedPreviewBusy","gpuPreviewProcess","log","btnGpuAdvancedPreview"})F(main,n);
@@ -26,6 +27,8 @@ internal static class R13cPreviewAudit {
         foreach(string n in new[]{"Config","Fields","Controls"})F(ed,n);
         Type config=asm.GetType("FilmGrainStudioPreview.FgsConfig",true);M(config,"Save",1,I);
         M(asm.GetType("FilmGrainStudioPreview.NativeStartupCore",true),"Parse",2,S);
+        var join=M(asm.GetType("FilmGrainStudioPreview.SharedFrucCore",true),"JoinArguments",1,S);
+        Require(WeaveArg((string)join.Invoke(null,new object[]{new[]{"--film-weave","1"}}))&&!WeaveArg((string)join.Invoke(null,new object[]{new[]{"--film-weave","0"}})),"Production command quoting contract");
     }
     [STAThread] static int Main(string[] args){
         if(args.Length==1&&(args[0]=="--hardware-gpu-identity"||args[0]=="--hardware-hevc-engines"||args[0]=="--hardware-nvenc-engines")){
@@ -78,7 +81,7 @@ internal static class R13cPreviewAudit {
                     Process child=(Process)Read(form,"gpuPreviewProcess");
                     if(child!=null&&!childSeen){
                         string a=child.StartInfo.Arguments;Note("Actual native renderer command: "+child.StartInfo.FileName+" "+a);
-                        Require(a.Contains("--film-expand-px")&&a.Contains("--film-weave 1")&&a.Contains("--picture-filter")&&a.Contains(expectedFilter)&&a.Contains("setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),"Real renderer argument contract differs");childSeen=true;
+                        Require(a.Contains("--film-expand-px")&&WeaveArg(a)&&a.Contains("--picture-filter")&&a.Contains(expectedFilter)&&a.Contains("setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),"Real renderer argument contract differs");childSeen=true;
                     }
                     if((bool)Read(form,"gpuAdvancedPreviewBusy")){Require(watch.Elapsed.TotalSeconds<600,"Preview UI timeout");return;}
                     timer.Stop();phase=2;
