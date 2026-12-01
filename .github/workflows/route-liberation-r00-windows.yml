@@ -43,6 +43,8 @@ jobs:
           if errorlevel 1 exit /b 1
           python tests/route_liberation/r13f_plate_expand.py --self-test
           if errorlevel 1 exit /b 1
+          python tests/route_liberation/r15_expand.py --self-test
+          if errorlevel 1 exit /b 1
           python tests/route_liberation/r14_mixed_expand.py --self-test
           if errorlevel 1 exit /b 1
           python tests/route_liberation/r10_plate_eof.py --plan-only
@@ -78,6 +80,19 @@ jobs:
           if($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191){throw 'Adapter PS1 must have UTF-8 BOM'}
           $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $cmd).Path)
           if($bytes[0] -ne 64){throw 'CMD must start with @echo off and no BOM'}
+      - name: R15 launcher syntax and encodings
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach($path in @('tests/route_liberation/Start_RL_R15a_M8Q7.ps1','tests/route_liberation/Run_R15Adapter.ps1')){
+            $tokens=$null; $errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $path).Path,[ref]$tokens,[ref]$errors)
+            if($errors){throw ($errors | Out-String)}
+            $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $path).Path)
+            if($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191){throw 'PS1 BOM missing'}
+          }
+          $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath 'tests/route_liberation/Start_RL_R15a_M8Q7.cmd').Path)
+          if($bytes[0] -ne 64){throw 'CMD BOM or first character differs'}
       - name: Build production core
         shell: cmd
         run: call dotnet\build_NET_Preview.bat
@@ -143,26 +158,24 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R14c grouped PAL Bob / mixed HDR SDR Plate / GPU LUT Expand; GPU NOT_RUN') | Set-Content -LiteralPath RL_R14c_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R14c_K7M3_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R15a HDR mixed Preserve and Digital Grain Expand; GPU NOT_RUN') | Set-Content -LiteralPath RL_R15a_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R15a_M8Q7_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R14c_K7M3.exe'
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R14c_K7M3.ps1 -Destination .
-          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R14c_K7M3.cmd -Destination .
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R15a_M8Q7.exe'
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R15a_M8Q7.ps1 -Destination .
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R15a_M8Q7.cmd -Destination .
       - name: Upload acceptance executable, launcher and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R14c_K7M3_Test_and_Source
+          name: FGS_RL_R15a_M8Q7_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R14c_K7M3.exe
-            FGS_RL_R14c_K7M3_Full_Source.zip
-            RL_R14c_CI_PROOF.txt
-            Start_RL_R14c_K7M3.ps1
-            Start_RL_R14c_K7M3.cmd
+            FilmGrain_Studio_RL_R15a_M8Q7.exe
+            FGS_RL_R15a_M8Q7_Full_Source.zip
+            RL_R15a_CI_PROOF.txt
+            Start_RL_R15a_M8Q7.ps1
+            Start_RL_R15a_M8Q7.cmd
             tests/route_liberation/r13_hdr_expand.py
-            tests/route_liberation/r14_mixed_expand.py
-            tests/route_liberation/Start_RL_R14c_DVD_R6K9.ps1
-            tests/route_liberation/Start_RL_R14c_DVD_R6K9.cmd
+            tests/route_liberation/r15_expand.py
             tests/route_liberation/r12_mixed_601.py
             tests/route_liberation/r10_plate_eof.py
             tests/route_liberation/r11b_border_accept.py
@@ -171,7 +184,7 @@ jobs:
             tests/route_liberation/runtime_batch.py
             tests/route_liberation/runtime_smoke.py
             tests/route_liberation/route_benchmark.py
-            tests/route_liberation/Run_R14Adapter.ps1
+            tests/route_liberation/Run_R15Adapter.ps1
             tests/route_liberation/RouteRuntimeAdapter.cs
           if-no-files-found: error
           retention-days: 14
