@@ -33,6 +33,8 @@ jobs:
           if errorlevel 1 exit /b 1
           python tests/route_liberation/r11b_border_accept.py --self-test
           if errorlevel 1 exit /b 1
+          python tests/route_liberation/r12_temporal_expand.py --self-test
+          if errorlevel 1 exit /b 1
           python tests/route_liberation/r10_plate_eof.py --plan-only
           if errorlevel 1 exit /b 1
           python tests/route_liberation/r04_digital_batch.py
@@ -43,14 +45,14 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $ps = 'tests/route_liberation/Start_RL_R11b_N6Q2.ps1'
-          $cmd = 'tests/route_liberation/Start_RL_R11b_N6Q2.cmd'
+          $ps = 'tests/route_liberation/Start_RL_R12b_M4K8.ps1'
+          $cmd = 'tests/route_liberation/Start_RL_R12b_M4K8.cmd'
           $tokens=$null; $errors=$null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $ps).Path,[ref]$tokens,[ref]$errors)
           if($errors){throw ($errors | Out-String)}
           $bytes=[IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $ps).Path)
           if($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191){throw 'PS1 must have UTF-8 BOM'}
-          $adapter = 'tests/route_liberation/Run_R11Adapter.ps1'
+          $adapter = 'tests/route_liberation/Run_R12Adapter.ps1'
           $tokens=$null; $errors=$null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $adapter).Path,[ref]$tokens,[ref]$errors)
           if($errors){throw ($errors | Out-String)}
@@ -86,7 +88,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R12a_Contract_Results
+          name: FGS_RL_R12b_Contract_Results
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare matching executable and complete source
@@ -95,17 +97,31 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R12a internal production contract candidate; GPU NOT_RUN') | Set-Content -LiteralPath RL_R12a_CI_PROOF.txt -Encoding Ascii
-          git archive --format=zip --output=FGS_RL_R12a_J6V3_Full_Source.zip HEAD
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R12b temporal Expand acceptance candidate; GPU NOT_RUN') | Set-Content -LiteralPath RL_R12b_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R12b_M4K8_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R12a_J6V3.exe'
-      - name: Upload internal contract candidate executable and source
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_RL_R12b_M4K8.exe'
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R12b_M4K8.ps1 -Destination .
+          Copy-Item -LiteralPath tests/route_liberation/Start_RL_R12b_M4K8.cmd -Destination .
+      - name: Upload acceptance executable, launcher and source
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R12a_J6V3_Internal_and_Source
+          name: FGS_RL_R12b_M4K8_Test_and_Source
           path: |
-            FilmGrain_Studio_RL_R12a_J6V3.exe
-            FGS_RL_R12a_J6V3_Full_Source.zip
-            RL_R12a_CI_PROOF.txt
+            FilmGrain_Studio_RL_R12b_M4K8.exe
+            FGS_RL_R12b_M4K8_Full_Source.zip
+            RL_R12b_CI_PROOF.txt
+            Start_RL_R12b_M4K8.ps1
+            Start_RL_R12b_M4K8.cmd
+            tests/route_liberation/r12_temporal_expand.py
+            tests/route_liberation/r10_plate_eof.py
+            tests/route_liberation/r11b_border_accept.py
+            tests/route_liberation/r04_digital_batch.py
+            tests/route_liberation/r05_av1_hdr_grade.py
+            tests/route_liberation/runtime_batch.py
+            tests/route_liberation/runtime_smoke.py
+            tests/route_liberation/route_benchmark.py
+            tests/route_liberation/Run_R12Adapter.ps1
+            tests/route_liberation/RouteRuntimeAdapter.cs
           if-no-files-found: error
           retention-days: 14

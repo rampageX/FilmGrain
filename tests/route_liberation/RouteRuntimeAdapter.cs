@@ -625,7 +625,26 @@ public static class RouteRuntimeAdapter {
                     }
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
             }
-            Set(m,"ColorRange","pc");
+            // R12b TV AI Expand uses the actual existing producer, its NUT clock and no PC relabel.
+            Set(m,"ColorRange","tv");state["FG_FILM_BORDER_EXPAND_PX"]="48";
+            object[] aiExpand={root,input,m,state,caps,null,""};
+            HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,aiExpand),"R12b AI Expand prepare: "+aiExpand[6]);
+            object aiReq=Read(aiExpand[5],"ExecutionRequest");
+            try{
+                var av=new List<string>((IList<string>)Read(aiReq,"PixelGrainEncodeArguments"));
+                CheckR12Graph(av,"r12-ai");
+                object stage=null;foreach(object st in (IEnumerable)Read(aiReq,"DirectStages"))if(!String.IsNullOrEmpty((string)Read(st,"PipeProducerArguments")))stage=st;
+                HdrRequire(stage!=null&&Read(stage,"BeforeRunPreparation")!=null,"R12b AI producer and timeline adapter");
+                var tok=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"PipeProducerArguments")});
+                HdrRequire(tok.Contains("--vpp-nvvfx-framegen")&&!tok.Contains("--vpp-colorspace")&&tok[tok.IndexOf("--output-format")+1]=="nut","R12b TV AI producer");
+                ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
+                var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
+                HdrRequire(actual[actual.IndexOf("-f")+1]=="nut"&&actual[actual.IndexOf("-filter_complex")+1].StartsWith("[0:v:0]setpts=PTS-STARTPTS,"),"R12b actual NUT consumer clock");
+                CheckR12Graph(actual,"r12-ai");
+            }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{aiReq});}
+            Set(m,"ColorRange","pc");object[] aiPc={root,input,m,state,caps,null,""};
+            HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,aiPc),"R12b AI PC Expand guard");
+            state["FG_FILM_BORDER_EXPAND_PX"]="0";
             var eligible=Static("NvencInterpolationCore","SdrPcBorderEligible",2);
             Set(m,"ColorSpace","smpte170m");HdrRequire(!(bool)eligible.Invoke(null,new object[]{m,state}),"R02i BT.601 guard");
             Set(m,"ColorSpace","bt709");Set(m,"PixelFormat","yuv420p10le");HdrRequire(!(bool)eligible.Invoke(null,new object[]{m,state}),"R02i 10-bit guard");
@@ -1204,6 +1223,25 @@ public static class RouteRuntimeAdapter {
         Console.WriteLine("PASS R11 raw boundary, source clock, original command immutability and uncapped probe contract (no GPU)");
     }
 
+    static bool R12Field(string route){return route=="r12-bob-cuda"||route=="r12-bob-vulkan"||route=="r12-bob-w3fdif";}
+    static bool R12Temporal(string route){return R12Field(route)||route=="r12-svp"||route=="r12-ai";}
+    const string R12PictureBoundary=",hwupload[fgsfilm_gpu_video]";
+    static void CheckR12Graph(IList<string> a,string route){
+        int at=a.IndexOf("-filter_complex");
+        if(at<0||at+1>=a.Count)throw new InvalidOperationException("R12 missing graph");
+        string g=a[at+1];int upload=g.IndexOf(R12PictureBoundary,StringComparison.Ordinal);
+        string bob=route=="r12-bob-cuda"?"bwdif_cuda=":route=="r12-bob-vulkan"?"bwdif_vulkan=":"w3fdif=";
+        HdrRequire(upload>=0&&upload==g.LastIndexOf(R12PictureBoundary,StringComparison.Ordinal)&&
+            g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]")&&
+            g.Split(new[]{"overlay_vulkan="},StringSplitOptions.None).Length==3&&
+            g.Contains("hwupload=derive_device=cuda")&&!g.Substring(upload).Contains("hwdownload")&&
+            !g.Contains("blend_vulkan")&&!g.Contains("fps=")&&!g.Contains("select="),"R12 processed picture, exact region and clock graph");
+        HdrRequire(a.Contains("hevc_nvenc")&&a.IndexOf("-r")<0&&a.IndexOf("-fps_mode:v")>=0&&a[a.IndexOf("-fps_mode:v")+1]=="passthrough"&&
+            a.IndexOf("-enc_time_base:v")>=0&&a.IndexOf("-enc_time_base:v")==new List<string>(a).LastIndexOf("-enc_time_base:v")&&
+            a[a.IndexOf("-enc_time_base:v")+1]=="filter","R12 encoder clock contract");
+        if(R12Field(route))HdrRequire(g.IndexOf(bob,StringComparison.Ordinal)>=0&&g.IndexOf(bob,StringComparison.Ordinal)<upload&&g.Contains("[1:v:0]")&&a.Contains("0:a?"),"R12 Bob and original audio mapping");
+        else HdrRequire(a.Contains("pipe:0")&&a.Contains("1:a?")&&g.Contains("[2:v:0]"),"R12 producer, texture and original audio mapping");
+    }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
@@ -1237,6 +1275,8 @@ public static class RouteRuntimeAdapter {
         if((hwdDiagnostic||hwdD3dDiagnostic)&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
+        bool r12=R12Temporal(expectRoute),r12Field=R12Field(expectRoute),r12Ai=expectRoute=="r12-ai";
+        if(r12&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new ArgumentException("R12 no-grain asset mismatch");
         bool r11=expectRoute.StartsWith("r11-"),r11Cpu=expectRoute=="r11-hlg-overlay-cpu",r11Expand=expectRoute=="r11-hlg-expand-plate",r11Grain=r11&&expectRoute!="r11-hlg-overlay-control";
         if(r11&&(r11Grain==String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new ArgumentException("R11 diagnostic asset mismatch");
         bool r10=expectRoute.StartsWith("r10-"),r10Hdr=r10&&expectRoute.EndsWith("-hdr"),r10Fruc=r10&&expectRoute.EndsWith("-fruc"),r10Field=r10&&expectRoute.EndsWith("-field"),r10X264=r10&&expectRoute.StartsWith("r10-x264"),r10H264=r10&&expectRoute.StartsWith("r10-h264");
@@ -1267,6 +1307,16 @@ public static class RouteRuntimeAdapter {
                 throw new InvalidOperationException("HEVC hardware unavailable: "+Read(caps,"Error"));
             Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
         }
+        if(r12&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: real Vulkan P010 CUDA HEVC probe failed");
+        if(r12Ai){
+            string dir=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR")??"";
+            string unavailable=(string)Static("NvencInterpolationCore","HardwareReason",2).Invoke(null,new object[]{"NVENC_AI",Read(caps,"GpuName")});
+            if(unavailable.Length!=0)throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: "+unavailable);
+            if(!File.Exists(Path.Combine(dir,"NVEncC64.exe")))throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: NVEncC64.exe missing");
+            Static("NvencInterpolationCore","Inspect",3).Invoke(null,new object[]{root,dir,false});
+            unavailable=(string)Static("NvencInterpolationCore","Availability",4).Invoke(null,new object[]{root,dir,"NVENC_AI",Read(caps,"GpuName")});
+            if(unavailable.Length!=0)throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: "+unavailable);
+        }
         if(av1Digital&&!(bool)Read(caps,"Av1Available"))throw new InvalidOperationException("AV1 hardware capability absent; encoding NOT_RUN");
         if((h264Digital||r10H264)&&!(bool)Read(caps,"H264Available"))throw new InvalidOperationException("H264 capability absent; encoding NOT_RUN");
         if((hdr||r04)&&(!r09||r09Plate)&&!r11Cpu){
@@ -1286,9 +1336,11 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy",hdr&&!r09&&!r10Hdr&&!r11?"SDR":"PRESERVE");
         if(hdr)Set(snapshot,"TonemapAlgo",hdrDigital?(hdrAv1&&!frucDigital?"mobius":"hable"):r03?(frucGrade?"hable":"mobius"):"spline");
         Set(snapshot,"AudioMode","COPY");Set(snapshot,"HevcSpatialAq","8");
-        Set(snapshot,"Deinterlace",r10Field?"AUTO":"OFF");if(r10Field)Set(snapshot,"DeintMethod","BWDIF_CUDA");
+        Set(snapshot,"Deinterlace",r10Field||r12Field?"AUTO":"OFF");if(r10Field||expectRoute=="r12-bob-cuda")Set(snapshot,"DeintMethod","BWDIF_CUDA");
+        if(expectRoute=="r12-bob-vulkan")Set(snapshot,"DeintMethod","BWDIF_VULKAN");
+        if(expectRoute=="r12-bob-w3fdif")Set(snapshot,"DeintMethod","W3FDIF");
         if(r10X264){Set(snapshot,"X264PassMode","VBR1");Set(snapshot,"X264Preset","faster");}
-        Set(snapshot,"GrainEnabled",r11?r11Grain:r10||r09||r03||r04||!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-")));
+        Set(snapshot,"GrainEnabled",!r12&&(r11?r11Grain:r10||r09||r03||r04||!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-"))));
         Set(snapshot,"GrainMode",String.IsNullOrEmpty(plate)?0:1);Set(snapshot,"ProceduralStrength",55);
         Set(snapshot,"GrainPlatePath",plate??"");Set(snapshot,"GrainRoot",String.IsNullOrEmpty(plate)?"":Path.GetDirectoryName(plate));
         Set(snapshot,"ScannedGrainStrengthPercent",80);
@@ -1298,6 +1350,11 @@ public static class RouteRuntimeAdapter {
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         // Never use the live FGS configuration. No forced capability flags.
         if(r11){state["FG_FILM_BORDER_MODE"]="CLASSIC_STATIC";state["FG_FILM_BORDER_EXPAND_PX"]=r11Expand?"48":"0";}
+        if(r12){
+            state["FG_FILM_BORDER_MODE"]="CLASSIC_STATIC";state["FG_FILM_BORDER_EXPAND_PX"]="48";
+            if(!r12Field){state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]=r12Ai?"NVENC_AI":"SVP";state["FG_INTERPOLATION_TARGET_FPS"]="2x";}
+            if(r12Ai)state["FG_NVENC_DIR"]=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR");
+        }
         state["FG_ENCODE_PREVIEW"]="0";
         state["FG_KEEP_FAILED"]="0";
         state["FG_LUT_PROCESSING_MODE"]=expectRoute.EndsWith("-cpu")?"CPU":"GPU";
@@ -1505,6 +1562,25 @@ public static class RouteRuntimeAdapter {
                 }
                 if(observed!=1)throw new InvalidOperationException("R10 expected one actual encode stage");
             }
+            if(r12){
+                CheckR12Graph(args,expectRoute);
+                HdrRequire(Path.GetFileName(outputs[0]).Contains("_EXPNAT"),"R12 output naming");
+                var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                HdrRequire(stages.Count==1,"R12 one actual encode stage");
+                object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
+                Set(stage,"PreparedObserver",new Action(delegate{
+                    if(previous!=null)previous();
+                    var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
+                    CheckR12Graph(actual,expectRoute);
+                    Console.WriteLine("[RL R12] actual prepared graph PASS: "+expectRoute);
+                    Console.WriteLine("[RL R12] original command: "+Read(stage,"DirectArguments"));
+                    // Test-only observation on the existing software picture boundary, before Vulkan upload.
+                    // No separate decode/encode, no new device transfer, no cadence conversion.
+                    int g=actual.IndexOf("-filter_complex");
+                    actual[g+1]=actual[g+1].Replace(R12PictureBoundary,",showinfo@r12in=checksum=0"+R12PictureBoundary);
+                    Set(stage,"DirectArguments",Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{actual}));
+                }));
+            }
             if(args==null||!args.Contains(r10?R10Encoder(expectRoute):av1Digital?"av1_nvenc":h264Digital?"h264_nvenc":"hevc_nvenc"))throw new InvalidOperationException("Production plan encoder differs");
             int graphIndex=args.IndexOf("-filter_complex");
             string graph=graphIndex>=0&&graphIndex+1<args.Count?args[graphIndex+1]:"";
@@ -1568,7 +1644,7 @@ public static class RouteRuntimeAdapter {
                 evt.AddEventHandler(core,handler);
                 try{
                     started=true;
-                    object result=Read(WaitCore(core,new[]{req},r11?620:120),"Result");
+                    object result=Read(WaitCore(core,new[]{req},r11||r12?620:120),"Result");
                     if((int)Read(result,"ExitCode")!=0||(bool)Read(result,"Cancelled")||Read(result,"Exception")!=null)
                         throw new InvalidOperationException("Production execution failed: "+Read(result,"Exception"));
                 }finally{evt.RemoveEventHandler(core,handler);}
