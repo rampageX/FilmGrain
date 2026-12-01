@@ -17,21 +17,61 @@ import zipfile
 import route_benchmark as rb
 from runtime_batch import review_output, visual_status
 from runtime_smoke import video, known_sar, packet_timeline, verify_packets, sdr_grade_defaults, sdr_grade_range
-from r13_hdr_expand import strict_open, yes_no, write_lut
+from r13_hdr_expand import strict_open, yes_no, write_lut, picture_pts, check_clock
+from r14_mixed_expand import dvd_clip, reuse_dvd_fixture, DVD_TAGS
 from r12_mixed_601 import canvas
 
 HERE=Path(__file__).resolve().parent
 ROUTES=("r15-hdr-mixed-preserve","r15-hdr-digital-preserve","r15-sdr-digital","r15-hdr-digital-sdr")
 PC_ROUTES=("r15-hdr-pc-mixed-preserve","r15-hdr-pc-digital-preserve","r15-sdr-pc-digital")
 PLATE_ROUTES=("r15c-sdr-plate-gpu","r15c-hdr-plate-preserve","r15c-hdr-plate-sdr")
-MIXED=(ROUTES[0],PC_ROUTES[0])+PLATE_ROUTES
+SDR_MIXED=("r15d-pc-lut","r15d-pc-plate","r15d-601-geometry")
+MIXED=(ROUTES[0],PC_ROUTES[0])+PLATE_ROUTES+SDR_MIXED
+PLATE_CASES=PLATE_ROUTES+(SDR_MIXED[1],)
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
 def write(path,obj):
     path.write_text(json.dumps(obj,indent=2,ensure_ascii=False),encoding="utf-8")
 
+def sdr601_tags(v):
+    missing=(None,"","unknown","unspecified")
+    matrix=v.get("color_space")
+    if matrix not in ("smpte170m","bt470bg"):
+        raise ValueError("explicit BT.601 matrix required")
+    tags=dict(color_space=matrix,color_range=sdr_grade_range(v))
+    for key in ("color_transfer","color_primaries"):
+        tag=v.get(key)
+        if tag in missing:tag="bt709"
+        if tag not in ("bt709","smpte170m","bt470bg","bt470m"):
+            raise ValueError("unsupported 601 signal: "+key+"="+str(tag))
+        tags[key]=tag
+    return tags
+
+def verify_bob(before,after,sp,dp,log):
+    a,b=packet_timeline(before,sp),packet_timeline(after,dp)
+    x=next(t for t in a if t[0]=="video");y=next(t for t in b if t[0]=="video")
+    raw=picture_pts(log)
+    clock=check_clock(y[1],raw,y[3])
+    if len(raw)!=2*len(x[1]):raise ValueError("Bob frame count differs")
+    tol=max(Fraction(2,1000),x[3]+y[3])
+    # Every original frame is retained at the first field time. The second
+    # field must lie between consecutive input timestamps, not a fixed CFR.
+    if any(abs((p-x[1][0])-(q-raw[0]))>tol for p,q in zip(x[1],raw[::2])):
+        raise ValueError("Bob input/first-field PTS differs")
+    aa=[t for t in a if t[0]=="audio"];ba=[t for t in b if t[0]=="audio"]
+    if len(aa)!=len(ba):raise ValueError("audio track count differs")
+    worst=Fraction(0)
+    for u,v in zip(aa,ba):
+        if len(u[1])!=len(v[1]) or None in u[2] or u[2]!=v[2]:
+            raise ValueError("audio packets differ")
+        err=max(abs((p-x[1][0])-(q-y[1][0])) for p,q in zip(u[1],v[1]))
+        if err>max(tol,u[3]+v[3]):raise ValueError("Bob relative audio PTS differs")
+        worst=max(worst,err)
+    return dict(clock,packet_timeline="PASS",audio_packet_hash="PASS" if aa else "NOT_APPLICABLE",max_audio_relative_pts_error_seconds=float(worst))
+
 def signal(info,kind,allow_pc=False,require_pc=False):
     v=video(info)
+    if kind=="601":return sdr601_tags(v)
     if kind=="plate":
         return "" # Actual dimensions/scaling are resolved by production; no fixed sample gate.
     if kind=="hdr":
@@ -194,7 +234,7 @@ def geometry(v,mixed):
         w,h=w-16,h-24
     return canvas(w,h)
 
-def validate(before,after,sp,dp,route,name):
+def validate(before,after,sp,dp,route,name,log=""):
     a,b=video(before),video(after)
     if (b["width"],b["height"])!=geometry(a,route in MIXED):
         raise ValueError("output geometry differs: expected "+str(geometry(a,route in MIXED)))
@@ -202,9 +242,11 @@ def validate(before,after,sp,dp,route,name):
     if known_sar(b)!=sar:raise ValueError("output SAR differs")
     if b.get("codec_name")!="hevc" or b.get("pix_fmt") not in ("yuv420p10le","p010le"):
         raise ValueError("HEVC Main10 output required")
-    if a.get("nb_read_frames")!=b.get("nb_read_frames") or not a.get("nb_read_frames"):
+    bob=route==SDR_MIXED[2] and "bwdif_cuda=" in next((line for line in log.splitlines() if "[RL R15d] actual command:" in line),"")
+    expected_frames=int(a.get("nb_read_frames") or 0)*(2 if bob else 1)
+    if not expected_frames or int(b.get("nb_read_frames") or 0)!=expected_frames:
         raise ValueError("frame count differs")
-    tags={k:a.get(k) for k in SDR} if route.endswith("-preserve") else dict(SDR,color_range="pc" if route in PC_ROUTES else "tv")
+    tags=sdr601_tags(a) if route==SDR_MIXED[2] else {k:a.get(k) for k in SDR} if route.endswith("-preserve") else dict(SDR,color_range="pc" if route in PC_ROUTES+SDR_MIXED[:2] else "tv")
     if any(b.get(k)!=x for k,x in tags.items()):raise ValueError("output signal differs: "+str(tags))
     if b.get("field_order")!="progressive":raise ValueError("output not progressive")
     for info,ps in ((before,sp),(after,dp)):
@@ -215,11 +257,14 @@ def validate(before,after,sp,dp,route,name):
         raise ValueError("audio codec differs")
     if "_EXPNAT" not in name or ("_FG_DG55" in name)!=(route not in MIXED):
         raise ValueError("output name differs")
-    if route in PLATE_ROUTES and ("_STR80" not in name or "_FG_" not in name or
-            (route==PLATE_ROUTES[0] and "_G_" not in name) or
+    if route in PLATE_CASES and ("_STR80" not in name or "_FG_" not in name or
+            (route in (PLATE_ROUTES[0],SDR_MIXED[1]) and "_G_" not in name) or
             (route==PLATE_ROUTES[2] and "_C_" not in name)):
         raise ValueError("Plate/LUT name differs")
-    return dict(verify_packets(before,after,sp,dp),geometry="PASS",signal="PASS",frames="PASS",codec="PASS")
+    if route in SDR_MIXED[:2] and ("_G_" not in name or ("_STR80" in name)!=(route==SDR_MIXED[1])):raise ValueError("PC LUT/Plate name differs")
+    if route==SDR_MIXED[2] and ("_LUT_" in name or "_FG_" in name):raise ValueError("601 geometry name differs")
+    result=verify_bob(before,after,sp,dp,log) if bob else verify_packets(before,after,sp,dp)
+    return dict(result,geometry="PASS",signal="PASS",frames="PASS",codec="PASS")
 
 def self_test():
     v={"codec_type":"video","width":1920,"height":1080,"color_transfer":"arib-std-b67","color_primaries":"bt2020","color_space":"bt2020nc","color_range":"tv"}
@@ -246,6 +291,16 @@ def self_test():
     m=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
     assert m and tuple(re.findall(r"'([^']+)'",m.group(1)))==PLATE_ROUTES
     assert signal({"streams":[{"codec_type":"video","width":642,"height":358}]},"plate")==""
+    wrapper=(HERE/"Run_R15dAdapter.ps1").read_text(encoding="utf-8-sig")
+    m=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
+    assert m and tuple(re.findall(r"'([^']+)'",m.group(1)))==SDR_MIXED
+    for matrix in ("smpte170m","bt470bg"):
+        for range_code in ("pc","tv",None):
+            v601=dict(v,color_space=matrix,color_primaries="bt470m",color_transfer="bt470m",color_range=range_code)
+            assert signal({"streams":[v601]},"601")["color_range"]==(range_code or "tv")
+    try:signal({"streams":[dict(v,color_space="bt709")]},"601")
+    except ValueError:pass
+    else:raise AssertionError("BT.709 admitted as explicit 601")
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
     with TemporaryDirectory() as tmp:
@@ -279,30 +334,31 @@ def self_test():
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for k in ("candidate","ffmpeg","out","proof","hdr","sdr","plate","check-asset"):
+    for k in ("candidate","ffmpeg","out","proof","hdr","sdr","plate","source601","check-asset"):
         p.add_argument("--"+k,type=Path)
-    p.add_argument("--signal",choices=("hdr","sdr","plate"))
+    p.add_argument("--signal",choices=("hdr","sdr","plate","601"))
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--pc-batch",action="store_true")
     p.add_argument("--plate-batch",action="store_true")
+    p.add_argument("--r15d-batch",action="store_true")
     p.add_argument("--resume-hdr",type=Path,help="Resume only the two pending PC HDR cases")
     p.add_argument("--require-pc",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
-    if a.plate_batch and a.pc_batch:p.error("select one batch")
+    if sum((a.pc_batch,a.plate_batch,a.r15d_batch))>1:p.error("select one batch")
     if a.resume_hdr and (not a.pc_batch or a.hdr or a.sdr):p.error("--resume-hdr requires --pc-batch without new asset selections")
     if a.check_asset:
         try:
             ffprobe=a.ffmpeg.with_name("ffprobe.exe" if os.name=="nt" else "ffprobe")
             data=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_streams","-show_format","-of","json",str(a.check_asset)],capture_output=True,check=True,timeout=30).stdout)
-            print("[Signal]",signal(data,a.signal,allow_pc=a.pc_batch,require_pc=a.require_pc));return 0
+            print("[Signal]",signal(data,a.signal,allow_pc=a.pc_batch or a.r15d_batch,require_pc=a.require_pc));return 0
         except Exception as exc:print("[Asset]",exc);return 1
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("missing runtime paths")
     exe,ffmpeg=(getattr(a,k).resolve(strict=True) for k in ("candidate","ffmpeg"))
     ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
     proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="ascii").splitlines() if "=" in line)
     if not re.fullmatch(r"[0-9a-f]{40}",proof.get("GitCommit","")) or rb.sha256(exe)!=proof.get("ExecutableSHA256","").lower():raise ValueError("candidate/CI proof mismatch")
-    root=a.out.resolve()/(("Results_RL_R15c_" if a.plate_batch else "Results_RL_R15b_" if a.pc_batch else "Results_RL_R15a_")+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
+    root=a.out.resolve()/(("Results_RL_R15d_" if a.r15d_batch else "Results_RL_R15c_" if a.plate_batch else "Results_RL_R15b_" if a.pc_batch else "Results_RL_R15a_")+uuid.uuid4().hex[:12]);root.mkdir(parents=True,exist_ok=False)
     summary={"schema":1,"commit":proof["GitCommit"],"status":"FAIL","visual":"NOT_RUN","cases":[]}
     cancel=threading.Event()
     try:
@@ -314,16 +370,18 @@ def main():
             a.hdr,previous=resume_hdr_source(prior,proof,summary["hashes"]["exe"])
             summary["resumed_from"]=str(prior)
             summary["prior_accepted"]=[{"route":PC_ROUTES[2],"status":"PASS","visual":"PASS","output_sha256":next(x["output_sha256"] for x in previous["cases"] if x["route"]==PC_ROUTES[2])}]
-        routes=PLATE_ROUTES if a.plate_batch else PC_ROUTES[:2] if prior is not None else PC_ROUTES if a.pc_batch else ROUTES
+        routes=SDR_MIXED if a.r15d_batch else PLATE_ROUTES if a.plate_batch else PC_ROUTES[:2] if prior is not None else PC_ROUTES if a.pc_batch else ROUTES
         pc_prepared={};pc_failed={}
-        inputs=(a.sdr,a.hdr,a.hdr) if a.plate_batch else (a.hdr,a.hdr,a.sdr) if a.pc_batch else (a.hdr,a.hdr,a.sdr,a.hdr)
-        plate=a.plate.resolve(strict=True) if a.plate_batch and a.plate else None
+        inputs=(a.sdr,a.sdr,a.source601) if a.r15d_batch else (a.sdr,a.hdr,a.hdr) if a.plate_batch else (a.hdr,a.hdr,a.sdr) if a.pc_batch else (a.hdr,a.hdr,a.sdr,a.hdr)
+        plate=a.plate.resolve(strict=True) if (a.plate_batch or a.r15d_batch) and a.plate else None
         if plate:summary["plate"]={"path":str(plate),"sha256":rb.sha256(plate)}
         summary["hashes"]["lut"]=rb.sha256(lut)
         for route,source in zip(routes,inputs):
             row={"route":route,"status":"FAIL","visual":"NOT_RUN"};summary["cases"].append(row)
             if source is None:row.update(status="NOT_RUN",reason="source not available");continue
-            if a.plate_batch and plate is None:row.update(status="NOT_RUN",reason="Plate not available");continue
+            if route in PLATE_CASES and plate is None:row.update(status="NOT_RUN",reason="Plate not available");continue
+            if route==SDR_MIXED[1] and summary["cases"][0]["status"]!="PASS":
+                row.update(status="NOT_RUN",reason="dependent PC LUT representative did not pass");continue
             if route==ROUTES[3] and a.sdr is not None and summary["cases"][-2]["status"]!="PASS":
                 row.update(status="NOT_RUN",reason="dependent G05d representative did not pass");continue
             case=root/route;case.mkdir()
@@ -331,21 +389,31 @@ def main():
             try:
                 source=source.resolve(strict=True)
                 row["original_source"]=str(source);row["original_sha256"]=rb.sha256(source)
-                if a.pc_batch:
+                if a.pc_batch or route in SDR_MIXED[:2]:
                     kind="hdr" if route.endswith("-preserve") else "sdr"
                     if kind in pc_failed:row.update(status="NOT_RUN",reason=pc_failed[kind]);continue
                     if kind not in pc_prepared:
                         try:pc_prepared[kind]=prepare_pc(source,kind,root,ffmpeg,ffprobe,prior=prior)
                         except Exception as exc:pc_failed[kind]="PC fixture preparation: "+repr(exc);raise
                     source,row["fixture"]=pc_prepared[kind]
+                if route==SDR_MIXED[2] and source.suffix.lower()==".vob":
+                    cached=reuse_dvd_fixture(a.out.resolve(),row["original_sha256"],summary["hashes"])
+                    if cached is not None:
+                        source=cached;row["fixture_reuse"]={"path":str(source),"sha256":rb.sha256(source)}
+                    else:
+                        # Only prepare the already supported DVD special case; all other
+                        # assets go to production unchanged, without sample-format gates.
+                        header=probe(source,ffprobe);v=video(header)
+                        if sdr601_tags(v)==DVD_TAGS and v.get("field_order") in ("tt","tb","bt","bb"):
+                            source=dvd_clip(source,case/"dvd-remux.mkv",ffmpeg,ffprobe)
                 row["source"]=str(source);row["source_sha256"]=rb.sha256(source)
                 isolated=case/"isolated & ( ) ^ % !";isolated.mkdir()
                 src=isolated/("input"+source.suffix);shutil.copy2(source,src)
                 row["isolated_sha256"]=rb.sha256(src)
                 if row["isolated_sha256"]!=row["source_sha256"]:raise ValueError("isolated input copy differs")
-                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/("Run_R15cAdapter.ps1" if a.plate_batch else "Run_R15bAdapter.ps1" if a.pc_batch else "Run_R15Adapter.ps1"),"-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
-                if route in MIXED:argv+=["-Lut",lut]
-                if route in PLATE_ROUTES:argv+=["-Plate",plate]
+                argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/("Run_R15dAdapter.ps1" if a.r15d_batch else "Run_R15cAdapter.ps1" if a.plate_batch else "Run_R15bAdapter.ps1" if a.pc_batch else "Run_R15Adapter.ps1"),"-Exe",exe,"-Root",isolated,"-InputFile",src,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
+                if route in MIXED and route!=SDR_MIXED[2]:argv+=["-Lut",lut]
+                if route in PLATE_CASES:argv+=["-Plate",plate]
                 print("Running:",route,flush=True)
                 row["process"]=rb.run_process(argv,root,case/"runtime.log",850,cancel)
                 outputs=list((isolated/"output").glob("*.mkv"))
@@ -359,9 +427,9 @@ def main():
                     write(case/"output_probe.json",after);write(case/"output_packets.json",dp)
                 if "R12_CAPABILITY_NOT_RUN:" in log:row.update(status="NOT_RUN",reason="real GPU capability absent");continue
                 if row["process"]["status"]!="PASS" or output is None:raise ValueError("actual production execution failed or target not admitted; inspect runtime.log")
-                marker="[RL R15c] " if route in PLATE_ROUTES else "[RL R15] "
+                marker="[RL R15d] " if route in SDR_MIXED else "[RL R15c] " if route in PLATE_ROUTES else "[RL R15] "
                 if marker+"actual prepared graph PASS: "+route not in log:raise ValueError("actual graph marker absent")
-                row["media"]=validate(before,after,sp,dp,route,output.name)
+                row["media"]=validate(before,after,sp,dp,route,output.name,log)
                 for k in ("dup","drop"):
                     n=max([int(x) for x in re.findall(r"(?:%s_frames=|\b%s=)\s*(\d+)"%(k,k),log)],default=None)
                     row[k+"_frames"]=n
