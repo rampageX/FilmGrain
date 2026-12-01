@@ -272,7 +272,7 @@ namespace FilmGrainStudioPreview
             if(transfer!="bt709" && transfer!="smpte2084" && transfer!="arib-std-b67")
                 throw new ArgumentException("Unvalidated Expand Canvas transfer.");
             bool hdr=transfer!="bt709";
-            if(hdr && fullRange) throw new ArgumentException("Full-range HDR border is not validated.");
+            if(hdr && fullRange && !gpu) throw new ArgumentException("Full-range HDR border requires GPU region copy.");
             string p=hdr?"2020":"709", m=hdr?"2020_ncl":"709", r=fullRange?"full":"limited";
             return "trim=end_frame=1,"+(gpu?"settb=AVTB,":"")+"setpts=0,format=gbrp16le,zscale=matrixin=gbr:primariesin=709:"+
                 "transferin=iec61966-2-1:rangein=full:matrix="+m+":primaries="+p+
@@ -305,7 +305,7 @@ namespace FilmGrainStudioPreview
             if(transfer!="bt709" && transfer!="smpte2084" && transfer!="arib-std-b67")
                 throw new ArgumentException("Unvalidated Expand Canvas transfer.");
             bool hdr=transfer!="bt709";
-            if(hdr && fullRange) throw new ArgumentException("Full-range HDR border is not validated.");
+            if(hdr && fullRange && !cuda) throw new ArgumentException("Full-range HDR border requires CUDA output.");
             return GpuGraphSignal(g,sarNum,sarDen,transfer,hdr?"bt2020":"bt709",hdr?"bt2020nc":"bt709",fullRange,moveX,moveY,cuda);
         }
 

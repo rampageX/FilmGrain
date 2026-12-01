@@ -564,7 +564,13 @@ namespace FilmGrainStudioPreview
                     args[graph+1].EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal)&&
                     args[graph+1].Contains("[basevk][grainvk]blend_vulkan=");
                 bool digitalTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&G05dDigitalGrainCore.IsEncoderGraph(args[graph+1]);
-                args[init+1]=name+":"+(VulkanDevicePolicy.DeviceName)+(plateTail||digitalTail?G04cLutCore.DirectDeviceFlags:"");
+                // Expand has its own existing S4 interop qualification. Retain precisely the options
+                // that were already selected by BuildHevcArgs, including the optional host-copy fix.
+                string expandFlags="";
+                if(args[graph+1].Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]") &&
+                    args[graph+1].Contains("hwupload=derive_device=cuda") && args[init+1].Contains(",disable_multiplane=1"))
+                    expandFlags=",disable_multiplane=1"+(args[init+1].Contains(",disable_host_image_copy=1")?",disable_host_image_copy=1":"");
+                args[init+1]=name+":"+(VulkanDevicePolicy.DeviceName)+(plateTail||digitalTail?G04cLutCore.DirectDeviceFlags:expandFlags);
             } else {
                 var devices=new List<string>();
                 foreach(string option in new[]{"-init_hw_device","-filter_hw_device"})

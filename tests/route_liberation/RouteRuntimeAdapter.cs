@@ -232,7 +232,28 @@ public static class RouteRuntimeAdapter {
                 }
                 state["FG_MODE"]="HEVC";state["FG_FILM_BORDER_MODE"]="DARK_STATIC";state["FG_FILM_BORDER_EXPAND_PX"]="48";
                 object[] expand={root,m,state,false,false,null,"",false};
-                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,expand),"R02d expanded guard");
+                HdrRequire((bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,expand),"R13 HDR SDR Expand create: "+expand[6]);
+                object[] expPrepare={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,expPrepare),"R13 HDR SDR Expand prepare: "+expPrepare[6]);
+                object expReq=Read(expPrepare[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(expReq,"PixelGrainEncodeArguments"));
+                    HdrRequire(av[av.IndexOf("-init_hw_device")+1].Contains(",disable_multiplane=1"),"R13 Expand interop qualification");
+                    foreach(var tone in new[]{hdr,vulkan})foreach(bool host in new[]{false,true}){
+                        var args=new List<string>(av);int init=args.IndexOf("-init_hw_device");
+                        args[init+1]=args[init+1].Replace(",disable_host_image_copy=1","")+(host?",disable_host_image_copy=1":"");
+                        var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeEncodeArguments",7).Invoke(null,new object[]{args,tone,false,0.08,0.32,"",true});
+                        string graph=merged[merged.IndexOf("-filter_complex")+1];
+                        HdrRequire(graph.Contains(tag)&&graph.Contains("[fgsfilm_gpu_video]settb=AVTB")&&graph.Contains("hwupload=derive_device=cuda,setpts=PTS-STARTPTS+0.32/TB[vout]")&&
+                            graph.Contains(":matrix=709:primaries=709:transfer=bt709:range=limited")&&graph.IndexOf(tag)<graph.IndexOf("[fgsfilm_gpu_video]")&&
+                            merged[merged.LastIndexOf("-colorspace")+1]=="bt709"&&merged[merged.LastIndexOf("-color_range")+1]=="tv"&&
+                            merged[merged.IndexOf("-init_hw_device")+1].Contains(",disable_multiplane=1")&&
+                            (merged[merged.IndexOf("-init_hw_device")+1].Contains(",disable_host_image_copy=1")==host)&&
+                            !merged.Contains("-r")&&merged[merged.IndexOf("-enc_time_base:v")+1]=="filter"&&merged.Contains("0:a?"),"R13 HDR SDR merged picture / clock / device flags");
+                    }
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{expReq});}
+                state["FG_GRAIN_ENABLED"]="1";object[] noGrain={root,m,state,false,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,noGrain),"R13 HDR SDR grain guard");state["FG_GRAIN_ENABLED"]="0";
                 state["FG_FILM_BORDER_EXPAND_PX"]="0";
                 object[] interpolated={root,m,state,true,false,null,"",true};
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,interpolated),"R02d interpolation guard");
@@ -490,7 +511,22 @@ public static class RouteRuntimeAdapter {
             object[] forbidden={root,m,state,true,true,null,"",true};
             HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,forbidden),"R02g interpolation guard");
             state["FG_FILM_BORDER_EXPAND_PX"]="48";forbidden[3]=false;
-            HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,forbidden),"R02g Expand guard");
+            foreach(string trc in new[]{"smpte2084","arib-std-b67"})foreach(string mode in new[]{"DARK_STATIC","DARK_WEAVE"}){
+                Set(m,"ColorTransfer",trc);state["FG_FILM_BORDER_MODE"]=mode;
+                object[] fullExpand={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,fullExpand),"R13 PC HDR Expand prepare: "+fullExpand[6]);
+                object req=Read(fullExpand[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));string graph=av[av.IndexOf("-filter_complex")+1];
+                    HdrRequire(graph.Contains("setparams=range=full:color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc")&&
+                        graph.Contains(":matrix=2020_ncl:primaries=2020:transfer="+trc+":range=full")&&
+                        graph.Contains("[fgsfilm_gpu_video]settb=AVTB")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("range=limited")&&
+                        (mode=="DARK_STATIC"||graph.Contains(":color_trc="+trc+":range=full"))&&av[av.LastIndexOf("-color_range")+1]=="pc"&&
+                        av[av.LastIndexOf("-color_trc")+1]==trc&&!av.Contains("-r")&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R13 PC HDR Expand actual graph / range / clock");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+            }
+            state["FG_COLOR_ENABLED"]="1";object[] mixedPC={root,m,state,false,true,null,"",false};
+            HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,mixedPC),"R13 PC HDR Expand color guard");state["FG_COLOR_ENABLED"]="0";
             state["FG_FILM_BORDER_EXPAND_PX"]="0";state["FG_GRAIN_ENABLED"]="1";
             HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,forbidden),"R02g grain guard");
             state["FG_GRAIN_ENABLED"]="0";

@@ -132,9 +132,10 @@ namespace FilmGrainStudioPreview
             bool softwareBorder = cmbCodec.SelectedIndex == 2 &&
                 (CpuCodec() == "X265" || CpuCodec() == "X264");
             bool sdrBorder=media.IsHdr && !hdrPreview &&
-                FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx());
+                (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
+                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()));
             bool pcHdrBorder=hdrPreview && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
-                FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled());
+                0,cmbCodec.SelectedIndex==1,IsGrainEnabled());
             bool borderRoute = media.IsHdr && hdrPreview ? pcHdrBorder || (!fullRange &&
                 (cmbCodec.SelectedIndex == 1 || (softwareBorder && CpuCodec() == "X265"))) :
                 cmbCodec.SelectedIndex == 1 || cmbCodec.SelectedIndex == 3 || softwareBorder;
@@ -144,13 +145,13 @@ namespace FilmGrainStudioPreview
                 previewBorderChoice.Mode!=FilmBorderCatalogCore.Off;
             if(media.IsHdr && hdrPreview && fullRange && selectedBorder && !pcHdrBorder)
             {
-                FgsMessageBox.Show(this,UiText("PC HDR 覆盖式边框要求逐行 HEVC NVENC，关闭颗粒、插帧和外扩。",
-                    "PC HDR Overlay requires progressive HEVC NVENC without grain, interpolation or Expand Canvas."));return;
+                FgsMessageBox.Show(this,UiText("PC HDR 边框要求逐行 HEVC NVENC，关闭颗粒和插帧。",
+                    "PC HDR border requires progressive HEVC NVENC without grain or interpolation."));return;
             }
             bool filmBorder = borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0) && selectedBorder;
             if(media.IsHdr && !hdrPreview && !(sdrBorder && filmBorder)) {
-                FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览暂仅开放逐行、不插帧的覆盖式边框；其他路线请使用原有预览。",
-                    "HDR-to-SDR advanced GPU preview currently requires a progressive Overlay border without interpolation."));return;
+                FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览要求逐行、不插帧的受支持边框；其他路线请使用原有预览。",
+                    "HDR-to-SDR advanced GPU preview requires a supported progressive border without interpolation."));return;
             }
             string borderTone=HdrToneSettings.Normalize(config.Get("TONE_MAP_ALGO"));
             string borderToneSettings=config.Get(HdrToneSettings.Key(borderTone));
@@ -515,16 +516,17 @@ namespace FilmGrainStudioPreview
             bool borderHdrPreserved;string hdrError;
             if(!TryGetHdrColorPreview(media,out borderHdrPreserved,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
             bool sdrBorder=media.IsHdr && !borderHdrPreserved &&
-                FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx());
+                (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
+                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()));
             if (media.IsHdr && !borderHdrPreserved && !sdrBorder) {
-                FgsMessageBox.Show(this, UiText("HDR 转 SDR 暂仅开放逐行、不插帧的覆盖式边框。",
-                    "HDR-to-SDR currently requires a progressive Overlay border without interpolation.")); return;
+                FgsMessageBox.Show(this, UiText("HDR 转 SDR 边框要求逐行、不插帧及受支持的处理组合。",
+                    "HDR-to-SDR requires a supported progressive border without interpolation.")); return;
             }
             string borderTone=HdrToneSettings.Normalize(config.Get("TONE_MAP_ALGO"));
             string borderToneSettings=config.Get(HdrToneSettings.Key(borderTone));
             bool full = media.ColorRange == "pc" || media.ColorRange == "jpeg" || (!media.IsHdr && G04cLutCore.RangeCode(media)=="pc");
             bool pcHdrBorder=borderHdrPreserved && FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,
-                FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled());
+                0,cmbCodec.SelectedIndex==1,IsGrainEnabled());
             bool pcSdrPreview=CanPcSdrPreview(media);
             bool sdr601Preview=CanSdr601OrDefaultPreview(media);
             bool colorOk = media.IsHdr
@@ -951,6 +953,10 @@ namespace FilmGrainStudioPreview
                 if(!CinematicFrameCore.TryBuild(media,state,out frame,out reason) ||
                     !ResizeCore.TryBuild(media,state,frame,out resize,out reason))
                     throw new ArgumentException(reason);
+                bool preserve;string policyError;
+                if(!TryGetHdrColorPreview(media,out preserve,out policyError))throw new ArgumentException(policyError);
+                if(media.IsHdr && !preserve && (resize.Enabled || frame.Filter.Length!=0))
+                    throw new ArgumentException(UiText("HDR 转 SDR 外扩目前要求保持原画面几何。","HDR-to-SDR Expand Canvas currently requires unchanged picture geometry."));
                 FilmBorderChoice choice;
                 string choiceError;
                 var border=new FilmBorderEncodingCore.Plan { ExpandThickness=FilmBorderExpandCanvasCore.DefaultThickness };
