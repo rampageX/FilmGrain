@@ -1738,7 +1738,19 @@ public static class RouteRuntimeAdapter {
     static void CheckR15hGraph(IList<string> args,string route,string transfer,bool merged){
         bool preserve=route.EndsWith("-preserve");
         if(R15hPlate(route))CheckR15cGraph(args,preserve?"r15c-hdr-plate-preserve":"r15c-sdr-plate-gpu",transfer,merged,preserve);
-        else CheckR14GpuLutGraph(args);
+        else {
+            var av=new List<string>(args);string graph=av[av.IndexOf("-filter_complex")+1];
+            int scale=graph.IndexOf("libplacebo=w=",StringComparison.Ordinal),cut=graph.IndexOf("crop=",StringComparison.Ordinal);
+            int normalized=graph.IndexOf(":lut_type=normalized:",StringComparison.Ordinal),picture=graph.IndexOf("[fgsfilm_gpu_video]",StringComparison.Ordinal);
+            HdrRequire(scale>=0&&scale<cut&&cut<normalized&&normalized<picture&&!graph.Contains("lut3d=")&&
+                !graph.Substring(cut,picture-cut).Contains("setpts=PTS-STARTPTS")&&!graph.Substring(normalized).Contains("hwdownload")&&
+                graph.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]")&&
+                graph.Split(new[]{"overlay_vulkan="},StringSplitOptions.None).Length==3&&graph.Contains("hwupload=derive_device=cuda")&&
+                av.Contains("hevc_nvenc")&&av.Contains("main10")&&av.Contains("0:a?")&&!av.Contains("-pix_fmt")&&!av.Contains("-r")&&
+                av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]=="filter"&&
+                av[av.LastIndexOf("-color_range")+1]=="tv"&&av[av.LastIndexOf("-colorspace")+1]=="bt709"&&
+                av[av.LastIndexOf("-color_primaries")+1]=="bt709"&&av[av.LastIndexOf("-color_trc")+1]=="bt709","R15h normalized LUT and region clock: "+graph);
+        }
         string g=args[args.IndexOf("-filter_complex")+1];
         int crop=g.IndexOf("crop=",StringComparison.Ordinal),lut=g.IndexOf(preserve?"lut3d=":":lut_type=normalized:",StringComparison.Ordinal);
         HdrRequire(crop>=0&&lut>crop,"R15h geometry before LUT");
