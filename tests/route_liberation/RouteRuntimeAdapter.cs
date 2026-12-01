@@ -710,6 +710,10 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"GrainEnabled",false);
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         if(state["FG_MODE"]!="HEVC"||state["FG_GRAIN_ENABLED"]!="0")throw new Exception("Production environment adapter failed");
+        ConfigureR12Svp(snapshot);
+        var svpState=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
+        object[] options={svpState["FG_SVP_SPEED"],svpState["FG_SVP_TUNING"],svpState["FG_SVP_BLOCK_SIZE"],svpState["FG_SVP_ANALYSE"],""};
+        HdrRequire((bool)Static("SharedSvpCore","TryValidateOptions",5).Invoke(null,options),"R12c actual snapshot SVP options: "+options[4]);
         Console.WriteLine("PASS RL-R00b production adapter binding (no GPU, no execution)");
         // Fail CI if the real post-preparation observer binding changes.
         if(T("BridgeExecutionStage").GetProperty("PreparedObserver",I).PropertyType!=typeof(Action))throw new Exception("R03 prepared observer binding changed");
@@ -1223,6 +1227,11 @@ public static class RouteRuntimeAdapter {
         Console.WriteLine("PASS R11 raw boundary, source clock, original command immutability and uncapped probe contract (no GPU)");
     }
 
+    static void ConfigureR12Svp(object snapshot){
+        // Match shipping SDR defaults; Build includes empty snapshot values instead of omitting keys.
+        Set(snapshot,"SvpAnalyse","ENCODEGUI");Set(snapshot,"SvpAlgo","13");
+        Set(snapshot,"SvpSceneMode","0");Set(snapshot,"SvpMaskArea","100");
+    }
     static bool R12Field(string route){return route=="r12-bob-cuda"||route=="r12-bob-vulkan"||route=="r12-bob-w3fdif";}
     static bool R12Temporal(string route){return R12Field(route)||route=="r12-svp"||route=="r12-ai";}
     const string R12PictureBoundary=",hwupload[fgsfilm_gpu_video]";
@@ -1347,6 +1356,7 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"LutEnabled",!String.IsNullOrEmpty(lut));Set(snapshot,"LutPath",lut??"");Set(snapshot,"LutStrength",75);
         Set(snapshot,"TempMode","CUSTOM");Set(snapshot,"TempCustomDir",temp);
         Set(snapshot,"OutputMode","CUSTOM");Set(snapshot,"OutputCustomDir",output);
+        if(expectRoute=="r12-svp")ConfigureR12Svp(snapshot);
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         // Never use the live FGS configuration. No forced capability flags.
         if(r11){state["FG_FILM_BORDER_MODE"]="CLASSIC_STATIC";state["FG_FILM_BORDER_EXPAND_PX"]=r11Expand?"48":"0";}
