@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.11
+v5.1.12
 Supersedes:
-v5.1.10
+v5.1.11
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.11_Stable.zip
+FilmGrain_Studio_v5.1.12_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.11_Source.zip
+FilmGrain_Studio_v5.1.12_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. Validated NVEncC 9.41 r4286 build dated 2026-11-26; known FRUC NUT pipe warnings remain.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -21,3 +21,4 @@ Shared Lang, SVP vpy/plugins, FGSIM template/texture and original grain tables r
 Exclude local configuration, caches, private environments, downloads, generated hooks, logs, Tests_Shared and test-delivery markers.
 Local release and Windows runner use the same build_release.ps1 and release_layout.ps1.
 Commit, tag and remote publication are maintainer actions; successful Dry Run alone is not publication.
+Accepted production reference: 7244cdb5f97a1cee2246fcf671a4a5452bfc150e (R15l, Windows CI 46663233832 and user L3 acceptance); R15m is excluded.

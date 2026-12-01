@@ -1,37 +1,11 @@
-## 开发中 — RL-R02m BT.470M 预览准入
+## v5.1.12 — Route Liberation 阶段性稳定版（2026-12-01）
 
-- 修复实际 DVD 视频 BT.601 矩阵、BT.470M 原色/传输特性被拒绝的问题；保留独立色彩标签与原有真实 zscale 转换，不修改源视频或编码图。
-
-## 开发中 — RL-R02l BT.601 / SDR 未标记预览
-
-- 普通胶片边框设置和高级 GPU 预览支持 BT.601 PAL/NTSC 与常见 YUV 未标记 SDR，实际转换矩阵、原色、传输特性与范围到 BT.709 TV P10；缺失项按默认解释，首帧与 seek 共用滤镜，不修改编码图或外扩保护。
-- OpenSVPFlow P12 HDR 新路径改用 VapourSynth R82 的 `_Range`（Full=1、Limited=0），避免弃用警告，不改变范围语义。
-
-## 开发中 — RL-R02k OpenSVPFlow P12 HDR
-
-- 明确 PC/TV 的 12-bit BT.2020 PQ/HLG 4:2:0 候选直接转 P16 GPU 渲染、最终输出 P10；显式 CPU10 先转 P10。同步生产 Y4M 消费端信令、UI 及配套 `.vpy`，保留原 P10 路线和其它格式保护。
-
-## 开发中 — RL-R02j PC SDR 预览
-
-- 修复 PC SDR 清空边框后无法再次打开设置；普通边框及高级预览共享实际 PC→TV 10-bit 显示转换，首帧与 seek 一致，保留编码范围和原有 HDR/TV/外扩路线。
-
-## 开发中 — RL-R02i PC SDR AI Overlay
-
-- 8-bit BT.709 PC SDR 候选在 NVEncC AI 前归一化为 Limited，明确 NUT 输入范围并由 Vulkan 合成恢复 Full Range、同步 CUDA/NVENC VUI；保留 TV 和其他组合保护。
-
-## 开发中 — RL-R02g PC HDR Overlay
-
-- 普通逐行 HEVC NVENC PC HDR 覆盖式边框候选使用同一 Full Range 源转换、GPU 合成、HLG finish 与编码 VUI；保留 TV 路线和未验证组合保护。边框设置与高级 GPU 预览复用原有 PQ/HLG Full Range 接口。
-
-## 开发中 — RL-R02d HDR→SDR Overlay 边框
-
-- 逐行、不插帧的 HDR→SDR 普通边框进入现有 SDR Overlay 合成；静态、动态及纹理转换均按实际 BT.709 TV 输出，不恢复 HDR 源标签。保留 HDR 保留及原有 SDR/GPU 合成路线，不增加中间文件。
-- 边框设置和带普通边框的高级 GPU 预览复用实际 Tone Mapping 与选帧滤镜，按 SDR 预览；外扩、隔行、插帧及 AV1 保护不变。
-
-## 开发中 — RL-R02b HDR 输出策略
-
-- 显式 PRESERVE 遇到现有 HDR 不兼容组合时明确拒绝，不再改写为 SDR；AUTO 和明确转 SDR 的既有处理图不变。共享准备核心在截取预览之前执行该检查，AV1 不重编码路线除外。
-- LUT 强度、调色、高级 GPU 和胶片边框预览区分路线错误与正常 SDR，沿用已有错误提示。不扩展 HDR 格式准入。
+- GPU 路线解限：以真实 Vulkan/P010→CUDA/HEVC 能力探测替代固定显卡型号门槛；拆分 Grain Plate 与 GPU Normalized LUT 准入，扩展 PC/TV BT.709、非 1:1 SAR、缺失 SDR 标签及兼容像素格式；独立 LUT 及已验收的 Resize/Crop、调色、FRUC、Plate 组合保留实际 GPU 直通路径。
+- 色彩与输出策略：SDR 缺失矩阵/原色/传输按 BT.709 解释，范围未知默认 TV，明确 PC/yuvj 保留 Full Range 语义，日志记录缺失项；显式保持 HDR 不再悄悄改为 SDR。扩展已验收的 PC HDR NVEncC AI、12-bit HDR OpenSVPFlow GPU16 及 PC/BT.601/未标注 SDR 预览路线。
+- Digital Grain：扩展已验收的 SDR、HDR→SDR HEVC/H.264/AV1 及选定 LUT、调色、FRUC、字幕、CUDA/D3D11VA 解码组合；HDR Preserve 保持 10-bit luma-only 颗粒与原 chroma，采用验证过的等价 seed 优化，不使用 SDR 8-bit 颗粒链。
+- 胶片边框：扩展已验收的 HEVC NVENC PC/TV、BT.601、HDR Preserve、HDR→SDR、自动 Bob、SVP/NVEncC AI、Resize/Crop、CPU/GPU LUT、Color Grade、Grain Plate、Digital Grain 与 CPU LUT 烧录字幕等代表性组合。动态外扩使用独立画面/纹理时钟及原画精确区域复制；修复 Plate EOF 重复尾帧和边框时钟问题，保留实际音视频 PTS、音频 payload、位深与色彩信令。不是所有参数的任意组合均已开放。
+- UI 与稳定性：同步 GUI/CLI 核心、直通预判、原帧率选择、PC/BT.601 高级预览首帧与 seek；支持 VFR、合法特殊字符路径，保持真实能力、格式与处理顺序约束。未完成的 HDR→SDR GPU LUT 后烧录字幕（R15m）、混合高级预览 UI 验收、AV1 胶片边框及其它残余组合不计为已验收。
+- 阶段验收：Route Liberation R01–R15l 的详细 L0–L3 证据保留在 [历史任务卡](https://github.com/rampageX/FilmGrain/blob/317e7c1de1696ed710e88a76fa3a69efb2652566/docs/todo/FGS_Route_Liberation_TODO.md)；R15a–l 36 条新增路线实机验收通过。正式生产基线为 R15l `7244cdb5f97a1cee2246fcf671a4a5452bfc150e`，对应 Windows CI [46663233832](https://github.com/rampageX/FilmGrain/actions/runs/46663233832)。
 
 ## v5.1.11 — Digital Grain GPU 加速与 CUDA 直通（2026-11-29）
 
