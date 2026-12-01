@@ -72,26 +72,97 @@ def check_sdr_asset(path,ffmpeg,validator=validate_sdr):
     if defaults:print("[Signal defaults] "+json.dumps(defaults,ensure_ascii=False))
     return defaults
 
-def dvd_clip_command(source,target,ffmpeg,audio):
-    cmd=[str(ffmpeg),"-hide_banner","-nostdin","-n","-noaccurate_seek","-ss","0","-i",str(source),"-t","8","-map","0:v:0","-map","0:a?","-c","copy"]
-    # MKV cannot carry DVD-packed LPCM. Unpack only that audio track, losslessly.
-    for i,s in enumerate(audio):
+def dvd_clip_command(source,target,ffmpeg,header,lossless=False):
+    # Keep the complete existing short DVD sample. No seek or arbitrary packet cut.
+    cmd=[str(ffmpeg),"-hide_banner","-nostdin","-n","-fflags","+genpts","-i",str(source),"-map","0:v:0","-map","0:a?","-c","copy"]
+    for i,s in enumerate(t for t in header["streams"] if t["codec_type"]=="audio"):
         if s.get("codec_name")=="pcm_dvd":
             cmd += ["-c:a:"+str(i),"pcm_s16le" if s.get("sample_fmt")=="s16" else "pcm_s32le"]
+    if lossless:
+        v=video(header)
+        cmd += ["-c:v","ffv1","-level","3","-pix_fmt",v["pix_fmt"],"-field_order",v["field_order"],"-fps_mode:v","passthrough","-enc_time_base:v","demux"]
+        for key,opt in (("color_range","-color_range"),("color_space","-colorspace"),("color_primaries","-color_primaries"),("color_transfer","-color_trc")):
+            cmd += [opt,DVD_TAGS[key] if v.get(key) in MISSING else v[key]]
     return cmd+["-avoid_negative_ts","make_zero",str(target)]
 
+def dvd_frames(path,ffprobe):
+    data=json.loads(subprocess.run([str(ffprobe),"-v","error","-fflags","+genpts","-select_streams","v:0","-show_frames","-show_entries","frame=best_effort_timestamp_time,interlaced_frame,top_field_first","-of","json",str(path)],capture_output=True,check=True,timeout=120,shell=False).stdout)
+    return data["frames"]
+
+def dvd_decoded_hash(path,ffmpeg):
+    data=subprocess.run([str(ffmpeg),"-v","error","-nostdin","-fflags","+genpts","-i",str(path),"-map","0:v:0","-map","0:a?","-c:v","rawvideo","-c:a","pcm_s32le","-fps_mode:v","passthrough","-f","streamhash","-hash","sha256","-"],capture_output=True,check=True,timeout=180,shell=False).stdout
+    return data.decode("ascii").splitlines()
+
+def dvd_equivalence(header,frames,hashes,candidate,actual_frames,actual_hashes):
+    v,w=video(header),video(candidate)
+    validate_pal(candidate,short=False)
+    if any(v.get(k)!=w.get(k) for k in ("width","height","pix_fmt")) or known_sar(v)!=known_sar(w) or Fraction(v["avg_frame_rate"])!=Fraction(w["avg_frame_rate"]):
+        raise ValueError("DVD fixture geometry/pixel format/rate differs")
+    if not frames or len(frames)!=len(actual_frames) or hashes!=actual_hashes:
+        raise ValueError("DVD decoded video/audio content differs")
+    fields=lambda fs:[(f.get("interlaced_frame"),f.get("top_field_first")) for f in fs]
+    if fields(frames)!=fields(actual_frames):raise ValueError("DVD decoded field flags differ")
+    times=lambda fs:[None if f.get("best_effort_timestamp_time") in (None,"N/A") else Fraction(f["best_effort_timestamp_time"]) for f in fs]
+    a,b=times(frames),times(actual_frames)
+    if any(x is None for x in b) or any(y<=x for x,y in zip(b,b[1:])):raise ValueError("DVD fixture decoded PTS missing or non-increasing")
+    known=[(x,y) for x,y in zip(a,b) if x is not None]
+    tol=max(Fraction(2,1000),Fraction(v["time_base"])+Fraction(w["time_base"]))
+    worst=max((abs((x-known[0][0])-(y-known[0][1])) for x,y in known),default=Fraction(0))
+    if worst>tol:raise ValueError("DVD decoded relative PTS changed: "+str(worst))
+    # Stream starts are compared relative to the first video frame when known.
+    sa=[t for t in header["streams"] if t["codec_type"]=="audio"]
+    sb=[t for t in candidate["streams"] if t["codec_type"]=="audio"]
+    if len(sa)!=len(sb):raise ValueError("DVD audio stream count differs")
+    av_errors=[]
+    for u,t in zip(sa,sb):
+        if a[0] is not None and all(s.get("start_time") not in (None,"N/A") for s in (u,t)):
+            error=abs((Fraction(u["start_time"])-a[0])-(Fraction(t["start_time"])-b[0]))
+            if error>max(tol,Fraction(u["time_base"])+Fraction(t["time_base"])):raise ValueError("DVD audio/video start offset differs: "+str(error))
+            av_errors.append(str(error))
+    return {"decoded_frames":len(frames),"decoded_stream_hashes":hashes,"field_flags":"PASS","known_relative_pts_max_error_seconds":str(worst),"source_missing_decoded_pts":sum(x is None for x in a),"av_start_offset_errors_seconds":av_errors}
+
 def dvd_clip(source,target,ffmpeg,ffprobe):
-    header=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_streams","-show_format","-of","json",str(source)],capture_output=True,check=True,timeout=30).stdout)
-    audio=[s for s in header["streams"] if s["codec_type"]=="audio"]
-    cmd=dvd_clip_command(source,target,ffmpeg,audio)
-    with target.with_suffix(".log").open("wb") as log:
-        subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60,shell=False)
-    return target
+    header=probe(source,ffprobe)
+    validate_pal(header,short=False)
+    original_packets=packets(source,ffprobe)
+    frames=dvd_frames(source,ffprobe);hashes=dvd_decoded_hash(source,ffmpeg)
+    write(target.parent/"dvd_original_probe.json",header)
+    write(target.parent/"dvd_original_packets.json",original_packets)
+    write(target.parent/"dvd_original_frames.json",frames)
+    attempts=[]
+    # Both attempts stay on the same original input; fallback preserves decoded fields/samples.
+    for lossless in (False,True):
+        mode="FFV1 lossless" if lossless else "MPEG-2 stream copy + genpts"
+        output=target.with_name("dvd_lossless.mkv") if lossless else target
+        row={"mode":mode,"status":"FAIL"};attempts.append(row)
+        try:
+            cmd=dvd_clip_command(source,output,ffmpeg,header,lossless)
+            write(output.with_suffix(".argv.json"),cmd)
+            with output.with_suffix(".log").open("wb") as log:
+                subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=240,shell=False)
+            result=probe(output,ffprobe);rows=packets(output,ffprobe)
+            track=next(t for t in packet_timeline(result,rows) if t[0]=="video")
+            if len(track[1])!=int(video(result)["nb_read_frames"]) or any(y<=x for x,y in zip(track[1],track[1][1:])):raise ValueError("DVD fixture packet timeline differs")
+            row.update(dvd_equivalence(header,frames,hashes,result,dvd_frames(output,ffprobe),dvd_decoded_hash(output,ffmpeg)))
+            if not lossless:
+                original_video=[p.get("data_hash") for p in original_packets if p["stream_index"]==video(header)["index"]]
+                if original_video!=track[2] or None in original_video:raise ValueError("DVD compressed video packet payload differs")
+                row["video_packet_payload"]="PASS"
+            row["status"]="PASS";write(target.parent/"dvd_fixture.json",attempts)
+            print("[DVD fixture] "+mode+" PASS",flush=True)
+            return output
+        except Exception as exc:
+            row["reason"]=repr(exc);write(target.parent/"dvd_fixture.json",attempts)
+            print("[DVD fixture] "+mode+": "+str(exc),flush=True)
+    raise ValueError("Both DVD fixture paths failed; see dvd_fixture.json and retained logs")
 
 def self_test():
-    args=dvd_clip_command("source.vob","short.mkv","ffmpeg",[{"codec_name":"ac3"},{"codec_name":"pcm_dvd","sample_fmt":"s16"},{"codec_name":"pcm_dvd","sample_fmt":"s32"}])
-    assert args[args.index("-c")+1]=="copy" and "-c:a:0" not in args and args[args.index("-c:a:1")+1]=="pcm_s16le" and args[args.index("-c:a:2")+1]=="pcm_s32le"
-    assert not any(x.startswith("-c:a") for x in dvd_clip_command("source.vob","short.mkv","ffmpeg",[]))
+    header={"streams":[{"codec_type":"video","pix_fmt":"yuv420p","field_order":"bb"}, {"codec_type":"audio","codec_name":"ac3"},{"codec_type":"audio","codec_name":"pcm_dvd","sample_fmt":"s16"},{"codec_type":"audio","codec_name":"pcm_dvd","sample_fmt":"s32"}]}
+    args=dvd_clip_command("source.vob","short.mkv","ffmpeg",header)
+    assert args[args.index("-c")+1]=="copy" and args[args.index("-fflags")+1]=="+genpts" and "-ss" not in args and "-t" not in args and "-c:a:0" not in args and args[args.index("-c:a:1")+1]=="pcm_s16le" and args[args.index("-c:a:2")+1]=="pcm_s32le"
+    fallback=dvd_clip_command("source.vob","short.mkv","ffmpeg",header,True)
+    assert fallback[fallback.index("-c:v")+1]=="ffv1" and fallback[fallback.index("-field_order")+1]=="bb" and fallback[fallback.index("-fps_mode:v")+1]=="passthrough" and "-r" not in fallback
+    assert not any(x.startswith("-c:a") for x in dvd_clip_command("source.vob","short.mkv","ffmpeg",{"streams":[]}))
 
     wrapper=(HERE/"Run_R14Adapter.ps1").read_text(encoding="utf-8-sig")
     assert "[ValidateSet("+",".join("'"+x+"'" for x in ROUTES)+")]" in wrapper
@@ -168,7 +239,7 @@ def main():
                 src=dvd_clip(source,case/"short.mkv",ffmpeg,ffprobe) if is_pal else make_clip(source,case/"short.mkv",ffmpeg,ffprobe)
                 before=probe(src,ffprobe);v=video(before)
                 if is_pal:
-                    row["dvd_defaults"]=validate_pal(before)
+                    row["dvd_defaults"]=validate_pal(before,short=False)
                     if row["dvd_defaults"]:print("[DVD defaults] "+json.dumps(row["dvd_defaults"]),flush=True)
                 elif is_plate:validate_source(before,"tv")
                 else:
