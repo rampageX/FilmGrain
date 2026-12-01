@@ -1040,3 +1040,8 @@ R09c demonstrated the historical download graph itself emits three extra frames 
 
 ### RL-R15k V7N3 candidate (2026-12-01)
 - R15j L3 accepted, HEAD ceb6e2904c96005e9ecbc53cd2068da7527ef667. PC BT.709 CPU LUT explicit RGB matrix/range round-trip before existing G05d 8-bit shader boundary; HDR->SDR prepared BT.709 composed Grade/LUT (CPU or GPU) before the same G05d boundary. No changes to HDR Preserve or subtitle ordering. L2 pending, L3/UI NOT_RUN; no new branch/PR/release.
+
+
+### RL-R15k V7N3 L2 PASS / L3 NOT_RUN (2026-12-01)
+- Production/test commit 7ba27946f9f04eac0d42ce6b40cba54c79a6975d; Windows CI 46661035133 job 142690313236 success. Artifact 15494891540, 112358936 bytes, independently recomputed outer SHA256 5d0dd5c822a66b8ba622739bfa54db51baf1d9b054785903bc986b68bed9b8ae, nested source SHA256 052b365b8b449855219d98dd088242d5e8878998ee893904cc9e4722d3b97bd2, archive comment exact commit, inner/outer CRC PASS. EXE cb7345b04ffed7dd04b88c62660c7b133fb8e79f56060647f62f560e64d4f31f matches proof; scripts byte-match source, encoding checks and exact Python self-test PASS. Incremental 863917-byte ZIP SHA256 a8b8b9fcd93130c5147cd63dda243912ff5f58e24bb5ce34db510d7fc7973779.
+- Start_RL_R15k_V7N3.cmd; return Results_RL_R15k_*.zip. Three independent cases: PC SDR explicit CPU LUT/Grade + Digital Grain; HDR->SDR CPU or GPU normalized composed Grade/LUT + Digital Grain. Reuse existing PC/HDR assets, no repeat of 31 accepted R15a-j cases. GPU/visual and advanced preview UI NOT_RUN; no new branch/PR/release.
