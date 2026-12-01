@@ -530,7 +530,7 @@ namespace FilmGrainStudioPreview
             bool colorOk = media.IsHdr
                 ? (!full || sdrBorder || pcHdrBorder) && media.ColorPrimaries == "bt2020" && media.ColorSpace == "bt2020nc" &&
                     (media.ColorTransfer == "smpte2084" || media.ColorTransfer == "arib-std-b67")
-                : FilmBorderExpandPx()>0?FilmBorderEncodingCore.ExpandSdrColorEligible(media):
+                : FilmBorderExpandPx()>0?(FilmBorderEncodingCore.ExpandSdrColorEligible(media)||FilmBorderEncodingCore.ExpandSdr601ColorEligible(media)):
                     pcSdrPreview || sdr601Preview || (!full && (string.IsNullOrEmpty(media.ColorSpace) || media.ColorSpace == "bt709"));
             if (!colorOk || media.Width < 2 || media.Height < 2 ||
                 media.Width > 8192 || media.Height > 8192) {
@@ -932,8 +932,9 @@ namespace FilmGrainStudioPreview
             preview=null;
             try
             {
-                if(!media.IsHdr && !FilmBorderEncodingCore.ExpandSdrColorEligible(media))
-                    throw new ArgumentException(UiText("外扩目前仅支持 BT.709 SDR 或有限范围 PQ/HLG。","Expand Canvas requires BT.709 SDR or limited PQ/HLG."));
+                bool sdr601=FilmBorderEncodingCore.ExpandSdr601ColorEligible(media);
+                if(!media.IsHdr && !FilmBorderEncodingCore.ExpandSdrColorEligible(media) && !sdr601)
+                    throw new ArgumentException(UiText("外扩目前支持 BT.709/BT.601 SDR 或有限范围 PQ/HLG。","Expand Canvas requires supported BT.709/BT.601 SDR or limited PQ/HLG."));
                 var state=PreprocessEnvironment();
                 string codec=cmbCodec.SelectedIndex==3?"H264":cmbCodec.SelectedIndex==1?"HEVC":
                     cmbCodec.SelectedIndex==2?CpuCodec():"AV1";
@@ -967,7 +968,16 @@ namespace FilmGrainStudioPreview
                     SarNum=border.ExpandSarNum,SarDen=border.ExpandSarDen };
                 if(resize.Enabled || frame.Filter.Length!=0)
                     preview.Filter=resize.Prefix+"format=yuv420p10le"+frame.Filter;
-                if(!media.IsHdr && (G04cLutCore.RangeCode(media)=="pc" || G04cLutCore.HasDefaults(media)))
+                if(sdr601)
+                {
+                    // Reuse the established source-domain conversion to the SDR viewer.
+                    var displayArgs=new List<string>{"-vf",""};
+                    string display=ApplySdr601OrDefaultPreview(displayArgs,media,frame.ActiveWidth,frame.ActiveHeight,"");
+                    // Geometry is already applied; only its samples need color conversion.
+                    if(preview.Filter.Length==0)preview.Filter=display;
+                    else preview.Filter+=","+display;
+                }
+                else if(!media.IsHdr && (G04cLutCore.RangeCode(media)=="pc" || G04cLutCore.HasDefaults(media)))
                 {
                     // The border viewer expects limited SDR. Convert display samples,
                     // not just their label; the production graph retains the PC signal.

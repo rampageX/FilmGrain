@@ -280,6 +280,13 @@ namespace FilmGrainStudioPreview
                 (gpu?",format=p010le,hwupload":"");
         }
 
+        internal static string TextureFilter601(string transfer,string primaries,string matrix,bool fullRange)
+        {
+            return "trim=end_frame=1,settb=AVTB,setpts=0,format=gbrp16le,zscale=matrixin=gbr:primariesin=709:"+
+                "transferin=iec61966-2-1:rangein=full:matrix="+matrix+":primaries="+primaries+
+                ":transfer="+transfer+":range="+(fullRange?"full":"limited")+":npl=100:threads=1,format=yuv420p10le,format=p010le,hwupload";
+        }
+
         private static string Sar(int num,int den)
         {
             if(num<=0 || den<=0) throw new ArgumentException("Effective SAR must be known.");
@@ -299,6 +306,14 @@ namespace FilmGrainStudioPreview
                 throw new ArgumentException("Unvalidated Expand Canvas transfer.");
             bool hdr=transfer!="bt709";
             if(hdr && fullRange) throw new ArgumentException("Full-range HDR border is not validated.");
+            return GpuGraphSignal(g,sarNum,sarDen,transfer,hdr?"bt2020":"bt709",hdr?"bt2020nc":"bt709",fullRange,moveX,moveY,cuda);
+        }
+
+        internal static string GpuGraph601(FilmBorderExpandGeometry g,int sarNum,int sarDen,string transfer,string primaries,string matrix,bool fullRange,string moveX,string moveY)
+        {return GpuGraphSignal(g,sarNum,sarDen,transfer,primaries,matrix,fullRange,moveX,moveY,true);}
+
+        private static string GpuGraphSignal(FilmBorderExpandGeometry g,int sarNum,int sarDen,string transfer,string primaries,string matrix,bool fullRange,string moveX,string moveY,bool cuda)
+        {
             string w=N(g.CanvasWidth),h=N(g.CanvasHeight);
             // overlay_vulkan in the current Stable build copies framesync PTS
             // without rescaling to the output link time base. Align both inputs
@@ -310,9 +325,8 @@ namespace FilmGrainStudioPreview
             string art="fgsart";
             if(!String.IsNullOrEmpty(moveX) || !String.IsNullOrEmpty(moveY))
             {
-                string p=hdr?"bt2020":"bt709",m=hdr?"bt2020nc":"bt709";
                 graph+=";[fgsart]libplacebo=inputs=1:w="+w+":h="+h+
-                    ":format=p010le:color_primaries="+p+":colorspace="+m+":color_trc="+transfer+
+                    ":format=p010le:color_primaries="+primaries+":colorspace="+matrix+":color_trc="+transfer+
                     ":range="+(fullRange?"full":"limited")+":crop_x=0:crop_y=0:crop_w=iw:crop_h=ih"+
                     ":pos_w=iw:pos_h=ih:pos_x='"+LimitMotion(moveX,MotionGuard(g.Left,g.Right))+
                     "':pos_y='"+LimitMotion(moveY,MotionGuard(g.Top,g.Bottom))+

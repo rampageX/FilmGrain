@@ -330,6 +330,24 @@ public static class RouteRuntimeAdapter {
                     var clock=(List<string>)Static("SharedPipeTimelineCore","Build",5).Invoke(null,new object[]{av,input,0.08,0.32,false});
                     HdrRequire(clock.Contains("-copyts")&&clock[clock.IndexOf("-enc_time_base:v")+1]=="filter"&&clock[clock.IndexOf("-filter_complex")+1].Contains("setpts=PTS+round(0.32/TB)[vout]"),"R12a nonzero source delay restoration");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{pipeReq});}
+                // B04 temporal picture uses the same CPU LUT + color + geometry before upload.
+                string cube=Path.Combine(root,"r12d.cube");
+                File.WriteAllText(cube,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+                state["FG_LUT_PATH"]=cube;state["FG_LUT_STRENGTH"]="75";state["FG_LUT_PROCESSING_MODE"]="CPU";
+                state["FG_COLOR_ENABLED"]="1";state["FG_COLOR_CONTRAST"]="1.08";state["FG_COLOR_BRIGHTNESS"]="0";state["FG_COLOR_SATURATION"]="1.1";state["FG_COLOR_GAMMA"]="1";
+                state["FG_RESIZE_MODE"]="720";state["FG_RESIZE_ALGORITHM"]="LANCZOS";
+                object[] mixed={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,mixed),"R12d SVP mixed Expand prepare: "+mixed[6]);
+                object mixedReq=Read(mixed[5],"ExecutionRequest");
+                try{
+                    var av=new List<string>((IList<string>)Read(mixedReq,"PixelGrainEncodeArguments"));string g=av[av.IndexOf("-filter_complex")+1];
+                    HdrRequire(g.IndexOf("eq=contrast=")>=0&&g.IndexOf("eq=contrast=")<g.IndexOf("lut3d=")&&g.IndexOf("lut3d=")<g.IndexOf("[fgsfilm_gpu_video]")&&
+                        g.Contains("1280")&&g.Contains("720")&&g.Contains("hwupload=derive_device=cuda")&&!g.Contains("setpts=PTS-STARTPTS,lut3d=")&&
+                        !g.Contains("setpts=PTS-STARTPTS,split=2[lutorig]"),"R12d real mixed picture order/clock");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{mixedReq});}
+                state["FG_LUT_PROCESSING_MODE"]="GPU";object[] gpuLut={root,input,m,state,caps,null,""};
+                HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,gpuLut),"R12d unsupported GPU LUT must not silently fall back");
+                state.Remove("FG_LUT_PATH");state.Remove("FG_LUT_STRENGTH");state.Remove("FG_LUT_PROCESSING_MODE");state["FG_COLOR_ENABLED"]="0";state["FG_RESIZE_MODE"]="OFF";
                 Set(m,"ColorRange","pc");object[] pc={root,m,state,true,false,null,"",true};
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,pc),"R12a PC producer guard");
                 Set(m,"ColorRange","tv");object[] unsupported={root,m,state,true,false,null,"",false};
@@ -338,8 +356,35 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,grain),"R12a interpolated grain guard");
                 state["FG_GRAIN_ENABLED"]="0";state["FG_SVP_INTERPOLATE"]="0";state["FG_DEINTERLACE"]="OFF";
             }finally{Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER",oldGpu);Environment.SetEnvironmentVariable("FGS_S4_GPU_FFMPEG",oldFfmpeg);}
-            Set(m,"ColorSpace","smpte170m");object[] reject={root,m,state,false,false,null,"",false};
-            HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,reject),"R02e explicit BT.601 guard");
+            // R12d actual BT.601 source-domain artwork, region-copy and NVENC VUI.
+            state["FG_MODE"]="HEVC";state["FG_SVP_INTERPOLATE"]="0";state["FG_DEINTERLACE"]="OFF";
+            string savedGpu=Environment.GetEnvironmentVariable("FGS_S4_GPU_BORDER");
+            try{
+                Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","1");
+                foreach(string matrix in new[]{"smpte170m","bt470bg"})foreach(string range in new[]{"tv","pc"}){
+                    Set(m,"ColorSpace",matrix);Set(m,"ColorPrimaries",matrix);Set(m,"ColorTransfer","bt709");Set(m,"ColorRange",range);
+                    object[] plan={root,input,m,state,caps,null,""};
+                    HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,plan),"R12d 601 plan "+matrix+"/"+range+": "+plan[6]);
+                    object req=Read(plan[5],"ExecutionRequest");
+                    try{
+                        var av=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                        string g=av[av.IndexOf("-filter_complex")+1],levels=range=="pc"?"full":"limited";
+                        HdrRequire(g.Contains("setparams=range="+levels+":color_primaries="+matrix+":color_trc=bt709:colorspace="+matrix)&&
+                            g.Contains(":matrix="+matrix+":primaries="+matrix+":transfer=bt709:range="+levels)&&
+                            g.Contains(":color_primaries="+matrix+":colorspace="+matrix+":color_trc=bt709")&&
+                            g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]")&&g.Contains("hwupload=derive_device=cuda"),"R12d actual 601 picture/art/motion");
+                        HdrRequire(av[av.LastIndexOf("-colorspace")+1]==matrix&&av[av.LastIndexOf("-color_primaries")+1]==matrix&&
+                            av[av.LastIndexOf("-color_trc")+1]=="bt709"&&av[av.LastIndexOf("-color_range")+1]==range,"R12d 601 encoder VUI");
+                    }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+                }
+                state["FG_GRAIN_ENABLED"]="1";object[] reject={root,m,state,false,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,reject),"R12d 601 grain guard");
+                state["FG_GRAIN_ENABLED"]="0";Set(m,"ColorRange","tv");Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER","0");
+                object[] noGpu={root,input,m,state,caps,null,""};
+                HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,noGpu),"R12d 601 no CPU fallback");
+                Set(m,"ColorSpace","bt2020nc");object[] bad={root,m,state,false,false,null,"",false};
+                HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,bad),"R12d unsupported SDR matrix guard");
+            }finally{Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER",savedGpu);}
         }finally{Directory.Delete(root,true);}
         Console.WriteLine("PASS RL-R02e/R12a Expand Canvas range, GPU/CPU, bob and OpenSVP production clocks (no GPU)");
     }
