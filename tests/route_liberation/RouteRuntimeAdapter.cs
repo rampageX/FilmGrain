@@ -1308,8 +1308,8 @@ public static class RouteRuntimeAdapter {
             HdrRequire(g.Contains("[1:v:0]")&&a.Contains("0:a?")&&
                 g.Contains("setparams=range="+levels+":color_primaries="+matrix+":color_trc=bt709:colorspace="+matrix)&&
                 g.Contains(":matrix="+matrix+":primaries="+matrix+":transfer=bt709:range="+levels)&&
-                a[a.LastIndexOf("-colorspace")+1]==matrix&&a[a.LastIndexOf("-color_primaries")+1]==matrix&&
-                a[a.LastIndexOf("-color_trc")+1]=="bt709"&&a[a.LastIndexOf("-color_range")+1]==range,"R12 BT.601 artwork, original picture signal and encoder VUI");
+                a[new List<string>(a).LastIndexOf("-colorspace")+1]==matrix&&a[new List<string>(a).LastIndexOf("-color_primaries")+1]==matrix&&
+                a[new List<string>(a).LastIndexOf("-color_trc")+1]=="bt709"&&a[new List<string>(a).LastIndexOf("-color_range")+1]==range,"R12 BT.601 artwork, original picture signal and encoder VUI");
         }
         else HdrRequire(a.Contains("pipe:0")&&a.Contains("1:a?")&&g.Contains("[2:v:0]"),"R12 producer, texture and original audio mapping");
         if(R12Mixed(route)){
