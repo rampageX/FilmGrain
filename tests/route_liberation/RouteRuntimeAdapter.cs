@@ -1664,8 +1664,9 @@ public static class RouteRuntimeAdapter {
         HdrRequire(av[av.LastIndexOf("-color_range")+1]=="tv"&&av[av.LastIndexOf("-color_trc")+1]==trc&&
             av[av.LastIndexOf("-color_primaries")+1]==(preserve?"bt2020":"bt709")&&av[av.LastIndexOf("-colorspace")+1]==(preserve?"bt2020nc":"bt709"),"R15e output signal");
         if(merged&&route.EndsWith("-sdr")){
-            int tone=g.IndexOf("tonemapping=",StringComparison.Ordinal);if(tone<0)tone=g.IndexOf("tonemap=tonemap=",StringComparison.Ordinal);
-            HdrRequire(tone>=0&&tone<crop&&av.Contains("-copyts"),"R15e tone before subtitles");
+            int gpu=g.IndexOf("libplacebo=tonemapping=",StringComparison.Ordinal),cpu=g.IndexOf("tonemap=tonemap=",StringComparison.Ordinal);
+            int tone=gpu<0?cpu:cpu<0?gpu:Math.Min(gpu,cpu);
+            HdrRequire(tone>=0&&tone<crop&&av.Contains("-copyts"),"R15e tone before subtitles: "+g);
         }
     }
     static bool R15dRoute(string route){return route=="r15d-pc-lut"||route=="r15d-pc-plate"||route=="r15d-601-geometry";}
