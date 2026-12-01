@@ -336,6 +336,13 @@ public static class RouteRuntimeAdapter {
                 state["FG_LUT_PATH"]=cube;state["FG_LUT_STRENGTH"]="75";state["FG_LUT_PROCESSING_MODE"]="CPU";
                 state["FG_COLOR_ENABLED"]="1";state["FG_COLOR_CONTRAST"]="1.08";state["FG_COLOR_BRIGHTNESS"]="0";state["FG_COLOR_SATURATION"]="1.1";state["FG_COLOR_GAMMA"]="1";
                 state["FG_RESIZE_MODE"]="720";state["FG_RESIZE_ALGORITHM"]="LANCZOS";
+                // Isolated contract only: qualify the exact disposable FFmpeg identity in the existing resize cache.
+                // The real runtime adapter never seeds this cache and must pass the actual GPU tool check.
+                var stub=new FileInfo(Path.Combine(root,"ffmpeg.exe"));
+                string resizeId=stub.FullName+"|"+stub.Length+"|"+stub.LastWriteTimeUtc.Ticks+"|"+
+                    T("VulkanDevicePolicy").GetProperty("DeviceName",S).GetValue(null,null)+"|LANCZOS|";
+                var resizeCache=(HashSet<string>)T("ResizeCore").GetField("Verified",S).GetValue(null);
+                resizeCache.Add(resizeId);
                 object[] mixed={root,input,m,state,caps,null,""};
                 HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,mixed),"R12d SVP mixed Expand prepare: "+mixed[6]);
                 object mixedReq=Read(mixed[5],"ExecutionRequest");
@@ -347,6 +354,7 @@ public static class RouteRuntimeAdapter {
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{mixedReq});}
                 state["FG_LUT_PROCESSING_MODE"]="GPU";object[] gpuLut={root,input,m,state,caps,null,""};
                 HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,gpuLut),"R12d unsupported GPU LUT must not silently fall back");
+                resizeCache.Remove(resizeId);
                 state.Remove("FG_LUT_PATH");state.Remove("FG_LUT_STRENGTH");state.Remove("FG_LUT_PROCESSING_MODE");state["FG_COLOR_ENABLED"]="0";state["FG_RESIZE_MODE"]="OFF";
                 Set(m,"ColorRange","pc");object[] pc={root,m,state,true,false,null,"",true};
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,pc),"R12a PC producer guard");
