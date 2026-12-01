@@ -2,10 +2,11 @@
 
 基线：v5.1.12 Stable / R15l 实机验收生产提交 `7244cdb5f97a1cee2246fcf671a4a5452bfc150e`，Windows CI [46663233832](https://github.com/rampageX/FilmGrain/actions/runs/46663233832)。R15a–l 36 条路线 PASS；R01–R14 已有证据不重测。阶段收口采用 R15l 生产树，明确排除 R15m 未验收代码。开工只读 AGENTS、本卡、当前工作相关的源码；不要把所有历史记录搬进会话。
 
-## 1. 唯一优先工作
+## 1. 当前优先工作
 
-- [ ] **R15m（B08/A11/B04）：GPU Normalized LUT 后烧录字幕再动态外扩。** 旧候选 [`6fbc64781ec7`](https://github.com/rampageX/FilmGrain/commit/6fbc64781ec73e69701afa83a5cfdd2e8db47213)，旧 CI [46669089933](https://github.com/rampageX/FilmGrain/actions/runs/46669089933) PASS；实际结果 Results_RL_R15m_b7b47c81daea.zip，SHA256 d50d631af9cd435fb70b16707381646bf7394cf054290402898d059ae8ea2e46，L3 FAIL / visual NOT_RUN。原因：RouteRuntimeAdapter.cs 旧 R12 observer 分派遗漏 `!r15m`，异常 RL-R02b R12 producer, texture and original audio mapping；尚未实际编码，不是生产 GPU 失败。旧完整 CI Artifact ID **15499537599**（历史误写 15500610770 是 R13e helper），outer SHA256 3b59b119ad382fe48d51bcbb49966df321b9a6587b07b0ffdde5b2462895b44e。新阶段从 v5.1.12 master 按需重用准确旧 diff，保留版本信息，补分派正/负契约。先 HDR→SDR Hable→Resize/Crop→GPU Normalized LUT+Color Grade→10-bit libass→P010 Vulkan 动态外扩→CUDA HEVC，无颗粒，无 CPU LUT 回退。复用已知 HLG 50fps 源，两个字幕 0.5–2.5s/3.5–6.5s。L0–L2 后与下一条 UI 及独立相关必要用例集中交付；仅看字幕颜色、位置、时机、画质并回传 ZIP。
-- [x] **R13c 高级 GPU 预览 UI**：HDR→SDR+Resize/Crop+动态 Expand 的初帧/seek/色彩/电平及真实几何，生产编码 L3 PASS、预览 L1/L2 PASS，实际 UI 已于 N6W9 PASS，见下方实机证据。不重复编码或 UI。
+- [x] **R15m（B08/A11/B04）**：HDR→SDR Hable→Resize/Crop→GPU Normalized LUT+Color Grade→10-bit libass→P010 Vulkan 动态外扩→CUDA HEVC。N6W9 真实编码、客观后置核验、两段字幕及人工画质均 PASS；见下方证据。无颗粒、无 CPU LUT 回退。旧候选和误分派故障已经解决，不重复编码。
+- [x] **R13c 高级 GPU 预览 UI**：HDR→SDR+Resize/Crop+动态 Expand，真实初帧、色彩、电平、几何及 9 次 seek 均 PASS，不重复编码或 UI。
+- [ ] **下一组 R15n（B08/B04/A11，L0 开始）**：集中审查原生 SDR GPU Normalized LUT+字幕、Grain Plate/Digital Grain+字幕后 Expand。按真实生产图、时钟、色彩域及必要转换分组；先完成 L0–L2，再按风险集中实机验收。已验收的 R15m、R13c、R15a–l 不重测。
 
 ## 2. 按实际收益和证据安排的剩余审查
 
@@ -14,7 +15,7 @@
 | A02/A03/A07/A09 | BT.601 GPU Normalized LUT（不是已经通过的 CPU LUT）；FRUC PC/未知标签及其它色彩域，按实际中间信号验证。PC/TV BT.709、已验收 HDR/FRUC/Plate 不重测。 |
 | A05/A08/A10/A11/E06 | 仅剩实际未实现的格式、混合效果、硬解和设备交接组合；R04–R15 已验收的代表性路线保留。HDR Preserve 10-bit Digital Grain GPU 候选 R08 因像素/吞吐拒绝，保留 CPU luma 优化，不重启旧研究。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | 记录原有实机/视觉/UI 边界：PC PQ 转 SDR Overlay/AI 有 L3 标签证据但旧单独电平视觉未确认；普通 PC HLG Overlay、其它高位深/显示组合仅在有必要的新用例时补证。既有 PC/BT.601 预览、UI 预判不得重新审计已关闭部分。 |
-| B04/B05/B06/B07/B08 | R12–R15l 已有自动 Bob、SVP/NVEncC AI、PC/TV/BT.601、HDR Preserve/转换、几何、CPU/GPU LUT、Grade、Plate/DG 和 CPU 字幕等具体证据。剩余 Classic Overlay 混合效果、时间序列＋颗粒/Plate、GPU LUT＋字幕、颗粒＋字幕及非 BT.709 Color Grade，按真实顺序分组。R15m 优先。 |
+| B04/B05/B06/B07/B08 | R12–R15m 已有自动 Bob、SVP/NVEncC AI、PC/TV/BT.601、HDR Preserve/转换、几何、CPU/GPU LUT、Grade、Plate/DG 和 CPU 字幕及 HDR→SDR GPU LUT＋字幕等具体证据。剩余 Classic Overlay 混合效果、时间序列＋颗粒/Plate、原生 SDR GPU LUT＋字幕、颗粒＋字幕及非 BT.709 Color Grade，按真实顺序分组。R15n 优先。 |
 | B09 | AV1 胶片边框尚未实际集成；区分 AV1 metadata grain 与像素烘焙、几何及容器，单独立项。 |
 | B10 | 审查显式 S4 实验 FFmpeg override 是否仍需保留；不随意删除调试能力。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无实际能力证据前保持处理策略。 |
@@ -41,3 +42,8 @@
 - 最终测试提交 `348dec323c23aa9662eca23c3c4378e7af09d2cb`，Windows CI [46680717141](https://github.com/rampageX/FilmGrain/actions/runs/46680717141) PASS，Artifact 15503059563 SHA256 `139d7fb4e7f321aaa468fc2972961d22e6c6cd96089d6c8c197dca1ea076d8d8`；EXE `fb02ba9f2ecb50bf90d3589f1a0797a82dd019c83fe1b47dac64608a553f8d37`。用户返回 Results_RL_R15m_b18e0937cc23.zip SHA256 `04be460c1e1284cb514fd3f05a6678862bf75ca68e6d933e369dcb09eb876976`，CRC PASS。
 - R13c UI/visual PASS；真实 MainForm、实际 HLG RTX 4080 GPU 预览、Hable→1280x720→1264x696→动态 Expand，9 次真实 seek；driver `42990ba99da0012cc273874d961291db4960f544d43260cde55fcccf31789118`，renderer `4b3376853e365d7b616150d5bd2beb9c7738e72e81ff7572bbe8ea212ad90d1d`。关闭 R13c，勿重测。
 - R15m 生产进程 exit 0、实际图 PASS，真实 Hable→Resize/Crop→GPU Normalized LUT+Grade→10-bit libass→Vulkan Expand→CUDA HEVC Main10，BT.709 TV、1444x944、1504 帧及 1407 AAC 包；离线使用原始 probe/packet 证据通过修正后的完整 validate，PTS 误差 0、音频 payload 一致。原错误为 Python MIXED 和 SUB 分类遗漏 GRADE_HDR_SUB，同时导致几何、DG 和字幕通用命名判据错误。修正两处分类并增加实际最终 validator 正例及四个负例，本地 self-test 与 35 项 unittest PASS。无生产代码改动。成品 SHA256 `2d4672c444b3e7ca3738f33c79621b6b69af3e6196eba9cd7303ac035f33aed7` 已记录；visual NOT_RUN。唯一下一步：仅补观看既有成品，确认 0.5–2.5s/3.5–6.5s 两条字幕及画面，不重新编码、不复测 R13c。
+
+### N6W9 结项（2026-12-01）
+- 补观看 Results_RL_R15m_Visual_610c961f80b9.zip SHA256 `22534304bacff6b6513be4f899dc0b2498387a2c71909fc28d803f469da4e01d`，ZIP CRC PASS，原始结果 SHA256、成品 SHA256、实机 Commit 与前述证据一致；visual=PASS，encoding=NOT_RUN（未重新编码），r13c=NOT_RETESTED。R15m/R13c 关闭。R15a–m 共 37 条新生产路线已接受。
+- 测试器修正提交 `cd41219d57b48740d10310ad0ef79581cf3bd7cc`，Windows CI [46683143761](https://github.com/rampageX/FilmGrain/actions/runs/46683143761) PASS，完整 Artifact 15506311156 SHA256 `7a739a2e9c22e93c6f1251c5b6513a84b45a9a2462e6714fe2e5ff7f9b054d75`，内部源码归档 GitCommit 与 EXE/driver CI proof、CRC 均一致。此 CI 构建 EXE `f411060c25d044ce1cec75e65c64643d609903b8075fe332d251d5bb832da4e8`，生产源码不变；实机证据仍绑定原 N6W9 EXE，不混淆哈希。
+- R15n 初步 L0：NativeHevcCore 现有 s4ExpandGpuLutSubtitle 仅允许 expandHdrSdr 且无颗粒；原生 SDR 仍受该门槛限制。现有普通 Plate/DG 路线已在颗粒后烧字幕，S4 Plate 直通则无字幕边界，SDR G05d Expand 与 HDR Digital Expand 仍明确排斥字幕。比较 R15m 的 10-bit libass 下载/上传与现有 PlatePtsGuard、G05d ExpandPicture、HDR Digital P010 尾部、SharedOrdinaryTimelineCore；不能直接放开总门槛，否则可能丢字幕或改变 PTS。优先复用已验收顺序，保留原始范围/位深和输出时钟，禁止静默 CPU LUT 回退。下一步完成各路线实际生产图契约与测试分类正反例，确认真实字幕时机后集中交付。资源预算单 GPU 串行、优先已有短素材；不再复测 R15m/R13c。此记录为 L0 初查，不表示候选已实现。
