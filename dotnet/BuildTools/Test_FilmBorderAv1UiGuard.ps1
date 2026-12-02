@@ -52,7 +52,7 @@ public static class R18Audit {
                             Must(args.Contains("av1_nvenc")&&g.Contains("p010le")&&args.Contains("ivf"),"AV1 hardware Main10 + IVF");
                             Must(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"source-clocked border");
                             if(gpu){
-                                Must(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda"),"AV1 S4 Vulkan P010 -> CUDA");
+                                Must(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda")&&!g.Contains("hwdownload"),"AV1 S4 Vulkan P010 -> CUDA without CPU readback");
                                 bool devicePolicy=false;foreach(string arg in args)if(arg.Contains("disable_multiplane=1"))devicePolicy=true;
                                 Must(!args.Contains("-pix_fmt")&&devicePolicy,"AV1 CUDA encoder input/device policy");
                                 Must(((string)Read(req,"ExecutionNotice")).Contains("Vulkan P010 film border -> CUDA"),"AV1 S4 notice");
