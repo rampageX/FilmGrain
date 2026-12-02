@@ -1996,6 +1996,8 @@ public static class RouteRuntimeAdapter {
     static void ConfigureR16b(IDictionary<string,string> s,string route){
         s["FG_HDR_POLICY"]="AUTO";s["FG_GRAIN_ENABLED"]=R16bPlate(route)||R16cDigital(route)?"1":"0";s["FG_GRAIN_ENGINE"]=R16cDigital(route)?"PROCEDURAL":"NATIVE";
         s["FG_LUT_PROCESSING_MODE"]="GPU";s["FG_COLOR_ENABLED"]="0";s["FG_SUBTITLE"]="0";s["FG_SVP_INTERPOLATE"]="0";s["FG_FPS_MODE"]="SOURCE";s["FG_DEINTERLACE"]="OFF";
+        // Use identical naming/strength inputs in L1 and the real runtime adapter.
+        s["FG_GRAIN_PLATE_STRENGTH"]="80";s["FG_PROC_STRENGTH"]="55";
         s.Remove("FG_COLOR_GRADE");s.Remove("FG_COLOR_GRADE_BASE_LUT");
         s["FG_FILM_BORDER_MODE"]=R16bExpand(route)?"CLASSIC_WEAVE":"OFF";s["FG_FILM_BORDER_EXPAND_PX"]=R16bExpand(route)?"48":"0";
         s["FG_FILM_BORDER_AMP"]="1";s["FG_FILM_BORDER_SPEED"]="1";s["FG_FILM_BORDER_FREQUENCY"]="1";
