@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest)
+﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest,[switch]$S4GpuOnly)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -95,6 +95,7 @@ function Test-Signal([string]$Asset,[string]$Kind){
         if($v.field_order -in @('tt','tb','bt','bb')){return $false}
         if($Kind -eq 'sdr'){
             foreach($tag in @($v.color_space,$v.color_primaries,$v.color_transfer)){if($tag -notin @('bt709','unknown','unspecified','',$null)){return $false}}
+            if($S4GpuOnly -and $v.color_range -eq 'pc'){return $false}
             return ($v.color_range -in @('tv','pc','unknown','unspecified','',$null))
         }
         $tr=if($Kind -eq 'pq'){'smpte2084'}else{'arib-std-b67'}
@@ -107,6 +108,7 @@ if(Test-Path -LiteralPath $benchmark -PathType Container){
 }
 $videoCache=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'video.*'} | ForEach-Object {$_.Value})
 $argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proof',$proof)
+if($S4GpuOnly){$argv+=@('--s4-gpu-only')}
 foreach($kind in @('sdr','pq','hlg')){
     try{
         $explicit=Get-Variable -Name $kind -ValueOnly
