@@ -48,8 +48,8 @@ public static class R18Audit {
                         try{
                             var args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
                             string g=args[args.IndexOf("-filter_complex")+1];
-                            Must(args.Contains("av1_nvenc")&&args.Contains("p010le")&&args.Contains("ivf"),"AV1 hardware Main10 + IVF");
                             bool gpu=(signal=="unknown"||signal=="tv"||signal=="pq"||signal=="hlg")&&(mode=="off"||mode=="native");
+                            Must(args.Contains("av1_nvenc")&&g.Contains("p010le")&&args.Contains("ivf"),"AV1 hardware Main10 + IVF");
                             Must(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"source-clocked border");
                             if(gpu){
                                 Must(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda"),"AV1 S4 Vulkan P010 -> CUDA");
