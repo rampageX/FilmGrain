@@ -117,11 +117,11 @@ def make_source(ffmpeg, case_root, kind, input_range, log):
             "-colorspace", "bt2020nc" if hdr else "bt709"]
     run_checked([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                  "-f", "rawvideo", "-pixel_format", pix_fmt,
-                 "-video_size", "%dx%d" % (WIDTH, HEIGHT), "-framerate", str(FPS),
-                 # Rawvideo has no range metadata. Declare its actual range before
-                 # input so FFmpeg does not convert full-range PC codes as TV input.
-                 "-color_range", input_range, "-i", raw, "-frames:v", "1",
-                 "-c:v", "ffv1", "-level", "3", "-pix_fmt", pix_fmt] + tags + [one], log, case_root)
+                 "-video_size", "%dx%d" % (WIDTH, HEIGHT), "-framerate", str(FPS)] +
+                # Rawvideo has no color metadata. Declare all four source tags
+                # before input and again on output to prevent implicit swscale conversion.
+                tags + ["-i", raw, "-frames:v", "1", "-c:v", "ffv1",
+                        "-level", "3", "-pix_fmt", pix_fmt] + tags + [one], log, case_root)
     # The one-frame FFV1 source is already CFR at FPS. Stream-copy the loop
     # so 8-bit TV codes are not shifted by a second swscale encode/rounding pass.
     run_checked([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
