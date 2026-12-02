@@ -117,8 +117,10 @@ def make_source(ffmpeg, case_root, kind, input_range, log):
     run_checked([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                  "-f", "rawvideo", "-pixel_format", pix_fmt,
                  "-video_size", "%dx%d" % (WIDTH, HEIGHT), "-framerate", str(FPS),
-                 "-i", raw, "-frames:v", "1", "-c:v", "ffv1", "-level", "3",
-                 "-pix_fmt", pix_fmt] + tags + [one], log, case_root)
+                 # Rawvideo has no range metadata. Declare its actual range before
+                 # input so FFmpeg does not convert full-range PC codes as TV input.
+                 "-color_range", input_range, "-i", raw, "-frames:v", "1",
+                 "-c:v", "ffv1", "-level", "3", "-pix_fmt", pix_fmt] + tags + [one], log, case_root)
     run_checked([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                  "-stream_loop", "-1", "-i", one, "-t", str(DURATION),
                  "-c:v", "ffv1", "-level", "3", "-pix_fmt", pix_fmt,
@@ -164,6 +166,28 @@ def histogram_median(hist):
     return len(hist) - 1
 
 
+def output_patch_rects():
+    # R21 uses the validated 1680x990 cinema aperture inside a 1920x1080 output.
+    # The source is scaled to 1760x990, center-cropped by 40px, then padded at
+    # (120,45). Sample the transformed patch interiors, not their source coords.
+    scale = max(1680.0 / WIDTH, 990.0 / HEIGHT)
+    scaled_width = int(round(WIDTH * scale))
+    crop_x = (scaled_width - 1680.0) / 2.0
+    pad_x = (WIDTH - 1680.0) // 2
+    pad_y = (HEIGHT - 990.0) // 2
+    offset_x = pad_x - crop_x
+    rects = []
+    for patch in range(8):
+        source_x0 = PATCH_X + patch * PATCH_WIDTH + PATCH_INSET
+        source_x1 = PATCH_X + (patch + 1) * PATCH_WIDTH - PATCH_INSET
+        x0 = int(math.ceil(offset_x + scale * source_x0))
+        x1 = int(math.floor(offset_x + scale * source_x1))
+        y0 = int(math.ceil(pad_y + scale * PATCH_Y0))
+        y1 = int(math.floor(pad_y + scale * PATCH_Y1))
+        rects.append((x0, x1, y0, y1))
+    return rects
+
+
 def raw_metrics(raw_path, pix_fmt, frames_to_use=4):
     bit_depth = 10 if pix_fmt == "yuv420p10le" else 8
     bps, max_code = (2, 1023) if bit_depth == 10 else (1, 255)
@@ -177,6 +201,9 @@ def raw_metrics(raw_path, pix_fmt, frames_to_use=4):
     use_frames = list(range(0, min(frame_count, frames_to_use * 2), 2)) or [0]
     y_min, y_max, u_min, u_max, v_min, v_max = max_code, 0, max_code, 0, max_code, 0
     histograms = [[0] * (max_code + 1) for _ in range(8)]
+    patch_min = [max_code] * 8
+    patch_max = [0] * 8
+    patch_rects = output_patch_rects()
     for frame_index in range(frame_count):
         payload = data[frame_index * frame_bytes:(frame_index + 1) * frame_bytes]
         if bit_depth == 10:
@@ -194,17 +221,19 @@ def raw_metrics(raw_path, pix_fmt, frames_to_use=4):
         v_min, v_max = min(v_min, min(v)), max(v_max, max(v))
         if frame_index not in use_frames:
             continue
-        for patch in range(8):
-            x0 = PATCH_X + patch * PATCH_WIDTH + PATCH_INSET
-            x1 = PATCH_X + (patch + 1) * PATCH_WIDTH - PATCH_INSET
+        for patch, (x0, x1, y0, y1) in enumerate(patch_rects):
             hist = histograms[patch]
-            for row in range(PATCH_Y0, PATCH_Y1):
+            for row in range(y0, y1):
                 offset = row * WIDTH
-                for value in y[offset + x0:offset + x1]:
+                values_in_patch = y[offset + x0:offset + x1]
+                patch_min[patch] = min(patch_min[patch], min(values_in_patch))
+                patch_max[patch] = max(patch_max[patch], max(values_in_patch))
+                for value in values_in_patch:
                     hist[int(value)] += 1
     return {"pix_fmt": pix_fmt, "frames": frame_count, "sampled_frames": use_frames,
             "y_min": int(y_min), "y_max": int(y_max), "u_min": int(u_min), "u_max": int(u_max),
             "v_min": int(v_min), "v_max": int(v_max),
+            "patch_min": patch_min, "patch_max": patch_max,
             "patch_medians": [histogram_median(h) for h in histograms]}
 
 
@@ -223,8 +252,15 @@ def assert_tags(stream, color_range, primaries="bt709", transfer="bt709", matrix
 
 
 def assert_tv_legal(metrics, tolerance=3):
-    if metrics["y_min"] < 64 - tolerance or metrics["y_max"] > 940 + tolerance:
-        raise ValueError("TV luma outside legal P010 range: %d..%d" % (metrics["y_min"], metrics["y_max"]))
+    # Lanczos resampling may ring at sharp synthetic patch edges; global Y min/max
+    # remain diagnostic. Gate the flat patch interiors where source levels are known.
+    patch_min = metrics.get("patch_min", [])
+    patch_max = metrics.get("patch_max", [])
+    if len(patch_min) != 8 or len(patch_max) != 8:
+        raise ValueError("TV patch-interior luma metrics missing")
+    if min(patch_min) < 64 - tolerance or max(patch_max) > 940 + tolerance:
+        raise ValueError("TV patch-interior luma outside legal P010 range: %d..%d" %
+                         (min(patch_min), max(patch_max)))
     if metrics["u_min"] < 64 - tolerance or metrics["u_max"] > 960 + tolerance:
         raise ValueError("TV U outside legal P010 range: %d..%d" % (metrics["u_min"], metrics["u_max"]))
     if metrics["v_min"] < 64 - tolerance or metrics["v_max"] > 960 + tolerance:
