@@ -122,10 +122,11 @@ def make_source(ffmpeg, case_root, kind, input_range, log):
                  # input so FFmpeg does not convert full-range PC codes as TV input.
                  "-color_range", input_range, "-i", raw, "-frames:v", "1",
                  "-c:v", "ffv1", "-level", "3", "-pix_fmt", pix_fmt] + tags + [one], log, case_root)
+    # The one-frame FFV1 source is already CFR at FPS. Stream-copy the loop
+    # so 8-bit TV codes are not shifted by a second swscale encode/rounding pass.
     run_checked([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                 "-stream_loop", "-1", "-i", one, "-t", str(DURATION),
-                 "-c:v", "ffv1", "-level", "3", "-pix_fmt", pix_fmt,
-                 "-r", str(FPS), "-fps_mode", "cfr"] + tags + [source], log, case_root)
+                 "-stream_loop", "-1", "-i", one, "-map", "0:v:0",
+                 "-frames:v", str(FPS * DURATION), "-c:v", "copy"] + tags + [source], log, case_root)
     # FFV1 encoding preserves pixel data but some FFmpeg builds omit primaries/TRC
     # from Matroska stream metadata. Re-mux losslessly to stamp the declared tags.
     remux_source_tags(ffmpeg, source, tags, log, case_root)
