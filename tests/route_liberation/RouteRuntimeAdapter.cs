@@ -1989,7 +1989,7 @@ public static class RouteRuntimeAdapter {
         bool plate=R16bPlate(route),expand=R16bExpand(route);
         HdrRequire((matrix=="smpte170m"||matrix=="bt470bg")&&lut>0&&g.IndexOf(signal,StringComparison.Ordinal)<lut&&g.Contains(signal)&&
             g.Contains(":lut_type=normalized:format=p010le:colorspace="+matrix+":range="+levels+":color_primaries="+prim+":color_trc="+trc)&&
-            !g.Contains("lut3d=")&&!g.Substring(lut).Contains("hwdownload")&&g.EndsWith(",hwupload=derive_device=cuda[vout]",StringComparison.Ordinal)&&
+            !g.Contains("lut3d=")&&!g.Substring(lut).Contains("hwdownload")&&(g.EndsWith(",hwupload=derive_device=cuda[vout]",StringComparison.Ordinal)||(expand&&actual&&g.Contains(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS")&&g.EndsWith("[vout]",StringComparison.Ordinal)))&&
             (blend>=0)==plate&&(!plate||blend>lut)&&av.Contains("hevc_nvenc")&&av.Contains("main10")&&av.Contains("0:a?")&&!av.Contains("-pix_fmt"),
             "R16b source domain LUT, Plate and CUDA transport: "+g);
         HdrRequire(av[av.LastIndexOf("-color_range")+1]==range&&av[av.LastIndexOf("-colorspace")+1]==matrix&&av[av.LastIndexOf("-color_primaries")+1]==prim&&av[av.LastIndexOf("-color_trc")+1]==trc,"R16b output tags");
