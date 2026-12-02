@@ -1363,7 +1363,11 @@ public static class RouteRuntimeAdapter {
                 object stage=null;foreach(object x in (IEnumerable)Read(staticReq,"DirectStages"))if(!String.IsNullOrEmpty((string)Read(x,"PipeProducerArguments")))stage=x;
                 HdrRequire(stage!=null,"AI static producer");
                 ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
-                CheckR17Graph((List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")}),"r20-ai-plate");
+                var staticActual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
+                CheckR17Graph(staticActual,"r20-ai-plate");
+                R17ObservePlate(staticActual,"r20-ai-plate");
+                string observed=staticActual[staticActual.IndexOf("-filter_complex")+1];
+                HdrRequire(observed.Contains(",showinfo@r12in=checksum=0,hwupload[basevk]")&&observed.IndexOf("showinfo@r12in",StringComparison.Ordinal)==observed.LastIndexOf("showinfo@r12in",StringComparison.Ordinal),"AI static actual graph observation");
             }finally{Environment.SetEnvironmentVariable("FGS_R20_STATIC",null);Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{staticReq});}
             state["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";
             Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
@@ -2560,6 +2564,13 @@ public static class RouteRuntimeAdapter {
         Console.WriteLine("PASS HDR SVP Plate + Expand production preparation and guard checks (GPU NOT_RUN)");
     }
     static bool R20Static(string r){return r=="r20-ai-plate"&&Environment.GetEnvironmentVariable("FGS_R20_STATIC")=="1";}
+    static void R17ObservePlate(List<string> actual,string route){
+        int gi=actual.IndexOf("-filter_complex");
+        HdrRequire(gi>=0&&gi+1<actual.Count,"R17 observation graph missing");
+        string boundary=R20Static(route)?",hwupload[basevk]":",hwupload,split=2[basevk][fgsclock]";
+        HdrRequire(actual[gi+1].Split(new[]{boundary},StringSplitOptions.None).Length==2,"R17 unique picture observation boundary");
+        actual[gi+1]=actual[gi+1].Replace(boundary,",showinfo@r12in=checksum=0"+boundary);
+    }
     static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd"||r==HdrSvpPlateExpandRoute||r=="r20-ai-plate";}
     static bool R17Plate(string r){return r=="r17-bob-plate"||R17Svp(r)||r=="r20-ai-plate";}
     static bool R17Svp(string r){return r=="r17-svp-plate"||r==HdrSvpPlateExpandRoute;}
@@ -3366,9 +3377,7 @@ public static class RouteRuntimeAdapter {
                         R17BobRawGate((string)Read(stage,"ToolPath"),(string)Read(req,"WorkingDirectory"),root,actual,reference);
                     }
                     if(r17Plate){
-                        int gi=actual.IndexOf("-filter_complex");const string boundary=",hwupload,split=2[basevk][fgsclock]";
-                        HdrRequire(actual[gi+1].Split(new[]{boundary},StringSplitOptions.None).Length==2,"R17 unique picture observation boundary");
-                        actual[gi+1]=actual[gi+1].Replace(boundary,",showinfo@r12in=checksum=0"+boundary);
+                        R17ObservePlate(actual,expectRoute);
                         Set(stage,"DirectArguments",Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{actual}));
                     }
                     if(r17Hwd){
