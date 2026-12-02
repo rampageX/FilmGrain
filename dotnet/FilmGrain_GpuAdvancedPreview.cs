@@ -966,13 +966,13 @@ namespace FilmGrainStudioPreview
                     state[ColorGrade.StateKey]=config.Get(ColorGrade.ConfigKey);
                     state["FG_SUBTITLE"]=subtitleState.Enabled?"1":"0";
                 }
-                if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer))
-                    throw new ArgumentException(UiText("插帧或反交错外扩要求 HEVC TV SDR：BT.709 支持无颗粒插帧或自动反交错，以及纯 Grain Plate + SVP／自动反交错；BT.601 保持原有限制。","Temporal Expand Canvas requires HEVC TV SDR: BT.709 no-grain supported producers or plain Grain Plate with SVP/automatic bob; BT.601 retains existing limits."));
+                bool preserve;string policyError;
+                if(!TryGetHdrColorPreview(media,out preserve,out policyError))throw new ArgumentException(policyError);
+                if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer,preserve))
+                    throw new ArgumentException(UiText("HEVC NVENC 外扩：BT.709 TV SDR 支持无颗粒插帧或自动反交错，以及纯扫描颗粒搭配 SVP 或自动反交错。BT.601 TV SDR 支持无颗粒自动反交错。保留 PQ／HLG HDR（TV 范围）时，支持高位深 OpenSVPFlow 搭配纯扫描颗粒。",FilmBorderEncodingCore.TemporalExpandRequirement));
                 CinematicFramePlan frame;
                 ResizePlan resize;
                 string reason;
-                bool preserve;string policyError;
-                if(!TryGetHdrColorPreview(media,out preserve,out policyError))throw new ArgumentException(policyError);
                 if(!CinematicFrameCore.TryBuild(media,state,out frame,out reason) ||
                     !ResizeCore.TryBuild(media,state,frame,out resize,out reason,media.IsHdr&&preserve))
                     throw new ArgumentException(reason);

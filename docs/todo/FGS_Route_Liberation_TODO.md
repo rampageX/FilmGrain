@@ -6,6 +6,8 @@
 
 - [x] R17 集中代表性验收完成：Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand、普通 SDR S4 源硬解。其余未验收组合仍保留约束。
 - [x] R18 首轮 AV1 胶片边框集成与集中实机验收完成：RTX 4080 / Driver 617.14，13/13 生产路线及人工画面 PASS；覆盖 SDR/PQ/HLG、Overlay/Expand Canvas、metadata grain、Digital Grain、FGSIM、HDR Preserve/→SDR、MKV/MP4。结果 ZIP `Results_RL_R18_369e5fb3c74a.zip`，生产 Commit `9ef36bd63e35285cb7a131f6f058d8999214feb7`，EXE SHA256 `2EBEB917BB6B49C71A96204D1739C99BA6A8FF4087C6C161EBB892E676196641`。 AV1 metadata grain 对整个解码画面生效（含边框）；像素颗粒在边框前完成。首轮边框在 P010 路线 CPU 合成，日志明确标注 CPU readback/compositor 成本。PC HDR、BT.601、隔行/temporal、AV1 Copy/SVT 不在首轮解限范围。Windows CI：[L0–L2 #46844962067](https://github.com/rampageX/FilmGrain/actions/runs/46844962067)，启动器参数修复 CI：[ #46847399045](https://github.com/rampageX/FilmGrain/actions/runs/46847399045).
+- [ ] R19 候选：保留 TV PQ/HLG HDR 的 HEVC NVENC，逐行高位深 OpenSVPFlow → 扫描 Grain Plate → GPU 外扩边框。复用 R17 的独立边框时钟、精确中心画面复制和原音轨时间轴，保留 10-bit BT.2020 PQ/HLG 输出。适用条件与既有 SVP 输入及 GPU 互通能力一致，纯 Plate 不混用缩放、裁剪、LUT、调色、预处理或烧录字幕。PC HDR、HDR→SDR、隔行 HDR 和其它插帧引擎继续按既有路线处理。
+  - 基线为 v5.1.15 生产提交 `ca681aa4fc19` 与仅更新 TODO 的 `9e6e9b3702ee`。Windows CI 核对真实生产计划及原音轨绑定。实机单卡串行，优先既有短片，PQ 通过客观验收及画面确认后再跑 HLG；未通过的项目保留证据。下一步为 R19 Windows CI 及 GPU 验收。
 - [ ] 其他项目依第 2 节实际优先级，不重复已验收路线，不重启无收益的旧实验。
 
 ## 2. 剩余审查与延期
