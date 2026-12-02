@@ -30,6 +30,30 @@ class R21PixelOracleTests(unittest.TestCase):
             r21.expected_source_tags("ai", "tv"),
             ("tv", "bt709", "bt709", "bt709"))
 
+    def test_raw_fixture_declares_range_before_input(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / "run.log"
+            calls = []
+
+            def fake_run(args, _log, _cwd):
+                calls.append(list(args))
+                Path(args[-1]).write_bytes(b"encoded")
+
+            with patch.object(r21, "run_checked", side_effect=fake_run):
+                r21.make_source("ffmpeg.exe", root, "hdr", "pc", log)
+
+            raw_command = calls[0]
+            self.assertLess(raw_command.index("-color_range"), raw_command.index("-i"))
+            self.assertEqual(raw_command[raw_command.index("-color_range") + 1], "pc")
+            self.assertEqual(raw_command[raw_command.index("-i") - 1], "pc")
+
+    def test_output_patch_rects_follow_1680x990_overlay_aperture(self):
+        rects = r21.output_patch_rects()
+        self.assertEqual(rects[0], (255, 382, 192, 888))
+        self.assertEqual(rects[-1], (1538, 1665, 192, 888))
+        self.assertEqual(len(rects), 8)
+
     def test_source_tag_remux_uses_stream_copy_and_explicit_tags(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -56,7 +80,8 @@ class R21PixelOracleTests(unittest.TestCase):
 
     def test_pair_gates_reject_level_mismatch(self):
         hdr_pc = {"patch_medians": [64, 100, 180, 300, 500, 650, 800, 900],
-                  "y_min": 64, "y_max": 920, "u_min": 64, "u_max": 960, "v_min": 64, "v_max": 960}
+                  "patch_min": [64] * 8, "patch_max": [920] * 8,
+                  "y_min": 23, "y_max": 988, "u_min": 64, "u_max": 960, "v_min": 64, "v_max": 960}
         hdr_tv = dict(hdr_pc, patch_medians=list(hdr_pc["patch_medians"]))
         self.assertEqual(r21.validate_hdr_pair(hdr_pc, hdr_tv)["gate"], "PASS")
         hdr_tv["patch_medians"][-1] += 20
@@ -66,9 +91,14 @@ class R21PixelOracleTests(unittest.TestCase):
         ai_pc = {"patch_medians": [0, 30, 120, 250, 510, 760, 960, 1023],
                  "y_min": 0, "y_max": 1023, "u_min": 0, "u_max": 1023, "v_min": 0, "v_max": 1023}
         ai_tv = {"patch_medians": [64, 90, 167, 278, 501, 716, 887, 940],
-                 "y_min": 64, "y_max": 940, "u_min": 64, "u_max": 960, "v_min": 64, "v_max": 960}
+                 "patch_min": [64] * 8, "patch_max": [940] * 8,
+                 "y_min": 23, "y_max": 988, "u_min": 64, "u_max": 960, "v_min": 64, "v_max": 960}
         self.assertEqual(r21.validate_ai_pair(ai_pc, ai_tv)["gate"], "PASS")
         ai_tv["patch_medians"][-1] = 880
+        with self.assertRaises(ValueError):
+            r21.validate_ai_pair(ai_pc, ai_tv)
+        ai_tv["patch_medians"][-1] = 940
+        ai_tv["patch_min"][0] = 40
         with self.assertRaises(ValueError):
             r21.validate_ai_pair(ai_pc, ai_tv)
 
