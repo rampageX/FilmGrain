@@ -25,6 +25,14 @@ GROUPS = (
     ("hlg", ("r18-hdr-hlg-expand-off","r18-hdr-hlg-overlay-native")),
     ("pq", ("r18-hdr-pq-convert-expand-off","r18-hdr-pq-convert-overlay-digital")),
 )
+S4_GPU_GROUPS = (
+    ("sdr", ("r18-s4-sdr-overlay-off","r18-s4-sdr-overlay-native")),
+    ("sdr", ("r18-s4-sdr-expand-off","r18-s4-sdr-expand-native")),
+    ("pq", ("r18-s4-hdr-pq-overlay-off",)),
+    ("pq", ("r18-s4-hdr-pq-expand-native",)),
+    ("hlg", ("r18-s4-hdr-hlg-expand-off",)),
+    ("hlg", ("r18-s4-hdr-hlg-overlay-native",)),
+)
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -101,21 +109,25 @@ def validate(route,kind,before,after,sp,dp,name,log):
     return {"geometry":"PASS","signal":"PASS","frames":"PASS","packet_timeline":"PASS","max_relative_pts_error_seconds":float(worst),"audio":audio}
 
 def self_test():
-    for kind,routes in GROUPS:
-        for r in routes:
-            name="in_AV1_FAST_VBR20000"+("" if r.endswith("-off") else "_GS_TEST")+"_FILMCLASSIC35D"+("_EXPNAT.mp4" if "-expand-" in r else ".mkv")
-            check_name(r,name)
-            try:check_name(r,name.replace("_FILMCLASSIC35D",""))
-            except ValueError:pass
-            else:raise AssertionError("missing name guard")
+    for groups in (GROUPS,S4_GPU_GROUPS):
+        for kind,routes in groups:
+            for r in routes:
+                name="in_AV1_FAST_VBR20000"+("" if r.endswith("-off") else "_GS_TEST")+"_FILMCLASSIC35D"+("_EXPNAT.mp4" if "-expand-" in r else ".mkv")
+                check_name(r,name)
+                try:check_name(r,name.replace("_FILMCLASSIC35D",""))
+                except ValueError:pass
+                else:raise AssertionError("missing name guard")
     assert len({r for _,rs in GROUPS for r in rs})==13
-    print("PASS R18 independent group and name dispatch; GPU NOT_RUN")
+    assert len({r for _,rs in S4_GPU_GROUPS for r in rs})==8
+    print("PASS R18 and R18 S4 GPU independent group/name dispatch; GPU NOT_RUN")
 
 def source_clip(source,kind,root,ffmpeg,ffprobe):
     if source is None:raise ValueError("source not selected")
     source=source.resolve(strict=True)
     info=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_format","-show_streams","-of","json",str(source)],capture_output=True,check=True,timeout=30).stdout)
     signal(sm.video(info),kind)
+    if getattr(source_clip,"s4_gpu_only",False) and kind=="sdr" and sm.sdr_grade_range(sm.video(info))!="tv":
+        raise ValueError("AV1 S4 GPU SDR route requires effective BT.709 TV range")
     if sm.video(info).get("field_order") in FIELDS:raise ValueError("R18 temporal border is outside this acceptance")
     original=source
     if float(info["format"]["duration"])>12:
@@ -124,11 +136,15 @@ def source_clip(source,kind,root,ffmpeg,ffprobe):
     return source,before,packets(source,ffprobe),original
 
 def main():
+    source_clip.s4_gpu_only=False
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("candidate","ffmpeg","out","proof","sdr","pq","hlg","grav","fgsim"):p.add_argument("--"+k,type=Path)
     p.add_argument("--self-test",action="store_true")
+    p.add_argument("--s4-gpu-only",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
+    groups=S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
+    source_clip.s4_gpu_only=a.s4_gpu_only
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("runtime paths required")
     root=a.out.resolve()/("Results_RL_R18_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
     summary={"schema":1,"status":"FAIL","visual":"NOT_RUN","cases":[]};cancel=threading.Event()
@@ -136,10 +152,10 @@ def main():
         exe=a.candidate.resolve(strict=True);ffmpeg=a.ffmpeg.resolve(strict=True);ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
         proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="ascii").splitlines() if "=" in line)
         if rb.sha256(exe)!=proof.get("ExecutableSHA256","").lower():raise ValueError("EXE SHA256 mismatch")
-        summary["commit"]=proof["GitCommit"];shutil.copy2(a.proof,root/"CI_PROOF.txt")
+        summary["commit"]=proof["GitCommit"];summary["mode"]="R18 S4 GPU" if a.s4_gpu_only else "R18 full";shutil.copy2(a.proof,root/"CI_PROOF.txt")
         summary["hashes"]={k:rb.sha256(v) for k,v in (("exe",exe),("ffmpeg",ffmpeg),("ffprobe",ffprobe),("adapter",rb.HERE/"RouteRuntimeAdapter.cs"))}
         sources={};errors={}
-        for kind,routes in GROUPS:
+        for kind,routes in groups:
             gate=True
             for route in routes:
                 row={"route":route,"status":"NOT_RUN","visual":"NOT_RUN"};summary["cases"].append(row)
@@ -190,7 +206,7 @@ def main():
     finally:
         write(root/"summary.json",summary);archive=root.with_suffix(".zip")
         with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
-            for folder in [root]+[root/r for _,rs in GROUPS for r in rs]:
+            for folder in [root]+[root/r for _,rs in groups for r in rs]:
                 if folder.is_dir():
                     for f in folder.iterdir():
                         if f.is_file() and f.suffix in (".json",".log",".txt"):z.write(f,f.relative_to(root))
