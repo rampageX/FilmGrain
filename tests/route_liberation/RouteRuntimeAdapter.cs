@@ -1378,7 +1378,12 @@ public static class RouteRuntimeAdapter {
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&
             (route==HdrSvpPlateExpandRoute||seconds<=(route=="r14-pal-bob"?60.0:12.0));
     }
+    static bool UsesR01HdrConvertObserver(string route)
+    { return route=="hdr-direct"||route=="hdr-existing"; }
+
     public static void SelfTest(string exe){
+        HdrRequire(UsesR01HdrConvertObserver("hdr-direct")&&UsesR01HdrConvertObserver("hdr-existing")&&
+            !UsesR01HdrConvertObserver(HdrSvpPlateExpandRoute),"HDR conversion observer route dispatch");
         R17NameSelfTest();
         R17ClockDiagContract();
         R17TraceSelfTest();
@@ -2645,7 +2650,7 @@ public static class RouteRuntimeAdapter {
         bool av1Grade=expectRoute.StartsWith("r04-av1-grade-")||expectRoute.StartsWith("r04-av1-hdr-grade-")||expectRoute.StartsWith("r04-av1-hdr-resize-grade-");
         bool gradeDigital=expectRoute=="r04-hevc-grade"||expectRoute=="r04-hdr-grade-fruc"||av1Grade;
         if(r04&&(!String.IsNullOrEmpty(plate)||gradeDigital==String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital asset mismatch");
-        bool hdr=hdrSvpPlate||r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||expectRoute=="hdr-direct"||expectRoute=="hdr-existing"||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
+        bool hdr=hdrSvpPlate||r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||UsesR01HdrConvertObserver(expectRoute)||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         string gradeDefaults=gradeDigital&&!hdrDigital?SdrGradeDefaults(media):"";
         string gradeRange=gradeDigital&&!hdrDigital?SdrGradeRange(media):"tv";
@@ -3424,7 +3429,7 @@ public static class RouteRuntimeAdapter {
                     Console.WriteLine("[RL R16a] source-domain GPU graph and four-frame CPU reference PASS");
                 }
             }
-            if(hdr&&!r18&&!r13Hdr&&!r03&&!hdrDigital&&!r09&&!r10&&!r11){
+            if(UsesR01HdrConvertObserver(expectRoute)){
                 // HDR graph is built by the existing worker preparation, not the initial plan.
                 // Wrap that exact delegate once so a mismatched route stops before NVENC.
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
