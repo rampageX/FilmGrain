@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest,[switch]$S4GpuOnly)
+﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest,[switch]$S4GpuOnly,[switch]$S4PqOverlayOnly)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -68,6 +68,7 @@ function Resolve-Asset([string]$Key,[string]$Explicit,[string[]]$Defaults,[scrip
         }
     }finally{$d.Dispose()}
 }
+if($S4PqOverlayOnly){$S4GpuOnly=$true}
 $candidateName=if($S4GpuOnly){'FilmGrain_Studio_RL_R18_S4_T8K4.exe'}else{'FilmGrain_Studio_RL_R18_T8K4.exe'}
 $proofName=if($S4GpuOnly){'RL_R18_S4_CI_PROOF.txt'}else{'RL_R18_CI_PROOF.txt'}
 $candidate=Join-Path $here $candidateName
@@ -114,6 +115,7 @@ if(Test-Path -LiteralPath $benchmark -PathType Container){
 $videoCache=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'video.*'} | ForEach-Object {$_.Value})
 $argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proof',$proof)
 if($S4GpuOnly){$argv+=@('--s4-gpu-only')}
+if($S4PqOverlayOnly){$argv+=@('--s4-pq-overlay-only')}
 $videoEnv=@{}
 foreach($kind in @('sdr','pq','hlg')){
     $varName='FGS_R18_'+$kind.ToUpperInvariant()
