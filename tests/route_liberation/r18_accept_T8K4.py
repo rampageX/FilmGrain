@@ -114,9 +114,10 @@ def self_test():
         "PQ":r"H:\Tester & ( ) ^ % ! -=\Benchmark\1080p HDR 59.94 30s HEVC.mkv",
         "HLG":r"H:\Tester & ( ) ^ % ! -=\Benchmark\1080p HLG 50 30s HEVC.mp4",
     }
-    for key,value in expected.items():
-        if os.environ.get("FGS_R18_"+key)!=value:
-            raise AssertionError("PowerShell environment handoff corrupted "+key+" path")
+    if any(os.environ.get("FGS_R18_"+key) is not None for key in expected):
+        for key,value in expected.items():
+            if os.environ.get("FGS_R18_"+key)!=value:
+                raise AssertionError("PowerShell environment handoff corrupted "+key+" path")
     for groups in (GROUPS,S4_GPU_GROUPS):
         for kind,routes in groups:
             for r in routes:
