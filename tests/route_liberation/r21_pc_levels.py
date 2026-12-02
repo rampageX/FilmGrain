@@ -354,7 +354,7 @@ def run(args):
     result_dir.mkdir(parents=True, exist_ok=False)
     log = result_dir / "run.log"
     summary = {"schema": 1, "label": "RL-R21 PQ PC->SDR Overlay and SDR PC->NVEncC AI Overlay pixel levels",
-               "status": "RUNNING", "visual": "NOT_RUN", "gpu": "ATTEMPTED",
+               "status": "RUNNING", "visual": "NOT_RUN", "gpu": "NOT_STARTED",
                "production_exe_sha256": sha256(exe), "ffmpeg_sha256": sha256(ffmpeg),
                "nvenc_directory": str(nvenc), "cases": {}, "error": None}
     try:
@@ -373,6 +373,7 @@ def run(args):
             summary["cases"][route] = {"status": "SOURCE_PASS", "input": source.name,
                                        "input_sha256": sha256(source), "input_tags": source_stream}
 
+        summary["gpu"] = "ATTEMPTED"
         for route, kind, input_range in ROUTES:
             case_root = result_dir / route
             try:
