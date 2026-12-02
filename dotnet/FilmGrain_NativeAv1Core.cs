@@ -471,7 +471,7 @@ namespace FilmGrainStudioPreview
             request.OutputFiles = new List<string> { output };
             
             request.TemporaryFiles = metadataGrain ? new List<string> { cleanIvf, grainIvf } : new List<string> { cleanIvf };
-            request.TemporaryFiles.AddRange(borderTemporary);
+            foreach(string path in borderTemporary)request.TemporaryFiles.Add(path);
             if(digitalDirect)request.TemporaryFiles.Add(digitalHookPath);
             if(digitalCubePath.Length>0)request.TemporaryFiles.Add(digitalCubePath);
             if (needsHdrWorkfile || separateDeint) request.TemporaryFiles.Add(hdrWorkfile);
