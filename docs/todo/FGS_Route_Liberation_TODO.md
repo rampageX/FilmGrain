@@ -20,12 +20,12 @@
 | A02/A03/A07/A09 | BT.601 独立 GPU LUT、Plate/DG、字幕、Expand 组合和四档预览已完成。BT.601 Color Grade 的源域 RGB/OKLab 模型与 FRUC 源域 GPU LUT 的 NV12 中间像素验证明确 Deferred；保留现有生产行为。其他 FRUC PC/未知标签按实际中间信号审查。 |
 | A05/A08/A10/A11/E06 | 实际未实现的格式、混合效果、硬解与设备交接；保留已验收代表性路线。HDR Preserve 10-bit DG GPU R08 因像素/吞吐拒绝，保留 CPU luma 优化。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | R21 正在分别验收 PC PQ→SDR Overlay 与 PC SDR→NVEncC AI Overlay 的真实输出像素电平；各自使用等效 TV Range 对照输入，验证 range 归一化、P010 legal range 和输出 VUI。普通 PC HLG Overlay 等仅在必要新用例补证。已关闭的 PC/BT.601 预览及 UI 不重审。 |
-| B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；其他有实际价值的 Classic、NVEncC AI + Plate 组合保留约束；R19/R20 已验收组合见第 1 节。HDR temporal 组合按用户确认从后续开发/实机范围移除，不做全排列。已验收 R12–R17 不重测。 |
+| B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；R19/R20 已验收组合见第 1 节。HDR OpenSVPFlow/FRUC temporal 组合按用户决定无限期 Deferred，不做全排列；NVEncC AI FrameGen 是唯一优先插帧引擎，R21 后优先审查 HDR PQ/HLG AI 与 Plate、S4 Overlay/Expand、LUT/色彩处理的实际组合，按真实处理图分组，不做全排列。NVEncC 维持用户当前已验证版本，不主动升级 9.43。已验收 R12–R17 不重测。 |
 | B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
 | B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
 | C06/D01–D07/E03 | AV1 源颗粒替换＋插帧、非 MOV/MP4 容器直接封装/替换、未验收 HDR/颗粒/硬解组合、高级替换预览。 |
-| C05/D08 | HDR AI＋FGSIM、SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
+| C05/D08 | HDR NVEncC AI＋FGSIM 组合 Deferred；这不影响标准 HDR NVEncC AI + Plate/Overlay/Expand/LUT 混合路线的优先级。SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
 
 ## 3. 已关闭与历史证据
 
