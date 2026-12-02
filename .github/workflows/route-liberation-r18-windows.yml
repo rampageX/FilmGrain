@@ -1,0 +1,50 @@
+name: FGS Route Liberation R18 Windows
+on:
+  push:
+    branches:
+      - test/route-liberation-r18
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build production core
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: Existing Digital Grain production contracts
+        shell: powershell
+        run: |
+          & .\dotnet\BuildTools\Test_G05d_DigitalGrain.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: R18 AV1 production plan contracts
+        shell: powershell
+        run: |
+          & .\dotnet\BuildTools\Test_FilmBorderAv1UiGuard.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Runner regressions
+        shell: cmd
+        run: python -m unittest discover -s tests/route_liberation -p test_*.py -v
+      - name: Prepare matching executable and source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          git archive --format=zip --output=FGS_RL_R18_Full_Source.zip HEAD
+          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
+          $hash=(Get-FileHash -LiteralPath FilmGrain_Studio.exe -Algorithm SHA256).Hash
+          $src=(Get-FileHash -LiteralPath FGS_RL_R18_Full_Source.zip -Algorithm SHA256).Hash
+          @(('GitCommit='+$env:GITHUB_SHA),('ExecutableSHA256='+$hash),('SourceSHA256='+$src),'Status=R18 L2; GPU NOT_RUN') | Set-Content -LiteralPath RL_R18_CI_PROOF.txt -Encoding Ascii
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_RL_R18_T8K4.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RL_R18_T8K4_CI
+          path: |
+            FGS_RL_R18_Full_Source.zip
+            FilmGrain_Studio_RL_R18_T8K4.exe
+            RL_R18_CI_PROOF.txt
+          if-no-files-found: error
+          retention-days: 14
