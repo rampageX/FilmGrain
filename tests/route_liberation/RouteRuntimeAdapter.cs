@@ -596,6 +596,8 @@ public static class RouteRuntimeAdapter {
                     object req=Read(plan[5],"ExecutionRequest");
                     try{
                         var av=(IList<string>)Read(req,"PixelGrainEncodeArguments");CheckR16bGraph(av,route,m,false);
+                        // Match the actual outer production preparation binding, including ordinary non-Expand Plate.
+                        Static("SharedInputTimelineCore","Bind",5).Invoke(null,new object[]{req,input,Path.Combine(root,"ffprobe.exe"),m,false});
                         var stages=(IList)Read(req,"DirectStages");HdrRequire(stages.Count==1&&(bool)Read(stages[0],"OrdinaryTimelineBound"),"R16b bound timeline");
                         foreach(double delay in new[]{0.0,0.32}){
                             var actual=(List<string>)Static("SharedOrdinaryTimelineCore","Build",4).Invoke(null,new object[]{av,input,0.08,delay});
