@@ -3178,7 +3178,7 @@ public static class RouteRuntimeAdapter {
                     string g=command[command.IndexOf("-filter_complex")+1];
                     HdrRequire(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"R18 source-clocked border");
                     if(r18Gpu){
-                        HdrRequire(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda")&&!command.Contains("-pix_fmt"),"R18 AV1 S4 Vulkan P010 -> CUDA hardware frames");
+                        HdrRequire(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda")&&!g.Contains("hwdownload")&&!command.Contains("-pix_fmt"),"R18 AV1 S4 Vulkan P010 -> CUDA without CPU readback");
                         HdrRequire(g.Contains("[fgs_expand_input]")==false,"R18 S4 GPU path must not enter CPU Expand compositor");
                     }else{
                         HdrRequire(g.Contains("[fgsfilm_src]"),"R18 CPU picture boundary");
