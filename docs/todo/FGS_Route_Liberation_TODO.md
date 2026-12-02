@@ -7,13 +7,14 @@
 - [x] **R15m（B08/A11/B04）**：HDR→SDR Hable→Resize/Crop→GPU Normalized LUT+Color Grade→10-bit libass→P010 Vulkan 动态外扩→CUDA HEVC。N6W9 真实编码、客观后置核验、两段字幕及人工画质均 PASS；见下方证据。无颗粒、无 CPU LUT 回退。旧候选和误分派故障已经解决，不重复编码。
 - [x] **R13c 高级 GPU 预览 UI**：HDR→SDR+Resize/Crop+动态 Expand，真实初帧、色彩、电平、几何及 9 次 seek 均 PASS，不重复编码或 UI。
 - [x] **R15n（B08/B04/A11）**：原生有效 BT.709 TV SDR 的 GPU Normalized LUT、LUT+Grain Plate、LUT+Digital Grain 后烧录字幕再 Expand，三条真实生产路线及人工画质 PASS。缺 matrix 的源文件按 BT.709 处理，见下方证据。
-- [ ] **下一组 R16（A02/A07/A09，L0）**：审查 BT.601 源域 GPU Normalized LUT。先验证实际 source/output signal 与 CPU LUT、已验收 BT.601 预览及外扩的对应关系；不把 BT.709 固定输出直接套给 BT.601，不顺手修改 Grade 或其他混合路径。已验收项目不重测。
+- [x] **R16a（A02/A07）**：BT.601 独立 GPU Normalized LUT，NTSC TV 8-bit、PAL PC 10-bit 实机及人工画质 PASS；源域标签、SAR、PTS 保留，Vulkan→CUDA→NVENC 直通，与 CPU 参考色块最大偏差 1 code。见下方证据。
+- [ ] **R16b（A02/A07/A09，L0）**：审查 BT.601 GPU LUT+Plate 和 GPU LUT+Expand 的源域、色彩与范围一致性；对照已验收 R16a 及现有 BT.601 Plate/Expand 图，核对每个硬编码 BT.709 调用点。仅对证据支持的组合集中开发，不扩大 FRUC 或 Grade 的准入，不重测 R16a。
 
 ## 2. 按实际收益和证据安排的剩余审查
 
 | 项目 | 当前边界 / 下一步 |
 |---|---|
-| A02/A03/A07/A09 | BT.601 GPU Normalized LUT（不是已经通过的 CPU LUT）；FRUC PC/未知标签及其它色彩域，按实际中间信号验证。PC/TV BT.709、已验收 HDR/FRUC/Plate 不重测。 |
+| A02/A03/A07/A09 | BT.601 独立 GPU Normalized LUT 已通过 R16a；Plate/Expand 等混合路线、FRUC PC/未知标签及其它色彩域，按实际中间信号验证。PC/TV BT.709、已验收 HDR/FRUC/Plate 不重测。 |
 | A05/A08/A10/A11/E06 | 仅剩实际未实现的格式、混合效果、硬解和设备交接组合；R04–R15 已验收的代表性路线保留。HDR Preserve 10-bit Digital Grain GPU 候选 R08 因像素/吞吐拒绝，保留 CPU luma 优化，不重启旧研究。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | 记录原有实机/视觉/UI 边界：PC PQ 转 SDR Overlay/AI 有 L3 标签证据但旧单独电平视觉未确认；普通 PC HLG Overlay、其它高位深/显示组合仅在有必要的新用例时补证。既有 PC/BT.601 预览、UI 预判不得重新审计已关闭部分。 |
 | B04/B05/B06/B07/B08 | R12–R15n 已有自动 Bob、SVP/NVEncC AI、PC/TV/BT.601、HDR Preserve/转换、几何、CPU/GPU LUT、Grade、Plate/DG 和 CPU 字幕、HDR→SDR GPU LUT＋字幕及原生有效 BT.709 TV SDR GPU LUT/Plate/DG＋字幕等具体证据。剩余 Classic Overlay 混合效果、时间序列＋颗粒/Plate、其他色彩域的 GPU LUT/颗粒＋字幕及非 BT.709 Color Grade，按真实顺序分组。 |
@@ -63,3 +64,7 @@
 - L0: reuse validated source signal and RGB LUT reference. Local FFmpeg generated short NTSC TV 8-bit and PAL PC 10-bit color-patch fixtures and four-frame CPU references with matching signal tags; no GPU claim. L1/L2 pending CI; L3 controlled real GPU encode, four-frame actual graph sample versus CPU reference, packet/SAR/tag checks and visual acceptance. No additional real source selection required. Patch 8-code screen and 50dB PSNR review are diagnostic only, not production admission thresholds.
 
 - H6K3 Windows CI [46790325346](https://github.com/rampageX/FilmGrain/actions/runs/46790325346) PASS, production/test commit `418b1dcdd8c2e19f7e9aaa767db5322c8fae6242`; first CI 46790172467 failed only at test adapter IList.LastIndexOf compilation, corrected with concrete List. 35 runner unit tests, independent signal/fixture/patch tests, existing reflection contracts and R16a actual HEVC graph contracts PASS. Complete artifact 15560897788 SHA256 `2bd1e1c4fd3c6df5e94083a4a4f874336bbc69b94b6a395d4a3ff29884af4380`; EXE `3626d5d9c5976c6d6142cc53830448bea2bf5b939343817813013127b57df869`; full source `7a3c1158c45b08b08e89e0ceb83f5b26cd3b4c40fc4bc47ed77def062208de23`. Outer/inner ZIP CRC, archive commit, EXE proof, launcher/script equality, BOM and local extracted-source unit tests verified. Lightweight package 828188 bytes, SHA256 `1220cbde25966d84518e8da925dc3311a58fb2b8b1c25057b782d498a926a4e6`. L3 GPU/visual NOT_RUN. Next: one R16a test launch, automatic NTSC TV and PAL PC fixtures and CPU/GPU comparison; return single Results ZIP. No accepted R15 re-test.
+
+### R16a H6K3 实机结项（2026-12-02）
+- `Results_RL_R16a_9cf810a233f8.zip` SHA256 `21994e0d2e4f9d7a53e6b73ce469f4e4333042c6e9f37fc9d51eb492997fb9f2`，外/内 ZIP CRC PASS，Commit/EXE 与 CI proof 匹配。T600 实机，两组实际生产图 GPU_NORMALIZED_DIRECT，外层 visual PASS，均输出 HEVC Main10、100 帧、PTS 误差0。NTSC 720×480 TV 8-bit→10-bit，SMPTE170M 三标签、SAR 8:9、188 PCM 音频帧及音频包哈希保留；PAL 720×576 PC 10-bit，BT.470BG matrix/primaries、BT.709 transfer、SAR 16:15，无音轨。四帧 GPU/CPU参考平均 PSNR 51.698225/50.571298 dB，色块均值最大差均为1个10-bit code；输出 SHA256 `aca5ab77e2aae319c00d3aa7e86f01fbd96aa72bb0707e9e4a6ab12ee6d03a37` / `f41e20fd18121a2c487a680faf2700499f8459cdbd29d53042b49d9785d2a143`。关闭独立 LUT；预览显示转换有代码契约但本轮没有真实 UI 验收，不能计作新 UI PASS。
+- 下一步 R16b L0：比较现有 BT.601 Plate/Expand 源域的实际合成及标签与独立 GPU LUT。单 GPU 串行，使用已验证的短色彩夹具，复用 CPU 参考，仅对必要的新混合路线集中实机验收。尚无 R16b 生产改动。
