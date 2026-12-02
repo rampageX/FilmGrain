@@ -2889,7 +2889,7 @@ public static class RouteRuntimeAdapter {
                 if(source601){
                     string levels=expectedRange=="pc"?"full":"limited";
                     HdrRequire(graph.Contains("lut_type=normalized:format=p010le:colorspace="+expectedMatrix+":range="+levels+":color_primaries="+expectedPrim+":color_trc="+expectedTrc)&&
-                        args[args.LastIndexOf("-color_range")+1]==expectedRange&&args[args.LastIndexOf("-colorspace")+1]==expectedMatrix&&args[args.LastIndexOf("-color_primaries")+1]==expectedPrim&&args[args.LastIndexOf("-color_trc")+1]==expectedTrc,"R16a real source-domain graph and labels");
+                        args[new List<string>(args).LastIndexOf("-color_range")+1]==expectedRange&&args[new List<string>(args).LastIndexOf("-colorspace")+1]==expectedMatrix&&args[new List<string>(args).LastIndexOf("-color_primaries")+1]==expectedPrim&&args[new List<string>(args).LastIndexOf("-color_trc")+1]==expectedTrc,"R16a real source-domain graph and labels");
                 }
                 sampleArgs.AddRange(sampleTail);sampleArgs.Add(Path.Combine(root,"lut_sample.mkv"));
                 int tagged=0;
