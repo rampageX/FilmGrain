@@ -88,7 +88,11 @@ function Test-Signal([string]$Asset,[bool]$FieldRequired){
         foreach($tag in @($v.color_space,$v.color_primaries,$v.color_transfer)){if($tag -notin @('bt709','unknown','unspecified','',$null)){return $false}}
         if($v.color_range -notin @('tv','unknown','unspecified','',$null) -or $v.pix_fmt -like 'yuvj*'){return $false}
         if($v.pix_fmt -match '(p(10|12|14|16)|p0(10|12|16)|48|64|f32|f16)'){return $false}
-        if($UntaggedStatic -and -not (@($v.color_space,$v.color_primaries,$v.color_transfer) | Where-Object {$_ -in @('unknown','unspecified','',$null)})){return $false}
+        if($UntaggedStatic){
+            $missingTag=$false
+            foreach($tag in @($v.color_space,$v.color_primaries,$v.color_transfer)){if($tag -in @('unknown','unspecified','',$null)){$missingTag=$true}}
+            if(-not $missingTag){return $false}
+        }
         $isField=$v.field_order -in @('tt','tb','bt','bb')
         return ($isField -eq $FieldRequired)
     }catch{return $false}
