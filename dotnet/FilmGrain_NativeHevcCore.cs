@@ -1533,7 +1533,7 @@ namespace FilmGrainStudioPreview
         private static readonly Dictionary<string,bool> hostImageCopyOptionCache =
             new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
 
-        private static bool SupportsHostImageCopyOption(string ffmpeg)
+        internal static bool SupportsHostImageCopyOption(string ffmpeg)
         {
             // Run only for S4 GPU borders; cache by executable stamp and selected GPU.
             string key = HardwareCapabilityCore.ToolStamp(ffmpeg) + "|" + VulkanDevicePolicy.DeviceName;
