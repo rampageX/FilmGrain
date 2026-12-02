@@ -34,3 +34,8 @@
 ## 4. 开工与交付
 
 开工先读 master 的 AGENTS.md、本 TODO 和当前相关源码，核对 HEAD 与正式 Release/CI 产物。统一按 L0–L3 风险分组，集中开发、集中实机；只在首次同窗交付完整源码，其余仅变更 EXE 和脚本，测试器问题仅补丁或离线复验。禁止自动创建分支、PR、Release，需用户明确授权；Windows CI 主动验证。不重复已接受的编码/UI。使用实际生产命名及外层时间轴绑定正反例，不能以编译或模拟替代实机。证据保留固定 Git 历史；活跃卡只维护剩余工作。
+
+## R17 集中候选
+
+- 已授权 test/route-liberation-r17 与 Windows CI；基线 12662d50120bdc3fba8fd1f19ed64d6cf21b5e22 为 R17a，CI 46816687991 L2 PASS，Artifact 15574110949（已下载核对 EXE）。
+- R17b 集中实机：Classic CPU LUT/色彩、BT.709 TV Bob + Plate、SVP + Plate、普通 S4 源文件 HWD；实际生产观察器检查混合前时钟、纹理输入/音频映射、后置媒体及真实解码证据。四组独立，逐例视觉确认。L2 待验、L3 NOT_RUN；不重复 R15/R16。AV1 边框单独留 R18；HDR temporal、NVEncC AI Plate 和 IPC 不在此次范围。

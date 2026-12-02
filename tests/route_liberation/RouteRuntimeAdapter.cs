@@ -1371,6 +1371,7 @@ public static class RouteRuntimeAdapter {
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&seconds<=(route=="r14-pal-bob"?60.0:12.0);
     }
     public static void SelfTest(string exe){
+        R17NameSelfTest();
         foreach(string route in new[]{"r12-bob-cuda","r12-bob-vulkan","r12-bob-w3fdif","r12-svp","r12-ai","r12-mixed-bob","r12-mixed-svp","r12-601-tv","r12-601-pc","r13-hlg-pc-preserve","r13-hlg-tv-sdr","r13-hlg-mixed-sdr","r14-pal-bob","r14-gpu-expand"})
             HdrRequire(UsesR12Observer(route),"Legacy observer must still accept "+route);
         foreach(string route in new[]{"r15n-sdr-lut-sub","r15n-sdr-plate-sub","r15n-sdr-digital-sub","r15m-hdr-grade-gpu-sub","r15l-hdr-grade-lut-gpu","r15l-hdr-grade-plate-gpu","r15e-hdr-sub-sdr","r15k-hdr-grade-digital-gpu","r15-sdr-digital","r14-hlg-plate-cpu","unknown"})
@@ -2367,6 +2368,43 @@ public static class RouteRuntimeAdapter {
                 !g.Contains("setpts=PTS-STARTPTS,lut3d=")&&!g.Contains("setpts=PTS-STARTPTS,split=2[lutorig]"),"R12 actual Resize/Crop/LUT order and preserved picture clock; scale="+scale+" crop="+crop+" lut="+lut+" upload="+upload+" graph="+g);
         }
     }
+    static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd";}
+    static bool R17Plate(string r){return r=="r17-bob-plate"||r=="r17-svp-plate";}
+    static void CheckR17Name(string name,string route){
+        bool classic=route=="r17-classic-cpu",plate=R17Plate(route),hwd=route=="r17-s4-hwd";
+        HdrRequire(name.Contains("_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==!classic&&name.Contains("_STR80")==plate&&
+            name.Contains("_FG_")==plate&&name.Contains("_LUT_")==classic&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
+            name.Contains("_SVP")== (route=="r17-svp-plate")&&name.EndsWith("_HWD.mkv",StringComparison.Ordinal)==hwd&&
+            !name.Contains("_HWD_PLAN_"),"R17 output naming: "+name);
+    }
+    static void CheckR17Graph(IList<string> av,string route){
+        int f=av.IndexOf("-filter_complex");HdrRequire(f>=0&&f+1<av.Count,"R17 graph missing");
+        string g=av[f+1];bool classic=route=="r17-classic-cpu",plate=R17Plate(route),svp=route=="r17-svp-plate";
+        HdrRequire(av.Contains("hevc_nvenc")&&g.Contains("hwupload=derive_device=cuda")&&
+            g.Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),"R17 CUDA and signal graph");
+        if(classic){
+            int cc=g.IndexOf("eq=contrast=",StringComparison.Ordinal),lut=g.IndexOf("lut3d=",StringComparison.Ordinal),clock=g.IndexOf("[fgsfilm_gpu_src]",StringComparison.Ordinal);
+            HdrRequire(cc>=0&&lut>cc&&clock>lut&&g.Contains("[fgsfilm_clock_src]")&&!g.Contains("[fgsexact]")&&av.Contains("0:a?"),"R17 Classic mixed/clock graph");
+        }else if(plate){
+            int b=g.IndexOf("[basevk][grainvk]blend_vulkan=",StringComparison.Ordinal),guard=g.IndexOf(R11Guard,StringComparison.Ordinal);
+            HdrRequire(b>=0&&guard==g.IndexOf(',',b)&&g.IndexOf(",hwupload,split=2[basevk][fgsclock]",StringComparison.Ordinal)<b&&
+                g.Contains(",hwupload,split=2[basevk][fgsclock]")&&g.Contains("[fgsfilm_gpu_video]settb=AVTB[fgsexact]")&&
+                g.Contains(svp?"[3:v:0]":"[2:v:0]")&&av.Contains(svp?"1:a?":"0:a?")&&
+                (svp?av.Contains("pipe:0"):g.Contains("bwdif_cuda="))&&
+                !av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R17 temporal Plate/outer clock/input binding");
+        }else{
+            HdrRequire(g.Contains(R12PictureBoundary)&&g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]")&&g.Contains("[1:v:0]")&&av.Contains("0:a?")&&!g.Contains("blend_vulkan="),"R17 HWD source/texture graph");
+        }
+    }
+    static void R17NameSelfTest(){
+        string[] routes={"r17-classic-cpu","r17-bob-plate","r17-svp-plate","r17-s4-hwd"};
+        string[] names={"input_HEVC_LUT_test_75_FILMCLASSIC35D.mkv","input_HEVC_DI_BWC_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv","input_HEVC_SVP2x_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv","input_HEVC_FILMCLASSIC35D_EXPNAT_HWD.mkv"};
+        for(int i=0;i<routes.Length;i++){
+            CheckR17Name(names[i],routes[i]);
+            bool rejected=false;try{CheckR17Name(names[(i+1)%routes.Length],routes[i]);}catch(InvalidOperationException){rejected=true;}
+            HdrRequire(rejected,"R17 invalid naming accepted");
+        }
+    }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
@@ -2398,6 +2436,8 @@ public static class RouteRuntimeAdapter {
         if(hwdProduction&&((expectRoute!="r04-av1"&&expectRoute!="r04-hevc"&&expectRoute!="r04-av1-fruc"&&expectRoute!="r04-hevc-fruc"&&expectRoute!="r04-h264"&&expectRoute!="r04-h264-fruc"&&expectRoute!="r04-av1-hdr-fruc")||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 requires SDR or HDR-to-SDR AV1/HEVC/H264 Digital Grain");
         if(hwdD3dDiagnostic&&(expectRoute!="r04-av1-hdr-fruc"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 D3D11VA diagnostic requires HDR-to-SDR AV1 FRUC Digital Grain");
         if((hwdDiagnostic||hwdD3dDiagnostic)&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
+        bool r17=R17Route(expectRoute),r17Plate=R17Plate(expectRoute),r17Svp=expectRoute=="r17-svp-plate",r17Bob=expectRoute=="r17-bob-plate",r17Hwd=expectRoute=="r17-s4-hwd";
+        if(r17&&(r17Plate==String.IsNullOrEmpty(plate)||(expectRoute=="r17-classic-cpu")==String.IsNullOrEmpty(lut)))throw new ArgumentException("R17 asset mismatch");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
         bool r14Plate=expectRoute=="r14-hlg-plate-cpu",r14Gpu=expectRoute=="r14-gpu-expand";
@@ -2451,7 +2491,7 @@ public static class RouteRuntimeAdapter {
                 throw new InvalidOperationException("HEVC hardware unavailable: "+Read(caps,"Error"));
             Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
         }
-        if(r12&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: real Vulkan P010 CUDA HEVC probe failed");
+        if((r12||r17)&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: real Vulkan P010 CUDA HEVC probe failed");
         if(r12Ai){
             string dir=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR")??"";
             string unavailable=(string)Static("NvencInterpolationCore","HardwareReason",2).Invoke(null,new object[]{"NVENC_AI",Read(caps,"GpuName")});
@@ -2480,18 +2520,18 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy",r13Hdr?(expectRoute.EndsWith("-preserve")?"PRESERVE":"SDR"):hdr&&!r09&&!r10Hdr&&!r11?"SDR":"PRESERVE");
         if(hdr)Set(snapshot,"TonemapAlgo",r13Hdr?"hable":hdrDigital?(hdrAv1&&!frucDigital?"mobius":"hable"):r03?(frucGrade?"hable":"mobius"):"spline");
         Set(snapshot,"AudioMode","COPY");Set(snapshot,"HevcSpatialAq","8");
-        Set(snapshot,"Deinterlace",r10Field||r12Field||r15dBob||r15iBob?"AUTO":"OFF");if(r15iBob||r15dBob||r10Field||expectRoute=="r12-bob-cuda"||expectRoute=="r12-mixed-bob"||expectRoute=="r14-pal-bob")Set(snapshot,"DeintMethod","BWDIF_CUDA");
+        Set(snapshot,"Deinterlace",r17Bob||r10Field||r12Field||r15dBob||r15iBob?"AUTO":"OFF");if(r17Bob||r15iBob||r15dBob||r10Field||expectRoute=="r12-bob-cuda"||expectRoute=="r12-mixed-bob"||expectRoute=="r14-pal-bob")Set(snapshot,"DeintMethod","BWDIF_CUDA");
         if(expectRoute=="r12-bob-vulkan")Set(snapshot,"DeintMethod","BWDIF_VULKAN");
         if(expectRoute=="r12-bob-w3fdif")Set(snapshot,"DeintMethod","W3FDIF");
         if(r10X264){Set(snapshot,"X264PassMode","VBR1");Set(snapshot,"X264Preset","faster");}
-        Set(snapshot,"GrainEnabled",R16bPlate(expectRoute)||R16cDigital(expectRoute)||R15nPlate(expectRoute)||R15nDigital(expectRoute)||r15k||r15j||R15iPlate(expectRoute)||R15hPlate(expectRoute)||r15g||r15f||r15dPlate||r15c||r15Digital||r13Plate||!r12&&(r11?r11Grain:r10||r09||r03||r04||!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-"))));
+        Set(snapshot,"GrainEnabled",r17?r17Plate:R16bPlate(expectRoute)||R16cDigital(expectRoute)||R15nPlate(expectRoute)||R15nDigital(expectRoute)||r15k||r15j||R15iPlate(expectRoute)||R15hPlate(expectRoute)||r15g||r15f||r15dPlate||r15c||r15Digital||r13Plate||!r12&&(r11?r11Grain:r10||r09||r03||r04||!hdr&&(!expectRoute.StartsWith("lut-")||expectRoute.StartsWith("lut-plate-"))));
         Set(snapshot,"GrainMode",String.IsNullOrEmpty(plate)?0:1);Set(snapshot,"ProceduralStrength",55);
         Set(snapshot,"GrainPlatePath",plate??"");Set(snapshot,"GrainRoot",String.IsNullOrEmpty(plate)?"":Path.GetDirectoryName(plate));
         Set(snapshot,"ScannedGrainStrengthPercent",80);
         Set(snapshot,"LutEnabled",!String.IsNullOrEmpty(lut));Set(snapshot,"LutPath",lut??"");Set(snapshot,"LutStrength",75);
         Set(snapshot,"TempMode","CUSTOM");Set(snapshot,"TempCustomDir",temp);
         Set(snapshot,"OutputMode","CUSTOM");Set(snapshot,"OutputCustomDir",output);
-        if(expectRoute=="r12-svp"||expectRoute=="r12-mixed-svp")ConfigureR12Svp(snapshot);
+        if(expectRoute=="r12-svp"||expectRoute=="r12-mixed-svp"||r17Svp)ConfigureR12Svp(snapshot);
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         // Never use the live FGS configuration. No forced capability flags.
         if(r11){state["FG_FILM_BORDER_MODE"]="CLASSIC_STATIC";state["FG_FILM_BORDER_EXPAND_PX"]=r11Expand?"48":"0";}
@@ -2549,6 +2589,18 @@ public static class RouteRuntimeAdapter {
         }
         if(frucDigital||r10Fruc){
             state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
+        }
+        if(r17){
+            state["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";state["FG_FILM_BORDER_AMP"]="1";state["FG_FILM_BORDER_SPEED"]="1";state["FG_FILM_BORDER_FREQUENCY"]="1";
+            state["FG_FILM_BORDER_EXPAND_PX"]=expectRoute=="r17-classic-cpu"?"0":"48";
+            state["FG_GRAIN_ENABLED"]=r17Plate?"1":"0";state["FG_DEINTERLACE"]=r17Bob?"AUTO":"OFF";
+            state["FG_DEINT_METHOD"]="BWDIF_CUDA";
+            state["FG_LUT_PROCESSING_MODE"]="CPU";
+            if(expectRoute=="r17-classic-cpu"){
+                state["FG_COLOR_ENABLED"]="1";state["FG_COLOR_CONTRAST"]="1.08";state["FG_COLOR_BRIGHTNESS"]="0";state["FG_COLOR_SATURATION"]="1.10";state["FG_COLOR_GAMMA"]="1";
+            }
+            if(r17Svp){state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="SVP";state["FG_INTERPOLATION_TARGET_FPS"]="2x";}
+            if(r17Hwd)state["FG_GPU_DECODE"]="1";
         }
         if(hwdProduction)state["FG_GPU_DECODE"]="1";
         if(hwdD3dSelected){
@@ -2998,6 +3050,38 @@ public static class RouteRuntimeAdapter {
                     }
                 }));
             }
+            if(r17){
+                CheckR17Graph(args,expectRoute);CheckR17Name(Path.GetFileName(outputs[0]),expectRoute);
+                var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                HdrRequire(stages.Count==1,"R17 actual encode stage");
+                object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
+                Set(stage,"PreparedObserver",new Action(delegate{
+                    if(previous!=null)previous();
+                    string command=(string)Read(stage,"DirectArguments");
+                    var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
+                    CheckR17Graph(actual,expectRoute);
+                    Console.WriteLine("[RL R17] actual prepared graph PASS: "+expectRoute);
+                    Console.WriteLine("[RL R17] original command: "+command);
+                    if(r17Plate){
+                        int gi=actual.IndexOf("-filter_complex");const string boundary=",hwupload,split=2[basevk][fgsclock]";
+                        HdrRequire(actual[gi+1].Split(new[]{boundary},StringSplitOptions.None).Length==2,"R17 unique picture observation boundary");
+                        actual[gi+1]=actual[gi+1].Replace(boundary,",showinfo@r12in=checksum=0"+boundary);
+                        Set(stage,"DirectArguments",Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{actual}));
+                    }
+                    if(r17Hwd){
+                        var env=(IDictionary<string,string>)Read(req,"Environment");
+                        string backend=(string)Static("HardwareDecodeCore","ProducerBackend",2).Invoke(null,new object[]{input,env});
+                        HdrRequire(backend=="cuda"||backend=="d3d11va","R17 HWD source binding");
+                        string injected=(string)Static("HardwareDecodeCore","ApplyArguments",3).Invoke(null,new object[]{Read(stage,"ToolPath"),command,env});
+                        var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{injected});
+                        int at=tokens.IndexOf("-i"),h=tokens.IndexOf("-hwaccel");
+                        HdrRequire(at>=2&&h==at-2&&tokens[h+1]==backend&&String.Equals(Path.GetFullPath(tokens[at+1]),Path.GetFullPath(input),StringComparison.OrdinalIgnoreCase)&&!tokens.Contains("-hwaccel_output_format")&&!tokens.Contains("-v")&&!tokens.Contains("-loglevel"),"R17 source-only HWD injection");
+                        Console.WriteLine("[RL R07] bound backend="+backend+"; PRODUCTION preparation");
+                        Console.WriteLine("[RL R07] actual source injection/remux isolation PASS");
+                        Set(stage,"DirectArguments","-loglevel debug "+command);
+                    }
+                }));
+            }
             if(UsesR12Observer(expectRoute)){
                 if(r14Gpu)CheckR14GpuLutGraph(args);else CheckR12Graph(args,expectRoute);
                 HdrRequire(Path.GetFileName(outputs[0]).Contains("_EXPNAT")&&(!r14Gpu||Path.GetFileName(outputs[0]).Contains("_G_")),"R12/R14 output naming");
@@ -3123,7 +3207,7 @@ public static class RouteRuntimeAdapter {
                 evt.AddEventHandler(core,handler);
                 try{
                     started=true;
-                    object result=Read(WaitCore(core,new[]{req},r11||r12||r13Plate?620:120),"Result");
+                    object result=Read(WaitCore(core,new[]{req},r17||r11||r12||r13Plate?620:120),"Result");
                     if((int)Read(result,"ExitCode")!=0||(bool)Read(result,"Cancelled")||Read(result,"Exception")!=null)
                         throw new InvalidOperationException("Production execution failed: "+Read(result,"Exception"));
                 }finally{evt.RemoveEventHandler(core,handler);}

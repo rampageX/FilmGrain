@@ -392,7 +392,7 @@ def actual_r10_route(log,route):
         raise ValueError("R10 FFmpeg reported duplicate/dropped frames")
     return route.upper().replace("-","_")
 
-def r07_actual_hwd(log):
+def r07_actual_hwd(log, graph_marker="custom_shader_path=__FGS_G05D_"):
     """Require hardware selection from the real encode process, not the preflight."""
     import re
     selected = re.findall(r"^\[RL R07\] bound backend=(cuda|d3d11va);", log, re.M)
@@ -401,7 +401,7 @@ def r07_actual_hwd(log):
     backend = selected[0]
     lines = log.splitlines()
     commands = [i for i, line in enumerate(lines) if "[Process] args=" in line]
-    enc = [i for i in commands if any(v in lines[i] for v in ("av1_nvenc","hevc_nvenc","h264_nvenc")) and "custom_shader_path=__FGS_G05D_" in lines[i]]
+    enc = [i for i in commands if any(v in lines[i] for v in ("av1_nvenc","hevc_nvenc","h264_nvenc")) and graph_marker in lines[i]]
     if len(enc) != 1:
         raise ValueError("R07 real encoder process missing")
     i = enc[0]
