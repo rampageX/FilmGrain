@@ -44,9 +44,14 @@ class R21PixelOracleTests(unittest.TestCase):
                 r21.make_source("ffmpeg.exe", root, "hdr", "pc", log)
 
             raw_command = calls[0]
-            self.assertLess(raw_command.index("-color_range"), raw_command.index("-i"))
-            self.assertEqual(raw_command[raw_command.index("-color_range") + 1], "pc")
-            self.assertEqual(raw_command[raw_command.index("-i") - 1], "pc")
+            input_at = raw_command.index("-i")
+            expected_input_tags = {
+                "-color_range": "pc", "-color_primaries": "bt2020",
+                "-color_trc": "smpte2084", "-colorspace": "bt2020nc",
+            }
+            for option, value in expected_input_tags.items():
+                self.assertLess(raw_command.index(option), input_at)
+                self.assertEqual(raw_command[raw_command.index(option) + 1], value)
             loop_command = calls[1]
             self.assertEqual(loop_command[loop_command.index("-c:v") + 1], "copy")
             self.assertEqual(loop_command[loop_command.index("-frames:v") + 1],
