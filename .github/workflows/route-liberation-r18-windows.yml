@@ -29,6 +29,20 @@ jobs:
       - name: Runner regressions
         shell: cmd
         run: python -m unittest discover -s tests/route_liberation -p test_*.py -v
+      - name: R18 concentrated test harness contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Add-Type -TypeDefinition ([IO.File]::ReadAllText('tests/route_liberation/RouteRuntimeAdapter.cs'))
+          foreach($p in @('tests/route_liberation/Start_RL_R18_T8K4.ps1','tests/route_liberation/Run_R18Adapter_T8K4.ps1')){
+            $t=$null;$e=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $p).Path,[ref]$t,[ref]$e)
+            if($e){throw ($e|Out-String)}
+            $b=[IO.File]::ReadAllBytes($p)
+            if($b[0] -ne 239 -or $b[1] -ne 187 -or $b[2] -ne 191){throw 'PS1 must have BOM'}
+          }
+          python tests/route_liberation/r18_accept_T8K4.py --self-test
+          if($LASTEXITCODE -ne 0){throw 'R18 harness self-test failed'}
       - name: Prepare matching executable and source
         shell: powershell
         run: |
@@ -39,6 +53,14 @@ jobs:
           $src=(Get-FileHash -LiteralPath FGS_RL_R18_Full_Source.zip -Algorithm SHA256).Hash
           @(('GitCommit='+$env:GITHUB_SHA),('ExecutableSHA256='+$hash),('SourceSHA256='+$src),'Status=R18 L2; GPU NOT_RUN') | Set-Content -LiteralPath RL_R18_CI_PROOF.txt -Encoding Ascii
           Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_RL_R18_T8K4.exe
+          $dst='R18_Test'
+          New-Item -ItemType Directory -Path "$dst/tests/route_liberation","$dst/Utils/_FilmGrainSimplified" -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio_RL_R18_T8K4.exe','RL_R18_CI_PROOF.txt' -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/Start_RL_R18_T8K4.cmd','tests/route_liberation/Start_RL_R18_T8K4.ps1' -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1' -Destination "$dst/tests/route_liberation"
+          Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$dst/tests/route_liberation"
+          Copy-Item -LiteralPath 'Utils/_FilmGrainSimplified/FilmGrainSimplified.hook.template','Utils/_FilmGrainSimplified/NoiseFallback_512x512_RGBA8.rgba','Utils/_FilmGrainSimplified/THIRD_PARTY_LICENSE_FilmGrainSimplified.txt' -Destination "$dst/Utils/_FilmGrainSimplified"
+          Compress-Archive -Path "$dst/*" -DestinationPath FGS_RL_R18_T8K4_Test.zip -CompressionLevel Optimal
       - uses: actions/upload-artifact@v4
         with:
           name: FGS_RL_R18_T8K4_CI
@@ -46,5 +68,6 @@ jobs:
             FGS_RL_R18_Full_Source.zip
             FilmGrain_Studio_RL_R18_T8K4.exe
             RL_R18_CI_PROOF.txt
+            FGS_RL_R18_T8K4_Test.zip
           if-no-files-found: error
           retention-days: 14
