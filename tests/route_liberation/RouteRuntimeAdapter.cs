@@ -2522,7 +2522,7 @@ public static class RouteRuntimeAdapter {
         return R17Route(route)&&name.Contains("_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==!classic&&name.Contains("_STR80")==plate&&
             name.Contains("_FG_")==plate&&name.Contains("_LUT_")==classic&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
             name.Contains("_SVP")==R17Svp(route)&&
-            (route!=HdrSvpPlateExpandRoute||name.Contains("_SVP2xG_")&&!name.Contains("_SDR_"))&&name.EndsWith("_HWD.mkv",StringComparison.Ordinal)==hwd&&
+            (route!=HdrSvpPlateExpandRoute||Regex.IsMatch(name,@"_SVP[0-9]+(?:_[0-9]{1,3})?G_FG_")&&!name.Contains("_SDR_"))&&name.EndsWith("_HWD.mkv",StringComparison.Ordinal)==hwd&&
             !name.Contains("_HWD_PLAN_");
     }
     static void CheckR17Name(string name,string route){HdrRequire(R17NameMatches(name,route),"R17 output naming: "+name);}
@@ -2565,9 +2565,9 @@ public static class RouteRuntimeAdapter {
     static void R17NameSelfTest(){
         string[] routes={"r17-classic-cpu","r17-bob-plate","r17-svp-plate","r17-s4-hwd"};
         string[] names={"input_HEVC_LUT_test_75_FILMCLASSIC35D.mkv","input_HEVC_DI_BWC_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv","input_HEVC_SVP2x_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv","input_HEVC_FILMCLASSIC35D_EXPNAT_HWD.mkv"};
-        HdrRequire(R17NameMatches("input_HEVC_SVP2xG_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute)&&
-            !R17NameMatches("input_HEVC_SVP2x_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute)&&
-            !R17NameMatches("input_HEVC_SVP2xG_FG_TEST_STR80_SDR_Hable_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute),"HDR SVP Expand output name guards");
+        HdrRequire(R17NameMatches("input_HEVC_SVP47_952G_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute)&&
+            !R17NameMatches("input_HEVC_SVP47_952_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute)&&
+            !R17NameMatches("input_HEVC_SVP47_952G_FG_TEST_STR80_SDR_Hable_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute),"HDR SVP Expand output name guards");
         for(int i=0;i<routes.Length;i++){
             CheckR17Name(names[i],routes[i]);
             for(int j=0;j<routes.Length;j++)if(i!=j)HdrRequire(!R17NameMatches(names[j],routes[i]),"R17 invalid naming accepted");

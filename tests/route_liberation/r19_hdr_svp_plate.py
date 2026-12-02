@@ -1,5 +1,7 @@
 """Validate the production HDR OpenSVPFlow, Grain Plate and GPU Expand route."""
 import argparse
+from decimal import Decimal, ROUND_HALF_UP
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
@@ -20,9 +22,12 @@ SIGNAL = {"color_range": "tv", "color_space": "bt2020nc", "color_primaries": "bt
 TRANSFER = {"PQ": "smpte2084", "HLG": "arib-std-b67"}
 
 
-def check_name(name):
+def check_name(name, source_rate):
+    target = 2 * Fraction(source_rate)
+    fps = (Decimal(target.numerator) / Decimal(target.denominator)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    label = format(fps, "f").rstrip("0").rstrip(".").replace(".", "_")
     stem = Path(name).stem
-    if ("_SVP2xG_FG_" not in stem or not stem.endswith("_STR80_FILMCLASSIC35D_EXPNAT")
+    if (f"_SVP{label}G_FG_" not in stem or not stem.endswith("_STR80_FILMCLASSIC35D_EXPNAT")
             or "_SDR_" in stem or Path(name).suffix != ".mkv"):
         raise ValueError("HDR SVP Grain Plate Expand output name differs")
 
@@ -38,7 +43,7 @@ def validate(kind, before, after, source_packets, output_packets, name, log):
         raise ValueError("Expand dimensions differ from the source geometry")
     if (smoke.known_sar(out) or 1) != (smoke.known_sar(src) or 1):
         raise ValueError("Sample aspect ratio changed")
-    check_name(name)
+    check_name(name, src["avg_frame_rate"])
     encoded = next(t for t in smoke.packet_timeline(after, output_packets) if t[0] == "video")
     processed = picture_pts(log)
     evidence = check_clock(encoded[1], processed, encoded[3])
@@ -92,12 +97,14 @@ def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row):
 
 
 def self_test():
-    good = "input_HEVC_SVP2xG_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv"
-    check_name(good)
-    for bad in (good.replace("2xG", "2x"), good.replace("_FG_", "_SDR_Hable_FG_"),
+    good = "input_HEVC_SVP47_952G_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv"
+    check_name(good, "24000/1001")
+    check_name(good.replace("47_952G", "60G"), "30/1")
+    for bad in (good.replace("47_952G", "47_952"), good.replace("47_952G", "60G"),
+                good.replace("_FG_", "_SDR_Hable_FG_"),
                 good.replace("_EXPNAT", ""), good.replace(".mkv", ".mp4")):
         try:
-            check_name(bad)
+            check_name(bad, "24000/1001")
         except ValueError:
             continue
         raise AssertionError("Wrong output name accepted: " + bad)
