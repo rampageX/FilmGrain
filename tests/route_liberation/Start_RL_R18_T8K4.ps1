@@ -117,7 +117,9 @@ $argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proo
 if($S4GpuOnly){$argv+=@('--s4-gpu-only')}
 if($S4PqOverlayOnly){$argv+=@('--s4-pq-overlay-only')}
 $videoEnv=@{}
-foreach($kind in @('sdr','pq','hlg')){
+$requiredKinds=@('sdr','pq','hlg')
+if($S4PqOverlayOnly){$requiredKinds=@('pq')}
+foreach($kind in $requiredKinds){
     $varName='FGS_R18_'+$kind.ToUpperInvariant()
     $videoEnv[$varName]=[Environment]::GetEnvironmentVariable($varName,'Process')
     [Environment]::SetEnvironmentVariable($varName,$null,'Process')
@@ -127,10 +129,12 @@ foreach($kind in @('sdr','pq','hlg')){
         [Environment]::SetEnvironmentVariable($varName,$selected,'Process')
     }catch{Write-Warning ($kind+' source unavailable; independent groups continue.')}
 }
-try{
-    $gravAsset=Resolve-Asset -Key 'grav1synth.exe' -Explicit $Grav -Defaults @('E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe') -Check {Test-Path -LiteralPath $args[0] -PathType Leaf} -Title 'Select grav1synth.exe' -Filter 'grav1synth|grav1synth.exe' -Initial 'E:\EnCoder\FFMpeg\grav1synth'
-    $argv+=@('--grav',$gravAsset)
-}catch{Write-Warning 'Metadata-grain groups will be marked NOT_RUN.'}
+if(-not $S4PqOverlayOnly){
+    try{
+        $gravAsset=Resolve-Asset -Key 'grav1synth.exe' -Explicit $Grav -Defaults @('E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe') -Check {Test-Path -LiteralPath $args[0] -PathType Leaf} -Title 'Select grav1synth.exe' -Filter 'grav1synth|grav1synth.exe' -Initial 'E:\EnCoder\FFMpeg\grav1synth'
+        $argv+=@('--grav',$gravAsset)
+    }catch{Write-Warning 'Metadata-grain groups will be marked NOT_RUN.'}
+}
 $fgsim=Join-Path $here 'Utils\_FilmGrainSimplified'
 if(Test-Path -LiteralPath (Join-Path $fgsim 'NoiseFallback_512x512_RGBA8.rgba') -PathType Leaf){$argv+=@('--fgsim',$fgsim)}
 try{
