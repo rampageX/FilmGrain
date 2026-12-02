@@ -208,6 +208,12 @@ def raw_metrics(raw_path, pix_fmt, frames_to_use=4):
             "patch_medians": [histogram_median(h) for h in histograms]}
 
 
+def expected_source_tags(kind, input_range):
+    if kind == "hdr":
+        return (input_range, "bt2020", "smpte2084", "bt2020nc")
+    return (input_range, "bt709", "bt709", "bt709")
+
+
 def assert_tags(stream, color_range, primaries="bt709", transfer="bt709", matrix="bt709"):
     expected = {"color_range": color_range, "color_primaries": primaries,
                 "color_transfer": transfer, "color_space": matrix}
@@ -357,7 +363,7 @@ def run(args):
             case_root.mkdir()
             source = make_source(str(ffmpeg), case_root, kind, input_range, log)
             source_stream = probe(str(ffprobe), source, log)
-            expected = ("pc", "bt2020", "smpte2084", "bt2020nc") if kind == "hdr" else (input_range, "bt709", "bt709", "bt709")
+            expected = expected_source_tags(kind, input_range)
             actual = (source_stream.get("color_range"), source_stream.get("color_primaries"),
                       source_stream.get("color_transfer"), source_stream.get("color_space"))
             if actual != expected or (source_stream.get("width"), source_stream.get("height")) != (WIDTH, HEIGHT):
