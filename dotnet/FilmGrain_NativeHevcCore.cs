@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 using System.Collections.Generic;
 
@@ -385,7 +385,7 @@ namespace FilmGrainStudioPreview
                 // HDR-to-SDR Expand also uses the immediate guard before the compositor; other merged/field and interpolation clocks remain scoped.
                 // Qualify the completed bob/SVP picture before handing its clock to Expand.
                 bool temporalPlate=expand && plateMode && (interpolate||deinterlace) &&
-                    FilmBorderEncodingCore.ExpandTemporalPlateEligible(info,state,interpolate,svp&&!NvencInterpolationCore.Enabled(state),hdrPreserve) &&
+                    FilmBorderEncodingCore.ExpandTemporalPlateEligible(info,state,interpolate,svp&&(!NvencInterpolationCore.Enabled(state)||Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI")),hdrPreserve) &&
                     !resize.Enabled && frame.Filter.Length==0 && string.IsNullOrEmpty(colorFilter) &&
                     string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) && pixelPercent==100 &&
                     caps.VulkanP010CudaHevcAvailable;
@@ -2644,7 +2644,7 @@ vec4 hook() {
                 (!SharedGrainCore.IsEnabled(state)&&Read(state,"FG_MODE")=="HEVC"));}
 
         internal const string TemporalExpandRequirement =
-            "Temporal Expand Canvas requires HEVC NVENC: BT.709 TV SDR no-grain supported producers or plain Grain Plate with SVP/automatic bob; BT.601 TV SDR no-grain automatic bob and supported effects; or limited-range PQ/HLG HDR Preserve with high-depth OpenSVPFlow and plain Grain Plate.";
+            "Temporal Expand Canvas requires HEVC NVENC: BT.709 TV SDR no-grain supported producers or plain Grain Plate with SVP/NVEncC AI/automatic bob; BT.601 TV SDR no-grain automatic bob and supported effects; or limited-range PQ/HLG HDR Preserve with high-depth OpenSVPFlow and plain Grain Plate.";
 
         // Reuse the SDR bob/SVP picture and the HDR high-depth SVP picture with the same Plate and Expand clock.
         internal static bool ExpandTemporalPlateEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu,bool hdrPreserve)
@@ -2663,7 +2663,7 @@ vec4 hook() {
             else if(!SdrSubtitleSignal(media))return false;
             if(media.IsInterlaced)return !interpolating&&Read(state,"FG_DEINTERLACE")=="AUTO";
             string engine=Read(state,"FG_INTERPOLATION_ENGINE");
-            return interpolating&&allowInterpolatedGpu&&(engine.Length==0||engine=="SVP");
+            return interpolating&&allowInterpolatedGpu&&(engine.Length==0||engine=="SVP"||(!media.IsHdr&&engine=="NVENC_AI"));
         }
 
         // Admit the existing no-grain HEVC SDR producer/bob picture contract or a qualified Plate picture.

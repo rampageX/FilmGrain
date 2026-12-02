@@ -1,4 +1,4 @@
-// Test-only reflection adapter. Never compiled into the shipping EXE.
+﻿// Test-only reflection adapter. Never compiled into the shipping EXE.
 using System;
 using System.IO;
 using System.Collections;
@@ -1328,6 +1328,31 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(actual[actual.IndexOf("-f")+1]=="nut"&&actual[actual.IndexOf("-filter_complex")+1].StartsWith("[0:v:0]setpts=PTS-STARTPTS,"),"R12b actual NUT consumer clock");
                 CheckR12Graph(actual,"r12-ai");
             }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{aiReq});}
+            // AI producer + Plate uses the same GPU compositor and source clock as R17.
+            string aiPlate=Path.Combine(root,"r20_plate.mov");File.WriteAllText(aiPlate,"contract only");
+            state["FG_GRAIN_ENABLED"]="1";state["FG_GRAIN_ENGINE"]="NATIVE";state["FG_HEVC_GRAIN_PATH"]=aiPlate;
+            Set(caps,"VulkanP010CudaHevcAvailable",true);
+            foreach(string tag in new[]{"bt709","unknown"}){
+                Set(m,"ColorSpace",tag);Set(m,"ColorPrimaries",tag);Set(m,"ColorTransfer",tag);
+                object[] plan={root,input,m,state,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,plan),"AI Plate Expand plan: "+plan[6]);
+                object request=Read(plan[5],"ExecutionRequest");
+                try{
+                    var a=new List<string>((IList<string>)Read(request,"PixelGrainEncodeArguments"));
+                    string graph=a[a.IndexOf("-filter_complex")+1];
+                    HdrRequire(graph.Contains("[2:v:0]fps=")&&graph.Contains("[3:v:0]trim=end_frame=1")&&
+                        graph.Contains("[basevk][grainvk]blend_vulkan=")&&graph.Contains(",hwupload,split=2[basevk][fgsclock]")&&
+                        graph.Contains("hwupload=derive_device=cuda")&&a.Contains("1:a?")&&
+                        a[a.IndexOf("-enc_time_base:v")+1]=="filter","AI Plate Expand production graph");
+                    object stage=null;foreach(object x in (IEnumerable)Read(request,"DirectStages"))if(!String.IsNullOrEmpty((string)Read(x,"PipeProducerArguments")))stage=x;
+                    HdrRequire(stage!=null&&((string)Read(stage,"PipeProducerArguments")).Contains("--vpp-nvvfx-framegen")&&Read(stage,"BeforeRunPreparation")!=null,"AI producer binding");
+                    ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
+                    var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
+                    HdrRequire(actual[actual.IndexOf("-f")+1]=="nut"&&actual[actual.IndexOf("-filter_complex")+1].StartsWith("[0:v:0]setpts=PTS-STARTPTS,"),"AI NUT binding");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
+            }
+            Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
+            state["FG_GRAIN_ENABLED"]="0";state["FG_GRAIN_ENGINE"]="PROCEDURAL";
             Set(m,"ColorRange","pc");object[] aiPc={root,input,m,state,caps,null,""};
             HdrRequire(!(bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,aiPc),"R12b AI PC Expand guard");
             state["FG_FILM_BORDER_EXPAND_PX"]="0";

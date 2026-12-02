@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -969,7 +969,7 @@ namespace FilmGrainStudioPreview
                 bool preserve;string policyError;
                 if(!TryGetHdrColorPreview(media,out preserve,out policyError))throw new ArgumentException(policyError);
                 if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer,preserve))
-                    throw new ArgumentException(UiText("HEVC NVENC 外扩：BT.709 TV SDR 支持无颗粒插帧或自动反交错，以及纯扫描颗粒搭配 SVP 或自动反交错。BT.601 TV SDR 支持无颗粒自动反交错。保留 PQ／HLG HDR（TV 范围）时，支持高位深 OpenSVPFlow 搭配纯扫描颗粒。",FilmBorderEncodingCore.TemporalExpandRequirement));
+                    throw new ArgumentException(UiText("HEVC NVENC 外扩：BT.709 TV SDR 支持无颗粒插帧或自动反交错，以及纯扫描颗粒搭配 SVP、NVEncC AI 或自动反交错。BT.601 TV SDR 支持无颗粒自动反交错。保留 PQ／HLG HDR（TV 范围）时，支持高位深 OpenSVPFlow 搭配纯扫描颗粒。",FilmBorderEncodingCore.TemporalExpandRequirement));
                 CinematicFramePlan frame;
                 ResizePlan resize;
                 string reason;
