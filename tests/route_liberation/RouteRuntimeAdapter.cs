@@ -2524,7 +2524,7 @@ public static class RouteRuntimeAdapter {
         if(!String.IsNullOrEmpty(lut)&&!File.Exists(lut))throw new FileNotFoundException(lut);
         string output=Path.Combine(root,"output"), temp=Path.Combine(root,"temp");
         Directory.CreateDirectory(output);Directory.CreateDirectory(temp);
-        bool r18=expectRoute.StartsWith("r18-",StringComparison.Ordinal);
+        bool r18=expectRoute.StartsWith("r18-",StringComparison.Ordinal),r18Gpu=r18&&!expectRoute.EndsWith("-digital")&&!expectRoute.EndsWith("-fgsim")&&!expectRoute.Contains("-convert-");
         string ini=Path.Combine(root,"FilmGrain_Config.ini");
         if(File.Exists(ini))throw new IOException("Use a fresh isolated test root");
         string grav=r18?(Environment.GetEnvironmentVariable("FGS_RL_R18_GRAV")??""):"";
@@ -2601,7 +2601,7 @@ public static class RouteRuntimeAdapter {
                 throw new InvalidOperationException((r18?"AV1":"HEVC")+" hardware unavailable: "+Read(caps,"Error"));
             Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
         }
-        if((r12||r17)&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: real Vulkan P010 CUDA HEVC probe failed");
+        if((r12||r17||r18Gpu)&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("S4 Vulkan P010 CUDA interop probe failed; AV1 GPU border NOT_RUN");
         if(r12Ai){
             string dir=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR")??"";
             string unavailable=(string)Static("NvencInterpolationCore","HardwareReason",2).Invoke(null,new object[]{"NVENC_AI",Read(caps,"GpuName")});
@@ -3176,8 +3176,14 @@ public static class RouteRuntimeAdapter {
                 Action<IList<string>> check=delegate(IList<string> command){
                     HdrRequire(command.Contains("av1_nvenc")&&command.Contains("p010le")&&command.Contains("ivf"),"R18 AV1 Main10 IVF");
                     string g=command[command.IndexOf("-filter_complex")+1];
-                    HdrRequire(g.Contains("[fgsfilm_src]")&&g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"R18 source-clocked border");
-                    HdrRequire(g.Contains("[fgs_expand_input]")==expand,"R18 natural expand dispatch");
+                    HdrRequire(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"R18 source-clocked border");
+                    if(r18Gpu){
+                        HdrRequire(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda")&&!command.Contains("-pix_fmt"),"R18 AV1 S4 Vulkan P010 -> CUDA hardware frames");
+                        HdrRequire(g.Contains("[fgs_expand_input]")==false,"R18 S4 GPU path must not enter CPU Expand compositor");
+                    }else{
+                        HdrRequire(g.Contains("[fgsfilm_src]"),"R18 CPU picture boundary");
+                        HdrRequire(g.Contains("[fgs_expand_input]")==expand,"R18 CPU natural Expand dispatch");
+                    }
                     if(expectRoute.EndsWith("-digital"))HdrRequire(g.Contains("__FGS_G05D_")||g.Contains("noise="),"R18 Digital Grain picture missing");
                     if(expectRoute.EndsWith("-fgsim"))HdrRequire(g.Contains("FilmGrainSimplified_"),"R18 FGSIM picture missing");
                 };
@@ -3187,6 +3193,8 @@ public static class RouteRuntimeAdapter {
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
                 HdrRequire(stages.Count==(native?3:2),"R18 encode/metadata/remux stage count");
                 if(native)HdrRequire(((string)Read(stages[1],"StageText")).Contains("AV1 Film Grain metadata"),"R18 metadata stage");
+                string notice=(string)Read(req,"ExecutionNotice");
+                HdrRequire(notice.Contains(r18Gpu?"Vulkan P010 film border -> CUDA":"P010 software compositor"),"R18 execution path notice");
                 object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
                 Set(stage,"PreparedObserver",new Action(delegate{
                     if(previous!=null)previous();
