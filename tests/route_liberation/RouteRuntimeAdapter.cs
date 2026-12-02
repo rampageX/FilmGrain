@@ -596,10 +596,17 @@ public static class RouteRuntimeAdapter {
                     object req=Read(plan[5],"ExecutionRequest");
                     try{
                         var av=(IList<string>)Read(req,"PixelGrainEncodeArguments");CheckR16bGraph(av,route,m,false);
-                        if(R16bExpand(route)){
-                            var stages=(IList)Read(req,"DirectStages");HdrRequire(stages.Count==1&&(bool)Read(stages[0],"OrdinaryTimelineBound"),"R16b bound timeline");
-                            var actual=(List<string>)Static("SharedOrdinaryTimelineCore","Build",4).Invoke(null,new object[]{av,input,0.08,0.32});
+                        var stages=(IList)Read(req,"DirectStages");HdrRequire(stages.Count==1&&(bool)Read(stages[0],"OrdinaryTimelineBound"),"R16b bound timeline");
+                        foreach(double delay in new[]{0.0,0.32}){
+                            var actual=(List<string>)Static("SharedOrdinaryTimelineCore","Build",4).Invoke(null,new object[]{av,input,0.08,delay});
                             CheckR16bGraph(actual,route,m,true);
+                            var bad=new List<string>(actual);
+                            int graphAt=bad.IndexOf("-filter_complex")+1;
+                            bad[graphAt]=bad[graphAt].Replace(",hwupload=derive_device=cuda,setpts=",",hwdownload,format=p010le,setpts=");
+                            bool rejected=false;try{CheckR16bGraph(bad,route,m,true);}catch(Exception){rejected=true;}
+                            HdrRequire(rejected,"R16b missing direct CUDA tail must be rejected");
+                        }
+                        if(R16bExpand(route)){
                             s16["FG_SUBTITLE"]="1";
                             object[] reject={root,m,s16,false,false,null,"",false};
                             HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,reject),"R16b subtitle not admitted");
@@ -1989,10 +1996,11 @@ public static class RouteRuntimeAdapter {
         bool plate=R16bPlate(route),expand=R16bExpand(route);
         HdrRequire((matrix=="smpte170m"||matrix=="bt470bg")&&lut>0&&g.IndexOf(signal,StringComparison.Ordinal)<lut&&g.Contains(signal)&&
             g.Contains(":lut_type=normalized:format=p010le:colorspace="+matrix+":range="+levels+":color_primaries="+prim+":color_trc="+trc)&&
-            !g.Contains("lut3d=")&&!g.Substring(lut).Contains("hwdownload")&&(g.EndsWith(",hwupload=derive_device=cuda[vout]",StringComparison.Ordinal)||(expand&&actual&&g.Contains(",hwupload=derive_device=cuda,setpts=PTS-STARTPTS")&&g.EndsWith("[vout]",StringComparison.Ordinal)))&&
+            !g.Contains("lut3d=")&&!g.Substring(lut).Contains("hwdownload")&&(!actual?g.EndsWith(",hwupload=derive_device=cuda[vout]",StringComparison.Ordinal):System.Text.RegularExpressions.Regex.IsMatch(g,@",hwupload=derive_device=cuda,setpts=PTS-STARTPTS\+[0-9]+(?:\.[0-9]+)?/TB\[vout\]$"))&&
             (blend>=0)==plate&&(!plate||blend>lut)&&av.Contains("hevc_nvenc")&&av.Contains("main10")&&av.Contains("0:a?")&&!av.Contains("-pix_fmt"),
             "R16b source domain LUT, Plate and CUDA transport: "+g);
         HdrRequire(av[av.LastIndexOf("-color_range")+1]==range&&av[av.LastIndexOf("-colorspace")+1]==matrix&&av[av.LastIndexOf("-color_primaries")+1]==prim&&av[av.LastIndexOf("-color_trc")+1]==trc,"R16b output tags");
+        if(actual)HdrRequire(av.Contains("-copyts")&&av.Contains("-itsoffset")&&!av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough","R16b actual ordinary source timeline");
         if(expand){
             int scale=g.IndexOf("libplacebo=w=",StringComparison.Ordinal),crop=g.IndexOf("crop=",StringComparison.Ordinal),picture=g.IndexOf("[fgsfilm_gpu_video]",StringComparison.Ordinal);
             string clock=plate?"[fgsfilm_gpu_video]settb=AVTB[fgsexact];[fgsclock]settb=AVTB":"[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]";
@@ -2794,7 +2802,7 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(stem.Contains("_LUT_")&&(R16bExpand(expectRoute)?stem.Contains("_G_")&&stem.Contains("_EXPNAT"):stem.EndsWith("_G",StringComparison.Ordinal))&&
                     stem.Contains("_STR80")==R16bPlate(expectRoute)&&stem.Contains("_FG_")==R16bPlate(expectRoute)&&!stem.Contains("_CC_")&&!stem.Contains("_SUB_"),"R16b name");
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
-                HdrRequire(stages.Count==1&&(!R16bExpand(expectRoute)||(bool)Read(stages[0],"OrdinaryTimelineBound")),"R16b actual stage/timeline");
+                HdrRequire(stages.Count==1&&(bool)Read(stages[0],"OrdinaryTimelineBound"),"R16b actual stage/timeline");
                 object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
                 Set(stage,"PreparedObserver",new Action(delegate{
                     if(previous!=null)previous();

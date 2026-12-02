@@ -85,6 +85,41 @@ def get_fixture(index,out,assets,ffmpeg,ffprobe,cancel):
         raise ValueError("fixture metadata differs")
     return source,before,{"source":str(source),"sha256":rb.sha256(source),"reused":reused}
 
+# Exact prior result from the accepted M7Q4 PAL PC case; never silently
+# rerun it or substitute a different production executable.
+RESUME_SHA="eee70b3e035ab97899ec50b62b909a181cecf65274548b72884e139fba814f99"
+RESUME_CASE=ROUTES[1]+"-"+CASES[1][0]
+
+def read_prior_acceptance(archive,commit,hashes):
+    if rb.sha256(archive)!=RESUME_SHA:
+        raise ValueError("prior acceptance archive SHA256 differs")
+    with zipfile.ZipFile(archive) as z:
+        if z.testzip() is not None:raise ValueError("prior acceptance CRC differs")
+        old=json.loads(z.read("summary.json"))
+        if old["commit"]!=commit or old["hashes"]!=hashes:
+            raise ValueError("prior EXE/tool/Plate/LUT fingerprints differ; do not repeat accepted case")
+        row=next(r for r in old["cases"] if r["case_id"]==RESUME_CASE)
+        if any(row.get(k)!="PASS" for k in ("status","automatic","visual")) or row["fixture"]["sha256"]!=RETAINED[1]:
+            raise ValueError("prior acceptance is not valid")
+        def data(name):return json.loads(z.read(RESUME_CASE+"/"+name+".json"))
+        evidence=validate(data("source_probe"),data("output_probe"),data("source_packets"),data("output_packets"),ROUTES[1],row["output"].replace("\\","/").rsplit("/",1)[-1])
+        if evidence!=row["media"]:raise ValueError("prior media evidence differs")
+        log=z.read(RESUME_CASE+"/runtime.log").decode("utf-8",errors="replace")
+        if "[RL R16b] actual prepared graph PASS: "+ROUTES[1] not in log:raise ValueError("prior real graph evidence missing")
+        return row,log
+
+def retain_prior(archive,commit,hashes,root):
+    row,log=read_prior_acceptance(archive,commit,hashes)
+    for path,digest in ((row["output"],row["output_sha256"]),(row["fixture"]["source"],row["fixture"]["sha256"])):
+        if not Path(path).is_file() or rb.sha256(Path(path))!=digest:
+            raise ValueError("prior accepted output or source missing/changed: "+path)
+    with zipfile.ZipFile(archive) as z:
+        for filename in ("runtime.log","source_probe.json","output_probe.json","source_packets.json","output_packets.json"):
+            dest=root/RESUME_CASE/filename;dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(z.read(RESUME_CASE+"/"+filename))
+    row=dict(row,reused_acceptance=True,prior_archive_sha256=RESUME_SHA)
+    return row
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--self-test",action="store_true")
@@ -93,6 +128,7 @@ def main():
     p.add_argument("--proof",type=Path)
     p.add_argument("--out",type=Path)
     p.add_argument("--plate",type=Path)
+    p.add_argument("--resume",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","proof","out","plate")):p.error("missing runtime paths")
@@ -110,8 +146,16 @@ def main():
         assets=root/"fixtures";assets.mkdir()
         lut=assets/"warm.cube";lut.write_text(CUBE,encoding="ascii");summary["hashes"]["lut"]=rb.sha256(lut)
         fixtures={};fixture_errors={};results={}
+        retained=None
+        if a.resume is not None:
+            retained=retain_prior(a.resume.resolve(strict=True),summary["commit"],summary["hashes"],root)
+            summary["resume_archive_sha256"]=RESUME_SHA
+            summary["resume_adapter_sha256"]=rb.sha256(rb.HERE/"RouteRuntimeAdapter.cs")
         for route,index in PLAN:
             cid=route+"-"+CASES[index][0]
+            if retained is not None and cid==RESUME_CASE:
+                print("RETAINED PASS (no encode or playback):",cid,flush=True)
+                summary["cases"].append(retained);results[(route,index)]="PASS";continue
             row={"case_id":cid,"route":route,"status":"NOT_RUN","visual":"NOT_RUN"}
             summary["cases"].append(row)
             if route==ROUTES[2] and (results.get((ROUTES[0],0))!="PASS" or results.get((ROUTES[1],1))!="PASS" or index==1 and results.get((ROUTES[2],0))!="PASS"):
