@@ -16,8 +16,8 @@
 | A05/A08/A10/A11/E06 | 实际未实现的格式、混合效果、硬解与设备交接；保留已验收代表性路线。HDR Preserve 10-bit DG GPU R08 因像素/吞吐拒绝，保留 CPU luma 优化。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | PC PQ 转 SDR Overlay/AI 有标签证据但旧独立电平视觉未确认；普通 PC HLG Overlay 等仅在必要新用例补证。已关闭的 PC/BT.601 预览及 UI 不重审。 |
 | B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；其他 Classic、HDR temporal、NVEncC AI + Plate 及其他未验收组合保留约束。已验收 R12–R17 不重测。 |
-| B09 | AV1 NVENC 首轮 CPU 合成路线 13/13 实机/视觉 PASS；R18 S4 GPU 首次实机 7/8 自动及视觉 PASS。唯一异常为 PQ 59.94 Overlay Off 尾帧多 1；已复用 R17d source-PTS texture clock 修正 fractional-FPS 非 Expand 路线，Windows CI #46882913690 PASS，P4X9 单路线实机复测待验。 |
-| B10 | 审查显式 S4 实验 FFmpeg override 的实际用途，不随意删除。 |
+| B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
+| B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
 | C06/D01–D07/E03 | AV1 源颗粒替换＋插帧、非 MOV/MP4 容器直接封装/替换、未验收 HDR/颗粒/硬解组合、高级替换预览。 |
 | C05/D08 | HDR AI＋FGSIM、SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
@@ -25,7 +25,7 @@
 ## 3. 已关闭与历史证据
 
 - R17 四条代表性生产路线实机/视觉 PASS；Classic 源时钟、Bob Plate 最终中心区域与 PTS 独立校验通过。详细证据固定在 [R17 历史记录](https://github.com/rampageX/FilmGrain/blob/86b8741a9e46f05a8ef11e00a393a65e3874f804/docs/todo/FGS_Route_Liberation_TODO.md)，不重复测试。
-- R18 首轮 CPU 合成 13/13 实机/视觉 PASS；R18 S4 GPU 首次结果 `Results_RL_R18_8c6818c0043f.zip`：7/8 自动及视觉 PASS，唯一失败 PQ 59.94 Overlay Off 输出 482 帧、源 481 帧，首 481 帧 PTS 与源对齐，额外尾帧位于 8.025s。根因是循环 CFR RGBA 纹理的 clock-gated overlay 在 1ms 源时基 EOF 边界多出一帧；修复复用 R17d `GpuSourceClockTexture`，source/output 任一帧率为 fractional 时由源 PTS 驱动静态纹理，保留严格帧数校验。Windows CI #46882913690 PASS；定向复测包 `FGS_RL_R18_S4_PQ_Overlay_P4X9_Test.zip` SHA256 `BBD920D1CABD3D57702B399F558BBD46B37D857DB7E6FC801E71026CF2ADF559`，内含 Commit `b7a431f198581a34e6455e659be11b5df7d386ff` 的 EXE，待 L3 实机复测。
+- R18 首轮 CPU 合成 13/13 实机/视觉 PASS；R18 S4 GPU 首次结果 `Results_RL_R18_8c6818c0043f.zip`：7/8 自动及视觉 PASS，唯一失败 PQ 59.94 Overlay Off 输出 482 帧、源 481 帧，首 481 帧 PTS 与源对齐，额外尾帧位于 8.025s。根因是循环 CFR RGBA 纹理的 clock-gated overlay 在 1ms 源时基 EOF 边界多出一帧；修复复用 R17d `GpuSourceClockTexture`，source/output 任一帧率为 fractional 时由源 PTS 驱动静态纹理，保留严格帧数校验。Windows CI #46882913690 PASS；定向复测 `Results_RL_R18_a47d2c6b2654.zip` SHA256 `089c0457f6613fcee3090dfa2cce0bd56a4ad94d0f1de138ee4b8924bec61ca9`，481/481 帧，最大相对 PTS 误差 1 ms，视觉 PASS。输出 SHA256 `31e81d7c428025b69287c884193afe41c61316b0aea0f7094ff14ff759dd4502`。
 
 - R15a–n 共 40 条生产路线；R13c 高级预览混合 UI PASS。
 - R16a/b/c 共 15 组 GPU 编码（2+4+9），BT.601 四档预览两次取帧及画质 PASS。
