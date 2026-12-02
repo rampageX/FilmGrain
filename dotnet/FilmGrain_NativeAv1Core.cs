@@ -434,7 +434,7 @@ namespace FilmGrainStudioPreview
             if (!string.IsNullOrWhiteSpace(filterGraph)) Add(encode, "-filter_complex", filterGraph, "-map", "[vout]");
             else Add(encode, "-map", "0:v:0");
             Add(encode, "-an", "-sn", "-dn", "-c:v", "av1_nvenc", "-gpu", "0");
-            if(!digitalDirect&&!av1S4GpuBorder)Add(encode,"-pix_fmt","p010le");
+            if(!av1S4GpuBorder&&(!digitalDirect||filmBorder!=null))Add(encode,"-pix_fmt","p010le");
             Add(encode, "-highbitdepth", "1", "-preset", preset, "-tune", tune, "-rc", "vbr", "-b:v", bitrate.ToString(CultureInfo.InvariantCulture) + "k",
                 "-maxrate:v", maxRate.ToString(CultureInfo.InvariantCulture) + "k", "-bufsize:v", bufferSize.ToString(CultureInfo.InvariantCulture) + "k");
             if (highMotionEncoderProfile && caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
