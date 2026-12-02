@@ -1,7 +1,9 @@
 import unittest
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from types import SimpleNamespace
 import r21_pc_levels as r21
 
 
@@ -30,34 +32,63 @@ class R21PixelOracleTests(unittest.TestCase):
             r21.expected_source_tags("ai", "tv"),
             ("tv", "bt709", "bt709", "bt709"))
 
-    def test_raw_fixture_declares_range_before_input(self):
+    def test_raw_fixture_declares_range_and_encodes_all_cfr_frames_once(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             log = root / "run.log"
             calls = []
+            raw_sizes = []
 
             def fake_run(args, _log, _cwd):
-                calls.append(list(args))
+                args = list(args)
+                calls.append(args)
+                if "-i" in args and str(args[args.index("-i") + 1]).endswith(".yuv"):
+                    raw_sizes.append(Path(args[args.index("-i") + 1]).stat().st_size)
                 Path(args[-1]).write_bytes(b"encoded")
 
-            with patch.object(r21, "run_checked", side_effect=fake_run):
+            with patch.object(r21, "run_checked", side_effect=fake_run), \\
+                 patch.object(r21, "verify_source_timeline", return_value={"gate": "PASS"}):
                 r21.make_source("ffmpeg.exe", root, "hdr", "pc", log)
 
-            raw_command = calls[0]
-            input_at = raw_command.index("-i")
+            self.assertEqual(len(calls), 2)  # one FFV1 encode, one lossless tag remux
+            encode = calls[0]
+            input_at = encode.index("-i")
             expected_input_tags = {
                 "-color_range": "pc", "-color_primaries": "bt2020",
                 "-color_trc": "smpte2084", "-colorspace": "bt2020nc",
             }
             for option, value in expected_input_tags.items():
-                self.assertLess(raw_command.index(option), input_at)
-                self.assertEqual(raw_command[raw_command.index(option) + 1], value)
-            loop_command = calls[1]
-            self.assertEqual(loop_command[loop_command.index("-c:v") + 1], "copy")
-            self.assertEqual(loop_command[loop_command.index("-frames:v") + 1],
+                self.assertLess(encode.index(option), input_at)
+                self.assertEqual(encode[encode.index(option) + 1], value)
+            self.assertEqual(encode[encode.index("-frames:v") + 1],
                              str(r21.FPS * r21.DURATION))
-            self.assertNotIn("-r", loop_command)
-            self.assertNotIn("-fps_mode", loop_command)
+            self.assertEqual(encode[encode.index("-c:v") + 1], "ffv1")
+            self.assertNotIn("-stream_loop", encode)
+            frame_bytes = r21.WIDTH * r21.HEIGHT * 3
+            self.assertEqual(raw_sizes, [frame_bytes * r21.FPS * r21.DURATION])
+            remux = calls[1]
+            self.assertEqual(remux[remux.index("-c:v") + 1], "copy")
+
+    def test_source_timeline_gate_accepts_real_cfr_and_rejects_stream_loop_pts(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "timeline.log"
+            valid = [f"{round(i * 1000 / r21.FPS) / 1000:.6f}"
+                     for i in range(r21.FPS * r21.DURATION)]
+            report = {"streams": [{"time_base": "1/1000"}],
+                      "packets": [{"pts_time": value} for value in valid]}
+            with patch.object(r21.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr="")):
+                result = r21.verify_source_timeline("ffprobe.exe", Path("input.mkv"), log)
+            self.assertEqual(result["gate"], "PASS")
+            self.assertEqual(result["frames"], r21.FPS * r21.DURATION)
+
+            repeated_42ms = [f"{i * 0.042:.6f}" for i in range(r21.FPS * r21.DURATION)]
+            bad_report = {"streams": [{"time_base": "1/1000"}],
+                          "packets": [{"pts_time": value} for value in repeated_42ms]}
+            with patch.object(r21.subprocess, "run",
+                              return_value=SimpleNamespace(returncode=0, stdout=json.dumps(bad_report), stderr="")):
+                with self.assertRaisesRegex(ValueError, "not 24 fps CFR"):
+                    r21.verify_source_timeline("ffprobe.exe", Path("input.mkv"), log)
 
     def test_source_pixel_oracle_checks_pc_and_tv_code_values(self):
         with TemporaryDirectory() as folder:
