@@ -2,6 +2,7 @@
 """RL-R21 real-output pixel-level checks for PQ->SDR Overlay and SDR NVEncC AI Overlay."""
 import argparse
 import array
+import math
 import hashlib
 import json
 import os
