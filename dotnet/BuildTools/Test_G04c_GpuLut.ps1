@@ -76,7 +76,24 @@ public static class G04cAudit {
         string[] colorArgs=(string[])t.GetMethod("OutputColorArgs",f).Invoke(null,new object[]{m});
         Must(string.Join(" ",colorArgs)=="-color_range pc -color_primaries bt709 -color_trc bt709 -colorspace bt709","PC output labels");
         Must(((string)t.GetMethod("DisplayRgbFilter",f).Invoke(null,new object[]{m})).Contains("in_range=pc:out_range=pc"),"PC preview display range");
-        foreach(string matrix in new[]{"smpte170m","bt470bg"}){Set(m,"ColorSpace",matrix);Must(!ok(),"Known BT.601 admitted");}
+        s["FG_LUT_PROCESSING_MODE"]="GPU";
+        foreach(string matrix in new[]{"smpte170m","bt470bg"})foreach(string range in new[]{"tv","pc"})foreach(string tag in new[]{matrix,"bt709","","unknown","unspecified"}){
+            Set(m,"ColorSpace",matrix);Set(m,"ColorRange",range);Set(m,"ColorPrimaries",tag);Set(m,"ColorTransfer",tag);
+            string effective=tag==matrix?matrix:"bt709",levels=range=="pc"?"full":"limited";
+            Must(ok(),"BT.601 standalone excluded "+matrix+"/"+range+"/"+tag);
+            s["FG_GRAIN_ENABLED"]="1";Must(!ok(),"Unvalidated BT.601 Plate admitted");s["FG_GRAIN_ENABLED"]="0";
+            string normal=(string)graph.Invoke(null,new object[]{"stage.cube",m});
+            Must(normal.Contains("setparams=range="+levels+":color_primaries="+effective+":color_trc="+effective+":colorspace="+matrix)&&
+                normal.Contains("lut_type=normalized:format=p010le:colorspace="+matrix+":range="+levels+":color_primaries="+effective+":color_trc="+effective),"BT.601 source domain graph");
+            Must(string.Join(" ",(string[])t.GetMethod("OutputColorArgs",f).Invoke(null,new object[]{m}))==
+                "-color_range "+range+" -color_primaries "+effective+" -color_trc "+effective+" -colorspace "+matrix,"BT.601 source domain labels");
+            Must(((string)t.GetMethod("DisplayRgbFilter",f).Invoke(null,new object[]{m})).Contains("matrixin="+matrix+":matrix=709:primariesin="+effective+":primaries=709:transferin="+effective+":transfer=709"),"BT.601 display conversion");
+            Set(m,"FieldOrder","unknown");Must(ok(),"Unknown field order excluded");Set(m,"FieldOrder","tt");Must(!ok(),"Unvalidated interlaced admitted");Set(m,"FieldOrder","progressive");
+        }
+        Set(m,"ColorTransfer","smpte2084");Must(!ok(),"PQ admitted");
+        Set(m,"ColorTransfer","bt709");Set(m,"ColorPrimaries","bt2020");Must(!ok(),"Unvalidated wide gamut admitted");
+        Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");Set(m,"ColorRange","tv");
+        s["FG_LUT_PROCESSING_MODE"]="CPU";
         foreach(string missing in new[]{"","unknown","unspecified"}){
             Set(m,"ColorSpace",missing);Set(m,"ColorRange",missing);Set(m,"ColorPrimaries",missing);Set(m,"ColorTransfer",missing);Must(ok(),"Untagged SDR excluded");
             string unknown=(string)graph.Invoke(null,new object[]{"stage.cube",m});Must(unknown.EndsWith(g)&&unknown.StartsWith("setparams=range=limited"),"Untagged GPU interpretation differs");

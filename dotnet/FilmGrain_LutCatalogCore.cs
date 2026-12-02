@@ -136,8 +136,16 @@ namespace FilmGrainStudioPreview
         }
         internal static bool MediaEligible(MediaProbeInfo m)
         {
+            return PictureEligible(m)&&Known(m.ColorSpace,"bt709")&&Known(m.ColorPrimaries,"bt709")&&Known(m.ColorTransfer,"bt709");
+        }
+        // R16a: only the standalone LUT consumes this additional source domain.
+        // Keep MediaEligible (Plate/FRUC/Digital/Grade callers) unchanged.
+        internal static bool Standalone601MediaEligible(MediaProbeInfo m)
+        {return PictureEligible(m)&&FilmBorderEncodingCore.ExpandSdr601ColorEligible(m);}
+        private static bool PictureEligible(MediaProbeInfo m)
+        {
             return m!=null&&m.HasVideo&&!m.IsHdr&&!m.IsInterlaced&&Known(m.FieldOrder,"progressive")&&
-                (Known(m.ColorRange,"tv")||m.ColorRange=="pc")&&Known(m.ColorSpace,"bt709")&&Known(m.ColorPrimaries,"bt709")&&Known(m.ColorTransfer,"bt709")&&
+                (Known(m.ColorRange,"tv")||m.ColorRange=="pc")&&
                 // RL-R01f: P010 conversion preserves full-range legacy 420 and SAR.
                 // A contradictory explicit TV tag on yuvj420p keeps the original LUT path.
                 (m.PixelFormat=="yuv420p"||m.PixelFormat=="yuv420p10le"||m.PixelFormat=="nv12"||m.PixelFormat=="p010le"||
@@ -147,7 +155,7 @@ namespace FilmGrainStudioPreview
         internal static bool RouteEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
             // RL-R01g: the Plate blend consumes P010 from either validated LUT range.
-            return MediaEligible(m)&&OrdinaryRouteEligible(c,s);
+            return (MediaEligible(m)||(!SharedGrainCore.IsEnabled(s)&&Standalone601MediaEligible(m)))&&OrdinaryRouteEligible(c,s);
         }
         // A13: only the existing standalone GPU Normalized route receives the CUDA tail.
         internal static bool StandaloneTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
@@ -354,15 +362,42 @@ namespace FilmGrainStudioPreview
             text="LUT_3D_SIZE "+size.ToString(CultureInfo.InvariantCulture)+"\n"+nodes.ToString();return true;
         }
         internal static string RangeCode(MediaProbeInfo m) { return m!=null&&(m.ColorRange=="pc"||(Missing(m.ColorRange)&&(m.PixelFormat??"").StartsWith("yuvj",StringComparison.Ordinal)))?"pc":"tv"; }
-        internal static string SignalFor(MediaProbeInfo m) { return RangeCode(m)=="pc"?Signal.Replace("range=limited","range=full"):Signal; }
-        internal static string DisplayRgbFilter(MediaProbeInfo m) { return "scale=in_color_matrix=bt709:in_range="+RangeCode(m)+":out_range=pc,format=rgb24"; }
-        internal static string[] OutputColorArgs(MediaProbeInfo m) { return new[]{"-color_range",RangeCode(m),"-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709"}; }
+        private static MediaProbeInfo LutSignal(MediaProbeInfo m)
+        {
+            if(FilmBorderEncodingCore.ExpandSdr601ColorEligible(m))return FilmBorderEncodingCore.ExpandSourceSignal(m);
+            return new MediaProbeInfo{ColorRange=RangeCode(m),ColorSpace="bt709",ColorPrimaries="bt709",ColorTransfer="bt709"};
+        }
+        internal static string SignalFor(MediaProbeInfo m)
+        {
+            var signal=LutSignal(m);
+            return "setparams=range="+(signal.ColorRange=="pc"?"full":"limited")+":color_primaries="+signal.ColorPrimaries+
+                ":color_trc="+signal.ColorTransfer+":colorspace="+signal.ColorSpace;
+        }
+        internal static string DisplayRgbFilter(MediaProbeInfo m)
+        {
+            if(FilmBorderEncodingCore.ExpandSdr601ColorEligible(m)){
+                // Same source-to-BT.709 display conversion as the existing SDR preview;
+                // do not convert or relabel the encoded picture.
+                var signal=LutSignal(m);
+                return "zscale=rangein="+signal.ColorRange+":range=limited:matrixin="+signal.ColorSpace+
+                    ":matrix=709:primariesin="+signal.ColorPrimaries+":primaries=709:transferin="+signal.ColorTransfer+
+                    ":transfer=709,format=yuv420p10le,scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24";
+            }
+            return "scale=in_color_matrix=bt709:in_range="+RangeCode(m)+":out_range=pc,format=rgb24";
+        }
+        internal static string[] OutputColorArgs(MediaProbeInfo m)
+        {
+            var signal=LutSignal(m);
+            return new[]{"-color_range",signal.ColorRange,"-color_primaries",signal.ColorPrimaries,"-color_trc",signal.ColorTransfer,"-colorspace",signal.ColorSpace};
+        }
         internal static string NormalizedFilter(string simpleName,MediaProbeInfo m)
         {
             if(string.IsNullOrEmpty(simpleName)||simpleName.IndexOfAny(new[]{'\\','/',':','\'','[',']',',',';','\r','\n'})>=0)
                 throw new ArgumentException("G04c requires a staged relative CUBE name.");
-            return (HasDefaults(m)?SignalFor(m)+",":"")+"format=p010le,"+SignalFor(m)+",setpts=PTS-STARTPTS,hwupload,libplacebo=lut="+simpleName+
-                ":lut_type=normalized:format=p010le:colorspace=bt709:range="+(RangeCode(m)=="pc"?"full":"limited")+":color_primaries=bt709:color_trc=bt709:peak_detect=0:dithering=none";
+            var signal=LutSignal(m);
+            return ((HasDefaults(m)||FilmBorderEncodingCore.ExpandSdr601ColorEligible(m))?SignalFor(m)+",":"")+"format=p010le,"+SignalFor(m)+",setpts=PTS-STARTPTS,hwupload,libplacebo=lut="+simpleName+
+                ":lut_type=normalized:format=p010le:colorspace="+signal.ColorSpace+":range="+(signal.ColorRange=="pc"?"full":"limited")+
+                ":color_primaries="+signal.ColorPrimaries+":color_trc="+signal.ColorTransfer+":peak_detect=0:dithering=none";
         }
         internal static string PlateDirectGraph(string graph)
         {

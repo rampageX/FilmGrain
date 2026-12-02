@@ -214,6 +214,23 @@ def sdr_grade_range(stream):
     raise ValueError("R04 grade range/format incompatible")
 
 
+def lut_output_tags(stream, route):
+    """Expected pre-encode and encoded tags; independent of the C# graph."""
+    missing = (None, "", "unknown", "unspecified")
+    matrix = stream.get("color_space")
+    if route == "lut-gpu" and matrix in ("smpte170m", "bt470bg"):
+        tags = {"color_range": sdr_grade_range(stream), "color_space": matrix}
+        for key in ("color_primaries", "color_transfer"):
+            value = stream.get(key)
+            value = "bt709" if value in missing else value
+            if value not in ("bt709", "smpte170m", "bt470bg", "bt470m"):
+                raise ValueError("unsupported BT.601 LUT source tag: " + key)
+            tags[key] = value
+        return tags
+    return {"color_range": "pc" if stream.get("color_range") == "pc" else "tv",
+            "color_space": "bt709", "color_primaries": "bt709", "color_transfer": "bt709"}
+
+
 def sdr_grade_defaults(stream,allow_pc=False):
     range_code=sdr_grade_range(stream)
     if range_code=="pc" and not allow_pc:
@@ -507,7 +524,8 @@ def main():
                 raise ValueError("R10 asset mismatch")
             if r10_field and (v.get("field_order") not in {"tt","tb","bt","bb"} or Fraction(v["avg_frame_rate"])!=25 or not 0<float(before["format"]["duration"])<=12):
                 raise ValueError("R10 field source mismatch")
-        if not r10_field and not short_sample(before, hdr):
+        r16_source601 = a.expect_route == "lut-gpu" and video(before).get("color_space") in ("smpte170m", "bt470bg")
+        if not r16_source601 and not r10_field and not short_sample(before, hdr):
             raise ValueError("Smoke requires a short progressive 1080p asset of the expected HDR/SDR class; test scope only")
         if hdr_digital:
             v=video(before)
@@ -595,8 +613,20 @@ def main():
         if a.expect_route.startswith("lut-"):
             sample = root / "lut_sample.mkv"
             sp = video(probe(sample, ffprobe))
-            expected_range = "pc" if video(before).get("color_range") == "pc" else "tv"
-            expected_tags = {"color_range":expected_range,"color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
+            expected_tags = lut_output_tags(video(before), a.expect_route)
+            source601 = expected_tags["color_space"] in ("smpte170m", "bt470bg")
+            if source601:
+                if "[RL R16a] source-domain GPU graph and four-frame CPU reference PASS" not in runtime_log:
+                    raise ValueError("R16a source-domain observer missing")
+                if not outputs[0].stem.endswith("_G") or "_LUT_" not in outputs[0].stem or "_FG_" in outputs[0].stem:
+                    raise ValueError("R16a final GPU LUT name differs")
+                ref = root / "lut_cpu_reference.mkv"
+                rv = video(probe(ref, ffprobe))
+                if rv.get("nb_read_frames") != "4" or rv.get("pix_fmt") != "yuv420p10le" or any(rv.get(k) != v for k,v in expected_tags.items()):
+                    raise ValueError("CPU reference format or labels differ")
+                summary["lut_cpu_reference"] = str(ref)
+                summary["lut_cpu_reference_sha256"] = rb.sha256(ref)
+                summary["lut_reference_tags"] = expected_tags
             if any(video(after).get(k)!=v for k,v in expected_tags.items()):
                 raise ValueError("actual encoded LUT output color tags differ")
             if any(video(before).get(k) in (None,"","unknown","unspecified") for k in expected_tags) and "[SDR defaults] missing/unknown:" not in (folder / "runtime.log").read_text(encoding="utf-8",errors="replace"):

@@ -2881,12 +2881,42 @@ public static class RouteRuntimeAdapter {
                 const string cudaTail=",hwupload=derive_device=cuda[vout]";
                 if(direct&&!graph.EndsWith(cudaTail,StringComparison.Ordinal))throw new InvalidOperationException("Unexpected direct sample graph tail");
                 sampleArgs[graphIndex+1]=direct?graph.Substring(0,graph.Length-cudaTail.Length)+",hwdownload,format=p010le,showinfo[vout]":graph.Substring(0,graph.Length-6)+",showinfo[vout]";
-                string expectedRange=(string)Read(media,"ColorRange")=="pc"?"pc":"tv";
-                sampleArgs.AddRange(new[]{"-map","[vout]","-an","-sn","-dn","-frames:v","4","-c:v","ffv1","-threads:v","2","-pix_fmt","yuv420p10le","-color_range",expectedRange,"-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",Path.Combine(root,"lut_sample.mkv")});
-                int tagged=0;using(var sampleCancel=new CancellationTokenSource(TimeSpan.FromSeconds(60))){
-                    Action<string> sampleLog=delegate(string line){Console.WriteLine(line);if(line.Contains("color_range:"+expectedRange)&&line.Contains("color_space:bt709")&&line.Contains("color_primaries:bt709")&&line.Contains("color_trc:bt709"))Interlocked.Increment(ref tagged);};
+                string matrix=(string)Read(media,"ColorSpace");
+                bool source601=!combined&&wantGpu&&(matrix=="smpte170m"||matrix=="bt470bg");
+                string expectedRange=source601?(string)Static("G04cLutCore","RangeCode",1).Invoke(null,new[]{media}):(string)Read(media,"ColorRange")=="pc"?"pc":"tv";
+                string expectedMatrix=source601?matrix:"bt709",expectedPrim=source601?R15dTag(media,"ColorPrimaries"):"bt709",expectedTrc=source601?R15dTag(media,"ColorTransfer"):"bt709";
+                string[] sampleTail={"-map","[vout]","-an","-sn","-dn","-frames:v","4","-c:v","ffv1","-threads:v","2","-pix_fmt","yuv420p10le","-color_range",expectedRange,"-colorspace",expectedMatrix,"-color_primaries",expectedPrim,"-color_trc",expectedTrc};
+                if(source601){
+                    string levels=expectedRange=="pc"?"full":"limited";
+                    HdrRequire(graph.Contains("lut_type=normalized:format=p010le:colorspace="+expectedMatrix+":range="+levels+":color_primaries="+expectedPrim+":color_trc="+expectedTrc)&&
+                        args[args.LastIndexOf("-color_range")+1]==expectedRange&&args[args.LastIndexOf("-colorspace")+1]==expectedMatrix&&args[args.LastIndexOf("-color_primaries")+1]==expectedPrim&&args[args.LastIndexOf("-color_trc")+1]==expectedTrc,"R16a real source-domain graph and labels");
+                }
+                sampleArgs.AddRange(sampleTail);sampleArgs.Add(Path.Combine(root,"lut_sample.mkv"));
+                int tagged=0;
+                Action<string> sampleLog=delegate(string line){Console.WriteLine(line);if(line.Contains("color_range:"+expectedRange)&&line.Contains("color_space:"+expectedMatrix)&&line.Contains("color_primaries:"+expectedPrim)&&line.Contains("color_trc:"+expectedTrc))Interlocked.Increment(ref tagged);};
+                using(var sampleCancel=new CancellationTokenSource(TimeSpan.FromSeconds(60))){
                     int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,sampleArgs,Read(req,"WorkingDirectory"),sampleCancel.Token,sampleLog});
                     if(rc!=0||tagged<4)throw new InvalidOperationException("Pre-encode LUT sample failed or expected frame signal differs");
+                }
+                if(source601){
+                    // Four lossless reference frames only, using the validated source-domain CPU LUT core.
+                    // The actual encode remains the unmodified production GPU command.
+                    string name="__R16_REFERENCE_"+Guid.NewGuid().ToString("N")+".cube",cwd=(string)Read(req,"WorkingDirectory");
+                    string staged=Path.Combine(cwd,name);
+                    try{
+                        File.Copy(lut,staged);
+                        object signal=Static("FilmBorderEncodingCore","ExpandSourceSignal",1).Invoke(null,new[]{media});
+                        string cpuFilter=(string)Static("HdrColorProcessingCore","Lut",3).Invoke(null,new object[]{signal,name,"0.75"});
+                        string tag=(string)Static("G04cLutCore","SignalFor",1).Invoke(null,new[]{media});
+                        var cpuArgs=new List<string>{"-hide_banner","-y","-i",input,"-filter_complex","[0:v:0]"+tag+","+cpuFilter+"format=yuv420p10le,showinfo[vout]"};
+                        cpuArgs.AddRange(sampleTail);cpuArgs.Add(Path.Combine(root,"lut_cpu_reference.mkv"));
+                        tagged=0;
+                        using(var sampleCancel=new CancellationTokenSource(TimeSpan.FromSeconds(60))){
+                            int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,cpuArgs,cwd,sampleCancel.Token,sampleLog});
+                            HdrRequire(rc==0&&tagged>=4,"R16a real source-domain CPU reference");
+                        }
+                    }finally{File.Delete(staged);}
+                    Console.WriteLine("[RL R16a] source-domain GPU graph and four-frame CPU reference PASS");
                 }
             }
             if(hdr&&!r13Hdr&&!r03&&!hdrDigital&&!r09&&!r10&&!r11){
