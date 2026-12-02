@@ -413,6 +413,12 @@ namespace FilmGrainStudioPreview
             {
                 string device=VulkanDevicePolicy.Spec("vk")+(av1S4GpuBorder?",disable_multiplane=1":"")+(digitalDirect?G04cLutCore.DirectDeviceFlags:"");
                 Add(encode,"-init_hw_device",device,"-filter_hw_device","vk");
+                if(av1S4GpuBorder && NativeHevcCore.SupportsHostImageCopyOption(ffmpeg))
+                {
+                    int deviceIndex=encode.IndexOf("-init_hw_device");
+                    if(deviceIndex<0 || deviceIndex+1>=encode.Count)throw new InvalidOperationException("AV1 S4 Vulkan device argument is missing.");
+                    encode[deviceIndex+1]+=",disable_host_image_copy=1";
+                }
             }
             if (interpolate) Add(encode, "-copyts");
             if (directSvp || directNvencAi || directNvencFruc) Add(encode, "-f", "yuv4mpegpipe");
