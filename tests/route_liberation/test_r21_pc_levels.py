@@ -46,9 +46,9 @@ class R21PixelOracleTests(unittest.TestCase):
                     raw_sizes.append(Path(args[args.index("-i") + 1]).stat().st_size)
                 Path(args[-1]).write_bytes(b"encoded")
 
-            with patch.object(r21, "run_checked", side_effect=fake_run), \\
-                 patch.object(r21, "verify_source_timeline", return_value={"gate": "PASS"}):
-                r21.make_source("ffmpeg.exe", root, "hdr", "pc", log)
+            with patch.object(r21, "run_checked", side_effect=fake_run):
+                with patch.object(r21, "verify_source_timeline", return_value={"gate": "PASS"}):
+                    r21.make_source("ffmpeg.exe", root, "hdr", "pc", log)
 
             self.assertEqual(len(calls), 2)  # one FFV1 encode, one lossless tag remux
             encode = calls[0]
