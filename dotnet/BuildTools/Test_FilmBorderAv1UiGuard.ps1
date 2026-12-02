@@ -49,8 +49,19 @@ public static class R18Audit {
                             var args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
                             string g=args[args.IndexOf("-filter_complex")+1];
                             Must(args.Contains("av1_nvenc")&&args.Contains("p010le")&&args.Contains("ivf"),"AV1 hardware Main10 + IVF");
-                            Must(g.Contains("[fgsfilm_src]")&&g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"source-clocked border");
-                            Must(g.Contains("[fgs_expand_input]")==expand,"natural expand dispatch");
+                            bool gpu=(signal=="unknown"||signal=="tv"||signal=="pq"||signal=="hlg")&&(mode=="off"||mode=="native");
+                            Must(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"source-clocked border");
+                            if(gpu){
+                                Must(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda"),"AV1 S4 Vulkan P010 -> CUDA");
+                                Must(!args.Contains("-pix_fmt")&&args.Any(x=>x.Contains("disable_multiplane=1")),"AV1 CUDA encoder input/device policy");
+                                Must(((string)Read(req,"ExecutionNotice")).Contains("Vulkan P010 film border -> CUDA"),"AV1 S4 notice");
+                                if(!expand)Must(args.Contains("rawvideo")&&args.Contains("rgba"),"AV1 raw Vulkan border texture input");
+                            }else{
+                                Must(g.Contains("[fgsfilm_src]"),"AV1 CPU picture boundary");
+                                Must(g.Contains("[fgs_expand_input]")==expand,"AV1 CPU natural expand dispatch");
+                                Must(args.Contains("-pix_fmt"),"AV1 CPU P010 encoder boundary");
+                                Must(((string)Read(req,"ExecutionNotice")).Contains("P010 software compositor"),"AV1 CPU compositor notice");
+                            }
                             var stages=(IList)Read(req,"DirectStages");
                             Must(stages.Count==(mode=="native"?3:2),"AV1 grain/remux stages");
                             string output=((IList<string>)Read(req,"OutputFiles"))[0];
@@ -78,4 +89,4 @@ public static class R18Audit {
 }
 '@
 [R18Audit]::Run((Resolve-Path -LiteralPath $Exe).Path)
-Write-Host 'PASS R18 production AV1 plans; GPU NOT_RUN'
+Write-Host 'PASS R18 AV1 production plans and S4 Vulkan-to-CUDA graph contracts; physical GPU NOT_RUN'
