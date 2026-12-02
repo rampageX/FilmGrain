@@ -362,8 +362,12 @@ namespace FilmGrainStudioPreview
             if(av1S4GpuBorder)
             {
                 filmBorder.GpuInputIndex=1;
-                filmBorder.GpuClockGated=filmBorder.ExpandGeometry==null;
-                filmBorder.GpuSourceClockTexture=false;
+                bool fractionalClock=Math.Abs(sourceFps-Math.Round(sourceFps))>0.001 ||
+                    Math.Abs(outputFps-Math.Round(outputFps))>0.001;
+                // R17d source-PTS clocking avoids a fractional-CFR EOF frame when
+                // the 1 ms source time base meets the looping raw RGBA texture.
+                filmBorder.GpuClockGated=filmBorder.ExpandGeometry==null&&!fractionalClock;
+                filmBorder.GpuSourceClockTexture=filmBorder.ExpandGeometry==null&&fractionalClock;
                 filmBorder.GpuSdr=!hdrPreserve;
                 filmBorder.GpuH264=false;
                 filmBorder.GpuUseLegacy4k=false;
