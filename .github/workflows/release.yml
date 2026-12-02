@@ -193,6 +193,11 @@ jobs:
             $expected = '9cdc5ba9efcb31907bddfbe6ef3be1012b4ac606'
             git merge-base --is-ancestor 985c90e8cf06d426febc664761fa4665be0b707f $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R16c commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.1.14') {
+            $ref = 'heads/test/route-liberation-r17'
+            $expected = '86b8741a9e46f05a8ef11e00a393a65e3874f804'
+            git merge-base --is-ancestor 39c2c24849550a1c158e901b550cc20781e42226 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted R17e commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

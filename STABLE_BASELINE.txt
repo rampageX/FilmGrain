@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.13
+v5.1.14
 Supersedes:
-v5.1.12
+v5.1.13
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.13_Stable.zip
+FilmGrain_Studio_v5.1.14_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.13_Source.zip
+FilmGrain_Studio_v5.1.14_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. Validated NVEncC 9.41 r4286 build dated 2026-11-26; known FRUC NUT pipe warnings remain.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -21,4 +21,4 @@ Shared Lang, SVP vpy/plugins, FGSIM template/texture and original grain tables r
 Exclude local configuration, caches, private environments, downloads, generated hooks, logs, Tests_Shared and test-delivery markers.
 Local release and Windows runner use the same build_release.ps1 and release_layout.ps1.
 Commit, tag and remote publication are maintainer actions; successful Dry Run alone is not publication.
-Accepted production reference: 985c90e8cf06d426febc664761fa4665be0b707f (R15m/n, R16a/b/c). Windows CI 46798948263 and 46803154108; user L3 GPU and UI PASS. Test and documentation closure: 9cdc5ba9efcb31907bddfbe6ef3be1012b4ac606. BT.601 Color Grade and FRUC GPU LUT source-domain routes remain deferred.
+Accepted production reference: 39c2c24849550a1c158e901b550cc20781e42226 (R17e). Windows CI 46835047687; R17c retained SVP Plate and CUDA HWD PASS, R17e Classic and Bob GPU/visual PASS. Test and documentation closure: 86b8741a9e46f05a8ef11e00a393a65e3874f804. AV1 border, HDR temporal Plate, NVEncC AI Plate, and earlier BT.601 deferred items remain pending.
