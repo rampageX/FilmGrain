@@ -321,6 +321,15 @@ jobs:
           if([IO.File]::ReadAllText($launcher) -match '[\u2018\u2019\u201c\u201d]'){throw 'PS1 typographic quote'}
           $cmd="$scripts/Start_RL_R20_M5N8.cmd"
           if([IO.File]::ReadAllBytes($cmd)[0] -ne 64 -or !([IO.File]::ReadAllText($cmd).StartsWith('@echo off'))){throw 'Invalid CMD launcher'}
+          $wrapper=[IO.File]::ReadAllText("$scripts/Run_R17Adapter.ps1")
+          $dispatch=[regex]::Match($wrapper,'if\(\$ExpectRoute -in @\([^)]*\)\)')
+          if(!$dispatch.Success){throw 'SVP junction dispatch missing'}
+          $condition=$dispatch.Value.Substring(3,$dispatch.Value.Length-4)
+          $predicate=[scriptblock]::Create($condition)
+          foreach($item in @(@('r17-svp-plate',$true),@('r19-hdr-svp-plate',$true),@('r20-ai-plate',$false),@('r17-bob-plate',$false))){
+            $ExpectRoute=$item[0]
+            if((& $predicate) -ne $item[1]){throw "SVP junction dispatch incorrect: $ExpectRoute"}
+          }
           python "$scripts/r20_ai_plate_M5N8.py" --self-test
           if($LASTEXITCODE -ne 0){throw 'R20 runner self-test failed'}
           $dst='R20_Test'

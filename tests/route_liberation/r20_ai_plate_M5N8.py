@@ -108,7 +108,12 @@ def self_test():
         except ValueError:
             continue
         raise AssertionError("Wrong output name accepted: " + bad)
-    print("PASS AI Expand output naming checks")
+    wrapper = (rb.HERE / "Run_R17Adapter.ps1").read_text(encoding="utf-8-sig")
+    import re
+    dispatch = re.search(r"if\(\$ExpectRoute -in @\(([^)]*)\)\)\s*\{\s*\$target=\(Resolve-Path -LiteralPath \$SvpRoot\)", wrapper)
+    if not dispatch or tuple(re.findall(r"'([^']+)'", dispatch.group(1))) != ("r17-svp-plate", "r19-hdr-svp-plate"):
+        raise AssertionError("OpenSVPFlow junction dispatch includes an unsupported route")
+    print("PASS AI Expand output naming and SVP junction dispatch checks")
 
 
 def main():

@@ -14,7 +14,7 @@ Add-Type -TypeDefinition ([IO.File]::ReadAllText($source))
 $resolved=(Resolve-Path -LiteralPath $Exe).Path
 $link=$null
 try{
-    if($ExpectRoute -in @('r17-svp-plate','r19-hdr-svp-plate','r20-ai-plate')){
+    if($ExpectRoute -in @('r17-svp-plate','r19-hdr-svp-plate')){
         $target=(Resolve-Path -LiteralPath $SvpRoot).Path
         $link=Join-Path $Root '_OpenSVPFlow'
         if(Test-Path -LiteralPath $link){throw 'Fresh isolated SVP junction required'}
