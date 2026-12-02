@@ -9,13 +9,13 @@
 - [x] **R15n（B08/B04/A11）**：原生有效 BT.709 TV SDR 的 GPU Normalized LUT、LUT+Grain Plate、LUT+Digital Grain 后烧录字幕再 Expand，三条真实生产路线及人工画质 PASS。缺 matrix 的源文件按 BT.709 处理，见下方证据。
 - [x] **R16a（A02/A07）**：BT.601 独立 GPU Normalized LUT，NTSC TV 8-bit、PAL PC 10-bit 实机及人工画质 PASS；源域标签、SAR、PTS 保留，Vulkan→CUDA→NVENC 直通，与 CPU 参考色块最大偏差 1 code。见下方证据。
 - [x] **R16b（A02/A07/A09）**：BT.601 普通 GPU LUT+Plate、GPU LUT+Expand、GPU LUT+Plate+Expand 三条生产路线四组实机与画质均 PASS。J8P6 仅执行三组未验收案例，完整保留原 PAL PC LUT+Expand PASS；见下方证据。
-- [ ] **R16c 最终集中批次（A02/A07/A09/B04，L1/L2 待 CI）**：审查 BT.601 GPU LUT+Digital Grain（普通及 Expand）的源域、8-bit shader 量化边界、范围和输出标签。复用 R16a/b 与现有 G05d BT.601 standalone grain 处理；不直接放宽共用 LUT 准入，不重启 HDR Preserve GPU grain 研究，不重测 R16a/b。
+- [x] **R16c 最终集中批次（A02/A07/A09/B04）**：审查 BT.601 GPU LUT+Digital Grain（普通及 Expand）的源域、8-bit shader 量化边界、范围和输出标签。复用 R16a/b 与现有 G05d BT.601 standalone grain 处理；不直接放宽共用 LUT 准入，不重启 HDR Preserve GPU grain 研究，不重测 R16a/b。
 
 ## 2. 按实际收益和证据安排的剩余审查
 
 | 项目 | 当前边界 / 下一步 |
 |---|---|
-| A02/A03/A07/A09 | BT.601 独立 GPU Normalized LUT 与 Plate/Expand 三条混合路线已通过 R16a/b；Digital Grain、FRUC PC/未知标签及其它色彩域，按实际中间信号验证。PC/TV BT.709、已验收 HDR/FRUC/Plate 不重测。 |
+| A02/A03/A07/A09 | BT.601 独立 GPU Normalized LUT 与 Plate/Expand 三条混合路线已通过 R16a/b；Digital Grain 与字幕混合已通过 R16c；BT.601 Color Grade、FRUC 源域 GPU LUT 延后，其他色彩域按实际中间信号验证。PC/TV BT.709、已验收 HDR/FRUC/Plate 不重测。 |
 | A05/A08/A10/A11/E06 | 仅剩实际未实现的格式、混合效果、硬解和设备交接组合；R04–R15 已验收的代表性路线保留。HDR Preserve 10-bit Digital Grain GPU 候选 R08 因像素/吞吐拒绝，保留 CPU luma 优化，不重启旧研究。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | 记录原有实机/视觉/UI 边界：PC PQ 转 SDR Overlay/AI 有 L3 标签证据但旧单独电平视觉未确认；普通 PC HLG Overlay、其它高位深/显示组合仅在有必要的新用例时补证。既有 PC/BT.601 预览、UI 预判不得重新审计已关闭部分。 |
 | B04/B05/B06/B07/B08 | R12–R15n 已有自动 Bob、SVP/NVEncC AI、PC/TV/BT.601、HDR Preserve/转换、几何、CPU/GPU LUT、Grade、Plate/DG 和 CPU 字幕、HDR→SDR GPU LUT＋字幕及原生有效 BT.709 TV SDR GPU LUT/Plate/DG＋字幕等具体证据。剩余 Classic Overlay 混合效果、时间序列＋颗粒/Plate、其他色彩域的 GPU LUT/颗粒＋字幕及非 BT.709 Color Grade，按真实顺序分组。 |
@@ -97,3 +97,6 @@
 - Q4N8 仅修改测试器：统一 terminal `_SUB` / `_SUB_` token 判据，L1 直接检查真实生产注册输出、缺失及伪 token 反例，Python 同步正反例。UI 自动在首帧人工 Yes 后通过实际 Time 文本框与 Render 按钮切换位置，第二次真实四档渲染后确认 Yes/No；无需手动拖动或关闭。续测验证原 ZIP/EXE/素材/依赖/实际成品及 GPU 驱动指纹，保留六组 PASS，仅执行三组未编码及 UI。原 T9K6 EXE 不变，UI driver 独立 CI proof；暂不发布。L2 修正待 CI。
 
 - Q4N8 Windows CI [46803154108](https://github.com/rampageX/FilmGrain/actions/runs/46803154108) 全部 PASS，测试提交 `9e305278fa1c91e7a74799d17fafaf12209a0091`。前轮 46802976102 真实命名契约暴露 L1 继承 STR85，已统一 STR80/DG55；无生产改动。35 单测、真实命名/图/时间轴契约及 UI 绑定 PASS。Artifact 15567672571 SHA256 `ac0a897598531fc94df41778051e17eccf5c82e4b8410e46589758439cc1c744`，源码 `735ef7ee337efc0d76b6669d8cc7ecbea0d7b2ca1012d154ebaa64cc711348c3`，新 CI EXE `950e24e9b88b01ca7ed5deaa85908ee76b46d09b9d0f88f88235ab5801263a52` 不交付；UI driver `e34193c4eb33388e7c3be604d14a02cb1c191222eb65a0977b021a3f00c65817`。已核验双层 CRC、archive commit、CI proof、与原 T9K6 源码差异仅测试/文档/workflow。提取源码独立 validator、35 tests、六组原始实机 probe/packet 离线复验、错误 commit/EXE 负例 PASS。补丁 `FGS_RL_R16c_Resume_Q4N8.zip` 67046 bytes SHA256 `7730f869c93f2851830edfe5a559544e200677b4b78f1fcb20e06844f7a0c27c`，adapter `bf5577b64f8fceb80244a8efe2d4ee2b047fe0d97d8f95e656ecbe9d20b1de3c`。保留原 T9K6 EXE/CI proof、Results ZIP、原成品及素材，覆盖到原目录运行 Resume_RL_R16c_Q4N8.cmd。唯一下一步：三组普通字幕路线和真实 UI 两次自动取帧确认；六组已验收不重测。GPU/UI 续测尚未执行，不提前发布。
+
+### R16c T9K6 / Q4N8 实机结项（2026-12-02）
+- `Results_RL_R16c_29920c47c783.zip` SHA256 `7d72d543984d312f57bf6aeb9f77dd3ff0f85a69a41f03d6a1d9bed870a6ebfc`，CRC PASS；原 T9K6 生产提交 `985c90e8cf06d426febc664761fa4665be0b707f`、EXE SHA256 `00a22593f0f2966214f8243292e838315e19e6067add23f62936cf6f911fb919`，Q4N8 测试提交 `9e305278fa1c91e7a74799d17fafaf12209a0091`、adapter/driver 与 CI proof 匹配。六组 retained PASS 的 runtime.log、source/output probe、source/output packets 逐字节与原 ZIP 一致；新增普通 LUT+SUB、Plate+SUB、DG+SUB 三组全部实际生产图/编码/自动/视觉 PASS。九组 T600 Laptop GPU 616.92，100 frames，各自正确保留 NTSC SMPTE170M TV、PAL BT.470BG PC 与 SAR，Expand 1080×884 SAR 1:1；PTS 误差 0，dup/drop=0，适用音频 payload 一致。新增三个成品 SHA256 `e02a2937aa4df818d2e226185908493d7535f4a57939820c14eb7d8042ed1a8c` / `2949ff8d16c4e744d3aec8f4688df66f28f6f03f79e9070650f2b058c056bb80` / `612e1d0649071e9ad0b7932a9ac357fade862bf9844559a329e84b861e0a2d02`。真实 MainForm 四档 LUT UI PAL PC GPU Normalized：position 1、0 两次实际 render，VisualGeneration 1、2 均 PASS，实际 UI driver SHA256 `e34193c4eb33388e7c3be604d14a02cb1c191222eb65a0977b021a3f00c65817`，过程退出0。R16a/b/c 15组编码（2+4+9）、四档 UI 通过；不再重测。BT.601 Color Grade 和 FRUC 源域 GPU LUT Deferred，不宣称全组合支持。用户授权正式 v5.1.13 发布；仅版本/文档/正式 workflow 清理条件变化，生产逻辑沿用上述已验收树。下一步 Windows 正式构建验证，成功发布后清理已合入测试分支，活跃 TODO 指向此固定结项证据。
