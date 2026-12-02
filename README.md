@@ -1,6 +1,6 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.1.12 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **Film Grain Studio v5.1.13 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 <table>
   <tr>
@@ -158,7 +158,7 @@ FGSIM 在任务执行前以实际 shader 检查 GPU 输出像素，优先选择�
 
 打开时自动选择适合当前片长的随机帧；底部可输入时间码、随机换帧或跳转到指定位置。窗口会记住上次位置、大小和最大化状态，并在多屏布局变化时避免跑出屏幕。**拖动滑杆**使用 libplacebo／D3D11 GPU 实时重绘，不重新抽取视频；**换帧**仍使用 FFmpeg 解码一次原片，扫描颗粒则同步抽取对应的循环 Grain Plate 帧。ProRes Grain Plate 支持快速循环定位，在 RTX 4080 用户测试中，颗粒抽帧从约 3–4.5 秒降至约 0.28 秒；原片抽帧时间随素材和硬件变化，不能把换帧延迟等同于滑杆渲染延迟。
 
-支持已验证的逐行 **SDR BT.709 PC/TV、BT.601 PAL/NTSC 及常见未标注 SDR**，以及逐行或隔行 **HDR BT.2020 PQ／HLG**。SDR 预览按实际信号转换到 BT.709 TV P10，缺失标签使用有效信号默认解释；预览转换不改变编码输出范围。隔行 HDR 在首次抽帧和换帧时按场序反交错，再上传 10-bit 逐行帧。Windows HDR 显示启用时请求 HDR 交换链，否则在 GPU 上映射为 SDR 显示。保留 HDR 的兼容组合也可预览 FGSIM 和 Digital Grain。Digital Grain 在首次抽帧及换帧时生成固定种子的噪声底图。当前不提供隔行 SDR、ISO 实时模型生成、AV1 不重编码路线或连续视频播放。纯 3D `.cube` LUT 可用，1D／复合 LUT 暂不支持。GPU 窗口用于交互判断颗粒和色调，处理顺序与正式编码存在差异，不能承诺逐像素一致；最终画质以原有编码预览和正式输出为准。原有四档颗粒／LUT 预览保留。
+支持已验证的逐行 **SDR BT.709 PC/TV、BT.601 PAL/NTSC 及常见未标注 SDR**，以及逐行或隔行 **HDR BT.2020 PQ／HLG**。SDR 预览按实际信号转换到 BT.709 TV P10，缺失标签使用有效信号默认解释；预览转换不改变编码输出范围。隔行 HDR 在首次抽帧和换帧时按场序反交错，再上传 10-bit 逐行帧。Windows HDR 显示启用时请求 HDR 交换链，否则在 GPU 上映射为 SDR 显示。保留 HDR 的兼容组合也可预览 FGSIM 和 Digital Grain。Digital Grain 在首次抽帧及换帧时生成固定种子的噪声底图。当前不提供隔行 SDR、ISO 实时模型生成、AV1 不重编码路线或连续视频播放。纯 3D `.cube` LUT 可用，1D／复合 LUT 暂不支持。GPU 窗口用于交互判断颗粒和色调，处理顺序与正式编码存在差异，不能承诺逐像素一致；最终画质以原有编码预览和正式输出为准。原有四档颗粒／LUT 预览保留。明确 BT.601 的 HEVC NVENC GPU Normalized LUT 四档预览与正式编码使用同一源域 LUT 核心，预览显示转换为 BT.709，不改变编码输出标签或范围。只预览 LUT、色彩纠正、HDR 或边框时无需启用颗粒；Grain Plate／AV1 参数颗粒预览需启用对应颗粒。
 
 
 完整版本变化、Bug 修复与历史发布记录统一维护在 [`CHANGELOG.md`](CHANGELOG.md)。README 只介绍**当前版本的功能、工作原理、设置方式和使用建议**，不重复记录逐版本更新流水。
@@ -193,7 +193,7 @@ S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Pl
 - **HDR PQ／HLG（BT.2020 TV Limited）**：HEVC NVENC 支持 LUT、色彩纠正或两者同时启用。调色保留原高位深顺序，颗粒与静态或动态边框在 GPU 合成。
 - **SDR BT.709 TV Limited**：HEVC／H.264 NVENC 支持 LUT、色彩纠正、Resize、先剪后缩、先缩后剪及偶数起点的单独剪裁。边框按最终画布定位。H.264 在 CUDA 内转 NV12。
 
-扫描颗粒与烧录字幕同时使用时，边框继续走原合成路线。
+已验收的 HEVC NVENC BT.709 TV、BT.601 PC/TV GPU Normalized LUT＋扫描颗粒或 Digital Grain＋烧录字幕组合，可在颗粒之后烧录字幕，再进入 Vulkan 动态外扩；其他组合仍按实际处理图及能力决定。
 
 
 **v5.0.84**：SDR BT.709 TV Limited 的 HEVC/H.264 NVENC 在组合扫描 Grain Plate 与胶片边框时，优先使用 Vulkan/libplacebo→CUDA GPU 合成，避免重复把整帧下载到 CPU 做边框叠加；RTX 4080、1080p 实测组合由约 15 fps 恢复至约 142 fps。HDR HEVC 的 PQ/HLG S4 GPU 路线继续保留。任务日志上方的阶段文字仅对实际执行的高开销 CPU 组合标橙色（如 GPU 颗粒＋CPU 边框、HDR 软件色调映射、CPU Bilateral 或 SVP HDR CPU10），不将单独 SDR 边框或普通 CPU 编码误报为严重回退。
@@ -207,7 +207,7 @@ S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Pl
 
 **v5.0.81**：HEVC NVENC 可将 OpenSVPFlow（GPU16／CPU10）或 NVEncC AI FrameGen 与胶片边框组合编码。支持已验证的 SDR BT.709 TV Limited、HDR PQ／HLG BT.2020 TV Limited，静态／动态边框、预装及自定义样式；插帧后由 Vulkan/libplacebo 合成并送往 CUDA/NVENC。HDR NVEncC AI 要求包含上游 #811 的 NVEncC 构建。该历史版本的 PC Full Range 尚未开放，后续已验收范围见当前路线说明及 [历史 TODO](docs/todo/FGS_FGB02_Full_Range_TODO.md)。不满足格式或 GPU 管线要求时显示中文原因，任务运行中失败也显示警告，不自动改走 CPU 边框。该版本的 AV1 边框、FRUC Vulkan＋边框、HDR→SDR 边框当时尚未开放。
 
-当前 HEVC NVENC 胶片边框的已验收路线扩展至 PC/TV BT.709、明确 BT.601、HDR Preserve 与 HDR→SDR，并支持选定的 CPU/GPU LUT、Color Grade、Grain Plate、Digital Grain 和字幕组合。动态外扩在已处理画面外生成片基，精确区域复制保留中心画面与原画时间轴；字幕、插帧、颗粒、色彩及几何必须符合实际处理顺序。高级 GPU 预览中混合 HDR→SDR Resize/Crop 与外扩的实机 UI 检查仍待完成。GPU LUT 后烧录字幕外扩、AV1 边框及其它未验收组合保留原限制。详细验收边界见 [当前待办](docs/todo/FGS_Route_Liberation_TODO.md) 和 CHANGELOG。
+当前 HEVC NVENC 胶片边框的已验收路线扩展至 PC/TV BT.709、明确 BT.601、HDR Preserve 与 HDR→SDR，并支持选定的 CPU/GPU LUT、Color Grade、Grain Plate、Digital Grain 和字幕组合。动态外扩在已处理画面外生成片基，精确区域复制保留中心画面与原画时间轴；字幕、插帧、颗粒、色彩及几何必须符合实际处理顺序。高级 GPU 预览已支持并验收 HDR→SDR Resize/Crop 与动态外扩的混合预览。已验收 GPU Normalized LUT 后烧录字幕外扩包括 HDR→SDR、BT.709 TV 及 BT.601 PC/TV 代表性组合。AV1 边框及其它未验收组合保留原限制。详细验收边界见 [当前待办](docs/todo/FGS_Route_Liberation_TODO.md) 和 CHANGELOG。
 
 开发/整合追踪见 [FILM_BORDER_INTEGRATION.md](docs/film-border/FILM_BORDER_INTEGRATION.md)。
 
