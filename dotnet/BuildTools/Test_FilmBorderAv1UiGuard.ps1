@@ -56,7 +56,12 @@ public static class R18Audit {
                                 bool devicePolicy=false;foreach(string arg in args)if(arg.Contains("disable_multiplane=1"))devicePolicy=true;
                                 Must(!args.Contains("-pix_fmt")&&devicePolicy,"AV1 CUDA encoder input/device policy");
                                 Must(((string)Read(req,"ExecutionNotice")).Contains("Vulkan P010 film border -> CUDA"),"AV1 S4 notice");
-                                if(!expand)Must(args.Contains("rawvideo")&&args.Contains("rgba"),"AV1 raw Vulkan border texture input");
+                                if(!expand){
+                                    Must(args.Contains("rawvideo")&&args.Contains("rgba"),"AV1 raw Vulkan border texture input");
+                                    Must(g.Contains("[fgsfilm_clock_src]scale=2:2,format=rgba,scale=1920:1080:flags=neighbor,colorchannelmixer=aa=0[fgsfilm_clock]")&&
+                                        g.Contains("[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1:format=rgb")&&
+                                        !g.Contains("overlay=x=main_w:shortest=1"),"AV1 fractional source-PTS clocked texture");
+                                }
                             }else{
                                 Must(g.Contains("[fgsfilm_src]"),"AV1 CPU picture boundary");
                                 Must(g.Contains("[fgs_expand_input]")==expand,"AV1 CPU natural expand dispatch");
