@@ -11,7 +11,7 @@
 - [x] R19 实机验收：保留 TV PQ/HLG HDR 的 HEVC NVENC，逐行高位深 OpenSVPFlow → 扫描 Grain Plate → GPU 外扩边框。复用 R17 的独立边框时钟、精确中心画面复制和原音轨时间轴，保留 10-bit BT.2020 PQ/HLG 输出。适用条件与既有 SVP 输入及 GPU 互通能力一致，纯 Plate 不混用缩放、裁剪、LUT、调色、预处理或烧录字幕。PC HDR、HDR→SDR、隔行 HDR 和其它插帧引擎继续按既有路线处理。
   - 基线为 v5.1.15 生产提交 `ca681aa4fc19` 与仅更新 TODO 的 `9e6e9b3702ee`。Windows CI 核对真实生产计划及原音轨绑定。实机单卡串行，优先既有短片，PQ 通过客观验收及画面确认后再跑 HLG；未通过的项目保留证据。M7Q4 Windows CI #46891484483 PASS。RTX 4080（617.14）PQ 实机结果 `Results_RL_R19_f813a96d3326.zip` 中生产预检通过，测试器旧 HDR→SDR 检查在启动前误拦截，编码和视觉均未运行。测试器修复 CI #46892769488 PASS；`Results_RL_R19_1570a923c103.zip` PQ/HLG 两组自动及人工视觉 PASS，PQ 3597/3597 帧、PTS 最大误差 0.50 ms，HLG 3007/3007 帧、PTS 零误差，色彩、几何及音轨 payload PASS。生产 EXE SHA256 `1ed445a200651038f7c1797397736b5c54f7241f746a566fdf3850350fcf1a85`，生产提交 `de3777299812abcf5857a0e256aca6ba40762bba`，测试器修复提交 `99a1fb10409018481f82c3b26aa00f40e36952b5`。
 - [x] R20 已验收：SDR BT.709 TV HEVC NVENC，NVEncC AI 插帧 → Grain Plate → GPU 外扩边框，复用 R17/R19 时钟。首例实机 `Results_RL_R20_091f6fb66492.zip`：25→50 FPS、NVEncC AI/Plate/GPU 外扩真实路线 PASS，993/993 帧、PTS 零误差、BT.709 信号、画面、几何和音频 payload PASS。生产 EXE SHA256 `24d8d82548934ba334009f0c1f403ed7a898dfd87d3549dce3ab33803e47e22b`，生产提交 `8b00cced8f0f0db5dd833c35addc1ed3c3fd567d`；测试启动器修复提交 `b0db7aefe307b6f3c665dec4f6508569b00b4f31`、Windows CI #46899831377 PASS。未标注 SDR 静态边框 `Results_RL_R20_6d430bf3ec67.zip`：4080 / 617.14，4K VP9 23.976 → 47.952 FPS，5297/5297 帧、PTS 最大误差 0.5 ms、BT.709、画面、几何及 Opus 音轨 payload PASS；适配器帧记录修复 `df2a5765a26b09a274e167e12158218fb0e6e79c`、Windows CI #46903832309 PASS。
-- [ ] 其他项目依第 2 节实际优先级，不重复已验收路线，不重启无收益的旧实验。
+- [ ] **R21 PC Range 独立电平实机验收（进行中）**：`hdr-pc-overlay` / `hdr-tv-overlay` 使用等效 PQ 灰阶输入，走真实 Spline Vulkan HDR→SDR + DARK_STATIC Overlay + HEVC NVENC；比较输出 P010 实际灰阶电平及 BT.709 TV legal range。`r21-ai-pc-overlay` / `r21-ai-tv-overlay` 使用等效 BT.709 SDR 输入，走真实 NVEncC AI 2× + S4 GPU Overlay + HEVC NVENC；检查 PC Full→Limited AI 前归一化、最终 PC Full / TV Limited 输出电平及归一化一致性。测试器使用 50 Mbps / CQ12 降低编码量化干扰；不以标签代替像素证据。Windows L2 CI 仅验证代码/契约，4080 实机负责 GPU L3。
 
 ## 2. 剩余审查与延期
 
@@ -19,8 +19,8 @@
 |---|---|
 | A02/A03/A07/A09 | BT.601 独立 GPU LUT、Plate/DG、字幕、Expand 组合和四档预览已完成。BT.601 Color Grade 的源域 RGB/OKLab 模型与 FRUC 源域 GPU LUT 的 NV12 中间像素验证明确 Deferred；保留现有生产行为。其他 FRUC PC/未知标签按实际中间信号审查。 |
 | A05/A08/A10/A11/E06 | 实际未实现的格式、混合效果、硬解与设备交接；保留已验收代表性路线。HDR Preserve 10-bit DG GPU R08 因像素/吞吐拒绝，保留 CPU luma 优化。 |
-| B01/B02/C02/C03/E01/E02/E04/E05 | PC PQ 转 SDR Overlay/AI 有标签证据但旧独立电平视觉未确认；普通 PC HLG Overlay 等仅在必要新用例补证。已关闭的 PC/BT.601 预览及 UI 不重审。 |
-| B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；其他未验收 Classic、HDR temporal、NVEncC AI + Plate 组合保留约束；R19/R20 已验收组合见第 1 节。已验收 R12–R17 不重测。 |
+| B01/B02/C02/C03/E01/E02/E04/E05 | R21 正在分别验收 PC PQ→SDR Overlay 与 PC SDR→NVEncC AI Overlay 的真实输出像素电平；各自使用等效 TV Range 对照输入，验证 range 归一化、P010 legal range 和输出 VUI。普通 PC HLG Overlay 等仅在必要新用例补证。已关闭的 PC/BT.601 预览及 UI 不重审。 |
+| B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；其他有实际价值的 Classic、NVEncC AI + Plate 组合保留约束；R19/R20 已验收组合见第 1 节。HDR temporal 组合按用户确认从后续开发/实机范围移除，不做全排列。已验收 R12–R17 不重测。 |
 | B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
 | B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
