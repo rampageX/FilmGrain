@@ -167,6 +167,36 @@ def histogram_median(hist):
     return len(hist) - 1
 
 
+def source_patch_medians(raw_path, pix_fmt):
+    bit_depth = 10 if pix_fmt == "yuv420p10le" else 8
+    bps, max_code = (2, 1023) if bit_depth == 10 else (1, 255)
+    y_count = WIDTH * HEIGHT
+    c_count = (WIDTH // 2) * (HEIGHT // 2)
+    frame_bytes = (y_count + 2 * c_count) * bps
+    data = Path(raw_path).read_bytes()
+    if len(data) != frame_bytes:
+        raise ValueError("source fixture decode must contain exactly one frame")
+    if bit_depth == 10:
+        values = array.array("H")
+        values.frombytes(data)
+        if sys.byteorder != "little":
+            values.byteswap()
+    else:
+        values = data
+    y = values[:y_count]
+    medians = []
+    for patch in range(8):
+        x0 = PATCH_X + patch * PATCH_WIDTH + PATCH_INSET
+        x1 = PATCH_X + (patch + 1) * PATCH_WIDTH - PATCH_INSET
+        hist = [0] * (max_code + 1)
+        for row in range(PATCH_Y0, PATCH_Y1):
+            offset = row * WIDTH
+            for value in y[offset + x0:offset + x1]:
+                hist[int(value)] += 1
+        medians.append(histogram_median(hist))
+    return medians
+
+
 def output_patch_rects():
     # R21 uses the validated 1680x990 cinema aperture inside a 1920x1080 output.
     # The source is scaled to 1760x990, center-cropped by 40px, then padded at
@@ -407,8 +437,18 @@ def run(args):
                 raise ValueError("generated input tags/geometry differ for " + route + ": " + repr(actual))
             if source_stream.get("field_order") not in ("progressive", "unknown", ""):
                 raise ValueError("generated input is not progressive: " + route)
+            source_raw = case_root / "source_decoded.yuv"
+            source_pix_fmt = "yuv420p10le" if kind == "hdr" else "yuv420p"
+            decode_raw(str(ffmpeg), source, source_pix_fmt, 1, source_raw, log)
+            source_codes = source_patch_medians(source_raw, source_pix_fmt)
+            expected_codes = pq_codes(input_range) if kind == "hdr" else sdr_codes(input_range)
+            if source_codes != expected_codes:
+                raise ValueError("generated input pixel codes differ for " + route +
+                                 ": expected " + repr(expected_codes) + " got " + repr(source_codes))
+            source_raw.unlink(missing_ok=True)
             summary["cases"][route] = {"status": "SOURCE_PASS", "input": source.name,
-                                       "input_sha256": sha256(source), "input_tags": source_stream}
+                                       "input_sha256": sha256(source), "input_tags": source_stream,
+                                       "source_pixel_codes": source_codes, "source_pixel_gate": "PASS"}
 
         summary["gpu"] = "ATTEMPTED"
         for route, kind, input_range in ROUTES:
