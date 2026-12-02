@@ -1533,7 +1533,7 @@ namespace FilmGrainStudioPreview
         private static readonly Dictionary<string,bool> hostImageCopyOptionCache =
             new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
 
-        private static bool SupportsHostImageCopyOption(string ffmpeg)
+        internal static bool SupportsHostImageCopyOption(string ffmpeg)
         {
             // Run only for S4 GPU borders; cache by executable stamp and selected GPU.
             string key = HardwareCapabilityCore.ToolStamp(ffmpeg) + "|" + VulkanDevicePolicy.DeviceName;
@@ -2451,6 +2451,7 @@ vec4 hook() {
             internal string MoveX=FilmBorderMotionCore.MoveX,MoveY=FilmBorderMotionCore.MoveY;
             internal string HdrTransfer = "";
             internal bool SdrFromHdr;
+            internal bool R18Av1;
             internal bool HdrFullRange;
             internal bool SdrAiFullRangeOutput;
             internal bool GpuSdr;
@@ -2703,6 +2704,26 @@ vec4 hook() {
             if(!FilmBorderExpandCanvasCore.TryParseThickness(Read(state,"FG_"+FilmBorderExpandCanvasCore.ThicknessKey),out thickness))
             { plan=null;reason="Expand Canvas border thickness must be an even number from 2 to 512 px (0 = Overlay).";return false; }
             plan.ExpandThickness=thickness;
+            if(Read(state,"FG_MODE")=="AV1")
+            {
+                plan.R18Av1=true;
+                if(hdrPreserve && media.ColorRange=="pc")
+                {plan=null;reason="AV1 PC HDR border requires a separate full-range HDR compositor.";return false;}
+                if(!hdrPreserve&&!media.IsHdr&&!ExpandSdrColorEligible(media))
+                {plan=null;reason="AV1 border requires effective BT.709 SDR or supported HDR; BT.601 needs its source-domain compositor.";return false;}
+                if(media.IsHdr&&!hdrPreserve&&!CanHdrSdrOverlay(media,interpolating,0))
+                {plan=null;reason="AV1 HDR-to-SDR border requires progressive video without interpolation.";return false;}
+                if(thickness>0&&media.IsInterlaced)
+                {plan=null;reason="AV1 temporal Expand requires separate validation.";return false;}
+                plan.SdrFromHdr=media.IsHdr&&!hdrPreserve;
+                if(!hdrPreserve)
+                {
+                    plan.ExpandFullRange=!media.IsHdr&&G04cLutCore.RangeCode(media)=="pc";
+                    plan.ExpandSdrSignal=plan.SdrFromHdr?"setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709":G04cLutCore.SignalFor(media);
+                }
+                if(thickness>0)plan.FileSuffix+="_EXPNAT";
+                return true;
+            }
             if(hdrPreserve && media.ColorRange=="pc")
             {
                 bool hevc=Read(state,"FG_MODE")=="HEVC",grain=SharedGrainCore.IsEnabled(state);
@@ -2780,7 +2801,7 @@ vec4 hook() {
             {
                 plan.ExpandGeometry=FilmBorderExpandCanvasCore.NaturalGeometry(frame.ActiveWidth,frame.ActiveHeight,
                     ApertureWidth(plan),ApertureHeight(plan));
-                int max=codec=="H264"?4096:codec=="HEVC"?8192:16384;
+                int max=codec=="H264"?4096:(codec=="HEVC"||codec=="AV1")?8192:16384;
                 if(plan.ExpandGeometry.CanvasWidth>max || plan.ExpandGeometry.CanvasHeight>max)
                 { reason="Expand Canvas exceeds codec dimension limit "+N(max)+".";return false; }
                 ExpandPictureSar(media,resize,out plan.ExpandSarNum,out plan.ExpandSarDen);
@@ -2933,12 +2954,22 @@ vec4 hook() {
             bool eightBit=outputFormat=="yuv420p";
             string sdrPixel=eightBit?"yuv420p":"yuv420p10le";
             string overlayFormat=plan.SdrFromHdr?(eightBit?"yuv420":"yuv420p10"):"auto";
-            string sourcePrep=plan.SdrFromHdr?"format="+sdrPixel+sdrSignal+",":"";
+            string sourcePrep=plan.R18Av1&&plan.HdrTransfer==""?"format="+sdrPixel+","+plan.ExpandSdrSignal+",":plan.SdrFromHdr?"format="+sdrPixel+sdrSignal+",":"";
             graph+=";[fgsfilm_src]"+sourcePrep+FilmBorderFramingCore.CpuScaleCrop(apertureWidth,apertureHeight,
                  plan.FocusX,plan.FocusY,plan.Zoom)+
                    ",setsar=1,pad="+N(width)+":"+N(height)+":"+N(x)+":"+N(y)+":color=black[fgsfilm_canvas]";
             if (plan.HdrTransfer != "")
                 return AppendHdrTexture(graph,plan,filmInputIndex,width,height,outputFormat);
+            if(plan.R18Av1)
+            {
+                // The video is the sole clock; the still border is held to its EOF.
+                graph+=";["+N(filmInputIndex)+":v:0]trim=end_frame=1,setpts=0,format=rgba,scale="+N(width)+":"+N(height)+
+                    ":flags=lanczos:out_color_matrix=bt709:out_range="+(plan.ExpandFullRange?"pc":"tv")+",format=yuva420p10le[fgsfilm_png]";
+                graph+=";[fgsfilm_canvas][fgsfilm_png]overlay=eof_action=repeat:shortest=0:format=yuv420p10";
+                if(plan.Dynamic)graph+=",pad="+N(width+8)+":"+N(height+8)+":4:4:black,crop="+N(width)+":"+N(height)+
+                    ":x='4-("+plan.MoveX+")':y='4-("+plan.MoveY+")'";
+                return graph+",setsar=1,format="+outputFormat+","+plan.ExpandSdrSignal+"[vout]";
+            }
             graph+=";["+N(filmInputIndex)+":v:0]format=rgba,scale="+N(width)+":"+N(height)+
                    ":flags=lanczos"+(plan.SdrFromHdr?":out_color_matrix=bt709:out_range=tv,format="+
                        (eightBit?"yuva420p":"yuva420p10le"):"")+"[fgsfilm_png]";

@@ -1,6 +1,6 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.1.14 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **Film Grain Studio v5.1.15 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 <table>
   <tr>
@@ -186,12 +186,14 @@ Source 与 Stable 来自同一次已提交源码归档，`SOURCE_BUILD_INFO.txt`
 
 ## 胶片边框（Film Border）
 
-「添加边框」可选覆盖式或外扩式。外扩在处理后的画面四周添加片基，支持画面裁剪与 Resize，适用于已验证的逐行 HEVC NVENC、H.264 NVENC、x264、x265 路线。外扩与独立电影画幅、Resize/Crop、插帧的兼容性由实际处理组合决定；已验收的 HEVC NVENC 自动 Bob、SVP/NVEncC AI 及 Resize/Crop 路线可使用动态外扩。
+「添加边框」可选覆盖式或外扩式。外扩在处理后的画面四周添加片基，支持画面裁剪与 Resize，适用于已验收的逐行 HEVC NVENC、H.264 NVENC、AV1 NVENC、x264、x265 路线。外扩与独立电影画幅、Resize/Crop、插帧的兼容性由实际处理组合决定；已验收的 HEVC NVENC 自动 Bob、SVP/NVEncC AI 及 Resize/Crop 路线可使用动态外扩。
 
 S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Plate 组合：
 
 - **HDR PQ／HLG（BT.2020 TV Limited）**：HEVC NVENC 支持 LUT、色彩纠正或两者同时启用。调色保留原高位深顺序，颗粒与静态或动态边框在 GPU 合成。
 - **SDR BT.709 TV Limited**：HEVC／H.264 NVENC 支持 LUT、色彩纠正、Resize、先剪后缩、先缩后剪及偶数起点的单独剪裁。边框按最终画布定位。H.264 在 CUDA 内转 NV12。
+
+**AV1 NVENC**：已验收逐行 SDR/PQ/HLG 的 Overlay 与 Expand Canvas 路线，覆盖 metadata grain、Digital Grain、FGSIM、HDR Preserve／HDR→SDR，以及 MKV／MP4。metadata grain 作用于完整解码画面（包括边框），像素颗粒在边框前完成。符合 S4 条件时，P010 经 Vulkan/libplacebo → CUDA → AV1 NVENC GPU 合成，不下载整帧到 CPU；其他已验收组合沿用生产 CPU compositor。PC HDR、BT.601、隔行／temporal、AV1 Copy／SVT 仍保留原限制。
 
 已验收的 HEVC NVENC BT.709 TV、BT.601 PC/TV GPU Normalized LUT＋扫描颗粒或 Digital Grain＋烧录字幕组合，可在颗粒之后烧录字幕，再进入 Vulkan 动态外扩；其他组合仍按实际处理图及能力决定。
 

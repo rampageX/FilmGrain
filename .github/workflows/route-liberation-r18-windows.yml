@@ -1,0 +1,102 @@
+name: FGS Route Liberation R18 Windows
+on:
+  push:
+    branches:
+      - test/route-liberation-r18
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build production core
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: Existing Digital Grain production contracts
+        shell: powershell
+        run: |
+          & .\dotnet\BuildTools\Test_G05d_DigitalGrain.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: R18 AV1 production plan contracts
+        shell: powershell
+        run: |
+          & .\dotnet\BuildTools\Test_FilmBorderAv1UiGuard.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Runner regressions
+        shell: cmd
+        run: python -m unittest discover -s tests/route_liberation -p test_*.py -v
+      - name: R18 concentrated test harness contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Add-Type -TypeDefinition ([IO.File]::ReadAllText('tests/route_liberation/RouteRuntimeAdapter.cs'))
+          foreach($p in @('tests/route_liberation/Start_RL_R18_T8K4.ps1','tests/route_liberation/Run_R18Adapter_T8K4.ps1')){
+            $t=$null;$e=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $p).Path,[ref]$t,[ref]$e)
+            if($e){throw ($e|Out-String)}
+            $b=[IO.File]::ReadAllBytes($p)
+            if($b[0] -ne 239 -or $b[1] -ne 187 -or $b[2] -ne 191){throw 'PS1 must have BOM'}
+          }
+          $cmd='tests/route_liberation/Start_RL_R18_S4_PQ_Overlay_P4X9.cmd'
+          $cb=[IO.File]::ReadAllBytes($cmd)
+          if($cb.Length -ge 3 -and $cb[0] -eq 239 -and $cb[1] -eq 187 -and $cb[2] -eq 191){throw 'CMD must be BOM-free'}
+          $ct=[IO.File]::ReadAllText($cmd)
+          if(-not $ct.StartsWith('@echo off') -or $ct -notmatch '-S4PqOverlayOnly'){throw 'Targeted CMD launcher contract failed'}
+          # Video source paths use process environment variables, never native command-line arguments.
+          & .\tests\route_liberation\Start_RL_R18_T8K4.ps1 -ArgumentSelfTest
+          python tests/route_liberation/r18_accept_T8K4.py --self-test
+          if($LASTEXITCODE -ne 0){throw 'R18 harness self-test failed'}
+          python tests/route_liberation/r18_accept_T8K4.py --self-test --s4-gpu-only
+          if($LASTEXITCODE -ne 0){throw 'R18 S4 GPU harness self-test failed'}
+          python tests/route_liberation/r18_accept_T8K4.py --self-test --s4-gpu-only --s4-pq-overlay-only
+          if($LASTEXITCODE -ne 0){throw 'R18 S4 PQ Overlay retest harness self-test failed'}
+      - name: Prepare matching executable and source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          git archive --format=zip --output=FGS_RL_R18_Full_Source.zip HEAD
+          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
+          $hash=(Get-FileHash -LiteralPath FilmGrain_Studio.exe -Algorithm SHA256).Hash
+          $src=(Get-FileHash -LiteralPath FGS_RL_R18_Full_Source.zip -Algorithm SHA256).Hash
+          @(('GitCommit='+$env:GITHUB_SHA),('ExecutableSHA256='+$hash),('SourceSHA256='+$src),'Status=R18 L2; GPU NOT_RUN') | Set-Content -LiteralPath RL_R18_CI_PROOF.txt -Encoding Ascii
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_RL_R18_T8K4.exe
+          $dst='R18_Test'
+          New-Item -ItemType Directory -Path "$dst/tests/route_liberation","$dst/Utils/_FilmGrainSimplified" -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio_RL_R18_T8K4.exe','RL_R18_CI_PROOF.txt' -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/Start_RL_R18_T8K4.cmd','tests/route_liberation/Start_RL_R18_S4_T8K4.cmd','tests/route_liberation/Start_RL_R18_T8K4.ps1' -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1' -Destination "$dst/tests/route_liberation"
+          Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$dst/tests/route_liberation"
+          Copy-Item -LiteralPath 'Utils/_FilmGrainSimplified/FilmGrainSimplified.hook.template','Utils/_FilmGrainSimplified/NoiseFallback_512x512_RGBA8.rgba','Utils/_FilmGrainSimplified/THIRD_PARTY_LICENSE_FilmGrainSimplified.txt' -Destination "$dst/Utils/_FilmGrainSimplified"
+          Compress-Archive -Path "$dst/*" -DestinationPath FGS_RL_R18_T8K4_Test.zip -CompressionLevel Optimal
+          $s4='R18_S4_Test'
+          New-Item -ItemType Directory -Path "$s4/tests/route_liberation" -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio_RL_R18_T8K4.exe' -Destination "$s4/FilmGrain_Studio_RL_R18_S4_T8K4.exe"
+          Copy-Item -LiteralPath 'RL_R18_CI_PROOF.txt' -Destination "$s4/RL_R18_S4_CI_PROOF.txt"
+          Copy-Item -LiteralPath 'tests/route_liberation/Start_RL_R18_S4_T8K4_V6N2.cmd','tests/route_liberation/Start_RL_R18_T8K4.ps1' -Destination $s4
+          Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1' -Destination "$s4/tests/route_liberation"
+          Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$s4/tests/route_liberation"
+          Compress-Archive -Path "$s4/*" -DestinationPath FGS_RL_R18_S4_T8K4_Test_V6N2.zip -CompressionLevel Optimal
+          $s4pq='R18_S4_PQ_Overlay_Test'
+          New-Item -ItemType Directory -Path "$s4pq/tests/route_liberation" -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio_RL_R18_T8K4.exe' -Destination "$s4pq/FilmGrain_Studio_RL_R18_S4_T8K4.exe"
+          Copy-Item -LiteralPath 'RL_R18_CI_PROOF.txt' -Destination "$s4pq/RL_R18_S4_CI_PROOF.txt"
+          Copy-Item -LiteralPath 'tests/route_liberation/Start_RL_R18_S4_PQ_Overlay_P4X9.cmd','tests/route_liberation/Start_RL_R18_T8K4.ps1' -Destination $s4pq
+          Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1' -Destination "$s4pq/tests/route_liberation"
+          Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$s4pq/tests/route_liberation"
+          Compress-Archive -Path "$s4pq/*" -DestinationPath FGS_RL_R18_S4_PQ_Overlay_P4X9_Test.zip -CompressionLevel Optimal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RL_R18_T8K4_CI
+          path: |
+            FGS_RL_R18_Full_Source.zip
+            FilmGrain_Studio_RL_R18_T8K4.exe
+            RL_R18_CI_PROOF.txt
+            FGS_RL_R18_T8K4_Test.zip
+            FGS_RL_R18_S4_T8K4_Test_V6N2.zip
+            FGS_RL_R18_S4_PQ_Overlay_P4X9_Test.zip
+          if-no-files-found: error
+          retention-days: 14

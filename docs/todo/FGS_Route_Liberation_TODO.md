@@ -5,7 +5,7 @@
 ## 1. 下一步（R18）
 
 - [x] R17 集中代表性验收完成：Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand、普通 SDR S4 源硬解。其余未验收组合仍保留约束。
-- [ ] R18 优先：AV1 胶片边框单独评估：AV1 metadata grain、像素烘焙、几何、容器与 HDR 策略；不把 HEVC 的 S4 直通直接套给 AV1。
+- [x] R18 首轮 AV1 胶片边框集成与集中实机验收完成：RTX 4080 / Driver 617.14，13/13 生产路线及人工画面 PASS；覆盖 SDR/PQ/HLG、Overlay/Expand Canvas、metadata grain、Digital Grain、FGSIM、HDR Preserve/→SDR、MKV/MP4。结果 ZIP `Results_RL_R18_369e5fb3c74a.zip`，生产 Commit `9ef36bd63e35285cb7a131f6f058d8999214feb7`，EXE SHA256 `2EBEB917BB6B49C71A96204D1739C99BA6A8FF4087C6C161EBB892E676196641`。 AV1 metadata grain 对整个解码画面生效（含边框）；像素颗粒在边框前完成。首轮边框在 P010 路线 CPU 合成，日志明确标注 CPU readback/compositor 成本。PC HDR、BT.601、隔行/temporal、AV1 Copy/SVT 不在首轮解限范围。Windows CI：[L0–L2 #46844962067](https://github.com/rampageX/FilmGrain/actions/runs/46844962067)，启动器参数修复 CI：[ #46847399045](https://github.com/rampageX/FilmGrain/actions/runs/46847399045).
 - [ ] 其他项目依第 2 节实际优先级，不重复已验收路线，不重启无收益的旧实验。
 
 ## 2. 剩余审查与延期
@@ -16,8 +16,8 @@
 | A05/A08/A10/A11/E06 | 实际未实现的格式、混合效果、硬解与设备交接；保留已验收代表性路线。HDR Preserve 10-bit DG GPU R08 因像素/吞吐拒绝，保留 CPU luma 优化。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | PC PQ 转 SDR Overlay/AI 有标签证据但旧独立电平视觉未确认；普通 PC HLG Overlay 等仅在必要新用例补证。已关闭的 PC/BT.601 预览及 UI 不重审。 |
 | B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；其他 Classic、HDR temporal、NVEncC AI + Plate 及其他未验收组合保留约束。已验收 R12–R17 不重测。 |
-| B09 | AV1 胶片边框未实际集成，独立立项。 |
-| B10 | 审查显式 S4 实验 FFmpeg override 的实际用途，不随意删除。 |
+| B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
+| B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
 | C06/D01–D07/E03 | AV1 源颗粒替换＋插帧、非 MOV/MP4 容器直接封装/替换、未验收 HDR/颗粒/硬解组合、高级替换预览。 |
 | C05/D08 | HDR AI＋FGSIM、SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
@@ -25,6 +25,7 @@
 ## 3. 已关闭与历史证据
 
 - R17 四条代表性生产路线实机/视觉 PASS；Classic 源时钟、Bob Plate 最终中心区域与 PTS 独立校验通过。详细证据固定在 [R17 历史记录](https://github.com/rampageX/FilmGrain/blob/86b8741a9e46f05a8ef11e00a393a65e3874f804/docs/todo/FGS_Route_Liberation_TODO.md)，不重复测试。
+- R18 首轮 CPU 合成 13/13 实机/视觉 PASS；R18 S4 GPU 首次结果 `Results_RL_R18_8c6818c0043f.zip`：7/8 自动及视觉 PASS，唯一失败 PQ 59.94 Overlay Off 输出 482 帧、源 481 帧，首 481 帧 PTS 与源对齐，额外尾帧位于 8.025s。根因是循环 CFR RGBA 纹理的 clock-gated overlay 在 1ms 源时基 EOF 边界多出一帧；修复复用 R17d `GpuSourceClockTexture`，source/output 任一帧率为 fractional 时由源 PTS 驱动静态纹理，保留严格帧数校验。Windows CI #46882913690 PASS；定向复测 `Results_RL_R18_a47d2c6b2654.zip` SHA256 `089c0457f6613fcee3090dfa2cce0bd56a4ad94d0f1de138ee4b8924bec61ca9`，481/481 帧，最大相对 PTS 误差 1 ms，视觉 PASS。输出 SHA256 `31e81d7c428025b69287c884193afe41c61316b0aea0f7094ff14ff759dd4502`。
 
 - R15a–n 共 40 条生产路线；R13c 高级预览混合 UI PASS。
 - R16a/b/c 共 15 组 GPU 编码（2+4+9），BT.601 四档预览两次取帧及画质 PASS。

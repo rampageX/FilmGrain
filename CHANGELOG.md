@@ -1,3 +1,9 @@
+## v5.1.15 — AV1 GPU 胶片边框与时间轴修复（2026-12-02）
+
+- AV1 NVENC 胶片边框正式集成：已验收逐行 SDR/PQ/HLG 的 Overlay 与 Expand Canvas 路线，覆盖 AV1 metadata grain、Digital Grain、FGSIM、HDR Preserve／HDR→SDR，以及 MKV／MP4。首轮 13/13 生产路线及人工画面验收通过；metadata grain 作用于完整解码画面（包括边框），像素颗粒在边框前完成。
+- AV1 S4 GPU 边框：符合条件的 P010 路线采用 Vulkan/libplacebo → CUDA → AV1 NVENC，不下载整帧到 CPU。S4 GPU 8/8 自动及视觉验收通过。复用 R17d source-PTS texture clock 修复 PQ 59.94 Overlay Off 的 EOF 多一帧，最终 481/481 帧、最大相对 PTS 误差 1 ms，AAC COPY 通过。
+- PC HDR、BT.601、隔行／temporal、AV1 Copy／SVT 等未验收组合仍保留原限制。Windows CI：[46882913690](https://github.com/rampageX/FilmGrain/actions/runs/46882913690)、[46885030440](https://github.com/rampageX/FilmGrain/actions/runs/46885030440)。详细边界与证据见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+
 ## v5.1.14 — Classic Overlay、时间序列 Plate 与 S4 硬解（2026-12-02）
 
 - HEVC NVENC Classic Overlay：SDR BT.709 TV 的 CPU LUT 与色彩纠正组合保留 Vulkan/CUDA 边框合成；静态纹理由真实画面时钟驱动，修复非等间隔 PTS 导致的多余尾帧。

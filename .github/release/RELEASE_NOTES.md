@@ -1,7 +1,6 @@
-# Film Grain Studio v5.1.14
+# Film Grain Studio v5.1.15
 
-- HEVC NVENC Classic Overlay：SDR BT.709 TV 的 CPU LUT 与色彩纠正组合保留 Vulkan/CUDA 边框合成；静态纹理由真实画面时钟驱动，修复非等间隔 PTS 导致的多余尾帧。
-- BT.709 TV 的自动 Bob 或 OpenSVPFlow 与扫描 Grain Plate、动态 Expand Canvas 组合使用 GPU 边框合成。Bob 分支在运动边框渲染后恢复原画时钟，再精确复制中心画面，避免尾帧 PTS 重复。
-- 普通 SDR HEVC S4 外扩支持已验证的源文件硬件解码：解码后软件帧上传 Vulkan，边框处理后 CUDA/NVENC；不宣称跨进程 GPU 零回读。GUI/CLI 共用准入及生产核心。
-- R17 四条代表性生产路线实机及画质验收通过。Classic 202→202 帧、PTS 零误差；Bob 219 解码帧→438 帧，全部中心 Y/UV 平面校验值与 Plate 原图一致，原始图 PTS 零误差，编码 PTS 最大 0.5 ms；SVP Plate、实际 CUDA 硬解和音频校验通过。Windows CI [46835047687](https://github.com/rampageX/FilmGrain/actions/runs/46835047687)。
-- AV1 胶片边框、HDR 时间序列＋Plate、NVEncC AI＋Plate 和其他未验收组合仍保留原限制；BT.601 延期项目不变。详细证据见 [R17 固定验收记录](https://github.com/rampageX/FilmGrain/blob/86b8741a9e46f05a8ef11e00a393a65e3874f804/docs/todo/FGS_Route_Liberation_TODO.md)。
+- AV1 NVENC 胶片边框正式集成：已验收逐行 SDR/PQ/HLG 的 Overlay 与 Expand Canvas 路线，覆盖 AV1 metadata grain、Digital Grain、FGSIM、HDR Preserve／HDR→SDR，以及 MKV／MP4。首轮 13/13 生产路线及人工画面验收通过；metadata grain 作用于完整解码画面（包括边框），像素颗粒在边框前完成。
+- AV1 S4 GPU 边框：符合条件的 P010 路线采用 Vulkan/libplacebo → CUDA → AV1 NVENC，不下载整帧到 CPU。S4 GPU 8/8 自动及视觉验收通过。复用 R17d source-PTS texture clock 修复 PQ 59.94 Overlay Off 的 EOF 多一帧，最终 481/481 帧、最大相对 PTS 误差 1 ms，AAC COPY 通过。
+- 验收环境：RTX 4080，Driver 617.14。Windows CI [46882913690](https://github.com/rampageX/FilmGrain/actions/runs/46882913690) 与 [46885030440](https://github.com/rampageX/FilmGrain/actions/runs/46885030440)。
+- PC HDR、BT.601、隔行／temporal、AV1 Copy／SVT 等未验收组合仍保留原限制；HDR temporal Plate、NVEncC AI Plate 与既有延期项目不在本次开放范围。

@@ -198,6 +198,13 @@ jobs:
             $expected = '86b8741a9e46f05a8ef11e00a393a65e3874f804'
             git merge-base --is-ancestor 39c2c24849550a1c158e901b550cc20781e42226 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R17e commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.1.15') {
+            $ref = 'heads/test/route-liberation-r18'
+            $expected = 'b6be9b22f30859453cd8ed552bab0cf84428131d'
+            git merge-base --is-ancestor 9ef36bd63e35285cb7a131f6f058d8999214feb7 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted R18 AV1 border integration commit missing; refusing deletion.' }
+            git merge-base --is-ancestor b7a431f198581a34e6455e659be11b5df7d386ff $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted R18 S4 fractional-FPS clock fix missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

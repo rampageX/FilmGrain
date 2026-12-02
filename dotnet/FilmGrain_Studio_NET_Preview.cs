@@ -107,8 +107,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.1.14";
-        internal const string FileReleaseVersion = "5.1.14.0";
+        internal const string ReleaseVersion = "5.1.15";
+        internal const string FileReleaseVersion = "5.1.15.0";
         internal const string BuildLabel = "Stable";
         [STAThread]
         private static void Main(string[] args)
@@ -3080,7 +3080,7 @@ namespace FilmGrainStudioPreview
             int width = info != null ? info.Width : 1920;
             int height = info != null ? info.Height : 1080;
             bool expand=FilmBorderExpandPx()>0 && config.Get("FILM_BORDER_MODE")!="OFF" &&
-                codecIndex!=0 && !(NewCpuSelected() && CpuCodec()=="SVT");
+                cmbCodec.SelectedIndex!=4 && !(NewCpuSelected() && CpuCodec()=="SVT");
             if(info!=null && (expand || config.Get("RESIZE_MODE")!="OFF"))
             {
                 var state=PreprocessEnvironment();

@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.14
+v5.1.15
 Supersedes:
-v5.1.13
+v5.1.14
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.14_Stable.zip
+FilmGrain_Studio_v5.1.15_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.14_Source.zip
+FilmGrain_Studio_v5.1.15_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. Validated NVEncC 9.41 r4286 build dated 2026-11-26; known FRUC NUT pipe warnings remain.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -21,4 +21,4 @@ Shared Lang, SVP vpy/plugins, FGSIM template/texture and original grain tables r
 Exclude local configuration, caches, private environments, downloads, generated hooks, logs, Tests_Shared and test-delivery markers.
 Local release and Windows runner use the same build_release.ps1 and release_layout.ps1.
 Commit, tag and remote publication are maintainer actions; successful Dry Run alone is not publication.
-Accepted production reference: 39c2c24849550a1c158e901b550cc20781e42226 (R17e). Windows CI 46835047687; R17c retained SVP Plate and CUDA HWD PASS, R17e Classic and Bob GPU/visual PASS. Test and documentation closure: 86b8741a9e46f05a8ef11e00a393a65e3874f804. AV1 border, HDR temporal Plate, NVEncC AI Plate, and earlier BT.601 deferred items remain pending.
+Accepted production reference: R18 AV1 border integration `9ef36bd63e35285cb7a131f6f058d8999214feb7`; fractional-FPS source-clock fix `b7a431f198581a34e6455e659be11b5df7d386ff`; Windows CI [46882913690](https://github.com/rampageX/FilmGrain/actions/runs/46882913690) and [46885030440](https://github.com/rampageX/FilmGrain/actions/runs/46885030440). RTX 4080 / Driver 617.14: AV1 border initial production routes 13/13 and S4 GPU routes 8/8 automatic plus visual PASS. Final PQ 59.94 Overlay Off retest: 481/481 frames, maximum relative PTS error 1 ms, AAC COPY PASS; `Results_RL_R18_a47d2c6b2654.zip` SHA256 `089c0457f6613fcee3090dfa2cce0bd56a4ad94d0f1de138ee4b8924bec61ca9`; output SHA256 `31e81d7c428025b69287c884193afe41c61316b0aea0f7094ff14ff759dd4502`. PC HDR, BT.601, interlaced/temporal, and AV1 Copy/SVT remain restricted; HDR temporal Plate, NVEncC AI Plate, and earlier deferred BT.601 items remain pending.

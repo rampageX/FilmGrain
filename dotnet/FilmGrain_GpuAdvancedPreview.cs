@@ -133,14 +133,15 @@ namespace FilmGrainStudioPreview
                 (CpuCodec() == "X265" || CpuCodec() == "X264");
             bool sdrBorder=media.IsHdr && !hdrPreview &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
+                (cmbCodec.SelectedIndex==0&&FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,0)) ||
                 FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))));
             bool pcHdrBorder=hdrPreview && (FilmBorderExpandPx()>0?
                 FilmBorderEncodingCore.CanFullRangeHdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,
                     IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=0&&CurrentGrainMode()!=1))):
                 FilmBorderEncodingCore.CanFullRangeHdrOverlay(media,chkInterpolation.Checked,0,cmbCodec.SelectedIndex==1,IsGrainEnabled()));
             bool borderRoute = media.IsHdr && hdrPreview ? pcHdrBorder || (!fullRange &&
-                (cmbCodec.SelectedIndex == 1 || (softwareBorder && CpuCodec() == "X265"))) :
-                cmbCodec.SelectedIndex == 1 || cmbCodec.SelectedIndex == 3 || softwareBorder;
+                (cmbCodec.SelectedIndex == 0 || cmbCodec.SelectedIndex == 1 || (softwareBorder && CpuCodec() == "X265"))) :
+                cmbCodec.SelectedIndex == 0 || cmbCodec.SelectedIndex == 1 || cmbCodec.SelectedIndex == 3 || softwareBorder;
             FilmBorderChoice previewBorderChoice;string borderResolveError;
             bool selectedBorder=FilmBorderCatalogCore.TryResolve(appRoot,borderMode,
                 out previewBorderChoice,out borderResolveError) &&
@@ -511,7 +512,7 @@ namespace FilmGrainStudioPreview
             if (string.IsNullOrEmpty(input) || !mediaProbeCache.TryGetValue(input, out media)) {
                 FgsMessageBox.Show(this, UiText("请先选择并探测一个视频。", "Select and probe a video first.")); return;
             }
-            if (cmbCodec.SelectedIndex == 0 || cmbCodec.SelectedIndex == 4 ||
+            if (cmbCodec.SelectedIndex == 4 ||
                 (cmbCodec.SelectedIndex == 2 && CpuCodec() == "SVT")) {
                 FgsMessageBox.Show(this, UiText("AV1 视频边框编码尚未接入。", "AV1 video borders are not integrated.")); return;
             }
@@ -519,6 +520,7 @@ namespace FilmGrainStudioPreview
             if(!TryGetHdrColorPreview(media,out borderHdrPreserved,out hdrError)){FgsMessageBox.Show(this,hdrError);return;}
             bool sdrBorder=media.IsHdr && !borderHdrPreserved &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
+                (cmbCodec.SelectedIndex==0&&FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,0)) ||
                 FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))));
             if (media.IsHdr && !borderHdrPreserved && !sdrBorder) {
                 FgsMessageBox.Show(this, UiText("HDR 转 SDR 边框要求逐行、不插帧及受支持的处理组合。",
@@ -739,7 +741,7 @@ namespace FilmGrainStudioPreview
             bool nvencAv1=cmbCodec!=null&&cmbCodec.SelectedIndex==0;
             bool svtAv1=cmbCodec!=null&&cmbCodec.SelectedIndex==2&&CpuCodec()=="SVT";
             bool av1Copy=cmbCodec!=null&&cmbCodec.SelectedIndex==4;
-            if(nvencAv1||svtAv1||av1Copy)
+            if(svtAv1||av1Copy)
             {
                 SetEffectButtonState(btnFilmBorder,false);
                 btnFilmBorder.Text=UiText("边框（AV1 暂时未开放）","Film Border (unavailable on AV1)");
@@ -765,6 +767,7 @@ namespace FilmGrainStudioPreview
                     UiText("；厚度按素材比例自动决定。","; thickness follows stock proportions."));
             else
                 lutToolTip.SetToolTip(btnFilmBorder,UiText("左键：打开边框预览；右键：合成模式或清空。","Left-click: border preview; right-click: composition or clear."));
+            if(nvencAv1)lutToolTip.SetToolTip(btnFilmBorder,lutToolTip.GetToolTip(btnFilmBorder)+Environment.NewLine+UiText("AV1 元数据颗粒在解码时覆盖整帧（含边框）。","AV1 metadata grain covers the entire decoded canvas, including the border."));
             SetEffectButtonState(btnFilmBorder,active);
             btnFilmBorder.Enabled=!(gpuAdvancedPreviewBusy||filmBorderSettingsBusy);
         }

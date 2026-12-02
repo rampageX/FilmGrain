@@ -131,8 +131,8 @@ namespace FilmGrainStudioPreview
             if (!string.IsNullOrEmpty(snapshot.FilmBorderMode) &&
                 !string.Equals(snapshot.FilmBorderMode,"OFF",StringComparison.OrdinalIgnoreCase) &&
                 (snapshot.NoReencode || (snapshot.Mode!="HEVC" && snapshot.Mode!="H264" &&
-                    snapshot.Mode!="X265" && snapshot.Mode!="X264")))
-                throw new NotSupportedException("Film Border is available on HEVC/H264 NVENC and x265/x264 video re-encoding.");
+                    snapshot.Mode!="X265" && snapshot.Mode!="X264" && snapshot.Mode!="AV1")))
+                throw new NotSupportedException("Film Border is available on AV1/HEVC/H264 NVENC and x265/x264 video re-encoding.");
             return snapshot.NoReencode ? BuildNoReencode(snapshot) : BuildEncode(snapshot);
         }
 

@@ -2524,9 +2524,11 @@ public static class RouteRuntimeAdapter {
         if(!String.IsNullOrEmpty(lut)&&!File.Exists(lut))throw new FileNotFoundException(lut);
         string output=Path.Combine(root,"output"), temp=Path.Combine(root,"temp");
         Directory.CreateDirectory(output);Directory.CreateDirectory(temp);
+        bool r18=expectRoute.StartsWith("r18-",StringComparison.Ordinal),r18Gpu=r18&&!expectRoute.EndsWith("-digital")&&!expectRoute.EndsWith("-fgsim")&&!expectRoute.Contains("-convert-");
         string ini=Path.Combine(root,"FilmGrain_Config.ini");
         if(File.Exists(ini))throw new IOException("Use a fresh isolated test root");
-        File.WriteAllText(ini,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n");
+        string grav=r18?(Environment.GetEnvironmentVariable("FGS_RL_R18_GRAV")??""):"";
+        File.WriteAllText(ini,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n"+(r18?"GRAV1SYNTH="+grav+"\r\n":""));
         object media;
         using(var probe=(IDisposable)New("MediaProbeCore")){
             object report=WaitCore(probe,new object[]{input,ffprobe},90);
@@ -2580,7 +2582,7 @@ public static class RouteRuntimeAdapter {
         bool av1Grade=expectRoute.StartsWith("r04-av1-grade-")||expectRoute.StartsWith("r04-av1-hdr-grade-")||expectRoute.StartsWith("r04-av1-hdr-resize-grade-");
         bool gradeDigital=expectRoute=="r04-hevc-grade"||expectRoute=="r04-hdr-grade-fruc"||av1Grade;
         if(r04&&(!String.IsNullOrEmpty(plate)||gradeDigital==String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital asset mismatch");
-        bool hdr=r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||expectRoute=="hdr-direct"||expectRoute=="hdr-existing";
+        bool hdr=r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||expectRoute=="hdr-direct"||expectRoute=="hdr-existing"||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         string gradeDefaults=gradeDigital&&!hdrDigital?SdrGradeDefaults(media):"";
         string gradeRange=gradeDigital&&!hdrDigital?SdrGradeRange(media):"tv";
@@ -2595,11 +2597,11 @@ public static class RouteRuntimeAdapter {
             object result=WaitCore(detector,new[]{hw},240);
             caps=Read(result,"Snapshot");
             Console.WriteLine(Read(caps,"Diagnostics"));
-            if(!(bool)Read(caps,"Ready")||!(bool)Read(caps,"HevcAvailable"))
-                throw new InvalidOperationException("HEVC hardware unavailable: "+Read(caps,"Error"));
+            if(!(bool)Read(caps,"Ready")||!(bool)Read(caps,r18?"Av1Available":"HevcAvailable"))
+                throw new InvalidOperationException((r18?"AV1":"HEVC")+" hardware unavailable: "+Read(caps,"Error"));
             Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
         }
-        if((r12||r17)&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: real Vulkan P010 CUDA HEVC probe failed");
+        if((r12||r17||r18Gpu)&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("S4 Vulkan P010 CUDA interop probe failed; AV1 GPU border NOT_RUN");
         if(r12Ai){
             string dir=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR")??"";
             string unavailable=(string)Static("NvencInterpolationCore","HardwareReason",2).Invoke(null,new object[]{"NVENC_AI",Read(caps,"GpuName")});
@@ -2611,7 +2613,7 @@ public static class RouteRuntimeAdapter {
         }
         if(av1Digital&&!(bool)Read(caps,"Av1Available"))throw new InvalidOperationException("AV1 hardware capability absent; encoding NOT_RUN");
         if((h264Digital||r10H264)&&!(bool)Read(caps,"H264Available"))throw new InvalidOperationException("H264 capability absent; encoding NOT_RUN");
-        if((hdr||r04)&&(!r09||r09Plate)&&!r11Cpu){
+        if(!r18&&(hdr||r04)&&(!r09||r09Plate)&&!r11Cpu){
             if(!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("Real Vulkan P010 CUDA HEVC probe failed; encoding NOT_RUN");
             // Reference disables only the test object's positive interop qualification,
             // never forces a capability true or changes production settings.
@@ -2640,6 +2642,17 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"TempMode","CUSTOM");Set(snapshot,"TempCustomDir",temp);
         Set(snapshot,"OutputMode","CUSTOM");Set(snapshot,"OutputCustomDir",output);
         if(expectRoute=="r12-svp"||expectRoute=="r12-mixed-svp"||r17Svp)ConfigureR12Svp(snapshot);
+        if(r18){
+            Set(snapshot,"Mode","AV1");Set(snapshot,"Av1",true);
+            Set(snapshot,"GrainEnabled",expectRoute.EndsWith("-native")||expectRoute.EndsWith("-digital")||expectRoute.EndsWith("-fgsim"));
+            Set(snapshot,"GrainMode",expectRoute.EndsWith("-digital")?3:expectRoute.EndsWith("-fgsim")?4:0);
+            Set(snapshot,"FilmBorderMode","CLASSIC_WEAVE");
+            Set(snapshot,"FilmBorderExpandPx",expectRoute.Contains("-expand-")?"48":"0");
+            Set(snapshot,"Container",expectRoute.Contains("-expand-")?"MP4":"MKV");
+            Set(snapshot,"NvencRateControl","VBR");Set(snapshot,"Bitrate",20000L);
+            Set(snapshot,"HdrPolicy",expectRoute.Contains("-convert-")?"SDR":"PRESERVE");
+            Set(snapshot,"TonemapAlgo","hable");
+        }
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         // Never use the live FGS configuration. No forced capability flags.
         if(r11){state["FG_FILM_BORDER_MODE"]="CLASSIC_STATIC";state["FG_FILM_BORDER_EXPAND_PX"]=r11Expand?"48":"0";}
@@ -3158,6 +3171,48 @@ public static class RouteRuntimeAdapter {
                     }
                 }));
             }
+            if(r18){
+                bool expand=expectRoute.Contains("-expand-"),native=expectRoute.EndsWith("-native");
+                Action<IList<string>> check=delegate(IList<string> command){
+                    int r18GraphIndex=command.IndexOf("-filter_complex");
+                    HdrRequire(command.Contains("av1_nvenc")&&command.Contains("ivf")&&r18GraphIndex>=0&&r18GraphIndex+1<command.Count&&
+                        command[r18GraphIndex+1].Contains("p010le"),"R18 AV1 Main10 IVF / P010 filter-graph format");
+                    string g=command[r18GraphIndex+1];
+                    HdrRequire(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"R18 source-clocked border");
+                    if(r18Gpu){
+                        HdrRequire(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda")&&!g.Contains("hwdownload")&&!command.Contains("-pix_fmt"),"R18 AV1 S4 Vulkan P010 -> CUDA without CPU readback");
+                        HdrRequire(g.Contains("[fgs_expand_input]")==false,"R18 S4 GPU path must not enter CPU Expand compositor");
+                        if(!expand){
+                            double sourceFps=(double)Static("BitrateRecommendationCore","ParseMediaFps",1).Invoke(null,new object[]{media});
+                            if(Math.Abs(sourceFps-Math.Round(sourceFps))>0.001)
+                                HdrRequire(g.Contains("[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1:format=rgb")&&
+                                    !g.Contains("overlay=x=main_w:shortest=1"),"R18 fractional FPS source-PTS clocked texture");
+                        }
+                    }else{
+                        HdrRequire(g.Contains("[fgsfilm_src]"),"R18 CPU picture boundary");
+                        HdrRequire(g.Contains("[fgs_expand_input]")==expand,"R18 CPU natural Expand dispatch");
+                    }
+                    if(expectRoute.EndsWith("-digital"))HdrRequire(g.Contains("__FGS_G05D_")||g.Contains("noise="),"R18 Digital Grain picture missing");
+                    if(expectRoute.EndsWith("-fgsim"))HdrRequire(g.Contains("FilmGrainSimplified_"),"R18 FGSIM picture missing");
+                };
+                check(args);
+                string name=Path.GetFileNameWithoutExtension(outputs[0]);
+                HdrRequire(name.Contains("_FILMCLASSIC35")&&name.Contains("_EXPNAT")==expand,"R18 output name");
+                var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                HdrRequire(stages.Count==(native?3:2),"R18 encode/metadata/remux stage count");
+                if(native)HdrRequire(((string)Read(stages[1],"StageText")).Contains("AV1 Film Grain metadata"),"R18 metadata stage");
+                string notice=(string)Read(req,"ExecutionNotice");
+                HdrRequire(notice.Contains(r18Gpu?"Vulkan P010 film border -> CUDA":"P010 software compositor"),"R18 execution path notice");
+                object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
+                Set(stage,"PreparedObserver",new Action(delegate{
+                    if(previous!=null)previous();
+                    string command=(string)Read(stage,"DirectArguments");
+                    var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
+                    check(actual);
+                    Console.WriteLine("[RL R18] actual prepared graph PASS: "+expectRoute);
+                    Console.WriteLine("[RL R18] actual command: "+command);
+                }));
+            }
             if(r17){
                 CheckR17Graph(args,expectRoute);CheckR17Name(Path.GetFileName(outputs[0]),expectRoute);
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
@@ -3238,7 +3293,7 @@ public static class RouteRuntimeAdapter {
                     Set(stage,"DirectArguments",Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{actual}));
                 }));
             }
-            if(args==null||!args.Contains(r10?R10Encoder(expectRoute):av1Digital?"av1_nvenc":h264Digital?"h264_nvenc":"hevc_nvenc"))throw new InvalidOperationException("Production plan encoder differs");
+            if(args==null||!args.Contains(r10?R10Encoder(expectRoute):av1Digital||r18?"av1_nvenc":h264Digital?"h264_nvenc":"hevc_nvenc"))throw new InvalidOperationException("Production plan encoder differs");
             int graphIndex=args.IndexOf("-filter_complex");
             string graph=graphIndex>=0&&graphIndex+1<args.Count?args[graphIndex+1]:"";
             bool direct=graph.Contains("hwupload=derive_device=cuda");
@@ -3299,7 +3354,7 @@ public static class RouteRuntimeAdapter {
                     Console.WriteLine("[RL R16a] source-domain GPU graph and four-frame CPU reference PASS");
                 }
             }
-            if(hdr&&!r13Hdr&&!r03&&!hdrDigital&&!r09&&!r10&&!r11){
+            if(hdr&&!r18&&!r13Hdr&&!r03&&!hdrDigital&&!r09&&!r10&&!r11){
                 // HDR graph is built by the existing worker preparation, not the initial plan.
                 // Wrap that exact delegate once so a mismatched route stops before NVENC.
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
@@ -3331,7 +3386,7 @@ public static class RouteRuntimeAdapter {
                 evt.AddEventHandler(core,handler);
                 try{
                     started=true;
-                    object result=Read(WaitCore(core,new[]{req},r17||r11||r12||r13Plate?620:120),"Result");
+                    object result=Read(WaitCore(core,new[]{req},r18||r17||r11||r12||r13Plate?620:120),"Result");
                     if((int)Read(result,"ExitCode")!=0||(bool)Read(result,"Cancelled")||Read(result,"Exception")!=null)
                         throw new InvalidOperationException("Production execution failed: "+Read(result,"Exception"));
                 }finally{evt.RemoveEventHandler(core,handler);}
