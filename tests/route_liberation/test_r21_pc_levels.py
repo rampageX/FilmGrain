@@ -16,6 +16,20 @@ class R21PixelOracleTests(unittest.TestCase):
         self.assertEqual(r21.sdr_codes("tv")[0], 16)
         self.assertEqual(r21.sdr_codes("tv")[-1], 235)
 
+    def test_expected_source_tags_respect_pc_and_tv_input_range(self):
+        self.assertEqual(
+            r21.expected_source_tags("hdr", "pc"),
+            ("pc", "bt2020", "smpte2084", "bt2020nc"))
+        self.assertEqual(
+            r21.expected_source_tags("hdr", "tv"),
+            ("tv", "bt2020", "smpte2084", "bt2020nc"))
+        self.assertEqual(
+            r21.expected_source_tags("ai", "pc"),
+            ("pc", "bt709", "bt709", "bt709"))
+        self.assertEqual(
+            r21.expected_source_tags("ai", "tv"),
+            ("tv", "bt709", "bt709", "bt709"))
+
     def test_source_tag_remux_uses_stream_copy_and_explicit_tags(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
