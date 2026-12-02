@@ -3185,7 +3185,7 @@ public static class RouteRuntimeAdapter {
                         if(!expand){
                             double sourceFps=(double)Static("BitrateRecommendationCore","ParseMediaFps",1).Invoke(null,new object[]{media});
                             if(Math.Abs(sourceFps-Math.Round(sourceFps))>0.001)
-                                HdrRequire(g.Contains("[fgs_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1:format=rgb")&&
+                                HdrRequire(g.Contains("[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1:format=rgb")&&
                                     !g.Contains("overlay=x=main_w:shortest=1"),"R18 fractional FPS source-PTS clocked texture");
                         }
                     }else{
