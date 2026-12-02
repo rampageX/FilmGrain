@@ -48,6 +48,21 @@ class R21PixelOracleTests(unittest.TestCase):
             self.assertEqual(raw_command[raw_command.index("-color_range") + 1], "pc")
             self.assertEqual(raw_command[raw_command.index("-i") - 1], "pc")
 
+    def test_source_pixel_oracle_checks_pc_and_tv_code_values(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for kind, input_range, bit_depth, pix_fmt in (
+                ("hdr", "pc", 10, "yuv420p10le"),
+                ("hdr", "tv", 10, "yuv420p10le"),
+                ("ai", "pc", 8, "yuv420p"),
+                ("ai", "tv", 8, "yuv420p"),
+            ):
+                raw = root / (kind + "_" + input_range + ".yuv")
+                codes = r21.pq_codes(input_range) if kind == "hdr" else r21.sdr_codes(input_range)
+                background = r21.pq_codes(input_range)[5] if kind == "hdr" else (128 if input_range == "pc" else 126)
+                r21.make_frame(raw, bit_depth, codes, background, 512 if kind == "hdr" else 128)
+                self.assertEqual(r21.source_patch_medians(raw, pix_fmt), codes)
+
     def test_output_patch_rects_follow_1680x990_overlay_aperture(self):
         rects = r21.output_patch_rects()
         self.assertEqual(rects[0], (255, 382, 192, 888))
