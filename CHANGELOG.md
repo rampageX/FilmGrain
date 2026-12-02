@@ -1,3 +1,9 @@
+## v5.1.16 — HDR 插帧与 AI 插帧扫描颗粒外扩（2026-12-02）
+
+- HEVC NVENC 保留 TV PQ/HLG HDR 时，支持高位深 OpenSVPFlow 插帧、扫描 Grain Plate 和 GPU Expand Canvas 外扩边框组合。PQ、HLG 均通过实际编码、画面、时间轴和音轨校验。
+- HEVC NVENC BT.709 TV SDR 支持 NVEncC AI 插帧、扫描 Grain Plate 和 GPU Expand Canvas 组合。动态边框及缺失部分色彩标记的静态边框均通过实际编码、画面、时间轴与音轨校验；缺失的 SDR 色彩标记按 BT.709 解释。
+- 此次组合要求纯扫描颗粒，未混合缩放、裁剪、调色、LUT、预处理和烧录字幕。其他未验收路线保持原有行为。详细验收记录见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+
 ## v5.1.15 — AV1 GPU 胶片边框与时间轴修复（2026-12-02）
 
 - AV1 NVENC 胶片边框正式集成：已验收逐行 SDR/PQ/HLG 的 Overlay 与 Expand Canvas 路线，覆盖 AV1 metadata grain、Digital Grain、FGSIM、HDR Preserve／HDR→SDR，以及 MKV／MP4。首轮 13/13 生产路线及人工画面验收通过；metadata grain 作用于完整解码画面（包括边框），像素颗粒在边框前完成。

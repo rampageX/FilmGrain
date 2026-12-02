@@ -205,6 +205,11 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R18 AV1 border integration commit missing; refusing deletion.' }
             git merge-base --is-ancestor b7a431f198581a34e6455e659be11b5df7d386ff $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R18 S4 fractional-FPS clock fix missing; refusing deletion.' }
+          } elseif ($version -eq '5.1.16') {
+            $ref = 'heads/test/route-liberation-r19'
+            $expected = $env:GITHUB_SHA
+            git merge-base --is-ancestor 8b00cced8f0f0db5dd833c35addc1ed3c3fd567d $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted R20 production commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
