@@ -264,14 +264,18 @@ def actual_route(log, expected, source=None):
         raise ValueError("expected one actual HEVC NVENC command")
     cmd = commands[0]
     if expected in R21_HDR_OVERLAY:
-        if "libplacebo=tonemapping=spline:" not in cmd or "overlay=" not in cmd or "-color_range tv" not in cmd or "-color_trc bt709" not in cmd or "-colorspace bt709" not in cmd:
+        # ExecutionCore serializes ArgumentList tokens as quoted arguments:
+        # "-color_range" "tv". Normalize quotes before checking token pairs.
+        route_cmd = cmd.replace('"', '')
+        if "libplacebo=tonemapping=spline:" not in route_cmd or "overlay=" not in route_cmd or "-color_range tv" not in route_cmd or "-color_trc bt709" not in route_cmd or "-colorspace bt709" not in route_cmd:
             raise ValueError("R21 PQ-to-SDR Overlay production graph/VUI differs")
         return "R21_HDR_PQ_TO_SDR_OVERLAY"
     if expected in R21_AI_OVERLAY:
-        if "hwupload=derive_device=cuda" not in cmd or "overlay_vulkan=" not in cmd:
+        route_cmd = cmd.replace('"', '')
+        if "hwupload=derive_device=cuda" not in route_cmd or "overlay_vulkan=" not in route_cmd:
             raise ValueError("R21 NVEncC AI S4 Overlay production graph absent")
         wanted_range="pc" if expected.endswith("-pc-overlay") else "tv"
-        if "-color_range "+wanted_range not in cmd or "-color_trc bt709" not in cmd or "-colorspace bt709" not in cmd:
+        if "-color_range "+wanted_range not in route_cmd or "-color_trc bt709" not in route_cmd or "-colorspace bt709" not in route_cmd:
             raise ValueError("R21 NVEncC AI output VUI differs")
         return "R21_NVENC_AI_S4_OVERLAY_"+wanted_range.upper()
     if expected.startswith("plate-") and "blend_vulkan" not in cmd:
