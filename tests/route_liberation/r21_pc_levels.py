@@ -93,6 +93,13 @@ def run_checked(args, log, cwd=None, timeout=180, env=None):
     return p.stdout
 
 
+def remux_source_tags(ffmpeg, source, tags, log, cwd):
+    tagged = source.with_name(source.stem + "_tagged" + source.suffix)
+    run_checked([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                 "-i", source, "-map", "0:v:0", "-c:v", "copy"] + tags + [tagged], log, cwd)
+    tagged.replace(source)
+
+
 def make_source(ffmpeg, case_root, kind, input_range, log):
     hdr = kind == "hdr"
     bit_depth = 10 if hdr else 8
@@ -116,6 +123,9 @@ def make_source(ffmpeg, case_root, kind, input_range, log):
                  "-stream_loop", "-1", "-i", one, "-t", str(DURATION),
                  "-c:v", "ffv1", "-level", "3", "-pix_fmt", pix_fmt,
                  "-r", str(FPS), "-fps_mode", "cfr"] + tags + [source], log, case_root)
+    # FFV1 encoding preserves pixel data but some FFmpeg builds omit primaries/TRC
+    # from Matroska stream metadata. Re-mux losslessly to stamp the declared tags.
+    remux_source_tags(ffmpeg, source, tags, log, case_root)
     raw.unlink(missing_ok=True)
     one.unlink(missing_ok=True)
     return source
