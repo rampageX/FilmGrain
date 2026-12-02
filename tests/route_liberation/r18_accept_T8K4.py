@@ -33,6 +33,7 @@ S4_GPU_GROUPS = (
     ("hlg", ("r18-s4-hdr-hlg-expand-off",)),
     ("hlg", ("r18-s4-hdr-hlg-overlay-native",)),
 )
+S4_PQ_OVERLAY_GROUPS = (("pq", ("r18-s4-hdr-pq-overlay-off",)),)
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -118,7 +119,7 @@ def self_test():
         for key,value in expected.items():
             if os.environ.get("FGS_R18_"+key)!=value:
                 raise AssertionError("PowerShell environment handoff corrupted "+key+" path")
-    for groups in (GROUPS,S4_GPU_GROUPS):
+    for groups in (GROUPS,S4_GPU_GROUPS,S4_PQ_OVERLAY_GROUPS):
         for kind,routes in groups:
             for r in routes:
                 name="in_AV1_FAST_VBR20000"+("" if r.endswith("-off") else "_GS_TEST")+"_FILMCLASSIC35D"+("_EXPNAT.mp4" if "-expand-" in r else ".mkv")
@@ -128,6 +129,7 @@ def self_test():
                 else:raise AssertionError("missing name guard")
     assert len({r for _,rs in GROUPS for r in rs})==13
     assert len({r for _,rs in S4_GPU_GROUPS for r in rs})==8
+    assert len({r for _,rs in S4_PQ_OVERLAY_GROUPS for r in rs})==1
     print("PASS R18 argument-free video path handoff (SDR/PQ/HLG incl. CMD metacharacters) and route/name dispatch; GPU NOT_RUN")
 
 def source_clip(source,kind,root,ffmpeg,ffprobe):
@@ -152,9 +154,11 @@ def main():
         p.add_argument("--"+k,type=Path,default=Path(default) if default else None)
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--s4-gpu-only",action="store_true")
+    p.add_argument("--s4-pq-overlay-only",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
-    groups=S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
+    if a.s4_pq_overlay_only and not a.s4_gpu_only:p.error("--s4-pq-overlay-only requires --s4-gpu-only")
+    groups=S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
     source_clip.s4_gpu_only=a.s4_gpu_only
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("runtime paths required")
     root=a.out.resolve()/("Results_RL_R18_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
@@ -163,7 +167,7 @@ def main():
         exe=a.candidate.resolve(strict=True);ffmpeg=a.ffmpeg.resolve(strict=True);ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
         proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="ascii").splitlines() if "=" in line)
         if rb.sha256(exe)!=proof.get("ExecutableSHA256","").lower():raise ValueError("EXE SHA256 mismatch")
-        summary["commit"]=proof["GitCommit"];summary["mode"]="R18 S4 GPU" if a.s4_gpu_only else "R18 full";shutil.copy2(a.proof,root/"CI_PROOF.txt")
+        summary["commit"]=proof["GitCommit"];summary["mode"]="R18 S4 GPU PQ Overlay retest" if a.s4_pq_overlay_only else "R18 S4 GPU" if a.s4_gpu_only else "R18 full";shutil.copy2(a.proof,root/"CI_PROOF.txt")
         summary["hashes"]={k:rb.sha256(v) for k,v in (("exe",exe),("ffmpeg",ffmpeg),("ffprobe",ffprobe),("adapter",rb.HERE/"RouteRuntimeAdapter.cs"))}
         sources={};errors={}
         for kind,routes in groups:
