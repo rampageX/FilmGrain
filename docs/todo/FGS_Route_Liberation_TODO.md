@@ -9,7 +9,7 @@
 - [x] **R15n（B08/B04/A11）**：原生有效 BT.709 TV SDR 的 GPU Normalized LUT、LUT+Grain Plate、LUT+Digital Grain 后烧录字幕再 Expand，三条真实生产路线及人工画质 PASS。缺 matrix 的源文件按 BT.709 处理，见下方证据。
 - [x] **R16a（A02/A07）**：BT.601 独立 GPU Normalized LUT，NTSC TV 8-bit、PAL PC 10-bit 实机及人工画质 PASS；源域标签、SAR、PTS 保留，Vulkan→CUDA→NVENC 直通，与 CPU 参考色块最大偏差 1 code。见下方证据。
 - [x] **R16b（A02/A07/A09）**：BT.601 普通 GPU LUT+Plate、GPU LUT+Expand、GPU LUT+Plate+Expand 三条生产路线四组实机与画质均 PASS。J8P6 仅执行三组未验收案例，完整保留原 PAL PC LUT+Expand PASS；见下方证据。
-- [ ] **R16c（A02/A07/A09/B04，L0）**：审查 BT.601 GPU LUT+Digital Grain（普通及 Expand）的源域、8-bit shader 量化边界、范围和输出标签。复用 R16a/b 与现有 G05d BT.601 standalone grain 处理；不直接放宽共用 LUT 准入，不重启 HDR Preserve GPU grain 研究，不重测 R16a/b。
+- [ ] **R16c 最终集中批次（A02/A07/A09/B04，L1/L2 待 CI）**：审查 BT.601 GPU LUT+Digital Grain（普通及 Expand）的源域、8-bit shader 量化边界、范围和输出标签。复用 R16a/b 与现有 G05d BT.601 standalone grain 处理；不直接放宽共用 LUT 准入，不重启 HDR Preserve GPU grain 研究，不重测 R16a/b。
 
 ## 2. 按实际收益和证据安排的剩余审查
 
@@ -83,3 +83,9 @@
 ### R16b M7Q4 / J8P6 实机结项（2026-12-02）
 - `Results_RL_R16b_deb34240bff5.zip` SHA256 `b4932465082ab9303f5f94b6360fa69d2e578f620d947fbcba70d4a3512bd9cb`，CRC PASS，原 M7Q4 Commit/EXE hash 与 CI proof 一致，J8P6 adapter SHA256 `32c54a0a4d9abf940a7f07da7e735b60e0bcd330a52a5b2a257ccc1b84f810d6` 与已交付补丁一致。原 PAL PC LUT+Expand 的实际日志及源/输出 probe、packet 文件逐字节等同上一轮，retained PASS，未重新编码。T600 Laptop GPU 616.92，全部四组实际 graph、自动/视觉 PASS。原始 R16a 两种 fixture SHA256 不变；LUT warm 75，Plate Ilford Delta 3200 Soft STR80。四组均 HEVC Main10、100 帧，dup/drop=0、原始色彩标签/范围保留，按原始 packet PTS 逐一核对完全一致；两组 NTSC 各188 PCM 音频包 data_hash 一致。普通 Plate 720×480 SAR 8:9；三组 Expand 1080×884 SAR 1:1。实际 graph 均 normalized LUT、CUDA upload、hevc_nvenc，无 lut3d；有 Plate 的三组命中 blend_vulkan，有 Expand 的三组各两个 overlay_vulkan。普通 Plate 79.90、保留 PAL LUT+Expand 83.16、NTSC Plate+Expand 52.14、PAL Plate+Expand 49.99 FPS。三个新成品 SHA256 `e2b274de851fd64bf3ffb052d0cc3bf5b9560e4180b873083f4277da3c5496f9` / `f222cce6d1798da15fb66f56eb39c42a382fec5210ccdc34e3ef2410ca9931a7` / `06423f9abeb6907d8d9af166e1e9d386c1e8c55b0ffcb915333a5d54a77dc25f`。R16b 关闭，不重测。
 - R16c L0 初查：G05d Shader 已含 smpte170m/bt470bg 的 0.299/0.587/0.114 权重及 PC/TV span/black 参数；DefaultSignal 保留有效 BT.601 标签，但 LutEligible 仍使用 BT.709-only G04c.MediaEligible，CanExpandPicture 仍使用 ExpandSdrColorEligible。不能仅放宽公共 gate：必须检查实际 LUT 后 P010→8-bit→shader→P010 的色彩及输出标签、Expand source-domain artwork 和时钟，保留现有 FRUC/Grade/字幕等限制。单 GPU 串行，优先复用 R16a fixture 与已验收普通 DG 对照，仅对新图集中验收。尚未修改 R16c 生产代码。
+
+### R16c 最终集中批次
+- 用户要求 BT.601 收口后再发布新版并开新窗。一次集中验收八条普通/Expand GPU LUT + Digital Grain/字幕（含 Plate、DG 后字幕）以及真实 MainForm 四档 LUT GPU 预览；9 个定向编码样例及 UI，R16a/b 不重测。使用现有 G05d 8-bit shader 边界、R15n libass 和 R16b region/时钟，独立组串行，失败不静默回退。
+- Color Grade：现有 GradeSignal SDR、OKLab/合成 LUT 模型按 BT.709 RGB，不能用 BT.601 标签直接套用；源域色彩模型及 UI/导出/像素参考需要单独设计。保留原路径，明确 Deferred，不视为 PASS。
+- FRUC：现有 GPU LUT 尾部/校验固定 BT.709 TV，NV12 插帧中间域的 BT.601 PC/TV 像素及标签未经真实证据验证；保持原准入，Deferred，不标 PASS。无需因这两项未解限阻塞已验收版本，但发布前必须明确说明。
+- 当前候选尚未 L2/L3；不得提前发布。
