@@ -41,7 +41,7 @@ def validate(before,after,sp,dp,route,name):
     if [s.get("codec_name") for s in before["streams"] if s["codec_type"]=="audio"]!=[s.get("codec_name") for s in after["streams"] if s["codec_type"]=="audio"]:
         raise ValueError("audio codec differs")
     stem=Path(name).stem
-    if ("_EXPNAT" in stem)!=expand or "_LUT_" not in stem or ("_G_" not in stem if expand or subtitle else not stem.endswith("_G")) or ("_STR80" in stem)!=plate or ("_FG_" in stem)!=(plate or digital) or ("_FG_DG55" in stem)!=digital or "_CC_" in stem or ("_SUB_" in stem)!=subtitle:
+    if ("_EXPNAT" in stem)!=expand or "_LUT_" not in stem or ("_G_" not in stem if expand or subtitle else not stem.endswith("_G")) or ("_STR80" in stem)!=plate or ("_FG_" in stem)!=(plate or digital) or ("_FG_DG55" in stem)!=digital or "_CC_" in stem or (stem.endswith("_SUB") or "_SUB_" in stem)!=subtitle:
         raise ValueError("output name differs")
     for info,ps in ((before,sp),(after,dp)):
         video=next(t for t in sm.packet_timeline(info,ps) if t[0]=="video")
@@ -64,9 +64,18 @@ def self_test():
         w,hh=geometry(a,True) if expand else (720,h)
         b=dict(a,width=w,height=hh,sample_aspect_ratio="1:1" if expand else a["sample_aspect_ratio"],pix_fmt="yuv420p10le",codec_name="hevc",field_order="progressive")
         ps=[dict(stream_index=0,pts=i,dts=i) for i in range(2)]
-        stem="input_HEVC"+("_FG_PLATE_STR80" if plate else "_FG_DG55" if digital else "")+"_LUT_warm_75_G"+("_SUB_test" if subtitle else "")+("_FILMCLASSIC35D_EXPNAT" if expand else "")
+        stem="input_HEVC"+("_FG_PLATE_STR80" if plate else "_FG_DG55" if digital else "")+"_LUT_warm_75_G"+("_SUB" if subtitle else "")+("_FILMCLASSIC35D_EXPNAT" if expand else "")
         name=stem+".mkv"
         assert validate({"streams":[a]},{"streams":[b]},ps,ps,route,name)["signal"]=="PASS"
+        if subtitle:
+            for fake in (name.replace("_SUB","_SUBTITLE"),name.replace("_SUB","")):
+                try:validate({"streams":[a]},{"streams":[b]},ps,ps,route,fake)
+                except ValueError:pass
+                else:raise AssertionError("invalid subtitle token accepted "+route)
+        else:
+            try:validate({"streams":[a]},{"streams":[b]},ps,ps,route,stem+"_SUB.mkv")
+            except ValueError:pass
+            else:raise AssertionError("unexpected subtitle accepted "+route)
         for bad,badname in ((dict(b,color_space="bt709"),name),(dict(b,width=w+2),name),(b,name.replace("_G","_C")),(b,name.replace("_STR80","_STR50") if plate else name.replace("_LUT_","_FG_PLATE_STR80_LUT_")),(b,name.replace("_EXPNAT","") if expand else stem+"_EXPNAT.mkv")):
             try:validate({"streams":[a]},{"streams":[bad]},ps,ps,route,badname)
             except ValueError:pass
@@ -89,10 +98,51 @@ def get_fixture(index,out,assets,ffmpeg,ffprobe,cancel):
         raise ValueError("fixture metadata differs")
     return source,before,{"source":str(source),"sha256":rb.sha256(source),"reused":reused}
 
-# Exact prior result from the accepted M7Q4 PAL PC case; never silently
-# rerun it or substitute a different production executable.
-RESUME_SHA="eee70b3e035ab97899ec50b62b909a181cecf65274548b72884e139fba814f99"
-RESUME_CASE=ROUTES[1]+"-"+CASES[1][0]
+# Bind retained L3 evidence to the actual original T9K6 candidate.
+RESUME_SHA="a65ee9084f7fbb797ab9cb8e9eab105dab13088300e99d3f2cd8fb43053b6035"
+ACCEPTED_IDS=tuple(ROUTES[i]+"-"+CASES[j][0] for i,j in ((0,0),(1,1),(5,0),(6,1),(7,0),(7,1)))
+EVIDENCE=("runtime.log","source_probe.json","output_probe.json","source_packets.json","output_packets.json")
+
+def read_prior_acceptance(archive,commit,hashes):
+    if rb.sha256(archive)!=RESUME_SHA:raise ValueError("prior result SHA256 differs")
+    with zipfile.ZipFile(archive) as z:
+        if z.testzip() is not None:raise ValueError("prior ZIP CRC differs")
+        old=json.loads(z.read("summary.json"))
+        if old["commit"]!=commit or old["hashes"]!=hashes:raise ValueError("prior EXE/tool/asset fingerprints differ")
+        rows={r["case_id"]:r for r in old["cases"] if r.get("status")=="PASS"}
+        if set(rows)!=set(ACCEPTED_IDS):raise ValueError("prior accepted case set differs")
+        identities=set()
+        for cid,row in rows.items():
+            if any(row.get(k)!="PASS" for k in ("status","automatic","visual")):raise ValueError("prior acceptance incomplete")
+            index=0 if cid.endswith(CASES[0][0]) else 1
+            if row["fixture"]["sha256"]!=RETAINED[index]:raise ValueError("prior fixture fingerprint differs")
+            def data(name):return json.loads(z.read(cid+"/"+name+".json"))
+            name=row["output"].replace("\\\\","/").rsplit("/",1)[-1]
+            evidence=validate(data("source_probe"),data("output_probe"),data("source_packets"),data("output_packets"),row["route"],name)
+            if evidence!=row["media"]:raise ValueError("prior media evidence differs")
+            log=z.read(cid+"/runtime.log").decode("utf-8",errors="replace")
+            if "[RL R16b] actual prepared graph PASS: "+row["route"] not in log:raise ValueError("prior graph evidence missing")
+            identity=re.search(r"^GPU=(.+?) DRIVER=(\S+)",log,re.M)
+            if not identity:raise ValueError("prior GPU identity missing")
+            identities.add(identity.groups())
+        if len(identities)!=1:raise ValueError("prior GPU identities differ")
+        return rows,identities.pop()
+
+def retain_prior(archive,commit,hashes,root):
+    rows,identity=read_prior_acceptance(archive,commit,hashes)
+    import subprocess
+    proc=subprocess.run(["nvidia-smi.exe","--query-gpu=name,driver_version","--format=csv,noheader"],capture_output=True,text=True,check=True,timeout=15)
+    current={tuple(x.strip() for x in line.split(",",1)) for line in proc.stdout.splitlines() if "," in line}
+    if identity not in current:raise ValueError("prior GPU/driver fingerprint differs")
+    with zipfile.ZipFile(archive) as z:
+        for cid,row in rows.items():
+            for name,digest in ((row["output"],row["output_sha256"]),(row["fixture"]["source"],row["fixture"]["sha256"])):
+                if not Path(name).is_file() or rb.sha256(Path(name))!=digest:raise ValueError("prior accepted output/source missing or changed: "+name)
+            for filename in EVIDENCE:
+                dest=root/cid/filename;dest.parent.mkdir(parents=True,exist_ok=True)
+                dest.write_bytes(z.read(cid+"/"+filename))
+            row.update(reused_acceptance=True,prior_archive_sha256=RESUME_SHA)
+    return rows
 
 def main():
     p=argparse.ArgumentParser()
@@ -103,6 +153,8 @@ def main():
     p.add_argument("--out",type=Path)
     p.add_argument("--plate",type=Path)
     p.add_argument("--ui-driver",type=Path,required=False)
+    p.add_argument("--resume",type=Path)
+    p.add_argument("--ui-proof",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","proof","out","plate")):p.error("missing runtime paths")
@@ -120,8 +172,15 @@ def main():
         assets=root/"fixtures";assets.mkdir()
         lut=assets/"warm.cube";lut.write_text(CUBE,encoding="ascii");summary["hashes"]["lut"]=rb.sha256(lut)
         fixtures={};fixture_errors={};results={}
+        retained=retain_prior(a.resume.resolve(strict=True),summary["commit"],summary["hashes"],root) if a.resume is not None else {}
+        if retained:
+            summary["resume_archive_sha256"]=RESUME_SHA
+            summary["resume_adapter_sha256"]=rb.sha256(rb.HERE/"RouteRuntimeAdapter.cs")
         for route,index in PLAN:
             cid=route+"-"+CASES[index][0]
+            if cid in retained:
+                print("RETAINED PASS (no encoding or playback):",cid,flush=True)
+                summary["cases"].append(retained[cid]);results[(route,index)]="PASS";continue
             row={"case_id":cid,"route":route,"status":"NOT_RUN","visual":"NOT_RUN"}
             summary["cases"].append(row)
             if "-digital-sub" in route and results.get((ROUTES[1],1) if route.endswith("-expand") else (ROUTES[0],0))!="PASS":
@@ -171,7 +230,14 @@ def main():
         if a.ui_driver is not None and not cancel.is_set():
             try:
                 driver=a.ui_driver.resolve(strict=True)
-                if rb.sha256(driver)!=proof.get("R16cUiDriverSHA256","").lower():raise ValueError("UI driver SHA256 mismatch")
+                ui_proof=proof
+                if a.ui_proof is not None:
+                    ui_proof=dict(line.split("=",1) for line in a.ui_proof.read_text(encoding="ascii").splitlines() if "=" in line)
+                    if ui_proof.get("OriginalGitCommit")!=summary["commit"] or ui_proof.get("OriginalExecutableSHA256","").lower()!=summary["hashes"]["exe"]:
+                        raise ValueError("UI resume proof is not bound to the accepted candidate")
+                    shutil.copy2(a.ui_proof,root/"UI_RESUME_PROOF.txt")
+                if rb.sha256(driver)!=ui_proof.get("R16cUiDriverSHA256","").lower():raise ValueError("UI driver SHA256 mismatch")
+                ui["driver_sha256"]=rb.sha256(driver)
                 if 1 not in fixtures:fixtures[1]=get_fixture(1,out,assets,ffmpeg,ffprobe,cancel)
                 source=fixtures[1][0]
                 case=root/"BT601-LUT-UI";case.mkdir()

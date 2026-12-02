@@ -24,7 +24,7 @@ internal static class R16cLutUiAudit {
         foreach(string n in new[]{"startupInputs","hardwareCapsReady","hardwareCaps","log"})F(main,n);
         foreach(string n in new[]{"GetSelectedMediaInfo","CaptureFileEditor","IsGrainEnabled","IsLutEffectEnabled","OpenLutStrengthPreview"})M(main,n,0,I);
         M(main,"ApplyFileEditor",2,I);
-        foreach(string n in new[]{"normalizedLut","rendered","original","running","generation","desiredPosition","status","apply"})F(preview,n);
+        foreach(string n in new[]{"normalizedLut","rendered","original","running","generation","desiredPosition","status","apply","time","render"})F(preview,n);
         Type ed=asm.GetType("FilmGrainStudioPreview.MainForm+FileEditorSettings",true);
         foreach(string n in new[]{"Config","Fields","Controls"})F(ed,n);
         M(asm.GetType("FilmGrainStudioPreview.FgsConfig",true),"Save",1,I);
@@ -51,7 +51,7 @@ internal static class R16cLutUiAudit {
             form=(Form)Activator.CreateInstance(main,I,null,new object[]{false},null);
             object startup=M(asm.GetType("FilmGrainStudioPreview.NativeStartupCore",true),"Parse",2,S).Invoke(null,new object[]{new[]{args[1]},root});
             F(main,"startupInputs").SetValue(form,startup);
-            var watch=Stopwatch.StartNew();int phase=0,last=-1;bool seen=false;string failure="";
+            var watch=Stopwatch.StartNew();int phase=0,last=-1;bool seen=false,visualAccepted=false,secondRequested=false;string failure="";
             var positions=new HashSet<double>();
             var timer=new Timer{Interval=200};
             timer.Tick+=delegate{
@@ -68,11 +68,10 @@ internal static class R16cLutUiAudit {
                         Call("ApplyFileEditor",editor,true);
                         Require(!(bool)Call("IsGrainEnabled")&&(bool)Call("IsLutEffectEnabled"),"Real editor settings differ");
                         Note("Source="+args[1]+"; matrix="+Read(media,"ColorSpace")+"; range="+Read(media,"ColorRange"));
-                        MessageBox.Show(form,"Check the four LUT strengths, colors and black/white levels, and first appearance. After rendering finishes, choose a different time and render again; close the dialog after both sets are visible.","FGS R16c UI",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                        MessageBox.Show(form,"Two four-strength previews will be rendered automatically. Inspect colors and black/white levels. Confirm each completed preview with Yes or No; do not close the preview window or click Apply.","FGS R16c UI",MessageBoxButtons.OK,MessageBoxIcon.Information);
                         phase=1;watch.Restart();timer.Start();Call("OpenLutStrengthPreview");timer.Stop();phase=2;
-                        Require(failure==""&&seen&&positions.Count>=2,"Actual four-strength GPU preview/seek not observed: "+failure);
-                        bool okay=MessageBox.Show(form,"Were both sets of four previews correct, including colors, black/white levels and first appearance without white flash?","FGS R16c UI",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
-                        if(okay){Note("PASS R16c actual GPU Normalized four-strength UI");result=0;}else Note("Visual=FAIL");
+                        Require(failure==""&&seen&&positions.Count>=2&&visualAccepted,"Actual four-strength GPU preview/seek or visual confirmation not observed: "+failure);
+                        Note("PASS R16c actual GPU Normalized four-strength UI");result=0;
                         form.Close();return;
                     }
                     if(phase!=1)return;
@@ -83,7 +82,27 @@ internal static class R16cLutUiAudit {
                         var status=(Label)Read(child,"status");
                         if(!(bool)Read(child,"running")&&status.Text.Contains("GPU Normalized")&&((System.Collections.IList)Read(child,"rendered")).Count==4&&Read(child,"original")!=null){
                             int gen=(int)Read(child,"generation");
-                            if(gen!=last){last=gen;double pos=(double)Read(child,"desiredPosition");positions.Add(pos);Note("RenderGeneration="+gen+"; position="+pos+"; "+status.Text);}
+                            if(gen!=last){
+                                last=gen;double pos=(double)Read(child,"desiredPosition");
+                                Require(positions.Add(pos),"Distinct preview position required");
+                                Note("RenderGeneration="+gen+"; position="+pos+"; "+status.Text);
+                                timer.Stop();
+                                bool accepted=MessageBox.Show(child,secondRequested?
+                                    "Second four-strength preview: are all four images, colors and black/white levels correct?" :
+                                    "First four-strength preview: are all four images, colors, black/white levels and first appearance correct?",
+                                    "FGS R16c UI",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+                                Note("VisualGeneration="+gen+"; "+(accepted?"PASS":"FAIL"));
+                                if(!accepted){failure="Visual rejected";child.Close();return;}
+                                if(secondRequested){visualAccepted=true;child.Close();return;}
+                                secondRequested=true;
+                                // Real UI control: set a distinct time and click the actual Render button.
+                                string target=pos>=1.0?"00:00:00":"00:00:02";
+                                ((TextBox)Read(child,"time")).Text=target;
+                                ((Button)Read(child,"render")).PerformClick();
+                                Require((int)Read(child,"generation")>gen,"Real render button did not start another generation");
+                                Note("RequestedSecondPosition="+target);timer.Start();
+                                return;
+                            }
                         }
                     }
                 }catch(Exception ex){failure=ex.ToString();Note("UI=FAIL "+failure);timer.Stop();var children=new List<Form>();foreach(Form child in Application.OpenForms)if(child!=form)children.Add(child);foreach(Form child in children)child.Close();form.Close();}

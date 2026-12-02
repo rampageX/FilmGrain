@@ -597,6 +597,15 @@ public static class RouteRuntimeAdapter {
                     object req=Read(plan[5],"ExecutionRequest");
                     try{
                         var av=(IList<string>)Read(req,"PixelGrainEncodeArguments");CheckR16bGraph(av,route,m,false);
+                        var registered=(IList<string>)Read(req,"OutputFiles");
+                        HdrRequire(registered.Count==1,"R16b/c registered output count");
+                        string stem=Path.GetFileNameWithoutExtension(registered[0]);
+                        HdrRequire(R16NameMatches(stem,route),"R16b/c actual production output name: "+stem);
+                        if(R16cSubtitle(route)){
+                            HdrRequire(!R16NameMatches(stem.Replace("_SUB","_SUBTITLE"),route)&&
+                                !R16NameMatches(stem.Replace("_SUB",""),route),"R16c subtitle token negative");
+                            if(!R16bExpand(route))HdrRequire(stem.EndsWith("_SUB",StringComparison.Ordinal),"R16c ordinary production terminal subtitle token");
+                        }else HdrRequire(!R16NameMatches(stem+"_SUB",route),"R16b/c unexpected subtitle negative");
                         // Match the actual outer production preparation binding, including ordinary non-Expand Plate.
                         Static("SharedInputTimelineCore","Bind",5).Invoke(null,new object[]{req,input,Path.Combine(root,"ffprobe.exe"),m,false});
                         var stages=(IList)Read(req,"DirectStages");HdrRequire(stages.Count==1&&(bool)Read(stages[0],"OrdinaryTimelineBound"),"R16b bound timeline");
@@ -1999,6 +2008,14 @@ public static class RouteRuntimeAdapter {
         File.WriteAllText(s["FG_SUB_PATH"],"1\r\n00:00:00,500 --> 00:00:01,500\r\nFGS 601 FIRST\r\n\r\n2\r\n00:00:02,000 --> 00:00:03,500\r\nFGS 601 SECOND\r\n",new System.Text.UTF8Encoding(false));
         s["FG_SUB_PRIMARY_HEX"]="FFD040";s["FG_SUB_BORDER_HEX"]="000000";
     }
+    static bool R16NameMatches(string stem,string route){
+        bool expand=R16bExpand(route),subtitle=R16cSubtitle(route),plate=R16bPlate(route),digital=R16cDigital(route);
+        bool subToken=stem.EndsWith("_SUB",StringComparison.Ordinal)||stem.Contains("_SUB_");
+        return stem.Contains("_LUT_")&&stem.Contains("_EXPNAT")==expand&&
+            ((expand||subtitle)?stem.Contains("_G_"):stem.EndsWith("_G",StringComparison.Ordinal))&&
+            stem.Contains("_STR80")==plate&&stem.Contains("_FG_")==(plate||digital)&&
+            stem.Contains("_FG_DG55")==digital&&!stem.Contains("_CC_")&&subToken==subtitle;
+    }
     static void CheckR16bGraph(IList<string> args,string route,object m,bool actual){
         var av=new List<string>(args);int at=av.IndexOf("-filter_complex");HdrRequire(at>=0,"R16b missing graph");string g=av[at+1];
         string range=(string)Static("G04cLutCore","RangeCode",1).Invoke(null,new[]{m}),levels=range=="pc"?"full":"limited";
@@ -2815,8 +2832,7 @@ public static class RouteRuntimeAdapter {
             if(r16b){
                 CheckR16bGraph(args,expectRoute,media,false);
                 string stem=Path.GetFileNameWithoutExtension(outputs[0]);
-                HdrRequire(stem.Contains("_LUT_")&&((R16bExpand(expectRoute)||R16cSubtitle(expectRoute))?stem.Contains("_G_")&&stem.Contains("_EXPNAT")==R16bExpand(expectRoute):stem.EndsWith("_G",StringComparison.Ordinal))&&
-                    stem.Contains("_STR80")==R16bPlate(expectRoute)&&stem.Contains("_FG_")==(R16bPlate(expectRoute)||R16cDigital(expectRoute))&&stem.Contains("_FG_DG55")==R16cDigital(expectRoute)&&!stem.Contains("_CC_")&&stem.Contains("_SUB_")==R16cSubtitle(expectRoute),"R16b name");
+                HdrRequire(R16NameMatches(stem,expectRoute),"R16b/c actual output name: "+stem);
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
                 HdrRequire(stages.Count==1&&(bool)Read(stages[0],"OrdinaryTimelineBound"),"R16b actual stage/timeline");
                 object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
