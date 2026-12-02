@@ -65,8 +65,10 @@ function Resolve-Asset([string]$Key,[string]$Explicit,[string[]]$Defaults,[scrip
         }
     }finally{$d.Dispose()}
 }
-$candidate=Join-Path $here 'FilmGrain_Studio_RL_R18_T8K4.exe'
-$proof=Join-Path $here 'RL_R18_CI_PROOF.txt'
+$candidateName=if($S4GpuOnly){'FilmGrain_Studio_RL_R18_S4_T8K4.exe'}else{'FilmGrain_Studio_RL_R18_T8K4.exe'}
+$proofName=if($S4GpuOnly){'RL_R18_S4_CI_PROOF.txt'}else{'RL_R18_CI_PROOF.txt'}
+$candidate=Join-Path $here $candidateName
+$proof=Join-Path $here $proofName
 $expected=[string]((Get-Content -LiteralPath $proof | Where-Object {$_ -like 'ExecutableSHA256=*'}) -replace '^ExecutableSHA256=','')
 if(-not (Test-Path -LiteralPath $candidate -PathType Leaf)){throw 'R18 candidate EXE missing from test package.'}
 if($expected -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -ne $expected){throw 'Candidate SHA256 mismatch'}
