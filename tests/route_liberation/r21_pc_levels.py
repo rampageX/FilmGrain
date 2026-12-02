@@ -162,8 +162,8 @@ def verify_source_timeline(ffprobe, source, log):
             "-show_entries", "stream=time_base:packet=pts_time", "-of", "json", str(source)]
     p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                        text=True, errors="replace", timeout=60, shell=False)
-    with open(log, "a", encoding="utf-8", newline="\\n") as f:
-        f.write("\\n$ " + subprocess.list2cmdline(args) + "\\n")
+    with open(log, "a", encoding="utf-8", newline="\n") as f:
+        f.write("\n$ " + subprocess.list2cmdline(args) + "\n")
         f.write(p.stdout or "")
         if p.stderr:
             f.write(p.stderr)
