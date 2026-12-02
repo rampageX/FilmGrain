@@ -47,6 +47,12 @@ class R21PixelOracleTests(unittest.TestCase):
             self.assertLess(raw_command.index("-color_range"), raw_command.index("-i"))
             self.assertEqual(raw_command[raw_command.index("-color_range") + 1], "pc")
             self.assertEqual(raw_command[raw_command.index("-i") - 1], "pc")
+            loop_command = calls[1]
+            self.assertEqual(loop_command[loop_command.index("-c:v") + 1], "copy")
+            self.assertEqual(loop_command[loop_command.index("-frames:v") + 1],
+                             str(r21.FPS * r21.DURATION))
+            self.assertNotIn("-r", loop_command)
+            self.assertNotIn("-fps_mode", loop_command)
 
     def test_source_pixel_oracle_checks_pc_and_tv_code_values(self):
         with TemporaryDirectory() as folder:
