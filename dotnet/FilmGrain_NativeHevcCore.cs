@@ -2706,7 +2706,7 @@ vec4 hook() {
             plan.ExpandThickness=thickness;
             if(Read(state,"FG_MODE")=="AV1")
             {
-                plan.R18Av1=true;plan.GpuRaw=null;
+                plan.R18Av1=true;
                 if(hdrPreserve && media.ColorRange=="pc")
                 {plan=null;reason="AV1 PC HDR border requires a separate full-range HDR compositor.";return false;}
                 if(!hdrPreserve&&!media.IsHdr&&!ExpandSdrColorEligible(media))
