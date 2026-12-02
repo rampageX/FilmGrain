@@ -3174,8 +3174,10 @@ public static class RouteRuntimeAdapter {
             if(r18){
                 bool expand=expectRoute.Contains("-expand-"),native=expectRoute.EndsWith("-native");
                 Action<IList<string>> check=delegate(IList<string> command){
-                    HdrRequire(command.Contains("av1_nvenc")&&command.Contains("p010le")&&command.Contains("ivf"),"R18 AV1 Main10 IVF");
-                    string g=command[command.IndexOf("-filter_complex")+1];
+                    int graphIndex=command.IndexOf("-filter_complex");
+                    HdrRequire(command.Contains("av1_nvenc")&&command.Contains("ivf")&&graphIndex>=0&&graphIndex+1<command.Count&&
+                        command[graphIndex+1].Contains("p010le"),"R18 AV1 Main10 IVF / P010 filter-graph format");
+                    string g=command[graphIndex+1];
                     HdrRequire(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"R18 source-clocked border");
                     if(r18Gpu){
                         HdrRequire(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda")&&!g.Contains("hwdownload")&&!command.Contains("-pix_fmt"),"R18 AV1 S4 Vulkan P010 -> CUDA without CPU readback");
