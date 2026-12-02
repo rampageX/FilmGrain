@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from fractions import Fraction
 import shutil
 import subprocess
 import sys
@@ -101,6 +102,13 @@ def remux_source_tags(ffmpeg, source, tags, log, cwd):
     tagged.replace(source)
 
 
+def repeat_raw_frame(path, frame_count):
+    frame = Path(path).read_bytes()
+    with open(path, "wb") as f:
+        for _ in range(frame_count):
+            f.write(frame)
+
+
 def make_source(ffmpeg, case_root, kind, input_range, log):
     hdr = kind == "hdr"
     bit_depth = 10 if hdr else 8
@@ -108,30 +116,28 @@ def make_source(ffmpeg, case_root, kind, input_range, log):
     codes = pq_codes(input_range) if hdr else sdr_codes(input_range)
     background = pq_codes(input_range)[5] if hdr else (128 if input_range == "pc" else 126)
     raw = case_root / "source_frame.yuv"
-    one = case_root / "source_one_frame.mkv"
     source = case_root / "input.mkv"
+    frame_count = FPS * DURATION
     make_frame(raw, bit_depth, codes, background, 512 if hdr else 128)
+    repeat_raw_frame(raw, frame_count)
     tags = ["-color_range", input_range,
             "-color_primaries", "bt2020" if hdr else "bt709",
             "-color_trc", "smpte2084" if hdr else "bt709",
             "-colorspace", "bt2020nc" if hdr else "bt709"]
+    # Encode the repeated raw frames once. Stream-copy looping a one-frame Matroska
+    # packet repeats its rounded 41 ms packet duration and creates a false 42 ms CFR.
+    # A single rawvideo -> FFV1 encode preserves exact pixels and the real 24 fps PTS.
     run_checked([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                  "-f", "rawvideo", "-pixel_format", pix_fmt,
                  "-video_size", "%dx%d" % (WIDTH, HEIGHT), "-framerate", str(FPS)] +
                 # Rawvideo has no color metadata. Declare all four source tags
                 # before input and again on output to prevent implicit swscale conversion.
-                tags + ["-i", raw, "-frames:v", "1", "-c:v", "ffv1",
-                        "-level", "3", "-pix_fmt", pix_fmt] + tags + [one], log, case_root)
-    # The one-frame FFV1 source is already CFR at FPS. Stream-copy the loop
-    # so 8-bit TV codes are not shifted by a second swscale encode/rounding pass.
-    run_checked([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                 "-stream_loop", "-1", "-i", one, "-map", "0:v:0",
-                 "-frames:v", str(FPS * DURATION), "-c:v", "copy"] + tags + [source], log, case_root)
+                tags + ["-i", raw, "-frames:v", str(frame_count), "-c:v", "ffv1",
+                        "-level", "3", "-pix_fmt", pix_fmt] + tags + [source], log, case_root)
     # FFV1 encoding preserves pixel data but some FFmpeg builds omit primaries/TRC
     # from Matroska stream metadata. Re-mux losslessly to stamp the declared tags.
     remux_source_tags(ffmpeg, source, tags, log, case_root)
     raw.unlink(missing_ok=True)
-    one.unlink(missing_ok=True)
     return source
 
 
@@ -148,6 +154,35 @@ def probe(ffprobe, path, log):
     if not streams:
         raise RuntimeError("no video stream: " + str(path))
     return streams[0]
+
+
+def verify_source_timeline(ffprobe, source, log):
+    args = [str(ffprobe), "-v", "error", "-select_streams", "v:0",
+            "-show_streams", "-show_packets",
+            "-show_entries", "stream=time_base:packet=pts_time", "-of", "json", str(source)]
+    p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       text=True, errors="replace", timeout=60, shell=False)
+    with open(log, "a", encoding="utf-8", newline="\\n") as f:
+        f.write("\\n$ " + subprocess.list2cmdline(args) + "\\n")
+        f.write(p.stdout or "")
+        if p.stderr:
+            f.write(p.stderr)
+    if p.returncode:
+        raise RuntimeError("source timeline ffprobe failed: " + p.stderr[-4000:])
+    report = json.loads(p.stdout)
+    streams, packets = report.get("streams", []), report.get("packets", [])
+    if len(streams) != 1 or len(packets) != FPS * DURATION:
+        raise ValueError("generated source packet count differs: %d" % len(packets))
+    time_base = Fraction(streams[0]["time_base"])
+    pts = [Fraction(packet["pts_time"]) for packet in packets if packet.get("pts_time") not in (None, "N/A")]
+    if len(pts) != FPS * DURATION or any(b <= a for a, b in zip(pts, pts[1:])):
+        raise ValueError("generated source PTS missing, duplicated or non-monotonic")
+    max_error = max(abs(actual - Fraction(index, FPS)) for index, actual in enumerate(pts))
+    if max_error > time_base:
+        raise ValueError("generated source is not %d fps CFR: max relative PTS error %.6fs > time base %.6fs" %
+                         (FPS, float(max_error), float(time_base)))
+    return {"gate": "PASS", "frames": len(pts), "time_base": str(time_base),
+            "max_pts_error_seconds": float(max_error)}
 
 
 def decode_raw(ffmpeg, source, pix_fmt, frames, out, log):
@@ -431,6 +466,7 @@ def run(args):
             case_root.mkdir()
             source = make_source(str(ffmpeg), case_root, kind, input_range, log)
             source_stream = probe(str(ffprobe), source, log)
+            source_timeline = verify_source_timeline(str(ffprobe), source, log)
             expected = expected_source_tags(kind, input_range)
             actual = (source_stream.get("color_range"), source_stream.get("color_primaries"),
                       source_stream.get("color_transfer"), source_stream.get("color_space"))
@@ -449,6 +485,7 @@ def run(args):
             source_raw.unlink(missing_ok=True)
             summary["cases"][route] = {"status": "SOURCE_PASS", "input": source.name,
                                        "input_sha256": sha256(source), "input_tags": source_stream,
+                                       "source_timeline": source_timeline,
                                        "source_pixel_codes": source_codes, "source_pixel_gate": "PASS"}
 
         summary["gpu"] = "ATTEMPTED"
