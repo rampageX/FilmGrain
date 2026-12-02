@@ -238,7 +238,15 @@ public static class RlPlateAudit {
    Set(m,"ColorRange","pc");Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
    s["FG_RESIZE_MODE"]="OFF";s.Remove("FG_RESIZE_ALGORITHM");
    Set(m,"AvgFrameRate","24000/1001");s["FG_FPS_MODE"]="SOURCE";
-   s["FG_LUT_PROCESSING_MODE"]="GPU";Set(m,"ColorSpace","bt470bg");Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"Known BT.601 combination admitted");
+   s["FG_LUT_PROCESSING_MODE"]="GPU";Set(m,"ColorSpace","bt470bg");
+   // R16b replaces only the ordinary, non-Grade BT.601 LUT + Plate exclusion.
+   List<string> r16b=Plan(root,input,m,c,s);string r16bGraph=Graph(r16b);
+   Must(r16bGraph.Contains("lut_type=normalized:format=p010le:colorspace=bt470bg:range=full")&&r16bGraph.Contains("blend_vulkan=")&&
+        r16bGraph.EndsWith(",hwupload=derive_device=cuda[vout]")&&r16b[r16b.LastIndexOf("-colorspace")+1]=="bt470bg","R16b ordinary BT.601 combination");
+   s["FG_LUT_PROCESSING_MODE"]="CPU";Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"R16b explicit CPU selection changed");
+   s["FG_LUT_PROCESSING_MODE"]="GPU";s["FG_FPS_MODE"]="AUTO";Set(m,"AvgFrameRate","25/1");
+   Must(!Graph(Plan(root,input,m,c,s)).Contains("lut_type=normalized"),"R16b must not widen unverified AUTO Plate");
+   s["FG_FPS_MODE"]="SOURCE";Set(m,"AvgFrameRate","24000/1001");
    // A08g uses the real bridge to compose the active recipe (not a synthetic prepared cube).
    Set(m,"ColorSpace","bt709");Set(m,"PathValue",input);Set(m,"VideoCodec","h264");Set(m,"VideoStreamCount",1);
    Set(m,"FormatName","mov,mp4,m4a,3gp,3g2,mj2");
