@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -349,18 +349,52 @@ namespace FilmGrainStudioPreview
                     filterGraph=G05dDigitalGrainCore.Av1Graph(prefix,digitalHookName,true,digitalBeforeGrain);
                 }
             }
+            bool av1S4GpuBorder=filmBorder!=null && caps!=null && caps.Ready && caps.Av1Available && caps.VulkanP010CudaHevcAvailable &&
+                !hdrToSdr && !interpolate && !deinterlace && !info.IsInterlaced && !resize.Enabled && frame.Filter.Length==0 &&
+                preprocessing.Length==0 && colorFilter.Length==0 && string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) &&
+                (!grainEnabled || metadataGrain) &&
+                (hdrPreserve
+                    ? HdrRange(info)=="tv" && (info.ColorTransfer=="smpte2084" || info.ColorTransfer=="arib-std-b67")
+                    : !info.IsHdr && FilmBorderEncodingCore.SdrSubtitleSignal(info) && G04cLutCore.RangeCode(info)=="tv");
+            if(av1S4GpuBorder && filmBorder.ExpandGeometry==null &&
+                (string.IsNullOrEmpty(filmBorder.GpuRaw) || !File.Exists(filmBorder.GpuRaw) || new FileInfo(filmBorder.GpuRaw).Length!=1920L*1080*4))
+                av1S4GpuBorder=false;
+            if(av1S4GpuBorder)
+            {
+                filmBorder.GpuInputIndex=1;
+                filmBorder.GpuClockGated=filmBorder.ExpandGeometry==null;
+                filmBorder.GpuSourceClockTexture=false;
+                filmBorder.GpuSdr=!hdrPreserve;
+                filmBorder.GpuH264=false;
+                filmBorder.GpuUseLegacy4k=false;
+                filmBorder.ExpandGpu=filmBorder.ExpandGeometry!=null;
+                FilmBorderEncodingCore.ConfigureGpuGeometry(filmBorder,frame,false,false);
+            }
             var borderTemporary=new List<string>();
             if(filmBorder!=null)
             {
                 try
                 {
                     FilmBorderEncodingCore.StageExpandTexture(filmBorder,tempRoot,borderTemporary);
-                    // The verified GPU grain picture is CPU-readable here. Only the final
-                    // border is composed in software; AV1 itself is still NVENC Main10.
-                    if(digitalDirect)filterGraph=pixelFull;
-                    if(!hdrPreserve&&!hdrToSdr&&!digitalDirect)
-                        filterGraph=filterGraph.Replace("[0:v:0]","[0:v:0]"+G05dDigitalGrainCore.DefaultSignal(info));
-                    filterGraph=FilmBorderEncodingCore.AppendFilter(filterGraph,filmBorder,frame.ActiveWidth,frame.ActiveHeight,1,fpsText,info);
+                    if(av1S4GpuBorder)
+                    {
+                        string signal=hdrPreserve
+                            ? "setparams=range=limited:color_primaries=bt2020:color_trc="+info.ColorTransfer+":colorspace=bt2020nc,"
+                            : "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
+                        if(filmBorder.ExpandGeometry!=null)
+                            filterGraph=FilmBorderEncodingCore.ExpandGpuPicture(deinterlaceFilter+colorFilter,frame,signal);
+                        else
+                            filterGraph="[0:v:0]format=p010le,"+signal+"setpts=PTS-STARTPTS,split[fgsfilm_gpu_src][fgsfilm_clock_src];[fgsfilm_gpu_src]hwupload[fgsfilm_gpu_video]";
+                        filterGraph=FilmBorderEncodingCore.AppendGpuFilter(filterGraph,filmBorder);
+                    }
+                    else
+                    {
+                        // Pixel-grain routes keep their validated CPU-readable picture boundary.
+                        if(digitalDirect)filterGraph=pixelFull;
+                        if(!hdrPreserve&&!hdrToSdr&&!digitalDirect)
+                            filterGraph=filterGraph.Replace("[0:v:0]","[0:v:0]"+G05dDigitalGrainCore.DefaultSignal(info));
+                        filterGraph=FilmBorderEncodingCore.AppendFilter(filterGraph,filmBorder,frame.ActiveWidth,frame.ActiveHeight,1,fpsText,info);
+                    }
                 }
                 catch(Exception ex)
                 {
@@ -375,17 +409,26 @@ namespace FilmGrainStudioPreview
             bool hdrOrdinaryClock=hdrOrdinaryStream && !(metadataGrain && Eq(state,"FG_AV1_GRAIN_MODE","ISO") && Av1GrainStrengthCore.Read(state)!=100);
             List<string> encode = new List<string>();
             Add(encode, "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y");
-            if (digitalDirect || directFruc || resize.Enabled || fgsimGrain || (bwdifVulkan && !fieldWorkfile && !separateDeint)) Add(encode, "-init_hw_device", VulkanDevicePolicy.Spec("vk")+(digitalDirect?G04cLutCore.DirectDeviceFlags:""), "-filter_hw_device", "vk");
+            if (av1S4GpuBorder || digitalDirect || directFruc || resize.Enabled || fgsimGrain || (bwdifVulkan && !fieldWorkfile && !separateDeint))
+            {
+                string device=VulkanDevicePolicy.Spec("vk")+(av1S4GpuBorder?",disable_multiplane=1":"")+(digitalDirect?G04cLutCore.DirectDeviceFlags:"");
+                Add(encode,"-init_hw_device",device,"-filter_hw_device","vk");
+            }
             if (interpolate) Add(encode, "-copyts");
             if (directSvp || directNvencAi || directNvencFruc) Add(encode, "-f", "yuv4mpegpipe");
             Add(encode, "-i", encodeInput);
-            if(filmBorder!=null)Add(encode,"-framerate",fpsText,"-i",filmBorder.ExpandGeometry==null?filmBorder.Path:filmBorder.ExpandTexture);
+            if(filmBorder!=null)
+            {
+                if(av1S4GpuBorder && filmBorder.ExpandGeometry==null)
+                    Add(encode,"-stream_loop","-1","-f","rawvideo","-pixel_format","rgba","-video_size","1920x1080","-framerate",fpsText,"-i",filmBorder.GpuRaw);
+                else Add(encode,"-framerate",fpsText,"-i",filmBorder.ExpandGeometry==null?filmBorder.Path:filmBorder.ExpandTexture);
+            }
             if (hdrToSdr && (directSvp || directNvencAi || directNvencFruc))
                 filterGraph = ConvertedSdrPipeGraph(filterGraph);
             if (!string.IsNullOrWhiteSpace(filterGraph)) Add(encode, "-filter_complex", filterGraph, "-map", "[vout]");
             else Add(encode, "-map", "0:v:0");
             Add(encode, "-an", "-sn", "-dn", "-c:v", "av1_nvenc", "-gpu", "0");
-            if(!digitalDirect||filmBorder!=null)Add(encode,"-pix_fmt","p010le");
+            if(!digitalDirect&&!av1S4GpuBorder)Add(encode,"-pix_fmt","p010le");
             Add(encode, "-highbitdepth", "1", "-preset", preset, "-tune", tune, "-rc", "vbr", "-b:v", bitrate.ToString(CultureInfo.InvariantCulture) + "k",
                 "-maxrate:v", maxRate.ToString(CultureInfo.InvariantCulture) + "k", "-bufsize:v", bufferSize.ToString(CultureInfo.InvariantCulture) + "k");
             if (highMotionEncoderProfile && caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
@@ -414,6 +457,8 @@ namespace FilmGrainStudioPreview
             else if (hdrToSdr) Add(encode, "-color_range", "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709");
             else if(filmBorder!=null)encode.AddRange(G04cLutCore.OutputColorArgs(info));
             else if(digitalDirect&&digitalLut&&(G04cLutCore.HasDefaults(digitalMedia)||G04cLutCore.RangeCode(digitalMedia)=="pc")) encode.AddRange(G04cLutCore.OutputColorArgs(digitalMedia));
+            if(av1S4GpuBorder && filmBorder.ExpandGeometry==null)
+                Add(encode,"-t",ParseDuration(info.Duration).ToString("0.######",CultureInfo.InvariantCulture));
             if (!interpolate) SharedOrdinaryTimelineCore.NormalizeVideoOnly(encode);
             NvencRateControlCore.Apply(encode,state);
             NvencMultipassCore.Apply(encode,state,"AV1",caps);
@@ -528,7 +573,7 @@ namespace FilmGrainStudioPreview
             else
             {
                 string grainStage = !grainEnabled ? "AV1 Main10 encode / 颗粒：关闭" : fgsimGrain ? "AV1 FGSIM pixel-grain encode" : "AV1 Digital Grain pixel-grain encode";
-                directStages.Add(Stage(ffmpeg, encodeWorkingDirectory, encode, duration, preStages + 1, totalStages, grainStage));
+                directStages.Add(Stage(ffmpeg, encodeWorkingDirectory, encode, duration, preStages + 1, totalStages, grainStage+(av1S4GpuBorder?" / S4 Vulkan -> CUDA GPU film border":"")));
                 directStages.Add(Stage(ffmpeg, tempRoot, remux, duration, preStages + 2, totalStages, "AV1 container remux"));
             }
             
@@ -626,8 +671,11 @@ namespace FilmGrainStudioPreview
             }
             if(filmBorder!=null)
             {
-                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[R18 AV1 border] P010 software compositor before AV1 NVENC; "+(metadataGrain?"metadata grain applies to the entire decoded canvas.":"pixel effects precede the border.");
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+(av1S4GpuBorder
+                    ? "[R18 AV1 S4] Vulkan P010 film border -> CUDA -> AV1 NVENC; no CPU frame download."
+                    : "[R18 AV1 border] P010 software compositor before AV1 NVENC; pixel effects precede the border.");
                 if(filmBorder.ExpandGeometry!=null)request.ExecutionNotice+=Environment.NewLine+FilmBorderEncodingCore.ExpandNotice(filmBorder);
+                if(metadataGrain)request.ExecutionNotice+=Environment.NewLine+"AV1 metadata grain applies to the entire decoded canvas, including the border.";
             }
             prepared = new BridgePreparedExecution(request, false, ffmpeg, new List<string> { input });
             return true;
