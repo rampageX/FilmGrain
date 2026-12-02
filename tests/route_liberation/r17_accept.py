@@ -1,4 +1,4 @@
-"""R17b actual production Classic, temporal Plate, and source hardware decode."""
+"""R17c actual production Classic, temporal Plate, and source hardware decode."""
 import argparse
 from fractions import Fraction
 import json
@@ -17,6 +17,7 @@ from runtime_batch import review_output, visual_status
 from r13_hdr_expand import strict_open, yes_no, write_lut, picture_pts, check_clock
 from r15_expand import probe, packets, geometry, verify_bob, write
 from r04_digital_batch import clip
+from r10_plate_eof import derive
 
 ROUTES=("r17-classic-cpu","r17-bob-plate","r17-svp-plate","r17-s4-hwd")
 FIELDS={"tt","tb","bt","bb"}
@@ -62,7 +63,7 @@ def validate(route,before,after,sp,dp,name,log):
     else:
         evidence=sm.verify_packets(before,after,sp,dp)
     if route==ROUTES[3]:
-        evidence["hardware_decode"]=sm.r07_actual_hwd(log,graph_marker="[fgsfilm_gpu_video]")
+        evidence["hardware_decode"]=sm.r07_actual_hwd(log,graph_marker="[fgsfilm_gpu_video]",expected_frames=n)
     return dict(evidence,geometry="PASS",signal="PASS",frames="PASS",codec="PASS")
 
 def self_test():
@@ -99,7 +100,7 @@ def main():
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof","plate")):p.error("runtime paths required")
-    root=a.out.resolve()/("Results_RL_R17b_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
+    root=a.out.resolve()/("Results_RL_R17c_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
     summary={"schema":1,"status":"FAIL","visual":"NOT_RUN","cases":[]};cancel=threading.Event()
     try:
         exe=a.candidate.resolve(strict=True);ffmpeg=a.ffmpeg.resolve(strict=True);ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
@@ -115,7 +116,14 @@ def main():
             kind="field" if route==ROUTES[1] else "sdr"
             if route==ROUTES[2] and a.svp_root is None:row["reason"]="OpenSVPFlow unavailable";continue
             if kind not in sources and kind not in errors:
-                try:sources[kind]=source_clip(getattr(a,kind),kind,root,ffmpeg,ffprobe)
+                try:
+                    chosen=getattr(a,kind)
+                    if kind=="field" and chosen is None:
+                        if "sdr" not in sources:sources["sdr"]=source_clip(a.sdr,"sdr",root,ffmpeg,ffprobe)
+                        # Only when no real BT.709 field asset exists, reuse the verified fixture helper.
+                        chosen=derive(sources["sdr"][0],root/"derived_field.mkv",ffmpeg,ffprobe,True)
+                        row["field_fixture"]="derived only because no suitable interlaced asset was located"
+                    sources[kind]=source_clip(chosen,kind,root,ffmpeg,ffprobe)
                 except Exception as exc:errors[kind]=repr(exc)
             if kind in errors:row["reason"]=errors[kind];continue
             case=root/route;case.mkdir();row["status"]="FAIL"

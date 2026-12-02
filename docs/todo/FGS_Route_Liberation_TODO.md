@@ -39,3 +39,5 @@
 
 - 已授权 test/route-liberation-r17 与 Windows CI；基线 12662d50120bdc3fba8fd1f19ed64d6cf21b5e22 为 R17a，CI 46816687991 L2 PASS，Artifact 15574110949（已下载核对 EXE）。
 - R17b 集中实机：Classic CPU LUT/色彩、BT.709 TV Bob + Plate、SVP + Plate、普通 S4 源文件 HWD；实际生产观察器检查混合前时钟、纹理输入/音频映射、后置媒体及真实解码证据。四组独立，逐例视觉确认。L2 待验、L3 NOT_RUN；不重复 R15/R16。AV1 边框单独留 R18；HDR temporal、NVEncC AI Plate 和 IPC 不在此次范围。
+
+- R17b CI 46819514060：生产编译及 Python/PowerShell PASS，C# 文件名负例因错误捕获类型失败。R17c 使用无异常布尔判据，实际生产图契约与实机 observer 同步；显式 R17 Plate 准入覆盖有效缺失标签，Classic 本轮限 SDR；没有现成 BT.709 场素材才生成短 fixture。重新完整 Windows CI，未执行 L3。

@@ -393,6 +393,8 @@ public static class RouteRuntimeAdapter {
                 var r17=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                 string r17plate=Path.Combine(root,"r17_plate.mov");File.WriteAllText(r17plate,"contract only");
                 r17["FG_GRAIN_ENABLED"]="1";r17["FG_GRAIN_ENGINE"]="NATIVE";r17["FG_HEVC_GRAIN_PATH"]=r17plate;
+                r17["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";r17["FG_FILM_BORDER_AMP"]="1";r17["FG_FILM_BORDER_SPEED"]="1";r17["FG_FILM_BORDER_FREQUENCY"]="1";
+                r17["FG_DEINT_METHOD"]="BWDIF_CUDA";
                 Set(caps,"VulkanP010CudaHevcAvailable",true);
                 foreach(bool producer in new[]{true,false}){
                     Set(m,"FieldOrder",producer?"progressive":"tt");
@@ -405,6 +407,7 @@ public static class RouteRuntimeAdapter {
                         string g17=av17[av17.IndexOf("-filter_complex")+1];
                         HdrRequire(g17.Contains("blend_vulkan=")&&g17.Contains("[fgsclock]")&&g17.Contains("hwupload=derive_device=cuda")&&
                             g17.Contains(producer?"[3:v:0]":"[2:v:0]")&&av17.Contains(producer?"1:a?":"0:a?"),"R17 Plate clock / input mapping");
+                        CheckR17Graph(av17,producer?"r17-svp-plate":"r17-bob-plate");
                     }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req17});}
                 }
                 Set(m,"FieldOrder","progressive");
@@ -415,6 +418,7 @@ public static class RouteRuntimeAdapter {
                 try{
                     var env17=(IDictionary<string,string>)Read(hwdReq17,"Environment");
                     HdrRequire(env17.ContainsKey("FG_S4_HWD_SOURCE_READY")&&env17["FG_S4_HWD_SOURCE_READY"]=="1","R17 actual production source gate");
+                    CheckR17Graph((IList<string>)Read(hwdReq17,"PixelGrainEncodeArguments"),"r17-s4-hwd");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{hwdReq17});}
                 Set(caps,"VulkanP010CudaHevcAvailable",false);
                 Console.WriteLine("PASS R17 temporal Plate and source decode production plans (GPU NOT_RUN)");
@@ -434,6 +438,7 @@ public static class RouteRuntimeAdapter {
                     string g17=av17[av17.IndexOf("-filter_complex")+1];
                     HdrRequire(g17.IndexOf("eq=contrast=")>=0&&g17.IndexOf("eq=contrast=")<g17.IndexOf("lut3d=")&&
                         g17.IndexOf("lut3d=")<g17.IndexOf("[fgsfilm_gpu_src]")&&g17.Contains("hwupload=derive_device=cuda"),"R17 Classic retains mixed effects");
+                    CheckR17Graph(av17,"r17-classic-cpu");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{classicReq17});}
                 Set(caps,"VulkanP010CudaHevcAvailable",false);
                 Console.WriteLine("PASS R17 Classic mixed production plan (GPU NOT_RUN)");
@@ -2370,13 +2375,14 @@ public static class RouteRuntimeAdapter {
     }
     static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd";}
     static bool R17Plate(string r){return r=="r17-bob-plate"||r=="r17-svp-plate";}
-    static void CheckR17Name(string name,string route){
+    static bool R17NameMatches(string name,string route){
         bool classic=route=="r17-classic-cpu",plate=R17Plate(route),hwd=route=="r17-s4-hwd";
-        HdrRequire(name.Contains("_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==!classic&&name.Contains("_STR80")==plate&&
+        return R17Route(route)&&name.Contains("_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==!classic&&name.Contains("_STR80")==plate&&
             name.Contains("_FG_")==plate&&name.Contains("_LUT_")==classic&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
             name.Contains("_SVP")== (route=="r17-svp-plate")&&name.EndsWith("_HWD.mkv",StringComparison.Ordinal)==hwd&&
-            !name.Contains("_HWD_PLAN_"),"R17 output naming: "+name);
+            !name.Contains("_HWD_PLAN_");
     }
+    static void CheckR17Name(string name,string route){HdrRequire(R17NameMatches(name,route),"R17 output naming: "+name);}
     static void CheckR17Graph(IList<string> av,string route){
         int f=av.IndexOf("-filter_complex");HdrRequire(f>=0&&f+1<av.Count,"R17 graph missing");
         string g=av[f+1];bool classic=route=="r17-classic-cpu",plate=R17Plate(route),svp=route=="r17-svp-plate";
@@ -2401,8 +2407,8 @@ public static class RouteRuntimeAdapter {
         string[] names={"input_HEVC_LUT_test_75_FILMCLASSIC35D.mkv","input_HEVC_DI_BWC_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv","input_HEVC_SVP2x_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv","input_HEVC_FILMCLASSIC35D_EXPNAT_HWD.mkv"};
         for(int i=0;i<routes.Length;i++){
             CheckR17Name(names[i],routes[i]);
-            bool rejected=false;try{CheckR17Name(names[(i+1)%routes.Length],routes[i]);}catch(InvalidOperationException){rejected=true;}
-            HdrRequire(rejected,"R17 invalid naming accepted");
+            for(int j=0;j<routes.Length;j++)if(i!=j)HdrRequire(!R17NameMatches(names[j],routes[i]),"R17 invalid naming accepted");
+            HdrRequire(!R17NameMatches(names[i].Replace(".mkv","_HWD_PLAN_X.mkv"),routes[i]),"R17 planning token accepted");
         }
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){

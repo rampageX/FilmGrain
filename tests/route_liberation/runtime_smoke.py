@@ -392,7 +392,7 @@ def actual_r10_route(log,route):
         raise ValueError("R10 FFmpeg reported duplicate/dropped frames")
     return route.upper().replace("-","_")
 
-def r07_actual_hwd(log, graph_marker="custom_shader_path=__FGS_G05D_"):
+def r07_actual_hwd(log, graph_marker="custom_shader_path=__FGS_G05D_", expected_frames=None):
     """Require hardware selection from the real encode process, not the preflight."""
     import re
     selected = re.findall(r"^\[RL R07\] bound backend=(cuda|d3d11va);", log, re.M)
@@ -430,6 +430,8 @@ def r07_actual_hwd(log, graph_marker="custom_shader_path=__FGS_G05D_"):
     counts=re.findall(r"Input stream #0:0 \(video\):.*?(\d+) frames decoded; (\d+) decode errors",body)
     if len(counts)!=1 or int(counts[0][0])<=0 or int(counts[0][1])!=0:
         raise ValueError("R07 missing successful full decode counts")
+    if expected_frames is not None and int(counts[0][0])!=expected_frames:
+        raise ValueError("R17 actual source decode count differs")
     if not re.search(r"graph 0 input from stream 0:0.*?pixfmt:(?:nv12|yuv420p|p010le|yuv420p10le)\b",body):
         raise ValueError("R07 CPU frame graph input not established")
     if re.search(r"Failed setup for format|hardware accelerator failed|hwaccel initialisation returned error",body,re.I):

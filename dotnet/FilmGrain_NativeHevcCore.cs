@@ -500,13 +500,13 @@ namespace FilmGrainStudioPreview
                 // R17: retain the existing Classic aperture and CPU color/LUT picture.
                 bool r17ClassicPicture=filmBorder!=null && !expand && !grainEnabled && !h264 &&
                     !interpolate && !deinterlace && !info.IsInterlaced && !hdrToSdr &&
-                    (hdrPreserve?info.ColorRange=="tv":FilmBorderEncodingCore.SdrSubtitleSignal(info)) &&
+                    !info.IsHdr && FilmBorderEncodingCore.SdrSubtitleSignal(info) &&
                     !resize.Enabled && frame.Filter.Length==0 && string.IsNullOrEmpty(preprocessing) &&
                     string.IsNullOrEmpty(subtitleFilter) && caps.VulkanP010CudaHevcAvailable &&
                     (!string.IsNullOrEmpty(colorFilter)||!string.IsNullOrEmpty(lutCompatName)) &&
                     (string.IsNullOrEmpty(lutCompatName)||Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
-                    ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4SourceCpuPlate || s4PlateSubtitle || r17ClassicPicture) &&
+                    ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4SourceCpuPlate || s4PlateSubtitle || r17ClassicPicture || r17TemporalPlate) &&
                     (!expandTemporal || !plateMode || r17TemporalPlate) &&
                     ((!h264 || s4SdrPlate) || expandPlainSdr) && (!interpolate || fgb02) &&
                     (!grainEnabled || plateMode || s4DigitalExpand) && durationSeconds > 0.0 && (!info.IsInterlaced || (expandTemporal && deinterlace)) &&
@@ -570,7 +570,7 @@ namespace FilmGrainStudioPreview
                     filmBorder.GpuClockGated = !expand && (!grainEnabled || r11PlateClock);
                     // R13e: dynamic artwork must not inherit the blend EOF status.
                     filmBorder.ExpandIndependentClock = r11PlateClock && filmBorder.Dynamic && (expandHdrSdr || r17TemporalPlate || (expand && (s4ExpandGpuLut || s4PlateSubtitle || s4SourceCpuPlate || (hdrPreserve && r15cPlateGeometry))));
-                    filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4ExpandGpuLutSubtitle || s4SourceCpuPlate || s4PlateSubtitle || (r17ClassicPicture&&!hdrPreserve);
+                    filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4ExpandGpuLutSubtitle || s4SourceCpuPlate || s4PlateSubtitle || r17ClassicPicture || r17TemporalPlate;
                     filmBorder.SdrAiFullRangeOutput=sdrPcAiBorder;
                     filmBorder.GpuH264 = (s4SdrPlate || expandPlainSdr) && h264;
                     filmBorder.GpuUseLegacy4k = !r17ClassicPicture && !expand && hdrPreserve && s4Gpu4k30 && !interpolate && !filmBorder.User &&
