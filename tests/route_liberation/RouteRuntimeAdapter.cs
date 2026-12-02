@@ -2382,11 +2382,18 @@ public static class RouteRuntimeAdapter {
         HdrRequire(at>=0&&at+1<args.Count,"R21 AI graph missing");
         string graph=args[at+1];
         var av=new List<string>(args);
-        HdrRequire(graph.Contains("setparams=range="+levels+":color_primaries=bt709:color_trc=bt709:colorspace=bt709")&&
-            graph.Contains("hwupload=derive_device=cuda")&&graph.Split(new[]{"overlay_vulkan="},StringSplitOptions.None).Length==3&&
-            av[av.LastIndexOf("-color_range")+1]==outputRange&&av[av.LastIndexOf("-color_trc")+1]=="bt709"&&
-            av[av.LastIndexOf("-color_primaries")+1]=="bt709"&&av[av.LastIndexOf("-colorspace")+1]=="bt709",
-            "R21 AI Overlay output range, GPU composition and encoder VUI");
+        HdrRequire(graph.Contains("setparams=range="+levels+":color_primaries=bt709:color_trc=bt709:colorspace=bt709"),
+            "R21 AI Overlay final pixel range tag");
+        HdrRequire(graph.Contains("libplacebo=inputs=2:")&&
+            graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("overlay_vulkan="),
+            "R21 AI Overlay requires the two-input Vulkan Classic Overlay -> CUDA graph, not Expand Canvas");
+        int rangeAt=av.LastIndexOf("-color_range"),trcAt=av.LastIndexOf("-color_trc");
+        int primariesAt=av.LastIndexOf("-color_primaries"),matrixAt=av.LastIndexOf("-colorspace");
+        HdrRequire(rangeAt>=0&&rangeAt+1<av.Count&&av[rangeAt+1]==outputRange&&
+            trcAt>=0&&trcAt+1<av.Count&&av[trcAt+1]=="bt709"&&
+            primariesAt>=0&&primariesAt+1<av.Count&&av[primariesAt+1]=="bt709"&&
+            matrixAt>=0&&matrixAt+1<av.Count&&av[matrixAt+1]=="bt709",
+            "R21 AI Overlay encoder VUI");
         if(stage!=null){
             string producer=(string)Read(stage,"PipeProducerArguments");
             HdrRequire(producer.Contains("--vpp-nvvfx-framegen")&&producer.Contains("--colorrange limited"),"R21 NVEncC AI frame generation and limited-range producer");
