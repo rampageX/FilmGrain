@@ -62,6 +62,13 @@ public static class G04cAudit {
             string data="LUT_3D_SIZE 2\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n";
             File.WriteAllText(path,data);object[] args={path,25,""};Must((bool)cube.Invoke(null,args),"Standard LUT rejected");
             s["FG_LUT_PATH"]=path;s["FG_GRAIN_ENABLED"]="1";Set(m,"ColorRange","pc");
+            Set(m,"ColorSpace","smpte170m");Must(!plateOk(),"601 CPU LUT must not predict direct");
+            s["FG_LUT_PROCESSING_MODE"]="GPU";
+            foreach(string sourceRange in new[]{"tv","pc"}){
+                Set(m,"ColorRange",sourceRange);Must(ok()&&plateOk(),"R16b canonical 601 LUT + Plate must predict direct");
+                s["FG_GRAIN_ENGINE"]="PROCEDURAL";Must(!ok()&&!plateOk(),"R16b non-Plate admitted");s["FG_GRAIN_ENGINE"]="NATIVE";
+            }
+            Set(m,"ColorSpace","bt709");Set(m,"ColorRange","pc");s["FG_LUT_PROCESSING_MODE"]="CPU";
             Must(!plateOk(),"PC CPU LUT must not predict direct");s["FG_LUT_PROCESSING_MODE"]="GPU";Must(plateOk(),"PC canonical GPU LUT must predict direct");
             s.Remove("FG_LUT_PATH");s["FG_GRAIN_ENABLED"]="0";Set(m,"ColorRange","tv");s["FG_LUT_PROCESSING_MODE"]="CPU";
             Must(((string)args[2]).Contains("0.7500000000 0.7500000000 0.7500000000"),"Node strength mismatch");

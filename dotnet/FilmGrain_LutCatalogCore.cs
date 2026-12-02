@@ -142,6 +142,10 @@ namespace FilmGrainStudioPreview
         // Keep MediaEligible (Plate/FRUC/Digital/Grade callers) unchanged.
         internal static bool Standalone601MediaEligible(MediaProbeInfo m)
         {return PictureEligible(m)&&FilmBorderEncodingCore.ExpandSdr601ColorEligible(m);}
+        // R16b: independent ordinary Plate + normalized LUT, not a shared FRUC/Grade gate.
+        private static bool Source601PlateLutEligible(MediaProbeInfo m,IDictionary<string,string> s)
+        {return Standalone601MediaEligible(m)&&SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&
+            WantsGpu(s)&&Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0";}
         private static bool PictureEligible(MediaProbeInfo m)
         {
             return m!=null&&m.HasVideo&&!m.IsHdr&&!m.IsInterlaced&&Known(m.FieldOrder,"progressive")&&
@@ -155,7 +159,7 @@ namespace FilmGrainStudioPreview
         internal static bool RouteEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
         {
             // RL-R01g: the Plate blend consumes P010 from either validated LUT range.
-            return (MediaEligible(m)||(!SharedGrainCore.IsEnabled(s)&&Standalone601MediaEligible(m)))&&OrdinaryRouteEligible(c,s);
+            return (MediaEligible(m)||(!SharedGrainCore.IsEnabled(s)&&Standalone601MediaEligible(m))||Source601PlateLutEligible(m,s))&&OrdinaryRouteEligible(c,s);
         }
         // A13: only the existing standalone GPU Normalized route receives the CUDA tail.
         internal static bool StandaloneTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
@@ -171,7 +175,10 @@ namespace FilmGrainStudioPreview
             if(!SharedGrainCore.IsEnabled(s)||SharedGrainCore.Engine(s)!="NATIVE"||
                 !OrdinaryRouteEligible(c,s))return false;
             if(!string.IsNullOrEmpty(Get(s,"FG_LUT_PATH"))){
-                if(!MediaEligible(m))return false;
+                if(!MediaEligible(m)){
+                    string sourceCube;
+                    return Source601PlateLutEligible(m,s)&&TryCanonicalCube(Get(s,"FG_LUT_PATH"),100,out sourceCube);
+                }
                 if(RangeCode(m)=="tv")return true;
                 // PC combined route only claims direct when the GPU LUT can actually be used.
                 string canonical;
