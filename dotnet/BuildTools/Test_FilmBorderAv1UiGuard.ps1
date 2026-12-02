@@ -53,7 +53,8 @@ public static class R18Audit {
                             Must(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"source-clocked border");
                             if(gpu){
                                 Must(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda"),"AV1 S4 Vulkan P010 -> CUDA");
-                                Must(!args.Contains("-pix_fmt")&&args.Any(x=>x.Contains("disable_multiplane=1")),"AV1 CUDA encoder input/device policy");
+                                bool devicePolicy=false;foreach(string arg in args)if(arg.Contains("disable_multiplane=1"))devicePolicy=true;
+                                Must(!args.Contains("-pix_fmt")&&devicePolicy,"AV1 CUDA encoder input/device policy");
                                 Must(((string)Read(req,"ExecutionNotice")).Contains("Vulkan P010 film border -> CUDA"),"AV1 S4 notice");
                                 if(!expand)Must(args.Contains("rawvideo")&&args.Contains("rgba"),"AV1 raw Vulkan border texture input");
                             }else{
