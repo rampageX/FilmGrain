@@ -41,12 +41,19 @@ jobs:
             $b=[IO.File]::ReadAllBytes($p)
             if($b[0] -ne 239 -or $b[1] -ne 187 -or $b[2] -ne 191){throw 'PS1 must have BOM'}
           }
+          $cmd='tests/route_liberation/Start_RL_R18_S4_PQ_Overlay_P4X9.cmd'
+          $cb=[IO.File]::ReadAllBytes($cmd)
+          if($cb.Length -ge 3 -and $cb[0] -eq 239 -and $cb[1] -eq 187 -and $cb[2] -eq 191){throw 'CMD must be BOM-free'}
+          $ct=[IO.File]::ReadAllText($cmd)
+          if(-not $ct.StartsWith('@echo off') -or $ct -notmatch '-S4PqOverlayOnly'){throw 'Targeted CMD launcher contract failed'}
           # Video source paths use process environment variables, never native command-line arguments.
           & .\tests\route_liberation\Start_RL_R18_T8K4.ps1 -ArgumentSelfTest
           python tests/route_liberation/r18_accept_T8K4.py --self-test
           if($LASTEXITCODE -ne 0){throw 'R18 harness self-test failed'}
           python tests/route_liberation/r18_accept_T8K4.py --self-test --s4-gpu-only
           if($LASTEXITCODE -ne 0){throw 'R18 S4 GPU harness self-test failed'}
+          python tests/route_liberation/r18_accept_T8K4.py --self-test --s4-gpu-only --s4-pq-overlay-only
+          if($LASTEXITCODE -ne 0){throw 'R18 S4 PQ Overlay retest harness self-test failed'}
       - name: Prepare matching executable and source
         shell: powershell
         run: |
