@@ -1377,6 +1377,7 @@ public static class RouteRuntimeAdapter {
     }
     public static void SelfTest(string exe){
         R17NameSelfTest();
+        R17ClockDiagContract();
         foreach(string route in new[]{"r12-bob-cuda","r12-bob-vulkan","r12-bob-w3fdif","r12-svp","r12-ai","r12-mixed-bob","r12-mixed-svp","r12-601-tv","r12-601-pc","r13-hlg-pc-preserve","r13-hlg-tv-sdr","r13-hlg-mixed-sdr","r14-pal-bob","r14-gpu-expand"})
             HdrRequire(UsesR12Observer(route),"Legacy observer must still accept "+route);
         foreach(string route in new[]{"r15n-sdr-lut-sub","r15n-sdr-plate-sub","r15n-sdr-digital-sub","r15m-hdr-grade-gpu-sub","r15l-hdr-grade-lut-gpu","r15l-hdr-grade-plate-gpu","r15e-hdr-sub-sdr","r15k-hdr-grade-digital-gpu","r15-sdr-digital","r14-hlg-plate-cpu","unknown"})
@@ -2373,6 +2374,47 @@ public static class RouteRuntimeAdapter {
                 !g.Contains("setpts=PTS-STARTPTS,lut3d=")&&!g.Contains("setpts=PTS-STARTPTS,split=2[lutorig]"),"R12 actual Resize/Crop/LUT order and preserved picture clock; scale="+scale+" crop="+crop+" lut="+lut+" upload="+upload+" graph="+g);
         }
     }
+    // R17d diagnostics use the actual prepared production graph; never encode or replace the EXE.
+    static List<string> R17ClockCandidate(List<string> actual,bool bob){
+        var av=new List<string>(actual);int f=av.IndexOf("-filter_complex");
+        HdrRequire(f>=0&&f+1<av.Count,"R17d graph missing");
+        string g=av[f+1];
+        if(bob){
+            const string a="setpts=PTS-STARTPTS,hwupload,split=2[basevk][fgsclock]";
+            const string b="setpts=PTS-STARTPTS,hwupload";
+            HdrRequire(g.Contains(a)&&g.Contains(b+"[grainvk]"),"R17d Bob clock boundaries");
+            g=g.Replace(a,"setpts=PTS-STARTPTS,settb=AVTB,hwupload,split=2[basevk][fgsclock]")
+               .Replace(b+"[grainvk]","setpts=PTS-STARTPTS,settb=AVTB,hwupload[grainvk]");
+            const string move="[fgsmoved];[fgsmoved][fgsexact]overlay_vulkan=";
+            HdrRequire(g.Contains(move),"R17d Bob artwork boundary");
+            g=g.Replace(move,",settb=AVTB"+move);
+        }else{
+            const string gate="[fgsfilm_clock_src]scale=2:2,format=rgba[fgsfilm_clock];[1:v:0]format=rgba[fgsfilm_texture];[fgsfilm_texture][fgsfilm_clock]overlay=x=main_w:shortest=1:format=rgb,format=rgba";
+            int size=av.IndexOf("-video_size");
+            HdrRequire(size>=0&&size+1<f&&g.Contains(gate),"R17d Classic clock boundary");
+            string[] wh=av[size+1].Split('x');int w,h;
+            HdrRequire(wh.Length==2&&Int32.TryParse(wh[0],out w)&&Int32.TryParse(wh[1],out h),"R17d texture dimensions");
+            g=g.Replace(gate,"[fgsfilm_clock_src]scale=2:2,format=rgba,scale="+wh[0]+":"+wh[1]+":flags=neighbor,colorchannelmixer=aa=0[fgsfilm_clock];"+
+                "[1:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba[fgsfilm_texture];"+
+                "[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1:format=rgb,format=rgba");
+        }
+        av[f+1]=g;return av;
+    }
+    static void R17ClockDiagContract(){
+        var c=new List<string>{"-i","src","-stream_loop","-1","-video_size","1920x1080","-i","art","-filter_complex",
+            "[0:v]split[fgsfilm_gpu_src][fgsfilm_clock_src];[fgsfilm_gpu_src]hwupload[fgsfilm_gpu_video];[fgsfilm_clock_src]scale=2:2,format=rgba[fgsfilm_clock];[1:v:0]format=rgba[fgsfilm_texture];[fgsfilm_texture][fgsfilm_clock]overlay=x=main_w:shortest=1:format=rgb,format=rgba,hwupload[fgsfilm_gpu_png];[fgsfilm_gpu_video][fgsfilm_gpu_png]libplacebo=inputs=2,hwupload=derive_device=cuda[vout]","-map","[vout]","-c:v","hevc_nvenc","-t","8.2","out"};
+        int f=c.IndexOf("-filter_complex");string old=c[f+1];var next=R17ClockCandidate(c,false);
+        HdrRequire(c[f+1]==old&&next[f+1].Contains("colorchannelmixer=aa=0")&&next[f+1].Contains("[fgsfilm_clock][fgsfilm_texture]overlay="),"R17d Classic diagnostic clock");
+        var raw=R11TraceArguments(next,false,false,true);
+        HdrRequire(!raw.Contains("hevc_nvenc")&&!raw.Contains("-t")&&raw[raw.IndexOf("-filter_complex")+1].EndsWith(",showinfo[vout]"),"R17d uncapped raw-only Classic");
+        var b=new List<string>{"-i","src","-stream_loop","-1","-t","7.407","-i","plate","-i","art","-filter_complex",
+            "[0:v]setpts=PTS-STARTPTS,hwupload,split=2[basevk][fgsclock];[1:v]fps=60000/1001,setpts=PTS-STARTPTS,hwupload[grainvk];[basevk][grainvk]blend_vulkan=all_mode=overlay"+R11Guard+"[fgsfilm_gpu_video];[fgsfilm_gpu_video]settb=AVTB[fgsexact];[fgsclock]settb=AVTB,scale_vulkan=w=2196:h=1460[fgsart];[fgsart]libplacebo=inputs=1:w=2196:h=1460[fgsmoved];[fgsmoved][fgsexact]overlay_vulkan=x=138:y=190,hwupload=derive_device=cuda[vout]","-map","[vout]","-c:v","hevc_nvenc","-t","7.407","out"};
+        int bi=b.IndexOf("-filter_complex");string original=b[bi+1];var v=R17ClockCandidate(b,true);
+        HdrRequire(b[bi+1]==original&&v[bi+1].Contains("settb=AVTB,hwupload,split=2")&&v[bi+1].Contains("settb=AVTB,hwupload[grainvk]")&&v[bi+1].Contains(",settb=AVTB[fgsmoved]"),"R17d Bob diagnostic clock");
+        var early=R11TraceArguments(b,true,false,true);var end=R11TraceArguments(v,false,false,true);
+        HdrRequire(!early.Contains("art")&&!end.Contains("hevc_nvenc")&&end.FindAll(x=>x=="-t").Count==1,"R17d raw-only Bob input duration");
+        Console.WriteLine("PASS R17d diagnostic-only clock variants");
+    }
     static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd";}
     static bool R17Plate(string r){return r=="r17-bob-plate"||r=="r17-svp-plate";}
     static bool R17NameMatches(string name,string route){
@@ -3068,6 +3110,18 @@ public static class RouteRuntimeAdapter {
                     CheckR17Graph(actual,expectRoute);
                     Console.WriteLine("[RL R17] actual prepared graph PASS: "+expectRoute);
                     Console.WriteLine("[RL R17] original command: "+command);
+                    if(Environment.GetEnvironmentVariable("FGS_RL_R17_CLOCK_DIAG")=="1"){
+                        HdrRequire(expectRoute=="r17-classic-cpu"||r17Bob,"R17d failed routes only");
+                        string tool=(string)Read(stage,"ToolPath"),cwd=(string)Read(req,"WorkingDirectory");
+                        File.WriteAllText(Path.Combine(root,"r17d_actual_command.txt"),command);
+                        if(r17Bob)R11Trace(tool,cwd,root,R11TraceArguments(actual,true,false,true),"raw_plate");
+                        R11Trace(tool,cwd,root,R11TraceArguments(actual,false,false,true),"raw_original");
+                        var variant=R17ClockCandidate(actual,r17Bob);
+                        R11Trace(tool,cwd,root,R11TraceArguments(variant,false,false,true),"raw_candidate");
+                        File.WriteAllText(Path.Combine(root,"r17d_complete.txt"),"RAW_ONLY; PRODUCTION NOT_RUN");
+                        // Stop before the encoder starts; the runner explicitly recognizes this sentinel.
+                        throw new InvalidOperationException("R17_CLOCK_DIAGNOSTIC_ONLY");
+                    }
                     if(r17Plate){
                         int gi=actual.IndexOf("-filter_complex");const string boundary=",hwupload,split=2[basevk][fgsclock]";
                         HdrRequire(actual[gi+1].Split(new[]{boundary},StringSplitOptions.None).Length==2,"R17 unique picture observation boundary");

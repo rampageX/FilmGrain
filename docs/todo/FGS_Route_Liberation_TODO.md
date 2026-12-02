@@ -41,3 +41,5 @@
 - R17b 集中实机：Classic CPU LUT/色彩、BT.709 TV Bob + Plate、SVP + Plate、普通 S4 源文件 HWD；实际生产观察器检查混合前时钟、纹理输入/音频映射、后置媒体及真实解码证据。四组独立，逐例视觉确认。L2 待验、L3 NOT_RUN；不重复 R15/R16。AV1 边框单独留 R18；HDR temporal、NVEncC AI Plate 和 IPC 不在此次范围。
 
 - R17b CI 46819514060：生产编译及 Python/PowerShell PASS，C# 文件名负例因错误捕获类型失败。R17c 使用无异常布尔判据，实际生产图契约与实机 observer 同步；显式 R17 Plate 准入覆盖有效缺失标签，Classic 本轮限 SDR；没有现成 BT.709 场素材才生成短 fixture。重新完整 Windows CI，未执行 L3。
+
+- R17c L2 PASS 46819887679; Results_RL_R17c_c4340deac0f6.zip SHA256 991fcad8075e5cbe4008335e33a6bf33b21283ab39571c69d7637fbbf2b778a9. SVP Plate 202→403 frames, exact PTS, audio/visual PASS; S4 CUDA HWD 202→202, actual NVDEC, all PASS; no repeat. Classic 202→203 with 80 ms source gap filled; Bob 220 source packets/219 decoded, 438 output with final duplicate PTS. Both visual NOT_RUN. R17d test-only: retain exact source and EXE, raw diagnostic baseline and clock variants with decoded PTS reference. Production unchanged; no encoding, no visual, no new EXE delivery. Actual GPU raw results required before integrating either variant.

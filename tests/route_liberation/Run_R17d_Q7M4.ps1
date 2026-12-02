@@ -1,0 +1,35 @@
+﻿param(
+    [Parameter(Mandatory=$true)][string]$Exe,
+    [string]$Root,
+    [string]$InputFile,
+    [string]$Ffmpeg,
+    [string]$SvpRoot='',
+    [string]$Plate='',
+    [string]$Lut='',
+    [ValidateSet('r17-classic-cpu','r17-bob-plate')][string]$ExpectRoute
+)
+$ErrorActionPreference='Stop'
+$source=Join-Path $PSScriptRoot 'RouteRuntimeAdapter_R17d_Q7M4.cs'
+if(-not (Test-Path -LiteralPath $source -PathType Leaf)){$source=Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs'}
+Add-Type -TypeDefinition ([IO.File]::ReadAllText($source))
+$resolved=(Resolve-Path -LiteralPath $Exe).Path
+$link=$null
+try{
+    if($ExpectRoute -eq 'r17-svp-plate'){
+        $target=(Resolve-Path -LiteralPath $SvpRoot).Path
+        $link=Join-Path $Root '_OpenSVPFlow'
+        if(Test-Path -LiteralPath $link){throw 'Fresh isolated SVP junction required'}
+        [void](New-Item -ItemType Junction -Path $link -Target $target -ErrorAction Stop)
+    }
+    $env:FGS_S4_GPU_BORDER='1'
+    $env:FGS_RL_R17_CLOCK_DIAG='1'
+    Remove-Item Env:FGS_S4_GPU_FFMPEG -ErrorAction SilentlyContinue
+    Remove-Item Env:FGS_RL_R07_HWD_PRODUCTION -ErrorAction SilentlyContinue
+    Remove-Item Env:FGS_RL_R07_HWD_DIAGNOSTIC -ErrorAction SilentlyContinue
+    [RouteRuntimeAdapter]::Run($resolved,$Root,$InputFile,$Ffmpeg,$Plate,$Lut,$ExpectRoute)
+}finally{
+    if($link -and (Test-Path -LiteralPath $link)){
+        $item=Get-Item -LiteralPath $link -Force
+        if(($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){[IO.Directory]::Delete($link,$false)}
+    }
+}
