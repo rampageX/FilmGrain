@@ -1,4 +1,7 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import r21_pc_levels as r21
 
 
@@ -12,6 +15,30 @@ class R21PixelOracleTests(unittest.TestCase):
         self.assertEqual(r21.sdr_codes("pc")[-1], 255)
         self.assertEqual(r21.sdr_codes("tv")[0], 16)
         self.assertEqual(r21.sdr_codes("tv")[-1], 235)
+
+    def test_source_tag_remux_uses_stream_copy_and_explicit_tags(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "input.mkv"
+            source.write_bytes(b"encoded")
+            log = root / "run.log"
+            tags = ["-color_range", "pc", "-color_primaries", "bt2020",
+                    "-color_trc", "smpte2084", "-colorspace", "bt2020nc"]
+
+            def fake_run(args, _log, cwd):
+                self.assertEqual(Path(cwd), root)
+                Path(args[-1]).write_bytes(b"tagged")
+
+            with patch.object(r21, "run_checked", side_effect=fake_run) as mocked:
+                r21.remux_source_tags("ffmpeg.exe", source, tags, log, root)
+
+            args = mocked.call_args.args[0]
+            self.assertIn("-c:v", args)
+            self.assertEqual(args[args.index("-c:v") + 1], "copy")
+            for tag in tags:
+                self.assertIn(tag, args)
+            self.assertEqual(source.read_bytes(), b"tagged")
+            self.assertFalse((root / "input_tagged.mkv").exists())
 
     def test_pair_gates_reject_level_mismatch(self):
         hdr_pc = {"patch_medians": [64, 100, 180, 300, 500, 650, 800, 900],
