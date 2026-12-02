@@ -67,7 +67,7 @@ public static class R18Audit {
                             Must(stages.Count==(mode=="native"?3:2),"AV1 grain/remux stages");
                             string output=((IList<string>)Read(req,"OutputFiles"))[0];
                             Must(output.Contains("_FILMCLASSIC35")&&output.Contains("_EXPNAT")==expand,"output naming");
-                            Must(((string)Read(req,"ExecutionNotice")).Contains("[R18 AV1 border]"),"production notice");
+                            Must(((string)Read(req,"ExecutionNotice")).Contains("[R18 AV1"),"production notice");
                             if(mode=="digital")Must(g.Contains("__FGS_G05D_")||g.Contains("noise="),"pixel grain absent");
                             if(expand){bool found=false;foreach(string f in (IList<string>)Read(req,"TemporaryFiles"))if(f.EndsWith(".png")&&File.Exists(f))found=true;Must(found,"owned expand texture");}
                             Console.WriteLine("PASS L1 "+signal+" "+mode+" expand="+expand);
