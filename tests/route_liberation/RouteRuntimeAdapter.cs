@@ -1351,6 +1351,21 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(actual[actual.IndexOf("-f")+1]=="nut"&&actual[actual.IndexOf("-filter_complex")+1].StartsWith("[0:v:0]setpts=PTS-STARTPTS,"),"AI NUT binding");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
             }
+            state["FG_FILM_BORDER_MODE"]="CLASSIC_STATIC";
+            Set(m,"ColorSpace","unknown");Set(m,"ColorPrimaries","unknown");Set(m,"ColorTransfer","unknown");
+            object[] staticPlan={root,input,m,state,caps,null,""};
+            HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,staticPlan),"AI static untagged plan: "+staticPlan[6]);
+            object staticReq=Read(staticPlan[5],"ExecutionRequest");
+            try{
+                Environment.SetEnvironmentVariable("FGS_R20_STATIC","1");
+                CheckR17Graph((IList<string>)Read(staticReq,"PixelGrainEncodeArguments"),"r20-ai-plate");
+                HdrRequire(R17NameMatches("input_HEVC_NVAI48_FG_TEST_STR80_FILMCLASSIC35S_EXPNAT.mkv","r20-ai-plate"),"AI static name");
+                object stage=null;foreach(object x in (IEnumerable)Read(staticReq,"DirectStages"))if(!String.IsNullOrEmpty((string)Read(x,"PipeProducerArguments")))stage=x;
+                HdrRequire(stage!=null,"AI static producer");
+                ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
+                CheckR17Graph((List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")}),"r20-ai-plate");
+            }finally{Environment.SetEnvironmentVariable("FGS_R20_STATIC",null);Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{staticReq});}
+            state["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";
             Set(m,"ColorSpace","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorTransfer","bt709");
             state["FG_GRAIN_ENABLED"]="0";state["FG_GRAIN_ENGINE"]="PROCEDURAL";
             Set(m,"ColorRange","pc");object[] aiPc={root,input,m,state,caps,null,""};
@@ -2544,12 +2559,13 @@ public static class RouteRuntimeAdapter {
         Set(media,"ColorSpace","bt709");Set(media,"ColorPrimaries","bt709");Set(media,"ColorTransfer","bt709");Set(media,"PixelFormat","yuv420p");
         Console.WriteLine("PASS HDR SVP Plate + Expand production preparation and guard checks (GPU NOT_RUN)");
     }
+    static bool R20Static(string r){return r=="r20-ai-plate"&&Environment.GetEnvironmentVariable("FGS_R20_STATIC")=="1";}
     static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd"||r==HdrSvpPlateExpandRoute||r=="r20-ai-plate";}
     static bool R17Plate(string r){return r=="r17-bob-plate"||R17Svp(r)||r=="r20-ai-plate";}
     static bool R17Svp(string r){return r=="r17-svp-plate"||r==HdrSvpPlateExpandRoute;}
     static bool R17NameMatches(string name,string route){
         bool classic=route=="r17-classic-cpu",plate=R17Plate(route),hwd=route=="r17-s4-hwd";
-        return R17Route(route)&&name.Contains("_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==!classic&&name.Contains("_STR80")==plate&&
+        return R17Route(route)&&name.Contains(R20Static(route)?"_FILMCLASSIC35S":"_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==!classic&&name.Contains("_STR80")==plate&&
             name.Contains("_FG_")==plate&&name.Contains("_LUT_")==classic&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
             name.Contains("_SVP")==R17Svp(route)&&name.Contains("_NVAI")== (route=="r20-ai-plate")&&
             (route!=HdrSvpPlateExpandRoute||Regex.IsMatch(name,@"_SVP[0-9]+(?:_[0-9]{1,3})?G_FG_")&&!name.Contains("_SDR_"))&&name.EndsWith("_HWD.mkv",StringComparison.Ordinal)==hwd&&
@@ -2578,8 +2594,8 @@ public static class RouteRuntimeAdapter {
                 g.Contains("[1:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba[fgsfilm_texture]"),"R17e Classic source-clock graph");
         }else if(plate){
             int b=g.IndexOf("[basevk][grainvk]blend_vulkan=",StringComparison.Ordinal),guard=g.IndexOf(R11Guard,StringComparison.Ordinal);
-            HdrRequire(b>=0&&guard==g.IndexOf(',',b)&&g.IndexOf(",hwupload,split=2[basevk][fgsclock]",StringComparison.Ordinal)<b&&
-                g.Contains(",hwupload,split=2[basevk][fgsclock]")&&g.Contains("[fgsfilm_gpu_video]settb=AVTB[fgsexact]")&&
+            bool clock=R20Static(route)?g.Contains(",hwupload[basevk]")&&g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]"):g.IndexOf(",hwupload,split=2[basevk][fgsclock]",StringComparison.Ordinal)<b&&g.Contains(",hwupload,split=2[basevk][fgsclock]")&&g.Contains("[fgsfilm_gpu_video]settb=AVTB[fgsexact]");
+            HdrRequire(b>=0&&guard==g.IndexOf(',',b)&&clock&&
                 g.Contains(svp?"[3:v:0]":"[2:v:0]")&&av.Contains(svp?"1:a?":"0:a?")&&
                 (svp?av.Contains("pipe:0"):g.Contains("bwdif_cuda="))&&
                 !av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R17 temporal Plate/outer clock/input binding");
@@ -2808,7 +2824,7 @@ public static class RouteRuntimeAdapter {
             state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="FRUC";state["FG_INTERPOLATION_TARGET_FPS"]="2x";state["FG_FRUC_PERF"]="medium";state["FG_FRUC_GRID"]="auto";
         }
         if(r17){
-            state["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";state["FG_FILM_BORDER_AMP"]="1";state["FG_FILM_BORDER_SPEED"]="1";state["FG_FILM_BORDER_FREQUENCY"]="1";
+            state["FG_FILM_BORDER_MODE"]=R20Static(expectRoute)?"CLASSIC_STATIC":"CLASSIC_WEAVE";state["FG_FILM_BORDER_AMP"]="1";state["FG_FILM_BORDER_SPEED"]="1";state["FG_FILM_BORDER_FREQUENCY"]="1";
             state["FG_FILM_BORDER_EXPAND_PX"]=expectRoute=="r17-classic-cpu"?"0":"48";
             state["FG_GRAIN_ENABLED"]=r17Plate?"1":"0";state["FG_DEINTERLACE"]=r17Bob?"AUTO":"OFF";
             state["FG_DEINT_METHOD"]="BWDIF_CUDA";

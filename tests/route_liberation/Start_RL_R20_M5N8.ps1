@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Plate,[string]$Sdr,[string]$Nvenc)
+﻿param([string]$Ffmpeg,[string]$Plate,[string]$Sdr,[string]$Nvenc,[switch]$UntaggedStatic)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -88,6 +88,7 @@ function Test-Signal([string]$Asset,[bool]$FieldRequired){
         foreach($tag in @($v.color_space,$v.color_primaries,$v.color_transfer)){if($tag -notin @('bt709','unknown','unspecified','',$null)){return $false}}
         if($v.color_range -notin @('tv','unknown','unspecified','',$null) -or $v.pix_fmt -like 'yuvj*'){return $false}
         if($v.pix_fmt -match '(p(10|12|14|16)|p0(10|12|16)|48|64|f32|f16)'){return $false}
+        if($UntaggedStatic -and -not (@($v.color_space,$v.color_primaries,$v.color_transfer) | Where-Object {$_ -in @('unknown','unspecified','',$null)})){return $false}
         $isField=$v.field_order -in @('tt','tb','bt','bb')
         return ($isField -eq $FieldRequired)
     }catch{return $false}
@@ -98,8 +99,10 @@ if(Test-Path -LiteralPath $benchmark -PathType Container){
 }
 $videoCache=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'video.sdr*'} | ForEach-Object {$_.Value})
 $sdrAsset=''
-$sdrAsset=Resolve-Asset -Key 'video.sdr.r20' -Explicit $Sdr -Defaults ($videoCache+$defaults) -Check {Test-Signal $args[0] $false} -Title 'Select BT.709 TV SDR 8-bit video' -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.avi|All files|*.*' -Initial $benchmark
+$videoKey=if($UntaggedStatic){'video.sdr.r20.untagged'}else{'video.sdr.r20'}
+$sdrAsset=Resolve-Asset -Key $videoKey -Explicit $Sdr -Defaults ($videoCache+$defaults) -Check {Test-Signal $args[0] $false} -Title $(if($UntaggedStatic){'Select untagged SDR 8-bit video'}else{'Select BT.709 TV SDR 8-bit video'}) -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.avi|All files|*.*' -Initial $benchmark
 $nvencAsset=Resolve-Asset -Key 'nvenc.executable' -Explicit $Nvenc -Defaults @('E:\EnCoder\FFMpeg\NVEncC\NVEncC64.exe') -Check {Test-Path -LiteralPath $args[0] -PathType Leaf} -Title 'Select NVEncC64.exe' -Filter 'NVEncC|NVEncC64.exe' -Initial 'E:\EnCoder\FFMpeg\NVEncC'
+$env:FGS_R20_STATIC=if($UntaggedStatic){'1'}else{'0'}
 $env:FGS_R20_SDR=$sdrAsset
 $env:FGS_R20_FFMPEG=$ffmpeg
 $env:FGS_R20_PLATE=$plateAsset
