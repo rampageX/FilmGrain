@@ -163,7 +163,7 @@ Write-Host 'PASS: high-FPS-cost warnings detect cross-device border, CPU bilater
 # SDR BT.709 Grain Plate + LUT + border must retain the Vulkan->CUDA compositor.
 # Verify the production LUT prefix builder, not a separately invented filter graph.
 $nativeSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\FilmGrain_NativeHevcCore.cs'))
-if (-not $nativeSource.Contains('(string.IsNullOrEmpty(lutCompatName) || s4SdrPlate || s4SdrExpandEffects || s4SdrDigitalExpand)')) {
+if (-not $nativeSource.Contains('(string.IsNullOrEmpty(lutCompatName) || s4SdrPlate || s4SdrExpandEffects || s4SdrDigitalExpand || r17ClassicPicture)')) {
     throw 'SDR Grain Plate LUT is still excluded from S4 GPU border eligibility.'
 }
 if (-not $nativeSource.Contains(': s4GpuBorder && s4SdrPlate')) {
@@ -197,7 +197,7 @@ Write-Host 'PASS: SDR Grain Plate + LUT + film border uses the original LUT then
 
 # SDR CPU color correction must be completed before GPU upload, not block GPU border.
 $hevcSource = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\FilmGrain_NativeHevcCore.cs'))
-if (-not $hevcSource.Contains('(string.IsNullOrEmpty(colorFilter) || s4SdrPlate || s4HdrGrade || s4SdrExpandEffects || s4HdrDigitalExpand)')) {
+if (-not $hevcSource.Contains('(string.IsNullOrEmpty(colorFilter) || s4SdrPlate || s4HdrGrade || s4SdrExpandEffects || s4HdrDigitalExpand || r17ClassicPicture)')) {
     throw 'SDR Grain Plate color correction still disables S4 GPU film border.'
 }
 if (-not $hevcSource.Contains('(string.IsNullOrEmpty(preprocessing) || (s4SdrPlate && PreprocessingCore.IsOnlyBilateral(state,preprocessing)))')) {
