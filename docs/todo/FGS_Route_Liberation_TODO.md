@@ -16,7 +16,7 @@
 | A05/A08/A10/A11/E06 | 实际未实现的格式、混合效果、硬解与设备交接；保留已验收代表性路线。HDR Preserve 10-bit DG GPU R08 因像素/吞吐拒绝，保留 CPU luma 优化。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | PC PQ 转 SDR Overlay/AI 有标签证据但旧独立电平视觉未确认；普通 PC HLG Overlay 等仅在必要新用例补证。已关闭的 PC/BT.601 预览及 UI 不重审。 |
 | B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；其他 Classic、HDR temporal、NVEncC AI + Plate 及其他未验收组合保留约束。已验收 R12–R17 不重测。 |
-| B09 | AV1 NVENC 胶片边框 13/13 CPU 合成路线已实机/视觉验收；R18 S4 Vulkan→CUDA→AV1 GPU 路线开发已完成 L0–L2，首次 RTX 4080 测试被 adapter 错误要求独立 `p010le` argv 拦截，未进入 AV1 编码；adapter 已修正并 Windows CI PASS #46877268818，待 8 条 GPU 路线实机验收。 |
+| B09 | AV1 NVENC 首轮 CPU 合成路线 13/13 实机/视觉 PASS；R18 S4 GPU 首次实机 7/8 自动及视觉 PASS。唯一异常为 PQ 59.94 Overlay Off 尾帧多 1；已复用 R17d source-PTS texture clock 修正 fractional-FPS 非 Expand 路线，Windows CI #46882454387 PASS，P4X9 单路线实机复测待验。 |
 | B10 | 审查显式 S4 实验 FFmpeg override 的实际用途，不随意删除。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
 | C06/D01–D07/E03 | AV1 源颗粒替换＋插帧、非 MOV/MP4 容器直接封装/替换、未验收 HDR/颗粒/硬解组合、高级替换预览。 |
@@ -25,7 +25,7 @@
 ## 3. 已关闭与历史证据
 
 - R17 四条代表性生产路线实机/视觉 PASS；Classic 源时钟、Bob Plate 最终中心区域与 PTS 独立校验通过。详细证据固定在 [R17 历史记录](https://github.com/rampageX/FilmGrain/blob/86b8741a9e46f05a8ef11e00a393a65e3874f804/docs/todo/FGS_Route_Liberation_TODO.md)，不重复测试。
-- R18 首轮 CPU 合成 13/13 实机/视觉 PASS；R18 S4 GPU 首轮结果 `Results_RL_R18_322620715984(1).zip`，RTX 4080/617.14 能力探测通过，但 6 条实际组在 adapter 的旧断言 `command.Contains("p010le")` 失败、2 条依赖组 NOT_RUN，未进入 AV1 编码。修复为在 `-filter_complex` 图中检查 P010；Windows CI #46877268818 PASS，adapter patch `FGS_RL_R18_S4_AdapterFix_R7M3.zip`，待 L3 实机重测。
+- R18 首轮 CPU 合成 13/13 实机/视觉 PASS；R18 S4 GPU 首次结果 `Results_RL_R18_8c6818c0043f.zip`：7/8 自动及视觉 PASS，唯一失败 PQ 59.94 Overlay Off 输出 482 帧、源 481 帧，首 481 帧 PTS 与源对齐，额外尾帧位于 8.025s。根因是循环 CFR RGBA 纹理的 clock-gated overlay 在 1ms 源时基 EOF 边界多出一帧；修复复用 R17d `GpuSourceClockTexture`，source/output 任一帧率为 fractional 时由源 PTS 驱动静态纹理，保留严格帧数校验。Windows CI #46882454387 PASS；定向复测包 `FGS_RL_R18_S4_PQ_Overlay_P4X9_Test.zip` SHA256 `FEBFF3C1A0B24E59CC8DF8B283B37B7436642F601B9B559CAB2AB6A78884FC19`，待 L3 实机复测。
 
 - R15a–n 共 40 条生产路线；R13c 高级预览混合 UI PASS。
 - R16a/b/c 共 15 组 GPU 编码（2+4+9），BT.601 四档预览两次取帧及画质 PASS。
