@@ -73,6 +73,14 @@ jobs:
           Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1' -Destination "$s4/tests/route_liberation"
           Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$s4/tests/route_liberation"
           Compress-Archive -Path "$s4/*" -DestinationPath FGS_RL_R18_S4_T8K4_Test_V6N2.zip -CompressionLevel Optimal
+          $s4pq='R18_S4_PQ_Overlay_Test'
+          New-Item -ItemType Directory -Path "$s4pq/tests/route_liberation" -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio_RL_R18_T8K4.exe' -Destination "$s4pq/FilmGrain_Studio_RL_R18_S4_T8K4.exe"
+          Copy-Item -LiteralPath 'RL_R18_CI_PROOF.txt' -Destination "$s4pq/RL_R18_S4_CI_PROOF.txt"
+          Copy-Item -LiteralPath 'tests/route_liberation/Start_RL_R18_S4_PQ_Overlay_P4X9.cmd','tests/route_liberation/Start_RL_R18_T8K4.ps1' -Destination $s4pq
+          Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1' -Destination "$s4pq/tests/route_liberation"
+          Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$s4pq/tests/route_liberation"
+          Compress-Archive -Path "$s4pq/*" -DestinationPath FGS_RL_R18_S4_PQ_Overlay_P4X9_Test.zip -CompressionLevel Optimal
       - uses: actions/upload-artifact@v4
         with:
           name: FGS_RL_R18_T8K4_CI
@@ -82,5 +90,6 @@ jobs:
             RL_R18_CI_PROOF.txt
             FGS_RL_R18_T8K4_Test.zip
             FGS_RL_R18_S4_T8K4_Test_V6N2.zip
+            FGS_RL_R18_S4_PQ_Overlay_P4X9_Test.zip
           if-no-files-found: error
           retention-days: 14
