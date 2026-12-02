@@ -954,8 +954,17 @@ namespace FilmGrainStudioPreview
                 state["FG_DEINTERLACE"]=cmbDeint==null||cmbDeint.SelectedIndex==0||chkInterpolation.Checked?"AUTO":"OFF";
                 bool interpolating=chkInterpolation.Checked&&!media.IsInterlaced;
                 bool supportedProducer=interpolating && (cmbInterpolationMode.SelectedIndex==0 || cmbInterpolationMode.SelectedIndex==1 || cmbInterpolationMode.SelectedIndex==3);
+                if(IsGrainEnabled()){
+                    state["FG_GRAIN_ENGINE"]=!ParameterGrainSelected()&&CurrentGrainMode()==1?"NATIVE":"PROCEDURAL";
+                    state["FG_INTERPOLATION_ENGINE"]=NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));
+                    state["FG_LUT_PATH"]=IsLutEffectEnabled()?selectedLutPath:"";
+                    state["FG_LUT_STRENGTH"]=GetLutStrength().ToString(CultureInfo.InvariantCulture);
+                    state["FG_COLOR_ENABLED"]=StudioColorEnabled()?"1":"0";
+                    state[ColorGrade.StateKey]=config.Get(ColorGrade.ConfigKey);
+                    state["FG_SUBTITLE"]=subtitleState.Enabled?"1":"0";
+                }
                 if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer))
-                    throw new ArgumentException(UiText("插帧或反交错外扩要求关闭颗粒并使用 HEVC TV SDR：BT.709 支持合格插帧或自动反交错，BT.601 支持自动反交错及缩放／剪裁。","Temporal Expand Canvas requires no-grain HEVC TV SDR: BT.709 with supported interpolation or automatic bob, or BT.601 with automatic bob and supported geometry."));
+                    throw new ArgumentException(UiText("插帧或反交错外扩要求 HEVC TV SDR：BT.709 支持无颗粒插帧或自动反交错，以及纯 Grain Plate + SVP／自动反交错；BT.601 保持原有限制。","Temporal Expand Canvas requires HEVC TV SDR: BT.709 no-grain supported producers or plain Grain Plate with SVP/automatic bob; BT.601 retains existing limits."));
                 CinematicFramePlan frame;
                 ResizePlan resize;
                 string reason;

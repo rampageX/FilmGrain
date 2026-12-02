@@ -383,8 +383,14 @@ namespace FilmGrainStudioPreview
                 bool expand=filmBorder!=null && filmBorder.ExpandGeometry!=null;
                 // R11: only ordinary progressive, full-strength Plate border graphs.
                 // HDR-to-SDR Expand also uses the immediate guard before the compositor; other merged/field and interpolation clocks remain scoped.
-                bool r11PlateClock=filmBorder!=null && plateMode && !interpolate &&
-                    !deinterlace && !info.IsInterlaced && (!hdrToSdr || (expand && filmBorder.SdrFromHdr)) && pixelPercent==100;
+                // R17: qualify the completed bob/SVP picture, not the original field clock.
+                bool r17TemporalPlate=expand && plateMode && (interpolate||deinterlace) &&
+                    FilmBorderEncodingCore.ExpandTemporalPlateEligible(info,state,interpolate,svp&&!NvencInterpolationCore.Enabled(state)) &&
+                    !resize.Enabled && frame.Filter.Length==0 && string.IsNullOrEmpty(colorFilter) &&
+                    string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) && pixelPercent==100 &&
+                    caps.VulkanP010CudaHevcAvailable;
+                bool r11PlateClock=r17TemporalPlate || (filmBorder!=null && plateMode && !interpolate &&
+                    !deinterlace && !info.IsInterlaced && (!hdrToSdr || (expand && filmBorder.SdrFromHdr)) && pixelPercent==100);
                 if(expand)
                 {
                     string root;if(!TryResolveTempRoot(input,state,out root,out reason))return false;
@@ -491,17 +497,32 @@ namespace FilmGrainStudioPreview
                     (string.IsNullOrEmpty(lutCompatName)||Eq(state,"FG_LUT_PROCESSING_MODE","CPU")||s4DigitalGpuLut) &&
                     G05dDigitalGrainCore.CanExpandPicture(info,caps,state,frame,resize,input);
                 bool s4DigitalExpand=s4HdrDigitalExpand||s4SdrDigitalExpand;
+                // R17: retain the existing Classic aperture and CPU color/LUT picture.
+                bool r17ClassicPicture=filmBorder!=null && !expand && !grainEnabled && !h264 &&
+                    !interpolate && !deinterlace && !info.IsInterlaced && !hdrToSdr &&
+                    (hdrPreserve?info.ColorRange=="tv":FilmBorderEncodingCore.SdrSubtitleSignal(info)) &&
+                    !resize.Enabled && frame.Filter.Length==0 && string.IsNullOrEmpty(preprocessing) &&
+                    string.IsNullOrEmpty(subtitleFilter) && caps.VulkanP010CudaHevcAvailable &&
+                    (!string.IsNullOrEmpty(colorFilter)||!string.IsNullOrEmpty(lutCompatName)) &&
+                    (string.IsNullOrEmpty(lutCompatName)||Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
-                    ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4SourceCpuPlate || s4PlateSubtitle) &&
+                    ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4SourceCpuPlate || s4PlateSubtitle || r17ClassicPicture) &&
+                    (!expandTemporal || !plateMode || r17TemporalPlate) &&
                     ((!h264 || s4SdrPlate) || expandPlainSdr) && (!interpolate || fgb02) &&
                     (!grainEnabled || plateMode || s4DigitalExpand) && durationSeconds > 0.0 && (!info.IsInterlaced || (expandTemporal && deinterlace)) &&
                     (expandGeometryChanged || s4PlateGeometry || (!resize.Enabled && !cropAfterGrain &&
                         frame.ActiveWidth == info.Width && frame.ActiveHeight == info.Height)) &&
                     (expand && !grainEnabled || FilmBorderEncodingCore.ValidDimensions(info.Width, info.Height)) && ParseFps(fps) > 0 &&
                     (string.IsNullOrEmpty(preprocessing) || (s4SdrPlate && PreprocessingCore.IsOnlyBilateral(state,preprocessing))) &&
-                    ((string.IsNullOrEmpty(colorFilter) || s4SdrPlate || s4HdrGrade || s4SdrExpandEffects || s4HdrDigitalExpand) || (expand && colorFilter==resize.Prefix)) &&
-                    (string.IsNullOrEmpty(lutCompatName) || s4SdrPlate || s4SdrExpandEffects || s4SdrDigitalExpand) && (string.IsNullOrEmpty(subtitleFilter)||s4ExpandSubtitle||s4ExpandGpuLutSubtitle||s4PlateSubtitle||(s4SdrDigitalExpand&&s4SdrSubtitlePicture)) &&
+                    ((string.IsNullOrEmpty(colorFilter) || s4SdrPlate || s4HdrGrade || s4SdrExpandEffects || s4HdrDigitalExpand || r17ClassicPicture) || (expand && colorFilter==resize.Prefix)) &&
+                    (string.IsNullOrEmpty(lutCompatName) || s4SdrPlate || s4SdrExpandEffects || s4SdrDigitalExpand || r17ClassicPicture) && (string.IsNullOrEmpty(subtitleFilter)||s4ExpandSubtitle||s4ExpandGpuLutSubtitle||s4PlateSubtitle||(s4SdrDigitalExpand&&s4SdrSubtitlePicture)) &&
                     pixelPercent == 100;
+                // Decode still delivers software frames to the existing Vulkan upload.
+                bool r17S4SourceDecode=s4GpuBorder && expandPlainSdr && !h264 &&
+                    !interpolate && !deinterlace && !info.IsInterlaced && !resize.Enabled &&
+                    frame.Filter.Length==0 && string.IsNullOrEmpty(colorFilter) &&
+                    string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) &&
+                    FilmBorderEncodingCore.SdrSubtitleSignal(info) && caps.VulkanP010CudaHevcAvailable;
                 if(s4DigitalGpuRequested && !(s4GpuBorder && s4SdrDigitalExpand && s4DigitalGpuLut))
                 {reason="GPU Normalized LUT + Digital Grain Expand requires a canonical LUT and the qualified G05d Vulkan/CUDA picture; no CPU LUT fallback.";return false;}
                 if(s4ExpandGpuLutRequested && !(s4GpuBorder && (s4ExpandGpuLut||s4ExpandGpuLutSubtitle)))
@@ -528,7 +549,7 @@ namespace FilmGrainStudioPreview
                     state[NvencInterpolationCore.SdrPcBorderKey]=sdrPcAiBorder?"1":"0";
                 }
                 int filmInputIndex = plateMode ? (svp ? 3 : 2) : (svp ? 2 : 1);
-                string s4Signal = (fgb02 || s4SdrPlate || (s4GpuBorder && (s4HdrGrade || expand || filmBorder.HdrFullRange))) ? "setparams=range=" + (filmBorder!=null&&filmBorder.HdrFullRange?"full":"limited") + ":color_primaries=" + (hdrPreserve ? "bt2020" : "bt709") +
+                string s4Signal = (fgb02 || s4SdrPlate || (s4GpuBorder && (s4HdrGrade || expand || filmBorder.HdrFullRange || r17ClassicPicture))) ? "setparams=range=" + (filmBorder!=null&&filmBorder.HdrFullRange?"full":"limited") + ":color_primaries=" + (hdrPreserve ? "bt2020" : "bt709") +
                     ":color_trc=" + (hdrPreserve ? info.ColorTransfer : "bt709") +
                     ":colorspace=" + (hdrPreserve ? "bt2020nc" : "bt709") + "," : "";
                 if(expand && filmBorder.ExpandSdrSignal.Length>0)
@@ -548,11 +569,11 @@ namespace FilmGrainStudioPreview
                     filmBorder.GpuInputIndex = filmInputIndex;
                     filmBorder.GpuClockGated = !expand && (!grainEnabled || r11PlateClock);
                     // R13e: dynamic artwork must not inherit the blend EOF status.
-                    filmBorder.ExpandIndependentClock = r11PlateClock && filmBorder.Dynamic && (expandHdrSdr || (expand && (s4ExpandGpuLut || s4PlateSubtitle || s4SourceCpuPlate || (hdrPreserve && r15cPlateGeometry))));
-                    filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4ExpandGpuLutSubtitle || s4SourceCpuPlate || s4PlateSubtitle;
+                    filmBorder.ExpandIndependentClock = r11PlateClock && filmBorder.Dynamic && (expandHdrSdr || r17TemporalPlate || (expand && (s4ExpandGpuLut || s4PlateSubtitle || s4SourceCpuPlate || (hdrPreserve && r15cPlateGeometry))));
+                    filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4ExpandGpuLutSubtitle || s4SourceCpuPlate || s4PlateSubtitle || (r17ClassicPicture&&!hdrPreserve);
                     filmBorder.SdrAiFullRangeOutput=sdrPcAiBorder;
                     filmBorder.GpuH264 = (s4SdrPlate || expandPlainSdr) && h264;
-                    filmBorder.GpuUseLegacy4k = !expand && hdrPreserve && s4Gpu4k30 && !interpolate && !filmBorder.User &&
+                    filmBorder.GpuUseLegacy4k = !r17ClassicPicture && !expand && hdrPreserve && s4Gpu4k30 && !interpolate && !filmBorder.User &&
                         FilmBorderFramingCore.Neutral(filmBorder.FocusX,filmBorder.FocusY,filmBorder.Zoom);
                     FilmBorderEncodingCore.ConfigureGpuGeometry(filmBorder, frame, s4PlateGeometry, cropAfterGrain);
                 }
@@ -704,6 +725,9 @@ namespace FilmGrainStudioPreview
                                 s4SdrExpandEffects && !string.IsNullOrEmpty(lutCompatName) ?
                                 FilmBorderEncodingCore.ExpandGpuLutPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal,EscapeFilterPath(lutCompatName),lutOpacity,subtitleFilter) :
                                 FilmBorderEncodingCore.ExpandGpuPicture(deinterlaceFilter+fpsFilter+colorFilter,frame,s4Signal,subtitleFilter)) :
+                            r17ClassicPicture ?
+                                SharedGrainCore.BuildWithoutGrain(deinterlaceFilter+fpsFilter+colorFilter,
+                                    EscapeFilterPath(lutCompatName),lutOpacity,","+s4Signal+"setpts=PTS-STARTPTS,split[fgsfilm_gpu_src][fgsfilm_clock_src];[fgsfilm_gpu_src]hwupload").Replace("[vout]","[fgsfilm_gpu_video]") :
                             "[0:v:0]" + deinterlaceFilter + fpsFilter + (s4Gpu4k30 ? "fps=30," : "fps=" + fps + ",") +
                             (filmBorder.HdrFullRange ? "scale=in_range=full:out_range=full," : filmBorder.SdrAiFullRangeOutput ? "scale=in_range=limited:out_range=limited," : "") +
                             "format=p010le," + s4Signal + "setpts=PTS-STARTPTS,split[fgsfilm_gpu_src][fgsfilm_clock_src];" +
@@ -733,7 +757,7 @@ namespace FilmGrainStudioPreview
                             ? BuildSdrPlateLutGpuBaseFilter(deinterlaceFilter, fpsFilter, colorFilter, lutCompatName, lutOpacity, fps, s4Signal)
                             : "[0:v:0]" + deinterlaceFilter + fpsFilter + colorFilter + "format=gbrp16le,setpts=PTS-STARTPTS,split=2[lutorig][lutsrc];[lutsrc]lut3d=file='" + EscapeFilterPath(lutCompatName) + "':interp=tetrahedral[lutgraded];[lutgraded][lutorig]blend=all_mode=normal:all_opacity=" + lutOpacity + ",format=p010le," + (s4GpuBorder && s4HdrSdrPlateEffects ? s4Signal : "") + "hwupload[basevk]";
 
-                    else if (inlineVulkanPlate && string.IsNullOrEmpty(colorFilter))
+                    else if (inlineVulkanPlate && string.IsNullOrEmpty(colorFilter) && !r17TemporalPlate)
                         baseFilter = "[0:v:0]" + SharedHdrPreprocessCore.InlineVulkanPlateFilter(info,fps) + "[basevk]";
                     else
                         baseFilter = "[0:v:0]" + deinterlaceFilter + fpsFilter + (s4GpuBorder && !expand ? (s4Gpu4k30 && !interpolate ? "fps=30," : "fps=" + fps + ",") : "") + colorFilter + "format=p010le," + s4Signal + "setpts=PTS-STARTPTS,hwupload[basevk]";
@@ -962,7 +986,10 @@ namespace FilmGrainStudioPreview
                 request.InputFiles = requestInputs;
 
                 request.Environment = new Dictionary<string,string>(state, StringComparer.OrdinalIgnoreCase);
+                request.Environment.Remove("FG_S4_GPU_BORDER_ACTIVE");
+                request.Environment.Remove("FG_S4_HWD_SOURCE_READY");
                 if (s4GpuBorder) request.Environment["FG_S4_GPU_BORDER_ACTIVE"] = "1";
+                if (r17S4SourceDecode) request.Environment["FG_S4_HWD_SOURCE_READY"] = "1";
                 if(expand) request.ExecutionNotice=FilmBorderEncodingCore.ExpandNotice(filmBorder)+
                     (G04cLutCore.HasDefaults(info)?Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info):"");
 
@@ -1053,7 +1080,7 @@ namespace FilmGrainStudioPreview
                         BridgeExecutionStage mainStage = MakeStage(s4GpuBorder ? s4GpuFfmpeg : ffmpeg, workingDirectory, hevcArgs, durationSeconds, (needsHdrWorkfile || needsFieldWorkfile ? 2 : 1), totalStages, mainStageText);
                         mainStage.FrucPlateDirectRoute=g02cRoute;
                         if(g05dDirect)mainStage.StageText+=" / G05d Digital Grain GPU -> CUDA";
-                        if (s4GpuBorder) mainStage.StageText += (fgb02 ? " / FGB-02 interpolation then " : " / ") + (expand?"S4 Expand Canvas Vulkan-overlay-CUDA":"S4 Vulkan-libplacebo-CUDA GPU film border") + " / software decode";
+                        if (s4GpuBorder) mainStage.StageText += (fgb02 ? " / FGB-02 interpolation then " : " / ") + (expand?"S4 Expand Canvas Vulkan-overlay-CUDA":"S4 Vulkan-libplacebo-CUDA GPU film border") + (r17S4SourceDecode && HardwareDecodeCore.ProducerBackend(input,state).Length>0?" / source hardware decode -> software frames":" / software decode");
 
                         if (svp) SharedSvpCore.AttachProducer(mainStage, vspipe, vpy, svpPlugins, encodeInput, state, fps);
                         if (svp && hdrToSdr) SharedHdrPreprocessCore.AttachPipeTimeline(mainStage,ffprobe,encodeInput,info,hevcArgs,input);
@@ -2610,11 +2637,27 @@ vec4 hook() {
             ExpandPreparedGrade(state)&&(Read(state,"FG_SUBTITLE")!="1"||
                 (!SharedGrainCore.IsEnabled(state)&&Read(state,"FG_MODE")=="HEVC"));}
 
-        // Admit only the existing no-grain HEVC SDR producer/bob picture contract.
+        // R17: a plain full-strength Plate on the existing BT.709 TV bob/SVP picture.
+        internal static bool ExpandTemporalPlateEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu)
+        {
+            if(!SdrSubtitleSignal(media)||Read(state,"FG_MODE")!="HEVC"||!SharedGrainCore.IsEnabled(state)||
+                SharedGrainCore.Engine(state)!="NATIVE"||PixelGrainStrengthCore.Read(state)!=100||
+                ResizeCore.Enabled(state)||Read(state,"FG_CINEMATIC_FRAME")=="1"||
+                PreprocessingCore.Enabled(state)||Read(state,"FG_COLOR_ENABLED")=="1"||
+                ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive||
+                (!String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))&&Read(state,"FG_LUT_STRENGTH")!="0")||
+                Read(state,"FG_SUBTITLE")=="1")return false;
+            if(media.IsInterlaced)return !interpolating&&Read(state,"FG_DEINTERLACE")=="AUTO";
+            string engine=Read(state,"FG_INTERPOLATION_ENGINE");
+            return interpolating&&allowInterpolatedGpu&&(engine.Length==0||engine=="SVP");
+        }
+
+        // Admit the existing no-grain HEVC SDR producer/bob picture contract or R17 Plate.
         // Color/effects/geometry and actual device checks remain in the production graph.
         internal static bool ExpandTemporalEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu)
         {
-            if(media==null || media.IsHdr || Read(state,"FG_MODE")!="HEVC" || SharedGrainCore.IsEnabled(state) ||
+            if(SharedGrainCore.IsEnabled(state))return ExpandTemporalPlateEligible(media,state,interpolating,allowInterpolatedGpu);
+            if(media==null || media.IsHdr || Read(state,"FG_MODE")!="HEVC" ||
                 G04cLutCore.RangeCode(media)!="tv")return false;
             // R14: explicit 601 is qualified only for ordinary automatic bob, not the external interpolation producer.
             if(media.IsInterlaced)return !interpolating && Read(state,"FG_DEINTERLACE")=="AUTO" &&
@@ -2680,7 +2723,7 @@ vec4 hook() {
             {
                 // Temporal admission is limited to the processed-picture S4 route.
                 if((interpolating || media.IsInterlaced) && !ExpandTemporalEligible(media,state,interpolating,allowInterpolatedGpu))
-                { plan=null;reason="Temporal Expand Canvas requires no-grain HEVC TV SDR: BT.709 with supported interpolation or automatic bob, or BT.601 with automatic bob, geometry and optional source-domain CPU LUT.";return false; }
+                { plan=null;reason="Temporal Expand Canvas requires HEVC TV SDR: BT.709 no-grain supported producers or plain Grain Plate with SVP/automatic bob; BT.601 no-grain automatic bob and supported effects.";return false; }
                 if(!hdrPreserve && !plan.SdrFromHdr)
                 {
                     bool sdr601=ExpandSdr601ColorEligible(media);

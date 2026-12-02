@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/route-liberation-r00
+      - test/route-liberation-r17
   workflow_dispatch:
 
 permissions:
@@ -176,6 +177,7 @@ jobs:
           path: RouteBenchmarkResults/*.zip
           if-no-files-found: warn
       - name: Prepare matching executable and complete source
+        if: github.ref != 'refs/heads/test/route-liberation-r17'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -188,6 +190,7 @@ jobs:
           Copy-Item -LiteralPath tests/route_liberation/Start_RL_R16c_T9K6.ps1 -Destination .
           Copy-Item -LiteralPath tests/route_liberation/Start_RL_R16c_T9K6.cmd -Destination .
       - name: Upload acceptance executable, launcher and source
+        if: github.ref != 'refs/heads/test/route-liberation-r17'
         uses: actions/upload-artifact@v4
         with:
           name: FGS_RL_R16c_T9K6_Test_and_Source
@@ -215,5 +218,27 @@ jobs:
             tests/route_liberation/route_benchmark.py
             tests/route_liberation/Run_RuntimeAdapter.ps1
             tests/route_liberation/RouteRuntimeAdapter.cs
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Prepare R17 candidate and matching source
+        if: github.ref == 'refs/heads/test/route-liberation-r17'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $hash = (Get-FileHash -LiteralPath FilmGrain_Studio.exe -Algorithm SHA256).Hash
+          @(('GitCommit=' + $env:GITHUB_SHA), ('ExecutableSHA256=' + $hash), 'Status=R17 L2 candidate; GPU NOT_RUN') | Set-Content -LiteralPath RL_R17a_CI_PROOF.txt -Encoding Ascii
+          git archive --format=zip --output=FGS_RL_R17a_M8V4_Full_Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination 'FilmGrain_Studio_RL_R17a_M8V4.exe'
+      - name: Upload R17 candidate (not an L3 acceptance package)
+        if: github.ref == 'refs/heads/test/route-liberation-r17'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RL_R17a_M8V4_L2_Candidate
+          path: |
+            FilmGrain_Studio_RL_R17a_M8V4.exe
+            FGS_RL_R17a_M8V4_Full_Source.zip
+            RL_R17a_CI_PROOF.txt
           if-no-files-found: error
           retention-days: 14

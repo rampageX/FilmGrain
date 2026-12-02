@@ -389,9 +389,54 @@ public static class RouteRuntimeAdapter {
                     var clock=(List<string>)Static("SharedPipeTimelineCore","Build",5).Invoke(null,new object[]{av,input,0.08,0.32,false});
                     HdrRequire(clock.Contains("-copyts")&&clock[clock.IndexOf("-enc_time_base:v")+1]=="filter"&&clock[clock.IndexOf("-filter_complex")+1].Contains("setpts=PTS+round(0.32/TB)[vout]"),"R12a nonzero source delay restoration");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{pipeReq});}
+                // R17: real production plans for the shared clock and source-decode boundaries.
+                var r17=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                string r17plate=Path.Combine(root,"r17_plate.mov");File.WriteAllText(r17plate,"contract only");
+                r17["FG_GRAIN_ENABLED"]="1";r17["FG_GRAIN_ENGINE"]="NATIVE";r17["FG_HEVC_GRAIN_PATH"]=r17plate;
+                Set(caps,"VulkanP010CudaHevcAvailable",true);
+                foreach(bool producer in new[]{true,false}){
+                    Set(m,"FieldOrder",producer?"progressive":"tt");
+                    r17["FG_SVP_INTERPOLATE"]=producer?"1":"0";r17["FG_DEINTERLACE"]=producer?"OFF":"AUTO";
+                    object[] p17={root,input,m,r17,caps,null,""};
+                    HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,p17),"R17 Plate temporal prepare: "+p17[6]);
+                    object req17=Read(p17[5],"ExecutionRequest");
+                    try{
+                        var av17=(IList<string>)Read(req17,"PixelGrainEncodeArguments");
+                        string g17=av17[av17.IndexOf("-filter_complex")+1];
+                        HdrRequire(g17.Contains("blend_vulkan=")&&g17.Contains("[fgsclock]")&&g17.Contains("hwupload=derive_device=cuda")&&
+                            g17.Contains(producer?"[3:v:0]":"[2:v:0]")&&av17.Contains(producer?"1:a?":"0:a?"),"R17 Plate clock / input mapping");
+                    }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req17});}
+                }
+                Set(m,"FieldOrder","progressive");
+                r17["FG_GRAIN_ENABLED"]="0";r17["FG_SVP_INTERPOLATE"]="0";r17["FG_DEINTERLACE"]="OFF";r17["FG_GPU_DECODE"]="1";
+                object[] hwd17={root,input,m,r17,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,hwd17),"R17 source decode prepare: "+hwd17[6]);
+                object hwdReq17=Read(hwd17[5],"ExecutionRequest");
+                try{
+                    var env17=(IDictionary<string,string>)Read(hwdReq17,"Environment");
+                    HdrRequire(env17.ContainsKey("FG_S4_HWD_SOURCE_READY")&&env17["FG_S4_HWD_SOURCE_READY"]=="1","R17 actual production source gate");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{hwdReq17});}
+                Set(caps,"VulkanP010CudaHevcAvailable",false);
+                Console.WriteLine("PASS R17 temporal Plate and source decode production plans (GPU NOT_RUN)");
                 // B04 temporal picture uses the same CPU LUT + color + geometry before upload.
                 string cube=Path.Combine(root,"r12d.cube");
                 File.WriteAllText(cube,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+                // R17 Classic retains the original LUT/grade before the GPU compositor.
+                using(var raw17=File.Create(Path.Combine(root,"Utils","_FilmBorders","cinema35_dark_1920x1080_rgba.raw")))raw17.SetLength(1920L*1080*4);
+                r17["FG_FILM_BORDER_EXPAND_PX"]="0";r17["FG_LUT_PATH"]=cube;r17["FG_LUT_STRENGTH"]="75";r17["FG_LUT_PROCESSING_MODE"]="CPU";
+                r17["FG_COLOR_ENABLED"]="1";r17["FG_COLOR_CONTRAST"]="1.08";r17["FG_COLOR_BRIGHTNESS"]="0";r17["FG_COLOR_SATURATION"]="1.1";r17["FG_COLOR_GAMMA"]="1";
+                Set(caps,"VulkanP010CudaHevcAvailable",true);
+                object[] classic17={root,input,m,r17,caps,null,""};
+                HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,classic17),"R17 Classic prepare: "+classic17[6]);
+                object classicReq17=Read(classic17[5],"ExecutionRequest");
+                try{
+                    var av17=(IList<string>)Read(classicReq17,"PixelGrainEncodeArguments");
+                    string g17=av17[av17.IndexOf("-filter_complex")+1];
+                    HdrRequire(g17.IndexOf("eq=contrast=")>=0&&g17.IndexOf("eq=contrast=")<g17.IndexOf("lut3d=")&&
+                        g17.IndexOf("lut3d=")<g17.IndexOf("[fgsfilm_gpu_src]")&&g17.Contains("hwupload=derive_device=cuda"),"R17 Classic retains mixed effects");
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{classicReq17});}
+                Set(caps,"VulkanP010CudaHevcAvailable",false);
+                Console.WriteLine("PASS R17 Classic mixed production plan (GPU NOT_RUN)");
                 state["FG_LUT_PATH"]=cube;state["FG_LUT_STRENGTH"]="75";state["FG_LUT_PROCESSING_MODE"]="CPU";
                 state["FG_COLOR_ENABLED"]="1";state["FG_COLOR_CONTRAST"]="1.08";state["FG_COLOR_BRIGHTNESS"]="0";state["FG_COLOR_SATURATION"]="1.1";state["FG_COLOR_GAMMA"]="1";
                 state["FG_RESIZE_MODE"]="720";state["FG_RESIZE_ALGORITHM"]="LANCZOS";
@@ -900,7 +945,7 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,pc),"R12a PC producer guard");
                 Set(m,"ColorRange","tv");object[] unsupported={root,m,state,true,false,null,"",false};
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,unsupported),"R12a unsupported producer guard");
-                state["FG_GRAIN_ENABLED"]="1";object[] grain={root,m,state,true,false,null,"",true};
+                state["FG_GRAIN_ENABLED"]="1";state["FG_GRAIN_ENGINE"]="PROCEDURAL";object[] grain={root,m,state,true,false,null,"",true};
                 HdrRequire(!(bool)Static("FilmBorderEncodingCore","TryCreate",8).Invoke(null,grain),"R12a interpolated grain guard");
                 state["FG_GRAIN_ENABLED"]="0";state["FG_SVP_INTERPOLATE"]="0";state["FG_DEINTERLACE"]="OFF";
             }finally{Environment.SetEnvironmentVariable("FGS_S4_GPU_BORDER",oldGpu);Environment.SetEnvironmentVariable("FGS_S4_GPU_FFMPEG",oldFfmpeg);}
@@ -1400,6 +1445,10 @@ public static class RouteRuntimeAdapter {
         if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",later,state})!=later)throw new Exception("R07 nonzero input injection");
         state["FG_S4_GPU_BORDER_ACTIVE"]="1";
         if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",input,state})!=input)throw new Exception("R07 S4 guard");
+        state["FG_S4_HWD_SOURCE_READY"]="1";
+        if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",input,state})!="-hwaccel cuda "+input)throw new Exception("R17 S4 qualified source injection");
+        if((string)apply.Invoke(null,new object[]{"ffmpeg.exe",remux,state})!=remux)throw new Exception("R17 S4 remux guard");
+        state.Remove("FG_S4_HWD_SOURCE_READY");
         var eligible=Static("G05dDigitalGrainCore","HardwareDecodeEligible",3);
         var media=New("MediaProbeInfo");
         state.Remove("FG_S4_GPU_BORDER_ACTIVE");state["FG_GPU_DECODE"]="1";
