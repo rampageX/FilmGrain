@@ -320,6 +320,25 @@ namespace FilmGrainStudioPreview
                 throw new InvalidOperationException("Expand independent artwork clock contract differs.");
             return IndependentPictureClock+","+kernel.Substring(prefix.Length);
         }
+        // R17e: after motion rendering, use the true Bob canvas as primary framesync clock.
+        // The moved art overwrites the complete canvas; the exact Plate picture is copied last.
+        // Do not guess a missing PTS, force CFR, or change any already accepted path.
+        internal static string UseBobClock(string kernel)
+        {
+            const string split="[fgsbase];[fgsbase][fgstexture]";
+            const string tail="[fgsmoved][fgsexact]overlay_vulkan=";
+            if(!kernel.StartsWith(IndependentPictureClock,StringComparison.Ordinal)||
+                kernel.IndexOf(split,StringComparison.Ordinal)<0||kernel.IndexOf(split,StringComparison.Ordinal)!=kernel.LastIndexOf(split,StringComparison.Ordinal)||
+                kernel.IndexOf(tail,StringComparison.Ordinal)<0||kernel.IndexOf(tail,StringComparison.Ordinal)!=kernel.LastIndexOf(tail,StringComparison.Ordinal))
+                throw new InvalidOperationException("R17e Bob clock boundary differs.");
+            kernel=kernel.Replace(split,"[fgsbase];[fgsbase]split=2[fgsartbase][fgsclockcanvas];[fgsartbase][fgstexture]")
+                .Replace("[fgsmoved];",",settb=AVTB[fgsmoved];")
+                .Replace(tail,"[fgsclockcanvas][fgsmoved]overlay_vulkan=x=0:y=0[fgsreclock];[fgsreclock][fgsexact]overlay_vulkan=");
+            const string sar=",setsar=sar=";
+            if(kernel.IndexOf(sar,StringComparison.Ordinal)<0||kernel.IndexOf(sar,StringComparison.Ordinal)!=kernel.LastIndexOf(sar,StringComparison.Ordinal))
+                throw new InvalidOperationException("R17e Bob final clock boundary differs.");
+            return kernel.Replace(sar,SharedGrainCore.PlatePtsGuard+sar);
+        }
         private static bool HasIndependentBaseClock(string graph)
         {return graph.Contains(IndependentClockSplit)||(graph.Contains(":lut_type=normalized:")&&graph.Contains(",split=2[basevk][fgsclock]"));}
         internal static bool HasGpuPictureClock(string graph)

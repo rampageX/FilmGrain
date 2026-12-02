@@ -568,6 +568,9 @@ namespace FilmGrainStudioPreview
                     }
                     filmBorder.GpuInputIndex = filmInputIndex;
                     filmBorder.GpuClockGated = !expand && (!grainEnabled || r11PlateClock);
+                    filmBorder.GpuSourceClockTexture = r17ClassicPicture;
+                    // R17e candidate: only the previously unaccepted Bob+Plate dynamic route.
+                    filmBorder.ExpandBobReclock = r17TemporalPlate && deinterlace && !interpolate && filmBorder.Dynamic;
                     // R13e: dynamic artwork must not inherit the blend EOF status.
                     filmBorder.ExpandIndependentClock = r11PlateClock && filmBorder.Dynamic && (expandHdrSdr || r17TemporalPlate || (expand && (s4ExpandGpuLut || s4PlateSubtitle || s4SourceCpuPlate || (hdrPreserve && r15cPlateGeometry))));
                     filmBorder.GpuSdr = (fgb02 && !hdrPreserve) || s4SdrPlate || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4ExpandGpuLutSubtitle || s4SourceCpuPlate || s4PlateSubtitle || r17ClassicPicture || r17TemporalPlate;
@@ -2454,7 +2457,7 @@ vec4 hook() {
             internal bool GpuH264;
             internal string GpuRaw;
             internal bool GpuUseLegacy4k;
-            internal bool GpuClockGated;
+            internal bool GpuClockGated,GpuSourceClockTexture;
             internal int GpuInputIndex;
             internal int GpuWidth, GpuHeight, GpuContentX, GpuContentY, GpuContentWidth, GpuContentHeight;
             internal int GpuCropX, GpuCropY;
@@ -2465,7 +2468,7 @@ vec4 hook() {
             internal bool ExpandSdr601;
             internal string ExpandPrimaries="bt709",ExpandTransfer="bt709",ExpandMatrix="bt709";
             internal FilmBorderExpandGeometry ExpandGeometry;
-            internal bool ExpandGpu,ExpandIndependentClock;
+            internal bool ExpandGpu,ExpandIndependentClock,ExpandBobReclock;
             internal string ExpandTexture;
         }
 
@@ -2998,6 +3001,7 @@ vec4 hook() {
                     FilmBorderExpandCanvasCore.GpuGraph(plan.ExpandGeometry,plan.ExpandSarNum,plan.ExpandSarDen,transfer,plan.ExpandFullRange,
                     plan.Dynamic?plan.MoveX:"",plan.Dynamic?plan.MoveY:"",true);
                 if(plan.ExpandIndependentClock)expandKernel=FilmBorderExpandCanvasCore.UseIndependentClock(graph,expandKernel);
+                if(plan.ExpandBobReclock)expandKernel=FilmBorderExpandCanvasCore.UseBobClock(expandKernel);
                 if(plan.GpuH264)expandKernel=expandKernel.Replace("[vout]",",scale_cuda=format=nv12[vout]");
                 return graph+";["+N(plan.GpuInputIndex)+":v:0]"+expandTexture+"[fgstexture];"+expandKernel;
             }
@@ -3021,7 +3025,13 @@ vec4 hook() {
             // Clock the still texture with the original video, not extended Plate EOF. The
             // off-screen overlay keeps every RGBA pixel intact and ends at video EOF.
             string texture = "["+N(plan.GpuInputIndex)+":v:0]format=rgba";
-            string input = plan.GpuClockGated
+            // R17d raw proof: source PTS drive the still texture, not the looping CFR stream.
+            // Verified raw texture is 1920x1080 RGBA; keep alpha and all subsequent color processing.
+            string input = plan.GpuSourceClockTexture
+                ? "[fgsfilm_clock_src]scale=2:2,format=rgba,scale=1920:1080:flags=neighbor,colorchannelmixer=aa=0[fgsfilm_clock];"+
+                  "["+N(plan.GpuInputIndex)+":v:0]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba[fgsfilm_texture];"+
+                  "[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1:format=rgb,format=rgba"
+                : plan.GpuClockGated
                 ? "[fgsfilm_clock_src]scale=2:2,format=rgba[fgsfilm_clock];"+texture+
                   "[fgsfilm_texture];[fgsfilm_texture][fgsfilm_clock]overlay=x=main_w:shortest=1:format=rgb,format=rgba"
                 : texture;

@@ -1378,6 +1378,7 @@ public static class RouteRuntimeAdapter {
     public static void SelfTest(string exe){
         R17NameSelfTest();
         R17ClockDiagContract();
+        R17TraceSelfTest();
         foreach(string route in new[]{"r12-bob-cuda","r12-bob-vulkan","r12-bob-w3fdif","r12-svp","r12-ai","r12-mixed-bob","r12-mixed-svp","r12-601-tv","r12-601-pc","r13-hlg-pc-preserve","r13-hlg-tv-sdr","r13-hlg-mixed-sdr","r14-pal-bob","r14-gpu-expand"})
             HdrRequire(UsesR12Observer(route),"Legacy observer must still accept "+route);
         foreach(string route in new[]{"r15n-sdr-lut-sub","r15n-sdr-plate-sub","r15n-sdr-digital-sub","r15m-hdr-grade-gpu-sub","r15l-hdr-grade-lut-gpu","r15l-hdr-grade-plate-gpu","r15e-hdr-sub-sdr","r15k-hdr-grade-digital-gpu","r15-sdr-digital","r14-hlg-plate-cpu","unknown"})
@@ -2415,6 +2416,57 @@ public static class RouteRuntimeAdapter {
         HdrRequire(!early.Contains("art")&&!end.Contains("hevc_nvenc")&&end.FindAll(x=>x=="-t").Count==1,"R17d raw-only Bob input duration");
         Console.WriteLine("PASS R17d diagnostic-only clock variants");
     }
+    sealed class R17TraceFrame {
+        internal decimal Pts;
+        internal string Size,Planes;
+    }
+    static List<R17TraceFrame> R17ReadTrace(string log){
+        var bases=Regex.Matches(log,@"config in time_base:\s*(\d+)/(\d+)");
+        HdrRequire(bases.Count>0,"R17e raw clock missing");
+        decimal scale=Decimal.Parse(bases[0].Groups[1].Value,CultureInfo.InvariantCulture)/Decimal.Parse(bases[0].Groups[2].Value,CultureInfo.InvariantCulture);
+        foreach(Match b in bases)HdrRequire(b.Groups[1].Value==bases[0].Groups[1].Value&&b.Groups[2].Value==bases[0].Groups[2].Value,"R17e changing time base");
+        var frames=new List<R17TraceFrame>();
+        foreach(Match m in Regex.Matches(log,@"\bn:\s*(\d+)\s+pts:\s*(-?\d+)[^\r\n]*?\bfmt:p010le[^\r\n]*?\bs:(\d+x\d+)[^\r\n]*?\bplane_checksum:\[([0-9A-F ]+)\]")){
+            HdrRequire(Int32.Parse(m.Groups[1].Value,CultureInfo.InvariantCulture)==frames.Count,"R17e nonconsecutive raw frames");
+            frames.Add(new R17TraceFrame{Pts=Decimal.Parse(m.Groups[2].Value,CultureInfo.InvariantCulture)*scale,Size=m.Groups[3].Value,Planes=m.Groups[4].Value});
+        }
+        HdrRequire(frames.Count>0,"R17e raw frames missing");return frames;
+    }
+    static bool R17TraceMatches(List<R17TraceFrame> reference,List<R17TraceFrame> output){
+        if(reference.Count==0||reference.Count!=output.Count)return false;
+        for(int i=0;i<reference.Count;i++){
+            if(reference[i].Size!=output[i].Size||reference[i].Planes!=output[i].Planes||
+                Math.Abs((reference[i].Pts-reference[0].Pts)-(output[i].Pts-output[0].Pts))>0.000001m||
+                (i>0&&(reference[i].Pts<=reference[i-1].Pts||output[i].Pts<=output[i-1].Pts)))return false;
+        }
+        return true;
+    }
+    static void R17TraceSelfTest(){
+        string a="config in time_base: 1/1000\nn: 0 pts: 0 fmt:p010le s:4x4 plane_checksum:[AAAA BBBB]\nn: 1 pts: 17 fmt:p010le s:4x4 plane_checksum:[CCCC DDDD]\nn: 2 pts: 50 fmt:p010le s:4x4 plane_checksum:[EEEE FFFF]";
+        string b=a.Replace("pts: 0 ","pts: 61 ").Replace("pts: 17 ","pts: 78 ").Replace("pts: 50 ","pts: 111 ");
+        var reference=R17ReadTrace(a);
+        HdrRequire(R17TraceMatches(reference,R17ReadTrace(b)),"R17e shifted exact picture rejected");
+        HdrRequire(!R17TraceMatches(reference,R17ReadTrace(b.Replace("pts: 111 ","pts: 78 "))),"R17e duplicate accepted");
+        HdrRequire(!R17TraceMatches(reference,R17ReadTrace(b.Replace("EEEE FFFF","EEEE FF00"))),"R17e wrong center pixels accepted");
+        HdrRequire(!R17TraceMatches(reference,R17ReadTrace(b.Substring(0,b.LastIndexOf("\n",StringComparison.Ordinal)))),"R17e missing frame accepted");
+    }
+    static void R17BobRawGate(string tool,string cwd,string root,List<string> actual,string referencePath){
+        HdrRequire(File.Exists(referencePath),"R17e verified prior Plate trace required");
+        var reference=R17ReadTrace(File.ReadAllText(referencePath));
+        HdrRequire(reference.TrueForAll(x=>x.Size==reference[0].Size),"R17e reference dimensions changed");
+        string[] wh=reference[0].Size.Split('x');
+        var args=R11TraceArguments(actual,false,false,true);
+        int f=args.IndexOf("-filter_complex");string graph=args[f+1];
+        var offset=Regex.Match(graph,@"\[fgsreclock\]\[fgsexact\]overlay_vulkan=x=(\d+):y=(\d+),");
+        HdrRequire(offset.Success&&graph.EndsWith(",showinfo[vout]",StringComparison.Ordinal),"R17e final center binding");
+        args[f+1]=graph.Substring(0,graph.Length-",showinfo[vout]".Length)+
+            ",crop="+wh[0]+":"+wh[1]+":"+offset.Groups[1].Value+":"+offset.Groups[2].Value+":exact=1,showinfo[vout]";
+        R11Trace(tool,cwd,root,args,"raw_center");
+        HdrRequire(File.ReadAllText(Path.Combine(root,"raw_center.status.txt")).Trim()=="PASS","R17e raw center trace failed");
+        var got=R17ReadTrace(File.ReadAllText(Path.Combine(root,"raw_center.log")));
+        HdrRequire(R17TraceMatches(reference,got),"R17e raw center/PTS mismatch; encoding blocked");
+        Console.WriteLine("[RL R17e] raw center and source clock PASS: "+got.Count.ToString(CultureInfo.InvariantCulture)+" frames");
+    }
     static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd";}
     static bool R17Plate(string r){return r=="r17-bob-plate"||r=="r17-svp-plate";}
     static bool R17NameMatches(string name,string route){
@@ -2432,7 +2484,9 @@ public static class RouteRuntimeAdapter {
             g.Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),"R17 CUDA and signal graph");
         if(classic){
             int cc=g.IndexOf("eq=contrast=",StringComparison.Ordinal),lut=g.IndexOf("lut3d=",StringComparison.Ordinal),clock=g.IndexOf("[fgsfilm_gpu_src]",StringComparison.Ordinal);
-            HdrRequire(cc>=0&&lut>cc&&clock>lut&&g.Contains("[fgsfilm_clock_src]")&&!g.Contains("[fgsexact]")&&av.Contains("0:a?"),"R17 Classic mixed/clock graph");
+            HdrRequire(cc>=0&&lut>cc&&clock>lut&&g.Contains("[fgsfilm_clock_src]")&&!g.Contains("[fgsexact]")&&av.Contains("0:a?")&&
+                g.Contains("colorchannelmixer=aa=0[fgsfilm_clock]")&&g.Contains("[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1")&&
+                g.Contains("[1:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba[fgsfilm_texture]"),"R17e Classic source-clock graph");
         }else if(plate){
             int b=g.IndexOf("[basevk][grainvk]blend_vulkan=",StringComparison.Ordinal),guard=g.IndexOf(R11Guard,StringComparison.Ordinal);
             HdrRequire(b>=0&&guard==g.IndexOf(',',b)&&g.IndexOf(",hwupload,split=2[basevk][fgsclock]",StringComparison.Ordinal)<b&&
@@ -2440,6 +2494,11 @@ public static class RouteRuntimeAdapter {
                 g.Contains(svp?"[3:v:0]":"[2:v:0]")&&av.Contains(svp?"1:a?":"0:a?")&&
                 (svp?av.Contains("pipe:0"):g.Contains("bwdif_cuda="))&&
                 !av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R17 temporal Plate/outer clock/input binding");
+            if(svp)HdrRequire(!g.Contains("[fgsclockcanvas]")&&!g.Contains("[fgsreclock]"),"R17e accepted SVP graph changed");
+            else HdrRequire(g.Contains("[fgsbase]split=2[fgsartbase][fgsclockcanvas]")&&
+                g.Contains("[fgsclockcanvas][fgsmoved]overlay_vulkan=x=0:y=0[fgsreclock];[fgsreclock][fgsexact]overlay_vulkan=")&&
+                g.LastIndexOf(R11Guard,StringComparison.Ordinal)>g.IndexOf("[fgsreclock][fgsexact]",StringComparison.Ordinal),
+                "R17e Bob primary clock/outer duplicate guard");
         }else{
             HdrRequire(g.Contains(R12PictureBoundary)&&g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]")&&g.Contains("[1:v:0]")&&av.Contains("0:a?")&&!g.Contains("blend_vulkan="),"R17 HWD source/texture graph");
         }
@@ -3121,6 +3180,10 @@ public static class RouteRuntimeAdapter {
                         File.WriteAllText(Path.Combine(root,"r17d_complete.txt"),"RAW_ONLY; PRODUCTION NOT_RUN");
                         // Stop before the encoder starts; the runner explicitly recognizes this sentinel.
                         throw new InvalidOperationException("R17_CLOCK_DIAGNOSTIC_ONLY");
+                    }
+                    if(r17Bob){
+                        string reference=Environment.GetEnvironmentVariable("FGS_RL_R17E_REFERENCE")??"";
+                        R17BobRawGate((string)Read(stage,"ToolPath"),(string)Read(req,"WorkingDirectory"),root,actual,reference);
                     }
                     if(r17Plate){
                         int gi=actual.IndexOf("-filter_complex");const string boundary=",hwupload,split=2[basevk][fgsclock]";
