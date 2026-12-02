@@ -6,7 +6,8 @@
 
 - [x] **R15m（B08/A11/B04）**：HDR→SDR Hable→Resize/Crop→GPU Normalized LUT+Color Grade→10-bit libass→P010 Vulkan 动态外扩→CUDA HEVC。N6W9 真实编码、客观后置核验、两段字幕及人工画质均 PASS；见下方证据。无颗粒、无 CPU LUT 回退。旧候选和误分派故障已经解决，不重复编码。
 - [x] **R13c 高级 GPU 预览 UI**：HDR→SDR+Resize/Crop+动态 Expand，真实初帧、色彩、电平、几何及 9 次 seek 均 PASS，不重复编码或 UI。
-- [ ] **下一组 R15n（B08/B04/A11，L0 开始）**：集中审查原生 SDR GPU Normalized LUT+字幕、Grain Plate/Digital Grain+字幕后 Expand。按真实生产图、时钟、色彩域及必要转换分组；先完成 L0–L2，再按风险集中实机验收。已验收的 R15m、R13c、R15a–l 不重测。
+- [x] **R15n（B08/B04/A11）**：原生有效 BT.709 TV SDR 的 GPU Normalized LUT、LUT+Grain Plate、LUT+Digital Grain 后烧录字幕再 Expand，三条真实生产路线及人工画质 PASS。缺 matrix 的源文件按 BT.709 处理，见下方证据。
+- [ ] **下一组 R16（A02/A07/A09，L0）**：审查 BT.601 源域 GPU Normalized LUT。先验证实际 source/output signal 与 CPU LUT、已验收 BT.601 预览及外扩的对应关系；不把 BT.709 固定输出直接套给 BT.601，不顺手修改 Grade 或其他混合路径。已验收项目不重测。
 
 ## 2. 按实际收益和证据安排的剩余审查
 
@@ -15,7 +16,7 @@
 | A02/A03/A07/A09 | BT.601 GPU Normalized LUT（不是已经通过的 CPU LUT）；FRUC PC/未知标签及其它色彩域，按实际中间信号验证。PC/TV BT.709、已验收 HDR/FRUC/Plate 不重测。 |
 | A05/A08/A10/A11/E06 | 仅剩实际未实现的格式、混合效果、硬解和设备交接组合；R04–R15 已验收的代表性路线保留。HDR Preserve 10-bit Digital Grain GPU 候选 R08 因像素/吞吐拒绝，保留 CPU luma 优化，不重启旧研究。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | 记录原有实机/视觉/UI 边界：PC PQ 转 SDR Overlay/AI 有 L3 标签证据但旧单独电平视觉未确认；普通 PC HLG Overlay、其它高位深/显示组合仅在有必要的新用例时补证。既有 PC/BT.601 预览、UI 预判不得重新审计已关闭部分。 |
-| B04/B05/B06/B07/B08 | R12–R15m 已有自动 Bob、SVP/NVEncC AI、PC/TV/BT.601、HDR Preserve/转换、几何、CPU/GPU LUT、Grade、Plate/DG 和 CPU 字幕及 HDR→SDR GPU LUT＋字幕等具体证据。剩余 Classic Overlay 混合效果、时间序列＋颗粒/Plate、原生 SDR GPU LUT＋字幕、颗粒＋字幕及非 BT.709 Color Grade，按真实顺序分组。R15n 优先。 |
+| B04/B05/B06/B07/B08 | R12–R15n 已有自动 Bob、SVP/NVEncC AI、PC/TV/BT.601、HDR Preserve/转换、几何、CPU/GPU LUT、Grade、Plate/DG 和 CPU 字幕、HDR→SDR GPU LUT＋字幕及原生有效 BT.709 TV SDR GPU LUT/Plate/DG＋字幕等具体证据。剩余 Classic Overlay 混合效果、时间序列＋颗粒/Plate、其他色彩域的 GPU LUT/颗粒＋字幕及非 BT.709 Color Grade，按真实顺序分组。 |
 | B09 | AV1 胶片边框尚未实际集成；区分 AV1 metadata grain 与像素烘焙、几何及容器，单独立项。 |
 | B10 | 审查显式 S4 实验 FFmpeg override 是否仍需保留；不随意删除调试能力。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无实际能力证据前保持处理策略。 |
@@ -52,3 +53,7 @@
 - L0 对照已验收 R15m 的 10-bit libass 边界、R15c 的 PlatePtsGuard/独立 artwork 时钟、R15g 的 G05d GPU LUT→8-bit grain→P010 路线。新增原生有效 BT.709 TV SDR：GPU Normalized LUT 后字幕；GPU LUT+Plate 后字幕；GPU LUT+Digital Grain 后字幕。复用真实生产图，在最终 picture 后仅插入 hwdownload/P010→libass→P010/hwupload，随后原有 Vulkan exact Expand/CUDA；保持原有无字幕图，复用 SharedOrdinaryTimelineCore。原有 PC/HDR Preserve 组合准入不扩大。补真实生产契约（明确/unknown/unspecified 标签及场序，PC 反例）、分派、完整最终 Python validator 正/负例，单 SDR 素材及 Plate 串行三例。L2/GPU/视觉尚未执行，下一步以 Windows CI 实际结果为准。
 
 - K4T7 Windows CI [46685790719](https://github.com/rampageX/FilmGrain/actions/runs/46685790719) 全部 PASS；候选生产/测试 Commit `d7ccef3de1f682343d632452ab723b50d0d3baa0`，完整 Artifact 15510700248 SHA256 `3b0f8daf59f6cacc625efcdedc79459cdb3c73480b21849504f51ec17fa877ee`，EXE SHA256 `efdeac64a5791c2c9e506a028d8f809f98e061747ddbb55f681dfbfa6b1dbcd9`，完整源码 SHA256 `d9b38930d08925accb269a65fb5f700a5916403f7c6f75ba3c7a33d5596811d0`。外/内 ZIP CRC、源码 Git archive Commit、九个变更 blob（按 Git LF 规范化）、EXE proof、脚本及 BOM 均一致。实际 CI 日志确认 R15n 真实生产图/时钟契约 PASS、35 项单测 PASS；下载完整源码再次运行同一 self-test/35 项 PASS。轻量交付 `FGS_RL_R15n_K4T7_Test.zip` SHA256 `eaf0b5dabb0c82e058dc4d3271fb8007ecbf1f3aaab541f0cea03ba7f107add4`，867789 bytes，17 files，无重复源码/预览组件；隔离 Python import/--help PASS。唯一下一步：一次真实 GPU 验收三例（GPU LUT、GPU LUT+Plate、GPU LUT+DG，均在字幕之后 Expand），实际 GPU/visual NOT_RUN；不重复 R15m/R13c。其它新准入组合未获独立 L3 证据，不整体标记 PASS。
+
+### R15n K4T7 实机结项（2026-12-02）
+- `Results_RL_R15n_6c16dd8ea522.zip` SHA256 `4820fcc5e38848960d9f455c2a5829c946d4037a79de39a5ff46898d4b730644`，CRC PASS，Commit/EXE 与上方 CI proof 一致。真实 T600，1080p H.264 25fps progressive TV SDR，原始 matrix 缺失、primaries/trc BT.709；源 SHA256 `2f42ec505a6983447da34743a451f8f3146916e219e4848b889e94791b84f068`。3/3 实际生产图、自动/视觉 PASS。三组均输出 1444×944 HEVC Main10 BT.709 TV、750 帧、1406 AAC 包，dup/drop=0、音频 payload 一致、最大相对 PTS 误差 0.333333 ms。实际编码速度 LUT 78.30、Plate 62.59、DG 44.78 FPS。Plate Ilford Delta 3200 Soft 24fps 强度80；DG55。输出 SHA256 依次 `c304a38adaa3a656889764fa6d62797d31a31624dad0ce66b3c12f3a7ebbd133` / `9fe7a4a829597e34d4bee81ba64ac1c1bf61c96a1281ff04e52e5184c61fd158` / `186b0df2b209364859cb6a5f4af238a886d6d06d4b8833ec5f42504ef89366dd`。R15a–n 共40条新生产路线已接受。
+- R16 初步 L0：G04cLutCore.MediaEligible 固定 BT.709，SignalFor、NormalizedFilter、OutputColorArgs、DisplayRgbFilter 同样写死 BT.709；因此仅扩展 MediaEligible 会造成显式 BT.601 被重新打标签。现有 FilmBorderEncodingCore.ExpandSdr601ColorEligible/ExpandSourceSignal 与 BT.601 CPU LUT、纹理合成和预览已具备源域信号处理。优先研究独立 BT.601 GPU LUT 的真实输入/输出色彩域、RGB LUT 强度及 PC/TV 保留；先审查所有 G04c 调用者、合成 Grade 域保护和输出标签，再按独立受控图与 CPU 参考完成 L0–L2。尚未修改生产代码或证明新 GPU 路线；不扩大既有组合准入。
