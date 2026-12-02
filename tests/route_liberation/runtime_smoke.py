@@ -272,8 +272,12 @@ def actual_route(log, expected, source=None):
         return "R21_HDR_PQ_TO_SDR_OVERLAY"
     if expected in R21_AI_OVERLAY:
         route_cmd = cmd.replace('"', '')
-        if "hwupload=derive_device=cuda" not in route_cmd or "overlay_vulkan=" not in route_cmd:
-            raise ValueError("R21 NVEncC AI S4 Overlay production graph absent")
+        # R21 is the ordinary two-input S4 Overlay route: libplacebo composes
+        # the P010 picture and RGBA border on Vulkan before the CUDA upload.
+        # overlay_vulkan belongs to the separate Expand Canvas graph.
+        if ("hwupload=derive_device=cuda" not in route_cmd or
+                "libplacebo=inputs=2:" not in route_cmd or "overlay_vulkan=" in route_cmd):
+            raise ValueError("R21 NVEncC AI S4 Classic Overlay production graph absent")
         wanted_range="pc" if expected.endswith("-pc-overlay") else "tv"
         if "-color_range "+wanted_range not in route_cmd or "-color_trc bt709" not in route_cmd or "-colorspace bt709" not in route_cmd:
             raise ValueError("R21 NVEncC AI output VUI differs")
