@@ -9,23 +9,26 @@ if(-not (Test-Path -LiteralPath $python -PathType Leaf)){
     $python=$cmd.Source
 }
 $runner=Join-Path $here 'tests\route_liberation\r18_accept_T8K4.py'
-function Get-VideoArguments([string]$Kind,[string]$Asset){
-    return @(('--'+$Kind),$Asset)
-}
 if($ArgumentSelfTest){
     $runner=Join-Path $here 'r18_accept_T8K4.py'
-    $sample='H:\Tester & ( ) ^ % ! -=\Benchmark\1080p test.mp4'
-    $testArgs=@()
-    foreach($kind in @('sdr','pq','hlg')){
-        $testArgs+=@(Get-VideoArguments $kind $sample)
+    $sampleMap=@{
+        FGS_R18_SDR='H:\Tester & ( ) ^ % ! -=\Benchmark\1080p SDR 25 20s H264.mp4'
+        FGS_R18_PQ='H:\Tester & ( ) ^ % ! -=\Benchmark\1080p HDR 59.94 30s HEVC.mkv'
+        FGS_R18_HLG='H:\Tester & ( ) ^ % ! -=\Benchmark\1080p HLG 50 30s HEVC.mp4'
     }
-    if($testArgs.Count -ne 6){throw 'Expected six separate video argument tokens'}
-    for($i=0;$i -lt 3;$i++){
-        if($testArgs[2*$i] -cne @('--sdr','--pq','--hlg')[$i] -or $testArgs[2*$i+1] -cne $sample){throw 'Video argument token mismatch'}
+    $saved=@{}
+    try{
+        foreach($name in $sampleMap.Keys){
+            $saved[$name]=[Environment]::GetEnvironmentVariable($name,'Process')
+            [Environment]::SetEnvironmentVariable($name,$sampleMap[$name],'Process')
+        }
+        & $python $runner --self-test
+        $selfExit=$LASTEXITCODE
+    }finally{
+        foreach($name in $sampleMap.Keys){[Environment]::SetEnvironmentVariable($name,$saved[$name],'Process')}
     }
-    & $python $runner --self-test @testArgs
-    if($LASTEXITCODE -ne 0){throw 'Python argument regression failed'}
-    Write-Host 'PASS R18 PowerShell-to-Python special-character video arguments'
+    if($selfExit -ne 0){throw 'Python environment handoff regression failed'}
+    Write-Host 'PASS R18 PowerShell-to-Python environment handoff with CMD metacharacters'
     exit 0
 }
 $stateDir=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'FGS\RouteBenchmark'
@@ -111,11 +114,15 @@ if(Test-Path -LiteralPath $benchmark -PathType Container){
 $videoCache=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'video.*'} | ForEach-Object {$_.Value})
 $argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proof',$proof)
 if($S4GpuOnly){$argv+=@('--s4-gpu-only')}
+$videoEnv=@{}
 foreach($kind in @('sdr','pq','hlg')){
+    $varName='FGS_R18_'+$kind.ToUpperInvariant()
+    $videoEnv[$varName]=[Environment]::GetEnvironmentVariable($varName,'Process')
+    [Environment]::SetEnvironmentVariable($varName,$null,'Process')
     try{
         $explicit=Get-Variable -Name $kind -ValueOnly
         $selected=Resolve-Asset -Key ('video.r18.'+$kind) -Explicit $explicit -Defaults ($videoCache+$defaults) -Check {Test-Signal $args[0] $kind} -Title ('Select R18 '+$kind.ToUpperInvariant()+' source') -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.vob;*.avi|All files|*.*' -Initial $benchmark
-        $argv+=@(Get-VideoArguments $kind $selected)
+        [Environment]::SetEnvironmentVariable($varName,$selected,'Process')
     }catch{Write-Warning ($kind+' source unavailable; independent groups continue.')}
 }
 try{
@@ -124,5 +131,10 @@ try{
 }catch{Write-Warning 'Metadata-grain groups will be marked NOT_RUN.'}
 $fgsim=Join-Path $here 'Utils\_FilmGrainSimplified'
 if(Test-Path -LiteralPath (Join-Path $fgsim 'NoiseFallback_512x512_RGBA8.rgba') -PathType Leaf){$argv+=@('--fgsim',$fgsim)}
-& $python @argv
-exit $LASTEXITCODE
+try{
+    & $python @argv
+    $runExit=$LASTEXITCODE
+}finally{
+    foreach($name in $videoEnv.Keys){[Environment]::SetEnvironmentVariable($name,$videoEnv[$name],'Process')}
+}
+exit $runExit
