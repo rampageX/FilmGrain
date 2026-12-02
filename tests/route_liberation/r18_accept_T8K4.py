@@ -109,6 +109,14 @@ def validate(route,kind,before,after,sp,dp,name,log):
     return {"geometry":"PASS","signal":"PASS","frames":"PASS","packet_timeline":"PASS","max_relative_pts_error_seconds":float(worst),"audio":audio}
 
 def self_test():
+    expected={
+        "SDR":r"H:\Tester & ( ) ^ % ! -=\Benchmark\1080p SDR 25 20s H264.mp4",
+        "PQ":r"H:\Tester & ( ) ^ % ! -=\Benchmark\1080p HDR 59.94 30s HEVC.mkv",
+        "HLG":r"H:\Tester & ( ) ^ % ! -=\Benchmark\1080p HLG 50 30s HEVC.mp4",
+    }
+    for key,value in expected.items():
+        if os.environ.get("FGS_R18_"+key)!=value:
+            raise AssertionError("PowerShell environment handoff corrupted "+key+" path")
     for groups in (GROUPS,S4_GPU_GROUPS):
         for kind,routes in groups:
             for r in routes:
@@ -119,7 +127,7 @@ def self_test():
                 else:raise AssertionError("missing name guard")
     assert len({r for _,rs in GROUPS for r in rs})==13
     assert len({r for _,rs in S4_GPU_GROUPS for r in rs})==8
-    print("PASS R18 and R18 S4 GPU independent group/name dispatch; GPU NOT_RUN")
+    print("PASS R18 argument-free video path handoff (SDR/PQ/HLG incl. CMD metacharacters) and route/name dispatch; GPU NOT_RUN")
 
 def source_clip(source,kind,root,ffmpeg,ffprobe):
     if source is None:raise ValueError("source not selected")
@@ -138,7 +146,9 @@ def source_clip(source,kind,root,ffmpeg,ffprobe):
 def main():
     source_clip.s4_gpu_only=False
     p=argparse.ArgumentParser(description=__doc__)
-    for k in ("candidate","ffmpeg","out","proof","sdr","pq","hlg","grav","fgsim"):p.add_argument("--"+k,type=Path)
+    for k in ("candidate","ffmpeg","out","proof","sdr","pq","hlg","grav","fgsim"):
+        default=os.environ.get("FGS_R18_"+k.upper()) if k in ("sdr","pq","hlg") else None
+        p.add_argument("--"+k,type=Path,default=Path(default) if default else None)
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--s4-gpu-only",action="store_true")
     a=p.parse_args()
