@@ -15,7 +15,7 @@ namespace FilmGrainStudioPreview
             BridgeEnvironmentSnapshot snapshot = CaptureBridgeEnvironmentSnapshot(out error);
             if (snapshot == null) return null;
             // Project the saved border into the current task without clearing the codec-independent settings.
-            if (snapshot.Mode == "AV1" || snapshot.Mode == "SVT" || snapshot.NoReencode)
+            if (snapshot.Mode == "SVT" || snapshot.NoReencode)
             {
                 snapshot.FilmBorderMode = FilmBorderCatalogCore.Off;
                 snapshot.FilmBorderExpandPx = "0";

@@ -563,7 +563,7 @@ namespace FilmGrainStudioPreview
                 bool plateTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&
                     args[graph+1].EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal)&&
                     args[graph+1].Contains("[basevk][grainvk]blend_vulkan=");
-                bool digitalTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&G05dDigitalGrainCore.IsEncoderGraph(args[graph+1]);
+                bool digitalTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&(G05dDigitalGrainCore.IsEncoderGraph(args[graph+1])||(args.Contains("av1_nvenc")&&args[graph+1].Contains("__FGS_G05D_")&&args[graph+1].Contains("[fgsfilm_src]")));
                 // Expand has its own existing S4 interop qualification. Retain precisely the options
                 // that were already selected by BuildHevcArgs, including the optional host-copy fix.
                 string expandFlags="";
