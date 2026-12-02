@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav)
+﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -9,6 +9,25 @@ if(-not (Test-Path -LiteralPath $python -PathType Leaf)){
     $python=$cmd.Source
 }
 $runner=Join-Path $here 'tests\route_liberation\r18_accept_T8K4.py'
+function Get-VideoArguments([string]$Kind,[string]$Asset){
+    return @(('--'+$Kind),$Asset)
+}
+if($ArgumentSelfTest){
+    $runner=Join-Path $here 'r18_accept_T8K4.py'
+    $sample='H:\Tester & ( ) ^ % ! -=\Benchmark\1080p test.mp4'
+    $testArgs=@()
+    foreach($kind in @('sdr','pq','hlg')){
+        $testArgs+=@(Get-VideoArguments $kind $sample)
+    }
+    if($testArgs.Count -ne 6){throw 'Expected six separate video argument tokens'}
+    for($i=0;$i -lt 3;$i++){
+        if($testArgs[2*$i] -cne @('--sdr','--pq','--hlg')[$i] -or $testArgs[2*$i+1] -cne $sample){throw 'Video argument token mismatch'}
+    }
+    & $python $runner --self-test @testArgs
+    if($LASTEXITCODE -ne 0){throw 'Python argument regression failed'}
+    Write-Host 'PASS R18 PowerShell-to-Python special-character video arguments'
+    exit 0
+}
 $stateDir=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'FGS\RouteBenchmark'
 $statePath=Join-Path $stateDir 'asset-paths.json'
 $remember=@{}
@@ -92,7 +111,7 @@ foreach($kind in @('sdr','pq','hlg')){
     try{
         $explicit=Get-Variable -Name $kind -ValueOnly
         $selected=Resolve-Asset -Key ('video.r18.'+$kind) -Explicit $explicit -Defaults ($videoCache+$defaults) -Check {Test-Signal $args[0] $kind} -Title ('Select R18 '+$kind.ToUpperInvariant()+' source') -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.vob;*.avi|All files|*.*' -Initial $benchmark
-        $argv+=@('--'+$kind,$selected)
+        $argv+=@(Get-VideoArguments $kind $selected)
     }catch{Write-Warning ($kind+' source unavailable; independent groups continue.')}
 }
 try{

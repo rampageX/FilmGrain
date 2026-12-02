@@ -41,6 +41,7 @@ jobs:
             $b=[IO.File]::ReadAllBytes($p)
             if($b[0] -ne 239 -or $b[1] -ne 187 -or $b[2] -ne 191){throw 'PS1 must have BOM'}
           }
+          & .\tests\route_liberation\Start_RL_R18_T8K4.ps1 -ArgumentSelfTest
           python tests/route_liberation/r18_accept_T8K4.py --self-test
           if($LASTEXITCODE -ne 0){throw 'R18 harness self-test failed'}
       - name: Prepare matching executable and source
