@@ -4,7 +4,7 @@
 
 ## 1. 下一步（新窗）
 
-- [ ] 优先审查剩余非 BT.601 路线，按实际收益和共同生产核心集中开发：Classic Overlay 混合效果、时间序列＋颗粒/Plate，及可复用的硬解/设备交接。先 L0 核实是否已有证据，再集中 L1/L2/L3。
+- [x] R17 集中代表性验收完成：Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand、普通 SDR S4 源硬解。其余未验收组合仍保留约束。
 - [ ] AV1 胶片边框单独评估：AV1 metadata grain、像素烘焙、几何、容器与 HDR 策略；不把 HEVC 的 S4 直通直接套给 AV1。
 - [ ] 其他项目依第 2 节实际优先级，不重复已验收路线，不重启无收益的旧实验。
 
@@ -15,7 +15,7 @@
 | A02/A03/A07/A09 | BT.601 独立 GPU LUT、Plate/DG、字幕、Expand 组合和四档预览已完成。BT.601 Color Grade 的源域 RGB/OKLab 模型与 FRUC 源域 GPU LUT 的 NV12 中间像素验证明确 Deferred；保留现有生产行为。其他 FRUC PC/未知标签按实际中间信号审查。 |
 | A05/A08/A10/A11/E06 | 实际未实现的格式、混合效果、硬解与设备交接；保留已验收代表性路线。HDR Preserve 10-bit DG GPU R08 因像素/吞吐拒绝，保留 CPU luma 优化。 |
 | B01/B02/C02/C03/E01/E02/E04/E05 | PC PQ 转 SDR Overlay/AI 有标签证据但旧独立电平视觉未确认；普通 PC HLG Overlay 等仅在必要新用例补证。已关闭的 PC/BT.601 预览及 UI 不重审。 |
-| B04/B05/B06/B07/B08 | 剩余 Classic Overlay、时间序列＋颗粒/Plate、其他色彩域的 LUT/颗粒/字幕及非 BT.709 Color Grade；已验收 R12–R16 组合不重测。 |
+| B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；其他 Classic、HDR temporal、NVEncC AI + Plate 及其他未验收组合保留约束。已验收 R12–R17 不重测。 |
 | B09 | AV1 胶片边框未实际集成，独立立项。 |
 | B10 | 审查显式 S4 实验 FFmpeg override 的实际用途，不随意删除。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
@@ -45,3 +45,5 @@
 - R17c L2 PASS 46819887679; Results_RL_R17c_c4340deac0f6.zip SHA256 991fcad8075e5cbe4008335e33a6bf33b21283ab39571c69d7637fbbf2b778a9. SVP Plate 202→403 frames, exact PTS, audio/visual PASS; S4 CUDA HWD 202→202, actual NVDEC, all PASS; no repeat. Classic 202→203 with 80 ms source gap filled; Bob 220 source packets/219 decoded, 438 output with final duplicate PTS. Both visual NOT_RUN. R17d test-only: retain exact source and EXE, raw diagnostic baseline and clock variants with decoded PTS reference. Production unchanged; no encoding, no visual, no new EXE delivery. Actual GPU raw results required before integrating either variant.
 
 - R17d Results_RL_R17d_f7c67e4c6f37.zip SHA256 d26c387b08f8782253d5fbcaf7e64cfd5476602742d59c3e5982fb4587056652: raw Classic original 203 frames versus 202 decoded; source-master still texture 202 frames, zero PTS error, first 201 picture checksums equal original, final source PTS restored. Candidate approved for R17e production graph only, visual NOT_RUN. Bob Plate early 438/438 exact PTS; original and AVTB-only candidate both 438 with duplicated last PTS, 33.5 ms error, all 438 full-frame checksums identical; reject AVTB-only candidate. Upstream fork overlay_vulkan copies main props and framesync can change sync level at EOF; do not assume exact installed source. R17e candidate exclusively for previously failed dynamic Bob Plate: reuse true preblend Bob clock canvas as main after motion art, then exact picture region copy, post-copy monotonic guard. No change to SVP/HWD or other accepted routes. Before actual production encode, same prepared graph raw center compare against hash-bound R17d Plate trace, including all PTS, size and plane checksums; failed raw gate blocks encoding. Bob oracle uses decoded source frames and decoded video origin for audio, not discarded packet preroll. Classic and Bob resumed together, no repeated passed cases. L2 pending, GPU/visual NOT_RUN.
+
+- R17e L2 PASS [46835047687](https://github.com/rampageX/FilmGrain/actions/runs/46835047687)，已验收生产提交 `39c2c24849550a1c158e901b550cc20781e42226`；完整开发 Artifact 15582575020 SHA256 `11b5785ce0d924b43e12f7bd162224f3be02d71fa778bc64852e0bfdde6b2932`，续测 Artifact 15582520110 SHA256 `5f23158042d99dc9a20a35407053ad15f223c64376b8f55e91f16a1039eff6e7`，EXE SHA256 `633800ed845b0cdae455067264a577cfe14c3b0354c7ab4f6e97be4995e60b65`。实际 ZIP `Results_RL_R17e_63bd63a3e603.zip` SHA256 `2e9377e677dd4367dc4850dcbe29d009d2f7a97b967e5741869ddb71b966fbe1`，T600，两个新用例自动及视觉 PASS。Classic 202→202，PTS 0 ms，1920x1080；Bob 220 包/219 解码帧→438，2196x1460，编码 PTS 最大 0.5 ms，独立解析原 Plate 与最终中心 438/438 帧尺寸、Y/UV checksum 完全相同，逐帧相对 PTS 零误差，严格递增。两例音频包 hash、PTS、色彩、SAR、几何、命名及零 dup/drop PASS。两次 CI Artifact 实际字节 hash、EXE、adapter、关键生产 Git LF blob（归档 CRLF 正规化）均核对一致。对比 R17c 全部 dotnet C# 文件仅 NativeHevcCore 和 FilmBorderExpandCanvasCore 改变，局部修复未改已验收 SVP/HWD 路线；保留 R17c 两项 PASS，不重复。R17 四条代表性路线 L3 完成；HDR temporal、NVEncC AI Plate、跨进程 GPU IPC、其他未验证组合不宣称通过。未合并 master、未发布；AV1 边框为独立 B09/R18，不直接套用 HEVC 图。
