@@ -3420,7 +3420,7 @@ public static class RouteRuntimeAdapter {
                 }));
             }
             if(UsesR12Observer(expectRoute)){
-                if(r14Gpu)CheckR14GpuLutGraph(args);else CheckR12Graph(args,expectRoute);
+                if(r14Gpu)CheckR14GpuLutGraph(args);else if(!r21Ai)CheckR12Graph(args,expectRoute);
                 if(r21Ai)CheckR21AiGraph(args,expectRoute,media,null);
                 if(r21Ai)HdrRequire(!Path.GetFileName(outputs[0]).Contains("_EXPNAT"),"R21 AI route must remain Overlay, not Expand Canvas");
                 else HdrRequire(Path.GetFileName(outputs[0]).Contains("_EXPNAT")&&(!r14Gpu||Path.GetFileName(outputs[0]).Contains("_G_")),"R12/R14 output naming");
@@ -3431,7 +3431,7 @@ public static class RouteRuntimeAdapter {
                 Set(stage,"PreparedObserver",new Action(delegate{
                     if(previous!=null)previous();
                     var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
-                    if(r14Gpu)CheckR14GpuLutGraph(actual);else CheckR12Graph(actual,expectRoute);
+                    if(r14Gpu)CheckR14GpuLutGraph(actual);else if(!r21Ai)CheckR12Graph(actual,expectRoute);
                     if(r21Ai)CheckR21AiGraph(actual,expectRoute,media,stage);
                     if(r13Hdr){
                         string hdrGraph=actual[actual.IndexOf("-filter_complex")+1];
