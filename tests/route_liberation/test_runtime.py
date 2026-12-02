@@ -31,23 +31,25 @@ class RuntimeTests(unittest.TestCase):
 
     def test_r21_actual_route_signatures(self):
         hdr = "[Process] args=hevc_nvenc libplacebo=tonemapping=spline:range=tv overlay=x=1 -color_range tv -color_trc bt709 -colorspace bt709"
-        ai_pc = "[Process] args=hevc_nvenc hwupload=derive_device=cuda overlay_vulkan=x -color_range pc -color_trc bt709 -colorspace bt709"
-        ai_tv = "[Process] args=hevc_nvenc hwupload=derive_device=cuda overlay_vulkan=x -color_range tv -color_trc bt709 -colorspace bt709"
+        ai_pc = "[Process] args=hevc_nvenc libplacebo=inputs=2:w=1920:h=1080:format=p010le:range=full hwupload=derive_device=cuda setparams=range=full -color_range pc -color_trc bt709 -colorspace bt709"
+        ai_tv = "[Process] args=hevc_nvenc libplacebo=inputs=2:w=1920:h=1080:format=p010le:range=limited hwupload=derive_device=cuda setparams=range=limited -color_range tv -color_trc bt709 -colorspace bt709"
         self.assertEqual(actual_route(hdr, "hdr-pc-overlay"), "R21_HDR_PQ_TO_SDR_OVERLAY")
         self.assertEqual(actual_route(hdr, "hdr-tv-overlay"), "R21_HDR_PQ_TO_SDR_OVERLAY")
         self.assertEqual(actual_route(ai_pc, "r21-ai-pc-overlay"), "R21_NVENC_AI_S4_OVERLAY_PC")
         self.assertEqual(actual_route(ai_tv, "r21-ai-tv-overlay"), "R21_NVENC_AI_S4_OVERLAY_TV")
         # Production logs serialize every argument in quotes, including option/value pairs.
         quoted_hdr = '[Process] args="-c:v" "hevc_nvenc" "-filter_complex" "[0:v]libplacebo=tonemapping=spline:format=p010le,overlay=x=1[v]" "-color_range" "tv" "-color_trc" "bt709" "-colorspace" "bt709"'
-        quoted_ai_pc = '[Process] args="-c:v" "hevc_nvenc" "-filter_complex" "[0:v]hwupload=derive_device=cuda,overlay_vulkan=x[v]" "-color_range" "pc" "-color_trc" "bt709" "-colorspace" "bt709"'
-        quoted_ai_tv = quoted_ai_pc.replace('"pc"', '"tv"')
+        quoted_ai_pc = '[Process] args="-c:v" "hevc_nvenc" "-filter_complex" "[0:v]libplacebo=inputs=2:w=1920:h=1080:format=p010le:range=full,hwupload=derive_device=cuda,setparams=range=full[v]" "-color_range" "pc" "-color_trc" "bt709" "-colorspace" "bt709"'
+        quoted_ai_tv = quoted_ai_pc.replace("range=full", "range=limited").replace('"pc"', '"tv"')
         self.assertEqual(actual_route(quoted_hdr, "hdr-pc-overlay"), "R21_HDR_PQ_TO_SDR_OVERLAY")
         self.assertEqual(actual_route(quoted_ai_pc, "r21-ai-pc-overlay"), "R21_NVENC_AI_S4_OVERLAY_PC")
         self.assertEqual(actual_route(quoted_ai_tv, "r21-ai-tv-overlay"), "R21_NVENC_AI_S4_OVERLAY_TV")
         for bad, route in ((hdr.replace("overlay=x=1", ""), "hdr-pc-overlay"),
-                           (ai_pc.replace("overlay_vulkan=x", ""), "r21-ai-pc-overlay"),
+                           (ai_pc.replace("libplacebo=inputs=2:", "overlay_vulkan="), "r21-ai-pc-overlay"),
+                           (ai_pc.replace("libplacebo=inputs=2:", ""), "r21-ai-pc-overlay"),
                            (ai_tv.replace("-color_range tv", "-color_range pc"), "r21-ai-tv-overlay"),
                            (quoted_hdr.replace('"tv"', '"pc"'), "hdr-pc-overlay"),
+                           (quoted_ai_tv.replace("libplacebo=inputs=2:", "overlay_vulkan="), "r21-ai-tv-overlay"),
                            (quoted_ai_tv.replace('"tv"', '"pc"'), "r21-ai-tv-overlay")):
             with self.assertRaises(ValueError):
                 actual_route(bad, route)
