@@ -1332,7 +1332,7 @@ public static class RouteRuntimeAdapter {
             string aiPlate=Path.Combine(root,"r20_plate.mov");File.WriteAllText(aiPlate,"contract only");
             state["FG_GRAIN_ENABLED"]="1";state["FG_GRAIN_ENGINE"]="NATIVE";state["FG_HEVC_GRAIN_PATH"]=aiPlate;
             Set(caps,"VulkanP010CudaHevcAvailable",true);
-            foreach(string tag in new[]{"bt709","unknown"}){
+            foreach(string tag in new[]{"bt709","unknown","unspecified"}){
                 Set(m,"ColorSpace",tag);Set(m,"ColorPrimaries",tag);Set(m,"ColorTransfer",tag);
                 object[] plan={root,input,m,state,caps,null,""};
                 HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,plan),"AI Plate Expand plan: "+plan[6]);
@@ -1401,7 +1401,7 @@ public static class RouteRuntimeAdapter {
     // A resource budget, not a production input qualification.
     static bool RuntimeSampleDurationAllowed(string route,double seconds){
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&
-            (route==HdrSvpPlateExpandRoute||seconds<=(route=="r14-pal-bob"?60.0:12.0));
+            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate")||seconds<=(route=="r14-pal-bob"?60.0:12.0));
     }
     static bool UsesR01HdrConvertObserver(string route)
     { return route=="hdr-direct"||route=="hdr-existing"; }
@@ -2544,21 +2544,21 @@ public static class RouteRuntimeAdapter {
         Set(media,"ColorSpace","bt709");Set(media,"ColorPrimaries","bt709");Set(media,"ColorTransfer","bt709");Set(media,"PixelFormat","yuv420p");
         Console.WriteLine("PASS HDR SVP Plate + Expand production preparation and guard checks (GPU NOT_RUN)");
     }
-    static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd"||r==HdrSvpPlateExpandRoute;}
-    static bool R17Plate(string r){return r=="r17-bob-plate"||R17Svp(r);}
+    static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd"||r==HdrSvpPlateExpandRoute||r=="r20-ai-plate";}
+    static bool R17Plate(string r){return r=="r17-bob-plate"||R17Svp(r)||r=="r20-ai-plate";}
     static bool R17Svp(string r){return r=="r17-svp-plate"||r==HdrSvpPlateExpandRoute;}
     static bool R17NameMatches(string name,string route){
         bool classic=route=="r17-classic-cpu",plate=R17Plate(route),hwd=route=="r17-s4-hwd";
         return R17Route(route)&&name.Contains("_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==!classic&&name.Contains("_STR80")==plate&&
             name.Contains("_FG_")==plate&&name.Contains("_LUT_")==classic&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
-            name.Contains("_SVP")==R17Svp(route)&&
+            name.Contains("_SVP")==R17Svp(route)&&name.Contains("_NVAI")== (route=="r20-ai-plate")&&
             (route!=HdrSvpPlateExpandRoute||Regex.IsMatch(name,@"_SVP[0-9]+(?:_[0-9]{1,3})?G_FG_")&&!name.Contains("_SDR_"))&&name.EndsWith("_HWD.mkv",StringComparison.Ordinal)==hwd&&
             !name.Contains("_HWD_PLAN_");
     }
     static void CheckR17Name(string name,string route){HdrRequire(R17NameMatches(name,route),"R17 output naming: "+name);}
     static void CheckR17Graph(IList<string> av,string route,string hdrTransfer=""){
         int f=av.IndexOf("-filter_complex");HdrRequire(f>=0&&f+1<av.Count,"R17 graph missing");
-        string g=av[f+1];bool classic=route=="r17-classic-cpu",plate=R17Plate(route),svp=R17Svp(route);
+        string g=av[f+1];bool classic=route=="r17-classic-cpu",plate=R17Plate(route),svp=R17Svp(route)||route=="r20-ai-plate";
         string signal=hdrTransfer.Length==0?"color_primaries=bt709:color_trc=bt709:colorspace=bt709":
             "color_primaries=bt2020:color_trc="+hdrTransfer+":colorspace=bt2020nc";
         HdrRequire(av.Contains("hevc_nvenc")&&g.Contains("hwupload=derive_device=cuda")&&
@@ -2598,6 +2598,8 @@ public static class RouteRuntimeAdapter {
         HdrRequire(R17NameMatches("input_HEVC_SVP47_952G_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute)&&
             !R17NameMatches("input_HEVC_SVP47_952_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute)&&
             !R17NameMatches("input_HEVC_SVP47_952G_FG_TEST_STR80_SDR_Hable_FILMCLASSIC35D_EXPNAT.mkv",HdrSvpPlateExpandRoute),"HDR SVP Expand output name guards");
+        HdrRequire(R17NameMatches("input_HEVC_NVAI48_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv","r20-ai-plate")&&
+            !R17NameMatches("input_HEVC_SVP48_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv","r20-ai-plate"),"AI Plate Expand filename");
         for(int i=0;i<routes.Length;i++){
             CheckR17Name(names[i],routes[i]);
             for(int j=0;j<routes.Length;j++)if(i!=j)HdrRequire(!R17NameMatches(names[j],routes[i]),"R17 invalid naming accepted");
@@ -2638,6 +2640,7 @@ public static class RouteRuntimeAdapter {
         if(hwdD3dDiagnostic&&(expectRoute!="r04-av1-hdr-fruc"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 D3D11VA diagnostic requires HDR-to-SDR AV1 FRUC Digital Grain");
         if((hwdDiagnostic||hwdD3dDiagnostic)&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r17=R17Route(expectRoute),r17Plate=R17Plate(expectRoute),r17Svp=R17Svp(expectRoute),r17Bob=expectRoute=="r17-bob-plate",r17Hwd=expectRoute=="r17-s4-hwd";
+        bool aiPlate=expectRoute=="r20-ai-plate";
         bool hdrSvpPlate=expectRoute==HdrSvpPlateExpandRoute;
         string hdrSvpTransfer=hdrSvpPlate?(string)Read(media,"ColorTransfer"):"";
         if(r17&&(r17Plate==String.IsNullOrEmpty(plate)||(expectRoute=="r17-classic-cpu")==String.IsNullOrEmpty(lut)))throw new ArgumentException("R17 asset mismatch");
@@ -2695,7 +2698,7 @@ public static class RouteRuntimeAdapter {
             Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
         }
         if((r12||r17||r18Gpu)&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("S4 Vulkan P010 CUDA interop probe failed; AV1 GPU border NOT_RUN");
-        if(r12Ai){
+        if(r12Ai||aiPlate){
             string dir=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR")??"";
             string unavailable=(string)Static("NvencInterpolationCore","HardwareReason",2).Invoke(null,new object[]{"NVENC_AI",Read(caps,"GpuName")});
             if(unavailable.Length!=0)throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: "+unavailable);
@@ -2813,7 +2816,8 @@ public static class RouteRuntimeAdapter {
             if(expectRoute=="r17-classic-cpu"){
                 state["FG_COLOR_ENABLED"]="1";state["FG_COLOR_CONTRAST"]="1.08";state["FG_COLOR_BRIGHTNESS"]="0";state["FG_COLOR_SATURATION"]="1.10";state["FG_COLOR_GAMMA"]="1";
             }
-            if(r17Svp){state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]="SVP";state["FG_INTERPOLATION_TARGET_FPS"]="2x";}
+            if(r17Svp||aiPlate){state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]=aiPlate?"NVENC_AI":"SVP";state["FG_INTERPOLATION_TARGET_FPS"]="2x";}
+            if(aiPlate)state["FG_NVENC_DIR"]=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR");
             if(hdrSvpPlate)state["FG_SVP_HDR_BACKEND"]="GPU16";
             if(r17Hwd)state["FG_GPU_DECODE"]="1";
         }
@@ -3312,6 +3316,10 @@ public static class RouteRuntimeAdapter {
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
                 HdrRequire(stages.Count==1,"R17 actual encode stage");
                 object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
+                if(aiPlate){
+                    HdrRequire(((string)Read(stage,"PipeProducerArguments")).Contains("--vpp-nvvfx-framegen"),"AI producer unavailable");
+                    Console.WriteLine("[RL R20] preflight PASS: NVEncC AI -> Grain Plate -> GPU Expand");
+                }
                 if(hdrSvpPlate)
                 {
                     HdrRequire(((string)Read(stage,"PipeProducerArguments")).Contains("hdr_backend=GPU16")&&

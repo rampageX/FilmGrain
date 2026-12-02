@@ -406,9 +406,9 @@ namespace FilmGrainStudioPreview
                 // Only the measured PC SDR AI producer contract may enter this route.
                 // Never relabel explicit BT.601, high-depth SDR or other PC producers.
                 if (fgb02 && !info.IsHdr &&
-                    ((!string.IsNullOrEmpty(info.ColorPrimaries) && info.ColorPrimaries != "bt709" && info.ColorPrimaries != "unknown") ||
-                     (!string.IsNullOrEmpty(info.ColorTransfer) && info.ColorTransfer != "bt709" && info.ColorTransfer != "unknown") ||
-                     (!string.IsNullOrEmpty(info.ColorSpace) && info.ColorSpace != "bt709" && info.ColorSpace != "unknown") ||
+                    ((!string.IsNullOrEmpty(info.ColorPrimaries) && info.ColorPrimaries != "bt709" && info.ColorPrimaries != "unknown" && info.ColorPrimaries != "unspecified") ||
+                     (!string.IsNullOrEmpty(info.ColorTransfer) && info.ColorTransfer != "bt709" && info.ColorTransfer != "unknown" && info.ColorTransfer != "unspecified") ||
+                     (!string.IsNullOrEmpty(info.ColorSpace) && info.ColorSpace != "bt709" && info.ColorSpace != "unknown" && info.ColorSpace != "unspecified") ||
                      (G04cLutCore.RangeCode(info) == "pc" && !sdrPcAiBorder)))
                 { reason = "FGB-02 SDR GPU film border currently requires BT.709 TV or supported 8-bit PC NVEncC AI Overlay without grain."; return false; }
                 bool s4Gpu4k30 = info.Width == 3840 && info.Height == 2160 &&
