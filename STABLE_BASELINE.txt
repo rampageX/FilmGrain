@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.23
+v5.1.24
 Supersedes:
-v5.1.22
+v5.1.23
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.23_Stable.zip
+FilmGrain_Studio_v5.1.24_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.23_Source.zip
+FilmGrain_Studio_v5.1.24_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -29,3 +29,5 @@ R24 GPU acceptance: RTX 4080 and NVEncC 9.42. HLG AI Grain Plate Expand results 
 R25–R27 accepted production: d0c4348fb7175674d48b2cb4ca966e6ac9ededc7 (J6P3), Windows CI 47096184802; R25 Q7M4 / R26 B8N6 / R27b J6P3 real GPU and visual PASS. R27 UI T5H8 uses the unchanged accepted executable; recovered full log (5 successful seeks) and explicit user visual PASS on 2026-12-03. Test-driver log-reader error was bypassed by offline evidence recovery; no production change. See Route Liberation TODO.
 
 R28 accepted production: encoding ef111b1c7adb6fbe3290033eea2582a0e5caf0c8 (Q6F8, Windows CI 47116940085) with K4N7 tester-only SMART retry (CI 47120354715), 10/10 real GPU and visual PASS. P4H9 UI production 3f1bb856d6bf59857a847bc8138d46e6642d0ed4, Windows CI 47122814241, source SHA256 1dc448699cef761cb7946f52bc06f180740e6297a32194f1d8eb9d34e85bb83b, EXE SHA256 a76c1c4a180b765e5bb632653feafd068fedbf812d666ae922431df8eb1d69fc. UI actual log recovery and explicit user visual confirmation 3/3 PASS; evidence commit 1de58fb76af0d9348ccf8a1c61b0c4b5620defbb. See Route Liberation TODO.
+
+v5.1.24 accepted production baseline: d46b9a8844009aba31b6aa48bc750537aec08c3b, Windows merge verification 47143368977. LUT gallery filtering #19, AV1 SDR Digital Grain GPU Expand #20, and AV1 PQ/HLG Preserve GPU LUT #21. N7K4, M6Q8, R7Q5/J6V3, W4M8, J7M2 and N6H4 acceptance recorded in Route Liberation TODO.
