@@ -16,7 +16,7 @@
 - **R22 下一阶段**：先审查 NVEncC AI FrameGen 与 HDR PQ/HLG、Grain Plate、S4 Classic Overlay/Expand、LUT/Color Grade 的真实生产兼容性，挑有实际使用价值的组合做 pairwise/定向验证；HDR temporal 插帧（OpenSVPFlow/SVP/FRUC）不纳入。Classic 只挑明确有价值且尚未验收的组合。保持 NVEncC 9.42，不升级 9.43。测试框架双进程 observer/parser 识别缺陷可随 R22 测试器统一修复，不要求为 R21 重跑 GPU。
 
 - [x] R22a 测试器双进程日志解析修复：生产代码不变。统一 `runtime_smoke.py` 的实际编码命令识别，排除 producer/plan、重复 encoder、非编码 token；保留单进程及 R10 判据。46 项 Python 回归及 Windows CI [#47021112285](https://github.com/rampageX/FilmGrain/actions/runs/47021112285) PASS；提交 `584a24e330ba24cf087e3f9b7a8509869cb81afb`，完整源码 SHA256 `0ae0aa378feb47f374470550ccc639e6de1032f5a37986ed55bb17ab89bef12b`，EXE SHA256 `cad1d70e9efdc9e9531376da0d0f8af345117c4be7e5546ef5c6c6cfcd8d2ad9`。历史双进程日志复验；R21 原始 ZIP 未重新取得，不要求 GPU 重测。
-- [ ] R22b 临时调整施工顺序：先在 T600 做独立 HLG PC/TV → SDR Classic Overlay 电平补证。HLG 与 PQ 传输函数不同；复用 R21 的生产适配器、FFV1 等效灰阶、48 帧和像素 oracle，增加 HLG 信号、黑位与对比度校验，不调用 NVEncC AI，不重复 PQ，不修改全局优先级。生产核心不变；L0/L1 本地 48 项回归通过，实际离线 PC/TV 素材电平、标签与 PTS 通过；L2 Windows CI 及 L3 真实 GPU 待验收。PC 首例过关后自动运行 TV 对照；只需 Results ZIP，不要求人工画面重复验收。
+- [x] R22b HLG PC/TV → SDR Classic Overlay 独立电平验收：T600 / Driver 616.92，真实 Vulkan/libplacebo Spline + HEVC NVENC Main10 两组 PASS，输出 BT.709 TV、1920×1080、24fps、48/48 帧、相对 PTS 误差 0。PC/TV 灰阶中位数分别 `[64,109,153,244,433,671,805,935]` / `[64,109,154,244,433,671,805,935]`，最大差 1 个 10-bit code；灰阶内部及 UV legal gate PASS，全画面 Y 极值 PC 1–965、TV 0–965，不将其误写为全画面 legal range。客观验收，visual=NOT_RUN。Results `Results_RL_R22b_1309343166ed.zip` SHA256 `d6572034fb44273a088ed3337b1ba30b40285638b9eaafc130b18139fdef72da`，源、成品、日志 SHA256 与记录一致。测试提交 `47ed7f2ad8c59e4bd8bc735a8d46a20e6dd2eccd`，Windows CI [#47022846563](https://github.com/rampageX/FilmGrain/actions/runs/47022846563) PASS，完整源码 SHA256 `0a1786f64e3388e47d7f296279549df5495eb10badf4a52b00cae04204ebdcb3`，EXE SHA256 `8da9bb5d4e8b3c2ca166849e0d616f6c0cfca85fa2d47dfc483497774c414602`。生产核心未变，不重测 R21/R22b。
 
 ## 2. 剩余审查与延期
 
@@ -24,7 +24,7 @@
 |---|---|
 | A02/A03/A07/A09 | BT.601 独立 GPU LUT、Plate/DG、字幕、Expand 组合和四档预览已完成。BT.601 Color Grade 的源域 RGB/OKLab 模型与 FRUC 源域 GPU LUT 的 NV12 中间像素验证明确 Deferred；保留现有生产行为。其他 FRUC PC/未知标签按实际中间信号审查。 |
 | A05/A08/A10/A11/E06 | 实际未实现的格式、混合效果、硬解与设备交接；保留已验收代表性路线。HDR Preserve 10-bit DG GPU R08 因像素/吞吐拒绝，保留 CPU luma 优化。 |
-| B01/B02/C02/C03/E01/E02/E04/E05 | R21 已完成 PC PQ→SDR Overlay 与 PC SDR→NVEncC AI Overlay 的 PC/TV 等效对照像素验收，验证 Full/Limited 归一化、P010 legal range 与输出 VUI。普通 PC HLG Overlay 等仅在确有实际价值时补证；不重复 R21 已验收路线。已关闭的 PC/BT.601 预览及 UI 不重审。 |
+| B01/B02/C02/C03/E01/E02/E04/E05 | R21 已完成 PC PQ→SDR Overlay 与 PC SDR→NVEncC AI Overlay 的 PC/TV 等效对照像素验收，验证 Full/Limited 归一化、P010 legal range 与输出 VUI。R22b 已完成 PC/TV HLG→SDR Classic Overlay 独立电平补证；不重复 R21/R22b 已验收路线。已关闭的 PC/BT.601 预览及 UI 不重审。 |
 | B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；R19/R20 已验收组合见第 1 节。HDR temporal（OpenSVPFlow/SVP/FRUC）插帧组合按用户决定 Deferred，不进入当前组合矩阵。后续只挑有实际价值的 Classic 组合，以及 NVEncC AI FrameGen 与 HDR PQ/HLG、Plate、S4 Overlay/Expand、LUT/色彩处理的代表性组合；先核对真实生产图和适用性，再按技术共性分组，不做全排列。NVEncC 维持用户当前已验证的 9.42，不主动升级 9.43。已验收 R12–R17 不重测。 |
 | B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
 | B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
