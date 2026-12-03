@@ -1447,7 +1447,7 @@ public static class RouteRuntimeAdapter {
         // Q6F8 L3: the VP9 SDR source has Opus audio. MP4 SMART retains
         // compatible tracks and converts Opus to AAC via the production policy.
         if(route=="r28-sdr-lut-expand-native")Set(snapshot,"AudioMode","SMART");
-        Set(snapshot,"HdrPolicy",hdr?"SDR":"PRESERVE");Set(snapshot,"TonemapAlgo","spline");
+        Set(snapshot,"HdrPolicy",hdr&&route!="r28-pq-preserve-lut"?"SDR":"PRESERVE");Set(snapshot,"TonemapAlgo","spline");
         Set(snapshot,"SvpInterpolate",route.Contains("-ai-"));
         Set(snapshot,"InterpolationEngine",route.Contains("-ai-")?"NVENC_AI":"SVP");
         Set(snapshot,"InterpolationTargetFps","2x");
@@ -1521,6 +1521,34 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(((IList)Read(req,"DirectStages")).Count==(native?3:2),"R28 IVF/grain/remux stage count "+route);
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
             }
+            Set(caps,"VulkanP010CudaHevcAvailable",true);
+            Set(m,"VideoCodec","hevc");Set(m,"FieldOrder","progressive");Set(m,"ColorPrimaries","bt2020");
+            Set(m,"ColorSpace","bt2020nc");Set(m,"ColorTransfer","smpte2084");Set(m,"PixelFormat","yuv420p10le");
+            s["FG_HDR_POLICY"]="PRESERVE";s["FG_FILM_BORDER_MODE"]="OFF";s["FG_FILM_BORDER_EXPAND_PX"]="0";
+            s["FG_GRAIN_ENABLED"]="0";s["FG_RESIZE_MODE"]="OFF";
+            foreach(string route in new[]{"pq-gpu","pq-explicit-cpu","pq-pc","pq-resize","hlg"}) {
+                bool gpu=route=="pq-gpu";
+                Set(m,"ColorRange",route=="pq-pc"?"pc":"tv");
+                Set(m,"ColorTransfer",route=="hlg"?"arib-std-b67":"smpte2084");
+                s["FG_LUT_PROCESSING_MODE"]=route=="pq-explicit-cpu"?"CPU":"GPU";
+                s["FG_RESIZE_MODE"]=route=="pq-resize"?"720":"OFF";
+                object[] hdrPlan={root,input,m,s,caps,null,""};
+                HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,hdrPlan),"HDR Preserve LUT plan "+route+": "+hdrPlan[6]);
+                object hdrRequest=Read(hdrPlan[5],"ExecutionRequest");
+                try {
+                    var av=(IList<string>)Read(hdrRequest,"PixelGrainEncodeArguments");
+                    string g=av[av.IndexOf("-filter_complex")+1];
+                    HdrRequire(g.Contains("lut_type=normalized")==gpu&&g.Contains("lut3d=")!=gpu,"HDR Preserve GPU LUT scope "+route);
+                    if(gpu) {
+                        var stages=(IList)Read(hdrRequest,"DirectStages");
+                        HdrRequire(stages.Count==2&&((string)Read(stages[1],"StageText")).Contains("source-proven HDR OBU"),"HDR10 IVF and source metadata mux");
+                        HdrRequire(g.Contains("colorspace=bt2020nc:range=limited:color_primaries=bt2020:color_trc=smpte2084")&&
+                            g.Contains("hwupload=derive_device=cuda")&&!g.Contains("hwdownload")&&!av.Contains("-pix_fmt")&&
+                            av[av.IndexOf("-fps_mode:v")+1]=="passthrough","HDR10 LUT keeps source cadence and direct GPU signal");
+                    }
+                } finally {Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{hdrRequest});}
+            }
+            Set(m,"VideoCodec","");Set(m,"FieldOrder","");
             // R28b uses the very same production planner and fixture. Test ordinary
             // merged conversion and the actual NVEncC producer binding separately.
             Set(caps,"VulkanP010CudaHevcAvailable",true);
@@ -3944,7 +3972,11 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(g.Contains("[fgsfilm_gpu_video]")== (r28Overlay||r28Expand),"R28 GPU border scope");
                     if(r28Overlay)HdrRequire(g.Contains("[fgsfilm_clock_src]"),"R28 source clocked overlay");
                     if(r28Expand)HdrRequire(!g.Contains("[fgs_expand_input]"),"R28 no CPU Expand");
-                    if(r28Hdr)HdrRequire(av[av.IndexOf("-color_trc")+1]=="bt709"&&av[av.IndexOf("-color_range")+1]=="tv","R28 converted SDR signal");
+                    if(expectRoute=="r28-pq-preserve-lut")
+                        HdrRequire(av[av.IndexOf("-color_trc")+1]=="smpte2084"&&av[av.IndexOf("-color_range")+1]=="tv"&&
+                            g.Contains("colorspace=bt2020nc:range=limited:color_primaries=bt2020:color_trc=smpte2084")&&
+                            !g.Contains("tonemapping=")&&!g.Contains("color_trc=bt709"),"HDR10 PQ LUT signal");
+                    else if(r28Hdr)HdrRequire(av[av.IndexOf("-color_trc")+1]=="bt709"&&av[av.IndexOf("-color_range")+1]=="tv","R28 converted SDR signal");
                     if(r28Resize)HdrRequire(g.Contains("libplacebo=w="),"R28 resize stage");
                 };
                 check(args);

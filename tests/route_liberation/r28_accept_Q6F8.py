@@ -24,6 +24,7 @@ GROUPS = (
     ("pq", ("r28-pq-ai-lut-overlay","r28-pq-ai-lut-overlay-native")),
     ("hlg", ("r28-hlg-ai-lut",)),
 )
+HDR_PRESERVE_GROUPS = (("pq", ("r28-pq-preserve-lut",)),)
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -65,6 +66,7 @@ def validate(route,kind,before,after,sp,dp,name,log):
         raise ValueError("AV1 Main10 output required")
     check_name(route,name)
     want=dict(SDR)
+    if route=="r28-pq-preserve-lut":want.update(color_space="bt2020nc",color_primaries="bt2020",color_transfer="smpte2084")
     if kind=="sdr":want["color_range"]=sm.sdr_grade_range(a)
     if any(b.get(k)!=v for k,v in want.items()):raise ValueError("output color signal differs: "+str(want))
     expand="-expand" in route
@@ -138,11 +140,13 @@ def main():
         default=os.environ.get("FGS_R28_"+k.upper()) if k in ("sdr","pq","hlg") else None
         p.add_argument("--"+k,type=Path,default=Path(default) if default else None)
     p.add_argument("--self-test",action="store_true")
+    p.add_argument("--hdr-preserve-pq",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
-    groups=GROUPS
+    groups=HDR_PRESERVE_GROUPS if a.hdr_preserve_pq else GROUPS
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof","lut")):p.error("runtime paths required")
-    root=a.out.resolve()/("Results_RL_R28_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
+    prefix="Results_AV1_HDR10_LUT_" if a.hdr_preserve_pq else "Results_RL_R28_"
+    root=a.out.resolve()/(prefix+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
     summary={"schema":1,"status":"FAIL","visual":"NOT_RUN","cases":[]};cancel=threading.Event()
     try:
         exe=a.candidate.resolve(strict=True);ffmpeg=a.ffmpeg.resolve(strict=True);ffprobe=ffmpeg.with_name("ffprobe.exe").resolve(strict=True)
@@ -157,6 +161,10 @@ def main():
             if value:
                 tool_path=value if tool=="grav" else value/"NVEncC64.exe"
                 if tool_path.is_file():summary["hashes"][tool]=rb.sha256(tool_path)
+        if a.hdr_preserve_pq:
+            import hdr_preserve_fixture
+            a.pq=hdr_preserve_fixture.produce(ffmpeg,root)
+            summary["mode"]="AV1 PQ HDR10 Preserve GPU LUT"
         sources={};errors={}
         for kind,routes in groups:
             gate=True
@@ -195,6 +203,13 @@ def main():
                         raise ValueError("production path failed: "+(" | ".join(errors_found[-3:]) if errors_found else str(row["process"])))
                     row["media"]=validate(route,kind,before,after,sp,dp,output.name,log)
                     row["grain_headers"]=grain_headers(output,ffmpeg,case,route.endswith("-native"))
+                    if a.hdr_preserve_pq:
+                        if "MDCV=有 CLLI=有" not in log or "source-proven HDR OBU stream" not in log:
+                            raise ValueError("source-proven MDCV and CLLI execution evidence missing")
+                        row["pixel_reference"]=hdr_preserve_fixture.compare(ffmpeg,inp,output,selected_lut,case)
+                        write(case/"pixel_reference.json",row["pixel_reference"])
+                        if any(plane["p95_abs"]>12 for plane in row["pixel_reference"].values()):
+                            raise ValueError("HDR10 encoded flat-patch P95 exceeds 12 code values vs CPU LUT")
                     row["automatic"]="PASS"
                     row["visual"]=review_output(route+" (check LUT color, border geometry, grain, motion and sync)",output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
                     row["status"]="PASS" if row["visual"]=="PASS" else "FAIL"

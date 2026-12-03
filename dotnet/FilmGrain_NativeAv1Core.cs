@@ -180,9 +180,11 @@ namespace FilmGrainStudioPreview
             if(digitalLut&&lutNamingSuffix.Length>0)lutNamingSuffix+=digitalGpuLut?"_G":"_C";
             // R28: metadata grain remains an IVF operation; normalized LUT is a picture effect.
             MediaProbeInfo av1LutMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
-            bool av1GpuLut=av1LutCandidate && !hdrPreserve &&
+            bool av1HdrGpuLut=av1LutCandidate&&hdrPreserve&&!interpolate&&!deinterlace&&
+                filmBorder==null&&!resize.Enabled&&frame.Filter.Length==0&&colorFilter.Length==0;
+            bool av1GpuLut=av1HdrGpuLut || (av1LutCandidate && !hdrPreserve &&
                 colorFilter==resize.Prefix && frame.Filter.Length==0 && resizeBars.Length==0 &&
-                NormalizedLutBorderEligible(av1LutMedia,filmBorder);
+                NormalizedLutBorderEligible(av1LutMedia,filmBorder));
             if(av1LutCandidate&&!av1GpuLut)av1LutRejection=hdrPreserve?"HDR Preserve LUT is not admitted":
                 colorFilter!=resize.Prefix||frame.Filter.Length!=0||resizeBars.Length!=0?"additional picture filters or post-resize bars require the existing path":
                 "Classic Overlay requires a compatible TV-range S4 raw texture";
@@ -270,7 +272,7 @@ namespace FilmGrainStudioPreview
             if (!TryResolveTempRoot(input, state, out tempRoot, out reason)) return false;
             string lutCompatPath = "", lutCompatName = "", lutOpacity = "";
             if (!TryPrepareLut(ffmpeg, state, out lutCompatPath, out lutCompatName, out lutOpacity, out reason)) return false;
-            if(hdrPreserve && !string.IsNullOrEmpty(lutCompatName)) {
+            if(hdrPreserve && !av1HdrGpuLut && !string.IsNullOrEmpty(lutCompatName)) {
                 colorFilter+=HdrColorProcessingCore.Lut(info,EscapeFilterPath(lutCompatName),lutOpacity);
                 lutCompatName=""; // Already applied in the shared HDR prefix; keep the LUT file for execution.
             }
@@ -382,7 +384,9 @@ namespace FilmGrainStudioPreview
                 {TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="AV1 normalized LUT prepared picture boundary changed";return false;}
                 try{File.WriteAllText(lutCompatPath,av1CubeText,Encoding.ASCII);}
                 catch(Exception ex){TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 normalized LUT: "+ex.Message;return false;}
-                filterGraph=NormalizedLutPicture(lutCompatName,av1LutMedia,resize.Prefix,filmBorder!=null&&filmBorder.ExpandGeometry==null);
+                filterGraph=av1HdrGpuLut
+                    ? "[0:v:0]"+G04cLutCore.NormalizedHdr10Filter(lutCompatName)
+                    : NormalizedLutPicture(lutCompatName,av1LutMedia,resize.Prefix,filmBorder!=null&&filmBorder.ExpandGeometry==null);
                 if(filmBorder==null)filterGraph+=G04cLutCore.Direct+"[vout]";
                 else filterGraph+="[fgsfilm_gpu_video]";
             }
@@ -455,7 +459,7 @@ namespace FilmGrainStudioPreview
                 }
             }
             bool hdrStaticStream=hdrPreserve && NvencHdr10StreamCore.HasSourceHdr10(info);
-            bool hdrOrdinaryStream=hdrPreserve && !interpolate && !deinterlace && !resize.Enabled && preprocessing.Length==0 && colorFilter.Length==0 && frame.Filter.Length==0 && string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleAss) && (!grainEnabled||metadataGrain) && NvencHdr10StreamCore.Eligible(info,state);
+            bool hdrOrdinaryStream=hdrPreserve && !interpolate && !deinterlace && !resize.Enabled && preprocessing.Length==0 && colorFilter.Length==0 && frame.Filter.Length==0 && (string.IsNullOrEmpty(lutCompatName)||av1HdrGpuLut) && string.IsNullOrEmpty(subtitleAss) && (!grainEnabled||metadataGrain) && NvencHdr10StreamCore.Eligible(info,state);
             // grav1synth inspect derives model event times from nominal FPS; retain its old clock for the existing HDR ISO-strength fallback.
             bool hdrOrdinaryClock=hdrOrdinaryStream && !(metadataGrain && Eq(state,"FG_AV1_GRAIN_MODE","ISO") && Av1GrainStrengthCore.Read(state)!=100);
             List<string> encode = new List<string>();
@@ -729,7 +733,7 @@ namespace FilmGrainStudioPreview
             if(av1GpuLut)
             {
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+
-                    "[R28 AV1] "+(hdrToSdr?(av1AiLut?"HDR -> SDR workfile -> NVEncC AI 8-bit NUT -> ":"HDR -> SDR existing tone-map boundary -> "):"")+
+                    (av1HdrGpuLut?"[AV1 HDR10 Preserve] ":"[R28 AV1] ")+(hdrToSdr?(av1AiLut?"HDR -> SDR workfile -> NVEncC AI 8-bit NUT -> ":"HDR -> SDR existing tone-map boundary -> "):"")+
                     "GPU Normalized LUT / P010 -> Vulkan -> CUDA -> AV1 NVENC; "+(resize.Enabled?"existing Resize/Crop picture boundary retained.":"no picture readback after LUT.");
                 if(!hdrToSdr&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             }
@@ -757,7 +761,12 @@ namespace FilmGrainStudioPreview
             if(caps==null||!caps.Ready||!caps.Av1Available||!caps.VulkanP010CudaHevcAvailable)return "AV1 NVENC or Vulkan P010 CUDA capability unavailable";
             if(Get(state,"FG_MODE")!="AV1")return "not AV1";
             bool converted=info.IsHdr&&HdrColorProcessingCore.NvencToSdr(info,state);
-            if(!(converted?G06cHdrCore.SourceEligible(info):G04cLutCore.MediaEligible(info)))
+            bool preserve=info.IsHdr&&!converted;
+            if(preserve&&(!NvencHdr10StreamCore.Eligible(info,state)||info.ColorRange!="tv"||
+                info.Width<8||info.Height<8||((info.Width|info.Height)&1)!=0||SharedGrainCore.IsEnabled(state)||
+                state.ContainsKey(ColorGradeCore.OriginalLutKey)))
+                return "HDR Preserve GPU LUT requires standalone TV-range PQ HDR10 with source cadence";
+            if(!preserve&&!(converted?G06cHdrCore.SourceEligible(info):G04cLutCore.MediaEligible(info)))
                 return "source signal or pixel format not admitted: "+info.ColorPrimaries+"/"+info.ColorTransfer+"/"+info.ColorSpace+"/"+info.ColorRange+"/"+info.PixelFormat+" field="+info.FieldOrder;
             if(!G04cLutCore.WantsGpu(state))return "CPU LUT explicitly selected";
             if(Get(state,"FG_LUT_PATH")==""||NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH"))<=0)return "LUT missing or disabled";

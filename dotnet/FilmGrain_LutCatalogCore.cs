@@ -441,10 +441,21 @@ namespace FilmGrainStudioPreview
         }
         internal static string NormalizedFilter(string simpleName,MediaProbeInfo m)
         {
+            string signal=SignalFor(m);
+            return NormalizedFilterForSignal(simpleName,LutSignal(m),
+                (HasDefaults(m)||FilmBorderEncodingCore.ExpandSdr601ColorEligible(m))?signal+",":"",","+signal+",setpts=PTS-STARTPTS");
+        }
+        internal static string NormalizedHdr10Filter(string simpleName)
+        {
+            const string signal="setparams=range=limited:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc";
+            return NormalizedFilterForSignal(simpleName,new MediaProbeInfo {ColorRange="tv",ColorSpace="bt2020nc",
+                ColorPrimaries="bt2020",ColorTransfer="smpte2084"},signal+",","");
+        }
+        private static string NormalizedFilterForSignal(string simpleName,MediaProbeInfo signal,string prefix,string pictureSuffix)
+        {
             if(string.IsNullOrEmpty(simpleName)||simpleName.IndexOfAny(new[]{'\\','/',':','\'','[',']',',',';','\r','\n'})>=0)
                 throw new ArgumentException("G04c requires a staged relative CUBE name.");
-            var signal=LutSignal(m);
-            return ((HasDefaults(m)||FilmBorderEncodingCore.ExpandSdr601ColorEligible(m))?SignalFor(m)+",":"")+"format=p010le,"+SignalFor(m)+",setpts=PTS-STARTPTS,hwupload,libplacebo=lut="+simpleName+
+            return prefix+"format=p010le"+pictureSuffix+",hwupload,libplacebo=lut="+simpleName+
                 ":lut_type=normalized:format=p010le:colorspace="+signal.ColorSpace+":range="+(signal.ColorRange=="pc"?"full":"limited")+
                 ":color_primaries="+signal.ColorPrimaries+":color_trc="+signal.ColorTransfer+":peak_detect=0:dithering=none";
         }
