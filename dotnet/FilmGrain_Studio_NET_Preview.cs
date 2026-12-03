@@ -107,8 +107,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.1.19";
-        internal const string FileReleaseVersion = "5.1.19.0";
+        internal const string ReleaseVersion = "5.1.20";
+        internal const string FileReleaseVersion = "5.1.20.0";
         internal const string BuildLabel = "Stable";
         [STAThread]
         private static void Main(string[] args)
@@ -374,7 +374,6 @@ namespace FilmGrainStudioPreview
         private CapabilityRefresh refreshQueued, refreshInProgress;
         private string hardwareActiveKey, hardwareAppliedKey;
         private bool hardwareForceQueued;
-        private int previousSvpSelection;
         private BridgeTaskCoordinator bridgeTaskCoordinator;
         private HardwareCapabilityCore hardwareCapabilityCore;
         private HardwareCapabilitySnapshot hardwareCaps;
@@ -1066,16 +1065,16 @@ namespace FilmGrainStudioPreview
             interp.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
             interp.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkInterpolation = Check(lang.T("encode.enable"), false); chkInterpolation.Dock = DockStyle.Fill;
-            cmbInterpolationMode = Combo(new string[] { "OpenSVP · " + lang.T("interp.smooth") + " · HDR", "OpenSVP · " + UiText("平衡", lang.T("interp.adaptive")) + " · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "NVEncC FRUC" }, 0);
+            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "NVEncC FRUC" }, 0);
             cmbInterpolationMode.Dock = DockStyle.Fill;
             cmbInterpolationMode.DrawMode = DrawMode.OwnerDrawFixed;
             cmbInterpolationMode.DrawItem += delegate(object sender, DrawItemEventArgs e)
             {
                 if (e.Index < 0) return;
                 e.DrawBackground();
-                bool disabled = e.Index == 2 && ((hardwareDetectionInProgress && !hardwareCapsReady) || hardwareCaps == null || !hardwareCaps.FrucReady || !hardwareCaps.FrucAvailable);
+                bool disabled = e.Index == 1 && ((hardwareDetectionInProgress && !hardwareCapsReady) || hardwareCaps == null || !hardwareCaps.FrucReady || !hardwareCaps.FrucAvailable);
                 TextRenderer.DrawText(e.Graphics, Convert.ToString(cmbInterpolationMode.Items[e.Index]), e.Font,
-                    e.Bounds, (disabled || (e.Index>=3 && NvencOptionReason(NvencInterpolationCore.StoredIndex(e.Index)).Length>0)) ? SystemColors.GrayText : e.ForeColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                    e.Bounds, (disabled || (e.Index>=2 && NvencOptionReason(NvencInterpolationCore.StoredIndex(e.Index)).Length>0)) ? SystemColors.GrayText : e.ForeColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                 e.DrawFocusRectangle();
             };
             cmbInterpolationMode.DropDown += delegate { BeginNvencInspection(); };
@@ -1086,24 +1085,22 @@ namespace FilmGrainStudioPreview
             cmbInterpolationFps.TextChanged += delegate { if(restoringFileEditor)return; if (config.Get("INTERPOLATION_TARGET_FPS") != cmbInterpolationFps.Text.Trim()) try { config.Save(new Dictionary<string,string> { { "INTERPOLATION_TARGET_FPS", cmbInterpolationFps.Text.Trim() } }); } catch { } UpdateMediaDrivenUi(GetSelectedMediaInfo()); UpdateBitrateDisplays(); };
             cmbInterpolationMode.SelectedIndexChanged += delegate { if(restoringFileEditor)return;
                 if (updatingFrucUi) return;
-                if(cmbInterpolationMode.SelectedIndex>=3) {
+                if(cmbInterpolationMode.SelectedIndex>=2) {
                     string unavailable=NvencOptionReason(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));
-                    if(unavailable.Length>0) {BeginNvencInspection();FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);cmbInterpolationMode.SelectedIndex=previousSvpSelection;return;}
+                    if(unavailable.Length>0) {BeginNvencInspection();FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);cmbInterpolationMode.SelectedIndex=0;return;}
                 }
-                if (cmbInterpolationMode.SelectedIndex == 2 &&
+                if (cmbInterpolationMode.SelectedIndex == 1 &&
                     ((hardwareDetectionInProgress && !hardwareCapsReady) || hardwareCaps == null || !hardwareCaps.FrucReady || !hardwareCaps.FrucAvailable))
                 {
                     FgsMessageBox.Show(this, FrucUiReason(), Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    cmbInterpolationMode.SelectedIndex = previousSvpSelection;
+                    cmbInterpolationMode.SelectedIndex = 0;
                     return;
                 }
-                if (cmbInterpolationMode.SelectedIndex >= 0 && cmbInterpolationMode.SelectedIndex < 2)
-                    previousSvpSelection = cmbInterpolationMode.SelectedIndex;
                 if (chkInterpolation.Checked) UpdateMediaDrivenUi(GetSelectedMediaInfo());
             };
             chkInterpolation.CheckedChanged += delegate { if(restoringFileEditor)return;
                 if (chkInterpolation.Checked && cmbDeint != null && cmbDeint.SelectedIndex != 0) cmbDeint.SelectedIndex = 0;
-                if (chkInterpolation.Checked && cmbInterpolationMode.SelectedIndex < 2 && (setupTestMode || (!File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", ".venv", "Scripts", "vspipe.exe")) && !AllInputsBypassOpenSvp())))
+                if (chkInterpolation.Checked && cmbInterpolationMode.SelectedIndex == 0 && (setupTestMode || (!File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", ".venv", "Scripts", "vspipe.exe")) && !AllInputsBypassOpenSvp())))
                 {
                     chkInterpolation.Checked = false;
                     if (FgsMessageBox.Show(this,
@@ -3461,7 +3458,7 @@ namespace FilmGrainStudioPreview
                     hardwareCaps.FrucFailureKind == "CONFIG" ? UiText(" · 不可用：参数无效", " · unavailable: invalid parameters") :
                     UiText(" · 不可用：预检失败", " · unavailable: preflight");
             updatingFrucUi = true;
-            try { cmbInterpolationMode.Items[2] = label; }
+            try { cmbInterpolationMode.Items[1] = label; }
             finally { updatingFrucUi = false; }
             cmbInterpolationMode.Invalidate();
             if (lutToolTip != null) lutToolTip.SetToolTip(cmbInterpolationMode, FrucToolTipText());
@@ -3672,7 +3669,7 @@ namespace FilmGrainStudioPreview
             }
 
             bool noReencode = cmbCodec != null && cmbCodec.SelectedIndex == 4;
-            if (!noReencode && chkInterpolation.Checked && cmbInterpolationMode.SelectedIndex == 2 &&
+            if (!noReencode && chkInterpolation.Checked && cmbInterpolationMode.SelectedIndex == 1 &&
                 (hardwareCaps == null || !hardwareCaps.FrucReady || !hardwareCaps.FrucAvailable))
             { FgsMessageBox.Show(this, FrucUiReason(), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             List<string> inputs = new List<string>();
@@ -4482,9 +4479,9 @@ namespace FilmGrainStudioPreview
                 bool color = StudioColorEnabled();
                 bool lut = IsLutEffectEnabled() && !string.IsNullOrWhiteSpace(selectedLutPath);
                 bool interpolate = chkInterpolation != null && chkInterpolation.Checked && !noReencode;
-                bool fruc = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex == 2;
-                bool svpHdr = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex < 2;
-                bool nvenc = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex >= 3;
+                bool fruc = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex == 1;
+                bool svpHdr = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex == 0;
+                bool nvenc = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex >= 2;
                 string policy = config.Get("HDR_POLICY").ToUpperInvariant();
                 if (policy != "PRESERVE" && policy != "SDR") policy = "AUTO";
                 string routeNotice="";

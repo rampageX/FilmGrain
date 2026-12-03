@@ -972,6 +972,11 @@ namespace FilmGrainStudioPreview
                 audioPage.Controls.AddRange(new Control[]{new ThemeLabel{Text=UiText("所有编码方式共用","Shared by all encoders"),Location=new Point(28,12),Size=new Size(650,24),Font=UiFont(9f,FontStyle.Bold)},new ThemeLabel{Text=UiText("音频处理","Audio policy"),Location=new Point(28,46),Size=new Size(155,24)},audioMode,new ThemeLabel{Text=UiText("AAC 音频码率","AAC bitrate"),Location=new Point(28,84),Size=new Size(155,24)},audioRate,new ThemeLabel{Name="AUDIO_INFO",Text=UiText("复制音轨不使用 AAC 码率设置。","Copied tracks ignore AAC bitrate."),Location=new Point(28,120),Size=new Size(650,36),ForeColor=ColorMuted}});
                 encodingTip.SetToolTip(audioMode,UiText("FGS 推荐：跟随容器；MP4 按原有兼容策略处理，MKV 保留音轨。智能模式复制兼容音轨，否则转 AAC。全部复制遇到不兼容时停止。","FGS default: follow container. Smart copies compatible tracks, otherwise AAC. Copy-all stops on incompatibility."));
                 encodingTip.SetToolTip(audioRate,UiText("默认 256 kbps。仅对转 AAC 的音轨生效，复制不升码率。接近源：先用音轨码率，缺失时最多读取128个音频包估算；仍未知按声道回退（单声道64、双声道128、多声道384k）。不代表跨编码器同等音质。","Default 256 kbps; encoded AAC tracks only. Near-source uses track metadata or up to 128 audio packets, then channel fallback: mono64/stereo128/multichannel384k."));
+                Label svpPresetLabel = new ThemeLabel { Text=UiText("总体预设","Overall preset") };
+                ComboBox svpPreset = new ThemeComboBox { Name="SVP_PRESET", DropDownStyle=ComboBoxStyle.DropDownList };
+                svpPreset.Items.AddRange(new object[]{UiText("平滑","Smooth"),UiText("平衡","Balanced")});
+                svpPreset.SelectedIndex=config.Get("SVP_PRESET")=="BALANCED"?1:0;
+                interp.Controls.AddRange(new Control[]{svpPresetLabel,svpPreset});
                 Label algoLabel = new ThemeLabel(); algoLabel.Text = UiText("插帧算法", "SmoothFps Algo"); algoLabel.Location = new Point(18, 18); algoLabel.Size = new Size(150, 24); interp.Controls.Add(algoLabel);
                 ComboBox algo = new ThemeComboBox(); algo.DropDownStyle = ComboBoxStyle.DropDownList; algo.Location = new Point(180, 14); algo.Size = new Size(150, 26);
                 foreach (string item in new string[] { "1", "2", "11", "13", "21", "22", "23" }) algo.Items.Add(item);
@@ -989,6 +994,18 @@ namespace FilmGrainStudioPreview
                 ComboBox svpTuning = new ThemeComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(180, 158), Size = new Size(150, 26) };
                 svpTuning.Items.AddRange(new object[] { "FGS", "weak", "film", "smooth", "animation" });
                 svpTuning.SelectedItem = config.Get("SVP_TUNING"); if (svpTuning.SelectedIndex < 0) svpTuning.SelectedIndex = 0; interp.Controls.Add(svpTuning);
+                EventHandler updateSvpPresetTip=delegate {
+                    string scene=svpPreset.SelectedIndex==1?"scene:{blend:false,mode:3}":
+                        (string)svpTuning.SelectedItem=="weak"?"scene:{blend:true,mode:0,limits:{blocks:50}}":"scene:{blend:false,mode:0}";
+                    string tip=UiText("选择场景处理模式，其余高级设置两档共用。","Selects scene handling. Both presets share the other advanced settings.")+
+                        Environment.NewLine+"SmoothFps: algo="+algo.SelectedItem+", "+scene;
+                    svpPreset.AccessibleDescription=tip;
+                    interpTips.SetToolTip(svpPreset,tip);interpTips.SetToolTip(svpPresetLabel,tip);
+                };
+                svpPreset.SelectedIndexChanged+=updateSvpPresetTip;
+                svpTuning.SelectedIndexChanged+=updateSvpPresetTip;
+                algo.SelectedIndexChanged+=updateSvpPresetTip;
+                updateSvpPresetTip(null,EventArgs.Empty);
                 Label blockLabel = new ThemeLabel { Text = UiText("分块大小", "Block size"), Location = new Point(18, 198), Size = new Size(160, 24) }; interp.Controls.Add(blockLabel);
                 ComboBox svpBlock = new ThemeComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(180, 194), Size = new Size(150, 26) };
                 svpBlock.Items.AddRange(new object[] { "auto", "8", "16", "32" });
@@ -1199,7 +1216,7 @@ namespace FilmGrainStudioPreview
                     updateSvp.Visible = rebuildSvp.Visible = quickScope == null && tabs.SelectedTab == interp;
                 };
                 tabs.SelectedIndexChanged += updateAdvancedActions; updateAdvancedActions(null, EventArgs.Empty);
-                Action resetSvp=delegate { svpSpeed.SelectedIndex=0;svpTuning.SelectedIndex=0;svpBlock.SelectedIndex=0;svpHdrBackend.SelectedIndex=0;algo.SelectedItem="13";analyse.SelectedIndex=0;mask.Value=100;svpFast.Checked=false;svpLean.Checked=false;dedup.Value=0;still.Checked=false;stillLimit.Value=4.5m;stillEdge.Value=5;stillTolerance.Value=30;peel.Checked=false;peelLimit.Value=6; };
+                Action resetSvp=delegate { svpPreset.SelectedIndex=0;svpSpeed.SelectedIndex=0;svpTuning.SelectedIndex=0;svpBlock.SelectedIndex=0;svpHdrBackend.SelectedIndex=0;algo.SelectedItem="13";analyse.SelectedIndex=0;mask.Value=100;svpFast.Checked=false;svpLean.Checked=false;dedup.Value=0;still.Checked=false;stillLimit.Value=4.5m;stillEdge.Value=5;stillTolerance.Value=30;peel.Checked=false;peelLimit.Value=6; };
                 Action resetFruc=delegate {frucPerf.SelectedIndex=1;frucGrid.SelectedIndex=0;};
                 Action resetAi=delegate {aiMode.SelectedIndex=1;};
                 Action resetHdr=delegate {
@@ -1261,6 +1278,7 @@ namespace FilmGrainStudioPreview
                     field.Location=new Point(x+166,y);field.Size=new Size(150,24);
                     label.TabStop=false;((Label)label).TextAlign=ContentAlignment.MiddleLeft;
                 };
+                interpRow(svpPresetLabel,svpPreset,18,38);
                 interpRow(algoLabel,algo,18,38);
                 interpRow(analyseLabel,analyse,18,62);
                 interpRow(maskLabel,mask,18,86);
@@ -1274,13 +1292,15 @@ namespace FilmGrainStudioPreview
                 interpRow(stillLimitLabel,stillLimit,18,278);
                 interpRow(stillEdgeLabel,stillEdge,18,302);
                 interpRow(stillToleranceLabel,stillTolerance,18,326);
-                peel.Location=new Point(18,350);peel.Size=new Size(326,24);
-                interpRow(peelLimitLabel,peelLimit,18,374);
+                peel.Location=new Point(386,260);peel.Size=new Size(326,24);
+                interpRow(peelLimitLabel,peelLimit,386,284);
                 interpRow(frucPerfLabel,frucPerf,386,38);
                 interpRow(frucGridLabel,frucGrid,386,68);
                 interpRow(aiModeLabel,aiMode,386,144);
                 interpRow(svpHdrBackendLabel,svpHdrBackend,386,222);
-                Control[] interpOrder={algo,analyse,mask,svpSpeed,svpTuning,svpBlock,svpFast,svpLean,dedup,still,stillLimit,stillEdge,stillTolerance,peel,peelLimit,frucPerf,frucGrid,aiMode,svpHdrBackend};
+                foreach(Control field in new Control[]{algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance})
+                    field.Top+=24;
+                Control[] interpOrder={svpPreset,algo,analyse,mask,svpSpeed,svpTuning,svpBlock,svpFast,svpLean,dedup,still,stillLimit,stillEdge,stillTolerance,peel,peelLimit,frucPerf,frucGrid,aiMode,svpHdrBackend};
                 for(int i=0;i<interpOrder.Length;i++){interpOrder[i].TabIndex=i;if(interpOrder[i].Name.Length==0)interpOrder[i].Name="INTERP_"+i.ToString(CultureInfo.InvariantCulture);}
                 string extraHelp=UiText("默认关闭。仅 OpenSVPFlow 生效；Still / Peel 需要 GPU 和支持这些选项的插件。隔行旁路及其它插帧引擎不使用这些选项。","Off by default. OpenSVPFlow only; Still / Peel require GPU and compatible plugins. Not used by interlaced bypass or other engines.");
                 setInterpTip(dedup,dedupLabel,interpTips.GetToolTip(dedup)+"\n"+UiText("0 = 关闭，建议从 0.5 开始。","0 = off; start at 0.5.")+"\n"+extraHelp);
@@ -1307,6 +1327,7 @@ namespace FilmGrainStudioPreview
                         updates["MP4_FASTSTART"] = otherFaststart.Checked ? "true" : "false";
                         updates["OUTPUT_PREVIEW_AUTO_OPEN"] = otherAutoPreview.Checked ? "true" : "false";
                     }
+                    updates["SVP_PRESET"] = svpPreset.SelectedIndex==1?"BALANCED":"SMOOTH";
                     updates["SVP_ALGO"] = Convert.ToString(algo.SelectedItem, CultureInfo.InvariantCulture);
                     updates["SVP_ANALYSE"] = analyse.SelectedIndex == 1 ? "BASE" : "ENCODEGUI";
                     updates["SVP_MASK_AREA"] = ((int)mask.Value).ToString(CultureInfo.InvariantCulture);
@@ -1356,14 +1377,14 @@ namespace FilmGrainStudioPreview
                 Panel quickSurface=null;
                 if(quickScope!=null) {
                     int width=quickScope=="HDR"?558:356;
-                    int bodyHeight=quickScope=="SVP"?430:quickScope=="FRUC"?92:quickScope=="HDR"?98+toneEditor.Height:quickScope=="NVENC_AI"?64:82;
+                    int bodyHeight=quickScope=="SVP"?454:quickScope=="FRUC"?92:quickScope=="HDR"?98+toneEditor.Height:quickScope=="NVENC_AI"?64:82;
                     quickSurface=new Panel {Name="PROCESSING_QUICK_SURFACE",Location=Point.Empty,Size=new Size(width,bodyHeight)};
                     quickSurface.SuspendLayout();
                     dlg.Name="PROCESSING_QUICK_DIALOG";
                     string title=quickScope=="HDR"?"HDR":quickScope=="SVP"?"OpenSVPFlow":quickScope=="FRUC"?"FRUC Vulkan":quickScope=="NVENC_AI"?"NVEncC AI":"NVEncC FRUC";
                     dlg.Text=title+UiText(" 高级设置"," advanced settings");
                     Control[] fields;
-                    if(quickScope=="SVP")fields=new Control[]{algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance,peel,peelLimitLabel,peelLimit,svpHdrBackendLabel,svpHdrBackend};
+                    if(quickScope=="SVP")fields=new Control[]{svpPresetLabel,svpPreset,algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance,peel,peelLimitLabel,peelLimit,svpHdrBackendLabel,svpHdrBackend};
                     else if(quickScope=="FRUC")fields=new Control[]{frucPerfLabel,frucPerf,frucGridLabel,frucGrid};
                     else if(quickScope=="NVENC_AI")fields=new Control[]{aiModeLabel,aiMode};
                     else if(quickScope=="HDR")fields=new Control[]{hdrLabel,hdrPolicy,toneLabel,tone,toneEditor};
@@ -1372,7 +1393,11 @@ namespace FilmGrainStudioPreview
                         if(quickScope=="SVP")field.Location=new Point(field.Left+2,field.Top-22);
                         quickSurface.Controls.Add(field);
                     }
-                    if(quickScope=="SVP")interpRow(svpHdrBackendLabel,svpHdrBackend,20,390);
+                    if(quickScope=="SVP") {
+                        peel.Location=new Point(20,352);
+                        interpRow(peelLimitLabel,peelLimit,20,376);
+                        interpRow(svpHdrBackendLabel,svpHdrBackend,20,414);
+                    }
                     if(quickScope=="FRUC") {interpRow(frucPerfLabel,frucPerf,20,16);interpRow(frucGridLabel,frucGrid,20,46);}
                     if(quickScope=="NVENC_AI")interpRow(aiModeLabel,aiMode,20,16);
                     if(quickScope=="HDR") {

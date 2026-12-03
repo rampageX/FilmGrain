@@ -956,7 +956,8 @@ namespace FilmGrainStudioPreview
                 state["FG_GRAIN_ENABLED"]=IsGrainEnabled()?"1":"0";
                 state["FG_DEINTERLACE"]=cmbDeint==null||cmbDeint.SelectedIndex==0||chkInterpolation.Checked?"AUTO":"OFF";
                 bool interpolating=chkInterpolation.Checked&&!media.IsInterlaced;
-                bool supportedProducer=interpolating && (cmbInterpolationMode.SelectedIndex==0 || cmbInterpolationMode.SelectedIndex==1 || cmbInterpolationMode.SelectedIndex==3);
+                int producer=NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex);
+                bool supportedProducer=interpolating && (producer==0 || producer==4);
                 if(IsGrainEnabled()){
                     state["FG_GRAIN_ENGINE"]=!ParameterGrainSelected()&&CurrentGrainMode()==1?"NATIVE":"PROCEDURAL";
                     state["FG_INTERPOLATION_ENGINE"]=NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));

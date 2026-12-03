@@ -846,7 +846,7 @@ namespace FilmGrainStudioPreview
                 string checkedFile=ValidateWorkfile(ffprobe,workfile,original);
                 var time=SharedFrucCore.ProbeTimeline(ffprobe,source);
                 stage.DirectArguments=SharedFrucCore.JoinArguments(BuildPipeTimeline(frozen,source,time.CommonOrigin,time.VideoDelay));
-                return checkedFile+"\n[HDR→SDR→SVP timeline] source_common="+Number(time.CommonOrigin)+" video_delay="+Number(time.VideoDelay)+"; video from SDR workfile/Y4M, audio/subtitles from original input";
+                return checkedFile+"\n[HDR→SDR→SVP timeline] source_common="+Number(time.CommonOrigin)+" video_delay="+Number(time.VideoDelay)+"; video pipe from SDR workfile, audio/subtitles from original input";
             };
         }
         internal static List<string> UseOriginalPipeAudio(IList<string> original,string workfile,string source)

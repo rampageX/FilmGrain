@@ -54,7 +54,8 @@ def validate(kind, before, after, source_packets, output_packets, name, log):
     return dict(evidence, signal="PASS", geometry="PASS", naming="PASS")
 
 
-def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row):
+def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row, *,
+             route=ROUTE, preflight="[RL R19] preflight PASS:", validator=validate, lut=None, review_label=None):
     ffprobe = ffmpeg.with_name("ffprobe.exe")
     # Keep the original container and timestamps while encoding into an isolated workspace.
     if not source.is_file():
@@ -72,9 +73,15 @@ def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row):
         raise ValueError("Isolated input hash differs")
     args = [rb.powershell_path(), "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass",
             "-File", rb.HERE / "Run_R17Adapter.ps1", "-Exe", exe, "-Root", workspace,
-            "-InputFile", test_input, "-Ffmpeg", ffmpeg, "-Plate", plate,
-            "-SvpRoot", svp, "-ExpectRoute", ROUTE]
-    print(f"Running {kind}: HDR OpenSVPFlow 2x, Grain Plate, GPU Expand Canvas", flush=True)
+            "-InputFile", test_input, "-Ffmpeg", ffmpeg,
+            "-ExpectRoute", route]
+    if plate is not None:
+        args.extend(("-Plate", plate))
+    if lut is not None:
+        args.extend(("-Lut", lut))
+    if svp is not None:
+        args.extend(("-SvpRoot", svp))
+    print(f"Running {kind}: {route}", flush=True)
     log_path = folder / "runtime.log"
     row["process"] = rb.run_process(args, folder, log_path, 800, cancel)
     log = log_path.read_text(encoding="utf-8", errors="replace")
@@ -86,12 +93,12 @@ def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row):
         write(folder / "output_probe.json", after)
         write(folder / "output_packets.json", output_packets)
     if (row["process"]["status"] != "PASS" or len(outputs) != 1 or
-            "[RL R19] preflight PASS:" not in log or
-            f"[RL R17] actual prepared graph PASS: {ROUTE}" not in log):
+            preflight not in log or
+            f"[RL R17] actual prepared graph PASS: {route}" not in log):
         raise ValueError("Required production route did not complete. See runtime.log.")
-    row["media"] = validate(kind, before, after, source_packets, output_packets, output.name, log)
+    row["media"] = validator(kind, before, after, source_packets, output_packets, output.name, log)
     row["automatic"] = "PASS"
-    row["visual"] = review_output(kind + " HDR (picture, border, grain, motion and sync)", output,
+    row["visual"] = review_output(review_label or kind + " HDR (picture, border, grain, motion and sync)", output,
                                   opener=strict_open if os.name == "nt" else None, confirm=yes_no)
     row["status"] = "PASS" if row["visual"] == "PASS" else "FAIL"
 

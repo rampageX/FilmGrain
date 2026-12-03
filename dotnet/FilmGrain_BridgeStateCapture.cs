@@ -119,7 +119,7 @@ namespace FilmGrainStudioPreview
             snapshot.FrucFfmpegPath = snapshot.FrucUseMainFfmpeg ? "" : config.Get("FRUC_FFMPEG_PATH");
             snapshot.SvpAlgo = config.Get("SVP_ALGO");
             snapshot.SvpAnalyse = config.Get("SVP_ANALYSE");
-            snapshot.SvpSceneMode = cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex == 1 ? "3" : "0";
+            snapshot.SvpSceneMode = config.Get("SVP_PRESET")=="BALANCED" ? "3" : "0";
             snapshot.SvpMaskArea = config.Get("SVP_MASK_AREA");
             snapshot.SvpSpeed = config.Get("SVP_SPEED");
             snapshot.SvpTuning = config.Get("SVP_TUNING");
@@ -356,7 +356,11 @@ namespace FilmGrainStudioPreview
                 object control=EditorField(name).GetValue(this);
                 var combo=control as ComboBox;var check=control as CheckBox;var track=control as TrackBar;var text=control as MaskedTextBox;
                 if(name=="cmbFps")result.Controls[name]=ordinaryFpsIndex.ToString(CultureInfo.InvariantCulture);
-                else if(combo!=null) result.Controls[name]=combo.DropDownStyle==ComboBoxStyle.DropDownList?(name=="cmbInterpolationMode"?NvencInterpolationCore.StoredIndex(combo.SelectedIndex):combo.SelectedIndex).ToString(CultureInfo.InvariantCulture):combo.Text;
+                else if(name=="cmbInterpolationMode") {
+                    int engine=NvencInterpolationCore.StoredIndex(combo.SelectedIndex);
+                    result.Controls[name]=(engine==0&&config.Get("SVP_PRESET")=="BALANCED"?1:engine).ToString(CultureInfo.InvariantCulture);
+                }
+                else if(combo!=null) result.Controls[name]=combo.DropDownStyle==ComboBoxStyle.DropDownList?combo.SelectedIndex.ToString(CultureInfo.InvariantCulture):combo.Text;
                 else if(check!=null)result.Controls[name]=check.Checked?"1":"0";
                 else if(track!=null)result.Controls[name]=track.Value.ToString(CultureInfo.InvariantCulture);
                 else if(text!=null)result.Controls[name]=text.Text;
@@ -371,6 +375,8 @@ namespace FilmGrainStudioPreview
         {
             FileEditorSettings value=source.Copy();restoringFileEditor=true;SuspendLayout();
             try {
+                string interpolation=value.Controls["cmbInterpolationMode"];
+                if(interpolation=="0"||interpolation=="1")value.Config["SVP_PRESET"]=interpolation=="1"?"BALANCED":"SMOOTH";
                 config.UseTaskValues(taskOverlay?value.Config:null);
                 if(chkGpuDecode!=null)chkGpuDecode.Checked=config.GetBool("GPU_DECODE");
                 if(fileCopyFastMenu!=null)fileCopyFastMenu.Checked=config.Get("AV1_COPY_FAST")!="false";

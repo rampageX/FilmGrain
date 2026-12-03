@@ -389,7 +389,9 @@ namespace FilmGrainStudioPreview
                     !resize.Enabled && frame.Filter.Length==0 && string.IsNullOrEmpty(colorFilter) &&
                     string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) && pixelPercent==100 &&
                     caps.VulkanP010CudaHevcAvailable;
-                bool r11PlateClock=temporalPlate || (filmBorder!=null && plateMode && !interpolate &&
+                bool hdrAiPlateOverlay=filmBorder!=null && !expand && plateMode && hdrPreserve && svp &&
+                    Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI") && Get(state,"FG_NVENC_VFG_HDR10")=="1" && pixelPercent==100;
+                bool r11PlateClock=temporalPlate || hdrAiPlateOverlay || (filmBorder!=null && plateMode && !interpolate &&
                     !deinterlace && !info.IsInterlaced && (!hdrToSdr || (expand && filmBorder.SdrFromHdr)) && pixelPercent==100);
                 if(expand)
                 {
@@ -426,7 +428,8 @@ namespace FilmGrainStudioPreview
                 bool s4PlateGeometry = s4SdrPlate &&
                     (resize.Enabled || (cropAfterGrain && ((frame.ContentX | frame.ContentY) & 1) == 0)) &&
                     FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth, frame.ActiveHeight);
-                bool s4HdrGrade = hdrPreserve && (plateMode || (expand && !grainEnabled)) && !interpolate && !string.IsNullOrEmpty(colorFilter);
+                bool s4HdrGrade = hdrPreserve && (plateMode || (expand && !grainEnabled)) &&
+                    (!interpolate || hdrAiPlateOverlay) && !string.IsNullOrEmpty(colorFilter);
                 bool expandGeometryChanged=expand && (resize.Enabled || frame.Filter.Length!=0);
                 bool expandPlainSdr=expand && !info.IsHdr && !grainEnabled;
                 bool expandHdrSdr=expand && filmBorder.SdrFromHdr;
@@ -506,7 +509,7 @@ namespace FilmGrainStudioPreview
                     (!string.IsNullOrEmpty(colorFilter)||!string.IsNullOrEmpty(lutCompatName)) &&
                     (string.IsNullOrEmpty(lutCompatName)||Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
-                    ((hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4SourceCpuPlate || s4PlateSubtitle || r17ClassicPicture || temporalPlate) &&
+                    ((hdrPreserve || (fgb02 && (!info.IsHdr || filmBorder.SdrAiOverlay && caps.VulkanP010CudaHevcAvailable)) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4SourceCpuPlate || s4PlateSubtitle || r17ClassicPicture || temporalPlate) &&
                     (!expandTemporal || !plateMode || temporalPlate) &&
                     ((!h264 || s4SdrPlate) || expandPlainSdr) && (!interpolate || fgb02) &&
                     (!grainEnabled || plateMode || s4DigitalExpand) && durationSeconds > 0.0 && (!info.IsInterlaced || (expandTemporal && deinterlace)) &&
@@ -568,7 +571,7 @@ namespace FilmGrainStudioPreview
                     }
                     filmBorder.GpuInputIndex = filmInputIndex;
                     filmBorder.GpuClockGated = !expand && (!grainEnabled || r11PlateClock);
-                    filmBorder.GpuSourceClockTexture = r17ClassicPicture;
+                    filmBorder.GpuSourceClockTexture = r17ClassicPicture || hdrAiPlateOverlay || filmBorder.SdrAiOverlay;
                     // R17e candidate: only the previously unaccepted Bob+Plate dynamic route.
                     filmBorder.ExpandBobReclock = temporalPlate && deinterlace && !interpolate && filmBorder.Dynamic;
                     // R13e: dynamic artwork must not inherit the blend EOF status.
@@ -1123,11 +1126,13 @@ namespace FilmGrainStudioPreview
                 if(info.IsHdr && info.IsInterlaced && !deinterlace)request.ExecutionNotice="[Native .NET] 反交错 OFF：沿用不反交错的逐帧处理，不启用 bob/光流或双倍场率；不保证隔行编码标记。 / Deinterlace OFF: frame processing without bob/interpolation; no interlaced-encoding flags are added.";
             if (fgsimMode) FgsimTextureCore.AttachVerifiedDevice(request, fgsimHook, hdrPreserve);
             HdrColorProcessingCore.Notice(request,info,state,hdrPreserve);
-            if (filmBorder != null && filmBorder.SdrFromHdr)
+            if (filmBorder != null && filmBorder.SdrAiOverlay)
+                request.ExecutionNotice=(request.ExecutionNotice??"")+" [HDR -> SDR] BT.709 TV 10-bit tone map -> NVEncC AI SDR 8-bit -> S4 Overlay -> HEVC NVENC Main10.";
+            else if (filmBorder != null && filmBorder.SdrFromHdr)
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     (expand?" [RL-R13] HDR -> BT.709 TV SDR -> S4 Expand Canvas / Vulkan -> CUDA.":" [RL-R02d] HDR -> BT.709 TV SDR -> software Overlay border; HDR GPU border is not selected.");
             else if (temporalPlate && hdrPreserve && s4GpuBorder)
-                request.ExecutionNotice=(request.ExecutionNotice??"")+" [HDR] OpenSVPFlow -> Grain Plate -> GPU Expand Canvas -> HEVC NVENC / HDR preserved.";
+                request.ExecutionNotice=(request.ExecutionNotice??"")+" [HDR] "+(NvencInterpolationCore.Enabled(state)?"NVEncC AI":"OpenSVPFlow")+" -> Grain Plate -> GPU Expand Canvas -> HEVC NVENC / HDR preserved.";
             else if (filmBorder!=null && filmBorder.SdrAiFullRangeOutput)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+" [RL-R02i] PC SDR -> TV normalization before NVEncC AI -> S4 Full Range Overlay -> CUDA.";
             else if (filmBorder!=null && filmBorder.HdrFullRange)
@@ -2452,7 +2457,7 @@ vec4 hook() {
             internal string FileSuffix = "";
             internal string MoveX=FilmBorderMotionCore.MoveX,MoveY=FilmBorderMotionCore.MoveY;
             internal string HdrTransfer = "";
-            internal bool SdrFromHdr;
+            internal bool SdrFromHdr,SdrAiOverlay;
             internal bool R18Av1;
             internal bool HdrFullRange;
             internal bool SdrAiFullRangeOutput;
@@ -2644,7 +2649,7 @@ vec4 hook() {
                 (!SharedGrainCore.IsEnabled(state)&&Read(state,"FG_MODE")=="HEVC"));}
 
         internal const string TemporalExpandRequirement =
-            "Temporal Expand Canvas requires HEVC NVENC: BT.709 TV SDR no-grain supported producers or plain Grain Plate with SVP/NVEncC AI/automatic bob; BT.601 TV SDR no-grain automatic bob and supported effects; or limited-range PQ/HLG HDR Preserve with high-depth OpenSVPFlow and plain Grain Plate.";
+            "Temporal Expand Canvas requires HEVC NVENC: BT.709 TV SDR no-grain supported producers or plain Grain Plate with SVP/NVEncC AI/automatic bob; BT.601 TV SDR no-grain automatic bob and supported effects; or limited-range PQ/HLG HDR Preserve with high-depth OpenSVPFlow or 10-bit NVEncC AI and plain Grain Plate.";
 
         // Reuse the SDR bob/SVP picture and the HDR high-depth SVP picture with the same Plate and Expand clock.
         internal static bool ExpandTemporalPlateEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu,bool hdrPreserve)
@@ -2656,14 +2661,16 @@ vec4 hook() {
                 ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive||
                 (!String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))&&Read(state,"FG_LUT_STRENGTH")!="0")||
                 Read(state,"FG_SUBTITLE")=="1")return false;
+            string engine=Read(state,"FG_INTERPOLATION_ENGINE");
             if(media.IsHdr)
             {
-                if(!hdrPreserve||media.ColorRange!="tv"||!SharedInterpolationBypassCore.SupportsHighDepthSvpHdr(media))return false;
+                if(!hdrPreserve||media.ColorRange!="tv"||!interpolating||!allowInterpolatedGpu)return false;
+                if(engine=="NVENC_AI")return NvencInterpolationCore.Hdr10Eligible(media,state);
+                return (engine.Length==0||engine=="SVP")&&SharedInterpolationBypassCore.SupportsHighDepthSvpHdr(media);
             }
-            else if(!SdrSubtitleSignal(media))return false;
+            if(!SdrSubtitleSignal(media))return false;
             if(media.IsInterlaced)return !interpolating&&Read(state,"FG_DEINTERLACE")=="AUTO";
-            string engine=Read(state,"FG_INTERPOLATION_ENGINE");
-            return interpolating&&allowInterpolatedGpu&&(engine.Length==0||engine=="SVP"||(!media.IsHdr&&engine=="NVENC_AI"));
+            return interpolating&&allowInterpolatedGpu&&(engine.Length==0||engine=="SVP"||engine=="NVENC_AI");
         }
 
         // Admit the existing no-grain HEVC SDR producer/bob picture contract or a qualified Plate picture.
@@ -2746,12 +2753,15 @@ vec4 hook() {
             }
             if(media.IsHdr && !hdrPreserve)
             {
-                if(!CanHdrSdrOverlay(media,interpolating,thickness) &&
+                plan.SdrAiOverlay=allowInterpolatedGpu && interpolating && thickness==0 &&
+                    Read(state,"FG_MODE")=="HEVC" && Read(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI" &&
+                    !SharedGrainCore.IsEnabled(state) && NvencInterpolationCore.Hdr10Eligible(media,state);
+                if(!plan.SdrAiOverlay && !CanHdrSdrOverlay(media,interpolating,thickness) &&
                     !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)!="NATIVE"&&SharedGrainCore.Engine(state)!="PROCEDURAL") && ExpandHdrSdrPicture(state)))
                 {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing, subtitles only on the qualified no-grain route, no grain, Grain Plate or ordinary Digital Grain; mixed Plate effects require supported pre-grain geometry and CPU or qualified GPU Normalized LUT; Digital Grain supports pre-grain geometry and CPU or qualified GPU Normalized LUT without additional color correction.";return false;}
                 plan.SdrFromHdr=true;
-                // This is the existing SDR software Overlay compositor, not the HDR GPU border.
-                plan.GpuRaw=null;
+                // The ordinary SDR compositor uses the PNG; the AI route needs the S4 texture.
+                if(!plan.SdrAiOverlay)plan.GpuRaw=null;
             }
             if(thickness>0)
             {

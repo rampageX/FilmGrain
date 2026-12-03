@@ -81,6 +81,8 @@ namespace FilmGrainStudioPreview
             p=PresetCore.CoherentCopy(p);var value=target.Copy();
             for(int i=0;i<ResizeCore.Keys.Length;i++)value.Config[ResizeCore.Keys[i]]=ResizeCore.Defaults[i];value.Config["CPU_CODEC"]=p.Config.ContainsKey("CPU_CODEC")?p.Config["CPU_CODEC"]:"X264";foreach(var x in p.Config)value.Config[x.Key]=x.Value;
             foreach(var x in p.Controls)value.Controls[x.Key]=x.Value;
+            string interpolation=value.Controls["cmbInterpolationMode"];
+            if(interpolation=="0"||interpolation=="1")value.Config["SVP_PRESET"]=interpolation=="1"?"BALANCED":"SMOOTH";
             value.Bitrates=(string[])p.Bitrates.Clone();value.Automatic=(bool[])p.Automatic.Clone();
             foreach(var x in p.Fields) {
                 Type t=EditorField(x.Key).FieldType;

@@ -91,6 +91,7 @@ namespace FilmGrainStudioPreview
             case "SVP_ALGO":Choice(v,"1 2 11 13 21 22 23",k);return;
             case "SVP_ANALYSE":Choice(v,"BASE ENCODEGUI",k);return;
             case "SVP_SPEED":Choice(v,"FGS medium fast faster fastest",k);return;
+            case "SVP_PRESET":Choice(v,"SMOOTH BALANCED",k);return;
             case "SVP_TUNING":Choice(v,"FGS weak film smooth animation",k);return;
             case "SVP_BLOCK_SIZE":Choice(v,"auto 8 16 32",k);return;
             case "SVP_HDR_BACKEND":Choice(v,"GPU16 CPU10",k);return;
@@ -326,7 +327,7 @@ namespace FilmGrainStudioPreview
                 foreach(string k in keys)s.AppendLine(Label(k)+" = "+p.Fields[k]);
             }
             bool interp=p.Controls["chkInterpolation"]=="1";
-            s.AppendLine("插帧："+(interp?new[]{"SVP","SVP 场景融合","FRUC","NVEncC FRUC","NVEncC AI"}[int.Parse(p.Controls["cmbInterpolationMode"])]+" → "+p.Controls["cmbInterpolationFps"]+" fps":"关闭"));
+            s.AppendLine("插帧："+(interp?new[]{"OpenSVPFlow 平滑","OpenSVPFlow 平衡","FRUC","NVEncC FRUC","NVEncC AI"}[int.Parse(p.Controls["cmbInterpolationMode"])]+" → "+p.Controls["cmbInterpolationFps"]+" fps":"关闭"));
             s.AppendLine("HDR 策略："+(p.Config["HDR_POLICY"]=="AUTO"?"自动（根据输入判断）":p.Config["HDR_POLICY"]=="SDR"?"转 SDR":"保留"));
             bool lut=p.Controls["chkLut"]=="1"&&p.Controls["trackLutStrength"]!="0";
             s.AppendLine("LUT："+(lut?p.Fields["selectedLutPath"]+"；强度 "+int.Parse(p.Controls["trackLutStrength"])+"%":"关闭"));
@@ -355,7 +356,7 @@ namespace FilmGrainStudioPreview
             case "chkCq":return "CQ 质量模式";case "cmbBitrate":return "码率或 CQ（自动时显示值不作为手动设置）";
             case "chkBitrateAuto":return "自动码率 / 自动 CQ";case "chkGrainEnabled":return "颗粒开关";case "chkLut":return "LUT 开关";
             case "trackLutStrength":return "LUT 强度 [0 关闭 / 1..100 按 1% 调节；v1 预设自动换算]";
-            case "cmbInterpolationMode":return "插帧算法 [0 SVP / 1 SVP 场景融合 / 2 FRUC / 3 NVEncC FRUC / 4 NVEncC AI]";case "chkInterpolation":return "插帧开关";
+            case "cmbInterpolationMode":return "插帧算法 [0 OpenSVPFlow 平滑 / 1 OpenSVPFlow 平衡 / 2 FRUC / 3 NVEncC FRUC / 4 NVEncC AI]";case "chkInterpolation":return "插帧开关";
             case "cmbInterpolationFps":return "插帧目标帧率";case "cmbDeint":return "反交错 [0 自动 / 1 关闭]";
             case "cmbDeintMethod":return "反交错算法 [0 Vulkan / 1 CUDA / 2 W3FDIF]";case "chkCinematic":return "电影画幅";
             case "GPU_DECODE":return "GPU 硬件解码";case "cmbFrameMode":return "画幅 [0 黑边 / 1 裁剪]";case "chkHighMotion":return "高动态策略";case "chkSfe":return "分割编码";
@@ -371,7 +372,7 @@ namespace FilmGrainStudioPreview
                     {"CPU_SVT_TUNING","SVT 调校方案"},{"CPU_SVT_GRAIN_TUNE","SVT Grain 调优（AUTO/ON/OFF）"},{"CPU_X265_GRAIN_TUNE","x265 Grain 调优（AUTO/ON/OFF）"},{"X264_GRAIN_TUNE","x264 Grain 调优（AUTO/ON/OFF）"},{"H264_HIGH10","x264 High10"},{"X264_RATE_MODE","x264 遍数"},{"X264_PRESET","x264 速度"},{"TONE_MAP_ALGO","HDR 色调映射"},{"GRAIN_ENABLED","颗粒总开关"},{"AV1_GRAIN_STRENGTH","AV1 相对强度 (%)"},
                     {"AV1_COPY_FAST","不重编码快速路径"},{"AV1_COPY_FULL_VERIFY","不重编码完整验证"},{"CINEMATIC_CROP_PER_SIDE","纵向单侧裁剪"},{"CINEMATIC_CROP_HORIZONTAL","横向单侧裁剪"},{CinematicFrameCore.MarginsKey,"四边剪裁（左、上、右、下）"},{"CINEMATIC_NO_CROP","恢复完整画幅"},
                     {"INTERPOLATION_TARGET_FPS","插帧目标帧率"},{"FRUC_PERF","FRUC 性能档位"},{"FRUC_GRID","FRUC 网格（auto=最大可用）"},
-                    {"SVP_ALGO","SVP 算法"},{"SVP_ANALYSE","SVP 分析配置"},{"SVP_MASK_AREA","SVP 遮罩区域"},{"SVP_SPEED","SVP 速度"},{"SVP_TUNING","SVP 调校"},{"SVP_BLOCK_SIZE","SVP 分块大小"},{"SVP_HDR_BACKEND","SVP HDR10 渲染"},{"SVP_DEDUP","SVP 重复帧阈值"},{"SVP_EXACT","SVP 精确分析"},{"SVP_LEAN","SVP 精简 Super"},
+                    {"SVP_PRESET","OpenSVPFlow 总体预设"},{"SVP_ALGO","SVP 算法"},{"SVP_ANALYSE","SVP 分析配置"},{"SVP_MASK_AREA","SVP 遮罩区域"},{"SVP_SPEED","SVP 速度"},{"SVP_TUNING","SVP 调校"},{"SVP_BLOCK_SIZE","SVP 分块大小"},{"SVP_HDR_BACKEND","SVP HDR10 渲染"},{"SVP_DEDUP","SVP 重复帧阈值"},{"SVP_EXACT","SVP 精确分析"},{"SVP_LEAN","SVP 精简 Super"},
                     {"SVP_STILL","SVP 静止保护"},{"SVP_STILL_LIMIT","静止保护阈值"},{"SVP_STILL_EDGE","静止边缘"},{"SVP_STILL_TOLERANCE","静止容差"},{"SVP_PEEL","SVP HUD 剥离"},{"SVP_PEEL_LIMIT","HUD 剥离阈值"}
                 };
                 string label;if(labels.TryGetValue(k,out label))return label;

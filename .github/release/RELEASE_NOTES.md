@@ -1,6 +1,6 @@
-# Film Grain Studio v5.1.19
+# Film Grain Studio v5.1.20
 
-- LUT 图库：双击缩略图打开完整尺寸预览图，Enter 应用所选 LUT，保留原有应用按钮及右键菜单。
-- 主界面 LUT 标题缩短为 LUT，完整显示绿色 (GPU) 或黄色 (CPU)，适配深浅主题，保留右键切换。
-- 任务日志重做为 FGS 阶段时间线，显示准备、文件、阶段、总进度、FPS、Speed、ETA 和成功/失败/取消结果；当前进度原位限频刷新，不再滚动显示外部工具原始输出。完整 Session/Task 磁盘日志、右侧编码监视器及执行核心保持不变。
-- N7Q4 与 P8V4 UI 版本均已由维护者实际使用确认，Windows 编译、UI 自动检查、生产路线契约及 Python 回归通过。本次不扩大编码路线准入，不改变依赖。
+- 插帧下拉框合并为「OpenSVPFlow · HDR」。高级设置和快捷小窗顶部共享「总体预设」，可选平滑或平衡；悬停显示 SmoothFps 算法号和实际场景参数。旧预设与队列任务保留原选择。
+- HEVC NVENC 保留 PQ／HLG HDR 时，NVEncC AI 可与 Grain Plate、S4 Classic Overlay 和 HDR 调色组合。PQ + Grain Plate + Expand Canvas 通过实机验收；HLG + 外部 LUT + Color Grade + Plate + Classic Overlay 通过实机验收。
+- PQ／HLG 转 SDR 支持 Vulkan Spline → NVEncC AI → S4 Classic Overlay。AI 中间段为 8-bit，成品为 BT.709 TV HEVC Main10，音轨取自原片。
+- 修复 PQ 高帧率 AI + Plate + Overlay 偶发多一帧的问题。边框纹理由画面 PTS 驱动。
