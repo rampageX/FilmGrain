@@ -10,7 +10,7 @@ using System.Windows.Forms;
 internal static class R27PreviewAudit {
     const BindingFlags I=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
     const BindingFlags S=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
-    static Type main; static Form form; static string report;
+    static Type main; static Form form; static string report; static int naturalExpandFlag;
     static FieldInfo F(Type t,string n){var f=t.GetField(n,I);if(f==null)throw new MissingFieldException(t.FullName,n);return f;}
     static MethodInfo M(Type t,string n,int count,BindingFlags flags){foreach(var m in t.GetMethods(flags))if(m.Name==n&&m.GetParameters().Length==count)return m;throw new MissingMethodException(t.FullName,n);}
     static object Read(object o,string n){return F(o.GetType(),n).GetValue(o);}
@@ -24,6 +24,10 @@ internal static class R27PreviewAudit {
         foreach(string n in new[]{"GetSelectedMediaInfo","CaptureFileEditor","IsGrainEnabled","IsLutEffectEnabled","FilmBorderExpandPx"})M(main,n,0,I);
         M(main,"ApplyFileEditor",2,I);M(main,"TryExpandPreviewPlan",3,I);
         M(main,"HdrSdrAiPlateExpandPreviewEligible",1,I);M(main,"BuildBridgeEnvironment",1,I);
+        Type expand=asm.GetType("FilmGrainStudioPreview.FilmBorderExpandCanvasCore",true);
+        naturalExpandFlag=(int)expand.GetField("DefaultThickness",S).GetRawConstantValue();
+        object[] thicknessArgs={naturalExpandFlag.ToString(System.Globalization.CultureInfo.InvariantCulture),0};
+        Require(naturalExpandFlag>0&&(bool)M(expand,"TryParseThickness",2,S).Invoke(null,thicknessArgs)&&(int)thicknessArgs[1]==naturalExpandFlag,"Production natural Expand enable flag contract");
         Type ed=asm.GetType("FilmGrainStudioPreview.MainForm+FileEditorSettings",true);
         foreach(string n in new[]{"Config","Fields","Controls"})F(ed,n);
         Type config=asm.GetType("FilmGrainStudioPreview.FgsConfig",true);M(config,"Save",1,I);
@@ -65,16 +69,21 @@ internal static class R27PreviewAudit {
                         object caps=Read(form,"hardwareCaps");Require(caps!=null&&(bool)caps.GetType().GetProperty("HevcAvailable").GetValue(caps,null),"HEVC NVENC unavailable");
                         object editor=Call("CaptureFileEditor");
                         var config=(Dictionary<string,string>)Read(editor,"Config");var fields=(Dictionary<string,object>)Read(editor,"Fields");var controls=(Dictionary<string,string>)Read(editor,"Controls");
-                        foreach(var kv in new Dictionary<string,string>{{"HDR_POLICY","SDR"},{"TONE_MAP_ALGO","spline"},{"GPU_DECODE","false"},{"RESIZE_MODE","OFF"},{"RESIZE_CROP_AFTER","false"},{"PRE_CROP_ENABLED","false"},{"PRE_BILATERAL_ENABLED","false"},{"FILM_BORDER_MODE","CLASSIC_WEAVE"},{"FILM_BORDER_EXPAND_PX","48"},{"FILM_BORDER_AMP","1"},{"FILM_BORDER_SPEED","1"},{"FILM_BORDER_FREQUENCY","1"},{"LUT_PROCESSING_MODE","GPU"},{"COLOR_GRADE","0,0,0,0,0,0,0,0,0,0,0,0"},{"COLOR_CORRECTION_ENABLED","false"},{"GRAIN_ENABLED","true"}})config[kv.Key]=kv.Value;
+                        foreach(var kv in new Dictionary<string,string>{{"HDR_POLICY","SDR"},{"TONE_MAP_ALGO","spline"},{"GPU_DECODE","false"},{"RESIZE_MODE","OFF"},{"RESIZE_CROP_AFTER","false"},{"PRE_CROP_ENABLED","false"},{"PRE_BILATERAL_ENABLED","false"},{"FILM_BORDER_MODE","CLASSIC_WEAVE"},{"FILM_BORDER_EXPAND_PX",naturalExpandFlag.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"FILM_BORDER_AMP","1"},{"FILM_BORDER_SPEED","1"},{"FILM_BORDER_FREQUENCY","1"},{"LUT_PROCESSING_MODE","GPU"},{"COLOR_GRADE","0,0,0,0,0,0,0,0,0,0,0,0"},{"COLOR_CORRECTION_ENABLED","false"},{"GRAIN_ENABLED","true"}})config[kv.Key]=kv.Value;
                         fields["ordinaryGrainEnabled"]=true;fields["pixelGrainModeIndex"]=1;fields["selectedGrainPlatePath"]=args[7];fields["scannedGrainStrengthPercent"]=80;fields["selectedLutPath"]=args[5];fields["selectedLutSource"]="Gallery";fields["colorCorrectionEnabled"]=false;
                         foreach(var kv in new Dictionary<string,string>{{"cmbCodec","1"},{"cmbFps","1"},{"chkInterpolation","1"},{"cmbInterpolationMode","4"},{"chkCinematic","0"},{"cmbFrameMode","1"},{"chkGrainEnabled","1"},{"chkLut","1"},{"trackLutStrength","75"}})controls[kv.Key]=kv.Value;
                         Call("ApplyFileEditor",editor,true);
-                        Require((bool)Call("IsGrainEnabled")&&(bool)Call("IsLutEffectEnabled")&&(int)Call("FilmBorderExpandPx")==48,"Real editor setup differs");
+                        bool grainOn=(bool)Call("IsGrainEnabled"),lutOn=(bool)Call("IsLutEffectEnabled");
+                        int expandPx=(int)Call("FilmBorderExpandPx");
+                        Note("Editor: Grain="+grainOn+"; LUT="+lutOn+"; natural Expand="+expandPx+"; expected="+naturalExpandFlag);
+                        Require(grainOn,"Real editor Grain is disabled");
+                        Require(lutOn,"Real editor LUT is disabled");
+                        Require(expandPx==naturalExpandFlag,"Real editor natural Expand flag differs: "+expandPx);
                         object[] stateArgs={null};
                         var state=(IDictionary<string,string>)M(main,"BuildBridgeEnvironment",1,I).Invoke(form,stateArgs);
                         Require(state!=null,"Real GUI state failed: "+stateArgs[0]);
-                        foreach(string key in new[]{"FG_MODE","FG_INTERPOLATION_ENGINE","FG_LUT_PROCESSING_MODE","FG_LUT_STRENGTH","FG_GRAIN_ENGINE","FG_GRAIN_PLATE_STRENGTH","FG_FILM_BORDER_MODE","FG_FILM_BORDER_EXPAND_PX","FG_HEVC_GRAIN_PATH"})Note(key+"="+state[key]);
-                        Require(state["FG_MODE"]=="HEVC"&&state["FG_INTERPOLATION_ENGINE"]=="NVENC_AI"&&state["FG_LUT_PROCESSING_MODE"]=="GPU"&&state["FG_LUT_STRENGTH"]=="75"&&state["FG_GRAIN_ENGINE"]=="NATIVE"&&state["FG_GRAIN_PLATE_STRENGTH"]=="80"&&state["FG_FILM_BORDER_MODE"]=="CLASSIC_WEAVE"&&state["FG_FILM_BORDER_EXPAND_PX"]=="48"&&state["FG_HEVC_GRAIN_PATH"]==args[7],"R27 GUI state differs");
+                        foreach(string key in new[]{"FG_MODE","FG_INTERPOLATION_ENGINE","FG_FPS_MODE","FG_HDR_POLICY","FG_LUT_PROCESSING_MODE","FG_LUT_STRENGTH","FG_GRAIN_ENGINE","FG_GRAIN_PLATE_STRENGTH","FG_FILM_BORDER_MODE","FG_FILM_BORDER_EXPAND_PX","FG_HEVC_GRAIN_PATH","FG_GPU_DECODE","FG_HWD_BACKEND","FG_SUBTITLE","FG_COLOR_ENABLED","FG_LUT_PATH"}){string value;Note(key+"="+(state.TryGetValue(key,out value)?value:"<absent>"));}
+                        Require(state["FG_MODE"]=="HEVC"&&state["FG_INTERPOLATION_ENGINE"]=="NVENC_AI"&&state["FG_LUT_PROCESSING_MODE"]=="GPU"&&state["FG_LUT_STRENGTH"]=="75"&&state["FG_GRAIN_ENGINE"]=="NATIVE"&&state["FG_GRAIN_PLATE_STRENGTH"]=="80"&&state["FG_FILM_BORDER_MODE"]=="CLASSIC_WEAVE"&&state["FG_FILM_BORDER_EXPAND_PX"]==naturalExpandFlag.ToString(System.Globalization.CultureInfo.InvariantCulture)&&state["FG_HEVC_GRAIN_PATH"]==args[7],"R27 GUI state differs");
                         Require((bool)Call("HdrSdrAiPlateExpandPreviewEligible",media),"Real R27 preview admission refused");
                         object[] planArgs={media,null,false};Require((bool)M(main,"TryExpandPreviewPlan",3,I).Invoke(form,planArgs),"Real Expand preview plan refused");
                         object plan=planArgs[1];
