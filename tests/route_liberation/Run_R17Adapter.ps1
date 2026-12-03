@@ -6,7 +6,7 @@
     [string]$SvpRoot='',
     [string]$Plate='',
     [string]$Lut='',
-    [ValidateSet('r17-classic-cpu','r17-bob-plate','r17-svp-plate','r17-s4-hwd','r19-hdr-svp-plate','r20-ai-plate','r23-hdr-ai-overlay','r23-hdr-ai-expand','r23-hdr-ai-overlay-grade')][string]$ExpectRoute
+    [ValidateSet('r17-classic-cpu','r17-bob-plate','r17-svp-plate','r17-s4-hwd','r19-hdr-svp-plate','r20-ai-plate','r23-hdr-ai-overlay','r23-hdr-ai-expand','r23-hdr-ai-overlay-grade','r23-hdr-sdr-ai-overlay')][string]$ExpectRoute
 )
 $ErrorActionPreference='Stop'
 $source=Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs'

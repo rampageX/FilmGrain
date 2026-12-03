@@ -55,7 +55,7 @@ def validate(kind, before, after, source_packets, output_packets, name, log):
 
 
 def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row, *,
-             route=ROUTE, preflight="[RL R19] preflight PASS:", validator=validate, lut=None):
+             route=ROUTE, preflight="[RL R19] preflight PASS:", validator=validate, lut=None, review_label=None):
     ffprobe = ffmpeg.with_name("ffprobe.exe")
     # Keep the original container and timestamps while encoding into an isolated workspace.
     if not source.is_file():
@@ -73,8 +73,10 @@ def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row, *,
         raise ValueError("Isolated input hash differs")
     args = [rb.powershell_path(), "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass",
             "-File", rb.HERE / "Run_R17Adapter.ps1", "-Exe", exe, "-Root", workspace,
-            "-InputFile", test_input, "-Ffmpeg", ffmpeg, "-Plate", plate,
+            "-InputFile", test_input, "-Ffmpeg", ffmpeg,
             "-ExpectRoute", route]
+    if plate is not None:
+        args.extend(("-Plate", plate))
     if lut is not None:
         args.extend(("-Lut", lut))
     if svp is not None:
@@ -96,7 +98,7 @@ def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row, *,
         raise ValueError("Required production route did not complete. See runtime.log.")
     row["media"] = validator(kind, before, after, source_packets, output_packets, output.name, log)
     row["automatic"] = "PASS"
-    row["visual"] = review_output(kind + " HDR (picture, border, grain, motion and sync)", output,
+    row["visual"] = review_output(review_label or kind + " HDR (picture, border, grain, motion and sync)", output,
                                   opener=strict_open if os.name == "nt" else None, confirm=yes_no)
     row["status"] = "PASS" if row["visual"] == "PASS" else "FAIL"
 

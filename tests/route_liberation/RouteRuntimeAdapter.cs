@@ -1422,7 +1422,7 @@ public static class RouteRuntimeAdapter {
     // A resource budget, not a production input qualification.
     static bool RuntimeSampleDurationAllowed(string route,double seconds){
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&
-            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate"||R23HdrAi(route))||seconds<=(route=="r14-pal-bob"?60.0:12.0));
+            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate"||R23HdrAi(route)||route==HdrSdrAiRoute)||seconds<=(route=="r14-pal-bob"?60.0:12.0));
     }
     static bool R22HlgOverlay(string route){return route=="hdr-hlg-pc-overlay"||route=="hdr-hlg-tv-overlay";}
     static bool R21HdrOverlay(string route){return route=="hdr-pc-overlay"||route=="hdr-tv-overlay"||R22HlgOverlay(route);}
@@ -2613,6 +2613,7 @@ public static class RouteRuntimeAdapter {
     const string HdrAiOverlayRoute="r23-hdr-ai-overlay";
     const string HdrAiExpandRoute="r23-hdr-ai-expand";
     const string HdrAiGradeRoute="r23-hdr-ai-overlay-grade";
+    const string HdrSdrAiRoute="r23-hdr-sdr-ai-overlay";
     static bool R23Overlay(string route){return route==HdrAiOverlayRoute||route==HdrAiGradeRoute;}
     static bool R23HdrAi(string route){return R23Overlay(route)||route==HdrAiExpandRoute;}
     static void CheckHdrAiPlatePlans(string root,string input,object media,Dictionary<string,string> baseline,object caps)
@@ -2662,6 +2663,30 @@ public static class RouteRuntimeAdapter {
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
             }
         }
+        state.Remove("FG_LUT_PATH");state["FG_GRAIN_ENABLED"]="0";state["FG_FILM_BORDER_EXPAND_PX"]="0";
+        state["FG_HDR_POLICY"]="SDR";state["FG_TONEMAP_ALGO"]="spline";state["FG_NVENC_VFG_HDR10"]="0";
+        foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
+            Set(media,"ColorTransfer",transfer);
+            object[] plan={root,input,media,state,caps,null,""};
+            HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,plan),"HDR SDR AI Overlay prepare: "+plan[6]);
+            object request=Read(plan[5],"ExecutionRequest");
+            try{
+                var stages=new List<object>();
+                foreach(object stage in (IEnumerable)Read(request,"DirectStages"))stages.Add(stage);
+                HdrRequire(stages.Count==2,"HDR SDR AI Overlay requires two stages");
+                var tone=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[0],"DirectArguments")});
+                var producer=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[1],"PipeProducerArguments")});
+                HdrRequire(tone.Contains("hevc_nvenc")&&tone.Contains("p010le")&&tone[tone.IndexOf("-vf")+1].Contains("tonemapping=spline")&&
+                    tone[tone.Count-1]==producer[producer.IndexOf("-i")+1]&&producer[producer.IndexOf("--output-depth")+1]=="8",
+                    "Vulkan 10-bit SDR workfile must feed 8-bit AI");
+                var args=(IList<string>)Read(request,"PixelGrainEncodeArguments");
+                CheckR17Graph(args,HdrSdrAiRoute);
+                var audio=(List<string>)Static("SharedHdrPreprocessCore","UseOriginalPipeAudio",3).Invoke(null,new object[]{args,tone[tone.Count-1],input});
+                var bound=(List<string>)Static("SharedHdrPreprocessCore","BuildPipeTimeline",4).Invoke(null,new object[]{audio,input,0.08,0.32});
+                CheckR17Graph(bound,HdrSdrAiRoute);
+                HdrRequire(bound.Contains(input)&&bound[bound.IndexOf("-filter_complex")+1].Contains("round(0.32/TB)"),"Original audio and nonzero video lead");
+            }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
+        }
         Set(media,"ColorPrimaries","bt709");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"PixelFormat","yuv420p");
         Console.WriteLine("PASS R23 HDR AI Plate Overlay and Expand contracts (GPU NOT_RUN)");
     }
@@ -2674,11 +2699,13 @@ public static class RouteRuntimeAdapter {
         HdrRequire(actual[gi+1].Split(new[]{boundary},StringSplitOptions.None).Length==2,"R17 unique picture observation boundary");
         actual[gi+1]=actual[gi+1].Replace(boundary,",showinfo@r12in=checksum=0"+boundary);
     }
-    static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd"||r==HdrSvpPlateExpandRoute||r=="r20-ai-plate"||R23HdrAi(r);}
+    static bool R17Route(string r){return r=="r17-classic-cpu"||r=="r17-bob-plate"||r=="r17-svp-plate"||r=="r17-s4-hwd"||r==HdrSvpPlateExpandRoute||r=="r20-ai-plate"||R23HdrAi(r)||r==HdrSdrAiRoute;}
     static bool R17Plate(string r){return r=="r17-bob-plate"||R17Svp(r)||r=="r20-ai-plate"||R23HdrAi(r);}
     static bool R17Svp(string r){return r=="r17-svp-plate"||r==HdrSvpPlateExpandRoute;}
     static bool R17NameMatches(string name,string route){
         bool classic=route=="r17-classic-cpu",plate=R17Plate(route),hwd=route=="r17-s4-hwd";
+        if(route==HdrSdrAiRoute)return name.Contains("_NVAI")&&name.Contains("_SDR_")&&
+            !name.Contains("_FG_")&&name.EndsWith("_FILMCLASSIC35D.mkv",StringComparison.Ordinal);
         return R17Route(route)&&name.Contains(R20Static(route)?"_FILMCLASSIC35S":"_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==(!classic&&!R23Overlay(route))&&name.Contains("_STR80")==plate&&
             name.Contains("_FG_")==plate&&(route==HdrAiGradeRoute||name.Contains("_LUT_")==classic)&&(route!=HdrAiGradeRoute||name.Contains("_CC_"))&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
             name.Contains("_SVP")==R17Svp(route)&&name.Contains("_NVAI")== (route=="r20-ai-plate"||R23HdrAi(route))&&(!R23HdrAi(route)||!name.Contains("_SDR_"))&&
@@ -2693,6 +2720,14 @@ public static class RouteRuntimeAdapter {
             "color_primaries=bt2020:color_trc="+hdrTransfer+":colorspace=bt2020nc";
         HdrRequire(av.Contains("hevc_nvenc")&&g.Contains("hwupload=derive_device=cuda")&&
             g.Contains("setparams=range=limited:"+signal),"CUDA and actual output signal graph");
+        if(route==HdrSdrAiRoute)
+        {
+            HdrRequire(g.Contains("[2:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba[fgsfilm_texture]")&&
+                g.Contains("[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1")&&
+                g.Contains("libplacebo=inputs=2")&&av.Contains("pipe:0")&&av.Contains("1:a?")&&
+                !g.Contains("bt2020nc")&&!g.Contains("blend_vulkan"),"SDR AI S4 Overlay and original-audio mapping");
+            return;
+        }
         if(R23Overlay(route))
         {
             HdrRequire(g.Contains("[2:v:0]fps=")&&g.Contains("[3:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba[fgsfilm_texture]")&&
@@ -2858,7 +2893,7 @@ public static class RouteRuntimeAdapter {
         if(hwdD3dDiagnostic&&(expectRoute!="r04-av1-hdr-fruc"||!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R07 D3D11VA diagnostic requires HDR-to-SDR AV1 FRUC Digital Grain");
         if((hwdDiagnostic||hwdD3dDiagnostic)&&hwdProduction)throw new InvalidOperationException("R07 modes are mutually exclusive");
         bool r17=R17Route(expectRoute),r17Plate=R17Plate(expectRoute),r17Svp=R17Svp(expectRoute),r17Bob=expectRoute=="r17-bob-plate",r17Hwd=expectRoute=="r17-s4-hwd";
-        bool hdrAiPlate=R23HdrAi(expectRoute),aiPlate=expectRoute=="r20-ai-plate"||hdrAiPlate;
+        bool hdrSdrAi=expectRoute==HdrSdrAiRoute,hdrAiPlate=R23HdrAi(expectRoute),aiPlate=expectRoute=="r20-ai-plate"||hdrAiPlate||hdrSdrAi;
         bool hdrSvpPlate=expectRoute==HdrSvpPlateExpandRoute;
         string hdrSvpTransfer=(hdrSvpPlate||hdrAiPlate)?(string)Read(media,"ColorTransfer"):"";
         if(r17&&(r17Plate==String.IsNullOrEmpty(plate)||expectRoute!=HdrAiGradeRoute&&(expectRoute=="r17-classic-cpu")==String.IsNullOrEmpty(lut)))throw new ArgumentException("R17 asset mismatch");
@@ -2897,7 +2932,7 @@ public static class RouteRuntimeAdapter {
         bool av1Grade=expectRoute.StartsWith("r04-av1-grade-")||expectRoute.StartsWith("r04-av1-hdr-grade-")||expectRoute.StartsWith("r04-av1-hdr-resize-grade-");
         bool gradeDigital=expectRoute=="r04-hevc-grade"||expectRoute=="r04-hdr-grade-fruc"||av1Grade;
         if(r04&&(!String.IsNullOrEmpty(plate)||gradeDigital==String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital asset mismatch");
-        bool hdr=hdrAiPlate||hdrSvpPlate||r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||UsesR01HdrConvertObserver(expectRoute)||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
+        bool hdr=hdrSdrAi||hdrAiPlate||hdrSvpPlate||r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||UsesR01HdrConvertObserver(expectRoute)||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         string gradeDefaults=gradeDigital&&!hdrDigital?SdrGradeDefaults(media):"";
         string gradeRange=gradeDigital&&!hdrDigital?SdrGradeRange(media):"tv";
@@ -3029,7 +3064,7 @@ public static class RouteRuntimeAdapter {
         }
         if(r17){
             state["FG_FILM_BORDER_MODE"]=R20Static(expectRoute)?"CLASSIC_STATIC":"CLASSIC_WEAVE";state["FG_FILM_BORDER_AMP"]="1";state["FG_FILM_BORDER_SPEED"]="1";state["FG_FILM_BORDER_FREQUENCY"]="1";
-            state["FG_FILM_BORDER_EXPAND_PX"]=(expectRoute=="r17-classic-cpu"||R23Overlay(expectRoute))?"0":"48";
+            state["FG_FILM_BORDER_EXPAND_PX"]=(expectRoute=="r17-classic-cpu"||R23Overlay(expectRoute)||hdrSdrAi)?"0":"48";
             state["FG_GRAIN_ENABLED"]=r17Plate?"1":"0";state["FG_DEINTERLACE"]=r17Bob?"AUTO":"OFF";
             state["FG_DEINT_METHOD"]="BWDIF_CUDA";
             state["FG_LUT_PROCESSING_MODE"]="CPU";
@@ -3535,8 +3570,19 @@ public static class RouteRuntimeAdapter {
             if(r17){
                 CheckR17Graph(args,expectRoute,hdrSvpTransfer);CheckR17Name(Path.GetFileName(outputs[0]),expectRoute);
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
-                HdrRequire(stages.Count==1,"R17 actual encode stage");
-                object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
+                HdrRequire(stages.Count==(hdrSdrAi?2:1),"R17 actual encode stages");
+                object stage=stages[stages.Count-1];
+                if(hdrSdrAi){
+                    string tone=(string)Read(stages[0],"DirectArguments");
+                    HdrRequire(tone.Contains("tonemapping=spline")&&tone.Contains("hevc_nvenc")&&
+                        tone.Contains("bt709")&&tone.Contains("__FGS_HDR2SDR_"),"Vulkan tone mapping must precede AI");
+                    var producer=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"PipeProducerArguments")});
+                    HdrRequire(producer[producer.IndexOf("-i")+1].Contains("__FGS_HDR2SDR_")&&
+                        producer[producer.IndexOf("--output-depth")+1]=="8"&&producer[producer.IndexOf("--output-format")+1]=="nut","Tone map workfile feeds 8-bit AI NUT");
+                    Console.WriteLine("[RL R23] tone map command: "+tone);
+                    Console.WriteLine("[RL R23] preflight PASS: "+expectRoute);
+                }
+                Action previous=(Action)Read(stage,"PreparedObserver");
                 if(aiPlate){
                     HdrRequire(((string)Read(stage,"PipeProducerArguments")).Contains("--vpp-nvvfx-framegen"),"AI producer unavailable");
                     if(hdrAiPlate){
@@ -3559,7 +3605,14 @@ public static class RouteRuntimeAdapter {
                     string command=(string)Read(stage,"DirectArguments");
                     var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
                     CheckR17Graph(actual,expectRoute,hdrSvpTransfer);
-                    if(hdrAiPlate)HdrRequire(actual[actual.IndexOf("-f")+1]=="nut","HDR AI consumer must read NUT");
+                    if(hdrAiPlate||hdrSdrAi)HdrRequire(actual[actual.IndexOf("-f")+1]=="nut","HDR AI consumer must read NUT");
+                    if(hdrSdrAi){
+                        int first=actual.IndexOf("-i"),audio=actual.IndexOf("-i",first+2);
+                        HdrRequire(audio>=0&&actual[audio+1]==input&&actual.Contains("-copyts"),"SDR AI original-audio timeline");
+                        int at=actual.IndexOf("-filter_complex")+1;
+                        actual[at]=actual[at].Replace(",split[fgsfilm_gpu_src]",",showinfo@r12in=checksum=0,split[fgsfilm_gpu_src]");
+                        Set(stage,"DirectArguments",Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{actual}));
+                    }
                     Console.WriteLine("[RL R17] actual prepared graph PASS: "+expectRoute);
                     Console.WriteLine("[RL R17] original command: "+command);
                     if(Environment.GetEnvironmentVariable("FGS_RL_R17_CLOCK_DIAG")=="1"){

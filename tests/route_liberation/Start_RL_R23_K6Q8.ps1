@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Plate,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg)
+﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -80,18 +80,6 @@ if($SelectHlg){
     Resolve-Video 'HLG' ''
     exit 0
 }
-function Test-PlateAsset([string]$Asset){
-    if(-not (Test-Path -LiteralPath $Asset -PathType Leaf)){return $false}
-    try{
-        $probe=Join-Path (Split-Path -Parent $ffmpeg) 'ffprobe.exe'
-        $v=& $probe -v error -select_streams v:0 -show_entries stream=width,height -of json $Asset
-        if($LASTEXITCODE -ne 0){return $false}
-        $stream=($v -join "`n" | ConvertFrom-Json).streams[0]
-        return ($stream.width -gt 0 -and $stream.height -gt 0)
-    }catch{return $false}
-}
-$plateDefaults=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'plate.*'} | ForEach-Object {$_.Value})+@('D:\Film_Grain\1080p\Ilford_Delta_3200_1920x1080_24fps_Soft.mov','D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov')
-$plateAsset=Resolve-Asset -Key 'plate.expand' -Explicit $Plate -Defaults $plateDefaults -Check {Test-PlateAsset $args[0]} -Title 'Select Grain Plate' -Filter 'Video|*.mov;*.mkv;*.mp4;*.avi;*.webm;*.ts|All files|*.*' -Initial 'D:\Film_Grain\1080p'
 $nvencAsset=Resolve-Asset -Key 'nvenc.executable' -Explicit $Nvenc -Defaults @('E:\EnCoder\FFMpeg\NVEncC\NVEncC64.exe') -Check {Test-Path -LiteralPath $args[0] -PathType Leaf} -Title 'Select NVEncC64.exe (9.42)' -Filter 'NVEncC|NVEncC64.exe' -Initial 'E:\EnCoder\FFMpeg\NVEncC'
 $python='D:\msys64\ucrt64\bin\python.exe'
 if(-not (Test-Path -LiteralPath $python -PathType Leaf)){
@@ -101,10 +89,10 @@ if(-not (Test-Path -LiteralPath $python -PathType Leaf)){
 }
 $runner=Join-Path $here 'tests\route_liberation\r23_hdr_ai_plate_K6Q8.py'
 $env:FGS_R23_FFMPEG=$ffmpeg
-$env:FGS_R23_PLATE=$plateAsset
+$env:FGS_R23_PQ=Resolve-Video 'PQ' $Pq
 $env:FGS_R23_NVENC=$nvencAsset
 $env:FGS_R23_PACKAGE=$here
 & $python $runner
 $rc=$LASTEXITCODE
-[void][System.Windows.Forms.MessageBox]::Show(('Exit code: '+$rc+'. Return Results_RL_R23_*.zip.'),'FGS R23 HDR AI + Grain Plate')
+[void][System.Windows.Forms.MessageBox]::Show(('Exit code: '+$rc+'. Return Results_RL_R23_*.zip.'),'FGS R23 HDR to SDR AI Overlay')
 exit $rc
