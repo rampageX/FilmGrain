@@ -34,6 +34,7 @@ S4_GPU_GROUPS = (
     ("hlg", ("r18-s4-hdr-hlg-overlay-native",)),
 )
 S4_PQ_OVERLAY_GROUPS = (("pq", ("r18-s4-hdr-pq-overlay-off",)),)
+DIGITAL_EXPAND_GROUPS = (("sdr", ("r18-s4-sdr-expand-digital",)),)
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -119,7 +120,7 @@ def self_test():
         for key,value in expected.items():
             if os.environ.get("FGS_R18_"+key)!=value:
                 raise AssertionError("PowerShell environment handoff corrupted "+key+" path")
-    for groups in (GROUPS,S4_GPU_GROUPS,S4_PQ_OVERLAY_GROUPS):
+    for groups in (GROUPS,S4_GPU_GROUPS,S4_PQ_OVERLAY_GROUPS,DIGITAL_EXPAND_GROUPS):
         for kind,routes in groups:
             for r in routes:
                 name="in_AV1_FAST_VBR20000"+("" if r.endswith("-off") else "_GS_TEST")+"_FILMCLASSIC35D"+("_EXPNAT.mp4" if "-expand-" in r else ".mkv")
@@ -155,11 +156,12 @@ def main():
     p.add_argument("--self-test",action="store_true")
     p.add_argument("--s4-gpu-only",action="store_true")
     p.add_argument("--s4-pq-overlay-only",action="store_true")
+    p.add_argument("--av1-digital-expand",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if a.s4_pq_overlay_only and not a.s4_gpu_only:p.error("--s4-pq-overlay-only requires --s4-gpu-only")
-    groups=S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
-    source_clip.s4_gpu_only=a.s4_gpu_only
+    groups=DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
+    source_clip.s4_gpu_only=a.s4_gpu_only or a.av1_digital_expand
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("runtime paths required")
     root=a.out.resolve()/("Results_RL_R18_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
     summary={"schema":1,"status":"FAIL","visual":"NOT_RUN","cases":[]};cancel=threading.Event()
@@ -169,6 +171,18 @@ def main():
         if rb.sha256(exe)!=proof.get("ExecutableSHA256","").lower():raise ValueError("EXE SHA256 mismatch")
         summary["commit"]=proof["GitCommit"];summary["mode"]="R18 S4 GPU PQ Overlay retest" if a.s4_pq_overlay_only else "R18 S4 GPU" if a.s4_gpu_only else "R18 full";shutil.copy2(a.proof,root/"CI_PROOF.txt")
         summary["hashes"]={k:rb.sha256(v) for k,v in (("exe",exe),("ffmpeg",ffmpeg),("ffprobe",ffprobe),("adapter",rb.HERE/"RouteRuntimeAdapter.cs"))}
+        if a.av1_digital_expand:
+            fixture=root/"SDR_BT709_TV_fixture.mkv"
+            # Flat regions make grain and content/border transitions easy to inspect.
+            cmd=[str(ffmpeg),"-hide_banner","-nostdin","-loglevel","error","-f","lavfi",
+                 "-i","testsrc2=size=1920x1080:rate=24000/1001","-frames:v","96",
+                 "-pix_fmt","yuv420p","-c:v","ffv1","-color_range","tv",
+                 "-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",
+                 "-field_order","progressive",str(fixture)]
+            row=rb.run_process(cmd,root,root/"fixture.log",90,cancel)
+            if row["status"]!="PASS":raise ValueError("SDR fixture generation failed")
+            a.sdr=fixture
+            summary["mode"]="AV1 Digital Grain and S4 GPU Expand"
         sources={};errors={}
         for kind,routes in groups:
             gate=True

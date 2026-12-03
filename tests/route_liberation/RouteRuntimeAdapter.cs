@@ -3261,7 +3261,8 @@ public static class RouteRuntimeAdapter {
         if(!String.IsNullOrEmpty(lut)&&!File.Exists(lut))throw new FileNotFoundException(lut);
         string output=Path.Combine(root,"output"), temp=Path.Combine(root,"temp");
         Directory.CreateDirectory(output);Directory.CreateDirectory(temp);
-        bool r18=expectRoute.StartsWith("r18-",StringComparison.Ordinal),r18Gpu=r18&&!expectRoute.EndsWith("-digital")&&!expectRoute.EndsWith("-fgsim")&&!expectRoute.Contains("-convert-");
+        bool av1DigitalGpuExpand=expectRoute=="r18-s4-sdr-expand-digital";
+        bool r18=expectRoute.StartsWith("r18-",StringComparison.Ordinal),r18Gpu=av1DigitalGpuExpand||r18&&!expectRoute.EndsWith("-digital")&&!expectRoute.EndsWith("-fgsim")&&!expectRoute.Contains("-convert-");
         bool r28=expectRoute.StartsWith("r28-",StringComparison.Ordinal),r28Ai=r28&&expectRoute.Contains("-ai-"),r28Hdr=r28&&(expectRoute.StartsWith("r28-pq-")||expectRoute.StartsWith("r28-hlg-")),r28Overlay=r28&&expectRoute.Contains("-overlay"),r28Expand=r28&&expectRoute.Contains("-expand"),r28Native=r28&&expectRoute.EndsWith("-native"),r28Resize=r28&&expectRoute.Contains("-resize");
         if(r28&&(String.IsNullOrEmpty(lut)||!String.IsNullOrEmpty(plate)))throw new ArgumentException("R28 requires LUT, no Grain Plate");
         string ini=Path.Combine(root,"FilmGrain_Config.ini");
@@ -3979,6 +3980,13 @@ public static class RouteRuntimeAdapter {
                     if(r18Gpu){
                         HdrRequire(g.Contains("[fgsfilm_gpu_video]")&&g.Contains("hwupload=derive_device=cuda")&&!g.Contains("hwdownload")&&!command.Contains("-pix_fmt"),"R18 AV1 S4 Vulkan P010 -> CUDA without CPU readback");
                         HdrRequire(g.Contains("[fgs_expand_input]")==false,"R18 S4 GPU path must not enter CPU Expand compositor");
+                        if(av1DigitalGpuExpand){
+                            int grainAt=g.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+                            int borderAt=g.IndexOf("[fgsfilm_gpu_video]",StringComparison.Ordinal);
+                            HdrRequire(grainAt>=0&&borderAt>grainAt&&
+                                g.IndexOf("hwupload=derive_device=cuda",borderAt,StringComparison.Ordinal)>borderAt,
+                                "AV1 Digital Grain must precede GPU Expand and CUDA");
+                        }
                         if(!expand){
                             double sourceFps=(double)Static("BitrateRecommendationCore","ParseMediaFps",1).Invoke(null,new object[]{media});
                             if(Math.Abs(sourceFps-Math.Round(sourceFps))>0.001)
