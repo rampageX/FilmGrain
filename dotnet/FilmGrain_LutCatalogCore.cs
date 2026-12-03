@@ -366,9 +366,18 @@ namespace FilmGrainStudioPreview
         // Canonical [0,1] standalone 3D table; same node mixing as M9K4. Do not clip unsupported LUTs.
         internal static bool TryCanonicalCube(string path,int percent,out string text)
         {
+            return ReadCanonicalCube(path,percent,true,out text);
+        }
+        internal static bool IsCanonicalCube(string path)
+        {
+            string unused;
+            return ReadCanonicalCube(path,100,false,out unused);
+        }
+        private static bool ReadCanonicalCube(string path,int percent,bool writeNodes,out string text)
+        {
             text="";if(percent<1||percent>100||string.IsNullOrEmpty(path)||!File.Exists(path)||new FileInfo(path).Length>32L*1024*1024)return false;
             int size=0,index=0;var headers=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var nodes=new StringBuilder();double a=percent/100.0;
+            var nodes=writeNodes?new StringBuilder():null;double a=percent/100.0;
             foreach(string line in File.ReadLines(path)){
                 string[] p=line.Split('#')[0].Trim().Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
                 if(p.Length==0)continue;string key=p[0].ToUpperInvariant();
@@ -386,16 +395,20 @@ namespace FilmGrainStudioPreview
                     continue;
                 }
                 if(size==0||p.Length!=3||index>=size*size*size)return false;
-                int[] cell={index%size,index/size%size,index/(size*size)};
+                int[] cell=writeNodes?new[]{index%size,index/size%size,index/(size*size)}:null;
                 for(int c=0;c<3;c++){
                     double v;if(!double.TryParse(p[c],NumberStyles.Float,CultureInfo.InvariantCulture,out v)||double.IsNaN(v)||double.IsInfinity(v)||v<0||v>1)return false;
-                    if(c>0)nodes.Append(' ');
-                    nodes.Append(((1-a)*cell[c]/(size-1)+a*v).ToString("F10",CultureInfo.InvariantCulture));
+                    if(writeNodes) {
+                        if(c>0)nodes.Append(' ');
+                        nodes.Append(((1-a)*cell[c]/(size-1)+a*v).ToString("F10",CultureInfo.InvariantCulture));
+                    }
                 }
-                nodes.Append('\n');index++;
+                if(writeNodes)nodes.Append('\n');
+                index++;
             }
             if(size==0||index!=size*size*size)return false;
-            text="LUT_3D_SIZE "+size.ToString(CultureInfo.InvariantCulture)+"\n"+nodes.ToString();return true;
+            if(writeNodes)text="LUT_3D_SIZE "+size.ToString(CultureInfo.InvariantCulture)+"\n"+nodes.ToString();
+            return true;
         }
         internal static string RangeCode(MediaProbeInfo m) { return m!=null&&(m.ColorRange=="pc"||(Missing(m.ColorRange)&&(m.PixelFormat??"").StartsWith("yuvj",StringComparison.Ordinal)))?"pc":"tv"; }
         private static MediaProbeInfo LutSignal(MediaProbeInfo m)

@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -146,6 +147,62 @@ namespace FilmGrainStudioPreview
             }
             return result;
         }
+        private sealed class LutCompatibilityCache
+        {
+            private readonly string path;
+            private readonly Dictionary<string,string> entries = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            private bool changed;
+
+            internal LutCompatibilityCache(string previews)
+            {
+                path = Path.Combine(previews, "_LUT_GPU_COMPATIBILITY_v1.json");
+                try {
+                    if (!File.Exists(path)) return;
+                    var saved = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }
+                        .Deserialize<Dictionary<string,string>>(File.ReadAllText(path, Encoding.UTF8));
+                    if (saved != null)
+                        foreach (var entry in saved) entries[entry.Key] = entry.Value;
+                } catch (ArgumentException) { }
+                catch (InvalidOperationException) { }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+
+            private static string Stamp(string lut)
+            {
+                var file = new FileInfo(lut);
+                return file.Length.ToString(CultureInfo.InvariantCulture) + ":" +
+                    file.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture) + ":";
+            }
+
+            internal bool IsCompatible(string lut)
+            {
+                try {
+                    string full = Path.GetFullPath(lut);
+                    string stamp = Stamp(full);
+                    string cached;
+                    if (entries.TryGetValue(full, out cached)) {
+                        if (cached == stamp + "1") return true;
+                        if (cached == stamp + "0") return false;
+                    }
+                    bool compatible = G04cLutCore.IsCanonicalCube(full);
+                    if (stamp != Stamp(full)) return false;
+                    entries[full] = stamp + (compatible ? "1" : "0");
+                    changed = true;
+                    return compatible;
+                } catch (IOException) { return false; }
+                catch (UnauthorizedAccessException) { return false; }
+            }
+
+            internal void Save()
+            {
+                if (!changed) return;
+                try { WriteJson(path, entries); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
         internal static List<LutGalleryEntry> GalleryEntries(string root, string previews)
         {
             var indexed=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
@@ -157,11 +214,13 @@ namespace FilmGrainStudioPreview
                 }
             }catch { /* A damaged index does not hide previews found on disk. */ }
             var result = new List<LutGalleryEntry>();
+            var compatibility = new LutCompatibilityCache(previews);
             foreach (string path in Scan(root, previews, new[] { ".cube" }, delegate { })) {
                 string preview=PreviewPath(root,previews,path),fallback;
                 if(!File.Exists(preview)&&indexed.TryGetValue(Path.GetFullPath(path),out fallback))preview=fallback;
-                if (File.Exists(preview)) result.Add(new LutGalleryEntry { Name=Path.GetFileNameWithoutExtension(path), Relative=Relative(root,path), LutPath=path, PreviewPath=preview });
+                if (File.Exists(preview) && compatibility.IsCompatible(path)) result.Add(new LutGalleryEntry { Name=Path.GetFileNameWithoutExtension(path), Relative=Relative(root,path), LutPath=path, PreviewPath=preview });
             }
+            compatibility.Save();
             return result;
         }
         internal static string PrepareCube(string lut, string workspace)
@@ -189,11 +248,17 @@ namespace FilmGrainStudioPreview
             List<LutGalleryEntry> old = new List<LutGalleryEntry>();
             try { old=ReadIndex(index); } catch(Exception ex) { log("旧索引无法读取，本次不清理旧预览：" + ex.Message); syncDeleted=false; }
             var rows = new List<LutGalleryEntry>();
+            var compatibility = new LutCompatibilityCache(output);
             try {
                 for (int n=0;n<luts.Count;n++) {
                     token.ThrowIfCancellationRequested(); string lut=luts[n]; string jpg=PreviewPath(root,output,lut);
                     var row=new LutGalleryEntry { Name=Path.GetFileNameWithoutExtension(lut), Relative=Relative(root,lut), LutPath=lut, PreviewPath=jpg };
                     log("["+(n+1)+"/"+luts.Count+"] LUT 预览："+row.Relative);
+                    if (Path.GetExtension(lut).Equals(".cube", StringComparison.OrdinalIgnoreCase) && !compatibility.IsCompatible(lut)) {
+                        result.Unsupported++;
+                        log("不支持 GPU Normalized LUT，跳过预览：" + row.Relative);
+                        continue;
+                    }
                     if (File.Exists(jpg) && !overwrite) { result.Skipped++; rows.Add(row); continue; }
                     Directory.CreateDirectory(Path.GetDirectoryName(jpg));
                     string workspace=Path.Combine(Path.GetDirectoryName(jpg),".fgs_lut_"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(workspace);
@@ -217,6 +282,7 @@ namespace FilmGrainStudioPreview
                 token.ThrowIfCancellationRequested();
                 WriteJson(index,rows.OrderBy(x=>x.Relative,StringComparer.OrdinalIgnoreCase).ToArray());
             } catch(OperationCanceledException) { result.Cancelled=true; log("已取消；原索引保留，已完成预览可在下次扫描中使用。"); }
+            finally { compatibility.Save(); }
             log(result.Summary); return result;
         }
         internal static void SyncDeletedPreviews(string root,string output,IEnumerable<LutGalleryEntry> old,Action<string> log,CancellationToken token = default(CancellationToken))
