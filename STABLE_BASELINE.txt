@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.21
+v5.1.22
 Supersedes:
-v5.1.20
+v5.1.21
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.21_Stable.zip
+FilmGrain_Studio_v5.1.22_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.21_Source.zip
+FilmGrain_Studio_v5.1.22_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -26,3 +26,4 @@ R22 accepted baseline: `97f59a3078d3b96d37a9867ee15a83d199460f13`; production co
 UI acceptance: N7Q4 LUT interactions and mode display, commit `8cf3c3cc13730f65bf8732fb3feba57d703c913c`, Windows CI 47045175450; P8V4 task timeline, commit `4782dd6e79ab59eff188b05e6177a24b9a322cdc`, Windows CI 47046563820. User accepted both. P8V4 source SHA256 c30c7d5522e0971ae0a8ff85611739fc9e76d466ea3fb48e498753be984acd72; EXE SHA256 52bf3ef17d157ac7ef67c155e986469ad6f0c2bb8e24f3c91cef6918c6c03994. Encoding core and dependencies unchanged.
 R23 GPU acceptance: NVEncC 9.42 on RTX 4080. HDR AI Overlay, PQ Plate Expand, HDR Color Grade / HLG mixed LUT Overlay and PQ/HLG to SDR Overlay passed. T7M9 production commit c9d8e5a74da9ca8bb5647d5919ac935448eae1b6, Windows CI 47061813702. F8Q2 OpenSVPFlow settings acceptance commit 58aa85b90832dedee2764348c31c0b7357926090, Windows CI 47065407554.
 R24 GPU acceptance: RTX 4080 and NVEncC 9.42. HLG AI Grain Plate Expand results Results_RL_R23_4fe9e0807aae.zip, CI 47069418732. PQ to SDR AI CPU LUT results Results_RL_R23_73c6dc9cd1cf.zip, production commit 401d3d79b1bbfeade1fb86cb6d8c7c56527caaba, CI 47072091284. Runtime adapter duration fix 92e827e9a5c8e83f5ac8bf1cef359b6bd41ad615, CI 47073004164.
+R25–R27 accepted production: d0c4348fb7175674d48b2cb4ca966e6ac9ededc7 (J6P3), Windows CI 47096184802; R25 Q7M4 / R26 B8N6 / R27b J6P3 real GPU and visual PASS. R27 UI T5H8 uses the unchanged accepted executable; recovered full log (5 successful seeks) and explicit user visual PASS on 2026-12-03. Test-driver log-reader error was bypassed by offline evidence recovery; no production change. See Route Liberation TODO.
