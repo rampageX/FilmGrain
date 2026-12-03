@@ -35,7 +35,8 @@
 - [x] R23 HDR NVEncC AI + Plate 边框实机验收通过。RTX 4080 / NVEncC 9.42：K6Q8 的 TV PQ 59.94 → 119.88 HEVC S4 Expand 为 3597/3597 帧，最大相对 PTS 误差 0.5 ms，画面及音轨通过。PQ Classic Overlay 首次多出 30.005 s 尾帧。V7P4 复用画面 PTS 纹理时钟及 Plate PTS 去重，Windows CI [#47055533623](https://github.com/rampageX/FilmGrain/actions/runs/47055533623) PASS。结果 `Results_RL_R23_6ced741cb003.zip`，SHA256 `86fe4635c51b62179d9fcb34858b1163b86a605c4caefb50f82b2723075955b8`。PQ Overlay 3597/3597 帧，最大相对 PTS 误差 0.5 ms；HLG 50 → 100 Overlay 3007/3007 帧，PTS 零误差。两组实际生产路径、10-bit TV BT.2020 PQ/HLG、音频包哈希、几何、命名和视觉均通过。验收提交 `3603e0157293c74eedb4c49330577556972c4a23`。HDR→SDR AI 边框、S4 边框混用 LUT/调色仍待审查。
 
 - [x] R23 PQ HDR AI + Color Grade + Plate + S4 Classic Overlay。J8M5 Windows CI #47057407505 PASS，验收提交 `4d9b227840b87c8b754e7fcb8e57d48f82b74a6a`。`Results_RL_R23_5e795c145c3c.zip` SHA256 `f36ab001da66386ec413d0ec63f514af55af73e111272abc4bee728c34c310f9`。RTX 4080 / NVEncC 9.42，3597/3597 帧，最大相对 PTS 误差 0.5 ms，10-bit PQ、音轨包、几何、命名及视觉通过。已复核实际生产图与结果，不重跑。
-- [ ] R23 剩余用例集中交付。优先 HLG 保留 HDR 的外部 LUT + Color Grade + Plate + Classic Overlay，以一个代表用例覆盖 HLG 传递和外部 LUT 混用。HDR→SDR + AI + Classic Overlay 先在开发侧证明 10-bit BT.709 TV 色调映射中间画面进入 8-bit AI 时，原帧与生成帧使用一致电平，及原始音轨时间轴正确。能通过生产图契约的用例同包串行，独立组失败不阻断其他组；该路径如仍未达到实机验收条件，保留明确的阻断证据。一次启动、一次 Results ZIP。
+- [x] R23 N6K4 HLG 保留 HDR + AI + 外部 LUT (75%) + Color Grade + Plate + Classic Overlay。实际图及视觉通过，3007/3007 帧，PTS 零误差，10-bit HLG、音轨、几何及命名通过。附带的 10-bit BT.709 TV → 8-bit AI 灰阶诊断通过，24 输入帧得到 47 帧（2N−1），采样灰阶及相邻帧最大误差均为 0 code。CI #47060136636 PASS，验收提交 `05a636dcc4b8f62a5801d19f1af198093ce8cfc1`，结果 `Results_RL_R23_9397cfb53711.zip` SHA256 `df1386d789cc8a660e7db851eba360d864e630cbdeb0f2cce01d7d2466095639`。
+- [ ] HDR→SDR + AI + Classic Overlay 完整生产链。已取得 10-bit SDR 灰阶交接证据，仍需验证实际色调映射、NUT 消费、原音轨绑定及边框。上述已通过用例不重跑。
 
 ## 2. 剩余审查与延期
 
