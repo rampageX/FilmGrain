@@ -448,7 +448,7 @@ namespace FilmGrainStudioPreview
         internal static string NormalizedHdrFilter(string simpleName,string transfer)
         {
             if(transfer!="smpte2084"&&transfer!="arib-std-b67")
-                throw new ArgumentException("HDR LUT requires PQ or HLG.",nameof(transfer));
+                throw new ArgumentException("HDR LUT requires PQ or HLG.","transfer");
             string signal="setparams=range=limited:color_primaries=bt2020:color_trc="+transfer+":colorspace=bt2020nc";
             return NormalizedFilterForSignal(simpleName,new MediaProbeInfo {ColorRange="tv",ColorSpace="bt2020nc",
                 ColorPrimaries="bt2020",ColorTransfer=transfer},signal+",","");
