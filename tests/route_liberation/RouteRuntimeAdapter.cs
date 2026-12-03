@@ -1422,7 +1422,7 @@ public static class RouteRuntimeAdapter {
     // A resource budget, not a production input qualification.
     static bool RuntimeSampleDurationAllowed(string route,double seconds){
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&
-            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate"||R23HdrAi(route)||route==HdrSdrAiRoute)||seconds<=(route=="r14-pal-bob"?60.0:12.0));
+            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate"||R23HdrAi(route)||route==HdrSdrAiRoute||route==HdrSdrAiLutRoute)||seconds<=(route=="r14-pal-bob"?60.0:12.0));
     }
     static bool R22HlgOverlay(string route){return route=="hdr-hlg-pc-overlay"||route=="hdr-hlg-tv-overlay";}
     static bool R21HdrOverlay(string route){return route=="hdr-pc-overlay"||route=="hdr-tv-overlay"||R22HlgOverlay(route);}
@@ -2729,6 +2729,9 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(stagedCube!=null&&File.ReadAllText(stagedCube).Contains("0.375 0 0"),"75% CPU LUT strength must be baked into the staged cube");
             }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
         }
+        HdrRequire(RuntimeSampleDurationAllowed(HdrSdrAiLutRoute,30.03)&&
+            !RuntimeSampleDurationAllowed(HdrSdrAiLutRoute,double.PositiveInfinity)&&
+            !RuntimeSampleDurationAllowed(HdrSdrAiLutRoute,0),"HDR SDR AI CPU LUT sample duration");
         Console.WriteLine("PASS HDR SDR AI CPU LUT production contracts (GPU NOT_RUN)");
         Set(media,"ColorPrimaries","bt709");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"PixelFormat","yuv420p");
         Console.WriteLine("PASS R23 HDR AI Plate Overlay and Expand contracts (GPU NOT_RUN)");
