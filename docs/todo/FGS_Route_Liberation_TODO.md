@@ -10,7 +10,7 @@
 - 保持 metadata grain 作用于完整解码画面的语义；不重复既有 R18/R28/W4M8 证据。L0–L2 通过才交付集中 RTX 4080 实机包。
 
 ### v5.1.26 — HDR Preserve 混合路线及高级预览
-- [ ] P0 AV1 HDR Preserve GPU LUT + Resize/Crop；GPU LUT + Classic Overlay/Expand Canvas。
+- [x] P0 AV1 HDR Preserve GPU LUT + Resize/Crop；GPU LUT + Classic Overlay/Expand Canvas（K8V3 四例 L3/visual PASS，按代表性验收结项）。
 - [ ] P0 HDR Preserve GPU LUT 高级预览：核对编码与显示域、首帧/Seek、PQ/HLG、范围与画面。
 - [ ] P1 PC Range HDR Preserve GPU LUT；仅在实际信号和像素验证支持时开放。
 - 使用 J7M2/N6H4 的 TV PQ/HLG 独立 LUT 证据；Normalized 保留，Native 不作为等价路线。核对 PQ MDCV/CLLI、标签、范围、帧数/PTS 与视觉。HDR 与 SDR 处理顺序不得互相误用。
@@ -30,7 +30,7 @@
 
 阶段执行遵循 AGENTS.md：先搜索复用、最小改动、生产图 L0–L2、代表性 L3、真实 GPU 优先、禁止静默软编、同窗轻量交付、Windows runner。无收益的全排列不做，未验收不计通过。
 
-当前唯一下一步：K8V3 RTX 4080 实机集中验收；L0–L2 已通过，等待 L3。Q7M4 已关闭，不重测。P1 新增 Plate 和 GPU 量化需独立证据，先完成高价值 HDR Preserve 混合路线。
+当前唯一下一步：R6P9 T600/RTX 4080 Vulkan 编码前诊断。K8V3 已关闭，不重测。PC HDR LUT 与 SDR 8-bit Vulkan 量化取得实际像素证据后再决定生产改动；HDR Preserve 高级预览独立处理。
 
 - Q7M4 L0–L2 PASS / L3 NOT_RUN：正式基线 CI #47144256302 Artifact 15746021912 已下载，Stable/完整源码/EXE SHA256 与 v5.1.24 接力卡一致。候选 `1a65aeaebe3af23a1e502d48a56b12493e48a816`，Windows CI [#47147030475](https://github.com/rampageX/FilmGrain/actions/runs/47147030475) PASS。复用 W4M8 Vulkan Digital Grain picture、R17d source PTS texture clock，Classic Overlay 独立时钟在颗粒前分流；颗粒只作用于源内容，最终 Vulkan→CUDA；GUI 提示和生产图复用几何/纹理准入。L1 保留 PC、HDR、非目标组合原路径，更新旧 R18 观察器。Artifact 15747686389 SHA256 `eebae063ca36d57c51c5d53f36d3eeddb4b8e43229d628f1aac55e8dfaa68ee9`，完整源码 SHA256 `af48d15c3e39f8f2b95f21ef483626ead40318292b5b54b1c4b83ffdaf5a1448`，EXE SHA256 `bfffcd125508fad7265b2969c79f5f5fb4295635237a271b695f8ef3f2b794ba`。已下载核对源码/EXE/proof/测试器，新增的 35 个 benchmark 文件为基线仓库本来存在、正式 Source ZIP 排除的文件，Git blob 未变。待实际帧数/PTS、色彩、无 metadata grain、成品画面确认。
 - P1 预审：AV1 NVENC Grain Plate 当前未实现（NativeAv1Core、BridgeEnvironmentCore 与 GUI grain mode 仅有 metadata/PROCEDURAL/FGSIM）；属于新增功能，而非简单准入解限。后续评估复用 HEVC Plate 图及独立 AV1 参数颗粒语义，不能把 NATIVE 误解释为 Plate。AV1 GPU LUT + Digital Grain 已具备混合路线，Normalized LUT 后仍经 CPU 8-bit 量化再上传 Vulkan；进一步 GPU 化需验证同等量化及画质，不重复已有路线。
@@ -156,3 +156,7 @@
 - K8V3：PQ resize、PQ Classic、HLG Classic、HLG Expand 四个代表性实机用例；HDR LUT 之后不回读，保留 Resize 既有几何处理边界，预览 HDR renderer 尚未开放，GUI 编码直通提示与真实计划一致。合成短片自带 AAC，核验原音轨、PQ 静态 OBU、HLG 色彩、时间戳与画面。
 
 - K8V3 L0–L2 PASS / L3 NOT_RUN：生产候选 `36d14fbe15c2f3405d7a1512c254fa9a3bf9ed7a`，Windows CI [#47149312554](https://github.com/rampageX/FilmGrain/actions/runs/47149312554) 全部成功；Artifact 15747483596 SHA256 `6e7ad5b4357c41ce759947c555aca6db9b940f43015420984b4c75322beb872c`，完整源码 SHA256 `3bffb1ecabd3735ee0565135ac4b1e204ac12b00ea16fd96df1731d03dfbfee3`，EXE SHA256 `49f16b76128beb95f6097a859321c41e11105443b63b11770aad3cc5cb4356ae`，轻量测试包 SHA256 `51eaf55c3e1119ad6c780ebd373fcf9ac64355dee49bac8329114d4f04925f93`。已取回实际 CI ZIP，验证完整源码连续性（只变更 10 个预期文件，无删除）、EXE/proof/测试脚本对应关系、CRC、CMD/PS1 编码和 Python 语法。控制素材生成在开发侧 FFmpeg 7.1.5 独立验证：PQ/HLG 各 48 帧、95 AAC 解码帧。实机使用 FGS Stable FFmpeg。HDR LUT 之后禁止整帧回读；Resize 保留既有处理边界，不宣称全链无回读。仅编码路线扩展与 GUI 编码提示，高级 HDR GPU 预览保持原准入，另行验收。四例不重复 J7M2/N6H4/Q7M4；等待真实成品及视觉证据。
+
+- [x] K8V3 L3/visual 4/4 PASS：回传 `Results_AV1_HDR_Mixed_LUT_f6ae1a7f3f58.zip` SHA256 `9c54482e204c308426ebbbfa85b126c1fdd59fbe972614a7acc4ff0ef9049216`。候选提交与 CI proof/EXE 指纹一致；实际 RTX 4080 Vulkan Normalized LUT→CUDA→AV1，PQ Resize 1280×640、PQ Classic 384×192、HLG Classic 384×192、HLG Expand 440×268；各 48/48 帧。独立按实际 packet time_base 核对最大相对 PTS 误差分别 1/0/1/0.5000015ms，四组原 AAC 95/95 包 SHA256 序列相同。PQ 保留源 MDCV/CLLI（生产源核验与 OBU 封装日志），HLG 标签正确；Classic HLG 使用已有 PQ 合成后转回 HLG，非新改动。LUT 后无整帧回读；Resize 前置回读保留。全部成品用户视觉 PASS，metadata grain OFF。ZIP 未含成品像素，不宣称独立像素等价。已验收组合不重复。
+- R6P9 独立诊断，生产源码不改：复用 HDR10_Curved_Reference.cube、hdr_preserve_fixture 的平坦区 metrics 及已验收的 TV HDR Normalized LUT 公式，PC PQ/HLG 与 CPU 75% LUT 参考比对，预设筛查 P95<=2、max<=4 码；另用全码阶 ramp 比对 SDR P010→CPU yuv420p 与 Vulkan libplacebo NV12 量化，记录逐平面精确比例、最大/P95/有符号平均误差。不需要 AV1 NVENC，T600 可执行，不要求画面确认。仅诊断，不开放生产路线。Linux FFmpeg 7.1.5 CPU reference 三组 PASS；开发环境 Vulkan 初始化失败，Windows CI 未运行，真实 GPU 尚未验收。轻量本地诊断 ZIP `FGS_Vulkan_PreEncode_R6P9_Test.zip` SHA256 `f16e65d78caed5a774ed9dc73f6758c713725615a3238a2d920bd261bbc6b886`。不计正式生产候选或发布包。
+- HDR Preserve 预览源码审查：高级预览由独立 renderer 使用原生 HDR 信号及 LUT，非正式 Normalized LUT 图；四档预览 NativeLutStrengthPreviewForm 构造器明确禁止 preserveHdr 时 normalizedLut。应独立核对/修改 LUT 核心与 HDR 显示顺序，不得单纯放宽 GUI 提示冒充实现。
