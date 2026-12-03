@@ -14,7 +14,8 @@ import route_benchmark as rb
 import runtime_smoke as smoke
 from r13_hdr_expand import check_clock, picture_pts
 from r15_expand import write
-from r19_hdr_svp_plate import TRANSFER, check_name as check_svp_name, run_case
+from r19_hdr_svp_plate import (TRANSFER, check_name as check_svp_name, run_case,
+                               validate as validate_hdr_expand)
 from runtime_batch import visual_status
 
 CASES = (("PQ", "sdr-ai-overlay"), ("HLG", "sdr-ai-overlay"))
@@ -45,9 +46,19 @@ def validate(kind, before, after, source_packets, output_packets, name, log):
     return dict(evidence, signal="PASS", geometry="PASS", naming="PASS")
 
 
+def ai_expand_name(name):
+    if not re.search(r"_NVAI[0-9]+(?:_[0-9]{1,3})?_FG_", name):
+        raise ValueError("HDR AI Expand output name differs")
+    return re.sub(r"_NVAI([0-9]+(?:_[0-9]{1,3})?)_FG_", r"_SVP\1G_FG_", name, count=1)
+
+
+def validate_ai_expand(kind, before, after, source_packets, output_packets, name, log):
+    return validate_hdr_expand(kind, before, after, source_packets, output_packets, ai_expand_name(name), log)
+
+
 def select_hlg(package):
     selected = subprocess.run([rb.powershell_path(), "-NoProfile", "-STA", "-ExecutionPolicy",
-                               "Bypass", "-File", str(package / "Start_RL_R23_T7M9.ps1"), "-SelectHlg"],
+                               "Bypass", "-File", str(package / "Start_RL_R23_K6Q8.ps1"), "-SelectHlg"],
                               capture_output=True, check=True)
     return Path(selected.stdout.decode("utf-8-sig").splitlines()[-1])
 
@@ -60,24 +71,37 @@ def tool_version(path, flag):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
-    if parser.parse_args().self_test:
+    parser.add_argument("--hlg-expand", action="store_true")
+    options = parser.parse_args()
+    if options.self_test:
         check_name("input_HEVC_NVAI47_952_SDR_Spline_FILMCLASSIC35D.mkv", "24000/1001")
         check_name("input_HEVC_NVAI100_SDR_Spline_FILMCLASSIC35D.mkv", "50/1")
+        good = "input_HEVC_NVAI100_FG_TEST_STR80_FILMCLASSIC35D_EXPNAT.mkv"
+        check_svp_name(ai_expand_name(good), "50/1")
+        for bad in (good.replace("NVAI100", "SVP100G"), good.replace("NVAI100", "NVAI50"),
+                    good.replace("_EXPNAT", ""), good.replace("_FG_", "_SDR_Spline_FG_")):
+            try:
+                check_svp_name(ai_expand_name(bad), "50/1")
+            except ValueError:
+                continue
+            raise AssertionError("Wrong HDR AI Expand output name accepted: " + bad)
         return 0
 
+    cases = (("HLG", "hdr-ai-expand"),) if options.hlg_expand else CASES
     package = Path(os.environ["FGS_R23_PACKAGE"]).resolve()
     folder = package / "RouteBenchmarkResults" / ("Results_RL_R23_" + uuid.uuid4().hex[:12])
     folder.mkdir(parents=True)
     rows = [{"kind": kind, "border": border, "status": "NOT_RUN", "visual": "NOT_RUN"}
-            for kind, border in CASES]
+            for kind, border in cases]
     summary = {"schema": 1, "status": "FAIL", "visual": "NOT_RUN", "cases": rows}
     cancel = threading.Event()
     try:
-        exe = (package / "FilmGrain_Studio_RL_R23_T7M9.exe").resolve(strict=True)
+        exe_name = "FilmGrain_Studio_RL_R23_C4N7.exe" if options.hlg_expand else "FilmGrain_Studio_RL_R23_T7M9.exe"
+        exe = (package / exe_name).resolve(strict=True)
         proof_path = package / "RL_R23_CI_PROOF.txt"
         proof = dict(line.split("=", 1) for line in proof_path.read_text(encoding="ascii").splitlines() if "=" in line)
-        ffmpeg, nvenc, pq = (Path(os.environ["FGS_R23_" + key]).resolve(strict=True)
-                                   for key in ("FFMPEG", "NVENC", "PQ"))
+        ffmpeg, nvenc = (Path(os.environ["FGS_R23_" + key]).resolve(strict=True)
+                                   for key in ("FFMPEG", "NVENC"))
         ffprobe = ffmpeg.with_name("ffprobe.exe")
         summary["tools"] = {key: {"path": str(path), "sha256": rb.sha256(path), "version": tool_version(path, flag)}
                             for key, path, flag in (("nvenc", nvenc, "--version"), ("ffmpeg", ffmpeg, "-version"),
@@ -89,20 +113,32 @@ def main():
         summary["commit"] = proof["GitCommit"]
         shutil.copy2(proof_path, folder / "CI_PROOF.txt")
         os.environ["FGS_RL_R12_NVENC_DIR"] = str(nvenc.parent)
+        plate = None
+        if options.hlg_expand:
+            plate = Path(os.environ["FGS_R23_PLATE"]).resolve(strict=True)
+            summary["plate"] = {"path": str(plate), "sha256": rb.sha256(plate)}
         for row in rows:
             kind, border = row["kind"], row["border"]
-            if kind == "HLG" and rows[0]["status"] != "PASS":
+            if not options.hlg_expand and kind == "HLG" and rows[0]["status"] != "PASS":
                 row["reason"] = "PQ representative case did not pass"
                 continue
-            route = "r23-hdr-sdr-ai-overlay"
+            route = "r23-hdr-ai-expand" if options.hlg_expand else "r23-hdr-sdr-ai-overlay"
             case = folder / f"{kind}-{border}"
             case.mkdir()
             row["status"] = "FAIL"
             try:
-                source = pq if kind == "PQ" else select_hlg(package)
-                run_case(kind, source, exe, ffmpeg, None, None, case, cancel, row,
-                         route=route, preflight=f"[RL R23] preflight PASS: {route}", validator=validate,
-                         review_label=kind + " to SDR (color, border, motion and audio sync)")
+                if options.hlg_expand:
+                    source = Path(os.environ["FGS_R23_HLG"]).resolve(strict=True)
+                    validator = validate_ai_expand
+                    label = "HLG HDR Expand (color, border, grain, motion and audio sync)"
+                else:
+                    source = (Path(os.environ["FGS_R23_PQ"]).resolve(strict=True)
+                              if kind == "PQ" else select_hlg(package))
+                    validator = validate
+                    label = kind + " to SDR (color, border, motion and audio sync)"
+                run_case(kind, source, exe, ffmpeg, plate, None, case, cancel, row,
+                         route=route, preflight=f"[RL R23] preflight PASS: {route}", validator=validator,
+                         review_label=label)
             except Exception as exc:
                 row["reason"] = str(exc)
         summary["visual"] = visual_status(rows)
@@ -117,7 +153,7 @@ def main():
         write(folder / "summary.json", summary)
         archive = folder.with_suffix(".zip")
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as result:
-            for directory in (folder, *(folder / f"{k}-{b}" for k, b in CASES)):
+            for directory in (folder, *(folder / f"{k}-{b}" for k, b in cases)):
                 if directory.is_dir():
                     for item in sorted(directory.iterdir()):
                         if item.is_file() and item.suffix in (".json", ".log", ".txt", ".cube"):

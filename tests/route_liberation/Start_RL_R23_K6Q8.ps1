@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg)
+﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg,[switch]$HlgExpand,[string]$Hlg,[string]$Plate)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -89,10 +89,24 @@ if(-not (Test-Path -LiteralPath $python -PathType Leaf)){
 }
 $runner=Join-Path $here 'tests\route_liberation\r23_hdr_ai_plate_K6Q8.py'
 $env:FGS_R23_FFMPEG=$ffmpeg
-$env:FGS_R23_PQ=Resolve-Video 'PQ' $Pq
+if($HlgExpand){
+    $env:FGS_R23_HLG=Resolve-Video 'HLG' $Hlg
+    $plateDefaults=@('D:\Film_Grain\1080p\Ilford_Delta_3200_1920x1080_24fps_Soft.mov','D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov')
+    $env:FGS_R23_PLATE=Resolve-Asset -Key 'plate.expand' -Explicit $Plate -Defaults $plateDefaults -Check {
+        if(-not (Test-Path -LiteralPath $args[0] -PathType Leaf)){return $false}
+        $raw=& $probe -v error -select_streams v:0 -show_entries stream=width,height -of json $args[0]
+        if($LASTEXITCODE -ne 0){return $false}
+        $v=($raw -join "`n" | ConvertFrom-Json).streams[0]
+        return ($v.width -gt 0 -and $v.height -gt 0)
+    } -Title 'Select Grain Plate' -Filter 'Video|*.mov;*.mkv;*.mp4;*.webm|All files|*.*' -Initial 'D:\Film_Grain\1080p'
+}else{
+    $env:FGS_R23_PQ=Resolve-Video 'PQ' $Pq
+}
 $env:FGS_R23_NVENC=$nvencAsset
 $env:FGS_R23_PACKAGE=$here
-& $python $runner
+$runnerArgs=@($runner)
+if($HlgExpand){$runnerArgs+='--hlg-expand'}
+& $python @runnerArgs
 $rc=$LASTEXITCODE
-[void][System.Windows.Forms.MessageBox]::Show(('Exit code: '+$rc+'. Return Results_RL_R23_*.zip.'),'FGS R23 HDR to SDR AI Overlay')
+[void][System.Windows.Forms.MessageBox]::Show(('Exit code: '+$rc+'. Return Results_RL_R23_*.zip.'),'FGS HDR AI Route Benchmark')
 exit $rc

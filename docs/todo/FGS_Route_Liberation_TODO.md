@@ -38,6 +38,9 @@
 - [x] R23 N6K4 HLG 保留 HDR + AI + 外部 LUT (75%) + Color Grade + Plate + Classic Overlay。实际图及视觉通过，3007/3007 帧，PTS 零误差，10-bit HLG、音轨、几何及命名通过。附带的 10-bit BT.709 TV → 8-bit AI 灰阶诊断通过，24 输入帧得到 47 帧（2N−1），采样灰阶及相邻帧最大误差均为 0 code。CI #47060136636 PASS，验收提交 `05a636dcc4b8f62a5801d19f1af198093ce8cfc1`，结果 `Results_RL_R23_9397cfb53711.zip` SHA256 `df1386d789cc8a660e7db851eba360d864e630cbdeb0f2cce01d7d2466095639`。
 - [x] R23 T7M9 HDR→SDR + AI + Classic Overlay 实机通过。RTX 4080 / NVEncC 9.42，Vulkan Spline → 8-bit AI NUT → S4 Overlay → BT.709 TV HEVC Main10。PQ 3597/3597 帧，最大相对 PTS 误差 0.5 ms；HLG 3007/3007 帧，PTS 零误差。两组实际图、原片音轨包、色彩信号、几何、命名及视觉均通过。Windows CI #47061813702 PASS，验收提交 `c9d8e5a74da9ca8bb5647d5919ac935448eae1b6`，结果 `Results_RL_R23_07be938294c1.zip` SHA256 `2014233c73cdff0b79d505033769be9d0573fc80fe00924c8b06ea96eeb00efe`。R23 已验收路线无需重跑。
 
+- [ ] v5.1.20 后续 HLG 实机补验：以发布提交 `7c6f1aded738e1e4383b16c0b3c91143ec9ee8a0` 为基线，确认 TV HLG 10-bit → NVEncC AI 2× → Grain Plate → S4 Expand 已由生产准入和现有契约覆盖。C4N7 复用生产适配器与 HDR 外扩验收器，串行跑一个已有 HLG 素材，核验 HLG 信号、几何、帧数／PTS、原音频包及画面。先过 Windows CI，再上 RTX 4080 / NVEncC 9.42。
+- HDR→SDR＋AI＋S4 Overlay 的现有准入要求关闭颗粒，且外扩厚度为零；转 SDR 后的无插帧 Plate/LUT/Expand 路线可以作为后续对照。加入 AI 需要另外验证 8-bit NUT 交接后的 Plate/LUT 顺序、BT.709 电平和 Expand 时钟。当前优先补验 HLG 外扩，避免扩大生产准入。
+
 ## 2. 剩余审查与延期
 
 | 项目 | 当前边界 / 下一步 |
