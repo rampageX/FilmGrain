@@ -1447,7 +1447,7 @@ public static class RouteRuntimeAdapter {
         // Q6F8 L3: the VP9 SDR source has Opus audio. MP4 SMART retains
         // compatible tracks and converts Opus to AAC via the production policy.
         if(route=="r28-sdr-lut-expand-native")Set(snapshot,"AudioMode","SMART");
-        Set(snapshot,"HdrPolicy",hdr&&route!="r28-pq-preserve-lut"?"SDR":"PRESERVE");Set(snapshot,"TonemapAlgo","spline");
+        Set(snapshot,"HdrPolicy",hdr&&!route.EndsWith("-preserve-lut",StringComparison.Ordinal)?"SDR":"PRESERVE");Set(snapshot,"TonemapAlgo","spline");
         Set(snapshot,"SvpInterpolate",route.Contains("-ai-"));
         Set(snapshot,"InterpolationEngine",route.Contains("-ai-")?"NVENC_AI":"SVP");
         Set(snapshot,"InterpolationTargetFps","2x");
@@ -1526,11 +1526,11 @@ public static class RouteRuntimeAdapter {
             Set(m,"ColorSpace","bt2020nc");Set(m,"ColorTransfer","smpte2084");Set(m,"PixelFormat","yuv420p10le");
             s["FG_HDR_POLICY"]="PRESERVE";s["FG_FILM_BORDER_MODE"]="OFF";s["FG_FILM_BORDER_EXPAND_PX"]="0";
             s["FG_GRAIN_ENABLED"]="0";s["FG_RESIZE_MODE"]="OFF";
-            foreach(string route in new[]{"pq-gpu","pq-explicit-cpu","pq-pc","pq-resize","hlg"}) {
-                bool gpu=route=="pq-gpu";
+            foreach(string route in new[]{"pq-gpu","pq-explicit-cpu","pq-pc","pq-resize","hlg-gpu","hlg-explicit-cpu"}) {
+                bool hlg=route.StartsWith("hlg",StringComparison.Ordinal),gpu=route.EndsWith("-gpu",StringComparison.Ordinal);
                 Set(m,"ColorRange",route=="pq-pc"?"pc":"tv");
-                Set(m,"ColorTransfer",route=="hlg"?"arib-std-b67":"smpte2084");
-                s["FG_LUT_PROCESSING_MODE"]=route=="pq-explicit-cpu"?"CPU":"GPU";
+                Set(m,"ColorTransfer",hlg?"arib-std-b67":"smpte2084");
+                s["FG_LUT_PROCESSING_MODE"]=route.EndsWith("-cpu",StringComparison.Ordinal)?"CPU":"GPU";
                 s["FG_RESIZE_MODE"]=route=="pq-resize"?"720":"OFF";
                 object[] hdrPlan={root,input,m,s,caps,null,""};
                 HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,hdrPlan),"HDR Preserve LUT plan "+route+": "+hdrPlan[6]);
@@ -1541,10 +1541,11 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(g.Contains("lut_type=normalized")==gpu&&g.Contains("lut3d=")!=gpu,"HDR Preserve GPU LUT scope "+route);
                     if(gpu) {
                         var stages=(IList)Read(hdrRequest,"DirectStages");
-                        HdrRequire(stages.Count==2&&((string)Read(stages[1],"StageText")).Contains("source-proven HDR OBU"),"HDR10 IVF and source metadata mux");
-                        HdrRequire(g.Contains("colorspace=bt2020nc:range=limited:color_primaries=bt2020:color_trc=smpte2084")&&
+                        string transfer=hlg?"arib-std-b67":"smpte2084";
+                        HdrRequire(stages.Count==2&&((string)Read(stages[1],"StageText")).Contains("source-proven HDR OBU")==!hlg,"HDR IVF and matching mux");
+                        HdrRequire(g.Contains("colorspace=bt2020nc:range=limited:color_primaries=bt2020:color_trc="+transfer)&&
                             g.Contains("hwupload=derive_device=cuda")&&!g.Contains("hwdownload")&&!av.Contains("-pix_fmt")&&
-                            av[av.IndexOf("-fps_mode:v")+1]=="passthrough","HDR10 LUT keeps source cadence and direct GPU signal");
+                            av[av.IndexOf("-fps_mode:v")+1]==(hlg?"cfr":"passthrough"),"HDR LUT keeps existing cadence and direct GPU signal");
                     }
                 } finally {Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{hdrRequest});}
             }
@@ -3972,10 +3973,12 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(g.Contains("[fgsfilm_gpu_video]")== (r28Overlay||r28Expand),"R28 GPU border scope");
                     if(r28Overlay)HdrRequire(g.Contains("[fgsfilm_clock_src]"),"R28 source clocked overlay");
                     if(r28Expand)HdrRequire(!g.Contains("[fgs_expand_input]"),"R28 no CPU Expand");
-                    if(expectRoute=="r28-pq-preserve-lut")
-                        HdrRequire(av[av.IndexOf("-color_trc")+1]=="smpte2084"&&av[av.IndexOf("-color_range")+1]=="tv"&&
-                            g.Contains("colorspace=bt2020nc:range=limited:color_primaries=bt2020:color_trc=smpte2084")&&
-                            !g.Contains("tonemapping=")&&!g.Contains("color_trc=bt709"),"HDR10 PQ LUT signal");
+                    if(expectRoute.EndsWith("-preserve-lut",StringComparison.Ordinal)) {
+                        string transfer=expectRoute.StartsWith("r28-hlg-",StringComparison.Ordinal)?"arib-std-b67":"smpte2084";
+                        HdrRequire(av[av.IndexOf("-color_trc")+1]==transfer&&av[av.IndexOf("-color_range")+1]=="tv"&&
+                            g.Contains("colorspace=bt2020nc:range=limited:color_primaries=bt2020:color_trc="+transfer)&&
+                            !g.Contains("tonemapping=")&&!g.Contains("color_trc=bt709"),"HDR Preserve LUT signal");
+                    }
                     else if(r28Hdr)HdrRequire(av[av.IndexOf("-color_trc")+1]=="bt709"&&av[av.IndexOf("-color_range")+1]=="tv","R28 converted SDR signal");
                     if(r28Resize)HdrRequire(g.Contains("libplacebo=w="),"R28 resize stage");
                 };

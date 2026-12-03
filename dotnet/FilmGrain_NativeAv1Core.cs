@@ -385,7 +385,7 @@ namespace FilmGrainStudioPreview
                 try{File.WriteAllText(lutCompatPath,av1CubeText,Encoding.ASCII);}
                 catch(Exception ex){TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 normalized LUT: "+ex.Message;return false;}
                 filterGraph=av1HdrGpuLut
-                    ? "[0:v:0]"+G04cLutCore.NormalizedHdr10Filter(lutCompatName)
+                    ? "[0:v:0]"+G04cLutCore.NormalizedHdrFilter(lutCompatName,info.ColorTransfer)
                     : NormalizedLutPicture(lutCompatName,av1LutMedia,resize.Prefix,filmBorder!=null&&filmBorder.ExpandGeometry==null);
                 if(filmBorder==null)filterGraph+=G04cLutCore.Direct+"[vout]";
                 else filterGraph+="[fgsfilm_gpu_video]";
@@ -733,7 +733,7 @@ namespace FilmGrainStudioPreview
             if(av1GpuLut)
             {
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+
-                    (av1HdrGpuLut?"[AV1 HDR10 Preserve] ":"[R28 AV1] ")+(hdrToSdr?(av1AiLut?"HDR -> SDR workfile -> NVEncC AI 8-bit NUT -> ":"HDR -> SDR existing tone-map boundary -> "):"")+
+                    (av1HdrGpuLut?(info.ColorTransfer=="arib-std-b67"?"[AV1 HLG Preserve] ":"[AV1 HDR10 Preserve] "):"[R28 AV1] ")+(hdrToSdr?(av1AiLut?"HDR -> SDR workfile -> NVEncC AI 8-bit NUT -> ":"HDR -> SDR existing tone-map boundary -> "):"")+
                     "GPU Normalized LUT / P010 -> Vulkan -> CUDA -> AV1 NVENC; "+(resize.Enabled?"existing Resize/Crop picture boundary retained.":"no picture readback after LUT.");
                 if(!hdrToSdr&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             }
@@ -762,10 +762,10 @@ namespace FilmGrainStudioPreview
             if(Get(state,"FG_MODE")!="AV1")return "not AV1";
             bool converted=info.IsHdr&&HdrColorProcessingCore.NvencToSdr(info,state);
             bool preserve=info.IsHdr&&!converted;
-            if(preserve&&(!NvencHdr10StreamCore.Eligible(info,state)||info.ColorRange!="tv"||
+            if(preserve&&(!HdrLutSourceEligible(info,state)||info.ColorRange!="tv"||
                 info.Width<8||info.Height<8||((info.Width|info.Height)&1)!=0||SharedGrainCore.IsEnabled(state)||
                 state.ContainsKey(ColorGradeCore.OriginalLutKey)))
-                return "HDR Preserve GPU LUT requires standalone TV-range PQ HDR10 with source cadence";
+                return "HDR Preserve GPU LUT requires standalone TV-range PQ HDR10 or HLG with source cadence";
             if(!preserve&&!(converted?G06cHdrCore.SourceEligible(info):G04cLutCore.MediaEligible(info)))
                 return "source signal or pixel format not admitted: "+info.ColorPrimaries+"/"+info.ColorTransfer+"/"+info.ColorSpace+"/"+info.ColorRange+"/"+info.PixelFormat+" field="+info.FieldOrder;
             if(!G04cLutCore.WantsGpu(state))return "CPU LUT explicitly selected";
@@ -780,6 +780,14 @@ namespace FilmGrainStudioPreview
             if(Get(state,"FG_SUBTITLE")=="1"||PreprocessingCore.Enabled(state)||Get(state,"FG_COLOR_ENABLED")=="1")return "additional picture effects require the existing path";
             if(Get(state,"FG_GPU_DECODE")=="1"||Get(state,"FG_HWD_BACKEND")!="")return "hardware decode requires separate transport qualification";
             return "";
+        }
+
+        private static bool HdrLutSourceEligible(MediaProbeInfo info,IDictionary<string,string> state)
+        {
+            if(info.ColorTransfer!="arib-std-b67")return NvencHdr10StreamCore.Eligible(info,state);
+            return info.VideoCodec=="hevc"&&info.PixelFormat=="yuv420p10le"&&info.ColorPrimaries=="bt2020"&&
+                info.ColorSpace=="bt2020nc"&&!info.IsInterlaced&&info.FieldOrder=="progressive"&&
+                (Get(state,"FG_FPS_MODE")=="SOURCE"||Get(state,"FG_FPS_MODE")=="KEEP");
         }
 
         // Shared picture/texture admission for production and the editor.

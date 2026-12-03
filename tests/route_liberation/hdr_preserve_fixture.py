@@ -55,19 +55,21 @@ def metrics(first, second):
     return out
 
 
-def produce(ffmpeg, root):
+def produce(ffmpeg, root, hlg=False):
     raw = root / "hdr10-input.yuv"
     fixture(raw)
-    output = root / "hdr10-with-mdcv-clli.mkv"
-    x265 = ("pools=1:frame-threads=1:hdr10=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:range=limited:"
-            "master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50):"
-            "max-cll=1000,400")
+    output = root / ("hlg-fixture.mkv" if hlg else "hdr10-with-mdcv-clli.mkv")
+    transfer = "arib-std-b67" if hlg else "smpte2084"
+    x265 = f"pools=1:frame-threads=1:colorprim=bt2020:transfer={transfer}:colormatrix=bt2020nc:range=limited"
+    if not hlg:
+        x265 += (":hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)"
+                 "WP(15635,16450)L(10000000,50):max-cll=1000,400")
     argv = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "error",
             "-stream_loop", "-1", "-f", "rawvideo", "-pixel_format", "yuv420p10le",
             "-video_size", f"{WIDTH}x{HEIGHT}", "-framerate", "24", "-i", str(raw),
             "-frames:v", "48", "-an", "-c:v", "libx265", "-preset", "ultrafast", "-crf", "12",
             "-x265-params", x265, "-color_range", "tv", "-colorspace", "bt2020nc",
-            "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-field_order", "progressive",
+            "-color_primaries", "bt2020", "-color_trc", transfer, "-field_order", "progressive",
             str(output)]
     with (root / "HDR10_fixture.log").open("w", encoding="utf-8") as log:
         subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)

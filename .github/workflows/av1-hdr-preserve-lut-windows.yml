@@ -1,4 +1,4 @@
-name: AV1 PQ HDR10 Preserve LUT (Windows)
+name: AV1 HDR Preserve LUT (Windows)
 on:
   push:
     branches: [test/av1-hdr-preserve-lut]
@@ -34,33 +34,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'HDR LUT runner check failed' }
           python -m unittest discover -s tests/route_liberation -p 'test_*.py'
           if ($LASTEXITCODE -ne 0) { throw 'Python regressions failed' }
-      - name: Package exact source and PQ acceptance
+      - name: Package exact source and HLG acceptance
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          git archive --format=zip --output=FGS_AV1_HDR10_LUT_J7M2_Full_Source.zip HEAD
+          git archive --format=zip --output=FGS_AV1_HLG_LUT_N6H4_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
           $dst='HdrLutStage'
           New-Item -ItemType Directory -Path "$dst/tests/route_liberation" -Force | Out-Null
-          $exe="$dst/FilmGrain_Studio_AV1_HDR10_LUT_J7M2.exe"
+          $exe="$dst/FilmGrain_Studio_AV1_HLG_LUT_N6H4.exe"
           Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination $exe
-          Copy-Item -LiteralPath 'tests/route_liberation/Start_RL_R28_Q6F8.ps1','tests/route_liberation/Start_AV1_HDR10_LUT_J7M2.cmd' -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/Start_RL_R28_Q6F8.ps1','tests/route_liberation/Start_AV1_HLG_LUT_N6H4.cmd' -Destination $dst
           Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R28Adapter_Q6F8.ps1','tests/route_liberation/HDR10_Curved_Reference.cube' -Destination "$dst/tests/route_liberation"
           Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$dst/tests/route_liberation"
           @(
             "GitCommit=$env:GITHUB_SHA"
             "ExecutableSHA256=$((Get-FileHash -LiteralPath $exe).Hash)"
-            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_AV1_HDR10_LUT_J7M2_Full_Source.zip).Hash)"
+            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_AV1_HLG_LUT_N6H4_Full_Source.zip).Hash)"
             'WindowsBuild=PASS'
             'ProductionGraphContracts=PASS'
             'PhysicalGPU=NOT_RUN'
-          ) | Set-Content -LiteralPath "$dst/AV1_HDR10_LUT_CI_PROOF.txt" -Encoding Ascii
-          Compress-Archive -Path "$dst/*" -DestinationPath FGS_AV1_HDR10_LUT_J7M2_Test.zip
+          ) | Set-Content -LiteralPath "$dst/AV1_HLG_LUT_CI_PROOF.txt" -Encoding Ascii
+          Compress-Archive -Path "$dst/*" -DestinationPath FGS_AV1_HLG_LUT_N6H4_Test.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: FGS_AV1_HDR10_LUT_J7M2_CI
+          name: FGS_AV1_HLG_LUT_N6H4_CI
           path: |
-            FGS_AV1_HDR10_LUT_J7M2_Test.zip
-            FGS_AV1_HDR10_LUT_J7M2_Full_Source.zip
+            FGS_AV1_HLG_LUT_N6H4_Test.zip
+            FGS_AV1_HLG_LUT_N6H4_Full_Source.zip
           if-no-files-found: error
           retention-days: 14

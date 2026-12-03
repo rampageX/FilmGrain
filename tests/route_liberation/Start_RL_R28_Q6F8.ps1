@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav ,[string]$Lut,[string]$Nvenc,[switch]$ArgumentSelfTest,[switch]$HdrPreservePq)
+﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav ,[string]$Lut,[string]$Nvenc,[switch]$ArgumentSelfTest,[switch]$HdrPreservePq,[switch]$HdrPreserveHlg)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -52,8 +52,8 @@ function Resolve-Asset([string]$Key,[string]$Explicit,[string[]]$Defaults,[scrip
         }
     }finally{$d.Dispose()}
 }
-$candidateName=if($HdrPreservePq){'FilmGrain_Studio_AV1_HDR10_LUT_J7M2.exe'}else{'FilmGrain_Studio_RL_R28_Q6F8.exe'}
-$proofName=if($HdrPreservePq){'AV1_HDR10_LUT_CI_PROOF.txt'}else{'RL_R28_CI_PROOF.txt'}
+$candidateName=if($HdrPreserveHlg){'FilmGrain_Studio_AV1_HLG_LUT_N6H4.exe'}elseif($HdrPreservePq){'FilmGrain_Studio_AV1_HDR10_LUT_J7M2.exe'}else{'FilmGrain_Studio_RL_R28_Q6F8.exe'}
+$proofName=if($HdrPreserveHlg){'AV1_HLG_LUT_CI_PROOF.txt'}elseif($HdrPreservePq){'AV1_HDR10_LUT_CI_PROOF.txt'}else{'RL_R28_CI_PROOF.txt'}
 $candidate=Join-Path $here $candidateName
 $proof=Join-Path $here $proofName
 $expected=[string]((Get-Content -LiteralPath $proof | Where-Object {$_ -like 'ExecutableSHA256=*'}) -replace '^ExecutableSHA256=','')
@@ -97,9 +97,10 @@ if(Test-Path -LiteralPath $benchmark -PathType Container){
 }
 $videoCache=@($remember.GetEnumerator() | Where-Object {$_.Key -like 'video.*'} | ForEach-Object {$_.Value})
 $argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proof',$proof)
-if($HdrPreservePq){
+if($HdrPreservePq -or $HdrPreserveHlg){
     $reference=Join-Path $here 'tests\route_liberation\HDR10_Curved_Reference.cube'
-    & $python @argv --hdr-preserve-pq --lut $reference
+    $test=if($HdrPreserveHlg){'--hdr-preserve-hlg'}else{'--hdr-preserve-pq'}
+    & $python @argv $test --lut $reference
     exit $LASTEXITCODE
 }
 $videoEnv=@{}

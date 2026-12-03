@@ -445,11 +445,13 @@ namespace FilmGrainStudioPreview
             return NormalizedFilterForSignal(simpleName,LutSignal(m),
                 (HasDefaults(m)||FilmBorderEncodingCore.ExpandSdr601ColorEligible(m))?signal+",":"",","+signal+",setpts=PTS-STARTPTS");
         }
-        internal static string NormalizedHdr10Filter(string simpleName)
+        internal static string NormalizedHdrFilter(string simpleName,string transfer)
         {
-            const string signal="setparams=range=limited:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc";
+            if(transfer!="smpte2084"&&transfer!="arib-std-b67")
+                throw new ArgumentException("HDR LUT requires PQ or HLG.",nameof(transfer));
+            string signal="setparams=range=limited:color_primaries=bt2020:color_trc="+transfer+":colorspace=bt2020nc";
             return NormalizedFilterForSignal(simpleName,new MediaProbeInfo {ColorRange="tv",ColorSpace="bt2020nc",
-                ColorPrimaries="bt2020",ColorTransfer="smpte2084"},signal+",","");
+                ColorPrimaries="bt2020",ColorTransfer=transfer},signal+",","");
         }
         private static string NormalizedFilterForSignal(string simpleName,MediaProbeInfo signal,string prefix,string pictureSuffix)
         {
