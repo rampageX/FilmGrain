@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Windows.Forms;
+
+// Test-only driver. No simulated capability, frame producer, or renderer.
+internal static class R27PreviewAudit {
+    const BindingFlags I=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+    const BindingFlags S=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+    static Type main; static Form form; static string report;
+    static FieldInfo F(Type t,string n){var f=t.GetField(n,I);if(f==null)throw new MissingFieldException(t.FullName,n);return f;}
+    static MethodInfo M(Type t,string n,int count,BindingFlags flags){foreach(var m in t.GetMethods(flags))if(m.Name==n&&m.GetParameters().Length==count)return m;throw new MissingMethodException(t.FullName,n);}
+    static object Read(object o,string n){return F(o.GetType(),n).GetValue(o);}
+    static object Call(string n,params object[] a){return M(main,n,a.Length,I).Invoke(form,a);}
+    static void Require(bool ok,string why){if(!ok)throw new InvalidOperationException(why);}
+    static void Note(string s){File.AppendAllText(report,s+Environment.NewLine,new UTF8Encoding(false));Console.WriteLine(s);}
+    static bool WeaveArg(string a){return a.Contains("\"--film-weave\" \"1\"");}
+    static void Bind(Assembly asm){
+        main=asm.GetType("FilmGrainStudioPreview.MainForm",true);
+        foreach(string n in new[]{"startupInputs","hardwareCapsReady","hardwareCaps","gpuAdvancedPreviewBusy","gpuPreviewProcess","log","btnGpuAdvancedPreview"})F(main,n);
+        foreach(string n in new[]{"GetSelectedMediaInfo","CaptureFileEditor","IsGrainEnabled","IsLutEffectEnabled","FilmBorderExpandPx"})M(main,n,0,I);
+        M(main,"ApplyFileEditor",2,I);M(main,"TryExpandPreviewPlan",3,I);
+        M(main,"HdrSdrAiPlateExpandPreviewEligible",1,I);M(main,"BuildBridgeEnvironment",1,I);
+        Type ed=asm.GetType("FilmGrainStudioPreview.MainForm+FileEditorSettings",true);
+        foreach(string n in new[]{"Config","Fields","Controls"})F(ed,n);
+        Type config=asm.GetType("FilmGrainStudioPreview.FgsConfig",true);M(config,"Save",1,I);
+        M(asm.GetType("FilmGrainStudioPreview.NativeStartupCore",true),"Parse",2,S);
+        var join=M(asm.GetType("FilmGrainStudioPreview.SharedFrucCore",true),"JoinArguments",1,S);
+        Require(WeaveArg((string)join.Invoke(null,new object[]{new[]{"--film-weave","1"}}))&&!WeaveArg((string)join.Invoke(null,new object[]{new[]{"--film-weave","0"}})),"Production command quoting contract");
+    }
+    [STAThread] static int Main(string[] args){
+        if(args.Length==1&&(args[0]=="--hardware-gpu-identity"||args[0]=="--hardware-hevc-engines"||args[0]=="--hardware-nvenc-engines")){
+            // Application.ExecutablePath is this test driver; delegate the real detector protocol to the matching production assembly.
+            Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"FilmGrain_Studio.exe")).EntryPoint.Invoke(null,new object[]{args});return Environment.ExitCode;
+        }
+        if(args.Length==2&&args[0]=="--check"){
+            Bind(Assembly.LoadFrom(Path.GetFullPath(args[1])));Console.WriteLine("PASS R27 real UI bindings (GPU/UI NOT_RUN)");return 0;
+        }
+        if(args.Length!=9)return 2;
+        report=Path.GetFullPath(args[6]);int result=1;
+        try{
+            string root=AppDomain.CurrentDomain.BaseDirectory;
+            var asm=Assembly.LoadFrom(Path.GetFullPath(args[0]));Bind(asm);
+            Require(Path.GetFullPath(Path.GetDirectoryName(args[0])).TrimEnd('\\')==Path.GetFullPath(root).TrimEnd('\\'),"Candidate must be inside isolated UI root");
+            Require(File.Exists(Path.Combine(root,"FilmGrain_Config.default.ini"))&&Directory.Exists(Path.Combine(root,"Lang")),"Incomplete isolated UI root");
+            Environment.SetEnvironmentVariable("FGS_GPU_PREVIEW_EXE",args[4]);
+            Type ct=asm.GetType("FilmGrainStudioPreview.FgsConfig",true);
+            object cfg=Activator.CreateInstance(ct,I,null,new object[]{root,null},null);
+            M(ct,"Save",1,I).Invoke(cfg,new object[]{new Dictionary<string,string>{{"UI_THEME","DARK"},{"SETUP_VERSION","2"},{"FFMPEG_DIR",Path.GetDirectoryName(args[2])},{"GRAV1SYNTH",args[3]},{"GRAIN_ENABLED","true"},{"NVENC_DIR",Path.GetDirectoryName(args[8])},{"GRAIN_ROOT",Path.GetDirectoryName(args[7])},{"LUT_ROOT",Path.GetDirectoryName(args[5])}}});
+            Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+            form=(Form)Activator.CreateInstance(main,I,null,new object[]{false},null);
+            object startup=M(asm.GetType("FilmGrainStudioPreview.NativeStartupCore",true),"Parse",2,S).Invoke(null,new object[]{new[]{args[1]},root});
+            F(main,"startupInputs").SetValue(form,startup);
+            var watch=Stopwatch.StartNew();int phase=0;bool childSeen=false;
+            var timer=new Timer{Interval=200};
+            timer.Tick+=delegate{
+                try{
+                    if(phase==0){
+                        object media=Call("GetSelectedMediaInfo");if(media==null||!(bool)Read(form,"hardwareCapsReady")){
+                            Require(watch.Elapsed.TotalSeconds<180,"Real source probe/hardware initialization timed out");return;}
+                        timer.Stop();
+                        object caps=Read(form,"hardwareCaps");Require(caps!=null&&(bool)caps.GetType().GetProperty("HevcAvailable").GetValue(caps,null),"HEVC NVENC unavailable");
+                        object editor=Call("CaptureFileEditor");
+                        var config=(Dictionary<string,string>)Read(editor,"Config");var fields=(Dictionary<string,object>)Read(editor,"Fields");var controls=(Dictionary<string,string>)Read(editor,"Controls");
+                        foreach(var kv in new Dictionary<string,string>{{"HDR_POLICY","SDR"},{"TONE_MAP_ALGO","spline"},{"GPU_DECODE","false"},{"RESIZE_MODE","OFF"},{"RESIZE_CROP_AFTER","false"},{"PRE_CROP_ENABLED","false"},{"PRE_BILATERAL_ENABLED","false"},{"FILM_BORDER_MODE","CLASSIC_WEAVE"},{"FILM_BORDER_EXPAND_PX","48"},{"FILM_BORDER_AMP","1"},{"FILM_BORDER_SPEED","1"},{"FILM_BORDER_FREQUENCY","1"},{"LUT_PROCESSING_MODE","GPU"},{"COLOR_GRADE","0,0,0,0,0,0,0,0,0,0,0,0"},{"COLOR_CORRECTION_ENABLED","false"},{"GRAIN_ENABLED","true"}})config[kv.Key]=kv.Value;
+                        fields["ordinaryGrainEnabled"]=true;fields["pixelGrainModeIndex"]=1;fields["selectedGrainPlatePath"]=args[7];fields["scannedGrainStrengthPercent"]=80;fields["selectedLutPath"]=args[5];fields["selectedLutSource"]="Gallery";fields["colorCorrectionEnabled"]=false;
+                        foreach(var kv in new Dictionary<string,string>{{"cmbCodec","1"},{"cmbFps","1"},{"chkInterpolation","1"},{"cmbInterpolationMode","4"},{"chkCinematic","0"},{"cmbFrameMode","1"},{"chkGrainEnabled","1"},{"chkLut","1"},{"trackLutStrength","75"}})controls[kv.Key]=kv.Value;
+                        Call("ApplyFileEditor",editor,true);
+                        Require((bool)Call("IsGrainEnabled")&&(bool)Call("IsLutEffectEnabled")&&(int)Call("FilmBorderExpandPx")==48,"Real editor setup differs");
+                        object[] stateArgs={null};
+                        var state=(IDictionary<string,string>)M(main,"BuildBridgeEnvironment",1,I).Invoke(form,stateArgs);
+                        Require(state!=null,"Real GUI state failed: "+stateArgs[0]);
+                        foreach(string key in new[]{"FG_MODE","FG_INTERPOLATION_ENGINE","FG_LUT_PROCESSING_MODE","FG_LUT_STRENGTH","FG_GRAIN_ENGINE","FG_GRAIN_PLATE_STRENGTH","FG_FILM_BORDER_MODE","FG_FILM_BORDER_EXPAND_PX","FG_HEVC_GRAIN_PATH"})Note(key+"="+state[key]);
+                        Require(state["FG_MODE"]=="HEVC"&&state["FG_INTERPOLATION_ENGINE"]=="NVENC_AI"&&state["FG_LUT_PROCESSING_MODE"]=="GPU"&&state["FG_LUT_STRENGTH"]=="75"&&state["FG_GRAIN_ENGINE"]=="NATIVE"&&state["FG_GRAIN_PLATE_STRENGTH"]=="80"&&state["FG_FILM_BORDER_MODE"]=="CLASSIC_WEAVE"&&state["FG_FILM_BORDER_EXPAND_PX"]=="48"&&state["FG_HEVC_GRAIN_PATH"]==args[7],"R27 GUI state differs");
+                        Require((bool)Call("HdrSdrAiPlateExpandPreviewEligible",media),"Real R27 preview admission refused");
+                        object[] planArgs={media,null,false};Require((bool)M(main,"TryExpandPreviewPlan",3,I).Invoke(form,planArgs),"Real Expand preview plan refused");
+                        object plan=planArgs[1];
+                        Note("Picture="+Read(plan,"Width")+"x"+Read(plan,"Height")+"; filter="+Read(plan,"Filter"));
+                        Note("Source="+args[1]+"; signal="+Read(media,"ColorTransfer")+"/"+Read(media,"ColorRange"));
+                        MessageBox.Show(form,"R27 UI only: check the first appearance for white flash, correct SDR color/levels, Grain Plate, LUT and expanded border. Seek to two different times, check the picture updates, then close the preview (Cancel). No encoding is needed.","FGS R27",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                        phase=1;watch.Restart();((Button)Read(form,"btnGpuAdvancedPreview")).PerformClick();timer.Start();return;
+                    }
+                    if(phase!=1)return;
+                    Process child=(Process)Read(form,"gpuPreviewProcess");
+                    if(child!=null&&!childSeen){
+                        string a=child.StartInfo.Arguments;Note("Actual native renderer command: "+child.StartInfo.FileName+" "+a);
+                        Require(a.Contains("--film-expand-px")&&WeaveArg(a)&&a.Contains("--picture-filter")&&a.Contains("\"--grain\" \"80\"")&&a.Contains("\"--lut\" \"75\"")&&a.Contains("\"--grain-on\" \"1\"")&&a.Contains("\"--lut-on\" \"1\"")&&a.Contains("\"--plate\"")&&a.Contains("setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),"Real renderer argument contract differs");childSeen=true;
+                    }
+                    if((bool)Read(form,"gpuAdvancedPreviewBusy")){Require(watch.Elapsed.TotalSeconds<600,"Preview UI timeout");return;}
+                    timer.Stop();phase=2;
+                    string log=((TextBox)Read(form,"log")).Text;Note("Actual FGS log:\n"+log);
+                    Require(childSeen,"Real native renderer was not observed");
+                    int seeks=0;foreach(string line in log.Split('\n'))if(line.Contains("[GPU Preview]")&&line.Contains("切换帧抽取"))seeks++;
+                    Note("SeekDecodeEvents="+seeks);Require(seeks>=2,"Two real seek decode events required");
+                    bool okay=MessageBox.Show(form,"Did the first frame appear without white flash, and did BOTH seeks update correctly with normal SDR color, LUT, Grain Plate and correct expanded geometry?", "FGS R27 UI verification",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+                    Note("Visual="+(okay?"PASS":"FAIL"));Note("UI="+(okay?"PASS":"FAIL"));result=okay?0:1;form.Close();
+                }catch(Exception ex){timer.Stop();Note("UI=FAIL\n"+ex);form.Close();}
+            };
+            form.Shown+=delegate{timer.Start();};Application.Run(form);timer.Dispose();
+        }catch(Exception ex){Note("UI=FAIL\n"+ex);}
+        return result;
+    }
+}
