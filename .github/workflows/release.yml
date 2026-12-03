@@ -251,29 +251,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R27 production commit missing; refusing deletion.' }
           } elseif ($version -eq '5.1.23') {
             $ref = 'heads/test/route-liberation-r28'
-            # v5.1.23 is merged directly from the accepted test branch using a merge commit.
+            # Use the exact second parent of the authorized merge commit.
             $expected = (git rev-parse "$env:GITHUB_SHA^2").Trim()
-            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40} "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
-          if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
-          if ($sha.Trim() -ne $expected) { throw 'Accepted test branch changed; refusing deletion.' }
-          git merge-base --is-ancestor $expected $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0) { throw 'Accepted test commit is not an ancestor of release; refusing deletion.' }
-          gh api --method DELETE "repos/$env:GITHUB_REPOSITORY/git/refs/$ref"
-          if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch deletion failed.' }
-      - name: Delete merged release branch
-        if: success() && (github.event_name == 'push' || inputs.publish == true)
-        shell: powershell
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
-          $ref = 'heads/release/v' + $version
-          gh api --method DELETE "repos/$env:GITHUB_REPOSITORY/git/refs/$ref"
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "Release branch already absent or could not be deleted: $ref"
-            exit 0
-          }
-) { throw 'Release merge parent unavailable; refusing deletion.' }
+            if ($LASTEXITCODE -ne 0 -or $expected.Length -ne 40) { throw 'Release merge parent unavailable; refusing deletion.' }
             git merge-base --is-ancestor 3f1bb856d6bf59857a847bc8138d46e6642d0ed4 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R28 UI production commit missing; refusing deletion.' }
             git merge-base --is-ancestor 1de58fb76af0d9348ccf8a1c61b0c4b5620defbb $expected
