@@ -182,9 +182,7 @@ namespace FilmGrainStudioPreview
             MediaProbeInfo av1LutMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
             bool av1GpuLut=av1LutCandidate && !hdrPreserve &&
                 colorFilter==resize.Prefix && frame.Filter.Length==0 && resizeBars.Length==0 &&
-                (filmBorder==null || filmBorder.ExpandGeometry!=null ||
-                    (G04cLutCore.RangeCode(av1LutMedia)=="tv" && !string.IsNullOrEmpty(filmBorder.GpuRaw) &&
-                     File.Exists(filmBorder.GpuRaw) && new FileInfo(filmBorder.GpuRaw).Length==1920L*1080*4));
+                NormalizedLutBorderEligible(av1LutMedia,filmBorder);
             if(av1LutCandidate&&!av1GpuLut)av1LutRejection=hdrPreserve?"HDR Preserve LUT is not admitted":
                 colorFilter!=resize.Prefix||frame.Filter.Length!=0||resizeBars.Length!=0?"additional picture filters or post-resize bars require the existing path":
                 "Classic Overlay requires a compatible TV-range S4 raw texture";
@@ -766,6 +764,33 @@ namespace FilmGrainStudioPreview
             if(Get(state,"FG_SUBTITLE")=="1"||PreprocessingCore.Enabled(state)||Get(state,"FG_COLOR_ENABLED")=="1")return "additional picture effects require the existing path";
             if(Get(state,"FG_GPU_DECODE")=="1"||Get(state,"FG_HWD_BACKEND")!="")return "hardware decode requires separate transport qualification";
             return "";
+        }
+
+        // Shared picture/texture admission for production and the editor.
+        private static bool NormalizedLutBorderEligible(MediaProbeInfo media,FilmBorderEncodingCore.Plan border)
+        {
+            return border==null||border.ExpandGeometry!=null||
+                (G04cLutCore.RangeCode(media)=="tv"&&!string.IsNullOrEmpty(border.GpuRaw)&&
+                 File.Exists(border.GpuRaw)&&new FileInfo(border.GpuRaw).Length==1920L*1080*4);
+        }
+
+        // Read-only preview hint: no staging, encoding, or additional hardware probe.
+        // Caller supplies the cached production CUBE parser result.
+        internal static bool NormalizedLutPictureEligible(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
+        {
+            if(!NormalizedLutEligible(info,caps,state))return false;
+            bool converted=HdrColorProcessingCore.NvencToSdr(info,state),interpolate=Get(state,"FG_SVP_INTERPOLATE")=="1";
+            bool preserve=info.IsHdr&&!converted;
+            if(preserve||ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive||state.ContainsKey(ColorGradeCore.OriginalLutKey))return false;
+            CinematicFramePlan frame;ResizePlan resize;string reason;
+            if(!CinematicFrameCore.TryBuild(info,state,out frame,out reason)||
+                !ResizeCore.TryBuild(info,state,frame,out resize,out reason,false))return false;
+            if(frame.Filter.Length!=0)return false;
+            FilmBorderEncodingCore.Plan border;
+            if(!FilmBorderEncodingCore.TryCreate(root,info,state,interpolate,preserve,out border,out reason,converted&&interpolate&&!resize.Enabled))return false;
+            if(border!=null&&!FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))return false;
+            if(!FilmBorderEncodingCore.ConfigureExpand(border,frame,resize,info,"AV1",out reason))return false;
+            return NormalizedLutBorderEligible(converted?G05dDigitalGrainCore.SdrMedia(info):info,border);
         }
 
         private static string NormalizedLutPicture(string name,MediaProbeInfo info,string prefix,bool classic)

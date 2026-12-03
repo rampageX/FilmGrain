@@ -131,10 +131,11 @@ namespace FilmGrainStudioPreview
             string borderMode = config.Get("FILM_BORDER_MODE");
             bool softwareBorder = cmbCodec.SelectedIndex == 2 &&
                 (CpuCodec() == "X265" || CpuCodec() == "X264");
+            bool r28SdrPicture=media.IsHdr&&!hdrPreview&&Av1NormalizedPreviewEligible(media);
             bool sdrBorder=media.IsHdr && !hdrPreview &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
                 (cmbCodec.SelectedIndex==0&&FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,0)) ||
-                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))) || HdrSdrAiPlateExpandPreviewEligible(media));
+                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))) || HdrSdrAiPlateExpandPreviewEligible(media)||r28SdrPicture);
             bool pcHdrBorder=hdrPreview && (FilmBorderExpandPx()>0?
                 FilmBorderEncodingCore.CanFullRangeHdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,
                     IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=0&&CurrentGrainMode()!=1))):
@@ -151,8 +152,9 @@ namespace FilmGrainStudioPreview
                 FgsMessageBox.Show(this,UiText("PC HDR 边框要求逐行 HEVC NVENC，关闭插帧；Overlay 关闭颗粒，外扩支持 Grain Plate 或 Digital Grain。",
                     "PC HDR border requires progressive HEVC NVENC without interpolation; Overlay requires grain off, Expand supports Grain Plate or Digital Grain."));return;
             }
-            bool filmBorder = borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0) && selectedBorder;
-            if(media.IsHdr && !hdrPreview && !(sdrBorder && filmBorder)) {
+            bool filmBorder = borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0 || r28SdrPicture) && selectedBorder;
+            bool sdrPicture=sdrBorder&&filmBorder||r28SdrPicture;
+            if(media.IsHdr && !hdrPreview && !sdrPicture) {
                 FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览要求逐行及受支持的边框组合；其他路线请使用原有预览。",
                     "HDR-to-SDR advanced GPU preview requires a supported progressive border combination."));return;
             }
@@ -192,7 +194,7 @@ namespace FilmGrainStudioPreview
                 FgsMessageBox.Show(this,UiText("扫描颗粒文件不存在，请重新选择。","Grain Plate is missing. Select a valid plate."));return;
             }
             bool hasLut = !string.IsNullOrEmpty(selectedLutPath) && File.Exists(selectedLutPath);
-            if(hasLut&&cmbCodec.SelectedIndex==1&&config.Get(G04cLutCore.ConfigKey)=="GPU"&&!media.IsHdr)
+            if(hasLut&&((cmbCodec.SelectedIndex==1&&!media.IsHdr)||Av1NormalizedPreviewEligible(media))&&config.Get(G04cLutCore.ConfigKey)=="GPU")
                 AppendLog("[G04c] "+UiText("高级实时预览仍使用原渲染器；精确 Normalized LUT 请使用 LUT 四档对照或输出预览。","Advanced live preview retains its renderer; use LUT strength comparison or encoded output preview for the exact Normalized route.")+Environment.NewLine);
             string gradeRecipe=config.Get(ColorGrade.ConfigKey);
             bool hasGrade=ReadStudioGrade().IsActive;
@@ -289,9 +291,9 @@ namespace FilmGrainStudioPreview
                         "scale="+width.ToString(CultureInfo.InvariantCulture)+":"+height.ToString(CultureInfo.InvariantCulture)+":flags=bicubic"+
                         (!media.IsHdr?"":fullRange?":in_range=full:out_range=full":":in_range=limited:out_range=limited")+",format=yuv420p10le",
                         "-f","rawvideo",frame};
-                    if(!sdrBorder)ApplyExpandPreviewFilter(ffArgs,expandPreview);
+                    if(!sdrPicture)ApplyExpandPreviewFilter(ffArgs,expandPreview);
                     string sdrFilter="",sdrDevice="";
-                    if(sdrBorder) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview);
+                    if(sdrPicture) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview);
                     else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(ffArgs,media,width,height,parity);
                     else if(sdr601Preview && expandPreview==null) sdrFilter=ApplySdr601OrDefaultPreview(ffArgs,media,width,height,parity);
                     // Start both independent FFmpeg decoders before waiting for
@@ -348,7 +350,7 @@ namespace FilmGrainStudioPreview
                         hasAv1Grain?table:"-","10","0",seconds.ToString("0.######",CultureInfo.InvariantCulture)};
                     if (hasGrade)
                     {
-                        var signal=ColorGradeCore.Signal(sdrBorder?null:media);
+                        var signal=ColorGradeCore.Signal(sdrPicture?null:media);
                         var transform=ColorGradeCore.Compose(ColorGrade.Parse(gradeRecipe),signal,initialLutOn?lut:"",initialLut);
                         string composed=Path.Combine(temporary,"grade.cube");
                         ColorGradeCore.WriteCube(composed,33,signal,transform);
@@ -521,7 +523,7 @@ namespace FilmGrainStudioPreview
             bool sdrBorder=media.IsHdr && !borderHdrPreserved &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
                 (cmbCodec.SelectedIndex==0&&FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,0)) ||
-                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))) || HdrSdrAiPlateExpandPreviewEligible(media));
+                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))) || HdrSdrAiPlateExpandPreviewEligible(media)||Av1NormalizedPreviewEligible(media));
             if (media.IsHdr && !borderHdrPreserved && !sdrBorder) {
                 FgsMessageBox.Show(this, UiText("HDR 转 SDR 边框要求逐行、不插帧及受支持的处理组合。",
                     "HDR-to-SDR requires a supported progressive border without interpolation.")); return;
@@ -939,6 +941,15 @@ namespace FilmGrainStudioPreview
             if(picture&&plan.Filter.Length!=0)args.AddRange(new[]{"--picture-filter",plan.Filter});
             if(picture&&plan.Device.Length!=0)args.AddRange(new[]{"--picture-device",plan.Device});
             if(plan.PlateFilter.Length!=0)args.AddRange(new[]{"--picture-plate-filter",plan.PlateFilter});
+        }
+
+        private bool Av1NormalizedPreviewEligible(MediaProbeInfo media)
+        {
+            if(cmbCodec==null||cmbCodec.SelectedIndex!=0||!hardwareCapsReady||!IsLutEffectEnabled())return false;
+            string error,cube;
+            var state=BuildBridgeEnvironment(out error);
+            return state!=null&&NativeAv1Core.NormalizedLutPictureEligible(appRoot,media,hardwareCaps,state)&&
+                G04cLutCore.TryCanonicalCube(selectedLutPath,100,out cube);
         }
 
         // Still-frame/seek preview uses the completed SDR picture as before; no claim of temporal playback.

@@ -1603,6 +1603,7 @@ public static class RouteRuntimeAdapter {
                 actualState["FG_NVENC_DEVICES"]="DeviceId #0: NVIDIA GeForce RTX 4080 (PCI Bus ID: 01:00.0)";
                 actualState["FG_NVENC_SOURCE_FPS"]=(string)Read(m,"AvgFrameRate");
                 HdrRequire((string)Static("NativeAv1Core","NormalizedLutRejection",3).Invoke(null,new object[]{m,caps,actualState})=="","R28 actual snapshot admission "+route);
+                HdrRequire((bool)Static("NativeAv1Core","NormalizedLutPictureEligible",4).Invoke(null,new object[]{root,m,caps,actualState}),"R28 read-only GUI route admission "+route);
                 object[] actualPlan={root,input,m,actualState,caps,null,""};
                 HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,actualPlan),"R28 actual snapshot prepare "+route+": "+actualPlan[6]);
                 object actualRequest=Read(actualPlan[5],"ExecutionRequest");
