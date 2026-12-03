@@ -76,7 +76,7 @@ def self_test():
         else:raise AssertionError("wrong filename accepted")
     wrapper=(rb.HERE/"Run_R17Adapter.ps1").read_text(encoding="utf-8-sig")
     match=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",wrapper)
-    assert match and tuple(re.findall(r"'([^']+)'",match.group(1)))==ROUTES+("r19-hdr-svp-plate","r20-ai-plate")
+    assert match and tuple(re.findall(r"'([^']+)'",match.group(1)))==ROUTES+("r19-hdr-svp-plate","r20-ai-plate","r23-hdr-ai-overlay","r23-hdr-ai-expand")
     print("PASS R17 route and naming dispatch (GPU NOT_RUN)")
 
 def source_clip(source,kind,root,ffmpeg,ffprobe):
