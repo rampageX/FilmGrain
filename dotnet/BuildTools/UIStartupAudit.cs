@@ -70,19 +70,19 @@ internal static class UIStartupSmoke {
    lines.Add("PASS T600/RTX4080 AV1 backend defaults, common recommended Film Preset/title, shared selection, isolated HEVC choice, saved SVT plate restoration");
    // Old presets store 3 as NVEncC FRUC and 4 as NVEncC AI.
    var interpolationMode=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(form);
-   if(!interpolationMode.Items[3].ToString().Contains("AI") || !interpolationMode.Items[4].ToString().Contains("FRUC"))throw new Exception("NVEncC display order is incorrect");
+   if(interpolationMode.Items.Count!=4 || interpolationMode.Items[0].ToString()!="OpenSVPFlow HDR" || !interpolationMode.Items[2].ToString().Contains("AI") || !interpolationMode.Items[3].ToString().Contains("FRUC"))throw new Exception("NVEncC display order is incorrect");
    var interpolationCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
    var map=interpolationCore.GetMethod("StoredIndex",BindingFlags.Static|BindingFlags.NonPublic);
    var engine=interpolationCore.GetMethod("Engine",BindingFlags.Static|BindingFlags.NonPublic);
-   for(int display=3;display<=4;display++) {
+   for(int display=2;display<=3;display++) {
     int stored=(int)map.Invoke(null,new object[]{display});
-    string expected=display==3?"NVENC_AI":"NVENC_FRUC";
+    string expected=display==2?"NVENC_AI":"NVENC_FRUC";
     if((string)engine.Invoke(null,new object[]{stored})!=expected)throw new Exception("Display engine mapping is incorrect");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=display;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     object editor=type.GetMethod("CaptureFileEditor",flags).Invoke(form,null);
     var controls=(Dictionary<string,string>)editor.GetType().GetField("Controls",flags).GetValue(editor);
-    if(controls["cmbInterpolationMode"]!=(display==3?"4":"3"))throw new Exception("Stored preset index changed meaning");
+    if(controls["cmbInterpolationMode"]!=(display==2?"4":"3"))throw new Exception("Stored preset index changed meaning");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=0;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{editor,false});
@@ -90,7 +90,18 @@ internal static class UIStartupSmoke {
    }
    type.GetField("restoringFileEditor",flags).SetValue(form,true);
    try{interpolationMode.SelectedIndex=0;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
-   lines.Add("PASS NVEncC AI HDR / FRUC order, engine mapping and legacy preset indices 3/4 round trip");
+   object legacy=type.GetMethod("CaptureFileEditor",flags).Invoke(form,null);
+   var oldControls=(Dictionary<string,string>)legacy.GetType().GetField("Controls",flags).GetValue(legacy);
+   oldControls["cmbInterpolationMode"]="1";
+   type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{legacy,true});
+   object migrated=type.GetMethod("CaptureFileEditor",flags).Invoke(form,null);
+   var migratedControls=(Dictionary<string,string>)migrated.GetType().GetField("Controls",flags).GetValue(migrated);
+   var migratedConfig=(Dictionary<string,string>)migrated.GetType().GetField("Config",flags).GetValue(migrated);
+   if(interpolationMode.SelectedIndex!=0||migratedControls["cmbInterpolationMode"]!="1"||migratedConfig["SVP_PRESET"]!="BALANCED")
+    throw new Exception("Legacy OpenSVPFlow Balanced preset changed meaning");
+   oldControls["cmbInterpolationMode"]="0";
+   type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{legacy,false});
+   lines.Add("PASS consolidated OpenSVPFlow, legacy Balanced preset and NVEncC indices 3/4 round trip");
    // Restore the original audit's capability-neutral setup.
    type.GetField("hardwareCapsReady",flags).SetValue(form,false);
    type.GetField("hardwareCaps",flags).SetValue(form,null);
@@ -115,6 +126,7 @@ internal static class UIStartupSmoke {
     for(int i=0;i<4;i++){codec.SelectedIndex=i;form.Refresh();Application.DoEvents();Capture(form,theme+"_codec_"+i);}
     CheckAdvanced(form,type,flags,lines,true,true,theme);
    }
+   CheckSvpQuick(form,type,flags,lines);
    CheckTrueHdr(form,type,flags,lines);
    CheckAqCapabilities(form,type,flags,lines);
    CheckCapturedAq(form,type,flags,lines);
@@ -152,6 +164,32 @@ internal static class UIStartupSmoke {
   }finally{if(form!=null){form.Close();form.Dispose();}}
  }
 
+ private static void CheckSvpQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
+  Exception failure=null;bool inspected=false;
+  using(var timer=new Timer{Interval=150}) {
+   timer.Tick+=delegate {
+    Form dialog=null;
+    foreach(Form candidate in Application.OpenForms)if(candidate.Name=="PROCESSING_QUICK_DIALOG"){dialog=candidate;break;}
+    if(dialog==null)return;
+    timer.Stop();
+    try {
+     var choices=dialog.Controls.Find("SVP_PRESET",true);
+     if(choices.Length!=1)throw new Exception("Quick OpenSVPFlow overall preset missing");
+     var preset=(ComboBox)choices[0];
+     if(preset.Items.Count!=2||!preset.Visible||preset.TabIndex!=1)throw new Exception("Quick OpenSVPFlow preset layout differs");
+     preset.SelectedIndex=1;
+     if(!preset.AccessibleDescription.Contains("mode:3"))throw new Exception("Quick OpenSVPFlow scene description differs");
+     inspected=true;
+    }catch(Exception ex){failure=ex;}
+    finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
+   };
+   timer.Start();
+   type.GetMethod("ShowAdvancedSettingsDialog",flags,null,new[]{typeof(int),typeof(string)},null).Invoke(main,new object[]{3,"SVP"});
+  }
+  if(failure!=null)throw new Exception("OpenSVPFlow quick settings regression",failure);
+  if(!inspected)throw new Exception("OpenSVPFlow quick settings were not inspected");
+  lines.Add("PASS OpenSVPFlow overall preset in advanced and quick settings");
+ }
  private static void CheckAdvanced(Form main,Type type,BindingFlags flags,List<string> lines,bool spatial,bool temporal,string captureTag) {
   Exception failure=null;bool inspected=false;
   using(var timer=new Timer()) {
@@ -197,6 +235,10 @@ internal static class UIStartupSmoke {
      Control audio=audioPage.Controls.Find("AUDIO_BITRATE",false)[0],note=audioPage.Controls.Find("AUDIO_INFO",false)[0];
      if(note.Top<audio.Bottom)throw new Exception("Audio note must be below AAC bitrate");
      for(int page=0;page<3;page++)foreach(Control a in tabs.TabPages[page].Controls)foreach(Control b in tabs.TabPages[page].Controls)if(!object.ReferenceEquals(a,b)&&a.Bounds.IntersectsWith(b.Bounds))throw new Exception("Overlapping encoding controls: "+a.Text+" / "+b.Text);
+     var svp=(ComboBox)tabs.TabPages[3].Controls.Find("SVP_PRESET",true)[0];
+     if(svp.TabIndex!=0||svp.Items.Count!=2)throw new Exception("Advanced OpenSVPFlow overall preset is missing or out of order");
+     svp.SelectedIndex=1;if(!svp.AccessibleDescription.Contains("mode:3"))throw new Exception("Balanced scene description differs");
+     svp.SelectedIndex=0;if(!svp.AccessibleDescription.Contains("mode:0"))throw new Exception("Smooth scene description differs");
      CheckPageDefaults(dialog,tabs);
      inspected=true;
      lines.Add("PASS advanced dialog: all seven pages fit; no scrolling or clipped controls; independent page defaults");

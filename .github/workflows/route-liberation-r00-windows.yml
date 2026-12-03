@@ -113,6 +113,12 @@ jobs:
       - name: Build production core
         shell: cmd
         run: call dotnet\build_NET_Preview.bat
+      - name: Check OpenSVPFlow preset UI and legacy indices
+        if: github.ref == 'refs/heads/test/route-liberation-r23'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe')
       - name: Compile and bind R13c real UI driver
         shell: powershell
         run: |
