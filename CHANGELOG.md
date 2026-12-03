@@ -1,3 +1,10 @@
+## v5.1.17 — PC Range 电平验证与 NVEncC AI Overlay（2026-12-03）
+
+- 完成 R21 四条真实 GPU 路线的 PC/TV Range 像素级验收：PC PQ → SDR Classic Overlay、TV PQ → SDR Classic Overlay、PC SDR Full → NVEncC AI FrameGen 2× → Classic Overlay、TV SDR Limited → NVEncC AI FrameGen 2× → Classic Overlay。
+- PQ PC/TV 输出均为 HEVC Main10、BT.709 TV Limited，灰阶最大差异 1 个 P010 code。AI PC/TV 输出分别保持 PC Full / TV Limited；PC 在 AI 前执行 Full→Limited 归一化，TV 不执行 PC 专用归一化。48 帧输入按 NVVFX 相邻帧插值规则输出 95 帧，48 fps progressive；两路归一化灰阶最大差异 0.001142（阈值 0.04）。
+- R21 仅验证既有生产行为，不修改生产编码核心，不扩大未验收组合准入。自动后置检查器仍有双进程日志识别缺陷，已由独立离线像素核验确认成品正确；测试框架缺陷留待后续统一修复。人工视觉状态为 NOT_RUN。
+- HDR temporal、OpenSVPFlow 与 FRUC 插帧组合继续 Deferred；后续优先审查实际有价值的 NVEncC AI FrameGen 组合，不做全排列。NVEncC 9.42 保持当前验证基线，不主动升级 9.43。
+
 ## v5.1.16 — HDR 插帧与 AI 插帧扫描颗粒外扩（2026-12-02）
 
 - HEVC NVENC 保留 TV PQ/HLG HDR 时，支持高位深 OpenSVPFlow 插帧、扫描 Grain Plate 和 GPU Expand Canvas 外扩边框组合。PQ、HLG 均通过实际编码、画面、时间轴和音轨校验。
