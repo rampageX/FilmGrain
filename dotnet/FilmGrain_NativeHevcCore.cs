@@ -1127,7 +1127,7 @@ namespace FilmGrainStudioPreview
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     (expand?" [RL-R13] HDR -> BT.709 TV SDR -> S4 Expand Canvas / Vulkan -> CUDA.":" [RL-R02d] HDR -> BT.709 TV SDR -> software Overlay border; HDR GPU border is not selected.");
             else if (temporalPlate && hdrPreserve && s4GpuBorder)
-                request.ExecutionNotice=(request.ExecutionNotice??"")+" [HDR] OpenSVPFlow -> Grain Plate -> GPU Expand Canvas -> HEVC NVENC / HDR preserved.";
+                request.ExecutionNotice=(request.ExecutionNotice??"")+" [HDR] "+(NvencInterpolationCore.Enabled(state)?"NVEncC AI":"OpenSVPFlow")+" -> Grain Plate -> GPU Expand Canvas -> HEVC NVENC / HDR preserved.";
             else if (filmBorder!=null && filmBorder.SdrAiFullRangeOutput)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+" [RL-R02i] PC SDR -> TV normalization before NVEncC AI -> S4 Full Range Overlay -> CUDA.";
             else if (filmBorder!=null && filmBorder.HdrFullRange)
@@ -2644,7 +2644,7 @@ vec4 hook() {
                 (!SharedGrainCore.IsEnabled(state)&&Read(state,"FG_MODE")=="HEVC"));}
 
         internal const string TemporalExpandRequirement =
-            "Temporal Expand Canvas requires HEVC NVENC: BT.709 TV SDR no-grain supported producers or plain Grain Plate with SVP/NVEncC AI/automatic bob; BT.601 TV SDR no-grain automatic bob and supported effects; or limited-range PQ/HLG HDR Preserve with high-depth OpenSVPFlow and plain Grain Plate.";
+            "Temporal Expand Canvas requires HEVC NVENC: BT.709 TV SDR no-grain supported producers or plain Grain Plate with SVP/NVEncC AI/automatic bob; BT.601 TV SDR no-grain automatic bob and supported effects; or limited-range PQ/HLG HDR Preserve with high-depth OpenSVPFlow or 10-bit NVEncC AI and plain Grain Plate.";
 
         // Reuse the SDR bob/SVP picture and the HDR high-depth SVP picture with the same Plate and Expand clock.
         internal static bool ExpandTemporalPlateEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu,bool hdrPreserve)
@@ -2656,14 +2656,16 @@ vec4 hook() {
                 ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive||
                 (!String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))&&Read(state,"FG_LUT_STRENGTH")!="0")||
                 Read(state,"FG_SUBTITLE")=="1")return false;
+            string engine=Read(state,"FG_INTERPOLATION_ENGINE");
             if(media.IsHdr)
             {
-                if(!hdrPreserve||media.ColorRange!="tv"||!SharedInterpolationBypassCore.SupportsHighDepthSvpHdr(media))return false;
+                if(!hdrPreserve||media.ColorRange!="tv"||!interpolating||!allowInterpolatedGpu)return false;
+                if(engine=="NVENC_AI")return NvencInterpolationCore.Hdr10Eligible(media,state);
+                return (engine.Length==0||engine=="SVP")&&SharedInterpolationBypassCore.SupportsHighDepthSvpHdr(media);
             }
-            else if(!SdrSubtitleSignal(media))return false;
+            if(!SdrSubtitleSignal(media))return false;
             if(media.IsInterlaced)return !interpolating&&Read(state,"FG_DEINTERLACE")=="AUTO";
-            string engine=Read(state,"FG_INTERPOLATION_ENGINE");
-            return interpolating&&allowInterpolatedGpu&&(engine.Length==0||engine=="SVP"||(!media.IsHdr&&engine=="NVENC_AI"));
+            return interpolating&&allowInterpolatedGpu&&(engine.Length==0||engine=="SVP"||engine=="NVENC_AI");
         }
 
         // Admit the existing no-grain HEVC SDR producer/bob picture contract or a qualified Plate picture.
