@@ -54,6 +54,21 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 actual_route(bad, route)
 
+    def test_r22_hlg_overlay_signal(self):
+        for signal in ("pc", "tv"):
+            route = "hdr-hlg-" + signal + "-overlay"
+            src = sample("hevc", "yuv420p10le")
+            src["streams"][0].update(color_transfer="arib-std-b67", color_range=signal)
+            tag = "setparams=range=" + signal + ":color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
+            log = '[Process] args="-c:v" "hevc_nvenc" "' + tag + ',libplacebo=tonemapping=spline:format=p010le,overlay=x=1" "-color_range" "tv" "-color_trc" "bt709" "-colorspace" "bt709"'
+            self.assertEqual(actual_route(log, route, src), "R22_HDR_HLG_TO_SDR_OVERLAY")
+            for bad in (log.replace("arib-std-b67", "smpte2084"), log.replace("overlay=x=1", "null")):
+                with self.assertRaises(ValueError):
+                    actual_route(bad, route, src)
+            src["streams"][0]["color_range"] = "tv" if signal == "pc" else "pc"
+            with self.assertRaises(ValueError):
+                actual_route(log, route, src)
+
     def test_r22_piped_encoder_observer(self):
         # The two record prefixes are emitted by BridgeExecutionCore.RunPipe.
         from runtime_smoke import actual_encoder_commands

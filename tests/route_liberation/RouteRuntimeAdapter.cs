@@ -1423,7 +1423,8 @@ public static class RouteRuntimeAdapter {
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&
             ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate")||seconds<=(route=="r14-pal-bob"?60.0:12.0));
     }
-    static bool R21HdrOverlay(string route){return route=="hdr-pc-overlay"||route=="hdr-tv-overlay";}
+    static bool R22HlgOverlay(string route){return route=="hdr-hlg-pc-overlay"||route=="hdr-hlg-tv-overlay";}
+    static bool R21HdrOverlay(string route){return route=="hdr-pc-overlay"||route=="hdr-tv-overlay"||R22HlgOverlay(route);}
     static bool R21AiOverlay(string route){return route=="r21-ai-pc-overlay"||route=="r21-ai-tv-overlay";}
     static bool UsesR01HdrConvertObserver(string route)
     { return route=="hdr-direct"||route=="hdr-existing"||R21HdrOverlay(route); }
@@ -1431,6 +1432,7 @@ public static class RouteRuntimeAdapter {
     public static void SelfTest(string exe){
         HdrRequire(UsesR01HdrConvertObserver("hdr-direct")&&UsesR01HdrConvertObserver("hdr-existing")&&
             R21HdrOverlay("hdr-pc-overlay")&&R21HdrOverlay("hdr-tv-overlay")&&
+            R21HdrOverlay("hdr-hlg-pc-overlay")&&R21HdrOverlay("hdr-hlg-tv-overlay")&&
             !UsesR01HdrConvertObserver(HdrSvpPlateExpandRoute),"HDR conversion observer route dispatch");
         R17NameSelfTest();
         R17ClockDiagContract();
@@ -3547,7 +3549,10 @@ public static class RouteRuntimeAdapter {
                     string notice=original();string actual=(string)Read(stage,"DirectArguments");
                     bool wantDirect=expectRoute=="hdr-direct";
                     string inputRange=(string)Read(media,"ColorRange");
-                    string sourceTag="setparams=range="+inputRange+":color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,format=p010le,hwupload";
+                    string inputTransfer=R22HlgOverlay(expectRoute)?"arib-std-b67":"smpte2084";
+                    if(R22HlgOverlay(expectRoute)&&((string)Read(media,"ColorTransfer")!=inputTransfer||inputRange!=(expectRoute.EndsWith("-pc-overlay")?"pc":"tv")))
+                        throw new InvalidOperationException("R22 HLG input signal differs; encoding NOT_RUN");
+                    string sourceTag="setparams=range="+inputRange+":color_primaries=bt2020:color_trc="+inputTransfer+":colorspace=bt2020nc,format=p010le,hwupload";
                     var actualArgs=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
                     bool wantOverlay=R21HdrOverlay(expectRoute);
                     if(!actual.Contains("libplacebo=tonemapping=spline:")||

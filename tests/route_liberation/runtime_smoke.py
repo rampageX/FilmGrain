@@ -19,7 +19,8 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
-R21_HDR_OVERLAY = {"hdr-pc-overlay", "hdr-tv-overlay"}
+R22_HLG_OVERLAY = {"hdr-hlg-pc-overlay", "hdr-hlg-tv-overlay"}
+R21_HDR_OVERLAY = {"hdr-pc-overlay", "hdr-tv-overlay"} | R22_HLG_OVERLAY
 R21_AI_OVERLAY = {"r21-ai-pc-overlay", "r21-ai-tv-overlay"}
 R10_PLATE = set(["r10-hevc-plate","r10-h264-plate","r10-x264-plate","r10-hevc-plate-lut","r10-hevc-plate-fruc","r10-h264-plate-fruc","r10-hevc-plate-hdr","r10-hevc-plate-field","r10-hevc-plate-vfr"])
 R09_HDR = {"r09-hevc-hdr-grain","r09-av1-hdr-grain","r09-hevc-hdr-plate","r09-hevc-hdr-plate-resize-lut"}
@@ -303,6 +304,12 @@ def actual_route(log, expected, source=None):
         route_cmd = cmd.replace('"', '')
         if "libplacebo=tonemapping=spline:" not in route_cmd or "overlay=" not in route_cmd or "-color_range tv" not in route_cmd or "-color_trc bt709" not in route_cmd or "-colorspace bt709" not in route_cmd:
             raise ValueError("R21 PQ-to-SDR Overlay production graph/VUI differs")
+        if expected in R22_HLG_OVERLAY:
+            wanted = "pc" if expected.endswith("-pc-overlay") else "tv"
+            tag = "setparams=range=" + wanted + ":color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
+            if tag not in route_cmd or source is None or video(source).get("color_transfer") != "arib-std-b67" or video(source).get("color_range") != wanted:
+                raise ValueError("R22 HLG input signal/production graph differs")
+            return "R22_HDR_HLG_TO_SDR_OVERLAY"
         return "R21_HDR_PQ_TO_SDR_OVERLAY"
     if expected in R21_AI_OVERLAY:
         route_cmd = cmd.replace('"', '')

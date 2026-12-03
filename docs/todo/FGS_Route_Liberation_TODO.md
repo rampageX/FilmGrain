@@ -15,6 +15,9 @@
 
 - **R22 下一阶段**：先审查 NVEncC AI FrameGen 与 HDR PQ/HLG、Grain Plate、S4 Classic Overlay/Expand、LUT/Color Grade 的真实生产兼容性，挑有实际使用价值的组合做 pairwise/定向验证；HDR temporal 插帧（OpenSVPFlow/SVP/FRUC）不纳入。Classic 只挑明确有价值且尚未验收的组合。保持 NVEncC 9.42，不升级 9.43。测试框架双进程 observer/parser 识别缺陷可随 R22 测试器统一修复，不要求为 R21 重跑 GPU。
 
+- [x] R22a 测试器双进程日志解析修复：生产代码不变。统一 `runtime_smoke.py` 的实际编码命令识别，排除 producer/plan、重复 encoder、非编码 token；保留单进程及 R10 判据。46 项 Python 回归及 Windows CI [#47021112285](https://github.com/rampageX/FilmGrain/actions/runs/47021112285) PASS；提交 `584a24e330ba24cf087e3f9b7a8509869cb81afb`，完整源码 SHA256 `0ae0aa378feb47f374470550ccc639e6de1032f5a37986ed55bb17ab89bef12b`，EXE SHA256 `cad1d70e9efdc9e9531376da0d0f8af345117c4be7e5546ef5c6c6cfcd8d2ad9`。历史双进程日志复验；R21 原始 ZIP 未重新取得，不要求 GPU 重测。
+- [ ] R22b 临时调整施工顺序：先在 T600 做独立 HLG PC/TV → SDR Classic Overlay 电平补证。HLG 与 PQ 传输函数不同；复用 R21 的生产适配器、FFV1 等效灰阶、48 帧和像素 oracle，增加 HLG 信号、黑位与对比度校验，不调用 NVEncC AI，不重复 PQ，不修改全局优先级。生产核心不变；L0/L1 本地 48 项回归通过，实际离线 PC/TV 素材电平、标签与 PTS 通过；L2 Windows CI 及 L3 真实 GPU 待验收。PC 首例过关后自动运行 TV 对照；只需 Results ZIP，不要求人工画面重复验收。
+
 ## 2. 剩余审查与延期
 
 | 项目 | 当前边界 / 下一步 |

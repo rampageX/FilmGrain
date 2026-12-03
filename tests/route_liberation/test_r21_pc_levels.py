@@ -18,6 +18,20 @@ class R21PixelOracleTests(unittest.TestCase):
         self.assertEqual(r21.sdr_codes("tv")[0], 16)
         self.assertEqual(r21.sdr_codes("tv")[-1], 235)
 
+    def test_r22_hlg_signal_fixtures_and_gate(self):
+        pc, tv = r21.hdr_codes("hlg", "pc"), r21.hdr_codes("hlg", "tv")
+        self.assertEqual((pc[0], pc[-1], tv[0], tv[-1]), (0, 1023, 64, 940))
+        self.assertLess(r21.max_diff(r21.normalize_patches(pc, "pc"), r21.normalize_patches(tv, "tv")), 0.001)
+        self.assertEqual(r21.expected_source_tags("hlg", "pc"), ("pc", "bt2020", "arib-std-b67", "bt2020nc"))
+        self.assertEqual(r21.expected_source_tags("hlg", "tv"), ("tv", "bt2020", "arib-std-b67", "bt2020nc"))
+        metrics = {"patch_medians": [64, 100, 180, 300, 500, 650, 800, 900],
+                   "patch_min": [64] * 8, "patch_max": [940] * 8,
+                   "u_min": 64, "u_max": 960, "v_min": 64, "v_max": 960}
+        self.assertEqual(r21.validate_hdr_pair(metrics, metrics, hlg=True)["gate"], "PASS")
+        flat = dict(metrics, patch_medians=[64] * 8)
+        with self.assertRaises(ValueError):
+            r21.validate_hdr_pair(flat, flat, hlg=True)
+
     def test_expected_source_tags_respect_pc_and_tv_input_range(self):
         self.assertEqual(
             r21.expected_source_tags("hdr", "pc"),
