@@ -173,6 +173,7 @@ namespace FilmGrainStudioPreview
         {
             // Preserve HDR status semantics across light/dark themes.
             if(value.ToArgb()==Color.FromArgb(42,137,82).ToArgb())return Color.FromArgb(109,219,154);
+            if(value.ToArgb()==Color.FromArgb(150,112,0).ToArgb())return Color.FromArgb(255,205,40);
             if(value.ToArgb()==Color.FromArgb(191,99,18).ToArgb())return Color.FromArgb(255,181,83);
             if(value.ToArgb()==Color.FromArgb(189,42,42).ToArgb())return Color.FromArgb(255,110,110);
             if (value.ToArgb() == Color.White.ToArgb() || value.ToArgb() == Color.Gainsboro.ToArgb()) return value;
@@ -390,6 +391,9 @@ namespace FilmGrainStudioPreview
                 e.Item.Selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : list.BackColor;
             Color ink = !list.Enabled ? (dark ? Muted : SystemColors.GrayText) : dark ? TextColor :
                 e.Item.Selected && list.Focused ? SystemColors.HighlightText : list.ForeColor;
+            var themed=list as ThemeListView;
+            if(dark&&list.Enabled&&!e.Item.Selected&&themed!=null&&themed.UseItemColors)
+                ink=e.Item.ForeColor.ToArgb()==Color.FromArgb(30,100,175).ToArgb()?Color.FromArgb(116,183,255):Foreground(e.Item.ForeColor);
             using (Brush b = new SolidBrush(back)) e.Graphics.FillRectangle(b,e.Bounds);
             using (Pen p = new Pen(dark ? Border : SystemColors.ControlLight)) { e.Graphics.DrawLine(p,e.Bounds.Left,e.Bounds.Bottom-1,e.Bounds.Right,e.Bounds.Bottom-1); e.Graphics.DrawLine(p,e.Bounds.Right-1,e.Bounds.Top,e.Bounds.Right-1,e.Bounds.Bottom); }
             TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
@@ -1128,6 +1132,7 @@ namespace FilmGrainStudioPreview
         private Form restoreOwner;
         private bool restorePaintPending;
         internal bool MiddleEllipsisFirstColumn;
+        internal bool UseItemColors;
         internal ThemeListView() { DoubleBuffered=true; }
         protected override void OnColumnWidthChanged(ColumnWidthChangedEventArgs e)
         { base.OnColumnWidthChanged(e);if(MiddleEllipsisFirstColumn)Invalidate(); }

@@ -214,7 +214,14 @@ namespace FilmGrainStudioPreview
                 catch(Exception ex){FgsMessageBox.Show(this,"无法保存智能过滤状态："+ex.Message);}
             };
             update.Click+=delegate{Build(false);};change.Click+=delegate{Build(true);};
-            KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close();if(e.KeyCode==Keys.Enter&&selected!=null)Commit(selected);};
+            KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close();};
+        }
+        protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
+        {
+            // Enter applies the selection even when a non-focusable card was clicked.
+            // Keep an open page/folder dropdown's normal Enter handling.
+            if(keyData==Keys.Enter&&selected!=null&&!folders.DroppedDown&&!pages.DroppedDown){Commit(selected);return true;}
+            return base.ProcessCmdKey(ref msg,keyData);
         }
         internal static int CyclicPage(int current,int count,int direction)
         {
@@ -391,14 +398,15 @@ namespace FilmGrainStudioPreview
                 var name=new ThemeLabel{Text="",Left=6,Top=144,Width=204,Height=36,AutoEllipsis=true};
                 var fav=new ThemeButton{Text="",Left=215,Top=143,Width=31,Height=30};
                 var tip=new ThemeToolTip();card.Disposed+=delegate{tip.Dispose();};
-                Action choose=delegate{selected=slot.Entry;status.Text=slot.Entry.Relative;foreach(Control c in cards.Controls)c.BackColor=c==card?Color.LightSteelBlue:SystemColors.Control;};
+                Action choose=delegate{if(slot.Entry==null)return;selected=slot.Entry;status.Text=slot.Entry.Relative+"；双击查看大图，Enter 应用";foreach(Control c in cards.Controls)c.BackColor=c==card?Color.LightSteelBlue:SystemColors.Control;};
                 pic.Click+=delegate{choose();};name.Click+=delegate{choose();};card.Click+=delegate{choose();};
-                pic.DoubleClick+=delegate{Commit(slot.Entry);};name.DoubleClick+=delegate{Commit(slot.Entry);};card.DoubleClick+=delegate{Commit(slot.Entry);};
+                Action openPreview=delegate{if(slot.Entry==null)return;choose();Open(slot.Entry.PreviewPath);};
+                pic.DoubleClick+=delegate{openPreview();};name.DoubleClick+=delegate{openPreview();};card.DoubleClick+=delegate{openPreview();};
                 fav.Click+=delegate{try {ToggleGalleryFavorite(slot.Entry);}catch(Exception ex){FgsMessageBox.Show(this,"收藏保存失败，原记录保留："+ex.Message);}};
                 var menu=new ContextMenuStrip();menu.Items.Add("打开 LUT 所在文件夹",null,delegate{Open(Path.GetDirectoryName(slot.Entry.LutPath));});menu.Items.Add("打开完整尺寸预览图",null,delegate{Open(slot.Entry.PreviewPath);});
                 card.ContextMenuStrip=menu;pic.ContextMenuStrip=menu;name.ContextMenuStrip=menu;card.Disposed+=delegate{menu.Dispose();};
-                tip.SetToolTip(card,"右键：打开 LUT 所在文件夹或完整尺寸预览图。");
-                tip.SetToolTip(pic,"右键：打开 LUT 所在文件夹或完整尺寸预览图。");
+                tip.SetToolTip(card,"双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
+                tip.SetToolTip(pic,"双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
                 card.SuspendLayout();
                 card.Controls.AddRange(new Control[]{pic,name,fav});
                 card.ResumeLayout(false);
@@ -408,7 +416,7 @@ namespace FilmGrainStudioPreview
                 CardSlot bound=cardSlots[index++];
                 bound.Entry=e;
                 bound.Card.BackColor=selected==e?Color.LightSteelBlue:SystemColors.Control;
-                bound.Name.Text=e.Name;bound.Tip.SetToolTip(bound.Name,e.Relative+"\n右键：打开 LUT 所在文件夹或完整尺寸预览图。");
+                bound.Name.Text=e.Name;bound.Tip.SetToolTip(bound.Name,e.Relative+"\n双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
                 SetFavoriteAppearance(bound.Favorite,favorites.Contains(NativeLutRecords.Key(e.LutPath)));
                 // Same entry may be selected again after filtering; keep its owned bitmap.
                 DateTime imageStamp=File.GetLastWriteTimeUtc(e.PreviewPath);
@@ -424,7 +432,7 @@ namespace FilmGrainStudioPreview
                 Image image=hidden.Picture.Image;hidden.Picture.Image=null;hidden.ImagePath=null;
                 if(image!=null)image.Dispose();
             }
-            cards.ResumeLayout();renderingCards=false; ValidateFixedSpace(); status.Text="匹配 "+filtered.Count+" / 共 "+all.Count+"；双击缩略图使用 LUT"+(smartEnabled?"；隐藏纯功能 LUT，保留 Combined":"");
+            cards.ResumeLayout();renderingCards=false; ValidateFixedSpace(); status.Text="匹配 "+filtered.Count+" / 共 "+all.Count+"；双击查看大图，Enter 应用 LUT"+(smartEnabled?"；隐藏纯功能 LUT，保留 Combined":"");
         }
         Bitmap LoadThumbnail(string path)
         {

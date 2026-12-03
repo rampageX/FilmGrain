@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.18
+v5.1.19
 Supersedes:
-v5.1.17
+v5.1.18
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.18_Stable.zip
+FilmGrain_Studio_v5.1.19_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.18_Source.zip
+FilmGrain_Studio_v5.1.19_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -23,3 +23,4 @@ Local release and Windows runner use the same build_release.ps1 and release_layo
 Commit, tag and remote publication are maintainer actions; successful Dry Run alone is not publication.
 Accepted production references: HDR OpenSVPFlow Grain Plate Expand `dc858d360eaea64e4c7674c1e3195eb4a52d7287` (PQ and HLG accepted in Results_RL_R19_1570a923c103.zip); SDR NVEncC AI Grain Plate Expand `8b00cced8f0f0db5dd833c35addc1ed3c3fd567d` (dynamic SDR Results_RL_R20_091f6fb66492.zip and untagged static SDR Results_RL_R20_6d430bf3ec67.zip). R21 PC Range pixel-level verification: `Results_RL_R21_f86c3ac89e07.zip` and `Results_RL_R21_cd358d734c94.zip`; all four outputs independently passed pixel checks. Shared execution core retained; applicable scope and remaining work are recorded in Route Liberation TODO.
 R22 accepted baseline: `97f59a3078d3b96d37a9867ee15a83d199460f13`; production commit `5401f00a12f4f292b69fa0691b9dfc955dcd210f`, Windows CI 47031418731. R22b T600 Results_RL_R22b_1309343166ed.zip accepted. R22c–g 18 real no-GPU production checks PASS; detailed evidence and remaining restrictions in Route Liberation TODO.
+UI acceptance: N7Q4 LUT interactions and mode display, commit `8cf3c3cc13730f65bf8732fb3feba57d703c913c`, Windows CI 47045175450; P8V4 task timeline, commit `4782dd6e79ab59eff188b05e6177a24b9a322cdc`, Windows CI 47046563820. User accepted both. P8V4 source SHA256 c30c7d5522e0971ae0a8ff85611739fc9e76d466ea3fb48e498753be984acd72; EXE SHA256 52bf3ef17d157ac7ef67c155e986469ad6f0c2bb8e24f3c91cef6918c6c03994. Encoding core and dependencies unchanged.

@@ -107,8 +107,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.1.18";
-        internal const string FileReleaseVersion = "5.1.18.0";
+        internal const string ReleaseVersion = "5.1.19";
+        internal const string FileReleaseVersion = "5.1.19.0";
         internal const string BuildLabel = "Stable";
         [STAThread]
         private static void Main(string[] args)
@@ -323,7 +323,7 @@ namespace FilmGrainStudioPreview
         private string queueClockStatus = "";
         private bool preparingQueue;
         private Label lblRunMetric;
-        private TextBox log;
+        private ThemeListView log;
         private FullLogFileCore fullLog;
         private FullLogFileCore taskLog;
         private bool fullLogErrorReported;
@@ -416,6 +416,7 @@ namespace FilmGrainStudioPreview
         private string selectedGrainPlatePath = "";
         private int scannedGrainStrengthPercent = 80;
         private CheckBox chkLut;
+        private Label lblLutMode;
         private ComboBox cmbRecentLut;
         private ComboBox cmbFavoriteLut;
         private TrackBar trackLutStrength;
@@ -1945,6 +1946,18 @@ namespace FilmGrainStudioPreview
             gpuLutItem.Click+=delegate {try{config.SaveValue(G04cLutCore.ConfigKey,"GPU");UpdateLutUi();}catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}};
             cpuLutItem.Click+=delegate {try{config.SaveValue(G04cLutCore.ConfigKey,"CPU");UpdateLutUi();}catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}};
             chkLut.ContextMenuStrip=lutModeMenu;
+            // Keep the existing checkbox and its menu. A separate theme-aware label
+            // colors only the configured mode, not the LUT checkbox caption.
+            var lutModeGroup=new TableLayoutPanel{Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=Padding.Empty,ColumnCount=2,RowCount=1,TabStop=false};
+            lutModeGroup.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            lutModeGroup.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            lutModeGroup.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            chkLut.Margin=new Padding(4,7,0,3);
+            lblLutMode=new ThemeLabel{Dock=DockStyle.Fill,Margin=new Padding(0,7,0,3),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=false};
+            lblLutMode.ContextMenuStrip=lutModeMenu;
+            lutModeGroup.ContextMenuStrip=lutModeMenu;
+            lblLutMode.MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left&&chkLut.Enabled)chkLut.Checked=!chkLut.Checked;};
+            lutModeGroup.Controls.Add(chkLut,0,0);lutModeGroup.Controls.Add(lblLutMode,1,0);
             btnLutGallery = new ThemeButton(); btnLutGallery.Text = UiText("LUT 图库","LUT Gallery"); btnLutGallery.Dock = DockStyle.Fill; btnLutGallery.Margin = new Padding(3);
             btnColorCorrection = new ThemeButton(); btnColorCorrection.Text = UiText("LUT 工坊","LUT Studio"); btnColorCorrection.Dock = DockStyle.Fill; btnColorCorrection.Margin = new Padding(3);
             btnLutGallery.Click += delegate { OpenLutGallery(); };
@@ -1972,7 +1985,7 @@ namespace FilmGrainStudioPreview
             };
             btnColorCorrection.ContextMenuStrip = colorSizeMenu;
             lutToolTip.SetToolTip(btnColorCorrection, UiText("右键：切换大界面，或清除调色、经典胶片和风格迁移。", "Right-click: switch to the large interface or clear color, film and style effects."));
-            t.Controls.Add(chkLut, 0, 0); t.Controls.Add(btnLutGallery, 1, 0); t.Controls.Add(btnColorCorrection, 2, 0);
+            t.Controls.Add(lutModeGroup, 0, 0); t.Controls.Add(btnLutGallery, 1, 0); t.Controls.Add(btnColorCorrection, 2, 0);
             t.SetColumnSpan(btnColorCorrection,2);
 
             Label recentLabel = MidLabel(lang.T("lut.recent"));
@@ -2055,8 +2068,8 @@ namespace FilmGrainStudioPreview
             lblRunMetric = new ThemeLabel(); lblRunMetric.Text = "FPS: —   Speed: —"; lblRunMetric.AutoSize = true; lblRunMetric.MinimumSize = new Size(360, 0); lblRunMetric.Anchor = AnchorStyles.Left; lblRunMetric.TextAlign = ContentAlignment.MiddleLeft; lblRunMetric.ForeColor = ColorMuted; lblRunMetric.AutoEllipsis = false;
             Button copy = new ThemeButton(); copy.Text = lang.T("button.copy_log"); copy.Size = new Size(78, 24); copy.Anchor = AnchorStyles.Right;
             Button clear = new ThemeButton(); clear.Text = lang.T("button.clear_log"); clear.Size = new Size(78, 24); clear.Anchor = AnchorStyles.Right;
-            copy.Click += delegate { if (log.TextLength > 0) Clipboard.SetText(log.Text); };
-            clear.Click += delegate { log.Clear(); };
+            copy.Click += delegate { string text=TimelineText();if(text.Length>0)Clipboard.SetText(text); };
+            clear.Click += delegate { ClearTimelineRows(); };
             toolbar.ColumnStyles[1].SizeType = SizeType.Absolute; toolbar.ColumnStyles[1].Width = 280;
             lblQueueElapsed = new ThemeLabel { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = ColorMuted, AutoEllipsis = true };
             toolbar.Controls.Add(lblQueueElapsed, 1, 0);
@@ -2081,14 +2094,20 @@ namespace FilmGrainStudioPreview
             toolbar.Controls.Add(openLog, 4, 0); toolbar.Controls.Add(openFolder, 5, 0);
             layout.Controls.Add(toolbar, 0, 0);
 
-            log = new TextBox(); log.Multiline = true; log.ScrollBars = ScrollBars.None; log.MaxLength = 0; log.Dock = DockStyle.Fill; log.ReadOnly = true; log.WordWrap = true; log.BackColor = Color.FromArgb(28, 30, 34); log.ForeColor = Color.Gainsboro; log.Font = new Font(LanguagePack.LogFontName(lang.Code), 9f); log.BorderStyle = BorderStyle.FixedSingle;
+            log = new ThemeListView { Dock=DockStyle.Fill, View=View.Details, HeaderStyle=ColumnHeaderStyle.None,
+                FullRowSelect=true, MultiSelect=false, HideSelection=false, BorderStyle=BorderStyle.FixedSingle,
+                BackColor=SystemColors.Window, ForeColor=SystemColors.WindowText,
+                Font=new Font(LanguagePack.LogFontName(lang.Code), 9f), UseItemColors=true };
+            log.Columns.Add("",70);log.Columns.Add("",300);
+            log.SizeChanged+=delegate { ResizeTimelineColumns(); };
             fullLog = new FullLogFileCore(appRoot, "Session", GetLogEntryLimit());
             AppendLog("Film Grain Studio v" + Program.ReleaseVersion + " · .NET · " + TestBuild + Environment.NewLine);
             AppendDiagnosticLog("Validated migration baseline: Q9AOL2 / release " + TestBuild + Environment.NewLine);
             AppendDiagnosticLog("App root: " + appRoot + Environment.NewLine);
             AppendDiagnosticLog(".NET execution modules: Native AV1 grain inspection and Native-only codecs; preparation failures stop the task." + Environment.NewLine);
             AppendLog("[Full log] " + fullLog.FilePath + Environment.NewLine);
-            if (!string.IsNullOrEmpty(fullLog.Error)) AppendVisibleLog("[Full log ERROR] " + fullLog.Error + Environment.NewLine);
+            AddTimelineRow(UiText("等待任务 · 完整日志可通过上方按钮查看","Waiting for task · Full log is available above"),ColorMuted);
+            CheckTimelineLogError();
             TableLayoutPanel monitorSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
             monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -3667,6 +3686,7 @@ namespace FilmGrainStudioPreview
             if (taskLog != null) taskLog.Dispose();
             taskLog = new FullLogFileCore(appRoot, "Task", GetLogEntryLimit());
             fullLogErrorReported = false;
+            BeginTimelinePreparation(inputs.Count);
             AppendTaskLog("[Task log] " + taskLog.FilePath + Environment.NewLine);
             AppendTaskLog("[Task] started=" + DateTime.Now.ToString("o", CultureInfo.InvariantCulture) + " build=" + TestBuild + Environment.NewLine);
             foreach (string input in inputs) AppendTaskLog("[Task input] " + input + Environment.NewLine);
@@ -3710,6 +3730,7 @@ namespace FilmGrainStudioPreview
                 if (workspaceIssue != null)
                     FgsMessageBox.Show(this, LF(workspaceIssue.Key, workspaceIssue.Path, workspaceIssue.Detail), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 BridgeExecutionCore.CleanupTemporaryFiles(prepared.ExecutionRequest);
+                AddTimelineRow(UiText("任务未启动 · 工作区检查未通过或已取消","Task not started · Workspace check failed or declined"),TimelineWarning);
                 return;
             }
             taskRequest.NativeBackend = true;
@@ -3836,6 +3857,7 @@ namespace FilmGrainStudioPreview
         {
             QueueCompletionHistory history = queueHistory;
             if (history != null && e != null && e.State == BridgeTaskState.Running) history.Running(e.Task);
+            if(e!=null&&e.State==BridgeTaskState.Running)lock(runUiSync){lastQueuedTimelineStage="";}
             if (IsDisposed || Disposing || !IsHandleCreated) return;
             try
             {
@@ -3875,6 +3897,7 @@ namespace FilmGrainStudioPreview
                         }
                         if (task != null && task.QueueTotal > 1 && lblRunStage != null)
                             lblRunStage.Text = "[" + task.QueueIndex + "/" + task.QueueTotal + "] " + lblRunStage.Text;
+                        StartTimelineItem(task);
                         if (lblRunMetric != null)
                         {
                             string value;
@@ -3900,7 +3923,8 @@ namespace FilmGrainStudioPreview
                         if (log != null)
                         {
                             AppendTaskLog(UiText("[Runner] 正在请求终止进程树...", "[Runner] Requesting process-tree termination...") + Environment.NewLine);
-                            ScrollLogToEnd();
+                            RemoveTimelineProgress();
+                            AddTimelineRow(UiText("正在取消任务…","Cancelling task…"),TimelineWarning);
                         }
                     }
                 });
@@ -3960,7 +3984,7 @@ namespace FilmGrainStudioPreview
         }
 
         private readonly object runUiSync=new object();
-        private readonly StringBuilder pendingRunLog=new StringBuilder();
+        private string lastQueuedTimelineStage="";
         private string pendingExistingOutput;
         private BridgeProgressEventArgs pendingRunStage,pendingRunMetrics,pendingRunProgress;
         private System.Windows.Forms.Timer runUiTimer;
@@ -3968,7 +3992,7 @@ namespace FilmGrainStudioPreview
         {
             runUiTimer=new System.Windows.Forms.Timer {Interval=100};
             runUiTimer.Tick+=delegate {FlushRunUiUpdates();};runUiTimer.Start();
-            FormClosed+=delegate {runUiTimer.Stop();runUiTimer.Dispose();lock(runUiSync){pendingRunLog.Clear();pendingRunStage=pendingRunMetrics=pendingRunProgress=null;}};
+            FormClosed+=delegate {runUiTimer.Stop();runUiTimer.Dispose();lock(runUiSync){lastQueuedTimelineStage="";pendingRunStage=pendingRunMetrics=pendingRunProgress=null;}};
         }
         private void OnBridgeExecutionLogLine(object sender, BridgeLogLineEventArgs e)
         {
@@ -3979,22 +4003,25 @@ namespace FilmGrainStudioPreview
             QueueCompletionHistory history = queueHistory; if (history != null) history.Log(e.Line);
             if(encodingMonitor!=null)encodingMonitor.Feed(e.Line);
             FullLogFileCore currentLog=taskLog;if(currentLog!=null)currentLog.Write(line);
-            if(!VisibleLogCore.ShowProcessLine(e.Line)||IsDisposed||Disposing)return;
-            lock(runUiSync) {
-                // Only the visible tail is bounded. The disk log above retains every line.
-                const int limit=128*1024;
-                if(pendingRunLog.Length+line.Length>limit){pendingRunLog.Clear();pendingRunLog.Append("[UI] 显示缓冲已截短，完整内容见任务日志。"+Environment.NewLine);}
-                pendingRunLog.Append(line.Length>limit?line.Substring(line.Length-limit):line);
-            }
+            // Raw tool output is disk-only; existing monitor/history consumers above are unchanged.
         }
         private void OnBridgeExecutionProgressChanged(object sender, BridgeProgressEventArgs e)
         {
             if(IsDisposed||Disposing||e==null)return;
+            bool recordStage=false;
             lock(runUiSync) {
-                if(e.HasStage)pendingRunStage=e;
+                if(e.HasStage){
+                    pendingRunStage=e;
+                    string key=TimelineStageKey(e);
+                    if(key!=lastQueuedTimelineStage){lastQueuedTimelineStage=key;recordStage=true;}
+                }
                 if(e.HasMetrics)pendingRunMetrics=e;
                 if(e.HasProgress)pendingRunProgress=e;
             }
+            // Stage changes must not be lost to the coalesced 100 ms metrics timer.
+            if(recordStage&&IsHandleCreated)try{BeginInvoke((MethodInvoker)delegate {
+                if(!IsDisposed&&!Disposing)RecordTimelineStage(e);
+            });}catch(InvalidOperationException){}
         }
         private void ClearPendingRunProgress()
         {
@@ -4003,15 +4030,14 @@ namespace FilmGrainStudioPreview
         private void FlushRunUiUpdates()
         {
             if(IsDisposed||Disposing)return;
-            string text, conflict;BridgeProgressEventArgs stage,metrics,progress;
+            string conflict;BridgeProgressEventArgs stage,metrics,progress;
             lock(runUiSync) {
-                text=pendingRunLog.ToString();pendingRunLog.Clear();
                 conflict=pendingExistingOutput;pendingExistingOutput=null;
                 stage=pendingRunStage;metrics=pendingRunMetrics;progress=pendingRunProgress;
                 pendingRunStage=pendingRunMetrics=pendingRunProgress=null;
             }
             if(conflict!=null)ShowExistingOutputNotice(conflict);
-            if(text.Length>0){AppendVisibleLog(text);ScrollLogToEnd();}
+            CheckTimelineLogError();
             if(encodingMonitor!=null)encodingMonitor.RefreshSnapshot();
             UpdateQueueElapsedLabel();
             if(bridgeTaskCoordinator==null||bridgeTaskCoordinator.State!=BridgeTaskState.Running)return;
@@ -4048,6 +4074,7 @@ namespace FilmGrainStudioPreview
                         progressRun.Value = value;
                         SetTaskbarProgress(2,value);
                     }
+            RefreshTimelineProgress(metrics,progress);
         }
 
         private void AppendDiagnosticLog(string text)
@@ -4063,25 +4090,130 @@ namespace FilmGrainStudioPreview
         private void AppendTaskLog(string text)
         {
             if (taskLog != null) taskLog.Write(text);
-            AppendVisibleLog(text);
+            if(text.StartsWith("[Native boundary] stopped:",StringComparison.Ordinal)||
+                text.StartsWith("[Task] start failed:",StringComparison.Ordinal)||
+                text.StartsWith("[Queue] preparation/start failed:",StringComparison.Ordinal))
+                AddTimelineRow(UiText("任务未启动 · 请查看完整日志","Task not started · See full log"),TimelineError);
+            CheckTimelineLogError();
         }
 
         private void AppendLog(string text)
         {
             if (fullLog != null) fullLog.Write(text);
-            AppendVisibleLog(text);
+            CheckTimelineLogError();
         }
 
-        private void AppendVisibleLog(string text)
+        private void CheckTimelineLogError()
         {
-            if (log == null || log.IsDisposed || log.Disposing) return;
-            log.AppendText(text);
             FullLogFileCore failedLog = taskLog != null && !string.IsNullOrEmpty(taskLog.Error) ? taskLog : fullLog;
             if (failedLog != null && !string.IsNullOrEmpty(failedLog.Error) && !fullLogErrorReported)
             {
                 fullLogErrorReported = true;
-                log.AppendText("[Full log ERROR] " + failedLog.Error + Environment.NewLine);
+                AddTimelineRow(UiText("完整日志写入失败：","Full log write failed: ")+failedLog.Error,TimelineError);
             }
+        }
+
+        // Display-only stage history. Raw logs, execution, taskbar and monitor keep their original data.
+        private static readonly Color TimelineActive=Color.FromArgb(30,100,175), TimelineSuccess=Color.FromArgb(42,137,82),
+            TimelineWarning=Color.FromArgb(150,112,0), TimelineError=Color.FromArgb(189,42,42);
+        private ListViewItem timelineStageRow,timelineProgressRow;
+        private string timelineStageTitle="",timelineStageKey="",timelineMetricText="",timelinePercentText="";
+        private long timelineUpdatedAt;
+        private void ResizeTimelineColumns()
+        {
+            if(log==null||log.Columns.Count!=2)return;
+            log.Columns[1].Width=Math.Max(60,log.ClientSize.Width-log.Columns[0].Width-SystemInformation.VerticalScrollBarWidth-4);
+        }
+        private ListViewItem AddTimelineRow(string text,Color color)
+        {
+            if(log==null||log.IsDisposed||log.Disposing)return null;
+            var row=new ListViewItem(new[]{DateTime.Now.ToString("HH:mm:ss",CultureInfo.InvariantCulture),text??""});
+            row.ForeColor=color;row.ToolTipText=row.SubItems[1].Text;
+            log.Items.Add(row);
+            if(log.Items.Count>2000)log.Items.RemoveAt(0);
+            ScrollLogToEnd();return row;
+        }
+        private string TimelineText()
+        {
+            var text=new StringBuilder();
+            if(log!=null)foreach(ListViewItem row in log.Items)text.AppendLine(row.Text+"  "+row.SubItems[1].Text);
+            return text.ToString();
+        }
+        private void ClearTimelineRows()
+        {
+            if(log!=null)log.Items.Clear();
+            timelineStageRow=timelineProgressRow=null;timelineUpdatedAt=0;
+        }
+        private void BeginTimelinePreparation(int count)
+        {
+            ClearTimelineRows();timelineStageTitle=timelineStageKey=timelineMetricText=timelinePercentText="";
+            AddTimelineRow(UiText("准备任务 · 文件数：","Preparing task · Files: ")+count.ToString(CultureInfo.InvariantCulture),TimelineActive);
+        }
+        private void RemoveTimelineProgress()
+        {
+            if(timelineProgressRow!=null&&timelineProgressRow.ListView==log)log.Items.Remove(timelineProgressRow);
+            timelineProgressRow=null;timelineMetricText=timelinePercentText="";timelineUpdatedAt=0;
+        }
+        private void StartTimelineItem(BridgeTaskRequest task)
+        {
+            RemoveTimelineProgress();timelineStageRow=null;timelineStageKey="";
+            string prefix=task!=null&&task.QueueTotal>1?"["+task.QueueIndex+"/"+task.QueueTotal+"] ":"";
+            string input=task!=null&&task.ExecutionRequest!=null&&task.ExecutionRequest.InputFiles!=null&&task.ExecutionRequest.InputFiles.Count>0?
+                Path.GetFileName(task.ExecutionRequest.InputFiles[0]):"";
+            AddTimelineRow(prefix+UiText("开始处理：","Processing: ")+input,TimelineActive);
+            timelineStageTitle=prefix+UiText("执行任务","Executing task");
+            timelineStageRow=AddTimelineRow(timelineStageTitle,TimelineActive);
+        }
+        private static string TimelineStageKey(BridgeProgressEventArgs e)
+        {return e.StageCurrent.ToString(CultureInfo.InvariantCulture)+"/"+e.StageTotal.ToString(CultureInfo.InvariantCulture)+"|"+e.StageText;}
+        private void RecordTimelineStage(BridgeProgressEventArgs stage)
+        {
+            string key=TimelineStageKey(stage);
+            if(key==timelineStageKey)return;
+            RemoveTimelineProgress();
+            if(timelineStageRow!=null&&timelineStageRow.ListView==log)timelineStageRow.ForeColor=ColorMuted;
+            timelineStageKey=key;
+            string title=stage.StageText;
+            string queue="";
+            if(title.StartsWith("[Queue ",StringComparison.Ordinal)){
+                int end=title.IndexOf("] ",StringComparison.Ordinal);
+                if(end>=0){queue=title.Substring(0,end+2);title=title.Substring(end+2);}
+            }
+            bool warning=title.StartsWith(CpuRouteStageAlertCore.Marker,StringComparison.Ordinal);
+            if(warning)title="CPU · "+title.Substring(CpuRouteStageAlertCore.Marker.Length);
+            if(title=="Post-run validation")title=UiText("输出校验","Output validation");
+            else if(title=="FRUC shared timestamp preparation")title=UiText("FRUC 时间轴准备","FRUC timeline preparation");
+            timelineStageTitle=queue+UiText("阶段 ","Stage ")+stage.StageCurrent+"/"+stage.StageTotal+" · "+title;
+            timelineStageRow=AddTimelineRow(timelineStageTitle,warning?TimelineWarning:TimelineActive);
+        }
+        private void RefreshTimelineProgress(BridgeProgressEventArgs metrics,BridgeProgressEventArgs progress)
+        {
+            if(metrics!=null&&metrics.HasMetrics){
+                timelineMetricText=string.IsNullOrWhiteSpace(metrics.FpsText)?"":"FPS: "+metrics.FpsText;
+                if(!string.IsNullOrWhiteSpace(metrics.SpeedText))timelineMetricText+="  Speed: "+metrics.SpeedText+"x";
+                if(!string.IsNullOrWhiteSpace(metrics.EtaText))timelineMetricText+="  ETA: "+metrics.EtaText;
+            }
+            if(progress!=null&&progress.HasProgress)timelinePercentText=UiText("总进度 ","Overall ")+(Math.Max(0,Math.Min(1000,progress.ProgressPermille))/10.0).ToString("0.0",CultureInfo.InvariantCulture)+"%";
+            string text=(timelinePercentText+"  "+timelineMetricText).Trim();
+            if(text.Length==0||timelineStageTitle.Length==0)return;
+            long now=Stopwatch.GetTimestamp();
+            if(timelineUpdatedAt!=0&&now-timelineUpdatedAt<Stopwatch.Frequency)return;
+            timelineUpdatedAt=now;
+            if(timelineStageRow==null||timelineStageRow.ListView!=log)timelineStageRow=AddTimelineRow(timelineStageTitle,TimelineActive);
+            if(timelineProgressRow==null||timelineProgressRow.ListView!=log)timelineProgressRow=AddTimelineRow(text,ColorMuted);
+            else if(timelineProgressRow.SubItems[1].Text!=text){timelineProgressRow.SubItems[1].Text=text;timelineProgressRow.ToolTipText=text;}
+        }
+        private void FinishTimelineItem(BridgeTaskRequest task,BridgeExecutionResult result)
+        {
+            RemoveTimelineProgress();
+            bool ok=!result.Cancelled&&result.Exception==null&&result.ExitCode==0;
+            Color color=result.Cancelled?TimelineWarning:ok?TimelineSuccess:TimelineError;
+            if(timelineStageRow!=null&&timelineStageRow.ListView==log)timelineStageRow.ForeColor=color;
+            string prefix=task!=null&&task.QueueTotal>1?"["+task.QueueIndex+"/"+task.QueueTotal+"] ":"";
+            string status=result.Cancelled?UiText("已取消","Cancelled"):ok?UiText("文件处理完成","File completed"):
+                UiText("文件处理失败 · 查看完整日志","File failed · See full log")+" (exit "+result.ExitCode+")";
+            AddTimelineRow(prefix+status+" · "+FormatTaskElapsed(result.TotalElapsed),color);
+            timelineStageRow=null;timelineStageKey=timelineStageTitle="";
         }
 
         private int GetLogEntryLimit()
@@ -4137,22 +4269,9 @@ namespace FilmGrainStudioPreview
 
         private void ScrollLogToEnd()
         {
-            if (log == null || log.IsDisposed || log.Disposing || !log.IsHandleCreated) return;
-            // Use the standard EDIT control, not RichEdit (RichEd20.dll).
-            // Keep long encoding runs from growing the visible log indefinitely.
-            const int maxVisibleChars = 512 * 1024;
-            if (log.TextLength > maxVisibleChars)
-            {
-                string text = log.Text;
-                int cut = text.IndexOf('\n', text.Length - 384 * 1024);
-                if (cut < 0) cut = text.Length - 384 * 1024;
-                else cut++;
-                log.Select(0, cut);
-                log.SelectedText = "";
-            }
-            log.SelectionStart = log.TextLength;
-            log.SelectionLength = 0;
-            log.ScrollToCaret();
+            if(log==null||log.IsDisposed||log.Disposing||!log.IsHandleCreated||log.Items.Count==0||
+                WindowState==FormWindowState.Minimized)return;
+            log.Items[log.Items.Count-1].EnsureVisible();
         }
 
         private static string FormatTaskElapsed(TimeSpan elapsed)
@@ -4226,8 +4345,9 @@ namespace FilmGrainStudioPreview
                     if (history != null && history.Enabled && !e.Result.Cancelled && detailedRecord.Length > 0) ShowQueueCompletionRecord(detailedRecord);
                     if (log != null)
                     {
-                        AppendVisibleLog(completion);
-                        ScrollLogToEnd();
+                        RemoveTimelineProgress();
+                        Color color=e.Result.Cancelled?TimelineWarning:e.Result.Exception!=null||e.Result.ExitCode!=0?TimelineError:TimelineSuccess;
+                        AddTimelineRow(queueClockStatus+" · "+UiText("总耗时 ","Total elapsed ")+FormatTaskElapsed(queueElapsed),color);
                     }
                 });
             }
@@ -4834,10 +4954,13 @@ namespace FilmGrainStudioPreview
             UpdateColorCorrectionUi();
             bool enabled = chkLut.Checked;
             bool gpuLutSelected = config.Get(G04cLutCore.ConfigKey) == "GPU";
-            chkLut.Text = lang.T("lut.enable") + (gpuLutSelected ? " (G)" : " (C)");
-            lutToolTip.SetToolTip(chkLut,gpuLutSelected?
+            lblLutMode.Text = gpuLutSelected ? "(GPU)" : "(CPU)";
+            lblLutMode.ForeColor = gpuLutSelected ? Color.FromArgb(42,137,82) : Color.FromArgb(150,112,0);
+            string lutModeTip=gpuLutSelected?
                 UiText("右键：GPU 高速（适用路线）／CPU 精确。实际路线见编码日志。","Right-click: GPU fast (eligible routes) / CPU precise. See encoding log for effective route."):
-                UiText("右键：CPU 精确／GPU 高速。","Right-click: CPU precise / GPU fast."));
+                UiText("右键：CPU 精确／GPU 高速。","Right-click: CPU precise / GPU fast.");
+            lutToolTip.SetToolTip(chkLut,lutModeTip);
+            lutToolTip.SetToolTip(lblLutMode,lutModeTip);
             trackLutStrength.Enabled = enabled;
             lblLutStrength.Enabled = enabled;
             UpdateHdrRouteStatus(GetSelectedMediaInfo());
