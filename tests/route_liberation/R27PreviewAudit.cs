@@ -69,9 +69,9 @@ internal static class R27PreviewAudit {
                         object caps=Read(form,"hardwareCaps");Require(caps!=null&&(bool)caps.GetType().GetProperty("HevcAvailable").GetValue(caps,null),"HEVC NVENC unavailable");
                         object editor=Call("CaptureFileEditor");
                         var config=(Dictionary<string,string>)Read(editor,"Config");var fields=(Dictionary<string,object>)Read(editor,"Fields");var controls=(Dictionary<string,string>)Read(editor,"Controls");
-                        foreach(var kv in new Dictionary<string,string>{{"HDR_POLICY","SDR"},{"TONE_MAP_ALGO","spline"},{"GPU_DECODE","false"},{"RESIZE_MODE","OFF"},{"RESIZE_CROP_AFTER","false"},{"PRE_CROP_ENABLED","false"},{"PRE_BILATERAL_ENABLED","false"},{"FILM_BORDER_MODE","CLASSIC_WEAVE"},{"FILM_BORDER_EXPAND_PX",naturalExpandFlag.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"FILM_BORDER_AMP","1"},{"FILM_BORDER_SPEED","1"},{"FILM_BORDER_FREQUENCY","1"},{"LUT_PROCESSING_MODE","GPU"},{"COLOR_GRADE","0,0,0,0,0,0,0,0,0,0,0,0"},{"COLOR_CORRECTION_ENABLED","false"},{"GRAIN_ENABLED","true"}})config[kv.Key]=kv.Value;
+                        foreach(var kv in new Dictionary<string,string>{{"HDR_POLICY","SDR"},{"TONE_MAP_ALGO","spline"},{"INTERPOLATION_TARGET_FPS","2x"},{"GPU_DECODE","false"},{"RESIZE_MODE","OFF"},{"RESIZE_CROP_AFTER","false"},{"PRE_CROP_ENABLED","false"},{"PRE_BILATERAL_ENABLED","false"},{"FILM_BORDER_MODE","CLASSIC_WEAVE"},{"FILM_BORDER_EXPAND_PX",naturalExpandFlag.ToString(System.Globalization.CultureInfo.InvariantCulture)},{"FILM_BORDER_AMP","1"},{"FILM_BORDER_SPEED","1"},{"FILM_BORDER_FREQUENCY","1"},{"LUT_PROCESSING_MODE","GPU"},{"COLOR_GRADE","0,0,0,0,0,0,0,0,0,0,0,0"},{"COLOR_CORRECTION_ENABLED","false"},{"GRAIN_ENABLED","true"}})config[kv.Key]=kv.Value;
                         fields["ordinaryGrainEnabled"]=true;fields["pixelGrainModeIndex"]=1;fields["selectedGrainPlatePath"]=args[7];fields["scannedGrainStrengthPercent"]=80;fields["selectedLutPath"]=args[5];fields["selectedLutSource"]="Gallery";fields["colorCorrectionEnabled"]=false;
-                        foreach(var kv in new Dictionary<string,string>{{"cmbCodec","1"},{"cmbFps","1"},{"chkInterpolation","1"},{"cmbInterpolationMode","4"},{"chkCinematic","0"},{"cmbFrameMode","1"},{"chkGrainEnabled","1"},{"chkLut","1"},{"trackLutStrength","75"}})controls[kv.Key]=kv.Value;
+                        foreach(var kv in new Dictionary<string,string>{{"cmbCodec","1"},{"cmbFps","1"},{"chkInterpolation","1"},{"cmbInterpolationMode","4"},{"cmbInterpolationFps","2x"},{"chkCinematic","0"},{"cmbFrameMode","1"},{"chkGrainEnabled","1"},{"chkLut","1"},{"trackLutStrength","75"}})controls[kv.Key]=kv.Value;
                         Call("ApplyFileEditor",editor,true);
                         bool grainOn=(bool)Call("IsGrainEnabled"),lutOn=(bool)Call("IsLutEffectEnabled");
                         int expandPx=(int)Call("FilmBorderExpandPx");
@@ -79,6 +79,9 @@ internal static class R27PreviewAudit {
                         Require(grainOn,"Real editor Grain is disabled");
                         Require(lutOn,"Real editor LUT is disabled");
                         Require(expandPx==naturalExpandFlag,"Real editor natural Expand flag differs: "+expandPx);
+                        string target=((ComboBox)Read(form,"cmbInterpolationFps")).Text.Trim();
+                        Note("AI target FPS="+target);
+                        Require(target=="2x","Real editor AI target differs: "+target);
                         object[] stateArgs={null};
                         var state=(IDictionary<string,string>)M(main,"BuildBridgeEnvironment",1,I).Invoke(form,stateArgs);
                         Require(state!=null,"Real GUI state failed: "+stateArgs[0]);

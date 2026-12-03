@@ -39,7 +39,7 @@ def run(exe, source, ffmpeg, lut, root, cancel, driver_hash, plate, nvenc):
         if not grav.is_file():
             row["reason"] = "Existing MainForm startup dependency grav1synth unavailable; no installation attempted"
             return row
-        driver = exe.parent / "R27PreviewAudit_K9D2.exe"
+        driver = exe.parent / "R27PreviewAudit_T5H8.exe"
         if not driver.is_file():
             raise FileNotFoundError(driver)
         if not driver_hash or rb.sha256(driver) != driver_hash.lower():
@@ -71,12 +71,12 @@ def main():
     summary = {"schema": 1, "status": "FAIL", "visual": "NOT_RUN"}
     try:
         exe = package / "FilmGrain_Studio_RL_R27_J6P3.exe"
-        proof_path = package / "RL_R27_UI_K9D2_CI_PROOF.txt"
+        proof_path = package / "RL_R27_UI_T5H8_CI_PROOF.txt"
         shutil.copy2(proof_path, root / "CI_PROOF.txt")
         proof = dict(line.split("=", 1) for line in proof_path.read_text(encoding="utf-8-sig").splitlines() if "=" in line)
         if rb.sha256(exe) != proof["AcceptedExecutableSHA256"].lower():
             raise ValueError("J6P3 candidate SHA256 mismatch")
-        lut = root / "K9D2.cube"
+        lut = root / "T5H8.cube"
         lut.write_text("LUT_3D_SIZE 2\n0 0 0\n0.9 0 0\n0 1 0\n0.9 1 0\n0 0 1\n0.9 0 1\n0 1 1\n0.9 1 1\n", encoding="ascii")
         row = run(exe, Path(os.environ["FGS_R23_PQ"]).resolve(strict=True), Path(os.environ["FGS_R23_FFMPEG"]).resolve(strict=True), lut, root, threading.Event(), proof["UiDriverSHA256"], Path(os.environ["FGS_R23_PLATE"]).resolve(strict=True), Path(os.environ["FGS_R23_NVENC"]).resolve(strict=True))
         summary.update(status=row["status"], visual=row["visual"], cases=[row], commit=proof["AcceptedGitCommit"], driver_commit=proof["GitCommit"])
