@@ -164,7 +164,7 @@ def main():
         if options.sdr_ai_gpu_plate:
             exe_name = "FilmGrain_Studio_RL_R26_B8N6.exe"
         if options.sdr_ai_gpu_expand:
-            exe_name = "FilmGrain_Studio_RL_R27_N4T8.exe"
+            exe_name = "FilmGrain_Studio_RL_R27_J6P3.exe"
         exe = (package / exe_name).resolve(strict=True)
         proof_path = package / "RL_R23_CI_PROOF.txt"
         proof = dict(line.split("=", 1) for line in proof_path.read_text(encoding="ascii").splitlines() if "=" in line)
@@ -212,7 +212,7 @@ def main():
                     label = kind + " to SDR (color, border, motion and audio sync)"
                 lut = None
                 if options.sdr_ai_lut or options.sdr_ai_gpu_lut or options.sdr_ai_gpu_plate or options.sdr_ai_gpu_expand:
-                    lut = case / ("N4T8.cube" if options.sdr_ai_gpu_expand else "B8N6.cube" if options.sdr_ai_gpu_plate else "Q7M4.cube" if options.sdr_ai_gpu_lut else "K8P5.cube")
+                    lut = case / ("J6P3.cube" if options.sdr_ai_gpu_expand else "B8N6.cube" if options.sdr_ai_gpu_plate else "Q7M4.cube" if options.sdr_ai_gpu_lut else "K8P5.cube")
                     lut.write_text("LUT_3D_SIZE 2\n0 0 0\n0.9 0 0\n0 1 0\n0.9 1 0\n0 0 1\n0.9 0 1\n0 1 1\n0.9 1 1\n", encoding="ascii")
                     validator = validate_sdr_ai_gpu_lut if options.sdr_ai_gpu_lut else validate_sdr_ai_lut
                     label = "PQ to SDR + AI + " + ("GPU" if options.sdr_ai_gpu_lut else "CPU") + " LUT (color, motion and audio sync)"

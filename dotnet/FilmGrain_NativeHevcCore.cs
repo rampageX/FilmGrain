@@ -1133,7 +1133,9 @@ namespace FilmGrainStudioPreview
                         }
                         else if(needsHdrWorkfile && !interpolate && !info.IsInterlaced)
                             SharedHdrPreprocessCore.AttachSharedWorkfileEncode(mainStage,ffprobe,encodeInput,caps.GpuName);
-                        else if(expand && (hdrPreserve && filmBorder.HdrFullRange || s4GpuBorder && (s4ExpandSubtitle || s4ExpandGpuLutSubtitle || s4PlateSubtitle || s4DigitalExpand || (s4HdrGrade&&!grainEnabled) || (plateMode && (s4ExpandGpuLut || s4SourceCpuPlate || (hdrPreserve && r15cPlateGeometry))) || (!grainEnabled && !info.IsInterlaced && (s4SourceCpuLut || s4ExpandGpuLut&&(filmBorder.ExpandFullRange||filmBorder.ExpandSdr601) || filmBorder.ExpandSdr601&&expandGeometryChanged)))))
+                        // R27: the HDR pipe already owns original-audio/timestamp binding.
+                        // Ordinary binding must never capture its pipe:0 video input.
+                        else if(!r27AiPlateExpand && expand && (hdrPreserve && filmBorder.HdrFullRange || s4GpuBorder && (s4ExpandSubtitle || s4ExpandGpuLutSubtitle || s4PlateSubtitle || s4DigitalExpand || (s4HdrGrade&&!grainEnabled) || (plateMode && (s4ExpandGpuLut || s4SourceCpuPlate || (hdrPreserve && r15cPlateGeometry))) || (!grainEnabled && !info.IsInterlaced && (s4SourceCpuLut || s4ExpandGpuLut&&(filmBorder.ExpandFullRange||filmBorder.ExpandSdr601) || filmBorder.ExpandSdr601&&expandGeometryChanged)))))
                             SharedOrdinaryTimelineCore.Attach(mainStage,ffprobe,input);
 
                         stages.Add(mainStage);

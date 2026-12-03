@@ -2813,6 +2813,8 @@ public static class RouteRuntimeAdapter {
                     var stages=new List<object>();
                     foreach(object stage in (IEnumerable)Read(request,"DirectStages"))stages.Add(stage);
                     HdrRequire(stages.Count==2,"R27 two stages");
+                    HdrRequire(!(bool)Read(stages[1],"OrdinaryTimelineBound")&&Read(stages[1],"BeforeRunPreparation")!=null&&
+                        !String.IsNullOrEmpty((string)Read(stages[1],"PipeProducerPath")),"R27 actual stage owns only the HDR pipe timeline; ordinary adapter must not bind");
                     var tone=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[0],"DirectArguments")});
                     var producer=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[1],"PipeProducerArguments")});
                     HdrRequire(tone[tone.IndexOf("-vf")+1].Contains("tonemapping=spline")&&tone[tone.Count-1]==producer[producer.IndexOf("-i")+1]&&producer[producer.IndexOf("--output-depth")+1]=="8","R27 AI NUT");

@@ -36,7 +36,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tests = 'tests/route_liberation'
           $ps1 = Join-Path $tests 'Start_RL_R23_K6Q8.ps1'
-          $cmd = Join-Path $tests 'Start_RL_R27_SDR_AI_GPU_EXPAND_N4T8.cmd'
+          $cmd = Join-Path $tests 'Start_RL_R27_SDR_AI_GPU_EXPAND_J6P3.cmd'
           $bytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $ps1).Path)
           if ($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191) { throw 'PS1 BOM missing' }
           $tokens = $null
@@ -50,10 +50,10 @@ jobs:
           $source = 'FGS_RL_R27_Full_Source.zip'
           git archive --format=zip --output=$source HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          $stage = Join-Path $env:RUNNER_TEMP 'N4T8'
+          $stage = Join-Path $env:RUNNER_TEMP 'J6P3'
           $stageTests = Join-Path $stage $tests
           New-Item -ItemType Directory -Path $stageTests -Force | Out-Null
-          $exe = Join-Path $stage 'FilmGrain_Studio_RL_R27_N4T8.exe'
+          $exe = Join-Path $stage 'FilmGrain_Studio_RL_R27_J6P3.exe'
           Copy-Item -LiteralPath 'FilmGrain_Studio.exe' -Destination $exe
           Copy-Item -LiteralPath $cmd,$ps1 -Destination $stage
           Copy-Item -LiteralPath "$tests/Run_R17Adapter.ps1","$tests/RouteRuntimeAdapter.cs" -Destination $stageTests
@@ -64,11 +64,11 @@ jobs:
             "SourceSHA256=$((Get-FileHash -LiteralPath $source).Hash)"
             'Status=R27 L2 PASS; GPU NOT_RUN'
           ) | Set-Content -LiteralPath (Join-Path $stage 'RL_R23_CI_PROOF.txt') -Encoding Ascii
-          Compress-Archive -Path "$stage/*" -DestinationPath FGS_RL_R27_N4T8_Test.zip
+          Compress-Archive -Path "$stage/*" -DestinationPath FGS_RL_R27_J6P3_Test.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R27_N4T8_CI
+          name: FGS_RL_R27_J6P3_CI
           path: |
             FGS_RL_R27_Full_Source.zip
-            FGS_RL_R27_N4T8_Test.zip
+            FGS_RL_R27_J6P3_Test.zip
           if-no-files-found: error
