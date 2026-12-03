@@ -1,4 +1,4 @@
-name: RL R22b HLG PC-TV Overlay (Windows)
+name: RL R22c AV1 MKV diagnostic (Windows)
 
 on:
   push:
@@ -63,6 +63,29 @@ jobs:
           if ($cmdText -match '\^\s+') { throw 'CMD caret continuation has trailing whitespace' }
           Write-Host 'PASS PS1 BOM/parser/quote checks and CMD no-BOM/@echo off checks'
 
+      - name: R22c upstream AV1 MKV packet transport diagnostic
+        id: r22c
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'R22c-deps'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          $ffzip = Join-Path $root 'ffmpeg.zip'
+          curl.exe -fL --retry 3 -o $ffzip 'https://github.com/rampageX/FFmpeg/releases/download/fgs-2026.11.22-hdr/FGS-FFmpeg-Stable-Windows-x64-Static.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg download failed' }
+          if ((Get-FileHash -LiteralPath $ffzip -Algorithm SHA256).Hash -ne '8af79a2acf9c314eb3ab335721fd8766ff1ed75772a9614f591c549164667c33') { throw 'FFmpeg asset hash mismatch' }
+          Expand-Archive -LiteralPath $ffzip -DestinationPath (Join-Path $root 'ffmpeg')
+          $gz = Join-Path $root 'grav.zip'
+          curl.exe -fL --retry 3 -o $gz 'https://github.com/rampageX/grav1synth/releases/download/v0.2.2/grav1synth-v0.2.2-windows-x64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'grav1synth download failed' }
+          Expand-Archive -LiteralPath $gz -DestinationPath (Join-Path $root 'grav')
+          $f = @(Get-ChildItem -LiteralPath (Join-Path $root 'ffmpeg') -Filter ffmpeg.exe -Recurse -File)
+          $g = @(Get-ChildItem -LiteralPath (Join-Path $root 'grav') -Filter grav1synth.exe -Recurse -File)
+          if ($f.Count -ne 1 -or $g.Count -ne 1) { throw 'Expected unique dependencies' }
+          python tests/route_liberation/r22c_mkv_probe.py --ffmpeg $f[0].FullName --ffprobe (Join-Path $f[0].DirectoryName 'ffprobe.exe') --grav $g[0].FullName --output (Join-Path $PWD 'R22c_Diagnostic')
+          if ($LASTEXITCODE -ne 0) { throw 'R22c upstream diagnostic failed' }
+
       - name: Package matching Windows test executable and complete source
         shell: powershell
         run: |
@@ -109,9 +132,15 @@ jobs:
       - name: Upload R22b Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R22b_H6M3_CI
+          name: FGS_RL_R22c_Diagnostic_CI
           path: |
             FGS_RL_R22b_Full_Source.zip
             FGS_RL_R22b_H6M3_Test.zip
+            R22c_Diagnostic/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Check R22c diagnostic result
+        if: steps.r22c.outcome != 'success'
+        shell: pwsh
+        run: throw 'R22c diagnostic failed; inspect artifact and logs'
