@@ -2687,6 +2687,38 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(bound.Contains(input)&&bound[bound.IndexOf("-filter_complex")+1].Contains("round(0.32/TB)"),"Original audio and nonzero video lead");
             }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
         }
+        // Start with the ordinary CPU LUT tail, without a border or grain.
+        state["FG_FILM_BORDER_MODE"]="OFF";
+        state["FG_LUT_PROCESSING_MODE"]="CPU";
+        state["FG_LUT_PATH"]=Path.Combine(root,"r23_grade.cube");
+        state["FG_LUT_STRENGTH"]="75";
+        foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
+            Set(media,"ColorTransfer",transfer);
+            object[] plan={root,input,media,state,caps,null,""};
+            HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,plan),"HDR SDR AI CPU LUT prepare: "+plan[6]);
+            object request=Read(plan[5],"ExecutionRequest");
+            try{
+                var stages=new List<object>();
+                foreach(object stage in (IEnumerable)Read(request,"DirectStages"))stages.Add(stage);
+                HdrRequire(stages.Count==2,"HDR SDR AI CPU LUT requires two stages");
+                var tone=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[0],"DirectArguments")});
+                var producer=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[1],"PipeProducerArguments")});
+                HdrRequire(tone[tone.IndexOf("-vf")+1].Contains("tonemapping=spline")&&
+                    tone[tone.Count-1]==producer[producer.IndexOf("-i")+1]&&
+                    producer.Contains("--vpp-nvvfx-framegen")&&producer[producer.IndexOf("--output-depth")+1]=="8"&&
+                    producer[producer.IndexOf("--output-format")+1]=="nut","Tone-mapped SDR workfile must feed 8-bit AI NUT");
+                var args=(IList<string>)Read(request,"PixelGrainEncodeArguments");
+                var audio=(List<string>)Static("SharedHdrPreprocessCore","UseOriginalPipeAudio",3).Invoke(null,new object[]{args,tone[tone.Count-1],input});
+                var bound=(List<string>)Static("SharedHdrPreprocessCore","BuildPipeTimeline",4).Invoke(null,new object[]{audio,input,0.08,0.32});
+                string graph=bound[bound.IndexOf("-filter_complex")+1];
+                HdrRequire(bound.Contains(input)&&bound.Contains("1:a?")&&bound.Contains("pipe:0")&&
+                    bound.Contains("hevc_nvenc")&&bound[bound.IndexOf("-color_trc")+1]=="bt709"&&
+                    graph.Contains("lut3d=file=")&&graph.Contains("interp=tetrahedral")&&
+                    graph.Contains("all_opacity=0.75")&&graph.Contains("round(0.32/TB)")&&
+                    !graph.Contains("libplacebo=")&&!graph.Contains("bt2020nc"),"CPU LUT must grade the SDR AI output before final HEVC, with original audio");
+            }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
+        }
+        Console.WriteLine("PASS HDR SDR AI CPU LUT production contracts (GPU NOT_RUN)");
         Set(media,"ColorPrimaries","bt709");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"PixelFormat","yuv420p");
         Console.WriteLine("PASS R23 HDR AI Plate Overlay and Expand contracts (GPU NOT_RUN)");
     }
