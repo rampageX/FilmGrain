@@ -99,7 +99,9 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe')
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP 'FGS-v5.1.20-Stable-UI-Audit'
+          Expand-Archive -LiteralPath $env:FGS_RELEASE_ZIP -DestinationPath $runtimeAudit
+          & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
 
       - name: Create GitHub Release
         if: github.event_name == 'push' || inputs.publish == true
