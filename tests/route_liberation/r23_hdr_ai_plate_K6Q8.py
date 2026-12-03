@@ -18,7 +18,7 @@ from r15_expand import geometry, write
 from r19_hdr_svp_plate import SIGNAL, TRANSFER, check_name as check_svp_name, run_case
 from runtime_batch import visual_status
 
-CASES = (("PQ", "overlay"), ("PQ", "expand"), ("HLG", "overlay"))
+CASES = (("PQ", "overlay"), ("HLG", "overlay"))
 
 
 def check_name(name, source_rate, border):
@@ -55,7 +55,7 @@ def validate(kind, before, after, source_packets, output_packets, name, log, *, 
 
 def select_hlg(package):
     selected = subprocess.run([rb.powershell_path(), "-NoProfile", "-STA", "-ExecutionPolicy",
-                               "Bypass", "-File", str(package / "Start_RL_R23_K6Q8.ps1"), "-SelectHlg"],
+                               "Bypass", "-File", str(package / "Start_RL_R23_V7P4.ps1"), "-SelectHlg"],
                               capture_output=True, check=True)
     return Path(selected.stdout.decode("utf-8-sig").splitlines()[-1])
 
@@ -90,7 +90,7 @@ def main():
     summary = {"schema": 1, "status": "FAIL", "visual": "NOT_RUN", "cases": rows}
     cancel = threading.Event()
     try:
-        exe = (package / "FilmGrain_Studio_RL_R23_K6Q8.exe").resolve(strict=True)
+        exe = (package / "FilmGrain_Studio_RL_R23_V7P4.exe").resolve(strict=True)
         proof_path = package / "RL_R23_CI_PROOF.txt"
         proof = dict(line.split("=", 1) for line in proof_path.read_text(encoding="ascii").splitlines() if "=" in line)
         ffmpeg, plate, nvenc, pq = (Path(os.environ["FGS_R23_" + key]).resolve(strict=True)

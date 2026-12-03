@@ -389,7 +389,9 @@ namespace FilmGrainStudioPreview
                     !resize.Enabled && frame.Filter.Length==0 && string.IsNullOrEmpty(colorFilter) &&
                     string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) && pixelPercent==100 &&
                     caps.VulkanP010CudaHevcAvailable;
-                bool r11PlateClock=temporalPlate || (filmBorder!=null && plateMode && !interpolate &&
+                bool hdrAiPlateOverlay=filmBorder!=null && !expand && plateMode && hdrPreserve && svp &&
+                    Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI") && Get(state,"FG_NVENC_VFG_HDR10")=="1" && pixelPercent==100;
+                bool r11PlateClock=temporalPlate || hdrAiPlateOverlay || (filmBorder!=null && plateMode && !interpolate &&
                     !deinterlace && !info.IsInterlaced && (!hdrToSdr || (expand && filmBorder.SdrFromHdr)) && pixelPercent==100);
                 if(expand)
                 {
@@ -568,7 +570,7 @@ namespace FilmGrainStudioPreview
                     }
                     filmBorder.GpuInputIndex = filmInputIndex;
                     filmBorder.GpuClockGated = !expand && (!grainEnabled || r11PlateClock);
-                    filmBorder.GpuSourceClockTexture = r17ClassicPicture;
+                    filmBorder.GpuSourceClockTexture = r17ClassicPicture || hdrAiPlateOverlay;
                     // R17e candidate: only the previously unaccepted Bob+Plate dynamic route.
                     filmBorder.ExpandBobReclock = temporalPlate && deinterlace && !interpolate && filmBorder.Dynamic;
                     // R13e: dynamic artwork must not inherit the blend EOF status.

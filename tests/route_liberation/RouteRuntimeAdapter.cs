@@ -2661,7 +2661,8 @@ public static class RouteRuntimeAdapter {
     static void R17ObservePlate(List<string> actual,string route){
         int gi=actual.IndexOf("-filter_complex");
         HdrRequire(gi>=0&&gi+1<actual.Count,"R17 observation graph missing");
-        string boundary=(R20Static(route)||route==HdrAiOverlayRoute)?",hwupload[basevk]":",hwupload,split=2[basevk][fgsclock]";
+        string boundary=route==HdrAiOverlayRoute?",split=2[fgsfilm_plate_src][fgsfilm_clock_src]":
+            R20Static(route)?",hwupload[basevk]":",hwupload,split=2[basevk][fgsclock]";
         HdrRequire(actual[gi+1].Split(new[]{boundary},StringSplitOptions.None).Length==2,"R17 unique picture observation boundary");
         actual[gi+1]=actual[gi+1].Replace(boundary,",showinfo@r12in=checksum=0"+boundary);
     }
@@ -2686,8 +2687,9 @@ public static class RouteRuntimeAdapter {
             g.Contains("setparams=range=limited:"+signal),"CUDA and actual output signal graph");
         if(route==HdrAiOverlayRoute)
         {
-            HdrRequire(g.Contains("[2:v:0]fps=")&&g.Contains("[3:v:0]format=rgba")&&
-                g.Contains("[basevk][grainvk]blend_vulkan=")&&g.Contains("libplacebo=inputs=2")&&
+            HdrRequire(g.Contains("[2:v:0]fps=")&&g.Contains("[3:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba[fgsfilm_texture]")&&
+                g.Contains("[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1")&&
+                g.Contains("[basevk][grainvk]blend_vulkan=")&&g.Contains(R11Guard)&&g.Contains("libplacebo=inputs=2")&&
                 av.Contains("pipe:0")&&av.Contains("1:a?")&&!g.Contains("color_trc=bt709"),"HDR AI Plate + S4 Overlay graph");
             return;
         }

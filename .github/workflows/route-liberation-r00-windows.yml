@@ -373,12 +373,14 @@ jobs:
           python tests/route_liberation/r23_hdr_ai_plate_K6Q8.py --self-test
           if ($LASTEXITCODE -ne 0) { throw 'R23 runner self-test failed' }
           $dst='R23_Test'
-          $full='FGS_RL_R23_K6Q8_Full_Source.zip'
+          $full='FGS_RL_R23_V7P4_Full_Source.zip'
           git archive --format=zip --output=$full HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
           New-Item -ItemType Directory -Path "$dst/tests/route_liberation" | Out-Null
-          Copy-Item -LiteralPath 'FilmGrain_Studio.exe' -Destination "$dst/FilmGrain_Studio_RL_R23_K6Q8.exe"
-          Copy-Item -LiteralPath $launch,$cmd,$full -Destination $dst
+          Copy-Item -LiteralPath 'FilmGrain_Studio.exe' -Destination "$dst/FilmGrain_Studio_RL_R23_V7P4.exe"
+          Copy-Item -LiteralPath $launch -Destination "$dst/Start_RL_R23_V7P4.ps1"
+          $resume=$command.Replace('Start_RL_R23_K6Q8.ps1','Start_RL_R23_V7P4.ps1')
+          [IO.File]::WriteAllText((Join-Path (Resolve-Path -LiteralPath $dst).Path 'Start_RL_R23_V7P4.cmd'),$resume,[Text.Encoding]::ASCII)
           Copy-Item -LiteralPath "$scripts/Run_R17Adapter.ps1","$scripts/RouteRuntimeAdapter.cs" -Destination "$dst/tests/route_liberation"
           Copy-Item -Path "$scripts/*.py" -Destination "$dst/tests/route_liberation"
           $exeHash=(Get-FileHash -LiteralPath 'FilmGrain_Studio.exe' -Algorithm SHA256).Hash
@@ -389,7 +391,15 @@ jobs:
         if: github.ref == 'refs/heads/test/route-liberation-r23'
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R23_K6Q8_Test_and_Source
+          name: FGS_RL_R23_V7P4_Overlay_Resume
           path: R23_Test/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload R23 matching source and build proof
+        if: github.ref == 'refs/heads/test/route-liberation-r23'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RL_R23_V7P4_Full_Source
+          path: FGS_RL_R23_V7P4_Full_Source.zip
           if-no-files-found: error
           retention-days: 14
