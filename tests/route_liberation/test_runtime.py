@@ -54,14 +54,18 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 actual_route(bad, route)
 
-    def test_r21_ai_double_cadence(self):
+    def test_r21_ai_pair_based_double_cadence(self):
         src = sample("hevc", "yuv420p")
         dst = sample("hevc", "yuv420p10le")
         src["streams"][0].update(avg_frame_rate="24/1", nb_read_frames="48")
-        dst["streams"][0].update(avg_frame_rate="48/1", nb_read_frames="96")
+        dst["streams"][0].update(avg_frame_rate="48/1", nb_read_frames="95")
         self.assertEqual(verify(src, dst, False, "r21-ai-pc-overlay")["format_and_frame_count"], "PASS")
-        dst["streams"][0]["nb_read_frames"] = "95"
-        with self.assertRaises(ValueError):
+        for count in ("96", "94"):
+            dst["streams"][0]["nb_read_frames"] = count
+            with self.assertRaisesRegex(ValueError, "frame count/scan mismatch"):
+                verify(src, dst, False, "r21-ai-pc-overlay")
+        dst["streams"][0].update(nb_read_frames="95", field_order="tb")
+        with self.assertRaisesRegex(ValueError, "frame count/scan mismatch"):
             verify(src, dst, False, "r21-ai-pc-overlay")
 
     def test_r10_actual_plate_routes(self):
