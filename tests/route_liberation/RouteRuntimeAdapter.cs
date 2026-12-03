@@ -1482,8 +1482,63 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(((IList)Read(req,"DirectStages")).Count==(native?3:2),"R28 IVF/grain/remux stage count "+route);
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
             }
+            // R28b uses the very same production planner and fixture. Test ordinary
+            // merged conversion and the actual NVEncC producer binding separately.
+            Set(caps,"VulkanP010CudaHevcAvailable",true);
+            Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");
+            Set(m,"PixelFormat","yuv420p10le");
+            s["FG_HDR_POLICY"]="SDR";s["FG_TONEMAP_ALGO"]="spline";s["FG_LUT_PROCESSING_MODE"]="GPU";
+            s["FG_RESIZE_MODE"]="OFF";s["FG_GRAIN_ENABLED"]="0";
+            s["FG_NVENC_DIR"]=root;s["FG_NVENC_GPU_NAME"]="NVIDIA GeForce RTX 4080";
+            s["FG_NVENC_DEVICES"]="DeviceId #0: NVIDIA GeForce RTX 4080 (PCI Bus ID: 01:00.0)";
+            s["FG_NVENC_SOURCE_FPS"]="24000/1001";s["FG_NVENC_VFG_HDR10"]="0";
+            foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
+                Set(m,"ColorTransfer",transfer);
+                foreach(string range in new[]{"tv","pc"}){
+                    Set(m,"ColorRange",range);
+                    foreach(string route in new[]{"ordinary","overlay","expand","ai","ai-overlay","ai-overlay-native"}){
+                        bool ai=route.StartsWith("ai"),overlay=route.Contains("overlay"),expand=route=="expand",native=route.EndsWith("-native");
+                        s["FG_GRAIN_ENABLED"]=native?"1":"0";s["FG_SVP_INTERPOLATE"]=ai?"1":"0";
+                        s["FG_INTERPOLATION_ENGINE"]=ai?"NVENC_AI":"";s["FG_INTERPOLATION_TARGET_FPS"]="2x";
+                        s["FG_FILM_BORDER_MODE"]=overlay||expand?"CLASSIC_WEAVE":"OFF";s["FG_FILM_BORDER_EXPAND_PX"]=expand?"48":"0";
+                        object[] p={root,input,m,s,caps,null,""};
+                        HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,p),"R28b "+transfer+" "+range+" "+route+": "+p[6]);
+                        object req=Read(p[5],"ExecutionRequest");
+                        try{
+                            var av=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+                            string graph=av[av.IndexOf("-filter_complex")+1];
+                            HdrRequire(av.Contains("av1_nvenc")&&av.Contains("ivf")&&graph.Contains("lut_type=normalized")&&
+                                graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload")&&!av.Contains("-pix_fmt")&&
+                                av[av.IndexOf("-color_trc")+1]=="bt709"&&av[av.IndexOf("-color_range")+1]=="tv","R28b SDR GPU picture boundary "+route);
+                            var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                            HdrRequire(stages.Count==(ai?3:2)+(native?1:0),"R28b AV1 stages "+route);
+                            HdrRequire(((string)Read(stages[stages.Count-1],"StageText")).StartsWith("AV1 container remux"),"R28b original source mux");
+                            if(ai){
+                                var tone=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[0],"DirectArguments")});
+                                var prod=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[1],"PipeProducerArguments")});
+                                HdrRequire(tone[tone.Count-1]==prod[prod.IndexOf("-i")+1]&&prod.Contains("--vpp-nvvfx-framegen")&&
+                                    prod[prod.IndexOf("--output-depth")+1]=="8"&&prod[prod.IndexOf("--output-format")+1]=="nut","R28b verified seekable SDR workfile and AI NUT");
+                                ((Delegate)Read(stages[1],"PreparedObserver")).DynamicInvoke();
+                                var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[1],"DirectArguments")});
+                                HdrRequire(actual[actual.IndexOf("-f")+1]=="nut"&&actual[actual.IndexOf("-i")+1]=="pipe:0"&&!actual.Contains(input),"R28b actual AV1 NUT-only video encode");
+                            }else{
+                                var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeEncodeArguments",7).Invoke(null,new object[]{av,new[]{"-vf","null"},true,0.0,0.0,"NVIDIA GeForce RTX 4080",true});
+                                HdrRequire(merged[merged.IndexOf("-init_hw_device")+1].Contains("disable_multiplane=1"),"R28b merged AV1 device flags");
+                            }
+                            if(overlay)HdrRequire(graph.Contains("[fgsfilm_clock_src]")&&graph.Contains("[fgsfilm_gpu_video]"),"R28b picture PTS driven overlay");
+                            if(native)HdrRequire(((string)Read(stages[stages.Count-2],"StageText")).Contains("AV1 Film Grain metadata"),"R28b post-encode metadata grain");
+                        }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+                    }
+                }
+            }
+            s["FG_FILM_BORDER_EXPAND_PX"]="48";s["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";
+            object[] reject={root,input,m,s,caps,null,""};
+            HdrRequire(!(bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,reject),"R28b unqualified temporal Expand must stay closed");
+            s["FG_FILM_BORDER_EXPAND_PX"]="0";s["FG_LUT_PROCESSING_MODE"]="CPU";
+            reject=new object[]{root,input,m,s,caps,null,""};
+            HdrRequire(!(bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,reject),"R28b explicit CPU AI border must stay closed");
         }finally{Directory.Delete(root,true);}
-        Console.WriteLine("PASS R28 AV1 normalized LUT production plans (GPU NOT_RUN)");
+        Console.WriteLine("PASS R28 AV1 SDR and HDR-to-SDR normalized LUT production plans (GPU NOT_RUN)");
     }
 
     public static void SelfTest(string exe){

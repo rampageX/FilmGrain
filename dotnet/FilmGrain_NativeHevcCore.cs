@@ -2773,8 +2773,16 @@ vec4 hook() {
                 {plan=null;reason="AV1 PC HDR border requires a separate full-range HDR compositor.";return false;}
                 if(!hdrPreserve&&!media.IsHdr&&!ExpandSdrColorEligible(media))
                 {plan=null;reason="AV1 border requires effective BT.709 SDR or supported HDR; BT.601 needs its source-domain compositor.";return false;}
-                if(media.IsHdr&&!hdrPreserve&&!CanHdrSdrOverlay(media,interpolating,0))
-                {plan=null;reason="AV1 HDR-to-SDR border requires progressive video without interpolation.";return false;}
+                // The AV1 caller qualifies the actual normalized LUT picture before
+                // opting in; only Classic Overlay is admitted for this temporal route.
+                bool av1SdrAiOverlay=allowInterpolatedGpu&&interpolating&&thickness==0&&
+                    media.IsHdr&&!hdrPreserve&&G06cHdrCore.SourceEligible(media)&&
+                    Read(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI";
+                if(interpolating&&!av1SdrAiOverlay)
+                {plan=null;reason="AV1 temporal border requires a qualified HDR-to-SDR NVEncC AI + GPU LUT Classic Overlay.";return false;}
+                if(media.IsHdr&&!hdrPreserve&&!CanHdrSdrOverlay(media,interpolating,0)&&!av1SdrAiOverlay)
+                {plan=null;reason="AV1 HDR-to-SDR border requires progressive video or qualified AI + GPU LUT Overlay.";return false;}
+                plan.SdrAiOverlay=av1SdrAiOverlay;
                 if(thickness>0&&media.IsInterlaced)
                 {plan=null;reason="AV1 temporal Expand requires separate validation.";return false;}
                 plan.SdrFromHdr=media.IsHdr&&!hdrPreserve;

@@ -570,6 +570,12 @@ namespace FilmGrainStudioPreview
                 if(FilmBorderExpandCanvasCore.HasGpuPictureClock(args[graph+1]) &&
                     args[graph+1].Contains("hwupload=derive_device=cuda") && args[init+1].Contains(",disable_multiplane=1"))
                     expandFlags=",disable_multiplane=1"+(args[init+1].Contains(",disable_host_image_copy=1")?",disable_host_image_copy=1":"");
+                // R28 AV1 normalized LUT may terminate directly in CUDA or pass
+                // through the S4 compositor. Preserve its already qualified device flags.
+                bool av1LutTail=args.Contains("av1_nvenc")&&!args.Contains("-pix_fmt")&&
+                    args[graph+1].Contains(":lut_type=normalized:")&&args[graph+1].Contains(G04cLutCore.Direct)&&
+                    args[init+1].Contains(",disable_multiplane=1");
+                if(av1LutTail)expandFlags=",disable_multiplane=1"+(args[init+1].Contains(",disable_host_image_copy=1")?",disable_host_image_copy=1":"");
                 args[init+1]=name+":"+(VulkanDevicePolicy.DeviceName)+(plateTail||digitalTail?G04cLutCore.DirectDeviceFlags:expandFlags);
             } else {
                 var devices=new List<string>();

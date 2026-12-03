@@ -73,8 +73,15 @@ namespace FilmGrainStudioPreview
             if (!CinematicFrameCore.TryBuild(info, state, out frame, out reason)) return false;
             ResizePlan resize;
             if(!ResizeCore.TryBuild(info,state,frame,out resize,out reason,hdrPreserve))return false;
+            // R28b: only the qualified SDR picture from the HDR->SDR AI producer may
+            // enter the AV1 temporal border. A failed admission is not a CPU-border fallback.
+            string av1CubeText="";
+            bool av1LutCandidate=NormalizedLutEligible(info,caps,state)&&
+                G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out av1CubeText);
+            bool av1AiLut=av1LutCandidate&&hdrToSdr&&interpolate;
+            bool av1AiBorder=av1AiLut&&!resize.Enabled&&frame.Filter.Length==0;
             FilmBorderEncodingCore.Plan filmBorder;
-            if(!FilmBorderEncodingCore.TryCreate(appRoot,info,state,interpolate,hdrPreserve,out filmBorder,out reason))return false;
+            if(!FilmBorderEncodingCore.TryCreate(appRoot,info,state,interpolate,hdrPreserve,out filmBorder,out reason,av1AiBorder))return false;
             if(filmBorder!=null && !FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))
             {reason="Film border requires even picture dimensions in the range 32..16384.";return false;}
             if(!FilmBorderEncodingCore.ConfigureExpand(filmBorder,frame,resize,info,"AV1",out reason))return false;
@@ -165,13 +172,14 @@ namespace FilmGrainStudioPreview
             bool digitalGpuLut=digitalLut&&G04cLutCore.WantsGpu(state)&&G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out digitalCubeText);
             if(digitalLut&&lutNamingSuffix.Length>0)lutNamingSuffix+=digitalGpuLut?"_G":"_C";
             // R28: metadata grain remains an IVF operation; normalized LUT is a picture effect.
-            string av1CubeText="";
-            bool av1GpuLut=NormalizedLutEligible(info,caps,state) && !interpolate && !hdrToSdr && !hdrPreserve &&
+            MediaProbeInfo av1LutMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
+            bool av1GpuLut=av1LutCandidate && !hdrPreserve &&
                 colorFilter==resize.Prefix && frame.Filter.Length==0 && resizeBars.Length==0 &&
                 (filmBorder==null || filmBorder.ExpandGeometry!=null ||
-                    (G04cLutCore.RangeCode(info)=="tv" && !string.IsNullOrEmpty(filmBorder.GpuRaw) &&
-                     File.Exists(filmBorder.GpuRaw) && new FileInfo(filmBorder.GpuRaw).Length==1920L*1080*4)) &&
-                G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out av1CubeText);
+                    (G04cLutCore.RangeCode(av1LutMedia)=="tv" && !string.IsNullOrEmpty(filmBorder.GpuRaw) &&
+                     File.Exists(filmBorder.GpuRaw) && new FileInfo(filmBorder.GpuRaw).Length==1920L*1080*4));
+            if(av1AiBorder&&filmBorder!=null&&!av1GpuLut)
+            {reason="AV1 HDR-to-SDR AI Overlay requires the qualified GPU Normalized LUT and S4 texture.";return false;}
             if(av1GpuLut && lutNamingSuffix.Length>0)lutNamingSuffix+="_G";
             string speed = Eq(state, "FG_SPEED", "STANDARD") ? "STD" : Eq(state, "FG_SPEED", "UHQ") ? "UHQ" : "FAST";
             string fpsSuffix = "";
@@ -281,7 +289,9 @@ namespace FilmGrainStudioPreview
             bool mergedFrucHdr=hdrToSdr&&fruc&&!info.IsInterlaced&&
                 string.Equals(Path.GetFullPath(frucFfmpeg),Path.GetFullPath(ffmpeg),StringComparison.OrdinalIgnoreCase);
             // Explicit 0 opts back into the SDR workfile for troubleshooting.
-            bool streamSdrAi = hdrToSdr && directNvencAi && !string.Equals(
+            // R25 verified the seekable SDR workfile feeding NVEncC AI (8-bit raw NUT).
+            // Keep that boundary for R28b, and keep the existing streaming option on all older routes.
+            bool streamSdrAi = hdrToSdr && directNvencAi && !av1GpuLut && !string.Equals(
                 Environment.GetEnvironmentVariable("FGS_R08_NVENC_STDIN"),"0",StringComparison.Ordinal);
             bool streamSdrSvp = hdrToSdr && directSvp && !string.Equals(
                 Environment.GetEnvironmentVariable("FGS_R08_SVP_STDIN"),"0",StringComparison.Ordinal);
@@ -364,7 +374,7 @@ namespace FilmGrainStudioPreview
                 {TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="AV1 normalized LUT prepared picture boundary changed";return false;}
                 try{File.WriteAllText(lutCompatPath,av1CubeText,Encoding.ASCII);}
                 catch(Exception ex){TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 normalized LUT: "+ex.Message;return false;}
-                filterGraph=NormalizedLutPicture(lutCompatName,info,resize.Prefix,filmBorder!=null&&filmBorder.ExpandGeometry==null);
+                filterGraph=NormalizedLutPicture(lutCompatName,av1LutMedia,resize.Prefix,filmBorder!=null&&filmBorder.ExpandGeometry==null);
                 if(filmBorder==null)filterGraph+=G04cLutCore.Direct+"[vout]";
                 else filterGraph+="[fgsfilm_gpu_video]";
             }
@@ -489,7 +499,7 @@ namespace FilmGrainStudioPreview
             else if (hdrToSdr) Add(encode, "-color_range", "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709");
             else if(filmBorder!=null||av1GpuLut)encode.AddRange(G04cLutCore.OutputColorArgs(info));
             else if(digitalDirect&&digitalLut&&(G04cLutCore.HasDefaults(digitalMedia)||G04cLutCore.RangeCode(digitalMedia)=="pc")) encode.AddRange(G04cLutCore.OutputColorArgs(digitalMedia));
-            if(av1S4GpuBorder && filmBorder.ExpandGeometry==null)
+            if(av1S4GpuBorder && filmBorder.ExpandGeometry==null && !av1AiLut)
                 Add(encode,"-t",ParseDuration(info.Duration).ToString("0.######",CultureInfo.InvariantCulture));
             if (!interpolate) SharedOrdinaryTimelineCore.NormalizeVideoOnly(encode);
             NvencRateControlCore.Apply(encode,state);
@@ -704,8 +714,9 @@ namespace FilmGrainStudioPreview
             if(av1GpuLut)
             {
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+
-                    "[R28 AV1] GPU Normalized LUT / P010 -> Vulkan -> CUDA -> AV1 NVENC; "+(resize.Enabled?"existing Resize/Crop picture boundary retained.":"no picture readback after LUT.");
-                if(G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
+                    "[R28 AV1] "+(hdrToSdr?(av1AiLut?"HDR -> SDR workfile -> NVEncC AI 8-bit NUT -> ":"HDR -> SDR existing tone-map boundary -> "):"")+
+                    "GPU Normalized LUT / P010 -> Vulkan -> CUDA -> AV1 NVENC; "+(resize.Enabled?"existing Resize/Crop picture boundary retained.":"no picture readback after LUT.");
+                if(!hdrToSdr&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             }
             if(filmBorder!=null)
             {
@@ -721,11 +732,18 @@ namespace FilmGrainStudioPreview
 
         internal static bool NormalizedLutEligible(MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
         {
+            if(info==null||state==null)return false;
+            bool converted=info.IsHdr&&HdrColorProcessingCore.NvencToSdr(info,state);
+            bool temporal=Get(state,"FG_SVP_INTERPOLATE")=="1";
+            bool convertedAi=converted&&temporal&&NvencInterpolationCore.Enabled(state)&&
+                Get(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI"&&
+                Get(state,"FG_NVENC_VFG_HDR10")!="1"&&Get(state,"FG_SVP_HDR10")!="1"&&
+                !ResizeCore.Enabled(state)&&Get(state,"FG_CINEMATIC_FRAME")!="1";
             return caps!=null&&caps.Ready&&caps.Av1Available&&caps.VulkanP010CudaHevcAvailable&&
-                Get(state,"FG_MODE")=="AV1"&&G04cLutCore.MediaEligible(info)&&G04cLutCore.WantsGpu(state)&&
+                Get(state,"FG_MODE")=="AV1"&&(converted?G06cHdrCore.SourceEligible(info):G04cLutCore.MediaEligible(info))&&G04cLutCore.WantsGpu(state)&&
                 Get(state,"FG_LUT_PATH")!=""&&NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH"))>0&&
                 (!SharedGrainCore.IsEnabled(state)||SharedGrainCore.Engine(state)=="NATIVE")&&
-                Get(state,"FG_SVP_INTERPOLATE")!="1"&&Get(state,"FG_SUBTITLE")!="1"&&
+                (!temporal||convertedAi)&&Get(state,"FG_SUBTITLE")!="1"&&
                 !PreprocessingCore.Enabled(state)&&Get(state,"FG_COLOR_ENABLED")!="1"&&
                 Get(state,"FG_GPU_DECODE")!="1"&&Get(state,"FG_HWD_BACKEND")=="";
         }
