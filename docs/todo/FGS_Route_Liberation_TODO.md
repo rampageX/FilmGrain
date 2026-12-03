@@ -1,4 +1,4 @@
-# FGS Route Liberation · v5.1.16 后续任务
+# FGS Route Liberation · v5.1.17 后续任务
 
 基线：v5.1.16 Stable 已正式发布，发布提交 `803a5761349e94c87a9b2ed93a3df1e7bb97e619`；[GitHub Release v5.1.16](https://github.com/rampageX/FilmGrain/releases/tag/v5.1.16)。Windows Release CI [46906432847](https://github.com/rampageX/FilmGrain/actions/runs/46906432847) PASS；合并后回归 [46906432853](https://github.com/rampageX/FilmGrain/actions/runs/46906432853) PASS；发布前检查 [46905824983](https://github.com/rampageX/FilmGrain/actions/runs/46905824983) PASS。Stable SHA256 `eb4ea8428255306c764d5c0ecfe4af7cf066881c578fc1598a1fdbf05d566a8f`；Release_and_Source SHA256 `fa79805bea6ea505bb09e6ae0febb2246696d95e9101f07ec9818629874543d7`；Source ZIP SHA256 `ed8b5d197832318b7d19676de41079c488aa45696ef0568f982abbb56e724305`；正式 EXE SHA256 `032a89774f087eb4a83addd553b9778c32ffa48e05608b57ef6d80985544d905`。已验收测试分支在发布流程中清理。整合包须等用户确认下载后才能移除。
 
@@ -11,7 +11,9 @@
 - [x] R19 实机验收：保留 TV PQ/HLG HDR 的 HEVC NVENC，逐行高位深 OpenSVPFlow → 扫描 Grain Plate → GPU 外扩边框。复用 R17 的独立边框时钟、精确中心画面复制和原音轨时间轴，保留 10-bit BT.2020 PQ/HLG 输出。适用条件与既有 SVP 输入及 GPU 互通能力一致，纯 Plate 不混用缩放、裁剪、LUT、调色、预处理或烧录字幕。PC HDR、HDR→SDR、隔行 HDR 和其它插帧引擎继续按既有路线处理。
   - 基线为 v5.1.15 生产提交 `ca681aa4fc19` 与仅更新 TODO 的 `9e6e9b3702ee`。Windows CI 核对真实生产计划及原音轨绑定。实机单卡串行，优先既有短片，PQ 通过客观验收及画面确认后再跑 HLG；未通过的项目保留证据。M7Q4 Windows CI #46891484483 PASS。RTX 4080（617.14）PQ 实机结果 `Results_RL_R19_f813a96d3326.zip` 中生产预检通过，测试器旧 HDR→SDR 检查在启动前误拦截，编码和视觉均未运行。测试器修复 CI #46892769488 PASS；`Results_RL_R19_1570a923c103.zip` PQ/HLG 两组自动及人工视觉 PASS，PQ 3597/3597 帧、PTS 最大误差 0.50 ms，HLG 3007/3007 帧、PTS 零误差，色彩、几何及音轨 payload PASS。生产 EXE SHA256 `1ed445a200651038f7c1797397736b5c54f7241f746a566fdf3850350fcf1a85`，生产提交 `de3777299812abcf5857a0e256aca6ba40762bba`，测试器修复提交 `99a1fb10409018481f82c3b26aa00f40e36952b5`。
 - [x] R20 已验收：SDR BT.709 TV HEVC NVENC，NVEncC AI 插帧 → Grain Plate → GPU 外扩边框，复用 R17/R19 时钟。首例实机 `Results_RL_R20_091f6fb66492.zip`：25→50 FPS、NVEncC AI/Plate/GPU 外扩真实路线 PASS，993/993 帧、PTS 零误差、BT.709 信号、画面、几何和音频 payload PASS。生产 EXE SHA256 `24d8d82548934ba334009f0c1f403ed7a898dfd87d3549dce3ab33803e47e22b`，生产提交 `8b00cced8f0f0db5dd833c35addc1ed3c3fd567d`；测试启动器修复提交 `b0db7aefe307b6f3c665dec4f6508569b00b4f31`、Windows CI #46899831377 PASS。未标注 SDR 静态边框 `Results_RL_R20_6d430bf3ec67.zip`：4080 / 617.14，4K VP9 23.976 → 47.952 FPS，5297/5297 帧、PTS 最大误差 0.5 ms、BT.709、画面、几何及 Opus 音轨 payload PASS；适配器帧记录修复 `df2a5765a26b09a274e167e12158218fb0e6e79c`、Windows CI #46903832309 PASS。
-- [ ] 其他项目依第 2 节实际优先级，不重复已验收路线，不重启无收益的旧实验。
+- [x] **R21 PC Range 独立电平实机验收**：PC PQ→SDR Classic Overlay、TV PQ→SDR Classic Overlay、PC SDR Full→NVEncC AI FrameGen 2×→Classic Overlay、TV SDR Limited→NVEncC AI FrameGen 2×→Classic Overlay 四路全部完成真实 GPU 编码及独立像素核验。PQ PC/TV：HEVC Main10、BT.709 TV Limited、48 帧、PTS 和灰阶像素 gate PASS，最大 patch 差异 1 个 P010 code。AI PC/TV：NVEncC 9.42 AI 2× 与 HEVC Main10 正常退出；PC producer 确认 `range:full->limited`，TV 不执行 PC 专用归一化；输出分别保持 PC Full / TV Limited，48fps progressive。48 帧输入输出 95 帧，PTS 0–1.958s，最大 PTS 误差 0.5ms，末帧 PTS 与源一致；NVVFX 按相邻帧对生成 `multiplier-1` 张中间帧，2× 正确输出 `2N-1=95`，不是丢帧。AI 输出离线解码像素 gate：PC Y 全范围 0–1023；TV patch medians `[64,92,172,284,504,723,887,939]`，patch interior 与 UV 保持 TV legal range；PC/TV 归一化最大差异 `0.001142`（阈值 0.04），PASS。首轮/中间测试器问题均已定位：单帧 Matroska stream-loop 的 42ms cadence、C# NVEncC 参数 token 引号断言、AI 2× 错误要求 96 帧，均属测试器判据，不是生产编码故障。最终 `Results_RL_R21_cd358d734c94.zip` 中四路真实成品已生成；其自动后置脚本仍报 `expected one actual HEVC NVENC command`，原因是双进程日志采用 `[Process] encoder_cwd=... args=...` / `producer_cwd=... args=...`，旧 parser 只识别 `[Process] args=`。对 ZIP 内实际 HEVC 成品离线解码，复用 R21 `raw_metrics()` 与 `validate_ai_pair()` 重新核验，四路 pixel gate 全 PASS；`Results_RL_R21_f86c3ac89e07.zip` 的 AI 成品独立复核得到相同像素指标。此双进程 observer/parser 缺陷不影响 R21 成品验收，列为后续测试框架通用修复，不要求用户重跑。Windows CI #47012733118 PASS（Windows 2022 build、C# adapter self-test、Python tests、R21 pixel-oracle、PS1/CMD checks）；最终测试源码 Commit `162b90853fbf478e3b5f46e2c73b34591742102d`。生产编码核心和生产 EXE 未修改；R21 为客观像素 gate，人工视觉 `NOT_RUN`。
+
+- **R22 下一阶段**：先审查 NVEncC AI FrameGen 与 HDR PQ/HLG、Grain Plate、S4 Classic Overlay/Expand、LUT/Color Grade 的真实生产兼容性，挑有实际使用价值的组合做 pairwise/定向验证；HDR temporal 插帧（OpenSVPFlow/SVP/FRUC）不纳入。Classic 只挑明确有价值且尚未验收的组合。保持 NVEncC 9.42，不升级 9.43。测试框架双进程 observer/parser 识别缺陷可随 R22 测试器统一修复，不要求为 R21 重跑 GPU。
 
 ## 2. 剩余审查与延期
 
@@ -19,13 +21,13 @@
 |---|---|
 | A02/A03/A07/A09 | BT.601 独立 GPU LUT、Plate/DG、字幕、Expand 组合和四档预览已完成。BT.601 Color Grade 的源域 RGB/OKLab 模型与 FRUC 源域 GPU LUT 的 NV12 中间像素验证明确 Deferred；保留现有生产行为。其他 FRUC PC/未知标签按实际中间信号审查。 |
 | A05/A08/A10/A11/E06 | 实际未实现的格式、混合效果、硬解与设备交接；保留已验收代表性路线。HDR Preserve 10-bit DG GPU R08 因像素/吞吐拒绝，保留 CPU luma 优化。 |
-| B01/B02/C02/C03/E01/E02/E04/E05 | PC PQ 转 SDR Overlay/AI 有标签证据但旧独立电平视觉未确认；普通 PC HLG Overlay 等仅在必要新用例补证。已关闭的 PC/BT.601 预览及 UI 不重审。 |
-| B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；其他未验收 Classic、HDR temporal、NVEncC AI + Plate 组合保留约束；R19/R20 已验收组合见第 1 节。已验收 R12–R17 不重测。 |
+| B01/B02/C02/C03/E01/E02/E04/E05 | R21 已完成 PC PQ→SDR Overlay 与 PC SDR→NVEncC AI Overlay 的 PC/TV 等效对照像素验收，验证 Full/Limited 归一化、P010 legal range 与输出 VUI。普通 PC HLG Overlay 等仅在确有实际价值时补证；不重复 R21 已验收路线。已关闭的 PC/BT.601 预览及 UI 不重审。 |
+| B04/B05/B06/B07/B08 | R17 已验收 Classic SDR CPU LUT/色彩、BT.709 TV Bob/SVP + Plate Expand；R19/R20 已验收组合见第 1 节。HDR temporal（OpenSVPFlow/SVP/FRUC）插帧组合按用户决定 Deferred，不进入当前组合矩阵。后续只挑有实际价值的 Classic 组合，以及 NVEncC AI FrameGen 与 HDR PQ/HLG、Plate、S4 Overlay/Expand、LUT/色彩处理的代表性组合；先核对真实生产图和适用性，再按技术共性分组，不做全排列。NVEncC 维持用户当前已验证的 9.42，不主动升级 9.43。已验收 R12–R17 不重测。 |
 | B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
 | B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
 | C06/D01–D07/E03 | AV1 源颗粒替换＋插帧、非 MOV/MP4 容器直接封装/替换、未验收 HDR/颗粒/硬解组合、高级替换预览。 |
-| C05/D08 | HDR AI＋FGSIM、SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
+| C05/D08 | HDR NVEncC AI＋FGSIM 组合 Deferred；这不影响标准 HDR NVEncC AI + Plate/Overlay/Expand/LUT 混合路线的优先级。SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
 
 ## 3. 已关闭与历史证据
 

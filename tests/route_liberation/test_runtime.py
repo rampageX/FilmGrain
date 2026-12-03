@@ -13,12 +13,12 @@ class RuntimeTests(unittest.TestCase):
     def test_powershell_expect_route_whitelist(self):
         from pathlib import Path
         import re
-        from runtime_smoke import R03_GRADE, R04_DIGITAL, R09_HDR, R10_PLATE
+        from runtime_smoke import R03_GRADE, R04_DIGITAL, R09_HDR, R10_PLATE, R21_HDR_OVERLAY, R21_AI_OVERLAY
         text=(Path(__file__).resolve().parent/"Run_RuntimeAdapter.ps1").read_text(encoding="utf-8-sig")
         match=re.search(r"\[ValidateSet\(([^)]*)\)\]\[string\]\$ExpectRoute",text)
         self.assertIsNotNone(match)
         actual=set(re.findall(r"'([^']+)'",match.group(1)))
-        expected={"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"} | R03_GRADE | R04_DIGITAL | R09_HDR | R10_PLATE
+        expected={"any","plate-direct","plate-existing","lut-cpu","lut-gpu","lut-plate-cpu","lut-plate-gpu","hdr-existing","hdr-direct"} | R21_HDR_OVERLAY | R21_AI_OVERLAY | R03_GRADE | R04_DIGITAL | R09_HDR | R10_PLATE
         self.assertEqual(actual,expected)
         for route in sorted(expected):
             grade=route in {"r04-hevc-grade","r04-hdr-grade-fruc","r04-av1-grade-cpu","r04-av1-grade-gpu-fruc","r04-av1-hdr-grade-cpu","r04-av1-hdr-grade-gpu-fruc","r04-av1-hdr-resize-grade-cpu","r04-av1-hdr-resize-grade-gpu-fruc","r04-av1-hdr-resize-grade-crop-gpu-fruc","r04-av1-hdr-grade-standalone-crop-gpu-fruc","r04-av1-hdr-grade-bars-sub-gpu-fruc"}
@@ -28,6 +28,45 @@ class RuntimeTests(unittest.TestCase):
             if route.startswith(("lut-","r03-")) or grade or route=="r09-hevc-hdr-plate-resize-lut" or route=="r10-hevc-plate-lut":
                 row["lut"]="x.cube"
             self.assertEqual(validate_plan({"schema":1,"cases":[row]})[0]["expect_route"],route)
+
+    def test_r21_actual_route_signatures(self):
+        hdr = "[Process] args=hevc_nvenc libplacebo=tonemapping=spline:range=tv overlay=x=1 -color_range tv -color_trc bt709 -colorspace bt709"
+        ai_pc = "[Process] args=hevc_nvenc libplacebo=inputs=2:w=1920:h=1080:format=p010le:range=full hwupload=derive_device=cuda setparams=range=full -color_range pc -color_trc bt709 -colorspace bt709"
+        ai_tv = "[Process] args=hevc_nvenc libplacebo=inputs=2:w=1920:h=1080:format=p010le:range=limited hwupload=derive_device=cuda setparams=range=limited -color_range tv -color_trc bt709 -colorspace bt709"
+        self.assertEqual(actual_route(hdr, "hdr-pc-overlay"), "R21_HDR_PQ_TO_SDR_OVERLAY")
+        self.assertEqual(actual_route(hdr, "hdr-tv-overlay"), "R21_HDR_PQ_TO_SDR_OVERLAY")
+        self.assertEqual(actual_route(ai_pc, "r21-ai-pc-overlay"), "R21_NVENC_AI_S4_OVERLAY_PC")
+        self.assertEqual(actual_route(ai_tv, "r21-ai-tv-overlay"), "R21_NVENC_AI_S4_OVERLAY_TV")
+        # Production logs serialize every argument in quotes, including option/value pairs.
+        quoted_hdr = '[Process] args="-c:v" "hevc_nvenc" "-filter_complex" "[0:v]libplacebo=tonemapping=spline:format=p010le,overlay=x=1[v]" "-color_range" "tv" "-color_trc" "bt709" "-colorspace" "bt709"'
+        quoted_ai_pc = '[Process] args="-c:v" "hevc_nvenc" "-filter_complex" "[0:v]libplacebo=inputs=2:w=1920:h=1080:format=p010le:range=full,hwupload=derive_device=cuda,setparams=range=full[v]" "-color_range" "pc" "-color_trc" "bt709" "-colorspace" "bt709"'
+        quoted_ai_tv = quoted_ai_pc.replace("range=full", "range=limited").replace('"pc"', '"tv"')
+        self.assertEqual(actual_route(quoted_hdr, "hdr-pc-overlay"), "R21_HDR_PQ_TO_SDR_OVERLAY")
+        self.assertEqual(actual_route(quoted_ai_pc, "r21-ai-pc-overlay"), "R21_NVENC_AI_S4_OVERLAY_PC")
+        self.assertEqual(actual_route(quoted_ai_tv, "r21-ai-tv-overlay"), "R21_NVENC_AI_S4_OVERLAY_TV")
+        for bad, route in ((hdr.replace("overlay=x=1", ""), "hdr-pc-overlay"),
+                           (ai_pc.replace("libplacebo=inputs=2:", "overlay_vulkan="), "r21-ai-pc-overlay"),
+                           (ai_pc.replace("libplacebo=inputs=2:", ""), "r21-ai-pc-overlay"),
+                           (ai_tv.replace("-color_range tv", "-color_range pc"), "r21-ai-tv-overlay"),
+                           (quoted_hdr.replace('"tv"', '"pc"'), "hdr-pc-overlay"),
+                           (quoted_ai_tv.replace("libplacebo=inputs=2:", "overlay_vulkan="), "r21-ai-tv-overlay"),
+                           (quoted_ai_tv.replace('"tv"', '"pc"'), "r21-ai-tv-overlay")):
+            with self.assertRaises(ValueError):
+                actual_route(bad, route)
+
+    def test_r21_ai_pair_based_double_cadence(self):
+        src = sample("hevc", "yuv420p")
+        dst = sample("hevc", "yuv420p10le")
+        src["streams"][0].update(avg_frame_rate="24/1", nb_read_frames="48")
+        dst["streams"][0].update(avg_frame_rate="48/1", nb_read_frames="95")
+        self.assertEqual(verify(src, dst, False, "r21-ai-pc-overlay")["format_and_frame_count"], "PASS")
+        for count in ("96", "94"):
+            dst["streams"][0]["nb_read_frames"] = count
+            with self.assertRaisesRegex(ValueError, "frame count/scan mismatch"):
+                verify(src, dst, False, "r21-ai-pc-overlay")
+        dst["streams"][0].update(nb_read_frames="95", field_order="tb")
+        with self.assertRaisesRegex(ValueError, "frame count/scan mismatch"):
+            verify(src, dst, False, "r21-ai-pc-overlay")
 
     def test_r10_actual_plate_routes(self):
         route="r10-h264-plate"

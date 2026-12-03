@@ -1,5 +1,6 @@
 """Explicit single-file production-core smoke adapter (not a matrix)."""
 import argparse
+import gzip
 import json
 import math
 from fractions import Fraction
@@ -18,6 +19,8 @@ FGS = Path(r"E:\EnCoder\FilmGrain_Studio")
 BENCHMARK = Path(r"H:\Tester & ( ) ^ % ! -=\Benchmark")
 OLD_BENCHMARK = Path(r"H:\Tester\Benchmark")
 R03_GRADE = {"r03-fruc-grade", "r03-cpu-tone-grade"}
+R21_HDR_OVERLAY = {"hdr-pc-overlay", "hdr-tv-overlay"}
+R21_AI_OVERLAY = {"r21-ai-pc-overlay", "r21-ai-tv-overlay"}
 R10_PLATE = set(["r10-hevc-plate","r10-h264-plate","r10-x264-plate","r10-hevc-plate-lut","r10-hevc-plate-fruc","r10-h264-plate-fruc","r10-hevc-plate-hdr","r10-hevc-plate-field","r10-hevc-plate-vfr"])
 R09_HDR = {"r09-hevc-hdr-grain","r09-av1-hdr-grain","r09-hevc-hdr-plate","r09-hevc-hdr-plate-resize-lut"}
 R04_DIGITAL = {"r04-hevc", "r04-av1-hdr-grade-bars-sub-gpu-fruc", "r04-av1-hdr-grade-standalone-crop-gpu-fruc", "r04-av1-hdr-resize-grade-crop-gpu-fruc", "r04-av1-hdr-resize-grade-cpu", "r04-av1-hdr-resize-grade-gpu-fruc", "r04-av1-hdr-grade-cpu", "r04-av1-hdr-grade-gpu-fruc", "r04-h264", "r04-hevc-fruc", "r04-h264-fruc", "r04-hevc-grade", "r04-hdr-grade-fruc", "r04-av1", "r04-av1-fruc", "r04-av1-hdr", "r04-av1-hdr-fruc", "r04-av1-grade-cpu", "r04-av1-grade-gpu-fruc"}
@@ -102,6 +105,15 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
             raise ValueError("R04 geometry mismatch")
         if not r04_rate_matches(a,b) or abs(int(b["nb_read_frames"])-2*int(a["nb_read_frames"]))>2:
             raise ValueError("R04 FRUC cadence/frame count mismatch")
+    elif profile in R21_AI_OVERLAY:
+        if (b["width"],b["height"])!=(a["width"],a["height"]) or Fraction(b["avg_frame_rate"])!=2*Fraction(a["avg_frame_rate"]):
+            raise ValueError("R21 NVEncC AI geometry/cadence mismatch")
+        # NVVFX generates multiplier-1 intermediate frames for each adjacent source pair.
+        # At 2x, N source frames therefore produce N + (N-1) = 2N-1 frames;
+        # it does not extrapolate an extra frame beyond the final source frame.
+        expected_frames=2*int(a["nb_read_frames"])-1
+        if int(b["nb_read_frames"])!=expected_frames or b.get("field_order")!="progressive":
+            raise ValueError("R21 NVEncC AI frame count/scan mismatch (expected 2N-1=%d)" % expected_frames)
     else:
         for key in ("width", "height", "nb_read_frames"):
             if not a.get(key) or a[key] != b.get(key):
@@ -186,7 +198,7 @@ def verify_r03_packets(src, dst, src_packets, dst_packets, profile):
     if len(av)!=1 or len(bv)!=1 or len(aa)!=len(ba):
         raise ValueError("R03 track topology changed")
     x,y=av[0],bv[0]
-    target=2*Fraction(video(src)["avg_frame_rate"]) if (profile in R04_DIGITAL and profile.endswith("-fruc")) or (profile in R10_PLATE and profile.endswith(("-fruc","-field"))) else Fraction(video(dst)["avg_frame_rate"])
+    target=2*Fraction(video(src)["avg_frame_rate"]) if (profile in R04_DIGITAL and profile.endswith("-fruc")) or (profile in R10_PLATE and profile.endswith(("-fruc","-field"))) or profile in R21_AI_OVERLAY else Fraction(video(dst)["avg_frame_rate"])
     step=1/target
     tolerance=max(Fraction(2,1000),x[3]+y[3])
     origin_a,origin_b=x[1][0],y[1][0]
@@ -255,6 +267,25 @@ def actual_route(log, expected, source=None):
     if len(commands) != 1:
         raise ValueError("expected one actual HEVC NVENC command")
     cmd = commands[0]
+    if expected in R21_HDR_OVERLAY:
+        # ExecutionCore serializes ArgumentList tokens as quoted arguments:
+        # "-color_range" "tv". Normalize quotes before checking token pairs.
+        route_cmd = cmd.replace('"', '')
+        if "libplacebo=tonemapping=spline:" not in route_cmd or "overlay=" not in route_cmd or "-color_range tv" not in route_cmd or "-color_trc bt709" not in route_cmd or "-colorspace bt709" not in route_cmd:
+            raise ValueError("R21 PQ-to-SDR Overlay production graph/VUI differs")
+        return "R21_HDR_PQ_TO_SDR_OVERLAY"
+    if expected in R21_AI_OVERLAY:
+        route_cmd = cmd.replace('"', '')
+        # R21 is the ordinary two-input S4 Overlay route: libplacebo composes
+        # the P010 picture and RGBA border on Vulkan before the CUDA upload.
+        # overlay_vulkan belongs to the separate Expand Canvas graph.
+        if ("hwupload=derive_device=cuda" not in route_cmd or
+                "libplacebo=inputs=2:" not in route_cmd or "overlay_vulkan=" in route_cmd):
+            raise ValueError("R21 NVEncC AI S4 Classic Overlay production graph absent")
+        wanted_range="pc" if expected.endswith("-pc-overlay") else "tv"
+        if "-color_range "+wanted_range not in route_cmd or "-color_trc bt709" not in route_cmd or "-colorspace bt709" not in route_cmd:
+            raise ValueError("R21 NVEncC AI output VUI differs")
+        return "R21_NVENC_AI_S4_OVERLAY_"+wanted_range.upper()
     if expected.startswith("plate-") and "blend_vulkan" not in cmd:
         raise ValueError("actual Plate filter absent")
     direct = "hwupload=derive_device=cuda" in cmd
@@ -470,6 +501,27 @@ def validate_av1_grade_name(name, route):
             raise ValueError("AV1 final LUT route name differs")
 
 
+def stage_r21_border_assets(exe, root):
+    source = exe.parent / "Utils" / "_FilmBorders"
+    target = root / "Utils" / "_FilmBorders"
+    png = source / "cinema35_dark_1920x1080.png"
+    raw = source / "cinema35_dark_1920x1080_rgba.raw"
+    archive = source / "cinema35_dark_1920x1080_rgba.raw.gz"
+    if not png.is_file():
+        raise FileNotFoundError("R21 Dark film border PNG missing beside the test EXE")
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(png, target / png.name)
+    if raw.is_file():
+        shutil.copy2(raw, target / raw.name)
+    elif archive.is_file():
+        with gzip.open(archive, "rb") as src, open(target / raw.name, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    else:
+        raise FileNotFoundError("R21 Dark film border RGBA texture missing")
+    if (target / raw.name).stat().st_size != 1920 * 1080 * 4:
+        raise ValueError("R21 Dark film border RGBA texture size mismatch")
+
+
 def cleanup_failed_root(root, summary):
     # A successful encoder/remux is valuable evidence even if subsequent
     # naming, probe, packet or hash validation fails. Never discard it.
@@ -488,7 +540,7 @@ def main():
     ap.add_argument("--plate", type=Path)
     ap.add_argument("--lut", type=Path)
     ap.add_argument("--out", type=Path, default=Path.cwd() / "RouteBenchmarkResults")
-    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R03_GRADE | R04_DIGITAL | R09_HDR | R10_PLATE)], default="any")
+    ap.add_argument("--expect-route", choices=["any", "plate-direct", "plate-existing", "lut-cpu", "lut-gpu", "lut-plate-cpu", "lut-plate-gpu", "hdr-existing", "hdr-direct", *sorted(R21_HDR_OVERLAY | R21_AI_OVERLAY | R03_GRADE | R04_DIGITAL | R09_HDR | R10_PLATE)], default="any")
     ap.add_argument("--run", action="store_true", help="Explicit authorization for ONE hardware smoke case")
     a = ap.parse_args()
     if not a.run:
@@ -554,6 +606,8 @@ def main():
         root.mkdir()
         inp = root / source.name
         shutil.copy2(source, inp)
+        if a.expect_route in (R21_HDR_OVERLAY | R21_AI_OVERLAY):
+            stage_r21_border_assets(exe, root)
         summary["expect_route"] = a.expect_route
         if a.expect_route.startswith("plate-") and not plate:
             raise ValueError("Plate expectation requires --plate")
@@ -584,7 +638,7 @@ def main():
         after = probe(outputs[0], ffprobe)
         (folder / "output_probe.json").write_text(json.dumps(after, indent=2), encoding="utf-8")
         summary["checks"] = verify(before, after, hdr and not r09 and not r10_hdr, a.expect_route)
-        cadence_check=r03 or (r04 and a.expect_route.endswith("-fruc")) or (r10 and a.expect_route.endswith(("-fruc","-field")))
+        cadence_check=r03 or (r04 and a.expect_route.endswith("-fruc")) or (r10 and a.expect_route.endswith(("-fruc","-field"))) or a.expect_route in R21_AI_OVERLAY
         packet_check=verify_r03_packets if cadence_check else verify_packets
         packet_args=[before, after, packets(inp, ffprobe), packets(outputs[0], ffprobe)]
         if cadence_check:packet_args.append(a.expect_route)
