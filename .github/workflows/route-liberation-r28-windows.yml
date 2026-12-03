@@ -31,8 +31,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Python regression failed' }
           python tests/route_liberation/r28_accept_Q6F8.py --self-test
           if ($LASTEXITCODE -ne 0) { throw 'R28 acceptance runner self-test failed' }
+          python tests/route_liberation/r28_retry_K4N7.py --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'R28 single retry dispatch failed' }
           $e=$null; $t=$null
-          Get-ChildItem tests/route_liberation/*R28*Q6F8.ps1 | ForEach-Object {
+          Get-ChildItem tests/route_liberation/*R28*Q6F8.ps1,tests/route_liberation/*R28*K4N7.ps1 | ForEach-Object {
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$t,[ref]$e)
             if($e.Count){throw ($e | Out-String)}
           }
@@ -58,6 +60,14 @@ jobs:
           Copy-Item tests\route_liberation\Start_RL_R28_Q6F8.cmd,tests\route_liberation\Start_RL_R28_Q6F8.ps1 R28Package
           Copy-Item tests\route_liberation\*.py,tests\route_liberation\RouteRuntimeAdapter.cs,tests\route_liberation\Run_R28Adapter_Q6F8.ps1,tests\route_liberation\R28_Reference_LUT.cube R28Package\tests\route_liberation
           Compress-Archive -Path R28Package\* -DestinationPath FGS_RL_R28_Q6F8_Test.zip
+      - name: Package tester-only retry patch
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path RetryPatch\tests\route_liberation -Force | Out-Null
+          Copy-Item tests\route_liberation\Start_RL_R28_Retry_K4N7.cmd,tests\route_liberation\Start_RL_R28_Retry_K4N7.ps1 RetryPatch
+          Copy-Item tests\route_liberation\RouteRuntimeAdapter.cs,tests\route_liberation\r28_retry_K4N7.py RetryPatch\tests\route_liberation
+          Compress-Archive -Path RetryPatch\* -DestinationPath FGS_RL_R28_Retry_K4N7_Patch.zip
       - uses: actions/upload-artifact@v4
         with:
           name: FGS_RL_R28_Q6F8_CI
@@ -66,4 +76,5 @@ jobs:
             FilmGrain_Studio_RL_R28_Q6F8.exe
             RL_R28_CI_PROOF.txt
             FGS_RL_R28_Q6F8_Test.zip
+            FGS_RL_R28_Retry_K4N7_Patch.zip
           if-no-files-found: error

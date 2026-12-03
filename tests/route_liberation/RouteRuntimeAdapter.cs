@@ -1444,6 +1444,9 @@ public static class RouteRuntimeAdapter {
         Set(snapshot,"FilmBorderMode",overlay||expand?"CLASSIC_WEAVE":"OFF");
         Set(snapshot,"FilmBorderExpandPx",expand?Convert.ToString(T("FilmBorderExpandCanvasCore").GetField("DefaultThickness",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public).GetRawConstantValue(),CultureInfo.InvariantCulture):"0");
         Set(snapshot,"Container",expand?"MP4":"MKV");Set(snapshot,"NvencRateControl","VBR");
+        // Q6F8 L3: the VP9 SDR source has Opus audio. MP4 SMART retains
+        // compatible tracks and converts Opus to AAC via the production policy.
+        if(route=="r28-sdr-lut-expand-native")Set(snapshot,"AudioMode","SMART");
         Set(snapshot,"HdrPolicy",hdr?"SDR":"PRESERVE");Set(snapshot,"TonemapAlgo","spline");
         Set(snapshot,"SvpInterpolate",route.Contains("-ai-"));
         Set(snapshot,"InterpolationEngine",route.Contains("-ai-")?"NVENC_AI":"SVP");
@@ -1591,6 +1594,11 @@ public static class RouteRuntimeAdapter {
                 ConfigureR28Snapshot(snap,route);
                 var actualState=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snap});
                 ConfigureR28State(actualState,route,root);
+                bool opusRetry=route=="r28-sdr-lut-expand-native";
+                if(opusRetry){
+                    Set(m,"HasAudio",true);Set(m,"AudioCodec","opus");Set(m,"AudioBitRate","128000");Set(m,"Channels",2);Set(m,"SampleRate","48000");
+                    HdrRequire(actualState["FG_AUDIO_MODE"]=="SMART","R28 Opus MP4 must use SMART");
+                }
                 actualState["FG_NVENC_GPU_NAME"]="NVIDIA GeForce RTX 4080";
                 actualState["FG_NVENC_DEVICES"]="DeviceId #0: NVIDIA GeForce RTX 4080 (PCI Bus ID: 01:00.0)";
                 actualState["FG_NVENC_SOURCE_FPS"]=(string)Read(m,"AvgFrameRate");
@@ -1603,7 +1611,16 @@ public static class RouteRuntimeAdapter {
                     string graph=av[av.IndexOf("-filter_complex")+1];
                     HdrRequire(graph.Contains("lut_type=normalized")&&graph.Contains("hwupload=derive_device=cuda")&&!av.Contains("-pix_fmt"),"R28 actual snapshot graph "+route+": "+graph);
                     HdrRequire(Path.GetFileName(((IList<string>)Read(actualRequest,"OutputFiles"))[0]).Contains("_75_G"),"R28 actual snapshot GPU naming");
-                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{actualRequest});}
+                    if(opusRetry){
+                        var stages=new List<object>();foreach(object st in (IEnumerable)Read(actualRequest,"DirectStages"))stages.Add(st);
+                        var mux=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[stages.Count-1],"DirectArguments")});
+                        int ac=mux.IndexOf("-c:a:0");
+                        HdrRequire(ac>=0&&ac+1<mux.Count&&mux[ac+1]=="aac","R28 actual MP4 SMART Opus -> AAC remux");
+                    }
+                }finally{
+                    Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{actualRequest});
+                    if(opusRetry){Set(m,"HasAudio",false);Set(m,"AudioCodec","");Set(m,"AudioBitRate","");Set(m,"Channels",0);Set(m,"SampleRate","");}
+                }
             }
             // Restore the previous HDR AI case before testing unsupported routes.
             Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");Set(m,"ColorTransfer","arib-std-b67");Set(m,"ColorRange","pc");Set(m,"PixelFormat","yuv420p10le");Set(m,"AvgFrameRate","24000/1001");
