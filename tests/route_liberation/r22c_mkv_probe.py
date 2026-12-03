@@ -73,7 +73,7 @@ def check(ffmpeg, ffprobe, grav, source, source_probe, source_frames, output, ro
             "subtitle_packets": len(packets(d, 2)), "table_sha256": sha(table)}
 
 
-def case(ffmpeg, ffprobe, grav, root, vfr):
+def make_fixture(ffmpeg, ffprobe, root, vfr, audio="flac"):
     root.mkdir(parents=True)
     sub = root / "sub.srt"
     sub.write_text("1\n00:00:00,250 --> 00:00:01,400\nR22c test\n", encoding="utf-8")
@@ -87,7 +87,7 @@ def case(ffmpeg, ffprobe, grav, root, vfr):
     args += ["-fps_mode", "vfr", "-c:v", "libaom-av1", "-cpu-used", "8", "-crf", "35",
              "-b:v", "0", "-threads", "2", "-row-mt", "1", "-pix_fmt", "yuv420p",
              "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709",
-             "-color_trc", "bt709", "-c:a", "flac", "-c:s", "srt", "-metadata", "title=R22c", source]
+             "-color_trc", "bt709", "-c:a", audio, "-c:s", "srt", "-metadata", "title=R22c", "-avoid_negative_ts", "disabled", source]
     run(args, root)
     d = probe(ffprobe, source, root)
     frames = decoded(ffmpeg, source, root)
@@ -96,6 +96,11 @@ def case(ffmpeg, ffprobe, grav, root, vfr):
     gaps = [b - a for a, b in zip(pts, pts[1:])]
     require((max(gaps) > Fraction(1, 16)) == vfr, "fixture cadence mismatch")
     require(pts[0] == 0, "fixture video origin differs")
+    return source, d, frames
+
+
+def case(ffmpeg, ffprobe, grav, root, vfr):
+    source, d, frames = make_fixture(ffmpeg, ffprobe, root, vfr)
     row = {"source_sha256": sha(source), "source_frames": len(frames), "modes": {}}
     for name, model in (("preset", ["--preset", "Classic35"]), ("iso", ["--iso", "400", "--chroma"])):
         candidate = root / (name + "_grain.mkv")

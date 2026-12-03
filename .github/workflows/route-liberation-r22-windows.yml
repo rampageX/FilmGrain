@@ -1,4 +1,4 @@
-name: RL R22c AV1 MKV diagnostic (Windows)
+name: RL R22c AV1 MKV production (Windows)
 
 on:
   push:
@@ -63,7 +63,7 @@ jobs:
           if ($cmdText -match '\^\s+') { throw 'CMD caret continuation has trailing whitespace' }
           Write-Host 'PASS PS1 BOM/parser/quote checks and CMD no-BOM/@echo off checks'
 
-      - name: R22c upstream AV1 MKV packet transport diagnostic
+      - name: R22c real FGS MKV packet transport
         id: r22c
         continue-on-error: true
         shell: pwsh
@@ -83,7 +83,7 @@ jobs:
           $f = @(Get-ChildItem -LiteralPath (Join-Path $root 'ffmpeg') -Filter ffmpeg.exe -Recurse -File)
           $g = @(Get-ChildItem -LiteralPath (Join-Path $root 'grav') -Filter grav1synth.exe -Recurse -File)
           if ($f.Count -ne 1 -or $g.Count -ne 1) { throw 'Expected unique dependencies' }
-          python tests/route_liberation/r22c_mkv_probe.py --ffmpeg $f[0].FullName --ffprobe (Join-Path $f[0].DirectoryName 'ffprobe.exe') --grav $g[0].FullName --output (Join-Path $PWD 'R22c_Diagnostic')
+          python tests/route_liberation/r22c_mkv_production.py --exe (Join-Path $PWD 'FilmGrain_Studio.exe') --ffmpeg $f[0].FullName --ffprobe (Join-Path $f[0].DirectoryName 'ffprobe.exe') --grav $g[0].FullName --output (Join-Path $PWD 'R22c_Production')
           if ($LASTEXITCODE -ne 0) { throw 'R22c upstream diagnostic failed' }
 
       - name: Package matching Windows test executable and complete source
@@ -132,7 +132,7 @@ jobs:
       - name: Upload R22b Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R22c_Diagnostic_CI
+          name: FGS_RL_R22c_Production_CI
           path: |
             FGS_RL_R22b_Full_Source.zip
             FGS_RL_R22b_H6M3_Test.zip

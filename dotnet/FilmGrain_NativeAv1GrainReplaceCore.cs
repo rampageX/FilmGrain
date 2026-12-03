@@ -211,8 +211,8 @@ namespace FilmGrainStudioPreview
             return false;
         }
 
-        // Regular zero-origin MP4 permits direct preset timing. ISO also verifies actual IVF color context;
-        // tables still require a single full-duration event.
+        // MP4 retains its sample-table guard. MKV uses grav1synth's packet timestamps directly.
+        // ISO still verifies IVF color context; tables require a single full-duration event.
         internal static bool CanUseDirectInput(string mode, MediaProbeInfo info, IDictionary<string, string> state)
         {
             string reason;
@@ -224,9 +224,17 @@ namespace FilmGrainStudioPreview
             reason = "";
             if (mode != "TABLE" && mode != "PRESET" && mode != "ISO") { reason = "当前选项需要按原来的方式处理 / unsupported direct grain mode"; return false; }
             string format = info.FormatName ?? "";
-            if (format.IndexOf("mov", StringComparison.OrdinalIgnoreCase) < 0
-                || !string.Equals(Path.GetExtension(info.PathValue), ".mp4", StringComparison.OrdinalIgnoreCase))
-            { reason = "这个视频不是 MP4，按原来的方式处理 / direct path requires MP4 input"; return false; }
+            string ext = Path.GetExtension(info.PathValue);
+            bool mov = format.IndexOf("mov", StringComparison.OrdinalIgnoreCase) >= 0
+                && string.Equals(ext, ".mp4", StringComparison.OrdinalIgnoreCase);
+            bool matroska = format.IndexOf("matroska", StringComparison.OrdinalIgnoreCase) >= 0
+                && string.Equals(ext, ".mkv", StringComparison.OrdinalIgnoreCase);
+            if (!mov && !matroska)
+            { reason = "不支持该容器的直接处理，保留原流程 / direct input requires MP4 or MKV"; return false; }
+            // grav1synth selects its best video stream; FGS maps 0:v:0.
+            // Keep the original extraction route when those selections may differ.
+            if (matroska && (info.VideoStreamCount != 1 || !Eq(state, "FG_CONTAINER", "MKV")))
+            { reason = "MKV 多视频流或跨容器输出保留原流程 / MKV direct route requires one video stream and MKV output"; return false; }
             double start;
             if (!double.TryParse(info.VideoStartTime, NumberStyles.Float, CultureInfo.InvariantCulture, out start) || double.IsNaN(start) || double.IsInfinity(start))
             { reason = "无法确认视频的起点，按原来的方式处理，以免影响音画同步 / unknown video start_time"; return false; }
@@ -234,7 +242,7 @@ namespace FilmGrainStudioPreview
             { reason = "视频并非从零开始，按原来的方式处理，以免影响音画同步 / nonzero video start_time=" + info.VideoStartTime; return false; }
             if (mode == "TABLE" && !IsStaticTable(info, state))
             { reason = "这份颗粒文件不符合整段使用同一组参数的条件，按原来的方式处理 / table must be one enabled event covering the entire video"; return false; }
-            if (!MovFieldOrderCore.HasRegularTimeline(info.PathValue, info.AvgFrameRate))
+            if (mov && !MovFieldOrderCore.HasRegularTimeline(info.PathValue, info.AvgFrameRate))
             { reason = "这个视频的帧时间安排不符合快速处理条件，按原来的方式处理，以免改变画面或音画同步 / MP4 timeline requires original processing route"; return false; }
             return true;
         }
