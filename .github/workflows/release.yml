@@ -215,6 +215,11 @@ jobs:
             $expected = '162b90853fbf478e3b5f46e2c73b34591742102d'
             git merge-base --is-ancestor 6f611f088ed99d6a7e1119d94a69584e2632d4c5 $expected
             if ($LASTEXITCODE -ne 0) { throw 'R21 branch does not descend from v5.1.16 stable baseline; refusing deletion.' }
+          } elseif ($version -eq '5.1.18') {
+            $ref = 'heads/test/route-liberation-r22'
+            $expected = '97f59a3078d3b96d37a9867ee15a83d199460f13'
+            git merge-base --is-ancestor 5401f00a12f4f292b69fa0691b9dfc955dcd210f $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted R22g production commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

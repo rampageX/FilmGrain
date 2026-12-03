@@ -1423,7 +1423,8 @@ public static class RouteRuntimeAdapter {
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&
             ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate")||seconds<=(route=="r14-pal-bob"?60.0:12.0));
     }
-    static bool R21HdrOverlay(string route){return route=="hdr-pc-overlay"||route=="hdr-tv-overlay";}
+    static bool R22HlgOverlay(string route){return route=="hdr-hlg-pc-overlay"||route=="hdr-hlg-tv-overlay";}
+    static bool R21HdrOverlay(string route){return route=="hdr-pc-overlay"||route=="hdr-tv-overlay"||R22HlgOverlay(route);}
     static bool R21AiOverlay(string route){return route=="r21-ai-pc-overlay"||route=="r21-ai-tv-overlay";}
     static bool UsesR01HdrConvertObserver(string route)
     { return route=="hdr-direct"||route=="hdr-existing"||R21HdrOverlay(route); }
@@ -1431,6 +1432,7 @@ public static class RouteRuntimeAdapter {
     public static void SelfTest(string exe){
         HdrRequire(UsesR01HdrConvertObserver("hdr-direct")&&UsesR01HdrConvertObserver("hdr-existing")&&
             R21HdrOverlay("hdr-pc-overlay")&&R21HdrOverlay("hdr-tv-overlay")&&
+            R21HdrOverlay("hdr-hlg-pc-overlay")&&R21HdrOverlay("hdr-hlg-tv-overlay")&&
             !UsesR01HdrConvertObserver(HdrSvpPlateExpandRoute),"HDR conversion observer route dispatch");
         R17NameSelfTest();
         R17ClockDiagContract();
@@ -2677,6 +2679,79 @@ public static class RouteRuntimeAdapter {
             HdrRequire(!R17NameMatches(names[i].Replace(".mkv","_HWD_PLAN_X.mkv"),routes[i]),"R17 planning token accepted");
         }
     }
+    // R22c uses the same preparation/execute core as the GUI, without any GPU.
+    public static void RunAv1Copy(string exe,string root,string input,string ffmpeg,string grav,string mode,string table,string strength,string action,string container,string audioMode){
+        Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+        asm=Assembly.LoadFrom(exe);
+        root=Path.GetFullPath(root);
+        HdrRequire(Inside(input,root),"R22c isolated source");
+        string probePath=Path.Combine(Path.GetDirectoryName(ffmpeg),"ffprobe.exe");
+        string ini=Path.Combine(root,"FilmGrain_Config.ini");
+        if(File.Exists(ini))throw new IOException("R22c fresh root required");
+        File.WriteAllText(ini,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\nGRAV1SYNTH="+grav+"\r\n");
+        object media;
+        using(var probe=(IDisposable)New("MediaProbeCore")){
+            object report=WaitCore(probe,new object[]{input,probePath},90);
+            media=Read(report,"Info");
+            HdrRequire(media!=null&&(bool)Read(media,"HasVideo"),"R22c media probe");
+        }
+        var state=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+            {"FG_MODE","AV1"},{"FG_GRAIN_ENABLED","1"},{"FG_AV1_SOURCE_GRAIN_ACTION",action},
+            {"FG_AV1_GRAIN_MODE",mode},{"FG_AV1_FORMAT","1"},{"FG_AV1_STOCK","1"},
+            {"FG_AV1_ISO","400"},{"FG_AV1_CHROMA","1"},{"FG_AV1_GRAIN_TABLE",table},
+            {"FG_AV1_GRAIN_STRENGTH",strength},{"FG_CONTAINER",container},
+            {"FG_AV1_COPY_FAST","true"},{"FG_AV1_COPY_FULL_VERIFY","false"},
+            {"FG_AUDIO_MODE",audioMode},{"FG_AUDIO_BITRATE","256"},
+            {"FG_OUTPUT_MODE","CUSTOM"},{"FG_OUTPUT_CUSTOM_DIR",Path.Combine(root,"output")},
+            {"FG_TEMP_MODE","CUSTOM"},{"FG_TEMP_CUSTOM_DIR",Path.Combine(root,"temp")}
+        };
+        object[] args={root,input,media,state,null,true,null,""};
+        if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,args))
+            throw new InvalidOperationException("R22c production preparation: "+args[7]);
+        object req=Read(args[6],"ExecutionRequest");
+        bool started=false;
+        try{
+            // Single-stream, origin and output-container guards must remain in the production gate.
+            string originalStart=(string)Read(media,"VideoStartTime");
+            int originalCount=(int)Read(media,"VideoStreamCount");
+            var eligible=Static("NativeAv1GrainReplaceCore","CanUseDirectInput",3);
+            HdrRequire((bool)eligible.Invoke(null,new object[]{mode,media,state}),"R22c MKV direct admission");
+            try{
+                foreach(string bad in new[]{"","0.1"}){
+                    Set(media,"VideoStartTime",bad);
+                    HdrRequire(!(bool)eligible.Invoke(null,new object[]{mode,media,state}),"R22c unknown/nonzero origin accepted");
+                }
+                Set(media,"VideoStartTime",originalStart);Set(media,"VideoStreamCount",2);
+                HdrRequire(!(bool)eligible.Invoke(null,new object[]{mode,media,state}),"R22c ambiguous video selection accepted");
+                Set(media,"VideoStreamCount",originalCount);state["FG_CONTAINER"]="AVI";
+                HdrRequire(!(bool)eligible.Invoke(null,new object[]{mode,media,state}),"R22e unsupported output container accepted");
+            }finally{
+                Set(media,"VideoStartTime",originalStart);Set(media,"VideoStreamCount",originalCount);state["FG_CONTAINER"]=container;
+            }
+            string output=((IList<string>)Read(req,"OutputFiles"))[0];
+            CheckOwned(output,root);
+            HdrRequire(Path.GetFileName(output).EndsWith("_"+action+"."+container.ToLowerInvariant(),StringComparison.OrdinalIgnoreCase),"R22c output naming");
+            Console.WriteLine("PLAN="+Read(req,"ExecutionNotice"));
+            Console.WriteLine("PLANNED_OUTPUT="+output);
+            Set(req,"SkipPreviewSpool",true);
+            using(var core=(IDisposable)New("BridgeExecutionCore")){
+                EventInfo evt=core.GetType().GetEvent("LogLine",I);
+                Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
+                evt.AddEventHandler(core,handler);
+                try{
+                    started=true;
+                    object result=Read(WaitCore(core,new[]{req},120),"Result");
+                    if((int)Read(result,"ExitCode")!=0||(bool)Read(result,"Cancelled")||Read(result,"Exception")!=null)
+                        throw new InvalidOperationException("R22c production execution: "+Read(result,"Exception"));
+                }finally{evt.RemoveEventHandler(core,handler);}
+            }
+            HdrRequire(File.Exists(output)&&new FileInfo(output).Length>0,"R22c output missing");
+            foreach(string path in (IList<string>)(Read(req,"TemporaryFiles")??new string[0]))
+                HdrRequire(!File.Exists(path),"R22c leftover temporary file "+path);
+            Console.WriteLine("PASS R22c production no-reencode execution");
+        }finally{if(!started)Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+    }
+
     public static void Run(string exe,string root,string input,string ffmpeg,string plate,string lut,string expectRoute){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
@@ -3547,7 +3622,10 @@ public static class RouteRuntimeAdapter {
                     string notice=original();string actual=(string)Read(stage,"DirectArguments");
                     bool wantDirect=expectRoute=="hdr-direct";
                     string inputRange=(string)Read(media,"ColorRange");
-                    string sourceTag="setparams=range="+inputRange+":color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,format=p010le,hwupload";
+                    string inputTransfer=R22HlgOverlay(expectRoute)?"arib-std-b67":"smpte2084";
+                    if(R22HlgOverlay(expectRoute)&&((string)Read(media,"ColorTransfer")!=inputTransfer||inputRange!=(expectRoute.EndsWith("-pc-overlay")?"pc":"tv")))
+                        throw new InvalidOperationException("R22 HLG input signal differs; encoding NOT_RUN");
+                    string sourceTag="setparams=range="+inputRange+":color_primaries=bt2020:color_trc="+inputTransfer+":colorspace=bt2020nc,format=p010le,hwupload";
                     var actualArgs=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
                     bool wantOverlay=R21HdrOverlay(expectRoute);
                     if(!actual.Contains("libplacebo=tonemapping=spline:")||

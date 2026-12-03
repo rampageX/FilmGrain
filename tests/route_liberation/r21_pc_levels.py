@@ -25,6 +25,8 @@ RAW_SHA256 = "d51d6f9496c939d6b8b8ab60e5cd96bddc4111497ba7e9d010669b479b781b66"
 RAW_BYTES = 8294400
 ROUTES = [("hdr-pc-overlay", "hdr", "pc"), ("hdr-tv-overlay", "hdr", "tv"),
           ("r21-ai-pc-overlay", "ai", "pc"), ("r21-ai-tv-overlay", "ai", "tv")]
+HLG_ROUTES = [("hdr-hlg-pc-overlay", "hlg", "pc"), ("hdr-hlg-tv-overlay", "hlg", "tv")]
+HLG_FULL_CODES = [0, 64, 128, 256, 512, 768, 896, 1023]
 
 
 def sha256(path):
@@ -46,6 +48,14 @@ def pq_oetf(nits):
 def pq_codes(input_range):
     full = [int(round(pq_oetf(n) * 1023.0)) for n in PQ_NITS]
     return full if input_range == "pc" else [64 + int(round(v * 876.0 / 1023.0)) for v in full]
+
+
+def hdr_codes(kind, input_range):
+    if kind == "hdr":
+        return pq_codes(input_range)
+    if kind != "hlg":
+        raise ValueError("unsupported HDR fixture")
+    return list(HLG_FULL_CODES) if input_range == "pc" else [64 + int(round(v * 876.0 / 1023.0)) for v in HLG_FULL_CODES]
 
 
 def sdr_codes(input_range):
@@ -110,11 +120,11 @@ def repeat_raw_frame(path, frame_count):
 
 
 def make_source(ffmpeg, case_root, kind, input_range, log):
-    hdr = kind == "hdr"
+    hdr = kind in ("hdr", "hlg")
     bit_depth = 10 if hdr else 8
     pix_fmt = "yuv420p10le" if hdr else "yuv420p"
-    codes = pq_codes(input_range) if hdr else sdr_codes(input_range)
-    background = pq_codes(input_range)[5] if hdr else (128 if input_range == "pc" else 126)
+    codes = hdr_codes(kind, input_range) if hdr else sdr_codes(input_range)
+    background = codes[5] if hdr else (128 if input_range == "pc" else 126)
     raw = case_root / "source_frame.yuv"
     source = case_root / "input.mkv"
     frame_count = FPS * DURATION
@@ -122,7 +132,7 @@ def make_source(ffmpeg, case_root, kind, input_range, log):
     repeat_raw_frame(raw, frame_count)
     tags = ["-color_range", input_range,
             "-color_primaries", "bt2020" if hdr else "bt709",
-            "-color_trc", "smpte2084" if hdr else "bt709",
+            "-color_trc", "arib-std-b67" if kind == "hlg" else "smpte2084" if hdr else "bt709",
             "-colorspace", "bt2020nc" if hdr else "bt709"]
     # Encode the repeated raw frames once. Stream-copy looping a one-frame Matroska
     # packet repeats its rounded 41 ms packet duration and creates a false 42 ms CFR.
@@ -305,8 +315,8 @@ def raw_metrics(raw_path, pix_fmt, frames_to_use=4):
 
 
 def expected_source_tags(kind, input_range):
-    if kind == "hdr":
-        return (input_range, "bt2020", "smpte2084", "bt2020nc")
+    if kind in ("hdr", "hlg"):
+        return (input_range, "bt2020", "arib-std-b67" if kind == "hlg" else "smpte2084", "bt2020nc")
     return (input_range, "bt709", "bt709", "bt709")
 
 
@@ -349,14 +359,25 @@ def normalize_patches(values, color_range):
     return [(v - black) / float(white - black) for v in values]
 
 
-def validate_hdr_pair(pc, tv):
+def validate_hlg_output(metrics):
+    medians = metrics["patch_medians"]
+    assert_monotonic(medians)
+    assert_tv_legal(metrics)
+    if medians[0] > 96 or medians[-1] - medians[0] < 400:
+        raise ValueError("HLG tone-mapped patches have incorrect black or collapsed contrast")
+
+
+def validate_hdr_pair(pc, tv, hlg=False):
     assert_monotonic(pc["patch_medians"])
     assert_monotonic(tv["patch_medians"])
     assert_tv_legal(pc)
     assert_tv_legal(tv)
     delta = max_diff(pc["patch_medians"], tv["patch_medians"])
     if delta > 8:
-        raise ValueError("PQ PC/TV equivalent-input output mismatch: max patch delta=%d P010 codes" % delta)
+        raise ValueError("HDR PC/TV equivalent-input output mismatch: max patch delta=%d P010 codes" % delta)
+    if hlg:
+        validate_hlg_output(pc)
+        validate_hlg_output(tv)
     return {"max_patch_delta_p010": delta, "gate": "PASS"}
 
 
@@ -393,7 +414,10 @@ def run_smoke(python, runtime_smoke, exe, ffmpeg, source, case_root, route, nven
     smoke_root = case_root / "smoke"
     smoke_root.mkdir()
     env = os.environ.copy()
-    env["FGS_RL_R12_NVENC_DIR"] = str(nvenc)
+    if nvenc is None:
+        env.pop("FGS_RL_R12_NVENC_DIR", None)
+    else:
+        env["FGS_RL_R12_NVENC_DIR"] = str(nvenc)
     env["FGS_S4_GPU_BORDER"] = "1" if route.startswith("r21-ai-") else "0"
     env.pop("FGS_S4_GPU_FFMPEG", None)
     args = [python, runtime_smoke, "--exe", exe, "--source", source, "--ffmpeg", ffmpeg,
@@ -422,6 +446,8 @@ def run_smoke(python, runtime_smoke, exe, ffmpeg, source, case_root, route, nven
             shutil.copy2(path, case_root / name)
     shutil.copy2(smoke_summary_path, case_root / "runtime_smoke_summary.json")
     expected_actual = ("R21_NVENC_AI_S4_OVERLAY_" + ("PC" if route.endswith("-pc-overlay") else "TV")) if route.startswith("r21-ai-") else "R21_HDR_PQ_TO_SDR_OVERLAY"
+    if route.startswith("hdr-hlg-"):
+        expected_actual = "R22_HDR_HLG_TO_SDR_OVERLAY"
     if smoke_summary.get("actual_route") != expected_actual:
         raise ValueError("R21 runtime route identity mismatch: " + repr(smoke_summary.get("actual_route")))
     shutil.rmtree(smoke_root, ignore_errors=True)
@@ -443,25 +469,27 @@ def run(args):
     ffmpeg = Path(args.ffmpeg).resolve()
     ffprobe = ffmpeg.with_name("ffprobe.exe")
     exe = Path(args.exe).resolve()
-    nvenc = Path(args.nvenc).resolve()
+    hlg_only = getattr(args, "hlg_only", False)
+    routes = HLG_ROUTES if hlg_only else ROUTES
+    nvenc = None if hlg_only else Path(args.nvenc).resolve()
     package_root = Path(__file__).resolve().parents[2]
     runtime_smoke = Path(__file__).with_name("runtime_smoke.py")
     if not ffmpeg.is_file() or not ffprobe.is_file() or not exe.is_file() or not runtime_smoke.is_file():
         raise FileNotFoundError("FFmpeg, FFprobe, test EXE or runtime_smoke.py is missing")
-    if not (nvenc / "NVEncC64.exe").is_file():
+    if nvenc is not None and not (nvenc / "NVEncC64.exe").is_file():
         raise FileNotFoundError("NVEncC64.exe missing: " + str(nvenc))
     verify_border_assets(package_root)
     out_root = Path(args.out).resolve()
     out_root.mkdir(parents=True, exist_ok=True)
-    result_dir = out_root / ("Results_RL_R21_" + uuid.uuid4().hex[:12])
+    result_dir = out_root / (("Results_RL_R22b_" if hlg_only else "Results_RL_R21_") + uuid.uuid4().hex[:12])
     result_dir.mkdir(parents=True, exist_ok=False)
     log = result_dir / "run.log"
-    summary = {"schema": 1, "label": "RL-R21 PQ PC->SDR Overlay and SDR PC->NVEncC AI Overlay pixel levels",
+    summary = {"schema": 1, "label": "RL-R22b HLG PC/TV to SDR Overlay pixel levels" if hlg_only else "RL-R21 PQ PC->SDR Overlay and SDR PC->NVEncC AI Overlay pixel levels",
                "status": "RUNNING", "visual": "NOT_RUN", "gpu": "NOT_STARTED",
                "production_exe_sha256": sha256(exe), "ffmpeg_sha256": sha256(ffmpeg),
-               "nvenc_directory": str(nvenc), "cases": {}, "error": None}
+               "nvenc_directory": str(nvenc) if nvenc is not None else None, "cases": {}, "error": None}
     try:
-        for route, kind, input_range in ROUTES:
+        for route, kind, input_range in routes:
             case_root = result_dir / route
             case_root.mkdir()
             source = make_source(str(ffmpeg), case_root, kind, input_range, log)
@@ -475,10 +503,10 @@ def run(args):
             if source_stream.get("field_order") not in ("progressive", "unknown", ""):
                 raise ValueError("generated input is not progressive: " + route)
             source_raw = case_root / "source_decoded.yuv"
-            source_pix_fmt = "yuv420p10le" if kind == "hdr" else "yuv420p"
+            source_pix_fmt = "yuv420p10le" if kind in ("hdr", "hlg") else "yuv420p"
             decode_raw(str(ffmpeg), source, source_pix_fmt, 1, source_raw, log)
             source_codes = source_patch_medians(source_raw, source_pix_fmt)
-            expected_codes = pq_codes(input_range) if kind == "hdr" else sdr_codes(input_range)
+            expected_codes = hdr_codes(kind, input_range) if kind in ("hdr", "hlg") else sdr_codes(input_range)
             if source_codes != expected_codes:
                 raise ValueError("generated input pixel codes differ for " + route +
                                  ": expected " + repr(expected_codes) + " got " + repr(source_codes))
@@ -489,11 +517,14 @@ def run(args):
                                        "source_pixel_codes": source_codes, "source_pixel_gate": "PASS"}
 
         summary["gpu"] = "ATTEMPTED"
-        for route, kind, input_range in ROUTES:
+        for route, kind, input_range in routes:
             case_root = result_dir / route
+            if hlg_only and input_range == "tv" and summary["cases"][routes[0][0]]["status"] != "ENCODE_PASS":
+                summary["cases"][route].update(status="NOT_RUN", error="PC first-case gate failed")
+                continue
             try:
                 output, smoke = run_smoke(sys.executable, str(runtime_smoke), str(exe), str(ffmpeg),
-                                          str(case_root / "input.mkv"), case_root, route, str(nvenc), log)
+                                          str(case_root / "input.mkv"), case_root, route, nvenc, log)
                 stream = probe(str(ffprobe), output, log)
                 summary["cases"][route].update(status="ENCODE_PASS", output=output.name,
                                                output_sha256=sha256(output), output_tags=stream,
@@ -503,27 +534,34 @@ def run(args):
                 decode_raw(str(ffmpeg), output, "yuv420p10le", 8, raw, log)
                 summary["cases"][route]["pixels"] = raw_metrics(raw, "yuv420p10le")
                 raw.unlink(missing_ok=True)
+                if hlg_only:
+                    assert_tags(stream, "tv")
+                    validate_hlg_output(summary["cases"][route]["pixels"])
             except Exception as exc:
                 summary["cases"][route].update(status="FAIL", error=repr(exc))
                 with open(log, "a", encoding="utf-8", newline="\n") as f:
                     f.write("\nFAIL %s: %r\n" % (route, exc))
 
         failures = []
-        if all(summary["cases"].get(k, {}).get("status") == "ENCODE_PASS" for k in ("hdr-pc-overlay", "hdr-tv-overlay")):
+        pc_key, tv_key = routes[0][0], routes[1][0]
+        transfer_label = "HLG" if hlg_only else "PQ"
+        if all(summary["cases"].get(k, {}).get("status") == "ENCODE_PASS" for k in (pc_key, tv_key)):
             try:
-                pc = summary["cases"]["hdr-pc-overlay"]
-                tv = summary["cases"]["hdr-tv-overlay"]
+                pc = summary["cases"][pc_key]
+                tv = summary["cases"][tv_key]
                 assert_tags(pc["output_tags"], "tv")
                 assert_tags(tv["output_tags"], "tv")
-                pc["pixel_gate"] = validate_hdr_pair(pc["pixels"], tv["pixels"])
-                tv["pixel_gate"] = {"paired_with": "hdr-pc-overlay", "gate": "PASS"}
+                pc["pixel_gate"] = validate_hdr_pair(pc["pixels"], tv["pixels"], hlg=hlg_only)
+                tv["pixel_gate"] = {"paired_with": pc_key, "gate": "PASS"}
             except Exception as exc:
-                failures.append("PQ PC/TV Overlay: " + repr(exc))
-                summary["cases"]["hdr-pc-overlay"]["pixel_gate"] = {"gate": "FAIL", "error": repr(exc)}
+                failures.append(transfer_label + " PC/TV Overlay: " + repr(exc))
+                summary["cases"][pc_key]["pixel_gate"] = {"gate": "FAIL", "error": repr(exc)}
         else:
-            failures.append("PQ PC/TV Overlay paired encode incomplete")
+            failures.append(transfer_label + " PC/TV Overlay paired encode incomplete")
 
-        if all(summary["cases"].get(k, {}).get("status") == "ENCODE_PASS" for k in ("r21-ai-pc-overlay", "r21-ai-tv-overlay")):
+        if hlg_only:
+            pass  # This independent HDR pair does not use NVEncC AI.
+        elif all(summary["cases"].get(k, {}).get("status") == "ENCODE_PASS" for k in ("r21-ai-pc-overlay", "r21-ai-tv-overlay")):
             try:
                 pc = summary["cases"]["r21-ai-pc-overlay"]
                 tv = summary["cases"]["r21-ai-tv-overlay"]
@@ -565,6 +603,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--hlg-only", action="store_true", help="R22b HLG PC/TV pair, no NVEncC AI")
     parser.add_argument("--exe")
     parser.add_argument("--ffmpeg")
     parser.add_argument("--nvenc")
@@ -573,7 +612,7 @@ def main():
     if args.self_test:
         self_test()
         return 0
-    for name in ("exe", "ffmpeg", "nvenc"):
+    for name in (("exe", "ffmpeg") if args.hlg_only else ("exe", "ffmpeg", "nvenc")):
         if not getattr(args, name):
             parser.error("--%s is required" % name)
     return run(args)
