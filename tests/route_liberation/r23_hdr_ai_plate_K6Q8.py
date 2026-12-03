@@ -56,6 +56,18 @@ def validate_ai_expand(kind, before, after, source_packets, output_packets, name
     return validate_hdr_expand(kind, before, after, source_packets, output_packets, ai_expand_name(name), log)
 
 
+def sdr_lut_overlay_reference_name(name):
+    match = re.search(r"_NVAI([0-9]+(?:_[0-9]{1,3})?)_LUT_.+_75_C_SDR_Spline\.mkv$", name)
+    if not match or "_FG_" in name or "_FILM" in name:
+        raise ValueError("SDR AI CPU LUT output name differs")
+    return f"input_HEVC_NVAI{match.group(1)}_SDR_Spline_FILMCLASSIC35D.mkv"
+
+
+def validate_sdr_ai_lut(kind, before, after, source_packets, output_packets, name, log):
+    reference = sdr_lut_overlay_reference_name(name)
+    return validate(kind, before, after, source_packets, output_packets, reference, log)
+
+
 def select_hlg(package):
     selected = subprocess.run([rb.powershell_path(), "-NoProfile", "-STA", "-ExecutionPolicy",
                                "Bypass", "-File", str(package / "Start_RL_R23_K6Q8.ps1"), "-SelectHlg"],
@@ -72,6 +84,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--hlg-expand", action="store_true")
+    parser.add_argument("--sdr-ai-lut", action="store_true")
     options = parser.parse_args()
     if options.self_test:
         check_name("input_HEVC_NVAI47_952_SDR_Spline_FILMCLASSIC35D.mkv", "24000/1001")
@@ -85,9 +98,12 @@ def main():
             except ValueError:
                 continue
             raise AssertionError("Wrong HDR AI Expand output name accepted: " + bad)
+        check_name(sdr_lut_overlay_reference_name("input_HEVC_NVAI48_LUT_K8P5_75_C_SDR_Spline.mkv"), "24/1")
         return 0
 
     cases = (("HLG", "hdr-ai-expand"),) if options.hlg_expand else CASES
+    if options.sdr_ai_lut:
+        cases = (("PQ", "sdr-ai-cpu-lut"),)
     package = Path(os.environ["FGS_R23_PACKAGE"]).resolve()
     folder = package / "RouteBenchmarkResults" / ("Results_RL_R23_" + uuid.uuid4().hex[:12])
     folder.mkdir(parents=True)
@@ -97,6 +113,8 @@ def main():
     cancel = threading.Event()
     try:
         exe_name = "FilmGrain_Studio_RL_R23_C4N7.exe" if options.hlg_expand else "FilmGrain_Studio_RL_R23_T7M9.exe"
+        if options.sdr_ai_lut:
+            exe_name = "FilmGrain_Studio_RL_R24_K8P5.exe"
         exe = (package / exe_name).resolve(strict=True)
         proof_path = package / "RL_R23_CI_PROOF.txt"
         proof = dict(line.split("=", 1) for line in proof_path.read_text(encoding="ascii").splitlines() if "=" in line)
@@ -123,6 +141,8 @@ def main():
                 row["reason"] = "PQ representative case did not pass"
                 continue
             route = "r23-hdr-ai-expand" if options.hlg_expand else "r23-hdr-sdr-ai-overlay"
+            if options.sdr_ai_lut:
+                route = "r24-hdr-sdr-ai-cpu-lut"
             case = folder / f"{kind}-{border}"
             case.mkdir()
             row["status"] = "FAIL"
@@ -136,9 +156,15 @@ def main():
                               if kind == "PQ" else select_hlg(package))
                     validator = validate
                     label = kind + " to SDR (color, border, motion and audio sync)"
+                lut = None
+                if options.sdr_ai_lut:
+                    lut = case / "K8P5.cube"
+                    lut.write_text("LUT_3D_SIZE 2\n0 0 0\n0.9 0 0\n0 1 0\n0.9 1 0\n0 0 1\n0.9 0 1\n0 1 1\n0.9 1 1\n", encoding="ascii")
+                    validator = validate_sdr_ai_lut
+                    label = "PQ to SDR + AI + CPU LUT (color, motion and audio sync)"
                 run_case(kind, source, exe, ffmpeg, plate, None, case, cancel, row,
                          route=route, preflight=f"[RL R23] preflight PASS: {route}", validator=validator,
-                         review_label=label)
+                         lut=lut, review_label=label)
             except Exception as exc:
                 row["reason"] = str(exc)
         summary["visual"] = visual_status(rows)

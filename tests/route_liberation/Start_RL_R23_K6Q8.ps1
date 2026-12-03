@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg,[switch]$HlgExpand,[string]$Hlg,[string]$Plate)
+﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg,[switch]$HlgExpand,[switch]$SdrAiLut,[string]$Hlg,[string]$Plate)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -106,6 +106,7 @@ $env:FGS_R23_NVENC=$nvencAsset
 $env:FGS_R23_PACKAGE=$here
 $runnerArgs=@($runner)
 if($HlgExpand){$runnerArgs+='--hlg-expand'}
+if($SdrAiLut){$runnerArgs+='--sdr-ai-lut'}
 & $python @runnerArgs
 $rc=$LASTEXITCODE
 [void][System.Windows.Forms.MessageBox]::Show(('Exit code: '+$rc+'. Return Results_RL_R23_*.zip.'),'FGS HDR AI Route Benchmark')

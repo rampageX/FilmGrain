@@ -740,6 +740,12 @@ namespace FilmGrainStudioPreview
                             "[fgsfilm_gpu_src]hwupload[fgsfilm_gpu_video]", filmBorder);
                     else if(g04cGpu)
                         filter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+(r16cOrdinarySubtitle?G04cLutCore.Download+subtitleFilter+",hwupload"+G04cLutCore.Direct:g04cLutDirect?G04cLutCore.Direct:G04cLutCore.Download)+"[vout]";
+                    else if (filmBorder == null && hdrToSdr && svp && Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI") &&
+                        !string.IsNullOrEmpty(lutCompatName) && !G04cLutCore.WantsGpu(state))
+                        // NUT can omit color metadata. Use the known SDR workfile signal for both LUT conversions.
+                        filter = "[0:v:0]" + deinterlaceFilter + fpsFilter + colorFilter +
+                            HdrColorProcessingCore.Lut(G04cLutCore.HdrSdrLutMedia(),EscapeFilterPath(lutCompatName),lutOpacity) +
+                            "format=p010le" + frame.Filter + subtitleFilter + "[vout]";
                     else
                         filter = SharedGrainCore.BuildWithoutGrain(deinterlaceFilter + fpsFilter + colorFilter,
                             EscapeFilterPath(lutCompatName), lutOpacity,
