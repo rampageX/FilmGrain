@@ -80,3 +80,7 @@
 ## 4. 开工与交付
 
 开工先读 master 的 AGENTS.md、本 TODO 和当前相关源码，核对 HEAD 与正式 Release/CI 产物。统一按 L0–L3 风险分组，集中开发、集中实机；只在首次同窗交付完整源码，其余仅变更 EXE 和脚本，测试器问题仅补丁或离线复验。禁止自动创建分支、PR、Release，需用户明确授权；Windows CI 主动验证。不重复已接受的编码/UI。使用实际生产命名及外层时间轴绑定正反例，不能以编译或模拟替代实机。证据保留固定 Git 历史；活跃卡只维护剩余工作。
+
+### R28 AV1 GPU Normalized LUT (L3 pending)
+- R28a `346cdfa4`, Windows CI 47108631082 PASS; R28b `43b07b21`, Windows CI 47112733997 PASS. Plan-only evidence, physical GPU NOT_RUN.
+- R28 M8V3 acceptance: SDR LUT/Overlay/Resize/Expand + metadata grain; PQ/HLG HDR-to-SDR LUT/border; NVEncC AI NUT + LUT/Overlay + metadata grain. Exact encoder, graph, packet PTS, original audio, AV1 grain headers and manual visual check. No new HDR-preserve LUT or Digital Grain+GPU border admission in this round.
