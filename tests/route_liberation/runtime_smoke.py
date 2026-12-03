@@ -108,8 +108,12 @@ def verify(source, output, hdr_to_sdr=False, profile=None):
     elif profile in R21_AI_OVERLAY:
         if (b["width"],b["height"])!=(a["width"],a["height"]) or Fraction(b["avg_frame_rate"])!=2*Fraction(a["avg_frame_rate"]):
             raise ValueError("R21 NVEncC AI geometry/cadence mismatch")
-        if int(b["nb_read_frames"])!=2*int(a["nb_read_frames"]) or b.get("field_order")!="progressive":
-            raise ValueError("R21 NVEncC AI frame count/scan mismatch")
+        # NVVFX generates multiplier-1 intermediate frames for each adjacent source pair.
+        # At 2x, N source frames therefore produce N + (N-1) = 2N-1 frames;
+        # it does not extrapolate an extra frame beyond the final source frame.
+        expected_frames=2*int(a["nb_read_frames"])-1
+        if int(b["nb_read_frames"])!=expected_frames or b.get("field_order")!="progressive":
+            raise ValueError("R21 NVEncC AI frame count/scan mismatch (expected 2N-1=%d)" % expected_frames)
     else:
         for key in ("width", "height", "nb_read_frames"):
             if not a.get(key) or a[key] != b.get(key):
