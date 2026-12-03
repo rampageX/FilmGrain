@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg,[switch]$HlgExpand,[switch]$SdrAiLut,[switch]$SdrAiGpuLut,[string]$Hlg,[string]$Plate)
+﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg,[switch]$HlgExpand,[switch]$SdrAiLut,[switch]$SdrAiGpuLut,[switch]$SdrAiGpuPlate,[string]$Hlg,[string]$Plate)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -61,7 +61,7 @@ function Test-HdrSource([string]$Asset,[string]$Transfer){
         $raw=& $probe -v error -select_streams v:0 -show_entries stream=color_range,color_space,color_primaries,color_transfer,pix_fmt,field_order -of json $Asset
         if($LASTEXITCODE -ne 0){return $false}
         $v=($raw -join "`n" | ConvertFrom-Json).streams[0]
-        if($SdrAiGpuLut){return ($v.color_transfer -eq $Transfer -and $v.field_order -notin @('tt','tb','bt','bb'))}
+        if($SdrAiGpuLut -or $SdrAiGpuPlate){return ($v.color_transfer -eq $Transfer -and $v.field_order -notin @('tt','tb','bt','bb'))}
         return ($v.color_range -eq 'tv' -and $v.color_space -eq 'bt2020nc' -and $v.color_primaries -eq 'bt2020' -and
             $v.color_transfer -eq $Transfer -and $v.pix_fmt -in @('yuv420p10le') -and
             $v.field_order -notin @('tt','tb','bt','bb'))
@@ -74,7 +74,7 @@ function Resolve-Video([string]$Kind,[string]$Explicit){
         $defaults+=@(Get-ChildItem -LiteralPath $benchmark -File | Where-Object {$_.Extension -in @('.mp4','.mkv','.mov','.ts','.avi')} |
             Sort-Object Length | ForEach-Object {$_.FullName})
     }
-    Resolve-Asset -Key ('video.hdr.ai.'+$Kind.ToLowerInvariant()) -Explicit $Explicit -Defaults $defaults -Check {Test-HdrSource $args[0] $transfer} -Title $(if($SdrAiGpuLut){'Select a progressive '+$Kind+' video'}else{'Select a progressive 10-bit BT.2020 TV '+$Kind+' video'}) -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.avi|All files|*.*' -Initial $benchmark
+    Resolve-Asset -Key ('video.hdr.ai.'+$Kind.ToLowerInvariant()) -Explicit $Explicit -Defaults $defaults -Check {Test-HdrSource $args[0] $transfer} -Title $(if($SdrAiGpuLut -or $SdrAiGpuPlate){'Select a progressive '+$Kind+' video'}else{'Select a progressive 10-bit BT.2020 TV '+$Kind+' video'}) -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.avi|All files|*.*' -Initial $benchmark
 }
 if($SelectHlg){
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -90,8 +90,8 @@ if(-not (Test-Path -LiteralPath $python -PathType Leaf)){
 }
 $runner=Join-Path $here 'tests\route_liberation\r23_hdr_ai_plate_K6Q8.py'
 $env:FGS_R23_FFMPEG=$ffmpeg
-if($HlgExpand){
-    $env:FGS_R23_HLG=Resolve-Video 'HLG' $Hlg
+if($HlgExpand){$env:FGS_R23_HLG=Resolve-Video 'HLG' $Hlg}else{$env:FGS_R23_PQ=Resolve-Video 'PQ' $Pq}
+if($HlgExpand -or $SdrAiGpuPlate){
     $plateDefaults=@('D:\Film_Grain\1080p\Ilford_Delta_3200_1920x1080_24fps_Soft.mov','D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov')
     $env:FGS_R23_PLATE=Resolve-Asset -Key 'plate.expand' -Explicit $Plate -Defaults $plateDefaults -Check {
         if(-not (Test-Path -LiteralPath $args[0] -PathType Leaf)){return $false}
@@ -100,8 +100,6 @@ if($HlgExpand){
         $v=($raw -join "`n" | ConvertFrom-Json).streams[0]
         return ($v.width -gt 0 -and $v.height -gt 0)
     } -Title 'Select Grain Plate' -Filter 'Video|*.mov;*.mkv;*.mp4;*.webm|All files|*.*' -Initial 'D:\Film_Grain\1080p'
-}else{
-    $env:FGS_R23_PQ=Resolve-Video 'PQ' $Pq
 }
 $env:FGS_R23_NVENC=$nvencAsset
 $env:FGS_R23_PACKAGE=$here
@@ -109,7 +107,9 @@ $runnerArgs=@($runner)
 if($HlgExpand){$runnerArgs+='--hlg-expand'}
 if($SdrAiLut){$runnerArgs+='--sdr-ai-lut'}
 if($SdrAiGpuLut){$runnerArgs+='--sdr-ai-gpu-lut'}
+if($SdrAiGpuPlate){$runnerArgs+='--sdr-ai-gpu-plate'}
 & $python @runnerArgs
 $rc=$LASTEXITCODE
-[void][System.Windows.Forms.MessageBox]::Show(('Exit code: '+$rc+'. Return Results_RL_R23_*.zip.'),'FGS HDR AI Route Benchmark')
+$resultPattern=if($SdrAiGpuPlate){'Results_RL_R26_*.zip'}else{'Results_RL_R23_*.zip'}
+[void][System.Windows.Forms.MessageBox]::Show(('Exit code: '+$rc+'. Return '+$resultPattern+'.'),'FGS HDR AI Route Benchmark')
 exit $rc

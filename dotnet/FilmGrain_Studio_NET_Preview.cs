@@ -2349,7 +2349,10 @@ namespace FilmGrainStudioPreview
                             bool hdrColorTail=G06cHdrCore.ColorPlateTailEligible(media,hardwareCaps,state,frame,resize);
                             bool hdrPreserveTail=G06cHdrCore.PreservePlateTailEligible(media,hardwareCaps,state,frame,resize,pw,ph);
                             bool cpuToneTail=G06cHdrCore.CpuTonePlateTailEligible(media,hardwareCaps,state,frame,resize,pw,ph);
-                            bool hdrGpuLut=G06cHdrCore.GpuLutPlateEligible(media,hardwareCaps,state,frame,resize,false);
+                            string aiPlateCube;
+                            bool hdrGpuLut=G06cHdrCore.GpuLutPlateEligible(media,hardwareCaps,state,frame,resize,false)||
+                                (frame.Filter.Length==0&&!resize.Enabled&&G04cLutCore.HdrSdrAiPlateTransportEligible(media,hardwareCaps,state)&&
+                                 G04cLutCore.TryCanonicalCube(selectedLutPath,100,out aiPlateCube));
                             bool resizeDirect=G04cLutCore.ResizePlateTransportEligible(media,hardwareCaps,state,frame,resize)||
                                 G04cLutCore.ResizeGpuPlateLutHintEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&gradeDirect)||
                                 G06cHdrCore.ResizePlateTailEligible(media,hardwareCaps,state,frame,resize)||(resize.Enabled&&hdrColorTail);

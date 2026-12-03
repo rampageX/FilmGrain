@@ -175,6 +175,15 @@ namespace FilmGrainStudioPreview
                 !SharedGrainCore.IsEnabled(s)&&WantsGpu(s)&&Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&
                 OrdinaryBaseEligibleCore(c,s,false,false,false,true);
         }
+        // R26: same SDR AI picture domain, with the existing native Plate blend before CUDA.
+        internal static bool HdrSdrAiPlateTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        {
+            return m!=null&&m.HasVideo&&m.IsHdr&&!m.IsInterlaced&&m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0&&
+                HdrColorProcessingCore.NvencToSdr(m,s)&&NvencInterpolationCore.Enabled(s)&&Get(s,"FG_INTERPOLATION_ENGINE")=="NVENC_AI"&&
+                SharedGrainCore.IsEnabled(s)&&SharedGrainCore.Engine(s)=="NATIVE"&&PixelGrainStrengthCore.Read(s)==100&&
+                File.Exists(Get(s,"FG_HEVC_GRAIN_PATH"))&&WantsGpu(s)&&Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&
+                OrdinaryBaseEligibleCore(c,s,false,false,false,true);
+        }
         // RL-R01a: without LUT, the existing Plate blend already supplies P010.
         // Transport changes only the final GPU->CPU boundary, not color conversion.
         // RL-R01b: SAR is carried by the existing graph, not a transport prerequisite.

@@ -43,6 +43,8 @@
 
 - [x] R25 Q7M4 HDR→SDR + NVEncC AI + GPU Normalized LUT：RTX 4080 / 617.14 / NVEncC 9.42，PQ Vulkan Spline → 8-bit AI NUT → 显式 BT.709 TV → 75% GPU Normalized LUT P010 → Vulkan→CUDA→HEVC Main10，1920×1080，约119.88fps，3597/3597 帧。AI 图片时钟相对 PTS 最大误差 0.5ms；独立按原片相邻 PTS 中点复核最大误差 1ms，末帧 PTS 29997ms 与源相同。原 AAC 1292/1292 包 payload、PTS/DTS/duration 全一致；实际图、色彩信号、几何、命名和人工画面 PASS。执行 33.710s，未做 CPU/GPU 同条件性能对照。Windows CI [#47090891266](https://github.com/rampageX/FilmGrain/actions/runs/47090891266) PASS，验收提交 `d674df2a03a451ff99721bb8353e089ab7226dcd`，Artifact 15708964839 SHA256 `35177d5dbe25d4f3a95a4e031938842bc090a8550e41e652013268f6319430ad`，源码 SHA256 `9fb36cdf520b56926efd7b94163411199722b084f083bea463d420352f28a382`，EXE SHA256 `0f84476d4bd49d5e0f6c7dbc1159f3e9198edc4977f9eb592dd03586d0bb02af`。Results `Results_RL_R23_d3d8c759b2e9.zip` SHA256 `ec9fd9211cae94400dea1f182c1c8d3753b83f9d2873e7f706c89b8e6be394d7`。HLG 已通过图契约；本次实机仅 PQ。无成品视频供独立像素复测，记录实际图、信号及视觉验收，不宣称像素等价。下一步先审查 HDR→SDR + AI + GPU LUT + Plate 是否能复用相同完成画面及时钟，Expand 单独考虑；R24/R25 已验收单例不重跑。
 
+- [ ] R26 HDR→SDR + NVEncC AI + GPU Normalized LUT + Grain Plate（无边框）：在 R25 已验收 NUT/色彩域上复用 G04c PlateDirectGraph 与 ProtectPlatePts；保留原音轨、尺寸适配与时间轴，不增加中间文件。PQ/HLG 生产图契约；单个 PQ 实机、75% LUT、80% Plate，先核对 LUT→blend_vulkan→PTS guard→CUDA 的真实执行图及画面/时间轴。R25 不复跑，Expand 仍独立审查。
+
 ## 2. 剩余审查与延期
 
 | 项目 | 当前边界 / 下一步 |
