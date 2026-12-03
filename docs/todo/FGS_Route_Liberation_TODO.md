@@ -30,7 +30,7 @@
 
 阶段执行遵循 AGENTS.md：先搜索复用、最小改动、生产图 L0–L2、代表性 L3、真实 GPU 优先、禁止静默软编、同窗轻量交付、Windows runner。无收益的全排列不做，未验收不计通过。
 
-当前唯一下一步：K8V3 HDR Preserve GPU LUT 混合路线 L0–L2 后集中 RTX 4080 验收。Q7M4 已实机关闭；P1 新增 Plate 和 GPU 量化需独立证据，先推进 v5.1.26 的 P0 生产路线。
+当前唯一下一步：K8V3 RTX 4080 实机集中验收；L0–L2 已通过，等待 L3。Q7M4 已关闭，不重测。P1 新增 Plate 和 GPU 量化需独立证据，先完成高价值 HDR Preserve 混合路线。
 
 - Q7M4 L0–L2 PASS / L3 NOT_RUN：正式基线 CI #47144256302 Artifact 15746021912 已下载，Stable/完整源码/EXE SHA256 与 v5.1.24 接力卡一致。候选 `1a65aeaebe3af23a1e502d48a56b12493e48a816`，Windows CI [#47147030475](https://github.com/rampageX/FilmGrain/actions/runs/47147030475) PASS。复用 W4M8 Vulkan Digital Grain picture、R17d source PTS texture clock，Classic Overlay 独立时钟在颗粒前分流；颗粒只作用于源内容，最终 Vulkan→CUDA；GUI 提示和生产图复用几何/纹理准入。L1 保留 PC、HDR、非目标组合原路径，更新旧 R18 观察器。Artifact 15747686389 SHA256 `eebae063ca36d57c51c5d53f36d3eeddb4b8e43229d628f1aac55e8dfaa68ee9`，完整源码 SHA256 `af48d15c3e39f8f2b95f21ef483626ead40318292b5b54b1c4b83ffdaf5a1448`，EXE SHA256 `bfffcd125508fad7265b2969c79f5f5fb4295635237a271b695f8ef3f2b794ba`。已下载核对源码/EXE/proof/测试器，新增的 35 个 benchmark 文件为基线仓库本来存在、正式 Source ZIP 排除的文件，Git blob 未变。待实际帧数/PTS、色彩、无 metadata grain、成品画面确认。
 - P1 预审：AV1 NVENC Grain Plate 当前未实现（NativeAv1Core、BridgeEnvironmentCore 与 GUI grain mode 仅有 metadata/PROCEDURAL/FGSIM）；属于新增功能，而非简单准入解限。后续评估复用 HEVC Plate 图及独立 AV1 参数颗粒语义，不能把 NATIVE 误解释为 Plate。AV1 GPU LUT + Digital Grain 已具备混合路线，Normalized LUT 后仍经 CPU 8-bit 量化再上传 Vulkan；进一步 GPU 化需验证同等量化及画质，不重复已有路线。
@@ -154,3 +154,5 @@
 ### Q7M4 实机结果与 K8V3 活跃组
 - Q7M4 Results_RL_R18_81d62812129b.zip SHA256 `7bb0fa5e940d0a271a762604b71adc4db107f4c074780a242903d2b0e8a9d178`：96/96 帧、PTS 最大 1ms、BT.709 TV Main10、metadata grain OFF、视觉 PASS。实际图颗粒→Classic Overlay→CUDA，无整帧回读。关闭该项，不重测。无音轨专项。
 - K8V3：PQ resize、PQ Classic、HLG Classic、HLG Expand 四个代表性实机用例；HDR LUT 之后不回读，保留 Resize 既有几何处理边界，预览 HDR renderer 尚未开放，GUI 编码直通提示与真实计划一致。合成短片自带 AAC，核验原音轨、PQ 静态 OBU、HLG 色彩、时间戳与画面。
+
+- K8V3 L0–L2 PASS / L3 NOT_RUN：生产候选 `36d14fbe15c2f3405d7a1512c254fa9a3bf9ed7a`，Windows CI [#47149312554](https://github.com/rampageX/FilmGrain/actions/runs/47149312554) 全部成功；Artifact 15747483596 SHA256 `6e7ad5b4357c41ce759947c555aca6db9b940f43015420984b4c75322beb872c`，完整源码 SHA256 `3bffb1ecabd3735ee0565135ac4b1e204ac12b00ea16fd96df1731d03dfbfee3`，EXE SHA256 `49f16b76128beb95f6097a859321c41e11105443b63b11770aad3cc5cb4356ae`，轻量测试包 SHA256 `51eaf55c3e1119ad6c780ebd373fcf9ac64355dee49bac8329114d4f04925f93`。已取回实际 CI ZIP，验证完整源码连续性（只变更 10 个预期文件，无删除）、EXE/proof/测试脚本对应关系、CRC、CMD/PS1 编码和 Python 语法。控制素材生成在开发侧 FFmpeg 7.1.5 独立验证：PQ/HLG 各 48 帧、95 AAC 解码帧。实机使用 FGS Stable FFmpeg。HDR LUT 之后禁止整帧回读；Resize 保留既有处理边界，不宣称全链无回读。仅编码路线扩展与 GUI 编码提示，高级 HDR GPU 预览保持原准入，另行验收。四例不重复 J7M2/N6H4/Q7M4；等待真实成品及视觉证据。
