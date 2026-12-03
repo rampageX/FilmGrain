@@ -1300,6 +1300,7 @@ public static class RouteRuntimeAdapter {
                     object stage=null;foreach(object st in (IEnumerable)Read(req,"DirectStages"))if(!String.IsNullOrEmpty((string)Read(st,"PipeProducerArguments")))stage=st;
                     HdrRequire(stage!=null,"R02i producer missing");
                     var tok=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"PipeProducerArguments")});
+                    CheckR21AiProducerArguments(tok,range);
                     HdrRequire(tok.Contains("--vpp-colorspace")==pc,"R02i TV regression");
                     if(pc){
                         int c=tok.IndexOf("--vpp-colorspace");
@@ -2375,6 +2376,21 @@ public static class RouteRuntimeAdapter {
                 HdrRequire((prefix.Contains("libplacebo=tonemapping=")||prefix.Contains("tonemap=tonemap="))&&av.Contains("-copyts"),"R15 actual merged tone and source clock");
         }
     }
+    static void CheckR21AiProducerArguments(IList<string> producer,string inputRange){
+        HdrRequire(producer!=null&&producer.Contains("--vpp-nvvfx-framegen"),
+            "R21 NVEncC AI frame generation producer");
+        int colorRangeAt=producer.IndexOf("--colorrange");
+        if(inputRange=="pc"){
+            int colorSpaceAt=producer.IndexOf("--vpp-colorspace");
+            HdrRequire(colorSpaceAt>=0&&colorSpaceAt+1<producer.Count&&producer[colorSpaceAt+1]=="range=full:limited"&&
+                colorRangeAt>=0&&colorRangeAt+1<producer.Count&&producer[colorRangeAt+1]=="limited",
+                "R21 PC full-to-limited normalization before AI");
+        }else{
+            HdrRequire(!producer.Contains("--vpp-colorspace")&&
+                (colorRangeAt<0||(colorRangeAt+1<producer.Count&&producer[colorRangeAt+1]!="full")),
+                "R21 TV source must remain limited without PC normalization");
+        }
+    }
     static void CheckR21AiGraph(IList<string> args,string route,object media,object stage){
         string inputRange=(string)Read(media,"ColorRange"),outputRange=inputRange;
         string levels=inputRange=="pc"?"full":"limited";
@@ -2395,10 +2411,8 @@ public static class RouteRuntimeAdapter {
             matrixAt>=0&&matrixAt+1<av.Count&&av[matrixAt+1]=="bt709",
             "R21 AI Overlay encoder VUI");
         if(stage!=null){
-            string producer=(string)Read(stage,"PipeProducerArguments");
-            HdrRequire(producer.Contains("--vpp-nvvfx-framegen")&&producer.Contains("--colorrange limited"),"R21 NVEncC AI frame generation and limited-range producer");
-            if(inputRange=="pc")HdrRequire(producer.Contains("--vpp-colorspace")&&producer.Contains("range=full:limited"),"R21 PC full-to-limited normalization before AI");
-            else HdrRequire(!producer.Contains("--vpp-colorspace"),"R21 TV source must not receive PC normalization");
+            var producer=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"PipeProducerArguments")});
+            CheckR21AiProducerArguments(producer,inputRange);
         }
     }
 
