@@ -107,8 +107,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.1.16";
-        internal const string FileReleaseVersion = "5.1.16.0";
+        internal const string ReleaseVersion = "5.1.17";
+        internal const string FileReleaseVersion = "5.1.17.0";
         internal const string BuildLabel = "Stable";
         [STAThread]
         private static void Main(string[] args)
