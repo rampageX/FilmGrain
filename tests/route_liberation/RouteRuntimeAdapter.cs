@@ -2811,7 +2811,7 @@ public static class RouteRuntimeAdapter {
             HdrRequire(signalAt>=0&&signalAt<lutAt&&lutAt<cudaAt&&g.Contains(":lut_type=normalized:format=p010le:colorspace=bt709:range=limited")&&
                 av.Contains("hevc_nvenc")&&av.Contains("pipe:0")&&av.Contains("1:a?")&&!av.Contains("-pix_fmt")&&av.Contains("main10")&&
                 dev>=0&&av[dev+1].Contains("disable_host_image_copy=1")&&!g.Contains("hwdownload")&&!g.Contains("lut3d=")&&!g.Contains("bt2020nc")&&
-                av[av.LastIndexOf("-color_range")+1]=="tv"&&av[av.LastIndexOf("-colorspace")+1]=="bt709","SDR AI GPU LUT graph / explicit NUT signal / CUDA");
+                av[new List<string>(av).LastIndexOf("-color_range")+1]=="tv"&&av[new List<string>(av).LastIndexOf("-colorspace")+1]=="bt709","SDR AI GPU LUT graph / explicit NUT signal / CUDA");
             return;
         }
         if(route==HdrSdrAiLutRoute){
