@@ -358,54 +358,35 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check R23 launcher and package matching EXE and source
+      - name: Package OpenSVPFlow UI candidate and matching source
         if: github.ref == 'refs/heads/test/route-liberation-r23'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $scripts = 'tests/route_liberation'
-          $launch = "$scripts/Start_RL_R23_K6Q8.ps1"
-          $cmd = "$scripts/Start_RL_R23_K6Q8.cmd"
-          foreach ($file in @($launch,"$scripts/Run_R17Adapter.ps1")) {
-            $tokens=$null; $errors=$null
-            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $file).Path,[ref]$tokens,[ref]$errors)
-            if ($errors) { throw ($errors | Out-String) }
-            $bytes=[IO.File]::ReadAllBytes($file)
-            if ($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191) { throw 'PS1 BOM missing' }
-            if ([IO.File]::ReadAllText($file) -match '[\u2018\u2019\u201c\u201d]') { throw 'PS1 typographic quote' }
-          }
-          $command = [IO.File]::ReadAllText($cmd)
-          if ([IO.File]::ReadAllBytes($cmd)[0] -ne 64 -or !$command.StartsWith('@echo off') -or $command -match '(?m)\^[ \t]+\r?$') { throw 'CMD encoding or continuation differs' }
-          python tests/route_liberation/r23_hdr_ai_plate_K6Q8.py --self-test
-          if ($LASTEXITCODE -ne 0) { throw 'R23 runner self-test failed' }
-          $dst='R23_Test'
-          $full='FGS_RL_R23_T7M9_Full_Source.zip'
+          $dst='R23_SVP_UI'
+          $full='FGS_RL_R23_F8Q2_Full_Source.zip'
           git archive --format=zip --output=$full HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          New-Item -ItemType Directory -Path "$dst/tests/route_liberation" | Out-Null
-          Copy-Item -LiteralPath 'FilmGrain_Studio.exe' -Destination "$dst/FilmGrain_Studio_RL_R23_T7M9.exe"
-          Copy-Item -LiteralPath $launch -Destination "$dst/Start_RL_R23_T7M9.ps1"
-          $resume=$command.Replace('Start_RL_R23_K6Q8.ps1','Start_RL_R23_T7M9.ps1')
-          [IO.File]::WriteAllText((Join-Path (Resolve-Path -LiteralPath $dst).Path 'Start_RL_R23_T7M9.cmd'),$resume,[Text.Encoding]::ASCII)
-          Copy-Item -LiteralPath "$scripts/Run_R17Adapter.ps1","$scripts/RouteRuntimeAdapter.cs" -Destination "$dst/tests/route_liberation"
-          Copy-Item -Path "$scripts/*.py" -Destination "$dst/tests/route_liberation"
+          New-Item -ItemType Directory -Path $dst | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio.exe' -Destination "$dst/FilmGrain_Studio_RL_R23_F8Q2.exe"
+          Copy-Item -LiteralPath 'dotnet/BuildTools/UiAudit/UI_Startup_Result.txt' -Destination $dst
           $exeHash=(Get-FileHash -LiteralPath 'FilmGrain_Studio.exe' -Algorithm SHA256).Hash
           $sourceHash=(Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash
-          @(('GitCommit='+$env:GITHUB_SHA),('ExecutableSHA256='+$exeHash),('SourceSHA256='+$sourceHash),'Status=R23 L2; GPU NOT_RUN') |
+          @(('GitCommit='+$env:GITHUB_SHA),('ExecutableSHA256='+$exeHash),('SourceSHA256='+$sourceHash),'Status=R23 OpenSVPFlow UI audit PASS') |
             Set-Content -LiteralPath "$dst/RL_R23_CI_PROOF.txt" -Encoding Ascii
-      - name: Upload R23 one-click acceptance package
+      - name: Upload OpenSVPFlow UI candidate
         if: github.ref == 'refs/heads/test/route-liberation-r23'
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R23_T7M9_HDR_SDR_AI_Overlay
-          path: R23_Test/
+          name: FGS_RL_R23_F8Q2_OpenSVPFlow_UI
+          path: R23_SVP_UI/
           if-no-files-found: error
           retention-days: 14
       - name: Upload R23 matching source and build proof
         if: github.ref == 'refs/heads/test/route-liberation-r23'
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R23_T7M9_Full_Source
-          path: FGS_RL_R23_T7M9_Full_Source.zip
+          name: FGS_RL_R23_F8Q2_Full_Source
+          path: FGS_RL_R23_F8Q2_Full_Source.zip
           if-no-files-found: error
           retention-days: 14

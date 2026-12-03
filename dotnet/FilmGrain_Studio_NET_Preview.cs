@@ -1087,7 +1087,7 @@ namespace FilmGrainStudioPreview
                 if (updatingFrucUi) return;
                 if(cmbInterpolationMode.SelectedIndex>=2) {
                     string unavailable=NvencOptionReason(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));
-                    if(unavailable.Length>0) {BeginNvencInspection();FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);cmbInterpolationMode.SelectedIndex=previousSvpSelection;return;}
+                    if(unavailable.Length>0) {BeginNvencInspection();FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);cmbInterpolationMode.SelectedIndex=0;return;}
                 }
                 if (cmbInterpolationMode.SelectedIndex == 1 &&
                     ((hardwareDetectionInProgress && !hardwareCapsReady) || hardwareCaps == null || !hardwareCaps.FrucReady || !hardwareCaps.FrucAvailable))

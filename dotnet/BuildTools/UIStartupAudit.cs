@@ -180,15 +180,23 @@ internal static class UIStartupSmoke {
      preset.SelectedIndex=1;
      if(!preset.AccessibleDescription.Contains("mode:3"))throw new Exception("Quick OpenSVPFlow scene description differs");
      inspected=true;
+     var ok=(Button)dialog.Controls.Find("PROCESSING_QUICK_OK",false)[0];
+     ok.PerformClick();
+     if(dialog.DialogResult!=DialogResult.OK)throw new Exception("Quick OpenSVPFlow preset was not saved");
     }catch(Exception ex){failure=ex;}
-    finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
+    finally{if(dialog.DialogResult!=DialogResult.OK){dialog.DialogResult=DialogResult.Cancel;dialog.Close();}}
    };
    timer.Start();
    type.GetMethod("ShowAdvancedSettingsDialog",flags,null,new[]{typeof(int),typeof(string)},null).Invoke(main,new object[]{3,"SVP"});
   }
   if(failure!=null)throw new Exception("OpenSVPFlow quick settings regression",failure);
   if(!inspected)throw new Exception("OpenSVPFlow quick settings were not inspected");
-  lines.Add("PASS OpenSVPFlow overall preset in advanced and quick settings");
+  object config=type.GetField("config",flags).GetValue(main);
+  Type configType=config.GetType();
+  if((string)configType.GetMethod("Get",flags).Invoke(config,new object[]{"SVP_PRESET"})!="BALANCED")
+   throw new Exception("Saved quick preset did not persist across reload");
+  configType.GetMethod("SaveValue",flags).Invoke(config,new object[]{"SVP_PRESET","SMOOTH"});
+  lines.Add("PASS OpenSVPFlow overall preset in advanced and quick settings, including save and reload");
  }
  private static void CheckAdvanced(Form main,Type type,BindingFlags flags,List<string> lines,bool spatial,bool temporal,string captureTag) {
   Exception failure=null;bool inspected=false;
