@@ -428,7 +428,8 @@ namespace FilmGrainStudioPreview
                 bool s4PlateGeometry = s4SdrPlate &&
                     (resize.Enabled || (cropAfterGrain && ((frame.ContentX | frame.ContentY) & 1) == 0)) &&
                     FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth, frame.ActiveHeight);
-                bool s4HdrGrade = hdrPreserve && (plateMode || (expand && !grainEnabled)) && !interpolate && !string.IsNullOrEmpty(colorFilter);
+                bool s4HdrGrade = hdrPreserve && (plateMode || (expand && !grainEnabled)) &&
+                    (!interpolate || hdrAiPlateOverlay) && !string.IsNullOrEmpty(colorFilter);
                 bool expandGeometryChanged=expand && (resize.Enabled || frame.Filter.Length!=0);
                 bool expandPlainSdr=expand && !info.IsHdr && !grainEnabled;
                 bool expandHdrSdr=expand && filmBorder.SdrFromHdr;

@@ -2612,7 +2612,9 @@ public static class RouteRuntimeAdapter {
     }
     const string HdrAiOverlayRoute="r23-hdr-ai-overlay";
     const string HdrAiExpandRoute="r23-hdr-ai-expand";
-    static bool R23HdrAi(string route){return route==HdrAiOverlayRoute||route==HdrAiExpandRoute;}
+    const string HdrAiGradeRoute="r23-hdr-ai-overlay-grade";
+    static bool R23Overlay(string route){return route==HdrAiOverlayRoute||route==HdrAiGradeRoute;}
+    static bool R23HdrAi(string route){return R23Overlay(route)||route==HdrAiExpandRoute;}
     static void CheckHdrAiPlatePlans(string root,string input,object media,Dictionary<string,string> baseline,object caps)
     {
         var state=new Dictionary<string,string>(baseline);
@@ -2631,8 +2633,14 @@ public static class RouteRuntimeAdapter {
         foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
             Set(media,"ColorTransfer",transfer);
             state["FG_NVENC_VFG_TRANSFER"]=transfer;
-            foreach(string route in new[]{HdrAiOverlayRoute,HdrAiExpandRoute}){
-                state["FG_FILM_BORDER_EXPAND_PX"]=route==HdrAiOverlayRoute?"0":"48";
+            foreach(string route in new[]{HdrAiOverlayRoute,HdrAiExpandRoute,HdrAiGradeRoute}){
+                state["FG_FILM_BORDER_EXPAND_PX"]=R23Overlay(route)?"0":"48";
+                if(route==HdrAiGradeRoute){
+                    // Fixture for the LUT prepared by the shared HDR grade builder.
+                    string cube=Path.Combine(root,"r23_grade.cube");
+                    File.WriteAllText(cube,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+                    state["FG_LUT_PATH"]=cube;state["FG_LUT_STRENGTH"]="100";
+                }else state.Remove("FG_LUT_PATH");
                 object[] plan={root,input,media,state,caps,null,""};
                 HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,plan),"HDR AI Plate prepare: "+plan[6]);
                 object request=Read(plan[5],"ExecutionRequest");
@@ -2661,7 +2669,7 @@ public static class RouteRuntimeAdapter {
     static void R17ObservePlate(List<string> actual,string route){
         int gi=actual.IndexOf("-filter_complex");
         HdrRequire(gi>=0&&gi+1<actual.Count,"R17 observation graph missing");
-        string boundary=route==HdrAiOverlayRoute?",split=2[fgsfilm_plate_src][fgsfilm_clock_src]":
+        string boundary=R23Overlay(route)?",split=2[fgsfilm_plate_src][fgsfilm_clock_src]":
             R20Static(route)?",hwupload[basevk]":",hwupload,split=2[basevk][fgsclock]";
         HdrRequire(actual[gi+1].Split(new[]{boundary},StringSplitOptions.None).Length==2,"R17 unique picture observation boundary");
         actual[gi+1]=actual[gi+1].Replace(boundary,",showinfo@r12in=checksum=0"+boundary);
@@ -2671,8 +2679,8 @@ public static class RouteRuntimeAdapter {
     static bool R17Svp(string r){return r=="r17-svp-plate"||r==HdrSvpPlateExpandRoute;}
     static bool R17NameMatches(string name,string route){
         bool classic=route=="r17-classic-cpu",plate=R17Plate(route),hwd=route=="r17-s4-hwd";
-        return R17Route(route)&&name.Contains(R20Static(route)?"_FILMCLASSIC35S":"_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==(!classic&&route!=HdrAiOverlayRoute)&&name.Contains("_STR80")==plate&&
-            name.Contains("_FG_")==plate&&name.Contains("_LUT_")==classic&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
+        return R17Route(route)&&name.Contains(R20Static(route)?"_FILMCLASSIC35S":"_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==(!classic&&!R23Overlay(route))&&name.Contains("_STR80")==plate&&
+            name.Contains("_FG_")==plate&&name.Contains("_LUT_")==classic&&(route!=HdrAiGradeRoute||name.Contains("_CC_"))&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
             name.Contains("_SVP")==R17Svp(route)&&name.Contains("_NVAI")== (route=="r20-ai-plate"||R23HdrAi(route))&&(!R23HdrAi(route)||!name.Contains("_SDR_"))&&
             (route!=HdrSvpPlateExpandRoute||Regex.IsMatch(name,@"_SVP[0-9]+(?:_[0-9]{1,3})?G_FG_")&&!name.Contains("_SDR_"))&&name.EndsWith("_HWD.mkv",StringComparison.Ordinal)==hwd&&
             !name.Contains("_HWD_PLAN_");
@@ -2685,12 +2693,19 @@ public static class RouteRuntimeAdapter {
             "color_primaries=bt2020:color_trc="+hdrTransfer+":colorspace=bt2020nc";
         HdrRequire(av.Contains("hevc_nvenc")&&g.Contains("hwupload=derive_device=cuda")&&
             g.Contains("setparams=range=limited:"+signal),"CUDA and actual output signal graph");
-        if(route==HdrAiOverlayRoute)
+        if(R23Overlay(route))
         {
             HdrRequire(g.Contains("[2:v:0]fps=")&&g.Contains("[3:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba[fgsfilm_texture]")&&
                 g.Contains("[fgsfilm_clock][fgsfilm_texture]overlay=x=0:y=0:shortest=0:eof_action=repeat:repeatlast=1")&&
                 g.Contains("[basevk][grainvk]blend_vulkan=")&&g.Contains(R11Guard)&&g.Contains("libplacebo=inputs=2")&&
                 av.Contains("pipe:0")&&av.Contains("1:a?")&&!g.Contains("color_trc=bt709"),"HDR AI Plate + S4 Overlay graph");
+            if(route==HdrAiGradeRoute){
+                int rgb=g.IndexOf("zscale=matrixin=bt2020nc:matrix=gbr:",StringComparison.Ordinal);
+                int lut=g.IndexOf("lut3d=",StringComparison.Ordinal);
+                int restore=g.IndexOf("zscale=matrixin=gbr:matrix=bt2020nc:",StringComparison.Ordinal);
+                int split=g.IndexOf("[fgsfilm_plate_src]",StringComparison.Ordinal);
+                HdrRequire(rgb>=0&&rgb<lut&&lut<restore&&restore<split,"HDR code-domain LUT must run before the Plate and texture clock split");
+            }
             return;
         }
         if(route==HdrSvpPlateExpandRoute||route==HdrAiExpandRoute)
@@ -3014,7 +3029,7 @@ public static class RouteRuntimeAdapter {
         }
         if(r17){
             state["FG_FILM_BORDER_MODE"]=R20Static(expectRoute)?"CLASSIC_STATIC":"CLASSIC_WEAVE";state["FG_FILM_BORDER_AMP"]="1";state["FG_FILM_BORDER_SPEED"]="1";state["FG_FILM_BORDER_FREQUENCY"]="1";
-            state["FG_FILM_BORDER_EXPAND_PX"]=(expectRoute=="r17-classic-cpu"||expectRoute==HdrAiOverlayRoute)?"0":"48";
+            state["FG_FILM_BORDER_EXPAND_PX"]=(expectRoute=="r17-classic-cpu"||R23Overlay(expectRoute))?"0":"48";
             state["FG_GRAIN_ENABLED"]=r17Plate?"1":"0";state["FG_DEINTERLACE"]=r17Bob?"AUTO":"OFF";
             state["FG_DEINT_METHOD"]="BWDIF_CUDA";
             state["FG_LUT_PROCESSING_MODE"]="CPU";
@@ -3022,6 +3037,7 @@ public static class RouteRuntimeAdapter {
                 state["FG_COLOR_ENABLED"]="1";state["FG_COLOR_CONTRAST"]="1.08";state["FG_COLOR_BRIGHTNESS"]="0";state["FG_COLOR_SATURATION"]="1.10";state["FG_COLOR_GAMMA"]="1";
             }
             if(r17Svp||aiPlate){state["FG_SVP_INTERPOLATE"]="1";state["FG_INTERPOLATION_ENGINE"]=aiPlate?"NVENC_AI":"SVP";state["FG_INTERPOLATION_TARGET_FPS"]="2x";}
+            if(expectRoute==HdrAiGradeRoute)state["FG_COLOR_GRADE"]="4,0,0,0,0,0,0,0,0,0,0,0";
             if(aiPlate)state["FG_NVENC_DIR"]=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR");
             if(hdrSvpPlate)state["FG_SVP_HDR_BACKEND"]="GPU16";
             if(r17Hwd)state["FG_GPU_DECODE"]="1";
@@ -3524,6 +3540,8 @@ public static class RouteRuntimeAdapter {
                 if(aiPlate){
                     HdrRequire(((string)Read(stage,"PipeProducerArguments")).Contains("--vpp-nvvfx-framegen"),"AI producer unavailable");
                     if(hdrAiPlate){
+                        if(expectRoute==HdrAiGradeRoute)
+                            HdrRequire(((string)Read(req,"ExecutionNotice")).Contains("[Color grade] 33³ composed LUT"),"Actual HDR Color Grade composition");
                         var producer=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"PipeProducerArguments")});
                         HdrRequire(producer[producer.IndexOf("--output-depth")+1]=="10"&&producer[producer.IndexOf("--transfer")+1]==hdrSvpTransfer&&
                             producer[producer.IndexOf("--colorrange")+1]=="limited","10-bit HDR AI producer signal");

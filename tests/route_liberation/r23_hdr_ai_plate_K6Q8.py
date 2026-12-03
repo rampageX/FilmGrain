@@ -18,17 +18,21 @@ from r15_expand import geometry, write
 from r19_hdr_svp_plate import SIGNAL, TRANSFER, check_name as check_svp_name, run_case
 from runtime_batch import visual_status
 
-CASES = (("PQ", "overlay"), ("HLG", "overlay"))
+CASES = (("PQ", "overlay-grade"),)
 
 
 def check_name(name, source_rate, border):
+    if border == "overlay-grade":
+        name, count = re.subn(r"_CC_[0-9a-f]{8}(?=_FILMCLASSIC35D)", "", name)
+        if count != 1:
+            raise ValueError("Composed Color Grade name missing")
     stem = Path(name).stem
     suffix = "_STR80_FILMCLASSIC35D" + ("_EXPNAT" if border == "expand" else "")
     if not stem.endswith(suffix) or not re.search(r"_NVAI[0-9]+(?:_[0-9]{1,3})?_FG_", stem):
         raise ValueError("HDR AI Grain Plate border name differs")
     # Reuse the existing HDR 2x name contract after translating the engine and mode tokens.
     translated = re.sub(r"_NVAI([0-9]+(?:_[0-9]{1,3})?)_FG_", r"_SVP\1G_FG_", name, count=1)
-    if border == "overlay":
+    if border in ("overlay", "overlay-grade"):
         translated = str(Path(translated).with_suffix("")) + "_EXPNAT.mkv" if Path(name).suffix == ".mkv" else translated
     check_svp_name(translated, source_rate)
 
@@ -55,7 +59,7 @@ def validate(kind, before, after, source_packets, output_packets, name, log, *, 
 
 def select_hlg(package):
     selected = subprocess.run([rb.powershell_path(), "-NoProfile", "-STA", "-ExecutionPolicy",
-                               "Bypass", "-File", str(package / "Start_RL_R23_V7P4.ps1"), "-SelectHlg"],
+                               "Bypass", "-File", str(package / "Start_RL_R23_J8M5.ps1"), "-SelectHlg"],
                               capture_output=True, check=True)
     return Path(selected.stdout.decode("utf-8-sig").splitlines()[-1])
 
@@ -69,12 +73,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     if parser.parse_args().self_test:
-        for border in ("overlay", "expand"):
+        for border in ("overlay", "expand", "overlay-grade"):
             ext = "_EXPNAT" if border == "expand" else ""
             name = f"input_HEVC_NVAI47_952_FG_TEST_STR80_FILMCLASSIC35D{ext}.mkv"
+            if border == "overlay-grade":
+                name = name.replace("_FILMCLASSIC", "_CC_1234abcd_FILMCLASSIC")
             check_name(name, "24000/1001", border)
             for bad in (name.replace("NVAI", "SVP"), name.replace("47_952", "60"),
-                        name.replace("_FG_", "_SDR_Hable_FG_"), name.replace(".mkv", ".mp4")):
+                        name.replace("_FG_", "_SDR_Hable_FG_"), name.replace(".mkv", ".mp4"),
+                        name.replace("_CC_1234abcd", "") if border == "overlay-grade" else name.replace("STR80", "STR81")):
                 try:
                     check_name(bad, "24000/1001", border)
                 except ValueError:
@@ -90,7 +97,7 @@ def main():
     summary = {"schema": 1, "status": "FAIL", "visual": "NOT_RUN", "cases": rows}
     cancel = threading.Event()
     try:
-        exe = (package / "FilmGrain_Studio_RL_R23_V7P4.exe").resolve(strict=True)
+        exe = (package / "FilmGrain_Studio_RL_R23_J8M5.exe").resolve(strict=True)
         proof_path = package / "RL_R23_CI_PROOF.txt"
         proof = dict(line.split("=", 1) for line in proof_path.read_text(encoding="ascii").splitlines() if "=" in line)
         ffmpeg, plate, nvenc, pq = (Path(os.environ["FGS_R23_" + key]).resolve(strict=True)
