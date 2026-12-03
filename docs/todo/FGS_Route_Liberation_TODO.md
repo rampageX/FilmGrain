@@ -96,3 +96,10 @@
 - [x] R28 UI P4H9：生产候选 `3f1bb856d6bf59857a847bc8138d46e6642d0ed4`，Windows CI [#47122814241](https://github.com/rampageX/FilmGrain/actions/runs/47122814241) PASS，Artifact 15731312450。`Results_RL_R28_UI_1a0b5135a85e.zip` 三条真实预览路线（SDR LUT+Expand+Metadata Grain、PQ→SDR+NVEncC AI+LUT+Overlay、HLG→SDR+LUT）首帧分别 290/1032/632 ms，实际 Seek 成功 5/3/2 次，GPU LUT 直通提示及 renderer 参数正常。关闭后测试器读取仍被占用的 Session Log 报错；已离线复核原始日志。用户明确确认三个预览窗口首帧、色彩、颗粒、边框及 Seek 画面全部正常，UI/visual 3/3 PASS。编码累计 10/10 PASS；不重复已验收路线。Session Log 文件锁属测试器维护项，四档 LUT 对照单独视觉验收、LUT 图库兼容性过滤及其它未开放 AV1 组合仍未完成。高级预览验收为静帧及 Seek，非实时 AI 插帧。用户已授权 v5.1.23 正式发布及 PR；发布候选仅更新版本、文档及发布分支清理规则。
 
 - R28 UI 原始结果 ZIP SHA256 `5c5ed2ef4f1dc05ea40578e2bbc84612589488161c3260312582739ff324d8fb`，CI Artifact SHA256 `8bad654c5c0305413ef78cef253497abf4f2caf8a5926b1c4bd3696fb6b064bd`，源码 SHA256 `1dc448699cef761cb7946f52bc06f180740e6297a32194f1d8eb9d34e85bb83b`，EXE SHA256 `a76c1c4a180b765e5bb632653feafd068fedbf812d666ae922431df8eb1d69fc`。已独立核对，保留既有测试结果；下一阶段优先 LUT 图库兼容性过滤及剩余 AV1 混合路线。
+
+
+### v5.1.23 合并后 AV1 定向验收
+
+- [x] M6Q8 四档 LUT GPU Normalized，`e3563c17c08bcd6019e191441dc413c9271a2b08`，Windows CI #47130577455。实机 BT.709 TV 静帧 00:00:02，视觉和 75% 回填通过。结果 ZIP SHA256 `74eda58e4ed0f6175b99ab6c2850ffecd629295f2a8156f1f93389f87fb0c8bd`。
+- [x] R7Q5/J6V3 AV1 Color Grade：SDR BT.709 TV 单独调色、调色叠加基础 LUT 75% 均生成 33³ CUBE，实际图经 Vulkan GPU Normalized 直达 CUDA AV1 NVENC。两组成品各 96 帧，PTS 相对误差 0，Main10 与色彩标签通过，视觉均确认。J6V3 复用 R7Q5 已编码的合成成品，仅补跑单独调色。结果 ZIP SHA256 `62718c040660423b1fd638fb384200c81613d143275f4c227fb055fced01dbdf`。四档及两组 AV1 调色无需重测。
+- [x] W4M8 实机通过：SDR BT.709 TV Digital Grain + Vulkan S4 Expand → CUDA → AV1 NVENC。复用 HEVC 已验证的 Digital Grain Expand 图，先验证普通无 LUT 的单例，确认颗粒位于内容区域内并且外扩画布、帧数、PTS 和实际图正确。阶段预算为一个短素材、一个 GPU 编码用例。Windows CI #47134875627 PASS，候选 `845a8efbe82550bd52571024b8ae661b12452405`。RTX 4080 实际图 Digital Grain → Vulkan S4 Expand → CUDA → AV1 NVENC，无画面回读；1920×1080→2196×1460，96/96 帧，最大相对 PTS 误差 0.500 ms，AV1 Main10 BT.709 TV，AV1 metadata grain 关闭，视觉确认 PASS。`Results_RL_R18_6f6688866598.zip` SHA256 `a5accc2a4e87e021ebf444a37144d6e7defc4cb3ec1b656675dc04044fbdb6fa`。下一项优先审查 HDR Preserve + GPU LUT，先核对保留 HDR 信号的 LUT 域及静态元数据。Overlay 保持待审查。

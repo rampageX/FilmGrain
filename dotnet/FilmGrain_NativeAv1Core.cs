@@ -386,7 +386,12 @@ namespace FilmGrainStudioPreview
                 if(filmBorder==null)filterGraph+=G04cLutCore.Direct+"[vout]";
                 else filterGraph+="[fgsfilm_gpu_video]";
             }
-            bool av1S4GpuBorder=(av1GpuLut&&filmBorder!=null) || (filmBorder!=null && caps!=null && caps.Ready && caps.Av1Available && caps.VulkanP010CudaHevcAvailable &&
+            // Reuse the HEVC Vulkan Digital Grain picture boundary before S4 Expand.
+            bool av1DigitalGpuExpand=digitalDirect && filmBorder!=null && filmBorder.ExpandGeometry!=null &&
+                !info.IsHdr && !interpolate && !deinterlace && !resize.Enabled && frame.Filter.Length==0 &&
+                string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) &&
+                G04cLutCore.MediaEligible(info) && G04cLutCore.RangeCode(info)=="tv";
+            bool av1S4GpuBorder=av1DigitalGpuExpand || (av1GpuLut&&filmBorder!=null) || (filmBorder!=null && caps!=null && caps.Ready && caps.Av1Available && caps.VulkanP010CudaHevcAvailable &&
                 !hdrToSdr && !interpolate && !deinterlace && !info.IsInterlaced && !resize.Enabled && frame.Filter.Length==0 &&
                 preprocessing.Length==0 && colorFilter.Length==0 && string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) &&
                 (!grainEnabled || metadataGrain) &&
@@ -422,7 +427,9 @@ namespace FilmGrainStudioPreview
                         string signal=hdrPreserve
                             ? "setparams=range=limited:color_primaries=bt2020:color_trc="+info.ColorTransfer+":colorspace=bt2020nc,"
                             : "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
-                        if(!av1GpuLut)
+                        if(av1DigitalGpuExpand)
+                            filterGraph=G05dDigitalGrainCore.ExpandPicture(G04cLutCore.SignalFor(info)+",",digitalHookName);
+                        else if(!av1GpuLut)
                         {
                             if(filmBorder.ExpandGeometry!=null)
                                 filterGraph=FilmBorderEncodingCore.ExpandGpuPicture(deinterlaceFilter+colorFilter,frame,signal);
@@ -455,9 +462,9 @@ namespace FilmGrainStudioPreview
             Add(encode, "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y");
             if (av1GpuLut || av1S4GpuBorder || digitalDirect || directFruc || resize.Enabled || fgsimGrain || (bwdifVulkan && !fieldWorkfile && !separateDeint))
             {
-                string device=VulkanDevicePolicy.Spec("vk")+((av1GpuLut||av1S4GpuBorder)?",disable_multiplane=1":"")+(digitalDirect?G04cLutCore.DirectDeviceFlags:"");
+                string device=VulkanDevicePolicy.Spec("vk")+(digitalDirect?G04cLutCore.DirectDeviceFlags:(av1GpuLut||av1S4GpuBorder)?",disable_multiplane=1":"");
                 Add(encode,"-init_hw_device",device,"-filter_hw_device","vk");
-                if((av1S4GpuBorder||av1GpuLut) && NativeHevcCore.SupportsHostImageCopyOption(ffmpeg))
+                if(!digitalDirect && (av1S4GpuBorder||av1GpuLut) && NativeHevcCore.SupportsHostImageCopyOption(ffmpeg))
                 {
                     int deviceIndex=encode.IndexOf("-init_hw_device");
                     if(deviceIndex<0 || deviceIndex+1>=encode.Count)throw new InvalidOperationException("AV1 S4 Vulkan device argument is missing.");
@@ -716,7 +723,7 @@ namespace FilmGrainStudioPreview
             if(hdrOrdinaryStream)request.ExecutionNotice+=Environment.NewLine+(hdrOrdinaryClock?"[NVENC HDR10 cadence] ordinary SOURCE/KEEP: demux time base and passthrough; original video-only origin normalization and final A/V clock binding retained.":"[NVENC HDR10 cadence] ISO non100% uses the existing nominal-FPS model-inspect fallback and retains legacy CFR; variable source cadence is not preserved by this combination. This combination is outside the R7 cadence fix.");
             HdrColorProcessingCore.Notice(request,info,state,hdrPreserve);
             if(grainEnabled&&proceduralGrain){
-                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+(digitalDirect?(hdrToSdr?"HDR -> SDR / ":"")+"GPU / P010 / "+(filmBorder==null?"Vulkan -> CUDA":"Vulkan -> P010 readback -> CPU border -> NVENC")+" / AV1 IVF"+(digitalGpuLut?"; GPU Normalized LUT -> CPU 8-bit quantization -> GPU grain":digitalLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+(digitalReason.Length==0?"existing combined graph retained":digitalReason));
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+(digitalDirect?(hdrToSdr?"HDR -> SDR / ":"")+"GPU / P010 / "+(filmBorder==null?"Vulkan -> CUDA":av1DigitalGpuExpand?"Vulkan grain -> GPU Expand -> CUDA":"Vulkan -> P010 readback -> CPU border -> NVENC")+" / AV1 IVF"+(digitalGpuLut?"; GPU Normalized LUT -> CPU 8-bit quantization -> GPU grain":digitalLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+(digitalReason.Length==0?"existing combined graph retained":digitalReason));
                 if(digitalDirect&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             }
             if(av1GpuLut)
