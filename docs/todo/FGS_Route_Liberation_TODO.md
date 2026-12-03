@@ -20,6 +20,8 @@
 
 - [x] R22c AV1 免重编码 MKV 直读：grav1synth 0.2.2 / FGS FFmpeg Stable 9.1 Windows 上游直接处理 CFR/VFR + Preset/ISO 四路 PASS，CI [#47027123174](https://github.com/rampageX/FilmGrain/actions/runs/47027123174)，完整独立证据 Artifact 15682551415（SHA256 `8294cabb1aba170b1609e1e2f37d64731fce068d2eedd13160b95c02af1432d0`）。生产核心仅扩展零起点单视频流 MKV → MKV；MP4 原 sample-table 检查不变，ISO 四包 context guard、静态表覆盖、动态表/未知或非零起点/多视频流/跨容器保护不变。真实 `NativeExecutionPreparationCore` + `BridgeExecutionCore` 无 GPU 运行 6/6 PASS：fractional CFR Preset/ISO 48/48 帧、VFR Preset/ISO 41/41、VFR 静态表 70% REPLACED 41/41、Opus Preset 48/48；FLAC 94/94 或 Opus 101/101 音频包及 1/1 字幕包，PTS/DTS/duration、非视频 payload、grain-disabled decoded frame hashes、颜色标签、输出命名、源 SHA256 和临时文件清理均 PASS。Preset/Table 两阶段，不提取 IVF；ISO 三阶段，仅开头四包 IVF 核对。生产提交 `ef5214836ef595618061593a3759a96418ae9a7d`，Windows CI [#47028037350](https://github.com/rampageX/FilmGrain/actions/runs/47028037350) PASS，Artifact 15682597851 SHA256 `f042872595c5b5b4f7b19ac6fc879bc9fa96f1631968652da1aa8e6c51e81aaa`，源码 SHA256 `216754063c7329f94538dc711b205e08e10650a3b7e015dd28bdc30fa179596e`，EXE SHA256 `9ba0aec305d56aa6760fcfc22fece92b9f423544962bf6da8cd7161f22f02866`。CI 原始生产结果目录误用旧上传路径，完整六组 summary 保留在 job 日志；已纠正后续上传路径，不为打包错误重复验收。客观验证，无 GPU/人工视觉要求。MKV → MP4、其它容器、动态表及独立 HDR/附件/章节专项尚未扩展验证。
 
+- [x] R22d AV1 MKV HDR CICP 与辅助流专项：真实生产免重编码执行 PQ TV ISO、HLG PC ISO、HLG PC Preset 共 3/3 PASS；每组 10-bit BT.2020、48/48 帧、188/188 FLAC 音频包（两轨）、1/1 SRT 字幕包、2/2 章节、1/1 二进制附件。原视频底图逐帧 hash、PTS/DTS/duration、原始 CICP 与 PC/TV、电平标记、音频/字幕 payload、语言及 disposition、章节时间及标题、附件 extradata SHA256 和 MIME/文件名、容器 title/comment、实际直读路线及源文件完整性均 PASS。ISO 仅开头四包 IVF 核对，Preset 两阶段。HDR10 mastering display/MaxCLL、其它动态 HDR 元数据不在本次 CICP 验收范围。生产核心未变；50 项 Python 回归（含新增元数据反例）及 Windows CI [#47029486776](https://github.com/rampageX/FilmGrain/actions/runs/47029486776) PASS。提交 `74255ec73f2597baa15f124d2d4bf0d0e9764398`，Artifact 15683106533 SHA256 `d0ca13de96e3c8ce0cfae9e0f76ff5da3a97d94c9e3d8d53752ae9d3bad3ca87`，完整源码 SHA256 `398ecfd68ee7aad9ceade3ed243437d99599724b866b34f7b1e05cd7222b9153`，EXE SHA256 `ca298b547ed816b8ddaae5be1517072b803d504fd41c3d17b90cfc3f32451cd7`。已下载核验原始成品、完整源码及 EXE；无需 GPU/人工视觉。下一步仍按 TODO 保留全局优先级，仅审查有实际收益的其它容器快路径。
+
 ## 2. 剩余审查与延期
 
 | 项目 | 当前边界 / 下一步 |
@@ -31,7 +33,7 @@
 | B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
 | B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
-| C06/D01–D07/E03 | AV1 源颗粒替换＋插帧；R22c 已完成单视频流零起点 MKV → MKV 快速替换，MKV → MP4、其它容器及 HDR/附件/章节专项尚未验证；未验收 HDR/颗粒/硬解组合、高级替换预览。 |
+| C06/D01–D07/E03 | AV1 源颗粒替换＋插帧；R22c 已完成单视频流零起点 MKV → MKV 快速替换，R22d 已验证 10-bit PQ/HLG CICP、双音轨/字幕、附件和章节；MKV → MP4、其它容器及 HDR 静态/动态扩展元数据尚未验证；未验收 HDR/颗粒/硬解组合、高级替换预览。 |
 | C05/D08 | HDR NVEncC AI＋FGSIM 组合 Deferred；这不影响标准 HDR NVEncC AI + Plate/Overlay/Expand/LUT 混合路线的优先级。SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
 
 ## 3. 已关闭与历史证据
