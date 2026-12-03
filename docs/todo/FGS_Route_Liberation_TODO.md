@@ -24,6 +24,8 @@
 
 - [x] R22e MKV → MP4 免重编码快速替换：仅放开单视频流、零起点 MKV 的 MP4 输出，原音频策略、字幕/附件/数据流不保留的 MP4 映射及 ISO context guard 不变。Windows 真实生产 4/4 PASS：CFR AAC COPY Preset 48/48 帧、VFR AAC COPY ISO 41/41、10-bit PQ TV 双 FLAC→AAC SMART ISO 48/48、Opus→AAC SMART Preset 48/48；视频相对 PTS 最大误差均 0 ms，grain-disabled decoded frame hash、源信号、视频包 PTS/DTS/duration 与独立源直封参考一致，音频 payload/时间轴与独立参考一致，AAC COPY 原 payload 和音视频相对偏移保持，章节与命名通过。原始成品/源码/EXE 已下载核验。生产提交 `cc2a3dc68f4b6a521e35a430427124e115ba4117`，Windows CI [#47030296592](https://github.com/rampageX/FilmGrain/actions/runs/47030296592) PASS，Artifact 15682348402 SHA256 `dec227c8a592281e08c17e1d7f678b4adeeaab6dbe10bbd903e49c230de911f9`，完整源码 SHA256 `0cbecbf03e3b8c991a6b8955643921f375f717301f3ed8934c05494e4197ec52`，EXE SHA256 `a3aac5d3d694cdb3cc8917c1081d401907399978d9a9b2c17510fdebafa5ac9a`。客观无 GPU；跨容器静态 Grain Table 和 HDR10 扩展元数据另作定向补证。
 
+- [x] R22f AV1 HDR10 静态元数据与跨容器静态 Grain Table：源 10-bit BT.2020 PQ AV1 含 Mastering Display（1000 nit）及 MaxCLL/MaxFALL 1000/400，真实生产 MKV Preset 添加与 MKV→MP4 Table 70% 替换两组 48/48 帧 PASS；容器和剥离容器后的 AV1 OBU 解码逐帧 metadata 均与源完全一致，AAC 95/95 包、底图、时间轴、命名、源文件及替换表 hash 通过，MP4 相对 PTS 误差 0 ms。两阶段直读，无整片 IVF 生产提取；测试专用 IVF 仅用于独立 OBU 核验。生产核心未改，提交 `dc6de5b62c35f28aef176bdc2f9ef9f521dd5bda`，Windows CI [#47030867470](https://github.com/rampageX/FilmGrain/actions/runs/47030867470) PASS，Artifact 15683691954 SHA256 `63e7d224e88ef4d55d546fe9ca046de53e404fe62c58b8953478623641d4c683`，完整源码 SHA256 `885b6565b375d4c82ea9246d4d09c1854c8a28076e924873c4e7227df298e8a2`，EXE SHA256 `7184e44689023debe4815f603fb74e6b353e289bb7e43981192e06de33f7a56d`。原始成品及匹配包已下载核验。动态 HDR 元数据未专项验证，不宣称 HDR10+/Dolby Vision 全覆盖。
+
 ## 2. 剩余审查与延期
 
 | 项目 | 当前边界 / 下一步 |
@@ -35,7 +37,7 @@
 | B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
 | B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
-| C06/D01–D07/E03 | AV1 源颗粒替换＋插帧；R22c 已完成单视频流零起点 MKV → MKV 快速替换，R22d 已验证 10-bit PQ/HLG CICP、双音轨/字幕、附件和章节；R22e 已完成 MKV → MP4 Preset/ISO；其它容器、跨容器静态 Grain Table 及 HDR 静态/动态扩展元数据待专项审查；未验收 HDR/颗粒/硬解组合、高级替换预览。 |
+| C06/D01–D07/E03 | AV1 源颗粒替换＋插帧；R22c 已完成单视频流零起点 MKV → MKV 快速替换，R22d 已验证 10-bit PQ/HLG CICP、双音轨/字幕、附件和章节；R22e 已完成 MKV → MP4 Preset/ISO；R22f 已验证静态 Grain Table 跨容器及 HDR10 MDCV/CLL；其它容器及动态 HDR 扩展元数据待专项审查；未验收 HDR/颗粒/硬解组合、高级替换预览。 |
 | C05/D08 | HDR NVEncC AI＋FGSIM 组合 Deferred；这不影响标准 HDR NVEncC AI + Plate/Overlay/Expand/LUT 混合路线的优先级。SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
 
 ## 3. 已关闭与历史证据
