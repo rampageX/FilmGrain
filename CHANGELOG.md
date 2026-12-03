@@ -1,9 +1,10 @@
 ## Unreleased
 
-- AV1 免重编码添加/替换 Film Grain：单视频流、零起点的 MKV → MKV/MP4 支持直接处理（CFR/VFR），省去整片 IVF 提取；ISO 保留开头四包色彩核对，静态 Grain Table 支持强度调整。MP4 原准入及动态表、非零/未知起点、多视频流和不支持的输出容器保护保持不变。
+- AV1 免重编码添加/替换 Film Grain：单视频流、零起点的 MKV/WebM → MKV/MP4 支持直接处理（CFR/VFR），省去整片 IVF 提取；ISO 保留开头四包色彩核对，静态 Grain Table 支持强度调整。MP4 原准入及动态表、非零/未知起点、多视频流和不支持的输出容器保护保持不变。
 - R22c Windows 无 GPU 真实生产执行 6/6 PASS；核验原始底图、PTS/DTS/duration、FLAC/Opus 音频与字幕 payload、输出命名和源文件完整性。详见 Route Liberation TODO。
 - R22d HDR CICP、章节和附件专项 3/3 PASS；R22e MKV → MP4 4/4 PASS，视频 PTS 最大相对误差 0 ms，AAC COPY 和 FLAC/Opus 转 AAC 与独立源直封参考一致。
 - R22f HDR10 Mastering Display/MaxCLL/MaxFALL 在 MKV/MP4 实际 AV1 OBU 中完整保留；静态 Grain Table 70% 跨容器替换通过。
+- R22g WebM VFR/Opus、无音轨未标注 SDR 的 MKV/MP4 快速路径 3/3 PASS；视频底图和时序、原音轨或 SMART 转 AAC 策略保持一致。
 - 测试框架识别双进程 encoder 日志；R22b T600 PC/TV HLG → SDR Overlay 像素补证通过，生产路线未变。
 
 ## v5.1.17 — PC Range 电平验证与 NVEncC AI Overlay（2026-12-03）
