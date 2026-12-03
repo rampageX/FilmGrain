@@ -36,7 +36,7 @@
 
 - [x] R23 PQ HDR AI + Color Grade + Plate + S4 Classic Overlay。J8M5 Windows CI #47057407505 PASS，验收提交 `4d9b227840b87c8b754e7fcb8e57d48f82b74a6a`。`Results_RL_R23_5e795c145c3c.zip` SHA256 `f36ab001da66386ec413d0ec63f514af55af73e111272abc4bee728c34c310f9`。RTX 4080 / NVEncC 9.42，3597/3597 帧，最大相对 PTS 误差 0.5 ms，10-bit PQ、音轨包、几何、命名及视觉通过。已复核实际生产图与结果，不重跑。
 - [x] R23 N6K4 HLG 保留 HDR + AI + 外部 LUT (75%) + Color Grade + Plate + Classic Overlay。实际图及视觉通过，3007/3007 帧，PTS 零误差，10-bit HLG、音轨、几何及命名通过。附带的 10-bit BT.709 TV → 8-bit AI 灰阶诊断通过，24 输入帧得到 47 帧（2N−1），采样灰阶及相邻帧最大误差均为 0 code。CI #47060136636 PASS，验收提交 `05a636dcc4b8f62a5801d19f1af198093ce8cfc1`，结果 `Results_RL_R23_9397cfb53711.zip` SHA256 `df1386d789cc8a660e7db851eba360d864e630cbdeb0f2cce01d7d2466095639`。
-- [ ] HDR→SDR + AI + Classic Overlay 完整生产链。已取得 10-bit SDR 灰阶交接证据，仍需验证实际色调映射、NUT 消费、原音轨绑定及边框。上述已通过用例不重跑。
+- [x] R23 T7M9 HDR→SDR + AI + Classic Overlay 实机通过。RTX 4080 / NVEncC 9.42，Vulkan Spline → 8-bit AI NUT → S4 Overlay → BT.709 TV HEVC Main10。PQ 3597/3597 帧，最大相对 PTS 误差 0.5 ms；HLG 3007/3007 帧，PTS 零误差。两组实际图、原片音轨包、色彩信号、几何、命名及视觉均通过。Windows CI #47061813702 PASS，验收提交 `c9d8e5a74da9ca8bb5647d5919ac935448eae1b6`，结果 `Results_RL_R23_07be938294c1.zip` SHA256 `2014233c73cdff0b79d505033769be9d0573fc80fe00924c8b06ea96eeb00efe`。R23 已验收路线无需重跑。
 
 ## 2. 剩余审查与延期
 
