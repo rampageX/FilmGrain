@@ -48,8 +48,8 @@ public static class R18Audit {
                         try{
                             var args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
                             string g=args[args.IndexOf("-filter_complex")+1];
-                            bool digitalExpand=expand&&mode=="digital"&&(signal=="unknown"||signal=="tv");
-                            bool gpu=digitalExpand||(signal=="unknown"||signal=="tv"||signal=="pq"||signal=="hlg")&&(mode=="off"||mode=="native");
+                            bool digitalBorder=mode=="digital"&&(signal=="unknown"||signal=="tv");
+                            bool gpu=digitalBorder||(signal=="unknown"||signal=="tv"||signal=="pq"||signal=="hlg")&&(mode=="off"||mode=="native");
                             Must(args.Contains("av1_nvenc")&&g.Contains("p010le")&&args.Contains("ivf"),"AV1 hardware Main10 + IVF");
                             Must(g.Contains("[1:v:0]")&&!g.Contains("[fgsfilm_black]"),"source-clocked border");
                             if(gpu){
@@ -57,11 +57,13 @@ public static class R18Audit {
                                 bool devicePolicy=false;foreach(string arg in args)if(arg.Contains("disable_multiplane=1"))devicePolicy=true;
                                 Must(!args.Contains("-pix_fmt")&&devicePolicy,"AV1 CUDA encoder input/device policy");
                                 Must(((string)Read(req,"ExecutionNotice")).Contains("Vulkan P010 film border -> CUDA"),"AV1 S4 notice");
-                                if(digitalExpand){
+                                if(digitalBorder){
                                     int shader=g.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
                                     int picture=g.IndexOf("[fgsfilm_gpu_video]",StringComparison.Ordinal);
                                     Must(shader>=0&&picture>shader&&g.IndexOf("hwupload=derive_device=cuda",picture,StringComparison.Ordinal)>picture&&
-                                        !g.Contains("[fgs_expand_input]"),"AV1 Digital Grain stays on Vulkan through Expand");
+                                        !g.Contains("[fgs_expand_input]"),"AV1 Digital Grain stays on Vulkan through border");
+                                    if(!expand)Must(g.IndexOf("[fgsfilm_clock_src]",StringComparison.Ordinal)<shader&&
+                                        g.Contains("[fgsfilm_gpu_video][fgsfilm_gpu_png]libplacebo=inputs=2"),"AV1 grain applies before Classic Overlay, independent source clock");
                                 }
                                 if(!expand){
                                     Must(args.Contains("rawvideo")&&args.Contains("rgba"),"AV1 raw Vulkan border texture input");

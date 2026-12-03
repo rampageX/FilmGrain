@@ -390,12 +390,11 @@ namespace FilmGrainStudioPreview
                 if(filmBorder==null)filterGraph+=G04cLutCore.Direct+"[vout]";
                 else filterGraph+="[fgsfilm_gpu_video]";
             }
-            // Reuse the HEVC Vulkan Digital Grain picture boundary before S4 Expand.
-            bool av1DigitalGpuExpand=digitalDirect && filmBorder!=null && filmBorder.ExpandGeometry!=null &&
-                !info.IsHdr && !interpolate && !deinterlace && !resize.Enabled && frame.Filter.Length==0 &&
+            // Reuse the W4M8 Vulkan grain picture and the R17d Classic texture clock.
+            bool av1DigitalGpuBorder=digitalDirect && !interpolate && !deinterlace &&
                 string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) &&
-                G04cLutCore.MediaEligible(info) && G04cLutCore.RangeCode(info)=="tv";
-            bool av1S4GpuBorder=av1DigitalGpuExpand || (av1GpuLut&&filmBorder!=null) || (filmBorder!=null && caps!=null && caps.Ready && caps.Av1Available && caps.VulkanP010CudaHevcAvailable &&
+                DigitalGpuBorderGeometry(info,frame,resize,filmBorder);
+            bool av1S4GpuBorder=av1DigitalGpuBorder || (av1GpuLut&&filmBorder!=null) || (filmBorder!=null && caps!=null && caps.Ready && caps.Av1Available && caps.VulkanP010CudaHevcAvailable &&
                 !hdrToSdr && !interpolate && !deinterlace && !info.IsInterlaced && !resize.Enabled && frame.Filter.Length==0 &&
                 preprocessing.Length==0 && colorFilter.Length==0 && string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) &&
                 (!grainEnabled || metadataGrain) &&
@@ -412,8 +411,8 @@ namespace FilmGrainStudioPreview
                     Math.Abs(outputFps-Math.Round(outputFps))>0.001;
                 // R17d source-PTS clocking avoids a fractional-CFR EOF frame when
                 // the 1 ms source time base meets the looping raw RGBA texture.
-                filmBorder.GpuClockGated=filmBorder.ExpandGeometry==null&&!fractionalClock&&!av1GpuLut;
-                filmBorder.GpuSourceClockTexture=filmBorder.ExpandGeometry==null&&(fractionalClock||av1GpuLut);
+                filmBorder.GpuClockGated=filmBorder.ExpandGeometry==null&&!fractionalClock&&!av1GpuLut&&!av1DigitalGpuBorder;
+                filmBorder.GpuSourceClockTexture=filmBorder.ExpandGeometry==null&&(fractionalClock||av1GpuLut||av1DigitalGpuBorder);
                 filmBorder.GpuSdr=!hdrPreserve;
                 filmBorder.GpuH264=false;
                 filmBorder.GpuUseLegacy4k=false;
@@ -431,8 +430,8 @@ namespace FilmGrainStudioPreview
                         string signal=hdrPreserve
                             ? "setparams=range=limited:color_primaries=bt2020:color_trc="+info.ColorTransfer+":colorspace=bt2020nc,"
                             : "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
-                        if(av1DigitalGpuExpand)
-                            filterGraph=G05dDigitalGrainCore.ExpandPicture(G04cLutCore.SignalFor(info)+",",digitalHookName);
+                        if(av1DigitalGpuBorder)
+                            filterGraph=DigitalGpuBorderPicture(info,digitalHookName,filmBorder.ExpandGeometry==null);
                         else if(!av1GpuLut)
                         {
                             if(filmBorder.ExpandGeometry!=null)
@@ -727,7 +726,7 @@ namespace FilmGrainStudioPreview
             if(hdrOrdinaryStream)request.ExecutionNotice+=Environment.NewLine+(hdrOrdinaryClock?"[NVENC HDR10 cadence] ordinary SOURCE/KEEP: demux time base and passthrough; original video-only origin normalization and final A/V clock binding retained.":"[NVENC HDR10 cadence] ISO non100% uses the existing nominal-FPS model-inspect fallback and retains legacy CFR; variable source cadence is not preserved by this combination. This combination is outside the R7 cadence fix.");
             HdrColorProcessingCore.Notice(request,info,state,hdrPreserve);
             if(grainEnabled&&proceduralGrain){
-                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+(digitalDirect?(hdrToSdr?"HDR -> SDR / ":"")+"GPU / P010 / "+(filmBorder==null?"Vulkan -> CUDA":av1DigitalGpuExpand?"Vulkan grain -> GPU Expand -> CUDA":"Vulkan -> P010 readback -> CPU border -> NVENC")+" / AV1 IVF"+(digitalGpuLut?"; GPU Normalized LUT -> CPU 8-bit quantization -> GPU grain":digitalLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+(digitalReason.Length==0?"existing combined graph retained":digitalReason));
+                request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+(digitalDirect?(hdrToSdr?"HDR -> SDR / ":"")+"GPU / P010 / "+(filmBorder==null?"Vulkan -> CUDA":av1DigitalGpuBorder?(filmBorder.ExpandGeometry==null?"Vulkan grain -> GPU Classic Overlay -> CUDA":"Vulkan grain -> GPU Expand -> CUDA"):"Vulkan -> P010 readback -> CPU border -> NVENC")+" / AV1 IVF"+(digitalGpuLut?"; GPU Normalized LUT -> CPU 8-bit quantization -> GPU grain":digitalLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+(digitalReason.Length==0?"existing combined graph retained":digitalReason));
                 if(digitalDirect&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             }
             if(av1GpuLut)
@@ -815,6 +814,38 @@ namespace FilmGrainStudioPreview
             if(border!=null&&!FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))return false;
             if(!FilmBorderEncodingCore.ConfigureExpand(border,frame,resize,info,"AV1",out reason))return false;
             return NormalizedLutBorderEligible(converted?G05dDigitalGrainCore.SdrMedia(info):info,border);
+        }
+
+        private static bool DigitalGpuBorderGeometry(MediaProbeInfo info,CinematicFramePlan frame,ResizePlan resize,FilmBorderEncodingCore.Plan border)
+        {
+            return border!=null&&!info.IsHdr&&!info.IsInterlaced&&!resize.Enabled&&frame.Filter.Length==0&&
+                G04cLutCore.MediaEligible(info)&&G04cLutCore.RangeCode(info)=="tv"&&NormalizedLutBorderEligible(info,border);
+        }
+
+        // Read-only editor hint for the same plain Digital Grain border picture.
+        internal static bool DigitalGpuBorderHint(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize)
+        {
+            if(Get(state,"FG_MODE")!="AV1"||!SharedGrainCore.IsEnabled(state)||SharedGrainCore.Engine(state)!="PROCEDURAL"||
+                Get(state,"FG_SVP_INTERPOLATE")=="1"||Get(state,"FG_SUBTITLE")=="1"||Get(state,"FG_LUT_PATH")!=""||
+                ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive||Get(state,"FG_COLOR_ENABLED")=="1")return false;
+            FilmBorderEncodingCore.Plan border;string why;
+            if(!FilmBorderEncodingCore.TryCreate(root,info,state,false,false,out border,out why)||border==null||
+                !FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight)||
+                !FilmBorderEncodingCore.ConfigureExpand(border,frame,resize,info,"AV1",out why)||
+                !DigitalGpuBorderGeometry(info,frame,resize,border))return false;
+            var pictureState=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+            pictureState["FG_FILM_BORDER_MODE"]="OFF";pictureState["FG_"+FilmBorderExpandCanvasCore.ThicknessKey]="0";
+            return G05dDigitalGrainCore.RouteReasonForSource(info,caps,pictureState,frame,resize,null)=="";
+        }
+
+        private static string DigitalGpuBorderPicture(MediaProbeInfo info,string hook,bool classic)
+        {
+            string graph=G05dDigitalGrainCore.ExpandPicture(G04cLutCore.SignalFor(info)+",",hook);
+            if(!classic)return graph;
+            const string upload=",hwupload,libplacebo=";
+            if(graph.IndexOf(upload,StringComparison.Ordinal)<0||graph.IndexOf(upload,StringComparison.Ordinal)!=graph.LastIndexOf(upload,StringComparison.Ordinal))
+                throw new InvalidOperationException("AV1 Digital Grain source clock boundary changed");
+            return graph.Replace(upload,",setpts=PTS-STARTPTS,split=2[fgsfilm_gpu_src][fgsfilm_clock_src];[fgsfilm_gpu_src]hwupload,libplacebo=");
         }
 
         private static string NormalizedLutPicture(string name,MediaProbeInfo info,string prefix,bool classic)

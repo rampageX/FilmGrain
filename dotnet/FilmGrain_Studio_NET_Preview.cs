@@ -2292,7 +2292,7 @@ namespace FilmGrainStudioPreview
                     CinematicFramePlan frame; ResizePlan resize;
                     if(media!=null&&state!=null&&CinematicFrameCore.TryBuild(media,state,out frame,out error)&&
                         ResizeCore.TryBuild(media,state,frame,out resize,out error,!HdrColorProcessingCore.NvencToSdr(media,state)&&media.IsHdr))
-                        reason=G05dDigitalGrainCore.RouteReason(media,hardwareCaps,state,frame,resize);
+                        reason=NativeAv1Core.DigitalGpuBorderHint(appRoot,media,hardwareCaps,state,frame,resize)?"":G05dDigitalGrainCore.RouteReason(media,hardwareCaps,state,frame,resize);
                 }catch(InvalidOperationException){}catch(ArgumentException){}catch(IOException){}
                 string text=reason==""?UiText("Digital Grain · GPU → CUDA 直通","Digital Grain · GPU → CUDA direct"):
                     UiText("Digital Grain · 常规 CPU 路线","Digital Grain · standard CPU route")+" · "+reason;

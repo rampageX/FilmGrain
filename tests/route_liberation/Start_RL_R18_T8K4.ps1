@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest,[switch]$S4GpuOnly,[switch]$S4PqOverlayOnly,[switch]$Av1DigitalExpand)
+﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest,[switch]$S4GpuOnly,[switch]$S4PqOverlayOnly,[switch]$Av1DigitalExpand,[switch]$Av1DigitalOverlay)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -69,8 +69,8 @@ function Resolve-Asset([string]$Key,[string]$Explicit,[string[]]$Defaults,[scrip
     }finally{$d.Dispose()}
 }
 if($S4PqOverlayOnly){$S4GpuOnly=$true}
-$candidateName=if($Av1DigitalExpand){'FilmGrain_Studio_AV1_Digital_Expand_W4M8.exe'}elseif($S4GpuOnly){'FilmGrain_Studio_RL_R18_S4_T8K4.exe'}else{'FilmGrain_Studio_RL_R18_T8K4.exe'}
-$proofName=if($Av1DigitalExpand){'AV1_Digital_Expand_CI_PROOF.txt'}elseif($S4GpuOnly){'RL_R18_S4_CI_PROOF.txt'}else{'RL_R18_CI_PROOF.txt'}
+$candidateName=if($Av1DigitalOverlay){'FilmGrain_Studio_AV1_Digital_Overlay_Q7M4.exe'}elseif($Av1DigitalExpand){'FilmGrain_Studio_AV1_Digital_Expand_W4M8.exe'}elseif($S4GpuOnly){'FilmGrain_Studio_RL_R18_S4_T8K4.exe'}else{'FilmGrain_Studio_RL_R18_T8K4.exe'}
+$proofName=if($Av1DigitalOverlay){'AV1_Digital_Overlay_CI_PROOF.txt'}elseif($Av1DigitalExpand){'AV1_Digital_Expand_CI_PROOF.txt'}elseif($S4GpuOnly){'RL_R18_S4_CI_PROOF.txt'}else{'RL_R18_CI_PROOF.txt'}
 $candidate=Join-Path $here $candidateName
 $proof=Join-Path $here $proofName
 $expected=[string]((Get-Content -LiteralPath $proof | Where-Object {$_ -like 'ExecutableSHA256=*'}) -replace '^ExecutableSHA256=','')
@@ -117,10 +117,11 @@ $argv=@($runner,'--candidate',$candidate,'--ffmpeg',$ffmpeg,'--out',$out,'--proo
 if($S4GpuOnly){$argv+=@('--s4-gpu-only')}
 if($S4PqOverlayOnly){$argv+=@('--s4-pq-overlay-only')}
 if($Av1DigitalExpand){$argv+=@('--av1-digital-expand')}
+if($Av1DigitalOverlay){$argv+=@('--av1-digital-overlay')}
 $videoEnv=@{}
 $requiredKinds=@('sdr','pq','hlg')
 if($S4PqOverlayOnly){$requiredKinds=@('pq')}
-if($Av1DigitalExpand){$requiredKinds=@()}
+if($Av1DigitalExpand -or $Av1DigitalOverlay){$requiredKinds=@()}
 foreach($kind in $requiredKinds){
     $varName='FGS_R18_'+$kind.ToUpperInvariant()
     $videoEnv[$varName]=[Environment]::GetEnvironmentVariable($varName,'Process')
@@ -131,7 +132,7 @@ foreach($kind in $requiredKinds){
         [Environment]::SetEnvironmentVariable($varName,$selected,'Process')
     }catch{Write-Warning ($kind+' source unavailable; independent groups continue.')}
 }
-if(-not $S4PqOverlayOnly -and -not $Av1DigitalExpand){
+if(-not $S4PqOverlayOnly -and -not $Av1DigitalExpand -and -not $Av1DigitalOverlay){
     try{
         $gravAsset=Resolve-Asset -Key 'grav1synth.exe' -Explicit $Grav -Defaults @('E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe') -Check {Test-Path -LiteralPath $args[0] -PathType Leaf} -Title 'Select grav1synth.exe' -Filter 'grav1synth|grav1synth.exe' -Initial 'E:\EnCoder\FFMpeg\grav1synth'
         $argv+=@('--grav',$gravAsset)
