@@ -220,6 +220,11 @@ jobs:
             $expected = '97f59a3078d3b96d37a9867ee15a83d199460f13'
             git merge-base --is-ancestor 5401f00a12f4f292b69fa0691b9dfc955dcd210f $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R22g production commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.1.19') {
+            $ref = 'heads/test/ui-polish-v5.1.18'
+            $expected = '4782dd6e79ab59eff188b05e6177a24b9a322cdc'
+            git merge-base --is-ancestor 8cf3c3cc13730f65bf8732fb3feba57d703c913c $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted LUT UI commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
