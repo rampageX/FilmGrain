@@ -107,8 +107,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.1.22";
-        internal const string FileReleaseVersion = "5.1.22.0";
+        internal const string ReleaseVersion = "5.1.23";
+        internal const string FileReleaseVersion = "5.1.23.0";
         internal const string BuildLabel = "Stable";
         [STAThread]
         private static void Main(string[] args)
@@ -4982,13 +4982,15 @@ namespace FilmGrainStudioPreview
             }catch {lutTypeSignature="";selectedLutIsCompound=false;selectedLutIsCanonical=null;}
             bool direct=false;
             if(hasLut&&!selectedLutIsCompound&&IsHandleCreated&&!restoringFileEditor&&
-                IsLutEffectEnabled()&&!IsGrainEnabled()&&cmbCodec!=null&&cmbCodec.SelectedIndex==1&&hardwareCapsReady&&
+                IsLutEffectEnabled()&&cmbCodec!=null&&(cmbCodec.SelectedIndex==0||cmbCodec.SelectedIndex==1&&!IsGrainEnabled())&&hardwareCapsReady&&
                 config.Get(G04cLutCore.ConfigKey)=="GPU"&&(listFiles==null||listFiles.SelectedItems.Count<=1))
             {
                 try {
                     string error;
                     var state=BuildBridgeEnvironment(out error);
-                    if(state!=null&&(G04cLutCore.StandaloneTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state)||
+                    if(state!=null&&(cmbCodec.SelectedIndex==0?
+                        NativeAv1Core.NormalizedLutPictureEligible(appRoot,GetSelectedMediaInfo(),hardwareCaps,state):
+                        G04cLutCore.StandaloneTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state)||
                         G04cLutCore.HdrSdrAiTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state))) {
                         if(!selectedLutIsCanonical.HasValue) {
                             string canonical;
@@ -5034,7 +5036,8 @@ namespace FilmGrainStudioPreview
                         frucNormalizedPreview=G02cFrucPlateCore.GpuLutHintEligible(media,hardwareCaps,previewState,pw,ph,frame,resize);
                 }
             }
-            bool normalizedPreview=previewState!=null&&(G04cLutCore.RouteEligible(media,hardwareCaps,previewState)||hdrNormalizedPreview||frucNormalizedPreview)&&
+            bool normalizedPreview=previewState!=null&&(G04cLutCore.RouteEligible(media,hardwareCaps,previewState)||hdrNormalizedPreview||frucNormalizedPreview||
+                NativeAv1Core.NormalizedLutPictureEligible(appRoot,media,hardwareCaps,previewState))&&
                 G04cLutCore.WantsGpu(previewState)&&G04cLutCore.TryCanonicalCube(selectedLutPath,100,out canonical);
             using(var window=new NativeLutStrengthPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),selectedLutPath,video,lang.Code,media,hdrPreview,config.Get("TONE_MAP_ALGO"),config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO"))),normalizedPreview)) {
                 AttachOwnedTheme(window,this,log);window.ShowDialog(this);

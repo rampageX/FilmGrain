@@ -1422,13 +1422,218 @@ public static class RouteRuntimeAdapter {
     // A resource budget, not a production input qualification.
     static bool RuntimeSampleDurationAllowed(string route,double seconds){
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&
-            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate"||R23HdrAi(route)||route==HdrSdrAiRoute||route==HdrSdrAiLutRoute||route==HdrSdrAiGpuLutRoute||route==HdrSdrAiGpuPlateRoute||route==HdrSdrAiGpuExpandRoute)||seconds<=(route=="r14-pal-bob"?60.0:12.0));
+            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate"||R23HdrAi(route)||route==HdrSdrAiRoute||route==HdrSdrAiLutRoute||route==HdrSdrAiGpuLutRoute||route==HdrSdrAiGpuPlateRoute||route==HdrSdrAiGpuExpandRoute||route.StartsWith("r28-",StringComparison.Ordinal))||seconds<=(route=="r14-pal-bob"?60.0:12.0));
     }
     static bool R22HlgOverlay(string route){return route=="hdr-hlg-pc-overlay"||route=="hdr-hlg-tv-overlay";}
     static bool R21HdrOverlay(string route){return route=="hdr-pc-overlay"||route=="hdr-tv-overlay"||R22HlgOverlay(route);}
     static bool R21AiOverlay(string route){return route=="r21-ai-pc-overlay"||route=="r21-ai-tv-overlay";}
     static bool UsesR01HdrConvertObserver(string route)
     { return route=="hdr-direct"||route=="hdr-existing"||R21HdrOverlay(route); }
+
+    // Use the actual production CUBE parser; no duplicate parser in PowerShell.
+    public static bool R28CanonicalLut(string exe,string path){
+        asm=Assembly.LoadFrom(exe);
+        object[] args={path,75,""};
+        return (bool)Static("G04cLutCore","TryCanonicalCube",3).Invoke(null,args);
+    }
+    static void ConfigureR28Snapshot(object snapshot,string route){
+        bool hdr=route.StartsWith("r28-pq-")||route.StartsWith("r28-hlg-");
+        bool expand=route.Contains("-expand"),overlay=route.Contains("-overlay");
+        Set(snapshot,"Mode","AV1");Set(snapshot,"Av1",true);
+        Set(snapshot,"GrainEnabled",route.EndsWith("-native"));Set(snapshot,"GrainMode",0);
+        Set(snapshot,"FilmBorderMode",overlay||expand?"CLASSIC_WEAVE":"OFF");
+        Set(snapshot,"FilmBorderExpandPx",expand?Convert.ToString(T("FilmBorderExpandCanvasCore").GetField("DefaultThickness",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public).GetRawConstantValue(),CultureInfo.InvariantCulture):"0");
+        Set(snapshot,"Container",expand?"MP4":"MKV");Set(snapshot,"NvencRateControl","VBR");
+        // Q6F8 L3: the VP9 SDR source has Opus audio. MP4 SMART retains
+        // compatible tracks and converts Opus to AAC via the production policy.
+        if(route=="r28-sdr-lut-expand-native")Set(snapshot,"AudioMode","SMART");
+        Set(snapshot,"HdrPolicy",hdr?"SDR":"PRESERVE");Set(snapshot,"TonemapAlgo","spline");
+        Set(snapshot,"SvpInterpolate",route.Contains("-ai-"));
+        Set(snapshot,"InterpolationEngine",route.Contains("-ai-")?"NVENC_AI":"SVP");
+        Set(snapshot,"InterpolationTargetFps","2x");
+    }
+    static void ConfigureR28State(IDictionary<string,string> state,string route,string nvencDir){
+        state["FG_LUT_PROCESSING_MODE"]="GPU";
+        if(route.Contains("-resize")){state["FG_RESIZE_MODE"]="720";state["FG_RESIZE_ALGORITHM"]="LANCZOS";}
+        if(route.Contains("-ai-")){
+            state["FG_NVENC_DIR"]=nvencDir??"";
+            state["FG_NVENC_VFG_HDR10"]="0";
+        }
+    }
+    static void LogR28Admission(object media,object caps,IDictionary<string,string> state,string lut){
+        Console.WriteLine("[RL R28] LUT="+lut);
+        foreach(string k in new[]{"Width","Height","AvgFrameRate","Duration","PixelFormat","FieldOrder","ColorRange","ColorSpace","ColorPrimaries","ColorTransfer","SampleAspectRatio"})
+            Console.WriteLine("[RL R28] media "+k+"="+Read(media,k));
+        foreach(var kv in state)if(kv.Key.StartsWith("FG_")&&!kv.Key.Contains("PROXY")&&!kv.Key.Contains("TOKEN")&&!kv.Key.Contains("PASSWORD"))
+            Console.WriteLine("[RL R28] state "+kv.Key+"="+kv.Value);
+        Console.WriteLine("[RL R28] normalized LUT admission="+Static("NativeAv1Core","NormalizedLutRejection",3).Invoke(null,new object[]{media,caps,state}));
+    }
+
+    static void R28Av1LutContract(){
+        string root=Path.Combine(Path.GetTempPath(),"FGS R28 & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try{
+            string input=Path.Combine(root,"input.mp4"),lut=Path.Combine(root,"identity.cube");
+            File.WriteAllText(input,"contract only");
+            File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root+"\r\nGRAV1SYNTH="+Path.Combine(root,"grav1synth.exe")+"\r\n");
+            File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
+            File.WriteAllText(Path.Combine(root,"grav1synth.exe"),"contract only");
+            using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
+                var cp=new System.CodeDom.Compiler.CompilerParameters();
+                cp.GenerateExecutable=true;cp.GenerateInMemory=false;cp.OutputAssembly=Path.Combine(root,"ffmpeg.exe");
+                var result=provider.CompileAssemblyFromSource(cp,"using System; public static class FakeFfmpeg { public static int Main(string[] a) { int v=Array.IndexOf(a,\"-vf\"); if(v<0||v+1>=a.Length||Array.IndexOf(a,\"lavfi\")<0||Array.IndexOf(a,\"null\")<0)return 1; return a[v+1].StartsWith(\"format=gbrp16le,lut3d=file=\")||a[v+1].Contains(\"libplacebo=w=128:h=128\")?0:1; } }");
+                HdrRequire(!result.Errors.HasErrors,"R28 isolated plan-only FFmpeg fixture compile");
+            }
+            object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+            Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24000/1001");Set(m,"Duration","8");Set(m,"SampleAspectRatio","1:1");Set(m,"FieldOrder","");
+            Set(caps,"Ready",true);Set(caps,"Av1Available",true);Set(caps,"VulkanP010CudaHevcAvailable",true);Set(caps,"GpuName","NVIDIA GeForce RTX 4080");
+            var s=new Dictionary<string,string>{{"FG_MODE","AV1"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_AV1_GRAIN_MODE","PRESET"},{"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},{"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","PRESERVE"},{"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"},{"FG_LUT_PATH",lut},{"FG_LUT_STRENGTH","75"},{"FG_LUT_PROCESSING_MODE","GPU"}};
+            foreach(string route in new[]{"tv","pc","unknown","overlay","expand","pc-expand","native","resize","cpu","no-interop"}){
+                bool full=route.StartsWith("pc"),unknown=route=="unknown",overlay=route=="overlay",expand=route.EndsWith("expand"),native=route=="native";
+                Set(m,"ColorRange",unknown?"unknown":full?"pc":"tv");
+                foreach(string tag in new[]{"ColorSpace","ColorPrimaries","ColorTransfer"})Set(m,tag,unknown?"unknown":"bt709");
+                Set(m,"PixelFormat",full?"yuv420p10le":"yuv420p");
+                Set(caps,"VulkanP010CudaHevcAvailable",route!="no-interop");
+                s["FG_LUT_PROCESSING_MODE"]=route=="cpu"?"CPU":"GPU";
+                s["FG_FILM_BORDER_MODE"]=overlay||expand?"CLASSIC_WEAVE":"OFF";
+                s["FG_FILM_BORDER_EXPAND_PX"]=expand?"48":"0";
+                s["FG_GRAIN_ENABLED"]=native?"1":"0";
+                s["FG_RESIZE_MODE"]=route=="resize"?"720":"OFF";
+                object[] p={root,input,m,s,caps,null,""};
+                HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,p),"R28 "+route+" prepare: "+p[6]);
+                object req=Read(p[5],"ExecutionRequest");
+                try{
+                    var av=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+                    string graph=av[av.IndexOf("-filter_complex")+1];
+                    string name=Path.GetFileName(((IList<string>)Read(req,"OutputFiles"))[0]);
+                    bool gpu=route!="cpu"&&route!="no-interop";
+                    HdrRequire(av.Contains("av1_nvenc")&&av.Contains("ivf"),"R28 AV1 IVF boundary");
+                    HdrRequire(graph.Contains("lut_type=normalized")==gpu&&graph.Contains("hwupload=derive_device=cuda")==gpu&&av.Contains("-pix_fmt")!=gpu,"R28 actual LUT transport "+route+": "+graph);
+                    HdrRequire(name.Contains("_75_G")==gpu,"R28 actual LUT naming "+name);
+                    if(gpu){
+                        HdrRequire(graph.Contains(full?"range=full":"range=limited")&&av[av.IndexOf("-color_range")+1]==(full?"pc":"tv"),"R28 signal "+route);
+                        if(route!="resize")HdrRequire(!graph.Contains("hwdownload"),"R28 unexpected readback "+route);
+                        if(overlay)HdrRequire(graph.Contains("[fgsfilm_clock_src]")&&graph.Contains("[fgsfilm_gpu_video]"),"R28 source-clocked overlay");
+                        if(expand)HdrRequire(graph.Contains("[fgsfilm_gpu_video]")&&!graph.Contains("[fgs_expand_input]"),"R28 GPU expand");
+                        if(route=="resize")HdrRequire(graph.IndexOf("libplacebo=w=",StringComparison.Ordinal)<graph.IndexOf("lut_type=normalized",StringComparison.Ordinal),"R28 resize before LUT");
+                    }
+                    HdrRequire(((IList)Read(req,"DirectStages")).Count==(native?3:2),"R28 IVF/grain/remux stage count "+route);
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+            }
+            // R28b uses the very same production planner and fixture. Test ordinary
+            // merged conversion and the actual NVEncC producer binding separately.
+            Set(caps,"VulkanP010CudaHevcAvailable",true);
+            Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");
+            Set(m,"PixelFormat","yuv420p10le");
+            s["FG_HDR_POLICY"]="SDR";s["FG_TONEMAP_ALGO"]="spline";s["FG_LUT_PROCESSING_MODE"]="GPU";
+            s["FG_RESIZE_MODE"]="OFF";s["FG_GRAIN_ENABLED"]="0";
+            s["FG_NVENC_DIR"]=root;s["FG_NVENC_GPU_NAME"]="NVIDIA GeForce RTX 4080";
+            s["FG_NVENC_DEVICES"]="DeviceId #0: NVIDIA GeForce RTX 4080 (PCI Bus ID: 01:00.0)";
+            s["FG_NVENC_SOURCE_FPS"]="24000/1001";s["FG_NVENC_VFG_HDR10"]="0";
+            foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
+                Set(m,"ColorTransfer",transfer);
+                foreach(string range in new[]{"tv","pc"}){
+                    Set(m,"ColorRange",range);
+                    foreach(string route in new[]{"ordinary","overlay","expand","ai","ai-overlay","ai-overlay-native"}){
+                        bool ai=route.StartsWith("ai"),overlay=route.Contains("overlay"),expand=route=="expand",native=route.EndsWith("-native");
+                        s["FG_GRAIN_ENABLED"]=native?"1":"0";s["FG_SVP_INTERPOLATE"]=ai?"1":"0";
+                        s["FG_INTERPOLATION_ENGINE"]=ai?"NVENC_AI":"";s["FG_INTERPOLATION_TARGET_FPS"]="2x";
+                        s["FG_FILM_BORDER_MODE"]=overlay||expand?"CLASSIC_WEAVE":"OFF";s["FG_FILM_BORDER_EXPAND_PX"]=expand?"48":"0";
+                        object[] p={root,input,m,s,caps,null,""};
+                        HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,p),"R28b "+transfer+" "+range+" "+route+": "+p[6]);
+                        object req=Read(p[5],"ExecutionRequest");
+                        try{
+                            var av=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+                            string graph=av[av.IndexOf("-filter_complex")+1];
+                            HdrRequire(av.Contains("av1_nvenc")&&av.Contains("ivf")&&graph.Contains("lut_type=normalized")&&
+                                graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload")&&!av.Contains("-pix_fmt")&&
+                                av[av.IndexOf("-color_trc")+1]=="bt709"&&av[av.IndexOf("-color_range")+1]=="tv","R28b SDR GPU picture boundary "+route);
+                            var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                            HdrRequire(stages.Count==(ai?3:2)+(native?1:0),"R28b AV1 stages "+route);
+                            HdrRequire(((string)Read(stages[stages.Count-1],"StageText")).StartsWith("AV1 container remux"),"R28b original source mux");
+                            if(ai){
+                                var tone=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[0],"DirectArguments")});
+                                var prod=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[1],"PipeProducerArguments")});
+                                HdrRequire(tone[tone.Count-1]==prod[prod.IndexOf("-i")+1]&&prod.Contains("--vpp-nvvfx-framegen")&&
+                                    prod[prod.IndexOf("--output-depth")+1]=="8"&&prod[prod.IndexOf("--output-format")+1]=="nut","R28b verified seekable SDR workfile and AI NUT");
+                                ((Delegate)Read(stages[1],"PreparedObserver")).DynamicInvoke();
+                                var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[1],"DirectArguments")});
+                                HdrRequire(actual[actual.IndexOf("-f")+1]=="nut"&&actual[actual.IndexOf("-i")+1]=="pipe:0"&&!actual.Contains(input),"R28b actual AV1 NUT-only video encode");
+                            }else{
+                                var merged=(List<string>)Static("SharedHdrPreprocessCore","MergeEncodeArguments",7).Invoke(null,new object[]{av,new[]{"-vf","null"},true,0.0,0.0,"NVIDIA GeForce RTX 4080",true});
+                                HdrRequire(merged[merged.IndexOf("-init_hw_device")+1].Contains("disable_multiplane=1"),"R28b merged AV1 device flags");
+                            }
+                            if(overlay)HdrRequire(graph.Contains("[fgsfilm_clock_src]")&&graph.Contains("[fgsfilm_gpu_video]"),"R28b picture PTS driven overlay");
+                            if(native)HdrRequire(((string)Read(stages[stages.Count-2],"StageText")).Contains("AV1 Film Grain metadata"),"R28b post-encode metadata grain");
+                        }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+                    }
+                }
+            }
+            // Reproduce the actual runtime adapter state, including missing field order
+            // and the same measured-source rates. A handwritten dictionary alone
+            // cannot prove that the WinForms/CLI environment snapshot reaches R28.
+            string nonIdentity=Path.Combine(root,"R28_reference.cube");
+            File.WriteAllText(nonIdentity,"LUT_3D_SIZE 2\n0.04 0.02 0.03\n0.96 0.02 0.03\n0.04 0.96 0.03\n0.96 0.96 0.03\n0.04 0.02 0.93\n0.96 0.02 0.93\n0.04 0.96 0.93\n0.96 0.96 0.93\n");
+            string invalid=Path.Combine(root,"unsupported.cube");
+            File.WriteAllText(invalid,File.ReadAllText(nonIdentity).Replace("0.96 0.02 0.03","1.01 0.02 0.03"));
+            object[] lutProbe={nonIdentity,75,""};
+            HdrRequire((bool)Static("G04cLutCore","TryCanonicalCube",3).Invoke(null,lutProbe),"R28 non-identity reference LUT must qualify");
+            lutProbe=new object[]{invalid,75,""};
+            HdrRequire(!(bool)Static("G04cLutCore","TryCanonicalCube",3).Invoke(null,lutProbe),"R28 out-of-domain LUT must not qualify");
+            foreach(string route in new[]{"r28-sdr-lut","r28-sdr-lut-overlay","r28-sdr-lut-resize","r28-sdr-lut-expand-native","r28-pq-lut","r28-pq-lut-expand","r28-hlg-lut-overlay","r28-pq-ai-lut-overlay","r28-pq-ai-lut-overlay-native","r28-hlg-ai-lut"}){
+                bool isHdr=!route.StartsWith("r28-sdr-"),pq=route.StartsWith("r28-pq-");
+                Set(m,"ColorSpace",isHdr?"bt2020nc":"bt709");Set(m,"ColorPrimaries",isHdr?"bt2020":"bt709");
+                Set(m,"ColorTransfer",isHdr?(pq?"smpte2084":"arib-std-b67"):"bt709");Set(m,"ColorRange","tv");
+                Set(m,"PixelFormat",isHdr?"yuv420p10le":"yuv420p");
+                Set(m,"FieldOrder",pq?"":"progressive");Set(m,"AvgFrameRate",pq?"19001/317":isHdr?"50/1":"24000/1001");
+                object snap=New("BridgeEnvironmentSnapshot");
+                Set(snap,"Speed","FAST");Set(snap,"BitrateMode","MANUAL");Set(snap,"Bitrate",20000L);
+                Set(snap,"FpsMode","SOURCE");Set(snap,"AudioMode","COPY");Set(snap,"Deinterlace","OFF");Set(snap,"HevcSpatialAq","8");
+                Set(snap,"LutEnabled",true);Set(snap,"LutPath",nonIdentity);Set(snap,"LutStrength",75);
+                ConfigureR28Snapshot(snap,route);
+                var actualState=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snap});
+                ConfigureR28State(actualState,route,root);
+                bool opusRetry=route=="r28-sdr-lut-expand-native";
+                if(opusRetry){
+                    Set(m,"HasAudio",true);Set(m,"AudioCodec","opus");Set(m,"AudioBitRate","128000");Set(m,"Channels",2);Set(m,"SampleRate","48000");
+                    HdrRequire(actualState["FG_AUDIO_MODE"]=="SMART","R28 Opus MP4 must use SMART");
+                }
+                actualState["FG_NVENC_GPU_NAME"]="NVIDIA GeForce RTX 4080";
+                actualState["FG_NVENC_DEVICES"]="DeviceId #0: NVIDIA GeForce RTX 4080 (PCI Bus ID: 01:00.0)";
+                actualState["FG_NVENC_SOURCE_FPS"]=(string)Read(m,"AvgFrameRate");
+                HdrRequire((string)Static("NativeAv1Core","NormalizedLutRejection",3).Invoke(null,new object[]{m,caps,actualState})=="","R28 actual snapshot admission "+route);
+                HdrRequire((bool)Static("NativeAv1Core","NormalizedLutPictureEligible",4).Invoke(null,new object[]{root,m,caps,actualState}),"R28 read-only GUI route admission "+route);
+                object[] actualPlan={root,input,m,actualState,caps,null,""};
+                HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,actualPlan),"R28 actual snapshot prepare "+route+": "+actualPlan[6]);
+                object actualRequest=Read(actualPlan[5],"ExecutionRequest");
+                try{
+                    var av=(IList<string>)Read(actualRequest,"PixelGrainEncodeArguments");
+                    string graph=av[av.IndexOf("-filter_complex")+1];
+                    HdrRequire(graph.Contains("lut_type=normalized")&&graph.Contains("hwupload=derive_device=cuda")&&!av.Contains("-pix_fmt"),"R28 actual snapshot graph "+route+": "+graph);
+                    HdrRequire(Path.GetFileName(((IList<string>)Read(actualRequest,"OutputFiles"))[0]).Contains("_75_G"),"R28 actual snapshot GPU naming");
+                    if(opusRetry){
+                        var stages=new List<object>();foreach(object st in (IEnumerable)Read(actualRequest,"DirectStages"))stages.Add(st);
+                        var mux=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stages[stages.Count-1],"DirectArguments")});
+                        int ac=mux.IndexOf("-c:a:0");
+                        HdrRequire(ac>=0&&ac+1<mux.Count&&mux[ac+1]=="aac","R28 actual MP4 SMART Opus -> AAC remux");
+                    }
+                }finally{
+                    Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{actualRequest});
+                    if(opusRetry){Set(m,"HasAudio",false);Set(m,"AudioCodec","");Set(m,"AudioBitRate","");Set(m,"Channels",0);Set(m,"SampleRate","");}
+                }
+            }
+            // Restore the previous HDR AI case before testing unsupported routes.
+            Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");Set(m,"ColorTransfer","arib-std-b67");Set(m,"ColorRange","pc");Set(m,"PixelFormat","yuv420p10le");Set(m,"AvgFrameRate","24000/1001");
+            s["FG_FILM_BORDER_EXPAND_PX"]="48";s["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";
+            object[] reject={root,input,m,s,caps,null,""};
+            HdrRequire(!(bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,reject),"R28b unqualified temporal Expand must stay closed");
+            s["FG_FILM_BORDER_EXPAND_PX"]="0";s["FG_LUT_PROCESSING_MODE"]="CPU";
+            reject=new object[]{root,input,m,s,caps,null,""};
+            HdrRequire(!(bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,reject),"R28b explicit CPU AI border must stay closed");
+        }finally{Directory.Delete(root,true);}
+        Console.WriteLine("PASS R28 AV1 SDR and HDR-to-SDR normalized LUT production plans (GPU NOT_RUN)");
+    }
 
     public static void SelfTest(string exe){
         HdrRequire(UsesR01HdrConvertObserver("hdr-direct")&&UsesR01HdrConvertObserver("hdr-existing")&&
@@ -1484,6 +1689,7 @@ public static class RouteRuntimeAdapter {
         HdrPolicyContract();
         BorderSdrContract(exe);
         ExpandSdrContract(exe);
+        R28Av1LutContract();
         VfgRangeContract();
         BorderHdrRangeContract(exe);
         BorderSdrAiRangeContract(exe);
@@ -3056,10 +3262,12 @@ public static class RouteRuntimeAdapter {
         string output=Path.Combine(root,"output"), temp=Path.Combine(root,"temp");
         Directory.CreateDirectory(output);Directory.CreateDirectory(temp);
         bool r18=expectRoute.StartsWith("r18-",StringComparison.Ordinal),r18Gpu=r18&&!expectRoute.EndsWith("-digital")&&!expectRoute.EndsWith("-fgsim")&&!expectRoute.Contains("-convert-");
+        bool r28=expectRoute.StartsWith("r28-",StringComparison.Ordinal),r28Ai=r28&&expectRoute.Contains("-ai-"),r28Hdr=r28&&(expectRoute.StartsWith("r28-pq-")||expectRoute.StartsWith("r28-hlg-")),r28Overlay=r28&&expectRoute.Contains("-overlay"),r28Expand=r28&&expectRoute.Contains("-expand"),r28Native=r28&&expectRoute.EndsWith("-native"),r28Resize=r28&&expectRoute.Contains("-resize");
+        if(r28&&(String.IsNullOrEmpty(lut)||!String.IsNullOrEmpty(plate)))throw new ArgumentException("R28 requires LUT, no Grain Plate");
         string ini=Path.Combine(root,"FilmGrain_Config.ini");
         if(File.Exists(ini))throw new IOException("Use a fresh isolated test root");
-        string grav=r18?(Environment.GetEnvironmentVariable("FGS_RL_R18_GRAV")??""):"";
-        File.WriteAllText(ini,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n"+(r18?"GRAV1SYNTH="+grav+"\r\n":""));
+        string grav=(r18||r28)?(Environment.GetEnvironmentVariable("FGS_RL_R18_GRAV")??""):"";
+        File.WriteAllText(ini,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n"+((r18||r28)?"GRAV1SYNTH="+grav+"\r\n":""));
         object media;
         using(var probe=(IDisposable)New("MediaProbeCore")){
             object report=WaitCore(probe,new object[]{input,ffprobe},90);
@@ -3120,11 +3328,11 @@ public static class RouteRuntimeAdapter {
         bool av1Grade=expectRoute.StartsWith("r04-av1-grade-")||expectRoute.StartsWith("r04-av1-hdr-grade-")||expectRoute.StartsWith("r04-av1-hdr-resize-grade-");
         bool gradeDigital=expectRoute=="r04-hevc-grade"||expectRoute=="r04-hdr-grade-fruc"||av1Grade;
         if(r04&&(!String.IsNullOrEmpty(plate)||gradeDigital==String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital asset mismatch");
-        bool hdr=hdrSdrAi||hdrAiPlate||hdrSvpPlate||r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||UsesR01HdrConvertObserver(expectRoute)||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
+        bool hdr=r28Hdr||hdrSdrAi||hdrAiPlate||hdrSvpPlate||r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||UsesR01HdrConvertObserver(expectRoute)||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         string gradeDefaults=gradeDigital&&!hdrDigital?SdrGradeDefaults(media):"";
         string gradeRange=gradeDigital&&!hdrDigital?SdrGradeRange(media):"tv";
-        if(hdr&&!hdrSdrAiLut&&!hdrAiPlate&&!hdrSvpPlate&&!r03&&!hdrDigital&&!r09&&!r10&&!r11&&!r12Mixed&&!r13Plate&&!r15Mixed&&!r15c&&!r15e&&!r15f&&!r15g&&!r15h&&!r15i&&!r15j&&!r15k&&!r15m&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
+        if(hdr&&!r28&&!hdrSdrAiLut&&!hdrAiPlate&&!hdrSvpPlate&&!r03&&!hdrDigital&&!r09&&!r10&&!r11&&!r12Mixed&&!r13Plate&&!r15Mixed&&!r15c&&!r15e&&!r15f&&!r15g&&!r15h&&!r15i&&!r15j&&!r15k&&!r15m&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
         if(r03&&(String.IsNullOrEmpty(plate)||String.IsNullOrEmpty(lut)))throw new ArgumentException("R03 grade requires both assets");
         object hw=New("HardwareCapabilityRequest");
         Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
@@ -3135,12 +3343,12 @@ public static class RouteRuntimeAdapter {
             object result=WaitCore(detector,new[]{hw},240);
             caps=Read(result,"Snapshot");
             Console.WriteLine(Read(caps,"Diagnostics"));
-            if(!(bool)Read(caps,"Ready")||!(bool)Read(caps,r18?"Av1Available":"HevcAvailable"))
-                throw new InvalidOperationException((r18?"AV1":"HEVC")+" hardware unavailable: "+Read(caps,"Error"));
+            if(!(bool)Read(caps,"Ready")||!(bool)Read(caps,(r18||r28)?"Av1Available":"HevcAvailable"))
+                throw new InvalidOperationException(((r18||r28)?"AV1":"HEVC")+" hardware unavailable: "+Read(caps,"Error"));
             Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
         }
-        if((r12||r17&&!hdrSdrAiLut||hdrSdrAiGpuLut||r18Gpu)&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("S4 Vulkan P010 CUDA interop probe failed; AV1 GPU border NOT_RUN");
-        if(r12Ai||aiPlate){
+        if((r12||r17&&!hdrSdrAiLut||hdrSdrAiGpuLut||r18Gpu||r28)&&!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("S4 Vulkan P010 CUDA interop probe failed; AV1 GPU border NOT_RUN");
+        if(r12Ai||aiPlate||r28Ai){
             string dir=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR")??"";
             string unavailable=(string)Static("NvencInterpolationCore","HardwareReason",2).Invoke(null,new object[]{"NVENC_AI",Read(caps,"GpuName")});
             if(unavailable.Length!=0)throw new InvalidOperationException("R12_CAPABILITY_NOT_RUN: "+unavailable);
@@ -3151,7 +3359,7 @@ public static class RouteRuntimeAdapter {
         }
         if(av1Digital&&!(bool)Read(caps,"Av1Available"))throw new InvalidOperationException("AV1 hardware capability absent; encoding NOT_RUN");
         if((h264Digital||r10H264)&&!(bool)Read(caps,"H264Available"))throw new InvalidOperationException("H264 capability absent; encoding NOT_RUN");
-        if(!r18&&(hdr||r04)&&(!r09||r09Plate)&&!r11Cpu){
+        if(!r18&&!r28&&(hdr||r04)&&(!r09||r09Plate)&&!r11Cpu){
             if(!(bool)Read(caps,"VulkanP010CudaHevcAvailable"))throw new InvalidOperationException("Real Vulkan P010 CUDA HEVC probe failed; encoding NOT_RUN");
             // Reference disables only the test object's positive interop qualification,
             // never forces a capability true or changes production settings.
@@ -3191,6 +3399,7 @@ public static class RouteRuntimeAdapter {
             Set(snapshot,"HdrPolicy",expectRoute.Contains("-convert-")?"SDR":"PRESERVE");
             Set(snapshot,"TonemapAlgo","hable");
         }
+        if(r28)ConfigureR28Snapshot(snapshot,expectRoute);
         var state=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snapshot});
         // Never use the live FGS configuration. No forced capability flags.
         if(r11){state["FG_FILM_BORDER_MODE"]="CLASSIC_STATIC";state["FG_FILM_BORDER_EXPAND_PX"]=r11Expand?"48":"0";}
@@ -3264,6 +3473,11 @@ public static class RouteRuntimeAdapter {
             if(aiPlate)state["FG_NVENC_DIR"]=Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR");
             if(hdrSvpPlate)state["FG_SVP_HDR_BACKEND"]="GPU16";
             if(r17Hwd)state["FG_GPU_DECODE"]="1";
+        }
+        if(r28){
+            ConfigureR28State(state,expectRoute,Environment.GetEnvironmentVariable("FGS_RL_R12_NVENC_DIR"));
+            LogR28Admission(media,caps,state,lut);
+            HdrRequire(R28CanonicalLut(exe,lut),"R28 selected CUBE failed the actual production normalized LUT parser");
         }
         if(hwdProduction)state["FG_GPU_DECODE"]="1";
         if(hwdD3dSelected){
@@ -3713,6 +3927,47 @@ public static class RouteRuntimeAdapter {
                     }
                 }));
             }
+            if(r28){
+                Console.WriteLine("[RL R28] PLAN="+Read(req,"ExecutionNotice"));
+                foreach(object st in (IEnumerable)Read(req,"DirectStages"))
+                    Console.WriteLine("[RL R28] planned stage="+Read(st,"StageText")+" "+Read(st,"DirectArguments"));
+                Action<IList<string>> check=delegate(IList<string> av){
+                    HdrRequire(av!=null,"R28 video argument list missing");
+                    Console.WriteLine("[RL R28] observed arguments: "+Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{av}));
+                    int gi=av.IndexOf("-filter_complex");
+                    HdrRequire(gi>=0&&gi+1<av.Count,"R28 graph missing");
+                    string g=av[gi+1];int lutAt=g.IndexOf("lut_type=normalized",StringComparison.Ordinal);
+                    HdrRequire(av.Contains("av1_nvenc")&&av.Contains("ivf")&&lutAt>=0&&!av.Contains("-pix_fmt")&&
+                        g.IndexOf("hwupload=derive_device=cuda",lutAt,StringComparison.Ordinal)>lutAt&&
+                        !g.Substring(lutAt).Contains("hwdownload"),"R28 AV1 normalized LUT to CUDA");
+                    HdrRequire(g.Contains("[fgsfilm_gpu_video]")== (r28Overlay||r28Expand),"R28 GPU border scope");
+                    if(r28Overlay)HdrRequire(g.Contains("[fgsfilm_clock_src]"),"R28 source clocked overlay");
+                    if(r28Expand)HdrRequire(!g.Contains("[fgs_expand_input]"),"R28 no CPU Expand");
+                    if(r28Hdr)HdrRequire(av[av.IndexOf("-color_trc")+1]=="bt709"&&av[av.IndexOf("-color_range")+1]=="tv","R28 converted SDR signal");
+                    if(r28Resize)HdrRequire(g.Contains("libplacebo=w="),"R28 resize stage");
+                };
+                check(args);
+                string name=Path.GetFileNameWithoutExtension(outputs[0]);
+                HdrRequire(name.Contains("_AV1_")&&name.Contains("_75_G")&&name.Contains("_GS_")==r28Native&&
+                    name.Contains("_FILMCLASSIC35")== (r28Overlay||r28Expand)&&name.Contains("_EXPNAT")==r28Expand,"R28 output name "+name);
+                var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+                HdrRequire(stages.Count==(r28Ai?3:2)+(r28Native?1:0),"R28 actual stage topology");
+                if(r28Native)HdrRequire(((string)Read(stages[stages.Count-2],"StageText")).Contains("AV1 Film Grain metadata"),"R28 metadata stage");
+                HdrRequire(((string)Read(stages[stages.Count-1],"StageText")).StartsWith("AV1 container remux"),"R28 original source remux");
+                object stage=stages[r28Ai?1:0];Action previous=(Action)Read(stage,"PreparedObserver");
+                Set(stage,"PreparedObserver",new Action(delegate{
+                    if(previous!=null)previous();
+                    string command=(string)Read(stage,"DirectArguments");
+                    Console.WriteLine("[RL R28] actual command: "+command);
+                    var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
+                    check(actual);
+                    if(r28Ai){
+                        HdrRequire(actual[actual.IndexOf("-f")+1]=="nut"&&actual[actual.IndexOf("-i")+1]=="pipe:0"&&!actual.Contains(input),"R28 AI NUT input");
+                        Console.WriteLine("[RL R28] actual producer: "+Read(stage,"PipeProducerArguments"));
+                    }
+                    Console.WriteLine("[RL R28] actual prepared graph PASS: "+expectRoute);
+                }));
+            }
             if(r18){
                 bool expand=expectRoute.Contains("-expand-"),native=expectRoute.EndsWith("-native");
                 Action<IList<string>> check=delegate(IList<string> command){
@@ -3878,7 +4133,7 @@ public static class RouteRuntimeAdapter {
                     Set(stage,"DirectArguments",Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{actual}));
                 }));
             }
-            if(args==null||!args.Contains(r10?R10Encoder(expectRoute):av1Digital||r18?"av1_nvenc":h264Digital?"h264_nvenc":"hevc_nvenc"))throw new InvalidOperationException("Production plan encoder differs");
+            if(args==null||!args.Contains(r10?R10Encoder(expectRoute):av1Digital||r18||r28?"av1_nvenc":h264Digital?"h264_nvenc":"hevc_nvenc"))throw new InvalidOperationException("Production plan encoder differs");
             int graphIndex=args.IndexOf("-filter_complex");
             string graph=graphIndex>=0&&graphIndex+1<args.Count?args[graphIndex+1]:"";
             bool direct=graph.Contains("hwupload=derive_device=cuda");
@@ -3981,7 +4236,7 @@ public static class RouteRuntimeAdapter {
                 evt.AddEventHandler(core,handler);
                 try{
                     started=true;
-                    object result=Read(WaitCore(core,new[]{req},r18||r17||r11||r12||r13Plate?620:120),"Result");
+                    object result=Read(WaitCore(core,new[]{req},r28||r18||r17||r11||r12||r13Plate?620:120),"Result");
                     if((int)Read(result,"ExitCode")!=0||(bool)Read(result,"Cancelled")||Read(result,"Exception")!=null)
                         throw new InvalidOperationException("Production execution failed: "+Read(result,"Exception"));
                 }finally{evt.RemoveEventHandler(core,handler);}

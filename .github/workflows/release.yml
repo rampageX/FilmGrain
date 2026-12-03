@@ -249,6 +249,15 @@ jobs:
             $expected = '86f38e9109285aec2572fbcb477f4ee7aaa0bd9e'
             git merge-base --is-ancestor d0c4348fb7175674d48b2cb4ca966e6ac9ededc7 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R27 production commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.1.23') {
+            $ref = 'heads/test/route-liberation-r28'
+            # Use the exact second parent of the authorized merge commit.
+            $expected = (git rev-parse "$env:GITHUB_SHA^2").Trim()
+            if ($LASTEXITCODE -ne 0 -or $expected.Length -ne 40) { throw 'Release merge parent unavailable; refusing deletion.' }
+            git merge-base --is-ancestor 3f1bb856d6bf59857a847bc8138d46e6642d0ed4 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted R28 UI production commit missing; refusing deletion.' }
+            git merge-base --is-ancestor 1de58fb76af0d9348ccf8a1c61b0c4b5620defbb $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted R28 evidence commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

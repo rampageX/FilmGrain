@@ -1,6 +1,6 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.1.22 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **Film Grain Studio v5.1.23 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 <table>
   <tr>
@@ -18,6 +18,8 @@ Film Grain Studio 的目标不是只提供一种“加颗粒”方法，而是�
 NVEncC AI 插帧支持通过 RTX 4080 测试的 10-bit HDR10(PQ)/HLG 路线：逐行 4:2:0、BT.2020 NCL、TV(Limited) 范围，HEVC/AV1 输出，Low/Medium/High 与整数 2–8 倍。依赖包含上游 [#811](https://github.com/rigaya/NVEnc/pull/811) HDR VFG 和 [#813 修复](https://github.com/rigaya/NVEnc/commit/36a0efba40a74b452351fcf88eaa92dc19b9c7d9) 的最新 NVEncC 构建；不再扫描 EXE 私有诊断字符串，也不为旧构建保留兼容分支。明确 PC(Full) 的 10-bit BT.2020 4:2:0 PQ/HLG 已扩展 VFG HDR 准入，实际能力与输出范围按生产路线判定；真正 12-bit/4:4:4 等不兼容输入仍按 HDR 输出策略处理，显式 PRESERVE 不转 SDR。已验证素材通过，不代表所有 HDR 静态 SEI 与音画时序组合均已验证。
 
 HEVC NVENC 的 HDR→SDR＋NVEncC AI 在符合实际 Vulkan/P010→CUDA 能力及处理图约束时，支持 GPU Normalized LUT，叠加扫描 Grain Plate，并可使用 Expand Canvas。沿用 HDR→SDR 前处理及 8-bit AI NUT，后续按 BT.709 TV 处理，GPU LUT、Plate 和外扩合成后直通 CUDA/NVENC，保留原音轨及画面时间轴。高级 GPU 预览支持该外扩混合组合，仍为静帧及 seek 交互；精确 Normalized LUT 以四档 LUT 对照及正式编码为准。
+
+AV1 NVENC 的 GPU Normalized LUT 在符合实际处理图、CUBE 与硬件互操作准入时，支持 SDR Resize/Crop、Classic Overlay、Expand Canvas 和 AV1 Film Grain metadata 的已验证组合，以及 PQ/HLG 转 SDR 后的 LUT、NVEncC AI 与 Classic Overlay 混合路线。LUT 后的 GPU 合成直通 CUDA/AV1 NVENC，保留原有 IVF、grav1synth 和音轨封装策略。高级预览使用现有静帧及 Seek 渲染器；精确 Normalized LUT 以正式编码及对应对照工具为准。超出 [0,1] 的 CUBE RGB 节点不符合当前 Normalized LUT 准入，既有 CPU 路线保留。
 
 主界面选择「OpenSVPFlow · HDR」后，可在高级设置或快捷小窗的「总体预设」选平滑或平衡。悬停可查看当前 SmoothFps 场景参数。HDR 高位深 OpenSVPFlow 插帧按后端区分输出文件名：`_SVP50C` 为 CPU10，`_SVP50G` 为 GPU16；SDR 原有 `_SVP50` 命名不变。右下角 `SVP-GPU` 使用与在线更新相同的 `vspipe` GPU 自检命令，悬停查看失败原因、点击主动刷新；其余硬件能力仍按缓存策略检测。
 
