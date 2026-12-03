@@ -2772,7 +2772,7 @@ public static class RouteRuntimeAdapter {
         HdrRequire(RuntimeSampleDurationAllowed(HdrSdrAiGpuLutRoute,30.03)&&!RuntimeSampleDurationAllowed(HdrSdrAiGpuLutRoute,0)&&
             !R17NameMatches("input_HEVC_NVAI48_LUT_test_75_C_SDR_Spline.mkv",HdrSdrAiGpuLutRoute),"R25 duration and CPU naming negative");
         Console.WriteLine("PASS R25 HDR SDR AI GPU LUT production contracts (GPU NOT_RUN)");
-        state["FG_GRAIN_ENABLED"]="1";state["FG_LUT_PROCESSING_MODE"]="GPU";
+        state["FG_GRAIN_ENABLED"]="1";state["FG_LUT_PROCESSING_MODE"]="GPU";state["FG_GRAIN_PLATE_STRENGTH"]="80";
         foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
             Set(media,"ColorTransfer",transfer);
             HdrRequire((bool)Static("G04cLutCore","HdrSdrAiPlateTransportEligible",3).Invoke(null,new object[]{media,caps,state}),"R26 shared eligibility");
@@ -2845,7 +2845,7 @@ public static class RouteRuntimeAdapter {
                 int blend=g.IndexOf("[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=0.80",StringComparison.Ordinal);
                 int guard=g.IndexOf(",select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'",StringComparison.Ordinal);
                 HdrRequire(lutAt<blend&&blend<guard&&guard<cudaAt&&g.Contains("[2:v:0]fps=")&&
-                    g.Contains("[grainvk]")&&g.Contains("[basevk]")&&!g.Contains("[fgsfilm_"),"R26 Plate input, ordered LUT/blend/PTS guard/CUDA");
+                    g.Contains("[grainvk]")&&g.Contains("[basevk]")&&!g.Contains("[fgsfilm_"),"R26 Plate input, ordered LUT/blend/PTS guard/CUDA: "+g);
             }else HdrRequire(!g.Contains("blend_vulkan="),"R25 no-grain graph unchanged");
             return;
         }
