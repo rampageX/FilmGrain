@@ -5,7 +5,7 @@
 ## 活跃阶段与退出条件
 
 ### v5.1.25 — AV1 GPU 路线集中收尾
-- [ ] P0 SDR AV1 Digital Grain + Classic Overlay（首项）：先对照 W4M8 Digital Grain Expand 与 HEVC/AV1 已验收 Classic 时钟；无 LUT 的 24000/1001 短片，Vulkan→CUDA、内容区颗粒、边框/首尾帧/PTS、画面及原音轨验收。
+- [x] P0 SDR AV1 Digital Grain + Classic Overlay（首项）：先对照 W4M8 Digital Grain Expand 与 HEVC/AV1 已验收 Classic 时钟；无 LUT 的 24000/1001 短片，Vulkan→CUDA、内容区颗粒、边框/首尾帧/PTS、画面及原音轨验收。
 - [ ] P1 AV1 Grain Plate 混合 GPU 直通、GPU LUT + Digital Grain：先审查现有能力；只实现真实缺口，复用现有滤镜及处理顺序。按共性集中单例和高风险定向验证。
 - 保持 metadata grain 作用于完整解码画面的语义；不重复既有 R18/R28/W4M8 证据。L0–L2 通过才交付集中 RTX 4080 实机包。
 
@@ -30,7 +30,7 @@
 
 阶段执行遵循 AGENTS.md：先搜索复用、最小改动、生产图 L0–L2、代表性 L3、真实 GPU 优先、禁止静默软编、同窗轻量交付、Windows runner。无收益的全排列不做，未验收不计通过。
 
-当前唯一下一步：Q7M4 RTX 4080 实机验收，未取得 L3 PASS 前不扩大此组。测试器生成 1080p BT.709 TV 24000/1001 的 96 帧 FFV1 短素材（无音轨，用于源 PTS、像素颗粒及动态边框单例）；本次无音轨，不计原音轨专项验收。复用 R18 音轨策略。
+当前唯一下一步：K8V3 HDR Preserve GPU LUT 混合路线 L0–L2 后集中 RTX 4080 验收。Q7M4 已实机关闭；P1 新增 Plate 和 GPU 量化需独立证据，先推进 v5.1.26 的 P0 生产路线。
 
 - Q7M4 L0–L2 PASS / L3 NOT_RUN：正式基线 CI #47144256302 Artifact 15746021912 已下载，Stable/完整源码/EXE SHA256 与 v5.1.24 接力卡一致。候选 `1a65aeaebe3af23a1e502d48a56b12493e48a816`，Windows CI [#47147030475](https://github.com/rampageX/FilmGrain/actions/runs/47147030475) PASS。复用 W4M8 Vulkan Digital Grain picture、R17d source PTS texture clock，Classic Overlay 独立时钟在颗粒前分流；颗粒只作用于源内容，最终 Vulkan→CUDA；GUI 提示和生产图复用几何/纹理准入。L1 保留 PC、HDR、非目标组合原路径，更新旧 R18 观察器。Artifact 15747686389 SHA256 `eebae063ca36d57c51c5d53f36d3eeddb4b8e43229d628f1aac55e8dfaa68ee9`，完整源码 SHA256 `af48d15c3e39f8f2b95f21ef483626ead40318292b5b54b1c4b83ffdaf5a1448`，EXE SHA256 `bfffcd125508fad7265b2969c79f5f5fb4295635237a271b695f8ef3f2b794ba`。已下载核对源码/EXE/proof/测试器，新增的 35 个 benchmark 文件为基线仓库本来存在、正式 Source ZIP 排除的文件，Git blob 未变。待实际帧数/PTS、色彩、无 metadata grain、成品画面确认。
 - P1 预审：AV1 NVENC Grain Plate 当前未实现（NativeAv1Core、BridgeEnvironmentCore 与 GUI grain mode 仅有 metadata/PROCEDURAL/FGSIM）；属于新增功能，而非简单准入解限。后续评估复用 HEVC Plate 图及独立 AV1 参数颗粒语义，不能把 NATIVE 误解释为 Plate。AV1 GPU LUT + Digital Grain 已具备混合路线，Normalized LUT 后仍经 CPU 8-bit 量化再上传 Vulkan；进一步 GPU 化需验证同等量化及画质，不重复已有路线。
@@ -149,3 +149,8 @@
 - H7N4/K8M2 on RTX 4080, FGS Stable FFmpeg 9.1: same input signal and 75% CUBE mix. In PQ and HLG, the tested affine and curved tables give at most 1 code value per 10-bit Y/Cb/Cr plane versus the CPU LUT reference when using GPU Normalized. Native LUT gave up to 62 code values of deviation. Sampled interiors of flat patches. H7N4 result SHA256 `68138152fecb8b657e598b8d1bb5d154544a235e6a6b54596ccafc61c02a4fed`; K8M2 `e297ee2d36aa0242373f5195c1249e01934f2bf2acfcb1dec2a8706e0a63d689`.
 - [x] J7M2 RTX 4080 PASS: standalone HEVC PQ HDR10 TV, original cadence, 75% compatible 3D LUT, Vulkan P010 → CUDA → AV1 Main10. One controlled fixture with actual MDCV/CLLI. Check decoded pixels, exact source-proven HDR metadata, signal tags, frames and timestamps, plus one visual confirmation. J7M2 Windows CI #47140364721 and real GPU passed on `5d7c736452902d909a9aa2cf12b965861c4f7179`: 48/48, maximum PTS deviation zero, PQ BT.2020 TV and source MDCV/CLLI verified. Flat-patch P95 1 code in all planes, maxima Y=2/Cb=2/Cr=3, visual PASS. Result SHA256 `d27347037e55191698cd01d6fdb35c9bd74a1dd6b3cf57a0ada4d705fc22d7c9`. No PQ L3 rerun.
 - [x] N6H4 RTX 4080 PASS: standalone HEVC HLG BT.2020 TV, 75% GPU Normalized LUT → Vulkan P010 → CUDA → AV1 Main10, no picture readback. 48/48 frames, zero relative PTS error, HLG tags verified, flat-patch P95 1 code in all planes and maxima Y=2/Cb=2/Cr=3 vs CPU LUT, visual PASS. Windows CI #47142311331, candidate `1e4a513518a3cd17e5e4e0ce449794582b01ca3a`. Result SHA256 `9d701bc1aab0c6bbf8c05d1b5118ad0b5229344f4e91f7ee9c3f24915a6d865f`. No PQ or HLG L3 rerun.
+
+
+### Q7M4 实机结果与 K8V3 活跃组
+- Q7M4 Results_RL_R18_81d62812129b.zip SHA256 `7bb0fa5e940d0a271a762604b71adc4db107f4c074780a242903d2b0e8a9d178`：96/96 帧、PTS 最大 1ms、BT.709 TV Main10、metadata grain OFF、视觉 PASS。实际图颗粒→Classic Overlay→CUDA，无整帧回读。关闭该项，不重测。无音轨专项。
+- K8V3：PQ resize、PQ Classic、HLG Classic、HLG Expand 四个代表性实机用例；HDR LUT 之后不回读，保留 Resize 既有几何处理边界，预览 HDR renderer 尚未开放，GUI 编码直通提示与真实计划一致。合成短片自带 AAC，核验原音轨、PQ 静态 OBU、HLG 色彩、时间戳与画面。

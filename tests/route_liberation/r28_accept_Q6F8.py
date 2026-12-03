@@ -25,6 +25,12 @@ GROUPS = (
     ("hlg", ("r28-hlg-ai-lut",)),
 )
 HDR_PRESERVE_GROUPS = {"pq": (("pq", ("r28-pq-preserve-lut",)),), "hlg": (("hlg", ("r28-hlg-preserve-lut",)),)}
+HDR_MIXED_GROUPS = (
+    ("pq", ("r28-pq-preserve-lut-resize",)),
+    ("pq", ("r28-pq-preserve-lut-overlay",)),
+    ("hlg", ("r28-hlg-preserve-lut-overlay",)),
+    ("hlg", ("r28-hlg-preserve-lut-expand",)),
+)
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -66,7 +72,7 @@ def validate(route,kind,before,after,sp,dp,name,log):
         raise ValueError("AV1 Main10 output required")
     check_name(route,name)
     want=dict(SDR)
-    if route.endswith("-preserve-lut"):
+    if "-preserve-lut" in route:
         want.update(color_space="bt2020nc",color_primaries="bt2020",color_transfer="smpte2084" if kind=="pq" else "arib-std-b67")
     if kind=="sdr":want["color_range"]=sm.sdr_grade_range(a)
     if any(b.get(k)!=v for k,v in want.items()):raise ValueError("output color signal differs: "+str(want))
@@ -110,7 +116,7 @@ def validate(route,kind,before,after,sp,dp,name,log):
     return {"geometry":"PASS","signal":"PASS","frames":"PASS","packet_timeline":"PASS","max_relative_pts_error_seconds":float(worst),"audio":audio}
 
 def self_test():
-    for kind,routes in GROUPS:
+    for kind,routes in GROUPS+HDR_MIXED_GROUPS:
         for r in routes:
             name="in_AV1_FAST_VBR20000"+("_GS_TEST" if r.endswith("-native") else "")+"_LUT_test_75_G"+("_FILMCLASSIC35D" if "-overlay" in r or "-expand" in r else "")+("_EXPNAT.mp4" if "-expand" in r else ".mkv")
             check_name(r,name)
@@ -144,12 +150,13 @@ def main():
     preserve_args=p.add_mutually_exclusive_group()
     preserve_args.add_argument("--hdr-preserve-pq",action="store_true")
     preserve_args.add_argument("--hdr-preserve-hlg",action="store_true")
+    preserve_args.add_argument("--hdr-preserve-mixed",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
     preserve_kind="pq" if a.hdr_preserve_pq else "hlg" if a.hdr_preserve_hlg else None
-    groups=HDR_PRESERVE_GROUPS[preserve_kind] if preserve_kind else GROUPS
+    groups=HDR_MIXED_GROUPS if a.hdr_preserve_mixed else HDR_PRESERVE_GROUPS[preserve_kind] if preserve_kind else GROUPS
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof","lut")):p.error("runtime paths required")
-    prefix="Results_AV1_HDR10_LUT_" if a.hdr_preserve_pq else "Results_AV1_HLG_LUT_" if a.hdr_preserve_hlg else "Results_RL_R28_"
+    prefix="Results_AV1_HDR_Mixed_LUT_" if a.hdr_preserve_mixed else "Results_AV1_HDR10_LUT_" if a.hdr_preserve_pq else "Results_AV1_HLG_LUT_" if a.hdr_preserve_hlg else "Results_RL_R28_"
     root=a.out.resolve()/(prefix+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
     summary={"schema":1,"status":"FAIL","visual":"NOT_RUN","cases":[]};cancel=threading.Event()
     try:
@@ -169,6 +176,12 @@ def main():
             import hdr_preserve_fixture
             setattr(a,preserve_kind,hdr_preserve_fixture.produce(ffmpeg,root,hlg=a.hdr_preserve_hlg))
             summary["mode"]="AV1 "+preserve_kind.upper()+" Preserve GPU LUT"
+        if a.hdr_preserve_mixed:
+            import hdr_preserve_fixture
+            summary["mode"]="AV1 HDR Preserve GPU LUT with geometry and borders"
+            for kind in ("pq","hlg"):
+                fixture_dir=root/(kind+"_fixture");fixture_dir.mkdir()
+                setattr(a,kind,hdr_preserve_fixture.produce(ffmpeg,fixture_dir,hlg=kind=="hlg",mixed=True))
         sources={};errors={}
         for kind,routes in groups:
             gate=True
@@ -214,6 +227,12 @@ def main():
                         write(case/"pixel_reference.json",row["pixel_reference"])
                         if any(plane["p95_abs"]>12 for plane in row["pixel_reference"].values()):
                             raise ValueError("HDR encoded flat-patch P95 exceeds 12 code values vs CPU LUT")
+                    if a.hdr_preserve_mixed:
+                        if kind=="pq" and ("MDCV=有 CLLI=有" not in log or "source-proven HDR OBU stream" not in log):
+                            raise ValueError("source-proven HDR10 MDCV/CLLI verification missing")
+                        if row["media"]["audio"]!=["COPY_PASS"]:
+                            raise ValueError("controlled AAC source packet retention not proven")
+                        row["pixel_reference"]="NOT_APPLICABLE_GEOMETRY_CHANGED"
                     row["automatic"]="PASS"
                     row["visual"]=review_output(route+" (check LUT color, border geometry, grain, motion and sync)",output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
                     row["status"]="PASS" if row["visual"]=="PASS" else "FAIL"

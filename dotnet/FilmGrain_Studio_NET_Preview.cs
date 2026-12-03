@@ -4989,7 +4989,7 @@ namespace FilmGrainStudioPreview
                     string error;
                     var state=BuildBridgeEnvironment(out error);
                     if(state!=null&&(cmbCodec.SelectedIndex==0?
-                        NativeAv1Core.NormalizedLutPictureEligible(appRoot,GetSelectedMediaInfo(),hardwareCaps,state):
+                        NativeAv1Core.NormalizedLutEncodePictureEligible(appRoot,GetSelectedMediaInfo(),hardwareCaps,state):
                         G04cLutCore.StandaloneTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state)||
                         G04cLutCore.HdrSdrAiTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state))) {
                         if(!selectedLutIsCanonical.HasValue) {

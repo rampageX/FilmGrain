@@ -181,7 +181,8 @@ namespace FilmGrainStudioPreview
             // R28: metadata grain remains an IVF operation; normalized LUT is a picture effect.
             MediaProbeInfo av1LutMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
             bool av1HdrGpuLut=av1LutCandidate&&hdrPreserve&&!interpolate&&!deinterlace&&
-                filmBorder==null&&!resize.Enabled&&frame.Filter.Length==0&&colorFilter.Length==0;
+                frame.Filter.Length==0&&resizeBars.Length==0&&colorFilter==resize.Prefix&&
+                NormalizedLutBorderEligible(info,filmBorder);
             bool av1GpuLut=av1HdrGpuLut || (av1LutCandidate && !hdrPreserve &&
                 colorFilter==resize.Prefix && frame.Filter.Length==0 && resizeBars.Length==0 &&
                 NormalizedLutBorderEligible(av1LutMedia,filmBorder));
@@ -385,7 +386,7 @@ namespace FilmGrainStudioPreview
                 try{File.WriteAllText(lutCompatPath,av1CubeText,Encoding.ASCII);}
                 catch(Exception ex){TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 normalized LUT: "+ex.Message;return false;}
                 filterGraph=av1HdrGpuLut
-                    ? "[0:v:0]"+G04cLutCore.NormalizedHdrFilter(lutCompatName,info.ColorTransfer)
+                    ? NormalizedHdrLutPicture(lutCompatName,info,resize.Prefix,filmBorder!=null&&filmBorder.ExpandGeometry==null)
                     : NormalizedLutPicture(lutCompatName,av1LutMedia,resize.Prefix,filmBorder!=null&&filmBorder.ExpandGeometry==null);
                 if(filmBorder==null)filterGraph+=G04cLutCore.Direct+"[vout]";
                 else filterGraph+="[fgsfilm_gpu_video]";
@@ -764,7 +765,7 @@ namespace FilmGrainStudioPreview
             if(preserve&&(!HdrLutSourceEligible(info,state)||info.ColorRange!="tv"||
                 info.Width<8||info.Height<8||((info.Width|info.Height)&1)!=0||SharedGrainCore.IsEnabled(state)||
                 state.ContainsKey(ColorGradeCore.OriginalLutKey)))
-                return "HDR Preserve GPU LUT requires standalone TV-range PQ HDR10 or HLG with source cadence";
+                return "HDR Preserve GPU LUT requires TV-range PQ HDR10 or HLG with source cadence and no pixel grain";
             if(!preserve&&!(converted?G06cHdrCore.SourceEligible(info):G04cLutCore.MediaEligible(info)))
                 return "source signal or pixel format not admitted: "+info.ColorPrimaries+"/"+info.ColorTransfer+"/"+info.ColorSpace+"/"+info.ColorRange+"/"+info.PixelFormat+" field="+info.FieldOrder;
             if(!G04cLutCore.WantsGpu(state))return "CPU LUT explicitly selected";
@@ -797,17 +798,20 @@ namespace FilmGrainStudioPreview
                  File.Exists(border.GpuRaw)&&new FileInfo(border.GpuRaw).Length==1920L*1080*4);
         }
 
-        // Read-only preview hint: no staging, encoding, or additional hardware probe.
-        // Caller supplies the cached production CUBE parser result.
+        // HDR display preview remains separately gated until its renderer is verified.
         internal static bool NormalizedLutPictureEligible(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
+        {return NormalizedLutPictureHint(root,info,caps,state,false);}
+        internal static bool NormalizedLutEncodePictureEligible(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
+        {return NormalizedLutPictureHint(root,info,caps,state,true);}
+        private static bool NormalizedLutPictureHint(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,bool allowHdr)
         {
             if(!NormalizedLutEligible(info,caps,state))return false;
             bool converted=HdrColorProcessingCore.NvencToSdr(info,state),interpolate=Get(state,"FG_SVP_INTERPOLATE")=="1";
             bool preserve=info.IsHdr&&!converted;
-            if(preserve||ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive||state.ContainsKey(ColorGradeCore.OriginalLutKey))return false;
+            if((preserve&&!allowHdr)||ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive||state.ContainsKey(ColorGradeCore.OriginalLutKey))return false;
             CinematicFramePlan frame;ResizePlan resize;string reason;
             if(!CinematicFrameCore.TryBuild(info,state,out frame,out reason)||
-                !ResizeCore.TryBuild(info,state,frame,out resize,out reason,false))return false;
+                !ResizeCore.TryBuild(info,state,frame,out resize,out reason,preserve))return false;
             if(frame.Filter.Length!=0)return false;
             FilmBorderEncodingCore.Plan border;
             if(!FilmBorderEncodingCore.TryCreate(root,info,state,interpolate,preserve,out border,out reason,converted&&interpolate&&!resize.Enabled))return false;
@@ -846,6 +850,19 @@ namespace FilmGrainStudioPreview
             if(graph.IndexOf(upload,StringComparison.Ordinal)<0||graph.IndexOf(upload,StringComparison.Ordinal)!=graph.LastIndexOf(upload,StringComparison.Ordinal))
                 throw new InvalidOperationException("AV1 Digital Grain source clock boundary changed");
             return graph.Replace(upload,",setpts=PTS-STARTPTS,split=2[fgsfilm_gpu_src][fgsfilm_clock_src];[fgsfilm_gpu_src]hwupload,libplacebo=");
+        }
+
+        private static string NormalizedHdrLutPicture(string name,MediaProbeInfo info,string prefix,bool classic)
+        {
+            string graph=G04cLutCore.NormalizedHdrFilter(name,info.ColorTransfer);
+            if(classic)
+            {
+                const string upload=",hwupload,libplacebo=";
+                if(graph.IndexOf(upload,StringComparison.Ordinal)<0||graph.IndexOf(upload,StringComparison.Ordinal)!=graph.LastIndexOf(upload,StringComparison.Ordinal))
+                    throw new InvalidOperationException("AV1 HDR LUT source clock boundary changed");
+                graph=graph.Replace(upload,",setpts=PTS-STARTPTS,split=2[fgsfilm_gpu_src][fgsfilm_clock_src];[fgsfilm_gpu_src]hwupload,libplacebo=");
+            }
+            return "[0:v:0]"+prefix+graph;
         }
 
         private static string NormalizedLutPicture(string name,MediaProbeInfo info,string prefix,bool classic)

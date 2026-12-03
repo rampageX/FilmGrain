@@ -55,7 +55,7 @@ def metrics(first, second):
     return out
 
 
-def produce(ffmpeg, root, hlg=False):
+def produce(ffmpeg, root, hlg=False, mixed=False):
     raw = root / "hdr10-input.yuv"
     fixture(raw)
     output = root / ("hlg-fixture.mkv" if hlg else "hdr10-with-mdcv-clli.mkv")
@@ -66,8 +66,13 @@ def produce(ffmpeg, root, hlg=False):
                  "WP(15635,16450)L(10000000,50):max-cll=1000,400")
     argv = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "error",
             "-stream_loop", "-1", "-f", "rawvideo", "-pixel_format", "yuv420p10le",
-            "-video_size", f"{WIDTH}x{HEIGHT}", "-framerate", "24", "-i", str(raw),
-            "-frames:v", "48", "-an", "-c:v", "libx265", "-preset", "ultrafast", "-crf", "12",
+            "-video_size", f"{WIDTH}x{HEIGHT}", "-framerate", "24000/1001" if mixed else "24", "-i", str(raw)]
+    if mixed:
+        argv += ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2.002",
+                 "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "128k"]
+    else:
+        argv += ["-an"]
+    argv += ["-frames:v", "48", "-c:v", "libx265", "-preset", "ultrafast", "-crf", "12",
             "-x265-params", x265, "-color_range", "tv", "-colorspace", "bt2020nc",
             "-color_primaries", "bt2020", "-color_trc", transfer, "-field_order", "progressive",
             str(output)]
