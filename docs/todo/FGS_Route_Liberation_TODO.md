@@ -41,6 +41,8 @@
 - [x] R24 C4N7 HLG 保留 HDR → NVEncC AI 2× → Grain Plate → S4 Expand 实机通过。RTX 4080 / 617.14 / NVEncC 9.42；1920×1080 50 fps → 2196×1460 100 fps，10-bit BT.2020 HLG TV。成品 3007/3007 帧、最大相对 PTS 误差 0，生产图、原音频包哈希、几何、命名及人工画面通过。验收提交 `52088319b4f9fff0ba63c9c1a3aaeb8aff7d03f0`，Windows CI [#47069418732](https://github.com/rampageX/FilmGrain/actions/runs/47069418732) PASS。结果 `Results_RL_R23_4fe9e0807aae.zip` SHA256 `7b9ca44a7a4c8c6ca916a610ab843bf2c3a8081165f5438c65249b7d099763c2`。资源预算为单条短片串行，已验收组合无需复跑。
 - [x] R24 K8P5 RTX 4080 单例验收通过。PQ → Vulkan Spline → 8-bit NVEncC AI NUT → CPU LUT 75% → 1920×1080、约 119.88 fps、BT.709 TV HEVC Main10。实际生产图、3597/3597 帧、最大相对 PTS 误差 0.5 ms、原音频包哈希、信号、几何、命名和人工画面均通过。生产候选 `401d3d79b1bbfeade1fb86cb6d8c7c56527caaba`，Windows CI [#47072091284](https://github.com/rampageX/FilmGrain/actions/runs/47072091284)；时长适配器修复 `92e827e9a5c8e83f5ac8bf1cef359b6bd41ad615`，Windows CI [#47073004164](https://github.com/rampageX/FilmGrain/actions/runs/47073004164)。通过结果 `Results_RL_R23_73c6dc9cd1cf.zip` SHA256 `c09758e6059fb2e3b792f760707bb2edad5fa6ac789cc9acf6c4b63ca7ed7e40`。旧 R20 预检文字误打印 Plate / Expand，实际图为无颗粒、无边框的 CPU LUT 路线。后续独立核验 GPU LUT、边框或 Plate，已验收 PQ 用例无需复跑。
 
+- [ ] R25 HDR 转 SDR + NVEncC AI + GPU Normalized LUT：基于 v5.1.21，复用已验证的 SDR workfile/NUT 和 G04c P010 Vulkan→CUDA；只改无颗粒、无边框、无额外处理的最终 LUT，显式 BT.709 TV 输入和输出信号。先 PQ 单例（75% LUT），核对实际图、像素/画面、电平、PTS 与原音轨；L2 生产图契约及 Windows CI，L3 待真实 GPU。资源预算单个原有短片，不重测 R24 CPU LUT。其它组合留待实际收益审查。
+
 ## 2. 剩余审查与延期
 
 | 项目 | 当前边界 / 下一步 |

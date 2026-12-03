@@ -166,6 +166,15 @@ namespace FilmGrainStudioPreview
         {
             return !SharedGrainCore.IsEnabled(s)&&WantsGpu(s)&&RouteEligible(m,c,s);
         }
+        // R25: the verified HDR->SDR workfile and SDR AI NUT define the picture domain.
+        // Do not qualify the LUT using the original HDR CICP or original bit depth.
+        internal static bool HdrSdrAiTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        {
+            return m!=null&&m.HasVideo&&m.IsHdr&&!m.IsInterlaced&&m.Width>=8&&m.Height>=8&&((m.Width|m.Height)&1)==0&&
+                HdrColorProcessingCore.NvencToSdr(m,s)&&NvencInterpolationCore.Enabled(s)&&Get(s,"FG_INTERPOLATION_ENGINE")=="NVENC_AI"&&
+                !SharedGrainCore.IsEnabled(s)&&WantsGpu(s)&&Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&
+                OrdinaryBaseEligibleCore(c,s,false,false,false,true);
+        }
         // RL-R01a: without LUT, the existing Plate blend already supplies P010.
         // Transport changes only the final GPU->CPU boundary, not color conversion.
         // RL-R01b: SAR is carried by the existing graph, not a transport prerequisite.

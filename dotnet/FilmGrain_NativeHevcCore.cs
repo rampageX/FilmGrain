@@ -630,10 +630,14 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(deinterlaceFilter)&&colorFilter==resize.Prefix&&
                     (string.IsNullOrEmpty(fpsFilter)||autoFps)&&string.IsNullOrEmpty(frame.Filter)&&string.IsNullOrEmpty(subtitleFilter)&&
                     G06cHdrCore.GpuLutPlateEligible(info,caps,state,frame,resize,true);
-                bool g04cEligible=(r16cOrdinarySubtitle&&(!grainEnabled||plateMode))||(s4GpuBorder&&(s4ExpandGpuLut||s4ExpandGpuLutSubtitle))||(g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state))||a08AutoLut||a08ResizeLut||a08GradeLut||a08HdrGpuLut;
+                // R25: reuse the standalone GPU LUT on the completed 8-bit SDR AI picture only.
+                bool r25AiGpuLut=hdrToSdr&&svp&&!grainEnabled&&!deinterlace&&filmBorder==null&&!resize.Enabled&&
+                    deinterlaceFilter.Length==0&&fpsFilter.Length==0&&colorFilter.Length==0&&frame.Filter.Length==0&&subtitleFilter.Length==0&&
+                    G04cLutCore.HdrSdrAiTransportEligible(info,caps,state);
+                bool g04cEligible=r25AiGpuLut||(r16cOrdinarySubtitle&&(!grainEnabled||plateMode))||(s4GpuBorder&&(s4ExpandGpuLut||s4ExpandGpuLutSubtitle))||(g04cGraphEligible&&G04cLutCore.RouteEligible(info,caps,state))||a08AutoLut||a08ResizeLut||a08GradeLut||a08HdrGpuLut;
                 // The original Resize prefix returns software frames. Keep it intact before GPU LUT.
                 string a08LutPrefix=(a08ResizeLut||((a08GradeLut||a08HdrGpuLut)&&resize.Enabled))?(G04cLutCore.HasDefaults(info)?G04cLutCore.SignalFor(info)+",":"")+resize.Prefix:"";
-                MediaProbeInfo lutMedia=(s4ExpandGpuLut||s4ExpandGpuLutSubtitle)?expandLutMedia:a08HdrGpuLut?G04cLutCore.HdrSdrLutMedia():info;
+                MediaProbeInfo lutMedia=(s4ExpandGpuLut||s4ExpandGpuLutSubtitle)?expandLutMedia:(a08HdrGpuLut||r25AiGpuLut)?G04cLutCore.HdrSdrLutMedia():info;
                 bool g06cDirect=G06cHdrCore.RouteEligible(info,caps,state)&&hdrToSdr&&!h264&&!interpolate&&
                     !deinterlace&&!s4GpuBorder&&filmBorder==null&&!resize.Enabled&&pixelPercent==100&&
                     (!grainEnabled||plateMode&&plateDimensionsKnown&&((plateWidth|plateHeight)&1)==0)&&
@@ -662,7 +666,7 @@ namespace FilmGrainStudioPreview
                     a08LutPrefix=resize.Prefix;
                     if(hdrToSdr)lutMedia=G04cLutCore.HdrSdrLutMedia();
                 }
-                bool g04cLutDirect=g04cGpu&&(G04cLutCore.StandaloneTransportEligible(info,caps,state)||r16cOrdinarySubtitle&&!grainEnabled);
+                bool g04cLutDirect=g04cGpu&&(r25AiGpuLut||G04cLutCore.StandaloneTransportEligible(info,caps,state)||r16cOrdinarySubtitle&&!grainEnabled);
                 // PC LUT+Plate GPU route retains the existing blend and CUDA tail;
                 // explicit CPU/noncanonical PC LUT retains its previously validated transport.
                 bool a08PlateDirect=plateMode&&!h264&&!interpolate&&!hdrToSdr&&!hdrPreserve&&!deinterlace&&
@@ -738,6 +742,9 @@ namespace FilmGrainStudioPreview
                             (filmBorder.HdrFullRange ? "scale=in_range=full:out_range=full," : filmBorder.SdrAiFullRangeOutput ? "scale=in_range=limited:out_range=limited," : "") +
                             "format=p010le," + s4Signal + "setpts=PTS-STARTPTS,split[fgsfilm_gpu_src][fgsfilm_clock_src];" +
                             "[fgsfilm_gpu_src]hwupload[fgsfilm_gpu_video]", filmBorder);
+                    else if(g04cGpu&&r25AiGpuLut)
+                        // NUT can omit VUI; establish the actual limited SDR signal before P010 conversion.
+                        filter="[0:v:0]"+G04cLutCore.Signal+","+G04cLutCore.NormalizedFilter(gpuCubeName,lutMedia)+G04cLutCore.Direct+"[vout]";
                     else if(g04cGpu)
                         filter="[0:v:0]"+G04cLutCore.NormalizedFilter(gpuCubeName,info)+(r16cOrdinarySubtitle?G04cLutCore.Download+subtitleFilter+",hwupload"+G04cLutCore.Direct:g04cLutDirect?G04cLutCore.Direct:G04cLutCore.Download)+"[vout]";
                     else if (filmBorder == null && hdrToSdr && svp && Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI") &&
@@ -1160,7 +1167,8 @@ namespace FilmGrainStudioPreview
                     (a14CpuToneTail?"; A14a selected CPU tone map unchanged; Plate tail only":"")+
                     (a08HdrGpuLut&&g04cGpu?"; A08j HDR -> SDR BT.709 TV -> GPU Normalized LUT; Plate CUDA tail":"")+
                     (a08HdrColorTail&&!(a08HdrGpuLut&&g04cGpu)?"; A08i HDR -> SDR/color/LUT unchanged; Plate tail only":"")+
-                    (a09GpuLut&&g04cGpu?"; A09d original FRUC/Resize then GPU Normalized LUT":"");
+                    (a09GpuLut&&g04cGpu?"; A09d original FRUC/Resize then GPU Normalized LUT":"")+
+                    (r25AiGpuLut&&g04cGpu?"; R25 HDR -> SDR -> 8-bit NVEncC AI NUT -> BT.709 TV GPU Normalized LUT":"");
             }
             if(hdrPreservePlateCandidate&&!hdrPreservePlateDirect)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[R09] HDR Preserve Plate boundary not recognized; existing transport retained.";

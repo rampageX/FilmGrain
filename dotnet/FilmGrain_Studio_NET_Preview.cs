@@ -4984,7 +4984,8 @@ namespace FilmGrainStudioPreview
                 try {
                     string error;
                     var state=BuildBridgeEnvironment(out error);
-                    if(state!=null&&G04cLutCore.StandaloneTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state)) {
+                    if(state!=null&&(G04cLutCore.StandaloneTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state)||
+                        G04cLutCore.HdrSdrAiTransportEligible(GetSelectedMediaInfo(),hardwareCaps,state))) {
                         if(!selectedLutIsCanonical.HasValue) {
                             string canonical;
                             selectedLutIsCanonical=G04cLutCore.TryCanonicalCube(selectedLutPath,100,out canonical);

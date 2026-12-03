@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg,[switch]$HlgExpand,[switch]$SdrAiLut,[string]$Hlg,[string]$Plate)
+﻿param([string]$Ffmpeg,[string]$Pq,[string]$Nvenc,[switch]$SelectHlg,[switch]$HlgExpand,[switch]$SdrAiLut,[switch]$SdrAiGpuLut,[string]$Hlg,[string]$Plate)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -61,6 +61,7 @@ function Test-HdrSource([string]$Asset,[string]$Transfer){
         $raw=& $probe -v error -select_streams v:0 -show_entries stream=color_range,color_space,color_primaries,color_transfer,pix_fmt,field_order -of json $Asset
         if($LASTEXITCODE -ne 0){return $false}
         $v=($raw -join "`n" | ConvertFrom-Json).streams[0]
+        if($SdrAiGpuLut){return ($v.color_transfer -eq $Transfer -and $v.field_order -notin @('tt','tb','bt','bb'))}
         return ($v.color_range -eq 'tv' -and $v.color_space -eq 'bt2020nc' -and $v.color_primaries -eq 'bt2020' -and
             $v.color_transfer -eq $Transfer -and $v.pix_fmt -in @('yuv420p10le') -and
             $v.field_order -notin @('tt','tb','bt','bb'))
@@ -73,7 +74,7 @@ function Resolve-Video([string]$Kind,[string]$Explicit){
         $defaults+=@(Get-ChildItem -LiteralPath $benchmark -File | Where-Object {$_.Extension -in @('.mp4','.mkv','.mov','.ts','.avi')} |
             Sort-Object Length | ForEach-Object {$_.FullName})
     }
-    Resolve-Asset -Key ('video.hdr.ai.'+$Kind.ToLowerInvariant()) -Explicit $Explicit -Defaults $defaults -Check {Test-HdrSource $args[0] $transfer} -Title ('Select a progressive 10-bit BT.2020 TV '+$Kind+' video') -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.avi|All files|*.*' -Initial $benchmark
+    Resolve-Asset -Key ('video.hdr.ai.'+$Kind.ToLowerInvariant()) -Explicit $Explicit -Defaults $defaults -Check {Test-HdrSource $args[0] $transfer} -Title $(if($SdrAiGpuLut){'Select a progressive '+$Kind+' video'}else{'Select a progressive 10-bit BT.2020 TV '+$Kind+' video'}) -Filter 'Video|*.mp4;*.mkv;*.mov;*.ts;*.avi|All files|*.*' -Initial $benchmark
 }
 if($SelectHlg){
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -107,6 +108,7 @@ $env:FGS_R23_PACKAGE=$here
 $runnerArgs=@($runner)
 if($HlgExpand){$runnerArgs+='--hlg-expand'}
 if($SdrAiLut){$runnerArgs+='--sdr-ai-lut'}
+if($SdrAiGpuLut){$runnerArgs+='--sdr-ai-gpu-lut'}
 & $python @runnerArgs
 $rc=$LASTEXITCODE
 [void][System.Windows.Forms.MessageBox]::Show(('Exit code: '+$rc+'. Return Results_RL_R23_*.zip.'),'FGS HDR AI Route Benchmark')
