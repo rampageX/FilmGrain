@@ -1,4 +1,4 @@
-## Unreleased
+## v5.1.18 — AV1 免重编码 MKV/WebM 快速替换（2026-12-03）
 
 - AV1 免重编码添加/替换 Film Grain：单视频流、零起点的 MKV/WebM → MKV/MP4 支持直接处理（CFR/VFR），省去整片 IVF 提取；ISO 保留开头四包色彩核对，静态 Grain Table 支持强度调整。MP4 原准入及动态表、非零/未知起点、多视频流和不支持的输出容器保护保持不变。
 - R22c Windows 无 GPU 真实生产执行 6/6 PASS；核验原始底图、PTS/DTS/duration、FLAC/Opus 音频与字幕 payload、输出命名和源文件完整性。详见 Route Liberation TODO。
