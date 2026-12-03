@@ -29,10 +29,10 @@ jobs:
         run: |
           python -m unittest discover -s tests/route_liberation -p "test_*.py"
           if ($LASTEXITCODE -ne 0) { throw 'Python regression failed' }
-          python tests/route_liberation/r28_accept_M8V3.py --self-test
+          python tests/route_liberation/r28_accept_Q6F8.py --self-test
           if ($LASTEXITCODE -ne 0) { throw 'R28 acceptance runner self-test failed' }
           $e=$null; $t=$null
-          Get-ChildItem tests/route_liberation/*R28*M8V3.ps1 | ForEach-Object {
+          Get-ChildItem tests/route_liberation/*R28*Q6F8.ps1 | ForEach-Object {
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$t,[ref]$e)
             if($e.Count){throw ($e | Out-String)}
           }
@@ -42,10 +42,10 @@ jobs:
           $ErrorActionPreference='Stop'
           git archive --format=zip --output=FGS_RL_R28_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_RL_R28_M8V3.exe
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_RL_R28_Q6F8.exe
           @(
             "GitCommit=$env:GITHUB_SHA"
-            "ExecutableSHA256=$((Get-FileHash -LiteralPath FilmGrain_Studio_RL_R28_M8V3.exe).Hash)"
+            "ExecutableSHA256=$((Get-FileHash -LiteralPath FilmGrain_Studio_RL_R28_Q6F8.exe).Hash)"
             "SourceSHA256=$((Get-FileHash -LiteralPath FGS_RL_R28_Full_Source.zip).Hash)"
             'Status=R28 L2 contracts; physical GPU NOT_RUN'
           ) | Set-Content -LiteralPath RL_R28_CI_PROOF.txt -Encoding Ascii
@@ -54,16 +54,16 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           New-Item -ItemType Directory -Path R28Package\tests\route_liberation -Force | Out-Null
-          Copy-Item FilmGrain_Studio_RL_R28_M8V3.exe,RL_R28_CI_PROOF.txt R28Package
-          Copy-Item tests\route_liberation\Start_RL_R28_M8V3.cmd,tests\route_liberation\Start_RL_R28_M8V3.ps1 R28Package
-          Copy-Item tests\route_liberation\*.py,tests\route_liberation\RouteRuntimeAdapter.cs,tests\route_liberation\Run_R28Adapter_M8V3.ps1 R28Package\tests\route_liberation
-          Compress-Archive -Path R28Package\* -DestinationPath FGS_RL_R28_M8V3_Test.zip
+          Copy-Item FilmGrain_Studio_RL_R28_Q6F8.exe,RL_R28_CI_PROOF.txt R28Package
+          Copy-Item tests\route_liberation\Start_RL_R28_Q6F8.cmd,tests\route_liberation\Start_RL_R28_Q6F8.ps1 R28Package
+          Copy-Item tests\route_liberation\*.py,tests\route_liberation\RouteRuntimeAdapter.cs,tests\route_liberation\Run_R28Adapter_Q6F8.ps1,tests\route_liberation\R28_Reference_LUT.cube R28Package\tests\route_liberation
+          Compress-Archive -Path R28Package\* -DestinationPath FGS_RL_R28_Q6F8_Test.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R28_M8V3_CI
+          name: FGS_RL_R28_Q6F8_CI
           path: |
             FGS_RL_R28_Full_Source.zip
-            FilmGrain_Studio_RL_R28_M8V3.exe
+            FilmGrain_Studio_RL_R28_Q6F8.exe
             RL_R28_CI_PROOF.txt
-            FGS_RL_R28_M8V3_Test.zip
+            FGS_RL_R28_Q6F8_Test.zip
           if-no-files-found: error

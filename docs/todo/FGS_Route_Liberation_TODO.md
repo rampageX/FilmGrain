@@ -84,3 +84,5 @@
 ### R28 AV1 GPU Normalized LUT (L3 pending)
 - R28a `346cdfa4`, Windows CI 47108631082 PASS; R28b `43b07b21`, Windows CI 47112733997 PASS. Plan-only evidence, physical GPU NOT_RUN.
 - R28 M8V3 acceptance: SDR LUT/Overlay/Resize/Expand + metadata grain; PQ/HLG HDR-to-SDR LUT/border; NVEncC AI NUT + LUT/Overlay + metadata grain. Exact encoder, graph, packet PTS, original audio, AV1 grain headers and manual visual check. No new HDR-preserve LUT or Digital Grain+GPU border admission in this round.
+
+- R28 M8V3 L3 failed before encoding (Results_RL_R28_92dde9d059f5.zip): 4 FAIL, 6 NOT_RUN. Fixed test-only 90 s gate, production CUBE parser preflight, existing R12 non-identity reference as test-only fallback, matching actual BridgeEnvironment snapshot contract, complete admission/graph logs, MP4 Expand name/audio check. Source of the original CUBE rejection is not proven by the old log. No wider production admission, no L3 PASS claimed.
