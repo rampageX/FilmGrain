@@ -1,0 +1,59 @@
+name: FGS LUT UI polish (Windows)
+on:
+  push:
+    branches: [test/ui-polish-v5.1.18]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build Windows executable
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: Audit actual LUT UI bindings and keyboard
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /utf8output /target:exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /out:LutUiAudit.exe tests\route_liberation\LutUiAudit.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Audit compile failed' }
+          & .\LutUiAudit.exe (Join-Path $PWD 'FilmGrain_Studio.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'LUT UI audit failed' }
+          $gallery = [IO.File]::ReadAllText((Join-Path $PWD 'dotnet\FilmGrain_NativeLutGalleryForm.cs'))
+          if (-not $gallery.Contains('pic.DoubleClick+=delegate{openPreview();}') -or -not $gallery.Contains('choose();Open(slot.Entry.PreviewPath);') -or -not $gallery.Contains('use.Click+=delegate{Commit(selected);}')) { throw 'Gallery handler contract differs' }
+          Write-Host 'PASS double-click preview wiring and existing apply button'
+      - name: Route contracts
+        shell: powershell
+        run: .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
+      - name: Python regression
+        shell: pwsh
+        run: python -m unittest discover -s tests/route_liberation -p "test_*.py" -v
+      - name: Package verified candidate and matching full source
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $PWD 'UI_Delivery'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item -LiteralPath '.\FilmGrain_Studio.exe' -Destination (Join-Path $stage 'FilmGrain_Studio_LUT_N7Q4.exe')
+          Copy-Item -LiteralPath '.\Lang' -Destination $stage -Recurse
+          git archive --format=zip --output=FGS_LUT_N7Q4_Full_Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          $exeHash = (Get-FileHash -LiteralPath (Join-Path $stage 'FilmGrain_Studio_LUT_N7Q4.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+          $srcHash = (Get-FileHash -LiteralPath '.\FGS_LUT_N7Q4_Full_Source.zip' -Algorithm SHA256).Hash.ToLowerInvariant()
+          @("commit=$env:GITHUB_SHA","exe_sha256=$exeHash","source_sha256=$srcHash",'windows_build=PASS','lut_ui_audit=PASS','route_contracts=PASS','python_regression=PASS','interactive_visual=NOT_RUN') | Set-Content -LiteralPath (Join-Path $stage 'CI_PROOF.txt') -Encoding Ascii
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath FGS_LUT_N7Q4_Test.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_LUT_N7Q4_CI
+          path: |
+            FGS_LUT_N7Q4_Test.zip
+            FGS_LUT_N7Q4_Full_Source.zip
+          if-no-files-found: error
+          retention-days: 14

@@ -416,6 +416,7 @@ namespace FilmGrainStudioPreview
         private string selectedGrainPlatePath = "";
         private int scannedGrainStrengthPercent = 80;
         private CheckBox chkLut;
+        private Label lblLutMode;
         private ComboBox cmbRecentLut;
         private ComboBox cmbFavoriteLut;
         private TrackBar trackLutStrength;
@@ -1945,6 +1946,18 @@ namespace FilmGrainStudioPreview
             gpuLutItem.Click+=delegate {try{config.SaveValue(G04cLutCore.ConfigKey,"GPU");UpdateLutUi();}catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}};
             cpuLutItem.Click+=delegate {try{config.SaveValue(G04cLutCore.ConfigKey,"CPU");UpdateLutUi();}catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}};
             chkLut.ContextMenuStrip=lutModeMenu;
+            // Keep the existing checkbox and its menu. A separate theme-aware label
+            // colors only the configured mode, not the LUT checkbox caption.
+            var lutModeGroup=new TableLayoutPanel{Dock=DockStyle.Fill,Margin=Padding.Empty,Padding=Padding.Empty,ColumnCount=2,RowCount=1,TabStop=false};
+            lutModeGroup.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            lutModeGroup.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            lutModeGroup.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            chkLut.Margin=new Padding(4,7,0,3);
+            lblLutMode=new ThemeLabel{Dock=DockStyle.Fill,Margin=new Padding(0,7,0,3),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=false};
+            lblLutMode.ContextMenuStrip=lutModeMenu;
+            lutModeGroup.ContextMenuStrip=lutModeMenu;
+            lblLutMode.MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left&&chkLut.Enabled)chkLut.Checked=!chkLut.Checked;};
+            lutModeGroup.Controls.Add(chkLut,0,0);lutModeGroup.Controls.Add(lblLutMode,1,0);
             btnLutGallery = new ThemeButton(); btnLutGallery.Text = UiText("LUT 图库","LUT Gallery"); btnLutGallery.Dock = DockStyle.Fill; btnLutGallery.Margin = new Padding(3);
             btnColorCorrection = new ThemeButton(); btnColorCorrection.Text = UiText("LUT 工坊","LUT Studio"); btnColorCorrection.Dock = DockStyle.Fill; btnColorCorrection.Margin = new Padding(3);
             btnLutGallery.Click += delegate { OpenLutGallery(); };
@@ -1972,7 +1985,7 @@ namespace FilmGrainStudioPreview
             };
             btnColorCorrection.ContextMenuStrip = colorSizeMenu;
             lutToolTip.SetToolTip(btnColorCorrection, UiText("右键：切换大界面，或清除调色、经典胶片和风格迁移。", "Right-click: switch to the large interface or clear color, film and style effects."));
-            t.Controls.Add(chkLut, 0, 0); t.Controls.Add(btnLutGallery, 1, 0); t.Controls.Add(btnColorCorrection, 2, 0);
+            t.Controls.Add(lutModeGroup, 0, 0); t.Controls.Add(btnLutGallery, 1, 0); t.Controls.Add(btnColorCorrection, 2, 0);
             t.SetColumnSpan(btnColorCorrection,2);
 
             Label recentLabel = MidLabel(lang.T("lut.recent"));
@@ -4834,10 +4847,13 @@ namespace FilmGrainStudioPreview
             UpdateColorCorrectionUi();
             bool enabled = chkLut.Checked;
             bool gpuLutSelected = config.Get(G04cLutCore.ConfigKey) == "GPU";
-            chkLut.Text = lang.T("lut.enable") + (gpuLutSelected ? " (G)" : " (C)");
-            lutToolTip.SetToolTip(chkLut,gpuLutSelected?
+            lblLutMode.Text = gpuLutSelected ? "(GPU)" : "(CPU)";
+            lblLutMode.ForeColor = gpuLutSelected ? Color.FromArgb(42,137,82) : Color.FromArgb(150,112,0);
+            string lutModeTip=gpuLutSelected?
                 UiText("右键：GPU 高速（适用路线）／CPU 精确。实际路线见编码日志。","Right-click: GPU fast (eligible routes) / CPU precise. See encoding log for effective route."):
-                UiText("右键：CPU 精确／GPU 高速。","Right-click: CPU precise / GPU fast."));
+                UiText("右键：CPU 精确／GPU 高速。","Right-click: CPU precise / GPU fast.");
+            lutToolTip.SetToolTip(chkLut,lutModeTip);
+            lutToolTip.SetToolTip(lblLutMode,lutModeTip);
             trackLutStrength.Enabled = enabled;
             lblLutStrength.Enabled = enabled;
             UpdateHdrRouteStatus(GetSelectedMediaInfo());

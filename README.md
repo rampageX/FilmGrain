@@ -996,12 +996,14 @@ E:\Adobe Portable\LUTs
 
 .NET 配置页和图库内的预览操作直接调度 FFmpeg，生成缩略图与Gallery索引。纯1D CUBE明确标记不支持，不送入lut3d。
 
+主界面 LUT 复选框旁显示所选模式：绿色 `(GPU)` 或黄色 `(CPU)`；右键切换，实际编码路线仍以日志为准。
+
 Gallery 支持：
 
 - 全部 LUT、最近使用和我的最爱；
 - 搜索、文件夹筛选与缩略图；
 - 页码下拉、上一页 / 下一页、PageUp / PageDown；
-- 右键菜单、收藏、双击选择、Enter 确认与 Esc 取消；
+- 右键菜单、收藏、双击打开完整尺寸预览图（使用系统关联的图片查看器）、Enter 或「使用选中的 LUT」应用与 Esc 取消；
 - 0% / 25% / 50% / 75% / 100% LUT 强度，0%关闭效果；
 - Resolve CUBE 兼容处理与 tetrahedral 插值。
 
