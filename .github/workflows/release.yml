@@ -239,6 +239,11 @@ jobs:
             $expected = '58aa85b90832dedee2764348c31c0b7357926090'
             git merge-base --is-ancestor c9d8e5a74da9ca8bb5647d5919ac935448eae1b6 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R23 production commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.1.21') {
+            $ref = 'heads/test/route-liberation-r24'
+            $expected = '48e42fadb8be9abf77dfe4c0a12482ea71683c58'
+            git merge-base --is-ancestor 401d3d79b1bbfeade1fb86cb6d8c7c56527caaba $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted R24 production commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

@@ -1,3 +1,8 @@
+## v5.1.21 — NVEncC AI 的 SDR LUT 色彩修正（2026-12-03）
+
+- PQ 转 SDR 后使用 NVEncC AI 插帧再应用 CPU LUT 时，显式按 BT.709 limited 做 LUT 前后的 YUV/RGB 转换。RTX 4080 实机确认 75% LUT、10-bit SDR 输出、帧时间戳和原音轨通过。
+- HLG 保留 HDR＋NVEncC AI＋Grain Plate＋Expand Canvas 完成 RTX 4080 实机验收。50 fps 片源输出 100 fps，保留 10-bit BT.2020 HLG 和原音轨。
+
 ## v5.1.20 — NVEncC AI 边框组合与 OpenSVPFlow 总体预设（2026-12-03）
 
 - 插帧下拉框合并为「OpenSVPFlow · HDR」。高级设置和快捷小窗顶部共享「总体预设」，可选平滑或平衡；悬停显示 SmoothFps 算法号和实际场景参数。旧预设与队列任务保留原选择。
