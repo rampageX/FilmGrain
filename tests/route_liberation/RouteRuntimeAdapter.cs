@@ -2680,7 +2680,7 @@ public static class RouteRuntimeAdapter {
         }
     }
     // R22c uses the same preparation/execute core as the GUI, without any GPU.
-    public static void RunAv1Copy(string exe,string root,string input,string ffmpeg,string grav,string mode,string table,string strength,string action){
+    public static void RunAv1Copy(string exe,string root,string input,string ffmpeg,string grav,string mode,string table,string strength,string action,string container,string audioMode){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
         root=Path.GetFullPath(root);
@@ -2699,9 +2699,9 @@ public static class RouteRuntimeAdapter {
             {"FG_MODE","AV1"},{"FG_GRAIN_ENABLED","1"},{"FG_AV1_SOURCE_GRAIN_ACTION",action},
             {"FG_AV1_GRAIN_MODE",mode},{"FG_AV1_FORMAT","1"},{"FG_AV1_STOCK","1"},
             {"FG_AV1_ISO","400"},{"FG_AV1_CHROMA","1"},{"FG_AV1_GRAIN_TABLE",table},
-            {"FG_AV1_GRAIN_STRENGTH",strength},{"FG_CONTAINER","MKV"},
+            {"FG_AV1_GRAIN_STRENGTH",strength},{"FG_CONTAINER",container},
             {"FG_AV1_COPY_FAST","true"},{"FG_AV1_COPY_FULL_VERIFY","false"},
-            {"FG_AUDIO_MODE","COPY"},{"FG_AUDIO_BITRATE","256"},
+            {"FG_AUDIO_MODE",audioMode},{"FG_AUDIO_BITRATE","256"},
             {"FG_OUTPUT_MODE","CUSTOM"},{"FG_OUTPUT_CUSTOM_DIR",Path.Combine(root,"output")},
             {"FG_TEMP_MODE","CUSTOM"},{"FG_TEMP_CUSTOM_DIR",Path.Combine(root,"temp")}
         };
@@ -2723,14 +2723,14 @@ public static class RouteRuntimeAdapter {
                 }
                 Set(media,"VideoStartTime",originalStart);Set(media,"VideoStreamCount",2);
                 HdrRequire(!(bool)eligible.Invoke(null,new object[]{mode,media,state}),"R22c ambiguous video selection accepted");
-                Set(media,"VideoStreamCount",originalCount);state["FG_CONTAINER"]="MP4";
-                HdrRequire(!(bool)eligible.Invoke(null,new object[]{mode,media,state}),"R22c cross-container route unexpectedly expanded");
+                Set(media,"VideoStreamCount",originalCount);state["FG_CONTAINER"]="AVI";
+                HdrRequire(!(bool)eligible.Invoke(null,new object[]{mode,media,state}),"R22e unsupported output container accepted");
             }finally{
-                Set(media,"VideoStartTime",originalStart);Set(media,"VideoStreamCount",originalCount);state["FG_CONTAINER"]="MKV";
+                Set(media,"VideoStartTime",originalStart);Set(media,"VideoStreamCount",originalCount);state["FG_CONTAINER"]=container;
             }
             string output=((IList<string>)Read(req,"OutputFiles"))[0];
             CheckOwned(output,root);
-            HdrRequire(Path.GetFileName(output).EndsWith("_"+action+".mkv",StringComparison.OrdinalIgnoreCase),"R22c output naming");
+            HdrRequire(Path.GetFileName(output).EndsWith("_"+action+"."+container.ToLowerInvariant(),StringComparison.OrdinalIgnoreCase),"R22c output naming");
             Console.WriteLine("PLAN="+Read(req,"ExecutionNotice"));
             Console.WriteLine("PLANNED_OUTPUT="+output);
             Set(req,"SkipPreviewSpool",true);

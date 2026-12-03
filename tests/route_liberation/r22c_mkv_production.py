@@ -7,7 +7,8 @@ from pathlib import Path
 from r22c_mkv_probe import check, decoded, make_fixture, probe, require, run, sha
 
 
-def production(a, root, source, mode, strength="100", action="ADDED", table=None):
+def production(a, root, source, mode, strength="100", action="ADDED", table=None,
+               container="MKV", audio="COPY", verifier=check):
     root.mkdir(parents=True)
     local = root / source.name
     shutil.copy2(source, local)
@@ -16,7 +17,8 @@ def production(a, root, source, mode, strength="100", action="ADDED", table=None
     args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
             Path(__file__).resolve().with_name("Run_RuntimeAdapter.ps1"), "-Exe", a.exe,
             "-Root", root, "-InputFile", local, "-Ffmpeg", a.ffmpeg, "-Grav", a.grav,
-            "-Av1Copy", "-Av1CopyMode", mode, "-Av1CopyStrength", strength, "-Av1CopyAction", action]
+            "-Av1Copy", "-Av1CopyMode", mode, "-Av1CopyStrength", strength, "-Av1CopyAction", action,
+            "-Av1CopyContainer", container, "-Av1CopyAudio", audio]
     if table:
         args += ["-Av1CopyTable", table]
     log = run(args, root).decode("utf-8", "replace")
@@ -31,10 +33,10 @@ def production(a, root, source, mode, strength="100", action="ADDED", table=None
         require(not ivf, "unexpected IVF stage")
     require(not any(re.search(r'(?i)\b(?:hevc_nvenc|av1_nvenc|libaom-av1|libsvtav1|libx264)\b', cmd) for cmd in commands),
             "unexpected video encoder")
-    outputs = list((root / "output").glob("*.mkv"))
+    outputs = list((root / "output").glob("*." + container.lower()))
     require(len(outputs) == 1, "expected exactly one production output")
     output = outputs[0]
-    result = check(a.ffmpeg, a.ffprobe, a.grav, local, before, frames, output, root)
+    result = verifier(a.ffmpeg, a.ffprobe, a.grav, local, before, frames, output, root)
     require(sha(local) == sha(source), "source changed")
     result.update(mode=mode, strength=strength, action=action, output=str(output.relative_to(a.output)),
                   actual_commands=len(commands), ivf_probe_only=(mode == "ISO"))

@@ -233,8 +233,8 @@ namespace FilmGrainStudioPreview
             { reason = "不支持该容器的直接处理，保留原流程 / direct input requires MP4 or MKV"; return false; }
             // grav1synth selects its best video stream; FGS maps 0:v:0.
             // Keep the original extraction route when those selections may differ.
-            if (matroska && (info.VideoStreamCount != 1 || !Eq(state, "FG_CONTAINER", "MKV")))
-            { reason = "MKV 多视频流或跨容器输出保留原流程 / MKV direct route requires one video stream and MKV output"; return false; }
+            if (matroska && (info.VideoStreamCount != 1 || (!Eq(state, "FG_CONTAINER", "MKV") && !Eq(state, "FG_CONTAINER", "MP4"))))
+            { reason = "MKV 多视频流或不支持的输出容器保留原流程 / MKV direct route requires one video stream and MKV/MP4 output"; return false; }
             double start;
             if (!double.TryParse(info.VideoStartTime, NumberStyles.Float, CultureInfo.InvariantCulture, out start) || double.IsNaN(start) || double.IsInfinity(start))
             { reason = "无法确认视频的起点，按原来的方式处理，以免影响音画同步 / unknown video start_time"; return false; }
