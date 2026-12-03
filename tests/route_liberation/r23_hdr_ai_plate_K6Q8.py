@@ -23,7 +23,7 @@ CASES = (("PQ", "overlay-grade"),)
 
 def check_name(name, source_rate, border):
     if border == "overlay-grade":
-        name, count = re.subn(r"_CC_[0-9a-f]{8}(?=_FILMCLASSIC35D)", "", name)
+        name, count = re.subn(r"_CC_[0-9a-f]{8}_C(?=_FILMCLASSIC35D)", "", name)
         if count != 1:
             raise ValueError("Composed Color Grade name missing")
     stem = Path(name).stem
@@ -77,11 +77,11 @@ def main():
             ext = "_EXPNAT" if border == "expand" else ""
             name = f"input_HEVC_NVAI47_952_FG_TEST_STR80_FILMCLASSIC35D{ext}.mkv"
             if border == "overlay-grade":
-                name = name.replace("_FILMCLASSIC", "_CC_1234abcd_FILMCLASSIC")
+                name = name.replace("_FILMCLASSIC", "_CC_1234abcd_C_FILMCLASSIC")
             check_name(name, "24000/1001", border)
             for bad in (name.replace("NVAI", "SVP"), name.replace("47_952", "60"),
                         name.replace("_FG_", "_SDR_Hable_FG_"), name.replace(".mkv", ".mp4"),
-                        name.replace("_CC_1234abcd", "") if border == "overlay-grade" else name.replace("STR80", "STR81")):
+                        name.replace("_CC_1234abcd_C", "") if border == "overlay-grade" else name.replace("STR80", "STR81")):
                 try:
                     check_name(bad, "24000/1001", border)
                 except ValueError:
