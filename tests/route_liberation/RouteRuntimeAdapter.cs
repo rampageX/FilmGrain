@@ -2690,7 +2690,9 @@ public static class RouteRuntimeAdapter {
         // Start with the ordinary CPU LUT tail, without a border or grain.
         state["FG_FILM_BORDER_MODE"]="OFF";
         state["FG_LUT_PROCESSING_MODE"]="CPU";
-        state["FG_LUT_PATH"]=Path.Combine(root,"r23_grade.cube");
+        string cpuCube=Path.Combine(root,"hdr_sdr_ai_cpu.cube");
+        File.WriteAllText(cpuCube,"LUT_3D_SIZE 2\n0.5 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+        state["FG_LUT_PATH"]=cpuCube;
         state["FG_LUT_STRENGTH"]="75";
         foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
             Set(media,"ColorTransfer",transfer);
@@ -2714,8 +2716,12 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(bound.Contains(input)&&bound.Contains("1:a?")&&bound.Contains("pipe:0")&&
                     bound.Contains("hevc_nvenc")&&bound[bound.IndexOf("-color_trc")+1]=="bt709"&&
                     graph.Contains("lut3d=file=")&&graph.Contains("interp=tetrahedral")&&
-                    graph.Contains("all_opacity=0.75")&&graph.Contains("round(0.32/TB)")&&
+                    !graph.Contains("all_opacity=")&&graph.Contains("round(0.32/TB)")&&
                     !graph.Contains("libplacebo=")&&!graph.Contains("bt2020nc"),"CPU LUT must grade the SDR AI output before final HEVC, with original audio");
+                string stagedCube=null;
+                foreach(string file in (IEnumerable)Read(request,"TemporaryFiles"))
+                    if(file.EndsWith(".cube",StringComparison.OrdinalIgnoreCase))stagedCube=file;
+                HdrRequire(stagedCube!=null&&File.ReadAllText(stagedCube).Contains("0.375 0 0"),"75% CPU LUT strength must be baked into the staged cube");
             }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
         }
         Console.WriteLine("PASS HDR SDR AI CPU LUT production contracts (GPU NOT_RUN)");
