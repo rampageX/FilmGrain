@@ -1,0 +1,52 @@
+name: R28 AV1 GPU mixed routes (Windows)
+on:
+  push:
+    branches: [test/route-liberation-r28]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build Windows executable
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: Production contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
+          .\dotnet\BuildTools\Test_FilmBorderAv1UiGuard.ps1 -Exe .\FilmGrain_Studio.exe
+          .\dotnet\BuildTools\Test_G05d_DigitalGrain.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Python regression
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests/route_liberation -p "test_*.py"
+          if ($LASTEXITCODE -ne 0) { throw 'Python regression failed' }
+      - name: Archive exact source and executable
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          git archive --format=zip --output=FGS_RL_R28_Full_Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_RL_R28_B7Q4.exe
+          @(
+            "GitCommit=$env:GITHUB_SHA"
+            "ExecutableSHA256=$((Get-FileHash -LiteralPath FilmGrain_Studio_RL_R28_B7Q4.exe).Hash)"
+            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_RL_R28_Full_Source.zip).Hash)"
+            'Status=R28 L2 contracts; physical GPU NOT_RUN'
+          ) | Set-Content -LiteralPath RL_R28_CI_PROOF.txt -Encoding Ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RL_R28_B7Q4_CI
+          path: |
+            FGS_RL_R28_Full_Source.zip
+            FilmGrain_Studio_RL_R28_B7Q4.exe
+            RL_R28_CI_PROOF.txt
+          if-no-files-found: error

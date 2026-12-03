@@ -1430,6 +1430,62 @@ public static class RouteRuntimeAdapter {
     static bool UsesR01HdrConvertObserver(string route)
     { return route=="hdr-direct"||route=="hdr-existing"||R21HdrOverlay(route); }
 
+    static void R28Av1LutContract(){
+        string root=Path.Combine(Path.GetTempPath(),"FGS R28 & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try{
+            string input=Path.Combine(root,"input.mp4"),lut=Path.Combine(root,"identity.cube");
+            File.WriteAllText(input,"contract only");
+            File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+            File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root+"\r\nGRAV1SYNTH="+Path.Combine(root,"grav1synth.exe")+"\r\n");
+            File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
+            File.WriteAllText(Path.Combine(root,"grav1synth.exe"),"contract only");
+            using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
+                var cp=new System.CodeDom.Compiler.CompilerParameters();
+                cp.GenerateExecutable=true;cp.GenerateInMemory=false;cp.OutputAssembly=Path.Combine(root,"ffmpeg.exe");
+                var result=provider.CompileAssemblyFromSource(cp,"using System; public static class FakeFfmpeg { public static int Main(string[] a) { int v=Array.IndexOf(a,\"-vf\"); if(v<0||v+1>=a.Length||Array.IndexOf(a,\"lavfi\")<0||Array.IndexOf(a,\"null\")<0)return 1; return a[v+1].StartsWith(\"format=gbrp16le,lut3d=file=\")||a[v+1].Contains(\"libplacebo=w=128:h=128\")?0:1; } }");
+                HdrRequire(!result.Errors.HasErrors,"R28 isolated plan-only FFmpeg fixture compile");
+            }
+            object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+            Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"AvgFrameRate","24000/1001");Set(m,"Duration","8");Set(m,"SampleAspectRatio","1:1");Set(m,"FieldOrder","");
+            Set(caps,"Ready",true);Set(caps,"Av1Available",true);Set(caps,"VulkanP010CudaHevcAvailable",true);Set(caps,"GpuName","NVIDIA GeForce RTX 4080");
+            var s=new Dictionary<string,string>{{"FG_MODE","AV1"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_AV1_GRAIN_MODE","PRESET"},{"FG_SPEED","FAST"},{"FG_CONTAINER","MKV"},{"FG_FPS_MODE","SOURCE"},{"FG_HEVC_SPATIAL_AQ","8"},{"FG_BITRATE","20000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","PRESERVE"},{"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"},{"FG_LUT_PATH",lut},{"FG_LUT_STRENGTH","75"},{"FG_LUT_PROCESSING_MODE","GPU"}};
+            foreach(string route in new[]{"tv","pc","unknown","overlay","expand","pc-expand","native","resize","cpu","no-interop"}){
+                bool full=route.StartsWith("pc"),unknown=route=="unknown",overlay=route=="overlay",expand=route.EndsWith("expand"),native=route=="native";
+                Set(m,"ColorRange",unknown?"unknown":full?"pc":"tv");
+                foreach(string tag in new[]{"ColorSpace","ColorPrimaries","ColorTransfer"})Set(m,tag,unknown?"unknown":"bt709");
+                Set(m,"PixelFormat",full?"yuv420p10le":"yuv420p");
+                Set(caps,"VulkanP010CudaHevcAvailable",route!="no-interop");
+                s["FG_LUT_PROCESSING_MODE"]=route=="cpu"?"CPU":"GPU";
+                s["FG_FILM_BORDER_MODE"]=overlay||expand?"CLASSIC_WEAVE":"OFF";
+                s["FG_FILM_BORDER_EXPAND_PX"]=expand?"48":"0";
+                s["FG_GRAIN_ENABLED"]=native?"1":"0";
+                s["FG_RESIZE_MODE"]=route=="resize"?"720":"OFF";
+                object[] p={root,input,m,s,caps,null,""};
+                HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,p),"R28 "+route+" prepare: "+p[6]);
+                object req=Read(p[5],"ExecutionRequest");
+                try{
+                    var av=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+                    string graph=av[av.IndexOf("-filter_complex")+1];
+                    string name=Path.GetFileName(((IList<string>)Read(req,"OutputFiles"))[0]);
+                    bool gpu=route!="cpu"&&route!="no-interop";
+                    HdrRequire(av.Contains("av1_nvenc")&&av.Contains("ivf"),"R28 AV1 IVF boundary");
+                    HdrRequire(graph.Contains("lut_type=normalized")==gpu&&graph.Contains("hwupload=derive_device=cuda")==gpu&&av.Contains("-pix_fmt")!=gpu,"R28 actual LUT transport "+route+": "+graph);
+                    HdrRequire(name.Contains("_75_G")==gpu,"R28 actual LUT naming "+name);
+                    if(gpu){
+                        HdrRequire(graph.Contains(full?"range=full":"range=limited")&&av[av.IndexOf("-color_range")+1]==(full?"pc":"tv"),"R28 signal "+route);
+                        if(route!="resize")HdrRequire(!graph.Contains("hwdownload"),"R28 unexpected readback "+route);
+                        if(overlay)HdrRequire(graph.Contains("[fgsfilm_clock_src]")&&graph.Contains("[fgsfilm_gpu_video]"),"R28 source-clocked overlay");
+                        if(expand)HdrRequire(graph.Contains("[fgsfilm_gpu_video]")&&!graph.Contains("[fgs_expand_input]"),"R28 GPU expand");
+                        if(route=="resize")HdrRequire(graph.IndexOf("libplacebo=w=",StringComparison.Ordinal)<graph.IndexOf("lut_type=normalized",StringComparison.Ordinal),"R28 resize before LUT");
+                    }
+                    HdrRequire(((IList)Read(req,"DirectStages")).Count==(native?3:2),"R28 IVF/grain/remux stage count "+route);
+                }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+            }
+        }finally{Directory.Delete(root,true);}
+        Console.WriteLine("PASS R28 AV1 normalized LUT production plans (GPU NOT_RUN)");
+    }
+
     public static void SelfTest(string exe){
         HdrRequire(UsesR01HdrConvertObserver("hdr-direct")&&UsesR01HdrConvertObserver("hdr-existing")&&
             R21HdrOverlay("hdr-pc-overlay")&&R21HdrOverlay("hdr-tv-overlay")&&
@@ -1484,6 +1540,7 @@ public static class RouteRuntimeAdapter {
         HdrPolicyContract();
         BorderSdrContract(exe);
         ExpandSdrContract(exe);
+        R28Av1LutContract();
         VfgRangeContract();
         BorderHdrRangeContract(exe);
         BorderSdrAiRangeContract(exe);
