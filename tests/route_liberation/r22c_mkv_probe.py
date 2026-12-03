@@ -54,8 +54,8 @@ def require(condition, reason):
 def check(ffmpeg, ffprobe, grav, source, source_probe, source_frames, output, root):
     d = probe(ffprobe, output, root)
     before, after = source_probe["streams"], d["streams"]
-    require([(s["codec_type"], s["codec_name"]) for s in before] ==
-            [(s["codec_type"], s["codec_name"]) for s in after], "stream mapping changed")
+    require([(s["codec_type"], s.get("codec_name")) for s in before] ==
+            [(s["codec_type"], s.get("codec_name")) for s in after], "stream mapping changed")
     for i, (a, b) in enumerate(zip(before, after)):
         keys = ("width", "height", "pix_fmt", "sample_aspect_ratio", "color_range", "color_space",
                 "color_primaries", "color_transfer") if a["codec_type"] == "video" else ("channels", "sample_rate")
@@ -69,8 +69,10 @@ def check(ffmpeg, ffprobe, grav, source, source_probe, source_frames, output, ro
     run([grav, "inspect", output, "-o", table, "-y"], root)
     require(re.search(r"(?m)^E\s+\d+\s+\d+\s+1\s+", table.read_text(encoding="utf-8")), "no enabled grain event")
     return {"status": "PASS", "frames": len(source_frames), "sha256": sha(output),
-            "video_packets": len(packets(d, 0)), "audio_packets": len(packets(d, 1)),
-            "subtitle_packets": len(packets(d, 2)), "table_sha256": sha(table)}
+            "video_packets": sum(len(packets(d, s["index"])) for s in after if s["codec_type"] == "video"),
+            "audio_packets": sum(len(packets(d, s["index"])) for s in after if s["codec_type"] == "audio"),
+            "subtitle_packets": sum(len(packets(d, s["index"])) for s in after if s["codec_type"] == "subtitle"),
+            "table_sha256": sha(table)}
 
 
 def make_fixture(ffmpeg, ffprobe, root, vfr, audio="flac"):

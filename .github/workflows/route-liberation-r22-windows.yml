@@ -1,4 +1,4 @@
-name: RL R22c AV1 MKV production (Windows)
+name: RL R22d AV1 MKV HDR metadata (Windows)
 
 on:
   push:
@@ -63,7 +63,7 @@ jobs:
           if ($cmdText -match '\^\s+') { throw 'CMD caret continuation has trailing whitespace' }
           Write-Host 'PASS PS1 BOM/parser/quote checks and CMD no-BOM/@echo off checks'
 
-      - name: R22c real FGS MKV packet transport
+      - name: R22d real FGS HDR and MKV auxiliary streams
         id: r22c
         continue-on-error: true
         shell: pwsh
@@ -83,36 +83,20 @@ jobs:
           $f = @(Get-ChildItem -LiteralPath (Join-Path $root 'ffmpeg') -Filter ffmpeg.exe -Recurse -File)
           $g = @(Get-ChildItem -LiteralPath (Join-Path $root 'grav') -Filter grav1synth.exe -Recurse -File)
           if ($f.Count -ne 1 -or $g.Count -ne 1) { throw 'Expected unique dependencies' }
-          python tests/route_liberation/r22c_mkv_production.py --exe (Join-Path $PWD 'FilmGrain_Studio.exe') --ffmpeg $f[0].FullName --ffprobe (Join-Path $f[0].DirectoryName 'ffprobe.exe') --grav $g[0].FullName --output (Join-Path $PWD 'R22c_Production')
-          if ($LASTEXITCODE -ne 0) { throw 'R22c upstream diagnostic failed' }
+          python tests/route_liberation/r22d_mkv_hdr.py --exe (Join-Path $PWD 'FilmGrain_Studio.exe') --ffmpeg $f[0].FullName --ffprobe (Join-Path $f[0].DirectoryName 'ffprobe.exe') --grav $g[0].FullName --output (Join-Path $PWD 'R22d_Production')
+          if ($LASTEXITCODE -ne 0) { throw 'R22d production verification failed' }
 
       - name: Package matching Windows test executable and complete source
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path -LiteralPath '.\FilmGrain_Studio.exe' -PathType Leaf)) { throw 'Windows build output FilmGrain_Studio.exe missing' }
-          git archive --format=zip --output=FGS_RL_R22b_Full_Source.zip HEAD
-          $stage = Join-Path $env:RUNNER_TEMP 'FGS_RL_R22b_H6M3_Test'
+          git archive --format=zip --output=FGS_RL_R22d_Full_Source.zip HEAD
+          $stage = Join-Path $env:RUNNER_TEMP 'FGS_RL_R22d_K9V3_Test'
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
-          New-Item -ItemType Directory -Path (Join-Path $stage 'tests\route_liberation') -Force | Out-Null
-          New-Item -ItemType Directory -Path (Join-Path $stage 'Utils\_FilmBorders') -Force | Out-Null
-          Copy-Item -LiteralPath '.\FilmGrain_Studio.exe' -Destination (Join-Path $stage 'FilmGrain_Studio_RL_R22b_H6M3.exe')
-          Copy-Item -LiteralPath '.\Start_RL_R22b_HLG_H6M3.ps1' -Destination $stage
-          Copy-Item -LiteralPath '.\Start_RL_R22b_HLG_H6M3.cmd' -Destination $stage
-          $testFiles = @('RouteRuntimeAdapter.cs','Run_RuntimeAdapter.ps1','runtime_smoke.py','route_benchmark.py','r21_pc_levels.py','test_r21_pc_levels.py')
-          foreach ($name in $testFiles) {
-            Copy-Item -LiteralPath (Join-Path '.\tests\route_liberation' $name) -Destination (Join-Path $stage 'tests\route_liberation')
-          }
-          $assetRoot = '.\Utils\_FilmBorders'
-          $assets = @('cinema35_dark_1920x1080.png','cinema35_dark_1920x1080_rgba.raw.gz','cinema35_dark_1920x1080_rgba.raw')
-          foreach ($name in $assets) {
-            $source = Join-Path $assetRoot $name
-            if (Test-Path -LiteralPath $source -PathType Leaf) {
-              Copy-Item -LiteralPath $source -Destination (Join-Path $stage 'Utils\_FilmBorders')
-            }
-          }
-          $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage 'FilmGrain_Studio_RL_R22b_H6M3.exe')).Hash.ToLowerInvariant()
-          $sourceHash = (Get-FileHash -Algorithm SHA256 -LiteralPath '.\FGS_RL_R22b_Full_Source.zip').Hash.ToLowerInvariant()
+          Copy-Item -LiteralPath '.\FilmGrain_Studio.exe' -Destination (Join-Path $stage 'FilmGrain_Studio_RL_R22d_K9V3.exe')
+          $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage 'FilmGrain_Studio_RL_R22d_K9V3.exe')).Hash.ToLowerInvariant()
+          $sourceHash = (Get-FileHash -Algorithm SHA256 -LiteralPath '.\FGS_RL_R22d_Full_Source.zip').Hash.ToLowerInvariant()
           $proof = @(
             "commit=$env:GITHUB_SHA",
             'runner=windows-2022',
@@ -121,26 +105,27 @@ jobs:
             'python_tests=PASS',
             'r21_pixel_oracle=PASS',
             'gpu_l3=NOT_RUN',
+            "r22d_objective=$('${{ steps.r22c.outcome }}')",
             "test_exe_sha256=$exeHash",
             "full_source_zip_sha256=$sourceHash"
           )
-          Set-Content -LiteralPath (Join-Path $stage 'RL_R22b_CI_PROOF.txt') -Value $proof -Encoding UTF8
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath '.\FGS_RL_R22b_H6M3_Test.zip' -CompressionLevel Optimal -Force
+          Set-Content -LiteralPath (Join-Path $stage 'RL_R22d_CI_PROOF.txt') -Value $proof -Encoding UTF8
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath '.\FGS_RL_R22d_K9V3_Test.zip' -CompressionLevel Optimal -Force
           Write-Host "Test EXE SHA256: $exeHash"
           Write-Host "Full source ZIP SHA256: $sourceHash"
 
-      - name: Upload R22b Windows artifacts
+      - name: Upload R22d Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R22c_Production_CI
+          name: FGS_RL_R22d_Production_CI
           path: |
-            FGS_RL_R22b_Full_Source.zip
-            FGS_RL_R22b_H6M3_Test.zip
-            R22c_Production/
+            FGS_RL_R22d_Full_Source.zip
+            FGS_RL_R22d_K9V3_Test.zip
+            R22d_Production/
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check R22c diagnostic result
+      - name: Check R22d diagnostic result
         if: steps.r22c.outcome != 'success'
         shell: pwsh
-        run: throw 'R22c diagnostic failed; inspect artifact and logs'
+        run: throw 'R22d verification failed; inspect artifact and logs'
