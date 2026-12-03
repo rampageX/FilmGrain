@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/route-liberation-r21
+      - test/route-liberation-r22
   workflow_dispatch:
 
 permissions:

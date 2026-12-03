@@ -257,13 +257,43 @@ def sdr_grade_defaults(stream,allow_pc=False):
     return "setparams="+":".join(fields)+"," if fields else ""
 
 
+def actual_encoder_commands(log, encoder):
+    """Extract actual encoder arguments, excluding producer and plan records."""
+    import re
+    single = "[Process] args="
+    piped = "[Process] encoder_cwd="
+    codec = re.escape(encoder)
+    option = r"(?:-c(?::v(?::\d+)?)?|-codec(?::v(?::\d+)?)?|-vcodec)"
+    # Production arguments include a codec option. Keep the historical bare
+    # codec-at-start format used by the existing offline graph fixtures.
+    codec_token = r'(?:(?:^|\s)(?:"' + option + r'"|' + option + r')\s+|^)(?:"' + codec + r'"|' + codec + r')(?=\s|$)'
+    commands = []
+    for line in log.splitlines():
+        if line.startswith(single):
+            args = line[len(single):]
+        elif line.startswith(piped):
+            payload = line[len(piped):]
+            # Windows paths cannot contain double quotes; prefer the quoted
+            # argument delimiter when the cwd itself contains ' args='.
+            at = payload.find(' args="-')
+            if at < 0:
+                at = payload.find(" args=-")
+            if at < 0:
+                continue
+            args = payload[at + len(" args="):]
+        else:
+            continue
+        if re.search(codec_token, args):
+            commands.append(args)
+    return commands
+
+
 def actual_route(log, expected, source=None):
     # Only check commands emitted by the execution core, not the earlier plan.
     if expected in R10_PLATE:
         return actual_r10_route(log,expected)
     encoder = "av1_nvenc" if expected.startswith(("r04-av1","r09-av1")) else "h264_nvenc" if expected in R04_DIGITAL and expected.startswith("r04-h264") else "hevc_nvenc"
-    commands = [line for line in log.splitlines()
-                if "[Process] args=" in line and encoder in line]
+    commands = actual_encoder_commands(log, encoder)
     if len(commands) != 1:
         raise ValueError("expected one actual HEVC NVENC command")
     cmd = commands[0]
@@ -405,7 +435,7 @@ def actual_route(log, expected, source=None):
 def actual_r10_route(log,route):
     import re
     encoder="libx264" if route.startswith("r10-x264") else "h264_nvenc" if route.startswith("r10-h264") else "hevc_nvenc"
-    commands=[line for line in log.splitlines() if "[Process] args=" in line and encoder in line]
+    commands = actual_encoder_commands(log, encoder)
     if len(commands)!=1 or "[RL R10] pre-encode actual prepared graph PASS: "+route not in log:
         raise ValueError("R10 actual command/observer absent")
     cmd=commands[0]

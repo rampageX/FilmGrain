@@ -54,6 +54,41 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 actual_route(bad, route)
 
+    def test_r22_piped_encoder_observer(self):
+        # The two record prefixes are emitted by BridgeExecutionCore.RunPipe.
+        from runtime_smoke import actual_encoder_commands
+        cwd = r"H:\Tester & ( ) ^ % ! -=\中文 args=目录"
+        producer = '[Process] producer_cwd=' + cwd + ' args="-c:v" "hevc_nvenc"'
+        prefix = '[Process] encoder_cwd=' + cwd + ' args='
+        for signal, wanted_range in (("pc", "full"), ("tv", "limited")):
+            route = "r21-ai-" + signal + "-overlay"
+            args = ('"-c:v" "hevc_nvenc" "-filter_complex" '
+                    '"[0:v]libplacebo=inputs=2:w=1920:h=1080:format=p010le:range=' + wanted_range +
+                    ',hwupload=derive_device=cuda,setparams=range=' + wanted_range + '[v]" '
+                    '"-color_range" "' + signal + '" "-color_trc" "bt709" "-colorspace" "bt709"')
+            encoder = prefix + args
+            log = producer + "\r\n" + encoder + "\r\n[Process] encoder_exit=0 producer_exit=0"
+            self.assertEqual(actual_encoder_commands(log, "hevc_nvenc"), [args])
+            unquoted = args.replace('"', '')
+            self.assertEqual(actual_encoder_commands(prefix + unquoted, "hevc_nvenc"), [unquoted])
+            self.assertEqual(actual_route(log, route), "R21_NVENC_AI_S4_OVERLAY_" + signal.upper())
+            for bad in (producer, producer + "\n" + encoder.replace('"hevc_nvenc"', '"copy"'),
+                        log + "\n" + encoder, log + "\n[Process] args=" + args,
+                        "plan: " + encoder, "[pipe producer] " + encoder,
+                        log.replace("libplacebo=inputs=2:", "overlay_vulkan=")):
+                with self.assertRaises(ValueError):
+                    actual_route(bad, route)
+        # A codec name or filter in the cwd/filename is not a codec option.
+        for args in ('"-i" "hevc_nvenc.mkv" "-c:v" "copy"', '"-c:v" "hevc_nvenc_other"'):
+            self.assertEqual(actual_encoder_commands(prefix + args, "hevc_nvenc"), [])
+        # The shared R10 observer accepts pipe encoders without changing its graph gate.
+        route = "r10-h264-plate"
+        args = '"-c:v" "h264_nvenc" "[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=0.8,select=\'isnan(prev_selected_pts)+gt(pts,prev_selected_pts)\',hwdownload,format=p010le"'
+        log = "[RL R10] pre-encode actual prepared graph PASS: " + route + "\n" + prefix + args
+        self.assertEqual(actual_route(log, route), "R10_H264_PLATE")
+        with self.assertRaises(ValueError):
+            actual_route(log.replace("hwdownload,format=p010le", "hwupload=derive_device=cuda"), route)
+
     def test_r21_ai_pair_based_double_cadence(self):
         src = sample("hevc", "yuv420p")
         dst = sample("hevc", "yuv420p10le")
