@@ -1,4 +1,41 @@
-# FGS Route Liberation · v5.1.22
+# FGS Route Liberation · 活跃计划（v5.1.24 基线）
+
+基线：v5.1.24 Stable，master/tag `0fda19db870cd5ada23f8bffb3b00c83505243ff`。用户已批准以下阶段安排及本窗口测试分支、Windows CI 操作。历史记录保留原状态；以本节及最新验收证据为准。版本号为目标，不代表已发布。
+
+## 活跃阶段与退出条件
+
+### v5.1.25 — AV1 GPU 路线集中收尾
+- [ ] P0 SDR AV1 Digital Grain + Classic Overlay（首项）：先对照 W4M8 Digital Grain Expand 与 HEVC/AV1 已验收 Classic 时钟；无 LUT 的 24000/1001 短片，Vulkan→CUDA、内容区颗粒、边框/首尾帧/PTS、画面及原音轨验收。
+- [ ] P1 AV1 Grain Plate 混合 GPU 直通、GPU LUT + Digital Grain：先审查现有能力；只实现真实缺口，复用现有滤镜及处理顺序。按共性集中单例和高风险定向验证。
+- 保持 metadata grain 作用于完整解码画面的语义；不重复既有 R18/R28/W4M8 证据。L0–L2 通过才交付集中 RTX 4080 实机包。
+
+### v5.1.26 — HDR Preserve 混合路线及高级预览
+- [ ] P0 AV1 HDR Preserve GPU LUT + Resize/Crop；GPU LUT + Classic Overlay/Expand Canvas。
+- [ ] P0 HDR Preserve GPU LUT 高级预览：核对编码与显示域、首帧/Seek、PQ/HLG、范围与画面。
+- [ ] P1 PC Range HDR Preserve GPU LUT；仅在实际信号和像素验证支持时开放。
+- 使用 J7M2/N6H4 的 TV PQ/HLG 独立 LUT 证据；Normalized 保留，Native 不作为等价路线。核对 PQ MDCV/CLLI、标签、范围、帧数/PTS 与视觉。HDR 与 SDR 处理顺序不得互相误用。
+
+### v5.2.0 — Route Liberation 结项
+- [ ] 清理活跃 TODO 中重复、过期状态，历史证据留固定 Git 提交；列出有意延期及真正硬件/格式限制。
+- [ ] 统一检查 GUI/CLI 路线、预判、正式编码及高级预览；仅针对实际改动回归。
+- P2 AV1 源颗粒替换高级预览、免重编码动态 Grain Table：先审查实际需求及收益；不作为结项硬门槛。
+- P3 BT.601 剩余冷门组合、HDR temporal 排列、SVT 软件路线保留 Deferred；不重开无新证据的旧实验。
+
+### Deep Dig II — 画质与效率
+- [ ] 首选 AV1 Film Grain：metadata / Digital Grain / FGSIM / Grain Plate 等码率对照，记录颗粒时空特征、主观自然度、底图画质、文件体积与实际性能。
+- [ ] HDR 高位深 Digital Grain GPU：R08 拒绝的路线保持关闭，取得新算法/上游证据后才重审。
+- [ ] NVEncC AI 跨进程传输及 8-bit 边界：新上游能力或可证实收益才立项，不破坏当前有效流程。
+- [ ] 4K 实际复杂流程定位 CPU/PCIe/GPU/磁盘瓶颈；只对有决策价值的方案做 A/B。
+- [ ] 高级预览与正式成品一致性：LUT、Color Grade、颗粒、边框和 HDR 色彩/电平。
+
+阶段执行遵循 AGENTS.md：先搜索复用、最小改动、生产图 L0–L2、代表性 L3、真实 GPU 优先、禁止静默软编、同窗轻量交付、Windows runner。无收益的全排列不做，未验收不计通过。
+
+当前唯一下一步：SDR AV1 Digital Grain + Classic Overlay 的源码及生产图审查。资源预算：首例一个短片，相关用例集中打包；测试仅 RTX 4080。
+
+---
+
+## 历史证据（保留原版本状态）
+
 
 本次发布基线：v5.1.21 Stable `d9bfa6fc1ad7a80d4ef2a1d74a7ca7a2a81e5cda`，R25–R27 已完成实机及人工验收。发布候选生产提交 `d0c4348fb7175674d48b2cb4ca966e6ac9ededc7`；后续仅测试工具与文档修改。正式发布链接：[v5.1.22](https://github.com/rampageX/FilmGrain/releases/tag/v5.1.22)。
 
