@@ -136,7 +136,7 @@ jobs:
           path: |
             FGS_RL_R22b_Full_Source.zip
             FGS_RL_R22b_H6M3_Test.zip
-            R22c_Diagnostic/
+            R22c_Production/
           if-no-files-found: error
           retention-days: 14
 
