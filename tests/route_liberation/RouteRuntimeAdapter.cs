@@ -413,6 +413,7 @@ public static class RouteRuntimeAdapter {
                 }
                 Set(m,"FieldOrder","progressive");
                 CheckHdrSvpPlateExpandPlan(root,input,m,r17,caps);
+                CheckHdrAiPlatePlans(root,input,m,r17,caps);
                 r17["FG_GRAIN_ENABLED"]="0";r17["FG_SVP_INTERPOLATE"]="0";r17["FG_DEINTERLACE"]="OFF";r17["FG_GPU_DECODE"]="1";
                 object[] hwd17={root,input,m,r17,caps,null,""};
                 HdrRequire((bool)Static("NativeHevcCore","TryPrepare",7).Invoke(null,hwd17),"R17 source decode prepare: "+hwd17[6]);
@@ -1352,7 +1353,6 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(actual[actual.IndexOf("-f")+1]=="nut"&&actual[actual.IndexOf("-filter_complex")+1].StartsWith("[0:v:0]setpts=PTS-STARTPTS,"),"AI NUT binding");
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
             }
-            CheckHdrAiPlatePlans(root,input,m,state,caps);
             state["FG_FILM_BORDER_MODE"]="CLASSIC_STATIC";
             Set(m,"ColorSpace","unknown");Set(m,"ColorPrimaries","unknown");Set(m,"ColorTransfer","unknown");
             object[] staticPlan={root,input,m,state,caps,null,""};
@@ -2617,9 +2617,17 @@ public static class RouteRuntimeAdapter {
     {
         var state=new Dictionary<string,string>(baseline);
         state["FG_HDR_POLICY"]="PRESERVE";
+        state["FG_SVP_INTERPOLATE"]="1";
+        state["FG_INTERPOLATION_ENGINE"]="NVENC_AI";
+        state["FG_INTERPOLATION_TARGET_FPS"]="2x";
+        state["FG_DEINTERLACE"]="OFF";
+        state["FG_NVENC_DIR"]=root;
+        state["FG_NVENC_GPU_NAME"]="NVIDIA GeForce RTX 4080";
+        state["FG_NVENC_DEVICES"]="DeviceId #0: NVIDIA GeForce RTX 4080 (PCI Bus ID: 01:00.0)";
+        state["FG_NVENC_SOURCE_FPS"]=(string)Read(media,"AvgFrameRate");
         state["FG_NVENC_VFG_HDR10"]="1";
         state["FG_NVENC_VFG_RANGE"]="tv";
-        Set(media,"ColorPrimaries","bt2020");Set(media,"ColorSpace","bt2020nc");Set(media,"PixelFormat","yuv420p10le");
+        Set(media,"ColorPrimaries","bt2020");Set(media,"ColorSpace","bt2020nc");Set(media,"ColorRange","tv");Set(media,"PixelFormat","yuv420p10le");
         foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
             Set(media,"ColorTransfer",transfer);
             state["FG_NVENC_VFG_TRANSFER"]=transfer;
@@ -2646,7 +2654,7 @@ public static class RouteRuntimeAdapter {
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{request});}
             }
         }
-        Set(media,"PixelFormat","yuv420p");
+        Set(media,"ColorPrimaries","bt709");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"PixelFormat","yuv420p");
         Console.WriteLine("PASS R23 HDR AI Plate Overlay and Expand contracts (GPU NOT_RUN)");
     }
     static bool R20Static(string r){return r=="r20-ai-plate"&&Environment.GetEnvironmentVariable("FGS_R20_STATIC")=="1";}
