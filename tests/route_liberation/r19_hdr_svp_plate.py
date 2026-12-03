@@ -55,7 +55,7 @@ def validate(kind, before, after, source_packets, output_packets, name, log):
 
 
 def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row, *,
-             route=ROUTE, preflight="[RL R19] preflight PASS:", validator=validate):
+             route=ROUTE, preflight="[RL R19] preflight PASS:", validator=validate, lut=None):
     ffprobe = ffmpeg.with_name("ffprobe.exe")
     # Keep the original container and timestamps while encoding into an isolated workspace.
     if not source.is_file():
@@ -75,6 +75,8 @@ def run_case(kind, source, exe, ffmpeg, plate, svp, folder, cancel, row, *,
             "-File", rb.HERE / "Run_R17Adapter.ps1", "-Exe", exe, "-Root", workspace,
             "-InputFile", test_input, "-Ffmpeg", ffmpeg, "-Plate", plate,
             "-ExpectRoute", route]
+    if lut is not None:
+        args.extend(("-Lut", lut))
     if svp is not None:
         args.extend(("-SvpRoot", svp))
     print(f"Running {kind}: {route}", flush=True)

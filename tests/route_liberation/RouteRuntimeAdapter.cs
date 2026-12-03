@@ -2680,7 +2680,7 @@ public static class RouteRuntimeAdapter {
     static bool R17NameMatches(string name,string route){
         bool classic=route=="r17-classic-cpu",plate=R17Plate(route),hwd=route=="r17-s4-hwd";
         return R17Route(route)&&name.Contains(R20Static(route)?"_FILMCLASSIC35S":"_FILMCLASSIC35D")&&name.Contains("_EXPNAT")==(!classic&&!R23Overlay(route))&&name.Contains("_STR80")==plate&&
-            name.Contains("_FG_")==plate&&name.Contains("_LUT_")==classic&&(route!=HdrAiGradeRoute||name.Contains("_CC_"))&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
+            name.Contains("_FG_")==plate&&(route==HdrAiGradeRoute||name.Contains("_LUT_")==classic)&&(route!=HdrAiGradeRoute||name.Contains("_CC_"))&&name.Contains("_DI_BWC")== (route=="r17-bob-plate")&&
             name.Contains("_SVP")==R17Svp(route)&&name.Contains("_NVAI")== (route=="r20-ai-plate"||R23HdrAi(route))&&(!R23HdrAi(route)||!name.Contains("_SDR_"))&&
             (route!=HdrSvpPlateExpandRoute||Regex.IsMatch(name,@"_SVP[0-9]+(?:_[0-9]{1,3})?G_FG_")&&!name.Contains("_SDR_"))&&name.EndsWith("_HWD.mkv",StringComparison.Ordinal)==hwd&&
             !name.Contains("_HWD_PLAN_");
@@ -2861,7 +2861,7 @@ public static class RouteRuntimeAdapter {
         bool hdrAiPlate=R23HdrAi(expectRoute),aiPlate=expectRoute=="r20-ai-plate"||hdrAiPlate;
         bool hdrSvpPlate=expectRoute==HdrSvpPlateExpandRoute;
         string hdrSvpTransfer=(hdrSvpPlate||hdrAiPlate)?(string)Read(media,"ColorTransfer"):"";
-        if(r17&&(r17Plate==String.IsNullOrEmpty(plate)||(expectRoute=="r17-classic-cpu")==String.IsNullOrEmpty(lut)))throw new ArgumentException("R17 asset mismatch");
+        if(r17&&(r17Plate==String.IsNullOrEmpty(plate)||expectRoute!=HdrAiGradeRoute&&(expectRoute=="r17-classic-cpu")==String.IsNullOrEmpty(lut)))throw new ArgumentException("R17 asset mismatch");
         bool r03=R03Grade(expectRoute),frucGrade=expectRoute=="r03-fruc-grade";
         bool r04=R04Digital(expectRoute),h264Digital=r04&&expectRoute.StartsWith("r04-h264"),frucDigital=r04&&expectRoute.EndsWith("-fruc");
         bool r14Plate=expectRoute=="r14-hlg-plate-cpu",r14Gpu=expectRoute=="r14-gpu-expand";
@@ -3541,7 +3541,7 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(((string)Read(stage,"PipeProducerArguments")).Contains("--vpp-nvvfx-framegen"),"AI producer unavailable");
                     if(hdrAiPlate){
                         if(expectRoute==HdrAiGradeRoute)
-                            HdrRequire(((string)Read(req,"ExecutionNotice")).Contains("[Color grade] 33³ composed LUT"),"Actual HDR Color Grade composition");
+                            HdrRequire(((string)Read(req,"ExecutionNotice")).Contains(String.IsNullOrEmpty(lut)?"base LUT=none":"base LUT="+lut+"; strength=75%"),"Actual HDR Color Grade LUT composition");
                         var producer=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"PipeProducerArguments")});
                         HdrRequire(producer[producer.IndexOf("--output-depth")+1]=="10"&&producer[producer.IndexOf("--transfer")+1]==hdrSvpTransfer&&
                             producer[producer.IndexOf("--colorrange")+1]=="limited","10-bit HDR AI producer signal");

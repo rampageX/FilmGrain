@@ -100,7 +100,6 @@ if(-not (Test-Path -LiteralPath $python -PathType Leaf)){
     $python=$cmd.Source
 }
 $runner=Join-Path $here 'tests\route_liberation\r23_hdr_ai_plate_K6Q8.py'
-$env:FGS_R23_PQ=Resolve-Video 'PQ' $Pq
 $env:FGS_R23_FFMPEG=$ffmpeg
 $env:FGS_R23_PLATE=$plateAsset
 $env:FGS_R23_NVENC=$nvencAsset
