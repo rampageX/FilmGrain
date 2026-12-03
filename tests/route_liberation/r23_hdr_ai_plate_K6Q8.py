@@ -13,7 +13,7 @@ import zipfile
 import route_benchmark as rb
 import runtime_smoke as smoke
 from r13_hdr_expand import check_clock, picture_pts
-from r15_expand import write
+from r15_expand import geometry, write
 from r19_hdr_svp_plate import (TRANSFER, check_name as check_svp_name, run_case,
                                validate as validate_hdr_expand)
 from runtime_batch import visual_status
@@ -82,6 +82,24 @@ def validate_sdr_ai_gpu_plate(kind, before, after, source_packets, output_packet
     return validate(kind, before, after, source_packets, output_packets, reference, log)
 
 
+def validate_sdr_ai_gpu_expand(kind, before, after, source_packets, output_packets, name, log):
+    src, out = smoke.video(before), smoke.video(after)
+    match = re.search(r"_NVAI([0-9]+(?:_[0-9]{1,3})?)_FG_.+_STR80_LUT_.+_75_G_SDR_Spline_FILMCLASSIC35D_EXPNAT\.mkv$", name)
+    if not match:
+        raise ValueError("R27 GPU LUT Plate Expand naming differs")
+    check_name(f"input_HEVC_NVAI{match.group(1)}_SDR_Spline_FILMCLASSIC35D.mkv", src["avg_frame_rate"])
+    if src.get("color_transfer") != TRANSFER[kind] or any(out.get(k)!=v for k,v in dict(color_range="tv", color_space="bt709", color_primaries="bt709", color_transfer="bt709", codec_name="hevc", pix_fmt="yuv420p10le").items()):
+        raise ValueError("R27 output must be BT.709 TV HEVC Main10")
+    if (out["width"], out["height"]) != geometry(src, False) or (smoke.known_sar(out) or 1) != (smoke.known_sar(src) or 1):
+        raise ValueError("R27 Expand geometry or SAR differs")
+    encoded = next(t for t in smoke.packet_timeline(after, output_packets) if t[0] == "video")
+    evidence = check_clock(encoded[1], picture_pts(log), encoded[3])
+    if len(encoded[1]) != int(out["nb_read_frames"]) or not smoke.r04_rate_matches(src,out):
+        raise ValueError("Decoded frame count or doubled cadence differs")
+    evidence.update(smoke.verify_r03_packets(before, after, source_packets, output_packets, None))
+    return dict(evidence, signal="PASS", geometry="PASS", naming="PASS")
+
+
 def select_hlg(package):
     selected = subprocess.run([rb.powershell_path(), "-NoProfile", "-STA", "-ExecutionPolicy",
                                "Bypass", "-File", str(package / "Start_RL_R23_K6Q8.ps1"), "-SelectHlg"],
@@ -101,6 +119,7 @@ def main():
     parser.add_argument("--sdr-ai-lut", action="store_true")
     parser.add_argument("--sdr-ai-gpu-lut", action="store_true")
     parser.add_argument("--sdr-ai-gpu-plate", action="store_true")
+    parser.add_argument("--sdr-ai-gpu-expand", action="store_true")
     options = parser.parse_args()
     if options.self_test:
         check_name("input_HEVC_NVAI47_952_SDR_Spline_FILMCLASSIC35D.mkv", "24000/1001")
@@ -129,10 +148,10 @@ def main():
     cases = (("HLG", "hdr-ai-expand"),) if options.hlg_expand else CASES
     if options.sdr_ai_lut or options.sdr_ai_gpu_lut:
         cases = (("PQ", "sdr-ai-gpu-lut" if options.sdr_ai_gpu_lut else "sdr-ai-cpu-lut"),)
-    if options.sdr_ai_gpu_plate:
-        cases = (("PQ", "sdr-ai-gpu-lut-plate"),)
+    if options.sdr_ai_gpu_plate or options.sdr_ai_gpu_expand:
+        cases = (("PQ", "sdr-ai-gpu-lut-plate-expand" if options.sdr_ai_gpu_expand else "sdr-ai-gpu-lut-plate"),)
     package = Path(os.environ["FGS_R23_PACKAGE"]).resolve()
-    folder = package / "RouteBenchmarkResults" / (("Results_RL_R26_" if options.sdr_ai_gpu_plate else "Results_RL_R23_") + uuid.uuid4().hex[:12])
+    folder = package / "RouteBenchmarkResults" / (("Results_RL_R27_" if options.sdr_ai_gpu_expand else "Results_RL_R26_" if options.sdr_ai_gpu_plate else "Results_RL_R23_") + uuid.uuid4().hex[:12])
     folder.mkdir(parents=True)
     rows = [{"kind": kind, "border": border, "status": "NOT_RUN", "visual": "NOT_RUN"}
             for kind, border in cases]
@@ -144,6 +163,8 @@ def main():
             exe_name = "FilmGrain_Studio_RL_R25_Q7M4.exe" if options.sdr_ai_gpu_lut else "FilmGrain_Studio_RL_R24_K8P5.exe"
         if options.sdr_ai_gpu_plate:
             exe_name = "FilmGrain_Studio_RL_R26_B8N6.exe"
+        if options.sdr_ai_gpu_expand:
+            exe_name = "FilmGrain_Studio_RL_R27_N4T8.exe"
         exe = (package / exe_name).resolve(strict=True)
         proof_path = package / "RL_R23_CI_PROOF.txt"
         proof = dict(line.split("=", 1) for line in proof_path.read_text(encoding="ascii").splitlines() if "=" in line)
@@ -161,7 +182,7 @@ def main():
         shutil.copy2(proof_path, folder / "CI_PROOF.txt")
         os.environ["FGS_RL_R12_NVENC_DIR"] = str(nvenc.parent)
         plate = None
-        if options.hlg_expand or options.sdr_ai_gpu_plate:
+        if options.hlg_expand or options.sdr_ai_gpu_plate or options.sdr_ai_gpu_expand:
             plate = Path(os.environ["FGS_R23_PLATE"]).resolve(strict=True)
             summary["plate"] = {"path": str(plate), "sha256": rb.sha256(plate)}
         for row in rows:
@@ -174,6 +195,8 @@ def main():
                 route = "r25-hdr-sdr-ai-gpu-lut" if options.sdr_ai_gpu_lut else "r24-hdr-sdr-ai-cpu-lut"
             if options.sdr_ai_gpu_plate:
                 route = "r26-hdr-sdr-ai-gpu-lut-plate"
+            if options.sdr_ai_gpu_expand:
+                route = "r27-hdr-sdr-ai-gpu-lut-plate-expand"
             case = folder / f"{kind}-{border}"
             case.mkdir()
             row["status"] = "FAIL"
@@ -188,14 +211,17 @@ def main():
                     validator = validate
                     label = kind + " to SDR (color, border, motion and audio sync)"
                 lut = None
-                if options.sdr_ai_lut or options.sdr_ai_gpu_lut or options.sdr_ai_gpu_plate:
-                    lut = case / ("B8N6.cube" if options.sdr_ai_gpu_plate else "Q7M4.cube" if options.sdr_ai_gpu_lut else "K8P5.cube")
+                if options.sdr_ai_lut or options.sdr_ai_gpu_lut or options.sdr_ai_gpu_plate or options.sdr_ai_gpu_expand:
+                    lut = case / ("N4T8.cube" if options.sdr_ai_gpu_expand else "B8N6.cube" if options.sdr_ai_gpu_plate else "Q7M4.cube" if options.sdr_ai_gpu_lut else "K8P5.cube")
                     lut.write_text("LUT_3D_SIZE 2\n0 0 0\n0.9 0 0\n0 1 0\n0.9 1 0\n0 0 1\n0.9 0 1\n0 1 1\n0.9 1 1\n", encoding="ascii")
                     validator = validate_sdr_ai_gpu_lut if options.sdr_ai_gpu_lut else validate_sdr_ai_lut
                     label = "PQ to SDR + AI + " + ("GPU" if options.sdr_ai_gpu_lut else "CPU") + " LUT (color, motion and audio sync)"
                 if options.sdr_ai_gpu_plate:
                     validator = validate_sdr_ai_gpu_plate
                     label = "PQ to SDR + AI + GPU LUT + Grain Plate (color, grain, motion and audio sync)"
+                if options.sdr_ai_gpu_expand:
+                    validator = validate_sdr_ai_gpu_expand
+                    label = "PQ to SDR + AI + GPU LUT + Grain Plate + Expand (color, grain, border, motion and audio sync)"
                 run_case(kind, source, exe, ffmpeg, plate, None, case, cancel, row,
                          route=route, preflight=f"[RL R23] preflight PASS: {route}", validator=validator,
                          lut=lut, review_label=label)

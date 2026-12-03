@@ -45,6 +45,8 @@
 
 - [x] R26 B8N6 HDR→SDR + NVEncC AI + GPU Normalized LUT + Grain Plate（无边框）：RTX 4080 / NVEncC 9.42，PQ Vulkan Spline → 8-bit AI NUT → 显式 BT.709 TV → GPU Normalized LUT 75% P010 → Grain Plate 80% → blend_vulkan / PTS guard → CUDA / HEVC Main10，1920×1080、约119.88fps，3597/3597 帧，AI 时钟最大相对 PTS 误差 0.5ms。独立核对源 1799 帧按相邻 PTS 中点得到 3597 帧，最大相对误差 1ms，末帧 29997ms 一致；原 AAC 1292/1292 包 payload、PTS/DTS（记录可用项）/duration 一致。最终实际编码图没有 hwdownload/CPU LUT；保留原 HDR→SDR 工作文件，不增加中间文件。信号、几何、命名及人工画面 PASS；执行 37.524s。Windows CI [#47092831000](https://github.com/rampageX/FilmGrain/actions/runs/47092831000) PASS，验收提交 `37502e37eb175d67a1ac24fea118d105f4645aa9`，Artifact 15712552091 SHA256 `38ebfce24a9eaba448eff6f99942c95d521d1c307232334c68b9aba1968fc559`，源码 SHA256 `a31b15ce1859a01f334e6f464850d37b13cf83d71c40e583357955a5b78c696a`，EXE SHA256 `7a75fe14958ac69e48d10a9c874c315bc0f23b2bf47911afb0d4dc977371fd8f`；Results `Results_RL_R26_e2fd7a6c60e4.zip` SHA256 `8618d138432ab5466dbcfe5e1ee103c94111d8a2a724c321995aefecd568b37e`，已核对对应 CI 源码/EXE/日志/媒体包。结果未包含视频，不宣称独立像素等价。HLG 已通过生产图契约，PQ 完成实机。下一步审查 HDR→SDR + AI + GPU LUT + Plate + Expand Canvas 的已验证合成与时钟衔接；不重测 R25/R26。
 
+- [ ] R27 HDR→SDR + NVEncC AI + GPU Normalized LUT + Grain Plate + Expand Canvas：复用 R26 BT.709 TV NUT 及 R24 S4 Expand 画面/纹理时钟、P010 区域拷贝。生产准入仅扩展该组合，动态使用 LUT 后独立 artwork clock、静态使用原 picture clock；不增加中间文件。PQ/HLG 静态/动态生产图契约；PQ 动态单例 75% LUT / 80% Plate，验证几何、真实帧数、PTS、原音轨和视觉。R25/R26 不复跑。预览同步准入，仍为静帧/seek。
+
 ## 2. 剩余审查与延期
 
 | 项目 | 当前边界 / 下一步 |

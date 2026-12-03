@@ -134,7 +134,7 @@ namespace FilmGrainStudioPreview
             bool sdrBorder=media.IsHdr && !hdrPreview &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
                 (cmbCodec.SelectedIndex==0&&FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,0)) ||
-                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))));
+                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))) || HdrSdrAiPlateExpandPreviewEligible(media));
             bool pcHdrBorder=hdrPreview && (FilmBorderExpandPx()>0?
                 FilmBorderEncodingCore.CanFullRangeHdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,
                     IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=0&&CurrentGrainMode()!=1))):
@@ -153,8 +153,8 @@ namespace FilmGrainStudioPreview
             }
             bool filmBorder = borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0) && selectedBorder;
             if(media.IsHdr && !hdrPreview && !(sdrBorder && filmBorder)) {
-                FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览要求逐行、不插帧的受支持边框；其他路线请使用原有预览。",
-                    "HDR-to-SDR advanced GPU preview requires a supported progressive border without interpolation."));return;
+                FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览要求逐行及受支持的边框组合；其他路线请使用原有预览。",
+                    "HDR-to-SDR advanced GPU preview requires a supported progressive border combination."));return;
             }
             string borderTone=HdrToneSettings.Normalize(config.Get("TONE_MAP_ALGO"));
             string borderToneSettings=config.Get(HdrToneSettings.Key(borderTone));
@@ -521,7 +521,7 @@ namespace FilmGrainStudioPreview
             bool sdrBorder=media.IsHdr && !borderHdrPreserved &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
                 (cmbCodec.SelectedIndex==0&&FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,0)) ||
-                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))));
+                FilmBorderEncodingCore.CanHdrSdrExpand(media,chkInterpolation.Checked,FilmBorderExpandPx(),cmbCodec.SelectedIndex==1,IsGrainEnabled()&&(ParameterGrainSelected()||(CurrentGrainMode()!=1&&CurrentGrainMode()!=0))) || HdrSdrAiPlateExpandPreviewEligible(media));
             if (media.IsHdr && !borderHdrPreserved && !sdrBorder) {
                 FgsMessageBox.Show(this, UiText("HDR 转 SDR 边框要求逐行、不插帧及受支持的处理组合。",
                     "HDR-to-SDR requires a supported progressive border without interpolation.")); return;
@@ -941,6 +941,16 @@ namespace FilmGrainStudioPreview
             if(plan.PlateFilter.Length!=0)args.AddRange(new[]{"--picture-plate-filter",plan.PlateFilter});
         }
 
+        // Still-frame/seek preview uses the completed SDR picture as before; no claim of temporal playback.
+        private bool HdrSdrAiPlateExpandPreviewEligible(MediaProbeInfo media)
+        {
+            if(media==null||!media.IsHdr||!chkInterpolation.Checked||FilmBorderExpandPx()<=0)return false;
+            string error,cube;
+            var state=BuildBridgeEnvironment(out error);
+            return state!=null&&G04cLutCore.HdrSdrAiPlateExpandTransportEligible(media,hardwareCaps,state)&&
+                G04cLutCore.TryCanonicalCube(selectedLutPath,100,out cube);
+        }
+
         private bool TryExpandPreviewPlan(MediaProbeInfo media,out ExpandPreviewPlan preview,bool showError=true)
         {
             preview=null;
@@ -969,7 +979,8 @@ namespace FilmGrainStudioPreview
                 }
                 bool preserve;string policyError;
                 if(!TryGetHdrColorPreview(media,out preserve,out policyError))throw new ArgumentException(policyError);
-                if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer,preserve))
+                if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer,preserve)&&
+                    (preserve||!HdrSdrAiPlateExpandPreviewEligible(media)))
                     throw new ArgumentException(UiText("HEVC NVENC 外扩：BT.709 TV SDR 支持无颗粒插帧或自动反交错，以及纯扫描颗粒搭配 SVP、NVEncC AI 或自动反交错。BT.601 TV SDR 支持无颗粒自动反交错。保留 PQ／HLG HDR（TV 范围）时，支持高位深 OpenSVPFlow 搭配纯扫描颗粒。",FilmBorderEncodingCore.TemporalExpandRequirement));
                 CinematicFramePlan frame;
                 ResizePlan resize;

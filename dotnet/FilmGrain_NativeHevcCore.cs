@@ -384,11 +384,16 @@ namespace FilmGrainStudioPreview
                 // R11: only ordinary progressive, full-strength Plate border graphs.
                 // HDR-to-SDR Expand also uses the immediate guard before the compositor; other merged/field and interpolation clocks remain scoped.
                 // Qualify the completed bob/SVP picture before handing its clock to Expand.
-                bool temporalPlate=expand && plateMode && (interpolate||deinterlace) &&
+                // R27: qualified R26 output-domain picture, then existing S4 Expand.
+                bool r27AiPlateExpand=expand&&hdrToSdr&&svp&&plateMode&&!deinterlace&&!resize.Enabled&&
+                    frame.Filter.Length==0&&colorFilter.Length==0&&fpsFilter.Length==0&&deinterlaceFilter.Length==0&&
+                    !string.IsNullOrEmpty(lutCompatName)&&subtitleFilter.Length==0&&pixelPercent==100&&
+                    G04cLutCore.HdrSdrAiPlateExpandTransportEligible(info,caps,state);
+                bool temporalPlate=r27AiPlateExpand||(expand && plateMode && (interpolate||deinterlace) &&
                     FilmBorderEncodingCore.ExpandTemporalPlateEligible(info,state,interpolate,svp&&(!NvencInterpolationCore.Enabled(state)||Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI")),hdrPreserve) &&
                     !resize.Enabled && frame.Filter.Length==0 && string.IsNullOrEmpty(colorFilter) &&
                     string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) && pixelPercent==100 &&
-                    caps.VulkanP010CudaHevcAvailable;
+                    caps.VulkanP010CudaHevcAvailable);
                 bool hdrAiPlateOverlay=filmBorder!=null && !expand && plateMode && hdrPreserve && svp &&
                     Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI") && Get(state,"FG_NVENC_VFG_HDR10")=="1" && pixelPercent==100;
                 bool r11PlateClock=temporalPlate || hdrAiPlateOverlay || (filmBorder!=null && plateMode && !interpolate &&
@@ -446,8 +451,8 @@ namespace FilmGrainStudioPreview
                     string.IsNullOrEmpty(preprocessing) && (string.IsNullOrEmpty(lutCompatName) || Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
                 // R14: a prepared SDR picture can feed the existing normalized LUT and exact region compositor.
                 // Keep the source clock; no extra fps conversion or software readback after the LUT.
-                bool s4ExpandGpuLutRequested=(expandPlainSdr || (expand && !info.IsHdr && plateMode) || (expandHdrSdr && (!grainEnabled||plateMode))) && !h264 && !interpolate && !info.IsInterlaced &&
-                    !string.IsNullOrEmpty(lutCompatName) && G04cLutCore.WantsGpu(state);
+                bool s4ExpandGpuLutRequested=r27AiPlateExpand||((expandPlainSdr || (expand && !info.IsHdr && plateMode) || (expandHdrSdr && (!grainEnabled||plateMode))) && !h264 && !interpolate && !info.IsInterlaced &&
+                    !string.IsNullOrEmpty(lutCompatName) && G04cLutCore.WantsGpu(state));
                 string s4ExpandCube="";
                 // R15h: HDR-to-SDR LUT consumes the actual converted BT.709 picture.
                 MediaProbeInfo expandLutMedia=expandHdrSdr?G05dDigitalGrainCore.SdrMedia(info):info;
@@ -509,6 +514,7 @@ namespace FilmGrainStudioPreview
                     (!string.IsNullOrEmpty(colorFilter)||!string.IsNullOrEmpty(lutCompatName)) &&
                     (string.IsNullOrEmpty(lutCompatName)||Eq(state,"FG_LUT_PROCESSING_MODE","CPU"));
                 bool s4GpuBorder = s4GpuRequested && filmBorder != null &&
+                     (!r27AiPlateExpand||s4ExpandGpuLut) &&
                     ((hdrPreserve || (fgb02 && (!info.IsHdr || filmBorder.SdrAiOverlay && caps.VulkanP010CudaHevcAvailable)) || s4SdrPlate) || expandPlainSdr || expandHdrSdr || s4SdrDigitalExpand || s4ExpandGpuLut || s4SourceCpuPlate || s4PlateSubtitle || r17ClassicPicture || temporalPlate) &&
                     (!expandTemporal || !plateMode || temporalPlate) &&
                     ((!h264 || s4SdrPlate) || expandPlainSdr) && (!interpolate || fgb02) &&
@@ -1083,7 +1089,7 @@ namespace FilmGrainStudioPreview
                     if(g04cGpu||g04cDefaultColor||(g05dDirect&&g05dLut&&(g05dDefaults.Length>0||G04cLutCore.RangeCode(g05dMedia)=="pc")))
                         hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(g05dDirect&&g05dLut?g05dMedia:lutMedia));
                     // Only patched FFmpeg builds accept the host-copy workaround; keep old binaries unchanged.
-                    if (s4GpuBorder && (g05dExpand||SupportsHostImageCopyOption(s4GpuFfmpeg)))
+                    if (s4GpuBorder && (r27AiPlateExpand||g05dExpand||SupportsHostImageCopyOption(s4GpuFfmpeg)))
                     {
                         int device = hevcArgs.IndexOf("-init_hw_device");
                         if (device < 0 || device + 1 >= hevcArgs.Count)
@@ -1174,7 +1180,8 @@ namespace FilmGrainStudioPreview
                     (a08HdrColorTail&&!(a08HdrGpuLut&&g04cGpu)?"; A08i HDR -> SDR/color/LUT unchanged; Plate tail only":"")+
                     (a09GpuLut&&g04cGpu?"; A09d original FRUC/Resize then GPU Normalized LUT":"")+
                     (r25AiGpuLut&&g04cGpu?"; R25 HDR -> SDR -> 8-bit NVEncC AI NUT -> BT.709 TV GPU Normalized LUT":"")+
-                    (r26AiPlateLut&&g04cGpu?"; R26 HDR -> SDR -> 8-bit NVEncC AI NUT -> BT.709 TV GPU Normalized LUT -> Grain Plate":"");
+                    (r26AiPlateLut&&g04cGpu?"; R26 HDR -> SDR -> 8-bit NVEncC AI NUT -> BT.709 TV GPU Normalized LUT -> Grain Plate":"")+
+                    (r27AiPlateExpand&&g04cGpu?"; R27 HDR -> SDR -> 8-bit NVEncC AI NUT -> BT.709 TV GPU Normalized LUT -> Grain Plate -> GPU Expand Canvas":"");
             }
             if(hdrPreservePlateCandidate&&!hdrPreservePlateDirect)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[R09] HDR Preserve Plate boundary not recognized; existing transport retained.";
@@ -2668,12 +2675,28 @@ vec4 hook() {
             ExpandPreparedGrade(state)&&(Read(state,"FG_SUBTITLE")!="1"||
                 (!SharedGrainCore.IsEnabled(state)&&Read(state,"FG_MODE")=="HEVC"));}
 
+        // R27 uses the already converted SDR picture, not the original HDR code domain.
+        // Keep the no-resize/no-extra-effects contract of R26 and the existing Expand geometry rules.
+        internal static bool HdrSdrAiPlateExpandPicture(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu)
+        {
+            return interpolating&&allowInterpolatedGpu&&G06cHdrCore.SourceEligible(media)&&
+                CanHdrSdrExpand(media,false,1,Read(state,"FG_MODE")=="HEVC",false)&&
+                HdrColorProcessingCore.NvencToSdr(media,state)&&NvencInterpolationCore.Enabled(state)&&
+                Read(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI"&&SharedGrainCore.IsEnabled(state)&&
+                SharedGrainCore.Engine(state)=="NATIVE"&&PixelGrainStrengthCore.Read(state)==100&&
+                !ResizeCore.Enabled(state)&&Read(state,"FG_CINEMATIC_FRAME")!="1"&&!PreprocessingCore.Enabled(state)&&
+                Read(state,"FG_COLOR_ENABLED")!="1"&&!ColorGrade.Parse(Read(state,ColorGrade.StateKey)).IsActive&&
+                !String.IsNullOrWhiteSpace(Read(state,"FG_LUT_PATH"))&&Read(state,"FG_LUT_STRENGTH")!="0"&&
+                G04cLutCore.WantsGpu(state)&&Read(state,"FG_SUBTITLE")!="1";
+        }
+
         internal const string TemporalExpandRequirement =
-            "Temporal Expand Canvas requires HEVC NVENC: BT.709 TV SDR no-grain supported producers or plain Grain Plate with SVP/NVEncC AI/automatic bob; BT.601 TV SDR no-grain automatic bob and supported effects; or limited-range PQ/HLG HDR Preserve with high-depth OpenSVPFlow or 10-bit NVEncC AI and plain Grain Plate.";
+            "Temporal Expand Canvas requires HEVC NVENC: BT.709 TV SDR no-grain supported producers or plain Grain Plate with SVP/NVEncC AI/automatic bob; BT.601 TV SDR no-grain automatic bob and supported effects; or limited-range PQ/HLG HDR Preserve with high-depth OpenSVPFlow or 10-bit NVEncC AI and plain Grain Plate; or HDR-to-SDR NVEncC AI with GPU Normalized LUT and Grain Plate.";
 
         // Reuse the SDR bob/SVP picture and the HDR high-depth SVP picture with the same Plate and Expand clock.
         internal static bool ExpandTemporalPlateEligible(MediaProbeInfo media,IDictionary<string,string> state,bool interpolating,bool allowInterpolatedGpu,bool hdrPreserve)
         {
+            if(!hdrPreserve&&HdrSdrAiPlateExpandPicture(media,state,interpolating,allowInterpolatedGpu))return true;
             if(media==null||Read(state,"FG_MODE")!="HEVC"||!SharedGrainCore.IsEnabled(state)||
                 SharedGrainCore.Engine(state)!="NATIVE"||PixelGrainStrengthCore.Read(state)!=100||
                 ResizeCore.Enabled(state)||Read(state,"FG_CINEMATIC_FRAME")=="1"||
@@ -2776,7 +2799,8 @@ vec4 hook() {
                 plan.SdrAiOverlay=allowInterpolatedGpu && interpolating && thickness==0 &&
                     Read(state,"FG_MODE")=="HEVC" && Read(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI" &&
                     !SharedGrainCore.IsEnabled(state) && NvencInterpolationCore.Hdr10Eligible(media,state);
-                if(!plan.SdrAiOverlay && !CanHdrSdrOverlay(media,interpolating,thickness) &&
+                bool r27Expand=thickness>0&&HdrSdrAiPlateExpandPicture(media,state,interpolating,allowInterpolatedGpu);
+                if(!r27Expand && !plan.SdrAiOverlay && !CanHdrSdrOverlay(media,interpolating,thickness) &&
                     !(CanHdrSdrExpand(media,interpolating,thickness,Read(state,"FG_MODE")=="HEVC",SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)!="NATIVE"&&SharedGrainCore.Engine(state)!="PROCEDURAL") && ExpandHdrSdrPicture(state)))
                 {plan=null;reason="HDR-to-SDR border requires progressive video without interpolation; Expand requires HEVC NVENC, no preprocessing, subtitles only on the qualified no-grain route, no grain, Grain Plate or ordinary Digital Grain; mixed Plate effects require supported pre-grain geometry and CPU or qualified GPU Normalized LUT; Digital Grain supports pre-grain geometry and CPU or qualified GPU Normalized LUT without additional color correction.";return false;}
                 plan.SdrFromHdr=true;

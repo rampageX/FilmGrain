@@ -184,6 +184,17 @@ namespace FilmGrainStudioPreview
                 File.Exists(Get(s,"FG_HEVC_GRAIN_PATH"))&&WantsGpu(s)&&Get(s,"FG_LUT_PATH")!=""&&Get(s,"FG_LUT_STRENGTH")!="0"&&
                 OrdinaryBaseEligibleCore(c,s,false,false,false,true);
         }
+        // R27: the only added effect is the qualified S4 region compositor.
+        internal static bool HdrSdrAiPlateExpandTransportEligible(MediaProbeInfo m,HardwareCapabilitySnapshot c,IDictionary<string,string> s)
+        {
+            int thickness;
+            if(!FilmBorderExpandCanvasCore.TryParseThickness(Get(s,"FG_FILM_BORDER_EXPAND_PX"),out thickness)||thickness<=0||
+                Get(s,"FG_FILM_BORDER_MODE")==""||Get(s,"FG_FILM_BORDER_MODE")=="OFF"||
+                !FilmBorderEncodingCore.HdrSdrAiPlateExpandPicture(m,s,true,true))return false;
+            var picture=new Dictionary<string,string>(s,StringComparer.OrdinalIgnoreCase);
+            picture["FG_FILM_BORDER_MODE"]="OFF";
+            return HdrSdrAiPlateTransportEligible(m,c,picture);
+        }
         // RL-R01a: without LUT, the existing Plate blend already supplies P010.
         // Transport changes only the final GPU->CPU boundary, not color conversion.
         // RL-R01b: SAR is carried by the existing graph, not a transport prerequisite.
