@@ -190,6 +190,7 @@ namespace FilmGrainStudioPreview
                     string savedSfe;if(memory.TryGetValue("HEVC_NVENC_SFE",out savedSfe))settings["BAKE_HEVC_SFE"]=savedSfe;
                     config.Save(settings);
                     if(taskLog!=null)taskLog.Dispose();taskLog=new FullLogFileCore(appRoot,"Task",GetLogEntryLimit());fullLogErrorReported=false;
+                    BeginTimelinePreparation(inputs.Count);
                     AppendTaskLog("[Task log] "+taskLog.FilePath+Environment.NewLine+"[AV1 Bake] build="+TestBuild+Environment.NewLine);
                     foreach(string input in inputs)AppendTaskLog("[AV1 Bake input] "+input+Environment.NewLine);
                     activeRunNativeBackend=true;activeRunCodecName="AV1 Bake";
@@ -792,7 +793,7 @@ namespace FilmGrainStudioPreview
                     UpdateGrainForCodec();
                     RefreshChangedHardware(hardwareBefore);
                     BeginNvencInspection();
-                    if (log != null) log.AppendText("[Config] Path configuration saved: " + config.ConfigPath + Environment.NewLine);
+                    AddTimelineRow(UiText("路径配置已保存","Path configuration saved"),ColorMuted);
                     FgsMessageBox.Show(this, lang.T("config.saved"), lang.T("config.path_title"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
@@ -1423,7 +1424,7 @@ namespace FilmGrainStudioPreview
                     if(quickScope==null) {RefreshChangedHardware(hardwareBefore);BeginNvencInspection();}
                     UpdateSpeedChoices();LoadBitrateStateForCodec();UpdateBitrateDisplays();
                     UpdateHdrRouteStatus(GetSelectedMediaInfo());
-                    if (log != null) log.AppendText("[Config] Advanced settings saved." + Environment.NewLine);
+                    AddTimelineRow(UiText("高级设置已保存","Advanced settings saved"),ColorMuted);
                 }
             }
         }

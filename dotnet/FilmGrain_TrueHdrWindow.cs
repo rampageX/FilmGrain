@@ -538,6 +538,7 @@ namespace FilmGrainStudioPreview
                         if (taskLog != null) taskLog.Dispose();
                         taskLog = new FullLogFileCore(appRoot, "Task", GetLogEntryLimit());
                         fullLogErrorReported = false;
+                        BeginTimelinePreparation(tasks.Count);
                         AppendTaskLog("[Task log] " + taskLog.FilePath + Environment.NewLine);
                         string logLabel = toSdr ? "HDR-to-SDR" : "TrueHDR";
                         foreach (var skip in skipped) AppendTaskLog("[" + logLabel + " queue] " + skip.Value + " " + skip.Key + Environment.NewLine);

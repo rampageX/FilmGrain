@@ -581,6 +581,7 @@ namespace FilmGrainStudioPreview
             if(IsDisposed||Disposing||!IsHandleCreated)return;
             try {BeginInvoke((MethodInvoker)delegate {
                 if(IsDisposed||Disposing)return;
+                FinishTimelineItem(e.Task,e.Result);
                 var item=QueueFileItem(e.Task);if(item==null)return;
                 string path=item.Tag as string;
                 var environment = e.Task.ExecutionRequest.Environment;
@@ -626,6 +627,7 @@ namespace FilmGrainStudioPreview
             finally {captureInputPath=null;ApplyFileEditor(restore,true);}
             if(inputs.Count==0)return;
             if(taskLog!=null)taskLog.Dispose();taskLog=new FullLogFileCore(appRoot,"Task",GetLogEntryLimit());fullLogErrorReported=false;
+            BeginTimelinePreparation(inputs.Count);
             AppendTaskLog("[Queue] mode=per-file frozen="+inputs.Count+Environment.NewLine);
             StartSharedQueue(inputs,states[inputs[0]],states[inputs[0]]["FG_QUEUE_NO_REENCODE"]=="1",states);
         }
