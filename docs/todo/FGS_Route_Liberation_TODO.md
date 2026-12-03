@@ -22,6 +22,8 @@
 
 - [x] R22d AV1 MKV HDR CICP 与辅助流专项：真实生产免重编码执行 PQ TV ISO、HLG PC ISO、HLG PC Preset 共 3/3 PASS；每组 10-bit BT.2020、48/48 帧、188/188 FLAC 音频包（两轨）、1/1 SRT 字幕包、2/2 章节、1/1 二进制附件。原视频底图逐帧 hash、PTS/DTS/duration、原始 CICP 与 PC/TV、电平标记、音频/字幕 payload、语言及 disposition、章节时间及标题、附件 extradata SHA256 和 MIME/文件名、容器 title/comment、实际直读路线及源文件完整性均 PASS。ISO 仅开头四包 IVF 核对，Preset 两阶段。HDR10 mastering display/MaxCLL、其它动态 HDR 元数据不在本次 CICP 验收范围。生产核心未变；50 项 Python 回归（含新增元数据反例）及 Windows CI [#47029486776](https://github.com/rampageX/FilmGrain/actions/runs/47029486776) PASS。提交 `74255ec73f2597baa15f124d2d4bf0d0e9764398`，Artifact 15683106533 SHA256 `d0ca13de96e3c8ce0cfae9e0f76ff5da3a97d94c9e3d8d53752ae9d3bad3ca87`，完整源码 SHA256 `398ecfd68ee7aad9ceade3ed243437d99599724b866b34f7b1e05cd7222b9153`，EXE SHA256 `ca298b547ed816b8ddaae5be1517072b803d504fd41c3d17b90cfc3f32451cd7`。已下载核验原始成品、完整源码及 EXE；无需 GPU/人工视觉。下一步仍按 TODO 保留全局优先级，仅审查有实际收益的其它容器快路径。
 
+- [x] R22e MKV → MP4 免重编码快速替换：仅放开单视频流、零起点 MKV 的 MP4 输出，原音频策略、字幕/附件/数据流不保留的 MP4 映射及 ISO context guard 不变。Windows 真实生产 4/4 PASS：CFR AAC COPY Preset 48/48 帧、VFR AAC COPY ISO 41/41、10-bit PQ TV 双 FLAC→AAC SMART ISO 48/48、Opus→AAC SMART Preset 48/48；视频相对 PTS 最大误差均 0 ms，grain-disabled decoded frame hash、源信号、视频包 PTS/DTS/duration 与独立源直封参考一致，音频 payload/时间轴与独立参考一致，AAC COPY 原 payload 和音视频相对偏移保持，章节与命名通过。原始成品/源码/EXE 已下载核验。生产提交 `cc2a3dc68f4b6a521e35a430427124e115ba4117`，Windows CI [#47030296592](https://github.com/rampageX/FilmGrain/actions/runs/47030296592) PASS，Artifact 15682348402 SHA256 `dec227c8a592281e08c17e1d7f678b4adeeaab6dbe10bbd903e49c230de911f9`，完整源码 SHA256 `0cbecbf03e3b8c991a6b8955643921f375f717301f3ed8934c05494e4197ec52`，EXE SHA256 `a3aac5d3d694cdb3cc8917c1081d401907399978d9a9b2c17510fdebafa5ac9a`。客观无 GPU；跨容器静态 Grain Table 和 HDR10 扩展元数据另作定向补证。
+
 ## 2. 剩余审查与延期
 
 | 项目 | 当前边界 / 下一步 |
@@ -33,7 +35,7 @@
 | B09 | R18 AV1 首轮 CPU 合成 13/13 PASS；S4 GPU 8/8 自动及视觉 PASS。PQ 59.94 Overlay Off 尾帧多 1 已通过 R17d source-PTS texture clock 修复，定向复测 481/481 帧、PTS 最大相对误差 1 ms、PQ 标签及 AAC COPY 均 PASS。 |
 | B10 | 已审查并保留 `FGS_S4_GPU_FFMPEG`：仅 NativeHevcCore 的 S4 GPU HEVC/H.264 路线读取；显式路径用于实际 GPU 编码阶段及 `disable_host_image_copy=1` 能力探测。未设置时回退 `FFMPEG_DIR`；AV1 NativeAv1Core 不读取此变量。测试器主动清除此变量，依赖主 FFmpeg 路径。无删除或重构必要。 |
 | C01/C08/C09 | NVEncC SDR 高位深、TrueHDR AI 8-bit 边界、NVDEC 与管道同步；无新能力证据前保持策略。 |
-| C06/D01–D07/E03 | AV1 源颗粒替换＋插帧；R22c 已完成单视频流零起点 MKV → MKV 快速替换，R22d 已验证 10-bit PQ/HLG CICP、双音轨/字幕、附件和章节；MKV → MP4、其它容器及 HDR 静态/动态扩展元数据尚未验证；未验收 HDR/颗粒/硬解组合、高级替换预览。 |
+| C06/D01–D07/E03 | AV1 源颗粒替换＋插帧；R22c 已完成单视频流零起点 MKV → MKV 快速替换，R22d 已验证 10-bit PQ/HLG CICP、双音轨/字幕、附件和章节；R22e 已完成 MKV → MP4 Preset/ISO；其它容器、跨容器静态 Grain Table 及 HDR 静态/动态扩展元数据待专项审查；未验收 HDR/颗粒/硬解组合、高级替换预览。 |
 | C05/D08 | HDR NVEncC AI＋FGSIM 组合 Deferred；这不影响标准 HDR NVEncC AI + Plate/Overlay/Expand/LUT 混合路线的优先级。SVT-AV1-HDR/FRUC 独立构建 Deferred；不增加默认软件路线。 |
 
 ## 3. 已关闭与历史证据

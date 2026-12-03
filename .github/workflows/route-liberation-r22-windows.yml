@@ -1,4 +1,4 @@
-name: RL R22e AV1 MKV to MP4 (Windows)
+name: RL R22f HDR10 and static table (Windows)
 
 on:
   push:
@@ -63,7 +63,7 @@ jobs:
           if ($cmdText -match '\^\s+') { throw 'CMD caret continuation has trailing whitespace' }
           Write-Host 'PASS PS1 BOM/parser/quote checks and CMD no-BOM/@echo off checks'
 
-      - name: R22e real FGS MKV to MP4 Copy
+      - name: R22f real FGS HDR10 and static table
         id: r22c
         continue-on-error: true
         shell: pwsh
@@ -83,20 +83,20 @@ jobs:
           $f = @(Get-ChildItem -LiteralPath (Join-Path $root 'ffmpeg') -Filter ffmpeg.exe -Recurse -File)
           $g = @(Get-ChildItem -LiteralPath (Join-Path $root 'grav') -Filter grav1synth.exe -Recurse -File)
           if ($f.Count -ne 1 -or $g.Count -ne 1) { throw 'Expected unique dependencies' }
-          python tests/route_liberation/r22e_mkv_mp4.py --exe (Join-Path $PWD 'FilmGrain_Studio.exe') --ffmpeg $f[0].FullName --ffprobe (Join-Path $f[0].DirectoryName 'ffprobe.exe') --grav $g[0].FullName --output (Join-Path $PWD 'R22e_Production')
-          if ($LASTEXITCODE -ne 0) { throw 'R22e production verification failed' }
+          python tests/route_liberation/r22f_hdr10_table.py --exe (Join-Path $PWD 'FilmGrain_Studio.exe') --ffmpeg $f[0].FullName --ffprobe (Join-Path $f[0].DirectoryName 'ffprobe.exe') --grav $g[0].FullName --output (Join-Path $PWD 'R22f_Production')
+          if ($LASTEXITCODE -ne 0) { throw 'R22f production verification failed' }
 
       - name: Package matching Windows test executable and complete source
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path -LiteralPath '.\FilmGrain_Studio.exe' -PathType Leaf)) { throw 'Windows build output FilmGrain_Studio.exe missing' }
-          git archive --format=zip --output=FGS_RL_R22e_Full_Source.zip HEAD
-          $stage = Join-Path $env:RUNNER_TEMP 'FGS_RL_R22e_J7P4_Test'
+          git archive --format=zip --output=FGS_RL_R22f_Full_Source.zip HEAD
+          $stage = Join-Path $env:RUNNER_TEMP 'FGS_RL_R22f_M8Q6_Test'
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
-          Copy-Item -LiteralPath '.\FilmGrain_Studio.exe' -Destination (Join-Path $stage 'FilmGrain_Studio_RL_R22e_J7P4.exe')
-          $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage 'FilmGrain_Studio_RL_R22e_J7P4.exe')).Hash.ToLowerInvariant()
-          $sourceHash = (Get-FileHash -Algorithm SHA256 -LiteralPath '.\FGS_RL_R22e_Full_Source.zip').Hash.ToLowerInvariant()
+          Copy-Item -LiteralPath '.\FilmGrain_Studio.exe' -Destination (Join-Path $stage 'FilmGrain_Studio_RL_R22f_M8Q6.exe')
+          $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stage 'FilmGrain_Studio_RL_R22f_M8Q6.exe')).Hash.ToLowerInvariant()
+          $sourceHash = (Get-FileHash -Algorithm SHA256 -LiteralPath '.\FGS_RL_R22f_Full_Source.zip').Hash.ToLowerInvariant()
           $proof = @(
             "commit=$env:GITHUB_SHA",
             'runner=windows-2022',
@@ -105,27 +105,27 @@ jobs:
             'python_tests=PASS',
             'r21_pixel_oracle=PASS',
             'gpu_l3=NOT_RUN',
-            "r22e_objective=$('${{ steps.r22c.outcome }}')",
+            "r22f_objective=$('${{ steps.r22c.outcome }}')",
             "test_exe_sha256=$exeHash",
             "full_source_zip_sha256=$sourceHash"
           )
-          Set-Content -LiteralPath (Join-Path $stage 'RL_R22e_CI_PROOF.txt') -Value $proof -Encoding UTF8
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath '.\FGS_RL_R22e_J7P4_Test.zip' -CompressionLevel Optimal -Force
+          Set-Content -LiteralPath (Join-Path $stage 'RL_R22f_CI_PROOF.txt') -Value $proof -Encoding UTF8
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath '.\FGS_RL_R22f_M8Q6_Test.zip' -CompressionLevel Optimal -Force
           Write-Host "Test EXE SHA256: $exeHash"
           Write-Host "Full source ZIP SHA256: $sourceHash"
 
-      - name: Upload R22e Windows artifacts
+      - name: Upload R22f Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_RL_R22e_Production_CI
+          name: FGS_RL_R22f_Production_CI
           path: |
-            FGS_RL_R22e_Full_Source.zip
-            FGS_RL_R22e_J7P4_Test.zip
-            R22e_Production/
+            FGS_RL_R22f_Full_Source.zip
+            FGS_RL_R22f_M8Q6_Test.zip
+            R22f_Production/
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check R22e diagnostic result
+      - name: Check R22f diagnostic result
         if: steps.r22c.outcome != 'success'
         shell: pwsh
-        run: throw 'R22e verification failed; inspect artifact and logs'
+        run: throw 'R22f verification failed; inspect artifact and logs'
