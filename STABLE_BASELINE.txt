@@ -1,17 +1,17 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.16
+v5.1.17
 Supersedes:
-v5.1.15
+v5.1.16
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.16_Stable.zip
+FilmGrain_Studio_v5.1.17_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.16_Source.zip
+FilmGrain_Studio_v5.1.17_Source.zip
 
-External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. Validated NVEncC 9.41 r4286 build dated 2026-11-26; known FRUC NUT pipe warnings remain.
+External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
 Application runtime: .NET Native-only. Stable contains runtime files only; Legacy is retained in Source.
 Acceptance applies only to explicitly tested combinations, not every container/timestamp/clip/hardware combination.
@@ -21,4 +21,4 @@ Shared Lang, SVP vpy/plugins, FGSIM template/texture and original grain tables r
 Exclude local configuration, caches, private environments, downloads, generated hooks, logs, Tests_Shared and test-delivery markers.
 Local release and Windows runner use the same build_release.ps1 and release_layout.ps1.
 Commit, tag and remote publication are maintainer actions; successful Dry Run alone is not publication.
-Accepted production references: HDR OpenSVPFlow Grain Plate Expand `dc858d360eaea64e4c7674c1e3195eb4a52d7287` (PQ and HLG accepted in Results_RL_R19_1570a923c103.zip); SDR NVEncC AI Grain Plate Expand `8b00cced8f0f0db5dd833c35addc1ed3c3fd567d` (dynamic SDR Results_RL_R20_091f6fb66492.zip and untagged static SDR Results_RL_R20_6d430bf3ec67.zip). Shared execution core retained; applicable scope and remaining work are recorded in Route Liberation TODO.
+Accepted production references: HDR OpenSVPFlow Grain Plate Expand `dc858d360eaea64e4c7674c1e3195eb4a52d7287` (PQ and HLG accepted in Results_RL_R19_1570a923c103.zip); SDR NVEncC AI Grain Plate Expand `8b00cced8f0f0db5dd833c35addc1ed3c3fd567d` (dynamic SDR Results_RL_R20_091f6fb66492.zip and untagged static SDR Results_RL_R20_6d430bf3ec67.zip). R21 PC Range pixel-level verification: `Results_RL_R21_f86c3ac89e07.zip` and `Results_RL_R21_cd358d734c94.zip`; all four outputs independently passed pixel checks. Shared execution core retained; applicable scope and remaining work are recorded in Route Liberation TODO.
