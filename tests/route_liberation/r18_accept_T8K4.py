@@ -37,6 +37,7 @@ S4_PQ_OVERLAY_GROUPS = (("pq", ("r18-s4-hdr-pq-overlay-off",)),)
 DIGITAL_EXPAND_GROUPS = (("sdr", ("r18-s4-sdr-expand-digital",)),)
 DIGITAL_OVERLAY_GROUPS = (("sdr", ("r18-s4-sdr-overlay-digital",)),)
 PLATE_GROUPS = (("sdr", ("r18-av1-plate",)),)
+PLATE_LUT_GROUPS = (("sdr", ("r18-av1-plate-lut",)),)
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -50,8 +51,8 @@ def signal(v,kind):
 
 def check_name(route,name):
     stem=Path(name).stem
-    if route=="r18-av1-plate":
-        if "_AV1_" not in stem or "_FG_" not in stem or not stem.endswith("_STR80") or "_GS_" in stem or Path(name).suffix.lower()!=".mkv":
+    if route in ("r18-av1-plate","r18-av1-plate-lut"):
+        if "_AV1_" not in stem or "_FG_" not in stem or (not stem.endswith("_STR80") if route=="r18-av1-plate" else not ("_STR80_LUT_" in stem and stem.endswith("_75_G"))) or "_GS_" in stem or Path(name).suffix.lower()!=".mkv":
             raise ValueError("unexpected AV1 Plate output name: "+name)
         return
     if "_AV1_" not in stem or "_FILMCLASSIC35" not in stem or ("_EXPNAT" in stem)!=("-expand-" in route):
@@ -80,7 +81,7 @@ def validate(route,kind,before,after,sp,dp,name,log):
     if b.get("codec_name")!="av1" or b.get("pix_fmt") not in ("p010le","yuv420p10le"):
         raise ValueError("AV1 Main10 output required")
     check_name(route,name)
-    if route=="r18-av1-plate":
+    if route in ("r18-av1-plate","r18-av1-plate-lut"):
         missing=(None,"","unknown","unspecified")
         want={k:(a.get(k) if a.get(k) not in missing else "bt709") for k in ("color_space","color_primaries","color_transfer")}
         want["color_range"]=sm.sdr_grade_range(a)
@@ -146,6 +147,7 @@ def self_test():
     assert len({r for _,rs in S4_GPU_GROUPS for r in rs})==8
     assert len({r for _,rs in S4_PQ_OVERLAY_GROUPS for r in rs})==1
     check_name("r18-av1-plate","input_AV1_FAST_VBR20000_FG_Kodak_STR80.mkv")
+    check_name("r18-av1-plate-lut","input_AV1_FAST_VBR20000_FG_Kodak_STR80_LUT_Reference_75_G.mkv")
     for bad in ("input_AV1_FAST_FG_Kodak_STR80_SUB.mp4","input_AV1_FAST_GS_Kodak_STR80.mkv"):
         try:check_name("r18-av1-plate",bad)
         except ValueError:pass
@@ -183,10 +185,13 @@ def main():
     p.add_argument("--av1-digital-overlay",action="store_true")
     p.add_argument("--av1-plate",action="store_true")
     p.add_argument("--plate",type=Path)
+    p.add_argument("--av1-plate-lut",action="store_true")
+    p.add_argument("--lut",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if a.s4_pq_overlay_only and not a.s4_gpu_only:p.error("--s4-pq-overlay-only requires --s4-gpu-only")
-    groups=PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
+    if a.av1_plate_lut:a.av1_plate=True
+    groups=PLATE_LUT_GROUPS if a.av1_plate_lut else PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
     source_clip.s4_gpu_only=a.s4_gpu_only or a.av1_digital_expand or a.av1_digital_overlay
     source_clip.av1_plate=a.av1_plate
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("runtime paths required")
@@ -213,8 +218,11 @@ def main():
         if a.av1_plate:
             if not a.plate:raise ValueError("Grain Plate not supplied")
             a.plate=a.plate.resolve(strict=True)
-            summary["mode"]="AV1 NVENC Grain Plate"
+            summary["mode"]="AV1 NVENC Grain Plate + GPU LUT" if a.av1_plate_lut else "AV1 NVENC Grain Plate"
             summary["plate"]=str(a.plate);summary["hashes"]["plate"]=rb.sha256(a.plate)
+            if a.av1_plate_lut:
+                if not a.lut:raise ValueError("reference LUT not supplied")
+                a.lut=a.lut.resolve(strict=True);summary["hashes"]["lut"]=rb.sha256(a.lut)
         sources={};errors={}
         for kind,routes in groups:
             gate=True
@@ -242,6 +250,7 @@ def main():
                     argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",rb.HERE/"Run_R18Adapter_T8K4.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
                     if a.grav:argv+=["-Grav",a.grav.resolve(strict=True)]
                     if a.av1_plate:argv+=["-Plate",a.plate]
+                    if a.av1_plate_lut:argv+=["-Lut",a.lut]
                     print("Running:",route,flush=True)
                     row["process"]=rb.run_process(argv,root,case/"runtime.log",850,cancel)
                     log=(case/"runtime.log").read_text(encoding="utf-8",errors="replace")

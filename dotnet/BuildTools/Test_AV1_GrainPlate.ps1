@@ -30,7 +30,11 @@ public static class Av1PlateAudit {
         Directory.CreateDirectory(root);
         try {
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
-            File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"plan only");
+            using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
+                var cp=new System.CodeDom.Compiler.CompilerParameters();cp.GenerateExecutable=true;cp.GenerateInMemory=false;cp.OutputAssembly=Path.Combine(root,"ffmpeg.exe");
+                var compiled=provider.CompileAssemblyFromSource(cp,"using System; public static class FakeFfmpeg { public static int Main(string[] a) { int v=Array.IndexOf(a,\"-vf\"); return v>=0 && v+1<a.Length && a[v+1].StartsWith(\"format=gbrp16le,lut3d=file=\")?0:1; } }");
+                Must(!compiled.Errors.HasErrors,"plan-only LUT validator stub compile");
+            }
             File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"plan only");
             string input=Path.Combine(root,"source & ( ) ^ % ! \u6d4b\u8bd5.mp4");File.WriteAllText(input,"plan only");
             string plate=Path.Combine(root,"grain & ( ) ^ % ! \u6d4b\u8bd5.mov");File.WriteAllText(plate,"plan only");
@@ -46,6 +50,25 @@ public static class Av1PlateAudit {
             Must(((string)Read(req,"PixelGrainCleanFilter")).Contains("format=p010le"),"clean comparison graph");
             var files=(IList<string>)Read(req,"OutputFiles");Must(files[0].Contains("_FG_TestPlate_STR80"),"filename");
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            string cube=Path.Combine(root,"plate LUT & ( ) ^ % !.cube");
+            File.WriteAllText(cube,"LUT_3D_SIZE 2\n0.04 0.02 0.03\n0.96 0.02 0.03\n0.04 0.96 0.03\n0.96 0.96 0.03\n0.04 0.02 0.93\n0.96 0.02 0.93\n0.04 0.96 0.93\n0.96 0.96 0.93\n");
+            s["FG_LUT_PATH"]=cube;s["FG_LUT_STRENGTH"]="75";s["FG_LUT_PROCESSING_MODE"]="GPU";
+            foreach(string range in new[]{"tv","pc",""}){
+                Set(m,"ColorRange",range);
+                Must((string)gate.Invoke(null,new[]{m,c,s})=="","normalized Plate LUT gate "+range);
+                Must((bool)t.GetMethod("NormalizedLutEncodePictureEligible",S).Invoke(null,new[]{root,m,c,s}),"normalized LUT GUI hint");
+                p=new object[]{root,input,m,s,c,null,""};
+                Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"Plate LUT prepare: "+p[6]);
+                req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+                Must(graph.Contains("lut_type=normalized:format=p010le")&&graph.IndexOf("lut_type=normalized",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal)&&graph.Contains("scale_vulkan=w=1920:h=1080")&&graph.Contains("prev_selected_pts")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload"),"actual Plate LUT graph and scaling "+graph);
+                Must(args.Contains(plate)&&args.Contains("av1_nvenc")&&!args.Contains("-pix_fmt")&&args[args.IndexOf("-color_range")+1]==(range=="pc"?"pc":"tv"),"Plate LUT encoder/signal");
+                files=(IList<string>)Read(req,"OutputFiles");Must(files[0].Contains("_FG_TestPlate_STR80")&&files[0].Contains("_75_G"),"mixed filename");
+                string full=(string)Read(req,"PixelGrainFullFilter"),clean=(string)Read(req,"PixelGrainCleanFilter");
+                Must(full.Contains("lut_type=normalized")&&full.Contains("blend_vulkan")&&full.Contains("hwdownload")&&clean.Contains("lut_type=normalized")&&!clean.Contains("blend_vulkan")&&clean.Contains("hwdownload"),"paired grain comparison applies same LUT");
+                T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            }
+            s["FG_LUT_PROCESSING_MODE"]="CPU";Must((string)gate.Invoke(null,new[]{m,c,s})!="","CPU LUT not admitted by new GPU route");
+            s["FG_LUT_PROCESSING_MODE"]="GPU";File.WriteAllText(cube,"LUT_3D_SIZE 2\n1.1 0 0\n");Must((string)gate.Invoke(null,new[]{m,c,s})!="","incompatible cube rejected");
         } finally {Directory.Delete(root,true);}
         Console.WriteLine("AV1 Grain Plate production contract PASS (no physical GPU)");
     }

@@ -23,6 +23,12 @@ jobs:
           .\dotnet\BuildTools\Test_G05d_DigitalGrain.ps1 -Exe .\FilmGrain_Studio.exe
           .\dotnet\BuildTools\Test_FilmBorderAv1UiGuard.ps1 -Exe .\FilmGrain_Studio.exe
           .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: LUT regression contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\dotnet\BuildTools\Test_G04c_GpuLut.ps1 -Exe .\FilmGrain_Studio.exe
+          .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
       - name: Acceptance adapter and launcher contracts
         shell: powershell
         run: |
@@ -44,30 +50,30 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          git archive --format=zip --output=FGS_AV1_GrainPlate_C7N4_Full_Source.zip HEAD
+          git archive --format=zip --output=FGS_AV1_GrainPlate_LUT_M6K8_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_AV1_GrainPlate_C7N4.exe
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_AV1_GrainPlate_LUT_M6K8.exe
           @(
             "GitCommit=$env:GITHUB_SHA"
-            "ExecutableSHA256=$((Get-FileHash -LiteralPath FilmGrain_Studio_AV1_GrainPlate_C7N4.exe).Hash)"
-            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_AV1_GrainPlate_C7N4_Full_Source.zip).Hash)"
+            "ExecutableSHA256=$((Get-FileHash -LiteralPath FilmGrain_Studio_AV1_GrainPlate_LUT_M6K8.exe).Hash)"
+            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_AV1_GrainPlate_LUT_M6K8_Full_Source.zip).Hash)"
             'WindowsBuild=PASS'
             'ProductionGraphContracts=PASS'
             'PhysicalGPU=NOT_RUN'
-          ) | Set-Content -LiteralPath AV1_GrainPlate_CI_PROOF.txt -Encoding Ascii
+          ) | Set-Content -LiteralPath AV1_GrainPlate_LUT_M6K8_CI_PROOF.txt -Encoding Ascii
           $dst='AV1PlateStage'
           New-Item -ItemType Directory -Path "$dst/tests/route_liberation" -Force | Out-Null
-          Copy-Item -LiteralPath 'FilmGrain_Studio_AV1_GrainPlate_C7N4.exe','AV1_GrainPlate_CI_PROOF.txt','tests/route_liberation/Start_RL_R18_T8K4.ps1','tests/route_liberation/Start_AV1_GrainPlate_C7N4.cmd' -Destination $dst
-          Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1' -Destination "$dst/tests/route_liberation"
+          Copy-Item -LiteralPath 'FilmGrain_Studio_AV1_GrainPlate_LUT_M6K8.exe','AV1_GrainPlate_LUT_M6K8_CI_PROOF.txt','tests/route_liberation/Start_RL_R18_T8K4.ps1','tests/route_liberation/Start_AV1_GrainPlate_LUT_M6K8.cmd' -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1','tests/route_liberation/R28_Reference_LUT.cube' -Destination "$dst/tests/route_liberation"
           Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$dst/tests/route_liberation"
-          Compress-Archive -Path "$dst/*" -DestinationPath FGS_AV1_GrainPlate_C7N4_Test.zip
+          Compress-Archive -Path "$dst/*" -DestinationPath FGS_AV1_GrainPlate_LUT_M6K8_Test.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: FGS_AV1_GrainPlate_C7N4_CI
+          name: FGS_AV1_GrainPlate_LUT_M6K8_CI
           path: |
-            FGS_AV1_GrainPlate_C7N4_Full_Source.zip
-            FGS_AV1_GrainPlate_C7N4_Test.zip
-            FilmGrain_Studio_AV1_GrainPlate_C7N4.exe
-            AV1_GrainPlate_CI_PROOF.txt
+            FGS_AV1_GrainPlate_LUT_M6K8_Full_Source.zip
+            FGS_AV1_GrainPlate_LUT_M6K8_Test.zip
+            FilmGrain_Studio_AV1_GrainPlate_LUT_M6K8.exe
+            AV1_GrainPlate_LUT_M6K8_CI_PROOF.txt
           if-no-files-found: error
           retention-days: 14

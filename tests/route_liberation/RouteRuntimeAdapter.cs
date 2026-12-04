@@ -1422,7 +1422,7 @@ public static class RouteRuntimeAdapter {
     // A resource budget, not a production input qualification.
     static bool RuntimeSampleDurationAllowed(string route,double seconds){
         return !double.IsNaN(seconds)&&!double.IsInfinity(seconds)&&seconds>0&&
-            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate"||R23HdrAi(route)||route==HdrSdrAiRoute||route==HdrSdrAiLutRoute||route==HdrSdrAiGpuLutRoute||route==HdrSdrAiGpuPlateRoute||route==HdrSdrAiGpuExpandRoute||route.StartsWith("r28-",StringComparison.Ordinal))||seconds<=((route=="r14-pal-bob"||route=="r18-av1-plate")?60.0:12.0));
+            ((route==HdrSvpPlateExpandRoute||route=="r20-ai-plate"||R23HdrAi(route)||route==HdrSdrAiRoute||route==HdrSdrAiLutRoute||route==HdrSdrAiGpuLutRoute||route==HdrSdrAiGpuPlateRoute||route==HdrSdrAiGpuExpandRoute||route.StartsWith("r28-",StringComparison.Ordinal))||seconds<=((route=="r14-pal-bob"||route.StartsWith("r18-av1-plate",StringComparison.Ordinal))?60.0:12.0));
     }
     static bool R22HlgOverlay(string route){return route=="hdr-hlg-pc-overlay"||route=="hdr-hlg-tv-overlay";}
     static bool R21HdrOverlay(string route){return route=="hdr-pc-overlay"||route=="hdr-tv-overlay"||R22HlgOverlay(route);}
@@ -3327,8 +3327,8 @@ public static class RouteRuntimeAdapter {
         string output=Path.Combine(root,"output"), temp=Path.Combine(root,"temp");
         Directory.CreateDirectory(output);Directory.CreateDirectory(temp);
         bool av1DigitalGpuBorder=expectRoute=="r18-s4-sdr-expand-digital"||expectRoute=="r18-s4-sdr-overlay-digital";
-        bool av1Plate=expectRoute=="r18-av1-plate";
-        if(av1Plate&&(String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new ArgumentException("AV1 Plate requires one scanned Plate and no LUT");
+        bool av1PlateLut=expectRoute=="r18-av1-plate-lut",av1Plate=expectRoute=="r18-av1-plate"||av1PlateLut;
+        if(av1Plate&&(String.IsNullOrEmpty(plate)||av1PlateLut==String.IsNullOrEmpty(lut)))throw new ArgumentException("AV1 Plate asset mismatch");
         bool r18=!av1Plate&&expectRoute.StartsWith("r18-",StringComparison.Ordinal),r18Gpu=av1DigitalGpuBorder||r18&&!expectRoute.EndsWith("-digital")&&!expectRoute.EndsWith("-fgsim")&&!expectRoute.Contains("-convert-");
         bool r28=expectRoute.StartsWith("r28-",StringComparison.Ordinal),r28Ai=r28&&expectRoute.Contains("-ai-"),r28Hdr=r28&&(expectRoute.StartsWith("r28-pq-")||expectRoute.StartsWith("r28-hlg-")),r28Overlay=r28&&expectRoute.Contains("-overlay"),r28Expand=r28&&expectRoute.Contains("-expand"),r28Native=r28&&expectRoute.EndsWith("-native"),r28Resize=r28&&expectRoute.Contains("-resize");
         if(r28&&(String.IsNullOrEmpty(lut)||!String.IsNullOrEmpty(plate)))throw new ArgumentException("R28 requires LUT, no Grain Plate");
@@ -4065,10 +4065,11 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(g>=0&&command.Contains("av1_nvenc")&&command.Contains(plate)&&command.Contains(input),"AV1 Plate inputs/encoder");
                     string graphText=command[g+1];
                     HdrRequire(graphText.Contains("[1:v:0]")&&graphText.Contains("blend_vulkan=all_mode=overlay:all_opacity=0.80")&&graphText.Contains("prev_selected_pts")&&graphText.Contains("hwupload=derive_device=cuda")&&!graphText.Contains("hwdownload")&&!command.Contains("-pix_fmt"),"AV1 Plate GPU graph");
+                    if(av1PlateLut)HdrRequire(graphText.Contains("lut_type=normalized:format=p010le")&&graphText.IndexOf("lut_type=normalized",StringComparison.Ordinal)<graphText.IndexOf("blend_vulkan",StringComparison.Ordinal),"AV1 LUT precedes Plate");
                 };
                 check(args);
                 string name=Path.GetFileNameWithoutExtension(outputs[0]);
-                HdrRequire(name.Contains("_AV1_")&&name.Contains("_FG_")&&name.Contains("_STR80")&&!name.Contains("_GS_"),"AV1 Plate output name");
+                HdrRequire(name.Contains("_AV1_")&&name.Contains("_FG_")&&name.Contains("_STR80")&&!name.Contains("_GS_")&&(!av1PlateLut||name.Contains("_75_G")),"AV1 Plate output name");
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
                 HdrRequire(stages.Count==2&&((string)Read(stages[1],"StageText")).StartsWith("AV1 container remux"),"AV1 Plate encode/remux topology");
                 object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
