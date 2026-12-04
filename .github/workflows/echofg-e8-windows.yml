@@ -36,6 +36,9 @@ jobs:
       - name: E10 acceptance parser and selection self-test
         shell: pwsh
         run: python tests/echofg_e10/e10_accept_K4W8.py --self-test
+      - name: E10b strict SDR CICP validator
+        shell: pwsh
+        run: python tests/echofg_e10/e10_sdr_tags_N7V4.py --self-test
       - name: Existing production contracts (separate process)
         shell: powershell
         run: .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
