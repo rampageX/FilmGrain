@@ -4,6 +4,9 @@
 
 ## 活跃阶段与退出条件
 
+### v5.1.26 — AV1 NVENC Grain Plate
+- [ ] C7N4 standalone SDR Grain Plate. Base v5.1.25 `b84a9774c0a9488c8a94fd017eaaf60e71ff9b81`; distinct `PLATE` engine; existing metadata model unchanged. Reuse HEVC Plate blend/scale/PTS guard, Vulkan P010 to CUDA and AV1 IVF/remux. L0/L1/L2 initial candidate `5785c9e8ea5dde7539ad699573b49a447a48d9de`, Windows CI #47259051676 PASS. L3 not yet run. Representative ordinary SDR with actual scanned Plate, source clock/audio, automatic graph/metadata/packet checks and visual confirmation. Mixed effects deferred until base route validated.
+
 ### v5.1.25 — AV1 GPU 路线集中收尾
 - [x] P0 SDR AV1 Digital Grain + Classic Overlay（首项）：先对照 W4M8 Digital Grain Expand 与 HEVC/AV1 已验收 Classic 时钟；无 LUT 的 24000/1001 短片，Vulkan→CUDA、内容区颗粒、边框/首尾帧/PTS、画面及原音轨验收。
 - [x] P1 SDR BT.709 TV GPU LUT + Digital Grain：P4N8 实机验收，消除量化边界 CPU 回读。

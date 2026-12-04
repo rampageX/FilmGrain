@@ -1,4 +1,4 @@
-﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest,[switch]$S4GpuOnly,[switch]$S4PqOverlayOnly,[switch]$Av1DigitalExpand,[switch]$Av1DigitalOverlay)
+﻿param([string]$Ffmpeg,[string]$Sdr,[string]$Pq,[string]$Hlg,[string]$Grav,[switch]$ArgumentSelfTest,[switch]$S4GpuOnly,[switch]$S4PqOverlayOnly,[switch]$Av1DigitalExpand,[switch]$Av1DigitalOverlay,[switch]$Av1Plate,[string]$Plate)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here=$PSScriptRoot
@@ -69,8 +69,8 @@ function Resolve-Asset([string]$Key,[string]$Explicit,[string[]]$Defaults,[scrip
     }finally{$d.Dispose()}
 }
 if($S4PqOverlayOnly){$S4GpuOnly=$true}
-$candidateName=if($Av1DigitalOverlay){'FilmGrain_Studio_AV1_Digital_Overlay_Q7M4.exe'}elseif($Av1DigitalExpand){'FilmGrain_Studio_AV1_Digital_Expand_W4M8.exe'}elseif($S4GpuOnly){'FilmGrain_Studio_RL_R18_S4_T8K4.exe'}else{'FilmGrain_Studio_RL_R18_T8K4.exe'}
-$proofName=if($Av1DigitalOverlay){'AV1_Digital_Overlay_CI_PROOF.txt'}elseif($Av1DigitalExpand){'AV1_Digital_Expand_CI_PROOF.txt'}elseif($S4GpuOnly){'RL_R18_S4_CI_PROOF.txt'}else{'RL_R18_CI_PROOF.txt'}
+$candidateName=if($Av1Plate){'FilmGrain_Studio_AV1_GrainPlate_C7N4.exe'}elseif($Av1DigitalOverlay){'FilmGrain_Studio_AV1_Digital_Overlay_Q7M4.exe'}elseif($Av1DigitalExpand){'FilmGrain_Studio_AV1_Digital_Expand_W4M8.exe'}elseif($S4GpuOnly){'FilmGrain_Studio_RL_R18_S4_T8K4.exe'}else{'FilmGrain_Studio_RL_R18_T8K4.exe'}
+$proofName=if($Av1Plate){'AV1_GrainPlate_CI_PROOF.txt'}elseif($Av1DigitalOverlay){'AV1_Digital_Overlay_CI_PROOF.txt'}elseif($Av1DigitalExpand){'AV1_Digital_Expand_CI_PROOF.txt'}elseif($S4GpuOnly){'RL_R18_S4_CI_PROOF.txt'}else{'RL_R18_CI_PROOF.txt'}
 $candidate=Join-Path $here $candidateName
 $proof=Join-Path $here $proofName
 $expected=[string]((Get-Content -LiteralPath $proof | Where-Object {$_ -like 'ExecutableSHA256=*'}) -replace '^ExecutableSHA256=','')
@@ -95,11 +95,15 @@ if(-not (Test-Path -LiteralPath $benchmark -PathType Container)){$benchmark='H:\
 function Test-Signal([string]$Asset,[string]$Kind){
     if(-not (Test-Path -LiteralPath $Asset -PathType Leaf)){return $false}
     try{
-        $raw=& $probe -v error -select_streams v:0 -show_entries 'stream=color_range,color_space,color_primaries,color_transfer,pix_fmt,field_order' -of json $Asset
+        $raw=& $probe -v error -select_streams v:0 -show_entries 'stream=color_range,color_space,color_primaries,color_transfer,pix_fmt,field_order,width,height:format=duration' -of json $Asset
         if($LASTEXITCODE -ne 0){return $false}
         $v=($raw -join "`n" | ConvertFrom-Json).streams[0]
         if($v.field_order -in @('tt','tb','bt','bb')){return $false}
         if($Kind -eq 'sdr'){
+            if($Av1Plate){
+                $duration=0.0
+                return ($v.color_transfer -notin @('smpte2084','arib-std-b67') -and [double]::TryParse(($raw -join "`n" | ConvertFrom-Json).format.duration,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$duration) -and $duration -gt 0 -and $duration -le 60 -and $v.width -gt 0 -and $v.height -gt 0 -and ($v.width % 2) -eq 0 -and ($v.height % 2) -eq 0)
+            }
             foreach($tag in @($v.color_space,$v.color_primaries,$v.color_transfer)){if($tag -notin @('bt709','unknown','unspecified','',$null)){return $false}}
             if($S4GpuOnly -and $v.color_range -eq 'pc'){return $false}
             return ($v.color_range -in @('tv','pc','unknown','unspecified','',$null))
@@ -118,10 +122,17 @@ if($S4GpuOnly){$argv+=@('--s4-gpu-only')}
 if($S4PqOverlayOnly){$argv+=@('--s4-pq-overlay-only')}
 if($Av1DigitalExpand){$argv+=@('--av1-digital-expand')}
 if($Av1DigitalOverlay){$argv+=@('--av1-digital-overlay')}
+if($Av1Plate){
+    $argv+=@('--av1-plate')
+    $plateAsset=Resolve-Asset -Key 'plate.1080p' -Explicit $Plate -Defaults @('D:\Film_Grain\1080p\Kodak_Vision3_250D_1920x1080_24fps.mov','D:\Film_Grain\4K\Kodak_Vision3_250D.mov') -Check {Test-Path -LiteralPath $args[0] -PathType Leaf} -Title 'Select scanned Grain Plate MOV' -Filter 'Grain Plate|*.mov' -Initial 'D:\Film_Grain\1080p'
+    $argv+=@('--plate',$plateAsset)
+    $defaults=@((Join-Path $benchmark '1080p SDR 25 20s H264.mp4'))+$defaults
+}
 $videoEnv=@{}
 $requiredKinds=@('sdr','pq','hlg')
 if($S4PqOverlayOnly){$requiredKinds=@('pq')}
 if($Av1DigitalExpand -or $Av1DigitalOverlay){$requiredKinds=@()}
+if($Av1Plate){$requiredKinds=@('sdr')}
 foreach($kind in $requiredKinds){
     $varName='FGS_R18_'+$kind.ToUpperInvariant()
     $videoEnv[$varName]=[Environment]::GetEnvironmentVariable($varName,'Process')
@@ -132,7 +143,7 @@ foreach($kind in $requiredKinds){
         [Environment]::SetEnvironmentVariable($varName,$selected,'Process')
     }catch{Write-Warning ($kind+' source unavailable; independent groups continue.')}
 }
-if(-not $S4PqOverlayOnly -and -not $Av1DigitalExpand -and -not $Av1DigitalOverlay){
+if(-not $S4PqOverlayOnly -and -not $Av1DigitalExpand -and -not $Av1DigitalOverlay -and -not $Av1Plate){
     try{
         $gravAsset=Resolve-Asset -Key 'grav1synth.exe' -Explicit $Grav -Defaults @('E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe') -Check {Test-Path -LiteralPath $args[0] -PathType Leaf} -Title 'Select grav1synth.exe' -Filter 'grav1synth|grav1synth.exe' -Initial 'E:\EnCoder\FFMpeg\grav1synth'
         $argv+=@('--grav',$gravAsset)

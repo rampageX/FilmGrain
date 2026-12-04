@@ -36,6 +36,7 @@ S4_GPU_GROUPS = (
 S4_PQ_OVERLAY_GROUPS = (("pq", ("r18-s4-hdr-pq-overlay-off",)),)
 DIGITAL_EXPAND_GROUPS = (("sdr", ("r18-s4-sdr-expand-digital",)),)
 DIGITAL_OVERLAY_GROUPS = (("sdr", ("r18-s4-sdr-overlay-digital",)),)
+PLATE_GROUPS = (("sdr", ("r18-av1-plate",)),)
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -49,6 +50,10 @@ def signal(v,kind):
 
 def check_name(route,name):
     stem=Path(name).stem
+    if route=="r18-av1-plate":
+        if "_AV1_" not in stem or "_FG_" not in stem or not stem.endswith("_STR80") or "_GS_" in stem or Path(name).suffix.lower()!=".mkv":
+            raise ValueError("unexpected AV1 Plate output name: "+name)
+        return
     if "_AV1_" not in stem or "_FILMCLASSIC35" not in stem or ("_EXPNAT" in stem)!=("-expand-" in route):
         raise ValueError("unexpected output name: "+name)
     if ("_GS_" in stem)!= (not route.endswith("-off")):
@@ -75,6 +80,14 @@ def validate(route,kind,before,after,sp,dp,name,log):
     if b.get("codec_name")!="av1" or b.get("pix_fmt") not in ("p010le","yuv420p10le"):
         raise ValueError("AV1 Main10 output required")
     check_name(route,name)
+    if route=="r18-av1-plate":
+        missing=(None,"","unknown","unspecified")
+        want={k:(a.get(k) if a.get(k) not in missing else "bt709") for k in ("color_space","color_primaries","color_transfer")}
+        want["color_range"]=sm.sdr_grade_range(a)
+        if any(b.get(k)!=v for k,v in want.items()):raise ValueError("output color signal differs: "+str(want))
+        if (a["width"],a["height"])!=(b["width"],b["height"]) or (sm.known_sar(a) or 1)!=(sm.known_sar(b) or 1):raise ValueError("output geometry/SAR differs")
+        if int(a["nb_read_frames"])!=int(b["nb_read_frames"]):raise ValueError("decoded frame count changed")
+        return dict(sm.verify_packets(before,after,sp,dp),geometry="PASS",signal="PASS",frames="PASS")
     if kind=="sdr" or "-convert-" in route:
         want=dict(SDR)
         if kind=="sdr":want["color_range"]=sm.sdr_grade_range(a)
@@ -132,20 +145,29 @@ def self_test():
     assert len({r for _,rs in GROUPS for r in rs})==13
     assert len({r for _,rs in S4_GPU_GROUPS for r in rs})==8
     assert len({r for _,rs in S4_PQ_OVERLAY_GROUPS for r in rs})==1
+    check_name("r18-av1-plate","input_AV1_FAST_VBR20000_FG_Kodak_STR80.mkv")
+    for bad in ("input_AV1_FAST_FG_Kodak_STR80_SUB.mp4","input_AV1_FAST_GS_Kodak_STR80.mkv"):
+        try:check_name("r18-av1-plate",bad)
+        except ValueError:pass
+        else:raise AssertionError("AV1 Plate name guard")
     print("PASS R18 argument-free video path handoff (SDR/PQ/HLG incl. CMD metacharacters) and route/name dispatch; GPU NOT_RUN")
 
 def source_clip(source,kind,root,ffmpeg,ffprobe):
     if source is None:raise ValueError("source not selected")
     source=source.resolve(strict=True)
     info=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_format","-show_streams","-of","json",str(source)],capture_output=True,check=True,timeout=30).stdout)
-    signal(sm.video(info),kind)
+    plate=getattr(source_clip,"av1_plate",False)
+    if plate:
+        if sm.video(info).get("color_transfer") in ("smpte2084","arib-std-b67"):raise ValueError("ordinary SDR required")
+    else:signal(sm.video(info),kind)
     if getattr(source_clip,"s4_gpu_only",False) and kind=="sdr" and sm.sdr_grade_range(sm.video(info))!="tv":
         raise ValueError("AV1 S4 GPU SDR route requires effective BT.709 TV range")
     if sm.video(info).get("field_order") in FIELDS:raise ValueError("R18 temporal border is outside this acceptance")
     original=source
-    if float(info["format"]["duration"])>12:
+    if not plate and float(info["format"]["duration"])>12:
         target=root/(kind+".mkv");clip(source,target,ffmpeg);source=target
-    before=probe(source,ffprobe);signal(sm.video(before),kind)
+    before=probe(source,ffprobe)
+    if not plate:signal(sm.video(before),kind)
     return source,before,packets(source,ffprobe),original
 
 def main():
@@ -159,11 +181,14 @@ def main():
     p.add_argument("--s4-pq-overlay-only",action="store_true")
     p.add_argument("--av1-digital-expand",action="store_true")
     p.add_argument("--av1-digital-overlay",action="store_true")
+    p.add_argument("--av1-plate",action="store_true")
+    p.add_argument("--plate",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if a.s4_pq_overlay_only and not a.s4_gpu_only:p.error("--s4-pq-overlay-only requires --s4-gpu-only")
-    groups=DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
+    groups=PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
     source_clip.s4_gpu_only=a.s4_gpu_only or a.av1_digital_expand or a.av1_digital_overlay
+    source_clip.av1_plate=a.av1_plate
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("runtime paths required")
     root=a.out.resolve()/("Results_RL_R18_"+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
     summary={"schema":1,"status":"FAIL","visual":"NOT_RUN","cases":[]};cancel=threading.Event()
@@ -185,6 +210,11 @@ def main():
             if row["status"]!="PASS":raise ValueError("SDR fixture generation failed")
             a.sdr=fixture
             summary["mode"]="AV1 Digital Grain and S4 GPU "+("Classic Overlay" if a.av1_digital_overlay else "Expand")
+        if a.av1_plate:
+            if not a.plate:raise ValueError("Grain Plate not supplied")
+            a.plate=a.plate.resolve(strict=True)
+            summary["mode"]="AV1 NVENC Grain Plate"
+            summary["plate"]=str(a.plate);summary["hashes"]["plate"]=rb.sha256(a.plate)
         sources={};errors={}
         for kind,routes in groups:
             gate=True
@@ -211,6 +241,7 @@ def main():
                             shutil.copy2(a.fgsim/name,dest/name)
                     argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",rb.HERE/"Run_R18Adapter_T8K4.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
                     if a.grav:argv+=["-Grav",a.grav.resolve(strict=True)]
+                    if a.av1_plate:argv+=["-Plate",a.plate]
                     print("Running:",route,flush=True)
                     row["process"]=rb.run_process(argv,root,case/"runtime.log",850,cancel)
                     log=(case/"runtime.log").read_text(encoding="utf-8",errors="replace")
@@ -224,7 +255,7 @@ def main():
                     row["media"]=validate(route,kind,before,after,sp,dp,output.name,log)
                     row["grain_headers"]=grain_headers(output,ffmpeg,case,route.endswith("-native"))
                     row["automatic"]="PASS"
-                    row["visual"]=review_output(route+" (check border geometry, signal, grain, motion and sync)",output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
+                    row["visual"]=review_output(route+(" (check scanned grain, color, motion and sync)" if a.av1_plate else " (check border geometry, signal, grain, motion and sync)"),output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
                     row["status"]="PASS" if row["visual"]=="PASS" else "FAIL"
                 except KeyboardInterrupt:cancel.set();row["reason"]="cancelled"
                 except Exception as exc:row["reason"]=repr(exc)

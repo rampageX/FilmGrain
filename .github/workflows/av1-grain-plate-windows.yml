@@ -13,6 +13,9 @@ jobs:
       - name: Build Windows executable
         shell: cmd
         run: call dotnet\build_NET_Preview.bat
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: AV1 production contracts
         shell: powershell
         run: |
@@ -20,6 +23,23 @@ jobs:
           .\dotnet\BuildTools\Test_G05d_DigitalGrain.ps1 -Exe .\FilmGrain_Studio.exe
           .\dotnet\BuildTools\Test_FilmBorderAv1UiGuard.ps1 -Exe .\FilmGrain_Studio.exe
           .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Acceptance adapter and launcher contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -TypeDefinition ([IO.File]::ReadAllText('tests/route_liberation/RouteRuntimeAdapter.cs'))
+          foreach ($p in @('Start_RL_R18_T8K4.ps1','Run_R18Adapter_T8K4.ps1')) {
+            $tok=$null; $err=$null
+            $path=(Resolve-Path -LiteralPath "tests/route_liberation/$p").Path
+            [void][System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tok,[ref]$err)
+            if ($err) { throw ($err | Out-String) }
+            $bytes=[IO.File]::ReadAllBytes($path)
+            if ($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191) { throw 'PS1 must have UTF-8 BOM' }
+          }
+          python tests/route_liberation/r18_accept_T8K4.py --self-test --av1-plate
+          if ($LASTEXITCODE -ne 0) { throw 'AV1 Plate runner failed' }
+          python -m unittest discover -s tests/route_liberation -p 'test_*.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Python regressions failed' }
       - name: Package exact source and executable
         shell: powershell
         run: |
@@ -35,11 +55,18 @@ jobs:
             'ProductionGraphContracts=PASS'
             'PhysicalGPU=NOT_RUN'
           ) | Set-Content -LiteralPath AV1_GrainPlate_CI_PROOF.txt -Encoding Ascii
+          $dst='AV1PlateStage'
+          New-Item -ItemType Directory -Path "$dst/tests/route_liberation" -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio_AV1_GrainPlate_C7N4.exe','AV1_GrainPlate_CI_PROOF.txt','tests/route_liberation/Start_RL_R18_T8K4.ps1','tests/route_liberation/Start_AV1_GrainPlate_C7N4.cmd' -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1' -Destination "$dst/tests/route_liberation"
+          Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$dst/tests/route_liberation"
+          Compress-Archive -Path "$dst/*" -DestinationPath FGS_AV1_GrainPlate_C7N4_Test.zip
       - uses: actions/upload-artifact@v4
         with:
           name: FGS_AV1_GrainPlate_C7N4_CI
           path: |
             FGS_AV1_GrainPlate_C7N4_Full_Source.zip
+            FGS_AV1_GrainPlate_C7N4_Test.zip
             FilmGrain_Studio_AV1_GrainPlate_C7N4.exe
             AV1_GrainPlate_CI_PROOF.txt
           if-no-files-found: error
