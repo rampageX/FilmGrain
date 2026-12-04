@@ -1,6 +1,6 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.1.25 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **Film Grain Studio v5.1.26 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 <table>
   <tr>
@@ -23,13 +23,15 @@ AV1 NVENC 的 GPU Normalized LUT 在符合实际处理图、CUBE 与硬件互操
 
 AV1 NVENC 保留 HDR 时，TV 范围 PQ/HLG 的 GPU Normalized LUT 可与已验收的 Resize/Crop、Classic Overlay 和 Expand Canvas 组合；PC 范围 PQ/HLG 支持独立 GPU LUT。独立 HDR LUT 四档对照与高级 GPU 单帧预览使用源域 Normalized LUT，四档对照转 SDR 显示。SDR BT.709 TV 的 GPU LUT + Digital Grain 使用 Vulkan Nearest NV12 量化，颗粒处理后直通 CUDA/NVENC，消除 LUT 与颗粒之间的整帧 CPU 回读。SDR Digital Grain 支持 GPU Classic Overlay 及 Expand Canvas。
 
+AV1 NVENC 的扫描 Grain Plate 直接合成至 P010 像素，复用 MOV 扫描、循环、缩放和连续强度调节。已验收 SDR 独立 Plate、SDR GPU LUT + Plate、HLG Preserve Plate、PQ Preserve GPU LUT + Plate、SDR Classic Overlay + Plate、PQ Preserve GPU LUT + Plate + Expand Canvas；Vulkan 合成后直通 CUDA/AV1 Main10，沿用 IVF/remux 和原画面时钟、音轨策略，不添加 AV1 metadata grain。高级 GPU 预览支持 SDR 与 PQ 外扩混合交互；精确画质以正式编码为准。PC 边框、插帧及 HDR→SDR Plate 尚未开放。
+
 主界面选择「OpenSVPFlow · HDR」后，可在高级设置或快捷小窗的「总体预设」选平滑或平衡。悬停可查看当前 SmoothFps 场景参数。HDR 高位深 OpenSVPFlow 插帧按后端区分输出文件名：`_SVP50C` 为 CPU10，`_SVP50G` 为 GPU16；SDR 原有 `_SVP50` 命名不变。右下角 `SVP-GPU` 使用与在线更新相同的 `vspipe` GPU 自检命令，悬停查看失败原因、点击主动刷新；其余硬件能力仍按缓存策略检测。
 
 主界面提供 AV1 / HEVC / H264 三个编码家族，勾选旁边 CPU 开关切换软件编码：
 
 | 编码家族 | 硬件方式 | CPU 方式 | Film Grain |
 |---|---|---|---|
-| **AV1** | AV1 Main10 NVENC | SVT-AV1-HDR，10bit | 两种后端支持 Film Preset / Photon ISO / Grain Table 参数颗粒及 Digital / FGSIM；SVT 另有扫描颗粒 |
+| **AV1** | AV1 Main10 NVENC | SVT-AV1-HDR，10bit | 两种后端支持 Film Preset / Photon ISO / Grain Table 参数颗粒及 Digital / FGSIM / 扫描 Grain Plate |
 | **HEVC** | HEVC Main10 NVENC | x265，10bit | 数字颗粒、FGSIM、真实扫描 Grain Plate |
 | **H264** | H.264 NVENC High，8bit | x264，可选 High10 | 数字颗粒、FGSIM、真实扫描 Grain Plate |
 
@@ -408,7 +410,7 @@ FGS 当前把几种不同性质的颗粒方案放在同一项目中。它们的�
 | Grain 方式 | 颗粒位置 | 主要特点 | 适用路线 |
 |---|---|---|---|
 | **AV1 Film Grain metadata** | AV1 码流参数，由播放器解码时合成 | 码率效率高；颗粒不直接编码进每个像素 | AV1 |
-| **真实扫描 Grain Plate** | 直接烘焙进像素 | 使用真实胶片扫描素材，质感由 Grain Plate 决定 | HEVC / H.264 NVENC / x264 |
+| **真实扫描 Grain Plate** | 直接烘焙进像素 | 使用真实胶片扫描素材，质感由 Grain Plate 决定 | AV1 / HEVC / H.264 NVENC / CPU 路线 |
 | **Digital Grain · Fast Noise** | 直接烘焙进像素 | 不依赖外部 Grain Plate；速度较高；强度连续可调 | AV1 / HEVC / H.264 NVENC / x264 |
 | **GPU Film Grain (FGSIM)** | 直接烘焙进像素 | 使用 GPU shader / Vulkan 路径生成 Film Grain 效果 | AV1 / HEVC / H.264 NVENC / x264 |
 
@@ -442,7 +444,7 @@ H.264 NVENC 使用与 HEVC 共用的像素颗粒处理，可选 Digital Grain、
 
 默认选择 AV1 家族：支持 NVENC AV1 时使用硬件编码，否则使用 CPU·SVT。两者默认均为胶片预设（推荐），共有选择在后端切换时保留。SVT 依赖缺失时明确报错。
 
-颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择保持。切换编码或软硬后端时，颗粒菜单与强度滑杆使用缓冲刷新；重选相同编码/后端保留现有控件。NVENC AV1 和 AV1 不重编码替换当前没有扫描颗粒项。
+颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择保持。切换编码或软硬后端时，颗粒菜单与强度滑杆使用缓冲刷新；重选相同编码/后端保留现有控件。AV1 NVENC 在原五种模式后增加扫描颗粒文件，原有模式编号和已保存选择不变；AV1 不重编码替换仍不提供扫描颗粒。
 
 保存前处理设置后，Grain Table 立即按有效输出尺寸刷新筛选和当前选择，沿用显示全部表及独立配置的原选择规则。SVT/x265 的 HDR 路线提示只读取相关处理选项，不依赖码率输入或颗粒文件是否已加载；正式任务仍执行完整校验。
 
