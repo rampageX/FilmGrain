@@ -84,6 +84,7 @@ static struct pl_frame s_image;
 static enum pl_color_transfer s_hdr_transfer;
 static bool s_source_full, s_hdr_display;
 static bool s_combined_grade, s_hint_en;
+static bool s_source_normalized_lut, s_reported_source_lut;
 static const wchar_t *s_deinterlace = L"";
 static FgsGrainModel s_original;
 static int s_strength = 100, s_width, s_height;
@@ -1895,6 +1896,11 @@ static double render_once(bool report)
     struct pl_render_params params = pl_render_default_params;
     params.lut = selected_lut();
     params.lut_type = PL_LUT_NATIVE;
+    if (s_source_normalized_lut) {
+        source.lut = params.lut;
+        source.lut_type = PL_LUT_NORMALIZED;
+        params.lut = NULL;
+    }
     const struct pl_hook *plate_hooks[] = {&s_plate_hook};
     const struct pl_hook *pixel_hooks[] = {&s_pixel_hook};
     if (s_plate_mode) {params.hooks=plate_hooks;params.num_hooks=1;}
@@ -1916,6 +1922,11 @@ static double render_once(bool report)
         return -1;
     }
     pl_swapchain_swap_buffers(s_swapchain);
+    if (s_source_normalized_lut && !s_reported_source_lut && source.lut) {
+        puts("LUT_DOMAIN,source-normalized");
+        fflush(stdout);
+        s_reported_source_lut = true;
+    }
     /* Completion latency, not merely CPU command-submission time. */
     pl_gpu_finish(s_device->gpu);
     double delta = timer_ms() - start;
@@ -2675,6 +2686,7 @@ int wmain(int argc, wchar_t **argv)
         if (next + 1 >= argc) return 2;
         const wchar_t *key = argv[next], *value = argv[next+1];
         if (!wcscmp(key, L"--result")) s_result_path = value;
+        else if (!wcscmp(key, L"--source-normalized-lut")) {if (!int_arg(value, 0, 1, &flag)) return 2;s_source_normalized_lut = flag != 0;}
         else if (!wcscmp(key, L"--combined-grade")) {if (!int_arg(value, 0, 1, &flag)) return 2;s_combined_grade = flag != 0;}
         else if (!wcscmp(key, L"--hint-en")) {if (!int_arg(value, 0, 1, &flag)) return 2;s_hint_en = flag != 0;}
         else if (!wcscmp(key, L"--grain")) {if (!int_arg(value, 0, 100, &s_strength)) return 2;}
@@ -2793,6 +2805,11 @@ int wmain(int argc, wchar_t **argv)
         (s_digital_mode && (!s_digital_path || !s_noise_ffmpeg || s_strength<15 || s_strength%5))) return 2;
     s_has_grain = pixel_mode || s_plate_mode || wcscmp(argv[4], L"-") != 0;
     s_display_grain = s_has_grain && grain_on;
+    if (s_source_normalized_lut && (!s_hdr_transfer || !lut_path || s_has_grain ||
+            s_combined_grade || s_border_path || s_border_settings)) {
+        fprintf(stderr,"Source Normalized LUT requires standalone HDR picture.\n");
+        return 2;
+    }
     if (!int_arg(argv[2], 2, 8192, &s_width) ||
         !int_arg(argv[3], 2, 8192, &s_height) ||
         !int_arg(argv[5], 8, 10, &depth) || (depth != 8 && depth != 10) ||

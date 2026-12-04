@@ -1,7 +1,7 @@
 name: AV1 HDR LUT Strength Comparison (Windows)
 on:
   push:
-    branches: [test/av1-route-finish-v5.1.25]
+    branches: [test/av1-hdr-lut-compare]
 permissions:
   contents: read
 jobs:

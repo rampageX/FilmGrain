@@ -30,7 +30,7 @@
 
 阶段执行遵循 AGENTS.md：先搜索复用、最小改动、生产图 L0–L2、代表性 L3、真实 GPU 优先、禁止静默软编、同窗轻量交付、Windows runner。无收益的全排列不做，未验收不计通过。
 
-当前唯一下一步：V5N8 HDR Preserve LUT 四档对照 RTX 4080 UI 验收，Windows CI 已通过。P4N8 三组 L3/visual 已关闭，不重测。高级实时 GPU 预览独立 renderer 暂不改变，待后续真实显示核心审查。
+当前唯一下一步：T9H4 HDR Preserve 独立 LUT 高级预览真实 renderer 及 Windows CI；V5N8 已实机关闭。
 
 - Q7M4 L0–L2 PASS / L3 NOT_RUN：正式基线 CI #47144256302 Artifact 15746021912 已下载，Stable/完整源码/EXE SHA256 与 v5.1.24 接力卡一致。候选 `1a65aeaebe3af23a1e502d48a56b12493e48a816`，Windows CI [#47147030475](https://github.com/rampageX/FilmGrain/actions/runs/47147030475) PASS。复用 W4M8 Vulkan Digital Grain picture、R17d source PTS texture clock，Classic Overlay 独立时钟在颗粒前分流；颗粒只作用于源内容，最终 Vulkan→CUDA；GUI 提示和生产图复用几何/纹理准入。L1 保留 PC、HDR、非目标组合原路径，更新旧 R18 观察器。Artifact 15747686389 SHA256 `eebae063ca36d57c51c5d53f36d3eeddb4b8e43229d628f1aac55e8dfaa68ee9`，完整源码 SHA256 `af48d15c3e39f8f2b95f21ef483626ead40318292b5b54b1c4b83ffdaf5a1448`，EXE SHA256 `bfffcd125508fad7265b2969c79f5f5fb4295635237a271b695f8ef3f2b794ba`。已下载核对源码/EXE/proof/测试器，新增的 35 个 benchmark 文件为基线仓库本来存在、正式 Source ZIP 排除的文件，Git blob 未变。待实际帧数/PTS、色彩、无 metadata grain、成品画面确认。
 - P1 预审：AV1 NVENC Grain Plate 当前未实现（NativeAv1Core、BridgeEnvironmentCore 与 GUI grain mode 仅有 metadata/PROCEDURAL/FGSIM）；属于新增功能，而非简单准入解限。后续评估复用 HEVC Plate 图及独立 AV1 参数颗粒语义，不能把 NATIVE 误解释为 Plate。AV1 GPU LUT + Digital Grain 已具备混合路线，Normalized LUT 后仍经 CPU 8-bit 量化再上传 Vulkan；进一步 GPU 化需验证同等量化及画质，不重复已有路线。
@@ -175,3 +175,6 @@
 
 - P4N8 回传音频包序列独立复算：三组源/成品均 95/95 AAC 包且 SHA256 序列完全一致；视频 PTS 相对误差独立复算 0/1/1ms。
 - V5N8 L0–L2 PASS / L3 NOT_RUN：候选 `7a7624c30c45811aaff1485adf2df81889d2997e`，Windows CI [#47249305616](https://github.com/rampageX/FilmGrain/actions/runs/47249305616) verify completed/success，Artifact 15796875728 SHA256 `c3f919cc64e41fee049538a2d797e5de81b6426828b149dafb0e5b7ccc2d8f96`，完整源码 SHA256 `1f26df0bf9ebfe46c075e6c51fde31dcfe3d5242e800ad7a3ee7151fcf4781f3`，EXE SHA256 `4d127b88bfd551efa9d66846fd4672556f2054374d55e394748c0e415982d4f1`，UI driver SHA256 `d69c85b2093dc14a913c158564a2285a88dd67f4d5ef0e38a0dcfbb2f3befc98`，轻量测试 ZIP SHA256 `f1cd056d80a371247df265f3793490af8fbcb3373bcff3c7324edf5e6d90e670`。实际下载核对源码连续性：P4N8→V5N8 5个新增、4个修改、无删除，生产仅2个预览/GUI文件改动，编码核心未变。ZIP CRC、EXE/driver/proof、全部测试脚本与源码一致、PS1 BOM/无弯引号、CMD 无 BOM、Python语法 PASS。开发侧 FFmpeg 7.1.5 用已验证 PC PQ fixture 实际执行显示转换尾链并产生正常尺寸RGB PNG。等待真实四档图、首帧、两次 Seek、75% 回填和用户视觉确认。此组不修改实时高级 GPU renderer，不算实时预览结项。
+
+- [x] V5N8 L3/visual 2/2 PASS：`Results_HDR_LUT_Compare_V5N8_d2a84f230d9a.zip` SHA256 `37ba5a3a7d8cc8ca400cd1a2600a0be8a1377acf3d4b6ad721d56748fe8a3188`，候选、EXE/driver proof 一致。PQ TV、HLG PC 各三次渲染、四档/原图、75% 应用、人工视觉 PASS。30张 PNG 独立复算，平均绝对 RGB 差异随强度递增（PQ 4.687/10.284/15.011/19.925；HLG 4.138/8.590/12.803/17.156）。静态素材，Seek 仅验证重新渲染，不声明动态帧定位精度。关闭四档，不重测。
+- T9H4：核对 FFmpeg vf_libplacebo map_frame 将 LUT 绑定 pl_frame.lut/lut_type；原高级预览 HDR 使用 params.lut/PL_LUT_NATIVE，已有 SDR pixel mode 使用 source.lut/PL_LUT_NORMALIZED。复用 source.lut 绑定与正式 canonical CUBE，独立 HDR Preserve 无颗粒/几何/CC/边框/temporal 先验收，保留既有显示及 slider/seek，不宣称最终显示像素完全等同编码（显示色彩转换、色度位置及采样不同）。新 native CLI 显式选项，旧组合不变。需要重新构建 UCRT64 native helper 及对应 DLL 运行时，Windows CI 用既有完整构建脚本，不发布正式版。首帧、滑块、开关、两次 Seek、真实源模式日志和视觉；PQ TV/HLG PC 两例。

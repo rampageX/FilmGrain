@@ -194,7 +194,12 @@ namespace FilmGrainStudioPreview
                 FgsMessageBox.Show(this,UiText("扫描颗粒文件不存在，请重新选择。","Grain Plate is missing. Select a valid plate."));return;
             }
             bool hasLut = !string.IsNullOrEmpty(selectedLutPath) && File.Exists(selectedLutPath);
-            if(hasLut&&((cmbCodec.SelectedIndex==1&&!media.IsHdr)||Av1NormalizedPreviewEligible(media))&&config.Get(G04cLutCore.ConfigKey)=="GPU")
+            string hdrCanonical="";
+            bool hdrNormalized=hasLut&&hdrPreview&&!filmBorder&&!hasGrain&&
+                TryAv1HdrNormalizedLiveLut(media,out hdrCanonical);
+            if(!hdrNormalized)hdrCanonical="";
+            if(!hdrNormalized&&hasLut&&((cmbCodec.SelectedIndex==1&&!media.IsHdr)||Av1NormalizedPreviewEligible(media)||
+                (cmbCodec.SelectedIndex==0&&hdrPreview))&&config.Get(G04cLutCore.ConfigKey)=="GPU")
                 AppendLog("[G04c] "+UiText("高级实时预览仍使用原渲染器；精确 Normalized LUT 请使用 LUT 四档对照或输出预览。","Advanced live preview retains its renderer; use LUT strength comparison or encoded output preview for the exact Normalized route.")+Environment.NewLine);
             string gradeRecipe=config.Get(ColorGrade.ConfigKey);
             bool hasGrade=ReadStudioGrade().IsActive;
@@ -356,7 +361,13 @@ namespace FilmGrainStudioPreview
                         ColorGradeCore.WriteCube(composed,33,signal,transform);
                         args.Add(composed);
                     }
+                    else if (hdrNormalized) {
+                        string canonical=Path.Combine(temporary,"normalized.cube");
+                        File.WriteAllText(canonical,hdrCanonical,Encoding.ASCII);
+                        args.Add(canonical);
+                    }
                     else if (hasLut) args.Add(lut);
+                    if(hdrNormalized)args.AddRange(new[]{"--source-normalized-lut","1"});
                     args.AddRange(new[]{"--result",result,"--grain",initialGrain.ToString(CultureInfo.InvariantCulture),
                         "--lut",(hasGrade?100:initialLut).ToString(CultureInfo.InvariantCulture),"--grain-on",hasGrain && grainInitiallyEnabled?"1":"0",
                         "--lut-on",hasGrade||initialLutOn?"1":"0"});
@@ -943,6 +954,20 @@ namespace FilmGrainStudioPreview
             if(plan.PlateFilter.Length!=0)args.AddRange(new[]{"--picture-plate-filter",plan.PlateFilter});
         }
 
+        // Standalone HDR LUT: keep the native display renderer and bind the same
+        // canonical LUT to the source frame, before display conversion.
+        private bool TryAv1HdrNormalizedLiveLut(MediaProbeInfo media,out string cube)
+        {
+            cube="";
+            if(media==null||!media.IsHdr||cmbCodec==null||cmbCodec.SelectedIndex!=0||
+                !hardwareCapsReady||!IsLutEffectEnabled()||IsGrainEnabled())return false;
+            string error;
+            var state=BuildBridgeEnvironment(out error);
+            if(state==null||ResizeCore.Enabled(state)||state.ContainsKey(ColorGradeCore.OriginalLutKey)||
+                !NativeAv1Core.NormalizedLutEncodePictureEligible(appRoot,media,hardwareCaps,state))return false;
+            return G04cLutCore.TryCanonicalCube(selectedLutPath,100,out cube);
+        }
+
         private bool Av1NormalizedPreviewEligible(MediaProbeInfo media)
         {
             if(cmbCodec==null||cmbCodec.SelectedIndex!=0||!hardwareCapsReady||!IsLutEffectEnabled())return false;
@@ -1351,6 +1376,9 @@ namespace FilmGrainStudioPreview
                 DataReceivedEventHandler record = delegate(object sender,DataReceivedEventArgs e) {
                     if (e.Data == null) return;
                     lock(log) {if(log.Length<14000)log.AppendLine(e.Data);}
+                    if (e.Data.StartsWith("LUT_DOMAIN,",StringComparison.Ordinal)) {
+                        lock(frameTimings) {frameTimings.AppendLine("[GPU Preview] "+e.Data);}
+                    }
                     if (e.Data.StartsWith("FRAME_DECODE,",StringComparison.Ordinal)) {
                         lock(frameTimings) {
                             if (frameTimings.Length < 6000)
