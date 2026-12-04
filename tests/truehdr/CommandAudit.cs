@@ -172,6 +172,7 @@ internal static class CommandAudit
         var directTask = queueItem.Invoke(options, new[] { source });
         Require(directTask != null && !(bool)options.GetType().GetProperty("AiInterpolation").GetValue(directTask, null),
             "Queue converts 12-bit progressive SDR directly");
+        Set(options, "AiInterpolation", false);
         Set(options, "PreviewStart", "bad");
         RequireRejected(build, invoke, "Invalid preview timestamp");
         Set(options, "PreviewSeconds", 0);
