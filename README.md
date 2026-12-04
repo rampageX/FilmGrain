@@ -1,6 +1,6 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.2.0 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **Film Grain Studio v5.2.01 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 <table>
   <tr>
@@ -106,7 +106,7 @@ Lookahead 的数值是请求深度，可能受到编码器、B 帧、驱动及 F
 
 ### SDR → TrueHDR
 
-选中一条单视频流、偶数尺寸的 SDR 视频，点击输入信息旁的 **SDR → TrueHDR**。独立窗口可选择 HEVC NVENC 或 AV1 NVENC、MKV 或 MP4、VBR 或 CQ，以及对比度、饱和度、中间调亮度和峰值亮度。设置中的 NVEncC 路径须指向支持 NGX TrueHDR 的 Windows x64 版本。需要 NVIDIA RTX 显卡和兼容驱动。
+选中一条单视频流、偶数尺寸的 SDR 视频，点击输入信息旁的 **SDR → TrueHDR**。独立窗口可选择 HEVC NVENC 或 AV1 NVENC、MKV 或 MP4、VBR 或 CQ，以及对比度、饱和度、中间调亮度和峰值亮度。设置中的 NVEncC 路径须指向支持 NGX TrueHDR 的 Windows x64 版本。需要 NVIDIA RTX 显卡和兼容驱动。能力检测未通过时，SDR → TrueHDR 入口置灰，悬停可查看原因。
 
 隔行 SDR 在同一个 NVEncC 进程内先经 CUDA YADIF Bob 反交错，每场输出一帧（如 29.97 帧／59.94 场转换到 59.94p）；预览两侧也采用相同的反交错。符合条件的逐行 8/10-bit 4:2:0 SDR 可选 NVEncC AI 插帧 2×，10-bit 会在插帧前降至 8-bit，使用 NUT 管道送入 TrueHDR，不生成中间视频文件。窗口显示当前路线。「开始队列」对待处理列表应用窗口的统一配置，跳过 HDR 和不符合条件的素材；隔行 SDR 自动 Bob，勾选「AI 插帧 2×」时才给符合条件的逐行 SDR 插帧，其余能做 TrueHDR 的 SDR 直接转换。预览编码对每个待处理素材使用同一组截取起点和时长，预览片段完成后仍可运行整片队列。主界面和 TrueHDR 遇到总时长短于设定截取时长的素材时，自动处理整片。TrueHDR 是 NVEncC 内的最后一个画面处理步骤，随后直接编码为 BT.2020/PQ 10-bit。音轨沿用 FGS 的音频配置，输出前核验编码格式、色彩标记和音轨数量。窗口保存独立的编码及画面选项。
 
@@ -1668,7 +1668,7 @@ FGS 保留输入的音视频时间关系。非零起点、音频提前（包括 
 
 
 ### 特殊版 FFmpeg 能力检测
-主 FFmpeg 配置下显示 `fruc_vulkan` 能力，FRUC 状态栏检测及实际编码统一使用主 FFmpeg；特殊版 FFmpeg 仅显示 SVT-AV1-HDR 独立检测（保留实验入口）。SVT-HDR 检测采用 64×64 单帧 10-bit、hbd-mds=1 / tune=6 微型编码，结果随工具签名缓存；不修改编码配置。状态栏保留完整 FFmpeg 版本标识和原有定向刷新机制。
+主 FFmpeg 配置下显示 `fruc_vulkan` 能力，FRUC 状态栏检测及实际编码统一使用主 FFmpeg；特殊版 FFmpeg 仅显示 SVT-AV1-HDR 独立检测（保留实验入口）。SVT-HDR 检测采用 64×64 单帧 10-bit、hbd-mds=1 / tune=6 微型编码，结果随工具签名缓存；不修改编码配置。单击状态栏 FFmpeg 可查看实际生效的稳定版和特殊版路径、版本，以及显卡和驱动。单击 NVEncC 可查看 FRUC、AI、TrueHDR 能力及工具详情。双击任一标签可定向刷新对应信息。
 
 ### 队列失败、续跑与重新处理
 高级 → 其它 → **跳过队列中失败的文件**：默认关闭；开启后，执行失败保留“失败”状态并继续下一项。该选项属于整个队列，在开始时固定，不跟随逐文件配置或预设变化；用户取消始终停止整个队列。存在失败时，最终结果仍报告失败，日志保留逐项结果。启动前的配置、媒体信息和空间检查仍须通过。

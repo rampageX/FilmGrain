@@ -1,5 +1,6 @@
-# Film Grain Studio v5.2.0
+# Film Grain Studio v5.2.01
 
-- 完成 Route Liberation 结项。验收记录和未开放组合见 [路线文档](https://github.com/rampageX/FilmGrain/blob/v5.2.0/docs/todo/FGS_Route_Liberation_TODO.md)。
-- AV1 NVENC Grain Plate 启用 Overlay 时，纹理缺失或尺寸错误会在颗粒强度下方提前提示。预判与正式编码共用纹理检查。
-- 文档已同步 Stable 的命令行入口。普通文件参数导入 GUI，TrueHDR 仍可独立从命令行运行。
+- 状态栏的 FFmpeg 与 NVEncC 详情改用紧凑窗口，单击查看、双击定向刷新。FFmpeg 显示实际生效的稳定版和特殊版路径及版本，并列出显卡和驱动。NVEncC 分别显示 FRUC、AI 和 TrueHDR 能力。
+- 启动时检查 NVEncC TrueHDR 能力。不可用时，SDR → TrueHDR 入口置灰，悬停可查看原因。
+- 切换编码格式时优先选用该格式可用的硬件编码器，避免沿用上一格式的 CPU 选择。
+- 打开 LUT 图库时显示可取消的后台扫描窗口，图库内容就绪后再打开。
