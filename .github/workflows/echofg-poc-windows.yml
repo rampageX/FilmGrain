@@ -26,6 +26,12 @@ jobs:
           if errorlevel 1 exit /b 1
           cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE EchoProfile.cpp EchoFlow.cpp EchoSynth11.cpp ShaderLoader.cpp /Fe:EchoProfile.exe /link d3d11.lib dxgi.lib d3dcompiler.lib
           if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE EchoStream.cpp EchoFlow.cpp EchoSynth11.cpp ShaderLoader.cpp /Fe:EchoStream.exe /link d3d11.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          EchoStream.exe --compile-only
+          if errorlevel 1 exit /b 1
+          EchoStream.exe --self-test
+          if errorlevel 1 exit /b 1
       - name: Validate profiler launcher
         run: python -m py_compile experiments/EchoFG/Profile_K4V8.py
       - name: Stage source and executable
@@ -40,6 +46,8 @@ jobs:
           "commit=$env:GITHUB_SHA`nexe_sha256=$hash`nshader_compile=PASS`ngpu=NOT_RUN" | Set-Content package/CI_PROOF.txt
           $profileHash = (Get-FileHash package/EchoProfile.exe -Algorithm SHA256).Hash
           "commit=$env:GITHUB_SHA`nprofile_sha256=$profileHash`ngpu=NOT_RUN" | Set-Content package/PROFILE_CI_PROOF.txt
+          $streamHash = (Get-FileHash package/EchoStream.exe -Algorithm SHA256).Hash
+          "commit=$env:GITHUB_SHA`nstream_sha256=$streamHash`ngpu=NOT_RUN" | Set-Content package/STREAM_CI_PROOF.txt
       - uses: actions/upload-artifact@v4
         with:
           name: EchoFG-PoC-${{ github.sha }}
