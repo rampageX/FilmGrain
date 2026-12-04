@@ -9,6 +9,7 @@ namespace FilmGrainStudioPreview
     {
         internal bool SetupTest;
         internal bool CheckOnly;
+        internal bool EchoInterpolation;
         internal readonly List<string> Inputs = new List<string>();
         internal readonly List<string> Notices = new List<string>();
     }
@@ -55,6 +56,8 @@ namespace FilmGrainStudioPreview
                 if (!filesOnly && argument == "--") { filesOnly = true; continue; }
                 if (!filesOnly && string.Equals(argument, "--setup-test=missing", StringComparison.OrdinalIgnoreCase))
                 { options.SetupTest = true; continue; }
+                if (!filesOnly && string.Equals(argument, "--interpolation=echofg", StringComparison.OrdinalIgnoreCase))
+                { options.EchoInterpolation = true; continue; }
                 if (!filesOnly && string.Equals(argument, "--startup-check", StringComparison.OrdinalIgnoreCase))
                 { options.CheckOnly = true; continue; }
                 if (!filesOnly && argument.StartsWith("--", StringComparison.Ordinal))

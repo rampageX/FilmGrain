@@ -1207,13 +1207,13 @@ namespace FilmGrainStudioPreview
         // Preset/editor indices 0 and 1 both select OpenSVPFlow; their scene presets remain distinct.
         internal static int DisplayIndex(int storedIndex)
         {
-            switch(storedIndex) { case 0: case 1:return 0; case 2:return 1; case 4:return 2; case 3:return 3; default:return -1; }
+            switch(storedIndex) { case 0: case 1:return 0; case 2:return 1; case 4:return 2; case 3:return 3; case 5:return 4; default:return -1; }
         }
         internal static int StoredIndex(int displayIndex)
         {
-            switch(displayIndex) { case 1:return 2; case 2:return 4; case 3:return 3; default:return 0; }
+            switch(displayIndex) { case 1:return 2; case 2:return 4; case 3:return 3; case 4:return 5; default:return 0; }
         }
-        internal static string Engine(int index) { return index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
+        internal static string Engine(int index) { return index==5?EchoBackendCore.EngineName:index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
         internal static bool IsEngine(string engine) { return engine=="NVENC_FRUC" || engine=="NVENC_AI"; }
         internal static bool Enabled(IDictionary<string,string> s) { return Get(s,"FG_SVP_INTERPOLATE")=="1" && IsEngine(Get(s,"FG_INTERPOLATION_ENGINE")); }
         // NVEnc 9.42 uses the input VUI range in both P010 <-> RGB10A2 kernels.
@@ -1251,7 +1251,7 @@ namespace FilmGrainStudioPreview
         internal static bool UseHdr10(MediaProbeInfo info,IDictionary<string,string> state) {
             return Hdr10Eligible(info,state) && !HdrColorProcessingCore.NvencToSdr(info,state);
         }
-        internal static string Label(string engine) { return engine=="NVENC_AI"?"NVEncC AI":engine=="NVENC_FRUC"?"NVEncC FRUC":engine=="FRUC"?"FRUC Vulkan · HDR":"OpenSVPFlow"; }
+        internal static string Label(string engine) { return engine==EchoBackendCore.EngineName?"EchoFG · HDR":engine=="NVENC_AI"?"NVEncC AI":engine=="NVENC_FRUC"?"NVEncC FRUC":engine=="FRUC"?"FRUC Vulkan · HDR":"OpenSVPFlow"; }
         internal static string Get(IDictionary<string,string> s,string key) { string v;return s!=null&&s.TryGetValue(key,out v)?v??"":""; }
         internal static string Exe(string directory) { return string.IsNullOrWhiteSpace(directory)?"":Path.Combine(directory,"NVEncC64.exe"); }
         static string Stamp(string directory) {

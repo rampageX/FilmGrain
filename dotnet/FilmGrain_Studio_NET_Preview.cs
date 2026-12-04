@@ -130,7 +130,7 @@ namespace FilmGrainStudioPreview
                 try
                 {
                     string root = NativeStartupCore.FindAppRoot(AppDomain.CurrentDomain.BaseDirectory);
-                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
+                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, interpolation = startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
                     Environment.ExitCode = startup.Notices.Count == 0 ? 0 : 2;
                 }
                 catch (AppRootNotFoundException ex)
@@ -1080,7 +1080,7 @@ namespace FilmGrainStudioPreview
             interp.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
             interp.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkInterpolation = Check(lang.T("encode.enable"), false); chkInterpolation.Dock = DockStyle.Fill;
-            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "NVEncC FRUC" }, 0);
+            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "NVEncC FRUC", "EchoFG · HDR" }, 0);
             cmbInterpolationMode.Dock = DockStyle.Fill;
             cmbInterpolationMode.DrawMode = DrawMode.OwnerDrawFixed;
             cmbInterpolationMode.DrawItem += delegate(object sender, DrawItemEventArgs e)
@@ -1102,7 +1102,13 @@ namespace FilmGrainStudioPreview
                 if (updatingFrucUi) return;
                 if(cmbInterpolationMode.SelectedIndex>=2) {
                     string unavailable=NvencOptionReason(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));
-                    if(unavailable.Length>0) {BeginNvencInspection();FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);cmbInterpolationMode.SelectedIndex=0;return;}
+                    if(unavailable.Length>0) {
+                        if(cmbInterpolationMode.SelectedIndex==4){
+                            // Keep the explicit selection. Missing EchoFG is reported
+                            // by the shared preparation core, never replaced with SVP.
+                            FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);
+                        }else{BeginNvencInspection();FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);cmbInterpolationMode.SelectedIndex=0;return;}
+                    }
                 }
                 if (cmbInterpolationMode.SelectedIndex == 1 &&
                     ((hardwareDetectionInProgress && !hardwareCapsReady) || hardwareCaps == null || !hardwareCaps.FrucReady || !hardwareCaps.FrucAvailable))
@@ -2507,6 +2513,11 @@ namespace FilmGrainStudioPreview
         {
             StartupTiming.Mark("startup.inputs", "count=" + startup.Inputs.Count);
             foreach (string notice in startup.Notices) AppendLog("[Startup] " + notice + Environment.NewLine);
+            if(startup.EchoInterpolation){
+                cmbInterpolationMode.SelectedIndex=NvencInterpolationCore.DisplayIndex(5);
+                chkInterpolation.Checked=true;
+                AppendLog("[Startup] EchoFG selected; files are imported without starting encoding."+Environment.NewLine);
+            }
             if (startup.Inputs.Count > 0)
             {
                 AddFiles(startup.Inputs);
@@ -4539,8 +4550,9 @@ namespace FilmGrainStudioPreview
                 bool lut = IsLutEffectEnabled() && !string.IsNullOrWhiteSpace(selectedLutPath);
                 bool interpolate = chkInterpolation != null && chkInterpolation.Checked && !noReencode;
                 bool fruc = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex == 1;
-                bool svpHdr = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex == 0;
-                bool nvenc = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex >= 2;
+                bool echoHdr = interpolate && cmbInterpolationMode != null && cmbInterpolationMode.SelectedIndex == 4;
+                bool svpHdr = interpolate && cmbInterpolationMode != null && (cmbInterpolationMode.SelectedIndex == 0||echoHdr);
+                bool nvenc = interpolate && cmbInterpolationMode != null && (cmbInterpolationMode.SelectedIndex == 2||cmbInterpolationMode.SelectedIndex == 3);
                 string policy = config.Get("HDR_POLICY").ToUpperInvariant();
                 if (policy != "PRESERVE" && policy != "SDR") policy = "AUTO";
                 string routeNotice="";
@@ -4562,7 +4574,7 @@ namespace FilmGrainStudioPreview
                         string value;
                         if(effective.TryGetValue("FG_HDR_POLICY",out value))policy=value.ToUpperInvariant();
                         if(effective.TryGetValue("FG_SVP_INTERPOLATE",out value) && value=="0")
-                        {interpolate=false;fruc=false;svpHdr=false;nvenc=false;}
+                        {interpolate=false;fruc=false;svpHdr=false;nvenc=false;echoHdr=false;}
                     }
                 }
                 string tone = config.Get("TONE_MAP_ALGO").ToLowerInvariant();
@@ -4639,7 +4651,7 @@ namespace FilmGrainStudioPreview
                 {
                     string backend = config.Get("SVP_HDR_BACKEND")=="CPU10" ? "CPU10" : "GPU16";
                     string signal = info.ColorTransfer=="arib-std-b67" ? "HLG" : "PQ";
-                    detail += " OpenSVPFlow · " + backend + " · " + signal + " · " + (info.PixelFormat=="yuv420p12le"?UiText("12-bit 输入 → 10-bit 输出。","12-bit input -> 10-bit output."):UiText("10-bit 输出。","10-bit output."));
+                    detail += (echoHdr?" EchoFG · D3D11":" OpenSVPFlow · "+backend) + " · " + signal + " · " + (info.PixelFormat=="yuv420p12le"?UiText("12-bit 输入 → 10-bit 输出。","12-bit input -> 10-bit output."):UiText("10-bit 输出。","10-bit output."));
                 }
                 if (preserve && (av1 || hevc) && (lut || color))
                     detail += " " + UiText("调色/LUT使用高位深HDR路线；外部LUT的输入和输出应匹配源HDR色域与传递函数。", "Color/LUT use the high-depth HDR route; external LUT input and output must match the source HDR color domain.");
@@ -5917,6 +5929,7 @@ namespace FilmGrainStudioPreview {
 
         private bool nvencInspectRunning;
         private string NvencOptionReason(int index) {
+            if(index==5)return EchoBackendCore.DependencyReason(appRoot);
             return NvencInterpolationCore.Availability(appRoot,config.Get("NVENC_DIR"),NvencInterpolationCore.Engine(index),hardwareCaps==null?"":hardwareCaps.GpuName);
         }
         private void BeginNvencInspection(bool force=false) {
