@@ -30,7 +30,9 @@ jobs:
           if((Get-FileHash -LiteralPath $native).Hash -ne '6347F6970756C56695C098A9B0E5076ED27CDDB4EDD8E21CE56530F5E10ECC62'){throw 'Original renderer mismatch'}
           $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           New-Item -ItemType Directory -Path patch | Out-Null
-          & $csc /nologo /utf8output /target:exe /reference:System.dll /reference:System.Windows.Forms.dll /out:patch/HdrLiveLutAudit_T9H4.exe tests/route_liberation/HdrLiveLutAudit.cs
+          $src=(Resolve-Path -LiteralPath 'tests\route_liberation\HdrLiveLutAudit.cs').Path
+          $audit=Join-Path $PWD 'patch\HdrLiveLutAudit_T9H4.exe'
+          & $csc /nologo /utf8output /codepage:65001 /target:exe /reference:System.dll /reference:System.Windows.Forms.dll "/out:$audit" $src
           if($LASTEXITCODE -ne 0){throw 'Audit compile failed'}
           & .\patch\HdrLiveLutAudit_T9H4.exe --check (Resolve-Path -LiteralPath $exe).Path
           if($LASTEXITCODE -ne 0){throw 'Audit binding or live log regression failed'}
