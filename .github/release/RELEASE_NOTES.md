@@ -1,7 +1,8 @@
-# Film Grain Studio v5.2.02
+# Film Grain Studio v5.2.03
 
-- 独立 EchoFG HDR 插帧引擎，复用正式 Y4M 编码链，独立高级/快捷设置与预设；输出 `_EchoFG<fps>`，不依赖 OpenSVPFlow。
-- 修正插帧旁路及格式提示中的引擎名称，明确高级预览仅渲染源帧，实际生成帧通过预览编码观察。
-- Windows CI 与正式打包复用 EchoFG 原生构建脚本，验证两个 EXE、25 个 Shader、MIT 许可证及 SHA256 清单。
-- E9 的两条 HLG 路线及 E10 的 4K SDR/H.264、PC/P12 PQ/HEVC、GUI PQ/AV1 实际预览编码通过实机及人工画质验收。修正 E10 测试器对 AV1 HDR 封装第二个生产者的误判；独立 PQ/AV1 批处理用例本身未执行，不重复要求实机。
-- E10b 修复 SDR Y4M 消费端 BT.709 色彩信号传递；实机 4K H.264 NVENC、CUDA/NV12、192→383 帧、BT.709 三项及 TV Range、PTS/音频包校验全部 PASS。新旧解码像素 SHA256 完全一致，保留 E10 人工画质验收。验收源码 `8dcbf2a5d4028affe0df7506f105323825509e25`，Windows CI `47367641209`（验证及正式打包演练均 PASS），原生运行库沿用 E10 `feba243949023fadac68441dc886c0aef944348b`；实机结果 `Results_EchoFG_E10b_6f7906c7.zip`。
+- 插帧菜单将 EchoFG · HDR 移至 OpenSVPFlow · HDR 下方，保留原有预设编号及兼容映射。
+- 修正 EchoFG HDR 路线、任务状态及时间轴日志中的 OpenSVPFlow 残留显示；补充切镜保护阈值和帧合成分析缩放的悬停说明。
+- 新增 `experiments/EchoFG/build_ucrt64.sh`：使用 MSYS2 UCRT64 GCC 独立编译 `_EchoFG`，不需要 Visual Studio/ATL；保留正式 Windows MSVC 打包方式。两个原生 EXE、25 个 Shader、许可证和 SHA256 清单自动验证。
+- Git Bash 脚本强制 LF 检出，避免 Windows CRLF 造成 `set -o pipefail` 失败；本地生成的 EchoFG 运行库及临时构建目录不进入 Git。
+- 用户确认 X8R3 菜单、日志及 GPU 编码验收通过，本机 UCRT64 编译及自检通过。Windows CI 47379715586 和 47383272065 的 MSVC、GCC、生产契约与打包演练均通过；MSVC/GCC 的 25 个 Shader SHA256 一致。
+- AV1 Grain Plate 与额外几何、插帧、调色、字幕等组合的现有准入限制不变；本轮发现的限制集中列入路线解放后续任务。

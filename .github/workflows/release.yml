@@ -95,7 +95,7 @@ jobs:
           "sha_name=$([IO.Path]::GetFileName($shaFile))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Verify packaged UI
-        if: env.FGS_RELEASE_TAG == 'v5.1.20' || env.FGS_RELEASE_TAG == 'v5.2.01' || env.FGS_RELEASE_TAG == 'v5.2.02'
+        if: env.FGS_RELEASE_TAG == 'v5.1.20' || env.FGS_RELEASE_TAG == 'v5.2.01' || env.FGS_RELEASE_TAG == 'v5.2.02' || env.FGS_RELEASE_TAG == 'v5.2.03'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -276,6 +276,11 @@ jobs:
             $expected = $env:GITHUB_SHA
             git merge-base --is-ancestor 8dcbf2a5d4028affe0df7506f105323825509e25 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted E10b production commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.2.03') {
+            $ref = 'heads/test/echofg-polish'
+            $expected = $env:GITHUB_SHA
+            git merge-base --is-ancestor 49571a698ae0c656a661203010bba82ee02df3f0 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted EchoFG X8R3 commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

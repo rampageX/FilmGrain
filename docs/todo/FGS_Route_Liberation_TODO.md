@@ -28,3 +28,9 @@
 ## Deep Dig II
 
 v5.2.0 结束后，优先做 AV1 metadata grain、Digital Grain、FGSIM、Grain Plate 等码率 A/B。记录底图画质、颗粒时空特征、主观自然度、体积和性能。随后按实际收益核对 4K 瓶颈和预览与成品的一致性。
+
+## AV1 Grain Plate 后续集中解限（v5.2.03）
+
+- [ ] 审查并集中扩展 `NativeAv1Core.PlateRejection()` 对额外几何（Cinematic Frame、Resize/Crop）、插帧（OpenSVPFlow / EchoFG 等）、预处理、调色和字幕的限制。先复用已验收的 AV1 P010 Vulkan/CUDA Plate、HEVC 组合及共享 Y4M 生产图，逐项核对处理顺序、有效色彩域、颗粒时钟及画面几何，再按实际能力开放；不得只删除 gate。
+- [ ] 将真实准入原因细化并在预览裁剪/正式任务启动前使用共用预检；核对 GUI/CLI、预览编码与正式编码一致性，避免裁剪成功后才抛出笼统错误。
+- 2026-12-05 两份实际日志：1080p 24 fps PQ HEVC、HDR Preserve、AV1 NVENC、扫描 Grain Plate。首例启用 Cinematic Frame 且未插帧；第二例关闭 Cinematic Frame、启用 SVP 2x。两次预览无损裁剪 FFmpeg exit=0，后续生产准备均被 `AV1 Grain Plate: additional geometry, temporal, grade or subtitle effects are not enabled on this route` 拒绝。不是 EchoFG 或 GCC 构建故障。v5.2.03 不改变这些准入规则，集中下一阶段处理。

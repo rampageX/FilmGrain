@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.02
+v5.2.03
 Supersedes:
-v5.2.01
+v5.2.02
 
 GitHub Release asset:
-FilmGrain_Studio_v5.2.02_Stable.zip
+FilmGrain_Studio_v5.2.03_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.2.02_Source.zip
+FilmGrain_Studio_v5.2.03_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -41,3 +41,5 @@ v5.2.0 accepted candidate: 1ec4a59a67fdd1fdf635367073efddac48e46287; Windows CI 
 v5.2.01 accepted candidate: de92d98e0e204edc72e66c32a5f3049cb2af83e4 (H7V4), Windows CI 47305565958. Candidate EXE SHA256: 1bc438d96fd935b7413cac6cd027ed39cef6b78833a3bc944e5324485fbadb7d.
 
 v5.2.02 accepted production: E10b 8dcbf2a5d4028affe0df7506f105323825509e25, Windows CI 47367641209. E10 native runtime from feba243949023fadac68441dc886c0aef944348b; E9 and E10 acceptance records in CHANGELOG.md. Results_EchoFG_E10b_6f7906c7.zip: SDR BT.709 transport, decoded pixel identity, PTS and audio PASS. Formal package rebuilt from the same accepted source (plus release metadata); rebuilt binaries have separate fingerprints.
+
+v5.2.03 accepted production: X8R3 3cf9bfe5f279d9e6140c25a87b6dd8887dd95b98 (Windows CI 47379715586), LF checkout fix 49571a698ae0c656a661203010bba82ee02df3f0 (Windows CI 47383272065). User confirmed remaining test items passed and authorized release; local UCRT64 build reported native self-tests and runtime inventory PASS. Source and runtime artifact manifests verified, 25 shader hashes match between MSVC and UCRT64. Existing AV1 Grain Plate combinations blocked by PlateRejection are deferred in Route Liberation TODO. Official Windows MSVC runtime rebuilt from accepted source plus release metadata; do not equate rebuild executable hashes with X8R3 test binaries.

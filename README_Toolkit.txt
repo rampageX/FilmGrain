@@ -1,7 +1,7 @@
 Film Grain Studio - 文件与发布说明
 ================================
 
-当前产品版本：v5.2.02；构建 Stable。
+当前产品版本：v5.2.03；构建 Stable。
 
 正式运行入口：FilmGrain_Studio.exe。
 Stable.zip 为精简便携运行包，包含默认配置、Lang、必要 Utils 资源、颗粒表、LUT 参考图和 OpenSVPFlow 脚本／插件及第三方声明，以及 _EchoFG 独立运行库（两个 EXE、25 个 Shader、MIT 许可证、来源记录及 SHA256 清单）。
@@ -12,6 +12,7 @@ Source 与 Stable 使用同一份已提交源码归档，SOURCE_BUILD_INFO.txt �
 Legacy 为历史归档，不作为当前应用入口。运行资源保持原位置。
 
 本机构建：dotnet\build_NET_Preview.bat。
+本机 EchoFG 构建：在 MSYS2 UCRT64 终端从仓库根目录运行 bash experiments/EchoFG/build_ucrt64.sh，目标 _EchoFG 目录不得已存在。需要 UCRT64 GCC、binutils 和 Python；不需要 Visual Studio。正式 Windows 发布仍使用 MSVC。
 构建后根 EXE 与 dotnet\build\FilmGrain_Studio_NET_Preview.exe 必须一致，Stable 只附带根 EXE。
 正式发布：release.bat --dry-run <版本号>，通过后由维护者执行 release.bat <版本号>。
 正式 release.bat 调用统一构建核心，在当前开发目录生成 Stable、Source 及各自 SHA256，再原子推送源码分支与 Tag。

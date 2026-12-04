@@ -1,7 +1,5 @@
-name: EchoFG polish and UCRT64 regression Windows
+name: EchoFG regression Windows
 on:
-  push:
-    branches: [test/echofg-polish]
   workflow_dispatch:
 permissions:
   contents: read
