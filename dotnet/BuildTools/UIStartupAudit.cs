@@ -321,7 +321,7 @@ internal static class UIStartupSmoke {
   if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned FFmpeg details");
   CheckCompactToolDetails(window,6);
   window.Close();
-  var location=type.GetMethod("ToolDetailsLocation",flags);
+  var location=type.GetMethod("ToolDetailsLocation",flags|BindingFlags.Static);
   var area=new Rectangle(-1920,0,1920,1040);
   var size=new Size(550,200);
   var inside=(Point)location.Invoke(null,new object[]{new Point(-840,1000),size,area});
