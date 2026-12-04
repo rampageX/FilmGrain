@@ -1322,7 +1322,7 @@ namespace FilmGrainStudioPreview
             btnGpuAdvancedPreview.Dock = DockStyle.Fill;
             btnGpuAdvancedPreview.Margin = new Padding(0, 2, 0, 2);
             btnGpuAdvancedPreview.Click += delegate { OpenGpuAdvancedPreview(); };
-            lutToolTip.SetToolTip(btnGpuAdvancedPreview, UiText("实验性 GPU 单帧实时预览；独立窗口，应用后才更新参数。", "Experimental GPU single-frame preview; changes apply only after confirmation."));
+            lutToolTip.SetToolTip(btnGpuAdvancedPreview, UiText("实验性 GPU 源帧实时预览，不渲染插帧生成帧；查看 EchoFG 实际效果请用预览编码。独立窗口，应用后才更新参数。", "Experimental GPU source-frame preview; does not render interpolated frames. Use preview encoding to inspect actual EchoFG output. Changes apply only after confirmation."));
             right.Controls.Add(btnGpuAdvancedPreview, 0, 2);
             return right;
         }
@@ -4605,8 +4605,8 @@ namespace FilmGrainStudioPreview
                     if(svpHdr && !SharedInterpolationBypassCore.SupportsHighDepthSvpHdr(info))
                     {
                         unsupported=true;
-                        detail=UiText("OpenSVPFlow HDR 需要逐行 10/12-bit BT.2020 PQ 或 HLG 4:2:0 素材；12-bit 需明确 PC/TV 范围。",
-                            "OpenSVPFlow HDR requires progressive 10/12-bit BT.2020 PQ or HLG in 4:2:0; 12-bit requires known PC/TV range.");
+                        detail=(echoHdr?"EchoFG":"OpenSVPFlow")+" "+UiText("HDR 需要逐行 10/12-bit BT.2020 PQ 或 HLG 4:2:0 素材；12-bit 需明确 PC/TV 范围。",
+                            "HDR requires progressive 10/12-bit BT.2020 PQ or HLG in 4:2:0; 12-bit requires known PC/TV range.");
                     }
                     else if (x264)
                     {
@@ -4701,7 +4701,8 @@ namespace FilmGrainStudioPreview
                     string requestedRate = cmbInterpolationFps == null ? config.Get("INTERPOLATION_TARGET_FPS") : cmbInterpolationFps.Text;
                     if (HasNativeInterpolationBypass(info))
                     {
-                        cmbFps.Items[0] = UiText("OpenSVP 已绕过 · ", "OpenSVP bypassed · ") + GetRecommendedOutputFps(info).ToString("0.###",CultureInfo.InvariantCulture) + " fps";
+                        string bypassEngine = NvencInterpolationCore.Label(NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)));
+                        cmbFps.Items[0] = bypassEngine + UiText(" 已绕过 · ", " bypassed · ") + GetRecommendedOutputFps(info).ToString("0.###",CultureInfo.InvariantCulture) + " fps";
                         if (cmbInterpolationFps != null) cmbInterpolationFps.Enabled = false;
                     }
                     else if (InterpolationFrameRateCore.TryParse(requestedRate, info == null ? "" : info.AvgFrameRate, out targetRate, out rateError))
