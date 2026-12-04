@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.24
+v5.1.25
 Supersedes:
-v5.1.23
+v5.1.24
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.24_Stable.zip
+FilmGrain_Studio_v5.1.25_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.24_Source.zip
+FilmGrain_Studio_v5.1.25_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -31,3 +31,5 @@ R25–R27 accepted production: d0c4348fb7175674d48b2cb4ca966e6ac9ededc7 (J6P3), 
 R28 accepted production: encoding ef111b1c7adb6fbe3290033eea2582a0e5caf0c8 (Q6F8, Windows CI 47116940085) with K4N7 tester-only SMART retry (CI 47120354715), 10/10 real GPU and visual PASS. P4H9 UI production 3f1bb856d6bf59857a847bc8138d46e6642d0ed4, Windows CI 47122814241, source SHA256 1dc448699cef761cb7946f52bc06f180740e6297a32194f1d8eb9d34e85bb83b, EXE SHA256 a76c1c4a180b765e5bb632653feafd068fedbf812d666ae922431df8eb1d69fc. UI actual log recovery and explicit user visual confirmation 3/3 PASS; evidence commit 1de58fb76af0d9348ccf8a1c61b0c4b5620defbb. See Route Liberation TODO.
 
 v5.1.24 accepted production baseline: d46b9a8844009aba31b6aa48bc750537aec08c3b, Windows merge verification 47143368977. LUT gallery filtering #19, AV1 SDR Digital Grain GPU Expand #20, and AV1 PQ/HLG Preserve GPU LUT #21. N7K4, M6Q8, R7Q5/J6V3, W4M8, J7M2 and N6H4 acceptance recorded in Route Liberation TODO.
+
+v5.1.25 accepted production: 0ef77c382ea85e5fc5111a8231588125ac7e6d6c; Q7M4, K8V3, P4N8, V5N8 and T9H4 evidence in Route Liberation TODO. Native preview CI 47250642304 PASS; user confirmed T9H4 product UI; audit-only failure retained separately. Accepted test head 17fdb469f4c713227dba1fef40362def4a806a9c contains only test/workflow/docs changes after production candidate.

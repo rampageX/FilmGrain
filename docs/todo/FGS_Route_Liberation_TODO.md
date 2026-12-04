@@ -31,7 +31,7 @@
 
 阶段执行遵循 AGENTS.md：先搜索复用、最小改动、生产图 L0–L2、代表性 L3、真实 GPU 优先、禁止静默软编、同窗轻量交付、Windows runner。无收益的全排列不做，未验收不计通过。
 
-当前唯一下一步：整理已验收生产改动，准备正式版本；AV1 Grain Plate 独立新增能力评估留待下一阶段。T9H4 用户确认主体测试 OK，不再因验收脚本问题重复实机测试。
+当前唯一下一步：v5.1.25 Stable 正式发布已获授权；完成 Windows Release CI、合并回归和产物核验后，以新基线评估 AV1 Grain Plate 独立新增能力，再整理 v5.2.0 结项。
 
 - Q7M4 L0–L2 PASS / L3 NOT_RUN：正式基线 CI #47144256302 Artifact 15746021912 已下载，Stable/完整源码/EXE SHA256 与 v5.1.24 接力卡一致。候选 `1a65aeaebe3af23a1e502d48a56b12493e48a816`，Windows CI [#47147030475](https://github.com/rampageX/FilmGrain/actions/runs/47147030475) PASS。复用 W4M8 Vulkan Digital Grain picture、R17d source PTS texture clock，Classic Overlay 独立时钟在颗粒前分流；颗粒只作用于源内容，最终 Vulkan→CUDA；GUI 提示和生产图复用几何/纹理准入。L1 保留 PC、HDR、非目标组合原路径，更新旧 R18 观察器。Artifact 15747686389 SHA256 `eebae063ca36d57c51c5d53f36d3eeddb4b8e43229d628f1aac55e8dfaa68ee9`，完整源码 SHA256 `af48d15c3e39f8f2b95f21ef483626ead40318292b5b54b1c4b83ffdaf5a1448`，EXE SHA256 `bfffcd125508fad7265b2969c79f5f5fb4295635237a271b695f8ef3f2b794ba`。已下载核对源码/EXE/proof/测试器，新增的 35 个 benchmark 文件为基线仓库本来存在、正式 Source ZIP 排除的文件，Git blob 未变。待实际帧数/PTS、色彩、无 metadata grain、成品画面确认。
 - P1 预审：AV1 NVENC Grain Plate 当前未实现（NativeAv1Core、BridgeEnvironmentCore 与 GUI grain mode 仅有 metadata/PROCEDURAL/FGSIM）；属于新增功能，而非简单准入解限。后续评估复用 HEVC Plate 图及独立 AV1 参数颗粒语义，不能把 NATIVE 误解释为 Plate。AV1 GPU LUT + Digital Grain 已具备混合路线，Normalized LUT 后仍经 CPU 8-bit 量化再上传 Vulkan；进一步 GPU 化需验证同等量化及画质，不重复已有路线。
@@ -185,3 +185,5 @@
 - T9H4 首轮 `Results_HDR_Live_LUT_T9H4_874420ff4c39.zip` SHA256 `20e3aaeef6d351ac74f2350dc34faecbae5c44cdb6f3b33941beb0984c8ee044`，两例 FAIL / visual NOT_RUN。原 proof 和三 EXE hash 与交付一致；日志实际 RTX 4080、source-normalized CLI 与 render marker 均存在，首帧54ms，两例分别3/2次 seek decode。两例同样在测试器 File.ReadAllText 读取仍由主程序打开的 session log 时 IOException（共享冲突），人工 Yes/No 尚未执行。L6R2 只改测试器 ReadActiveLog（FileShare.ReadWrite|Delete），新增 Windows 持有 writer 的共享回归，沿用原 CI artifact 的生产二进制和原 GitCommit，proof 仅更新 driver hash 与独立 AuditFixCommit。无生产修复，仍须补齐视觉确认，不能据此声称 UI PASS。
 
 - [x] T9H4 主体实机用户验收通过（2026-12-04 用户明确确认“主体测试OK了，你这些什么测试脚本的问题就别反复折腾了吧”）。L6R2 回传 `Results_HDR_Live_LUT_T9H4_b5c2e2ec86db.zip` SHA256 `6271f6ac0aed3f350a1d5f9dbc4348dddb65ed458dff20df1b2c316ca35c6685`。主 EXE/renderer 指纹保持原 T9H4；两组均实际 RTX 4080、source-normalized marker、首帧53/54ms；L6R2 共享读取不再报 IOException，但自动测试报告仍为 FAIL / visual NOT_RUN（SeekDecodeEvents=0，未达脚本规定两次）。此前首轮日志有3/2次 seek 抽帧。保留自动结果原状，不宣称脚本 PASS；用户人工主体确认作为本组结项依据。动态素材定位精度未专项验证。不再修复或重跑本组测试器，不影响正式生产验收。后续原则：主体功能已人工通过、客观日志支持且无生产故障时，单纯测试器异常记录即可，不因工具形式重复用户验收。未发布正式版本。
+
+- v5.1.25 正式发布授权：唯一已验收生产基线 `0ef77c382ea85e5fc5111a8231588125ac7e6d6c`，验收记录 head `17fdb469f4c713227dba1fef40362def4a806a9c`；生产基线之后仅测试、CI 和文档变化。正式发布仅修改版本常量、当前行为说明、发布元数据及安全清理规则，Windows runner 正式构建，未扩大准入。T9H4 主体用户确认，自动测试器异常保留原记录。

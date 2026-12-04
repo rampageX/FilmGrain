@@ -258,6 +258,11 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R28 UI production commit missing; refusing deletion.' }
             git merge-base --is-ancestor 1de58fb76af0d9348ccf8a1c61b0c4b5620defbb $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted R28 evidence commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.1.25') {
+            $ref = 'heads/test/av1-route-finish-v5.1.25'
+            $expected = '17fdb469f4c713227dba1fef40362def4a806a9c'
+            git merge-base --is-ancestor 0ef77c382ea85e5fc5111a8231588125ac7e6d6c $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted T9H4 production commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

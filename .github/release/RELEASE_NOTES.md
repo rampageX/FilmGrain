@@ -1,8 +1,9 @@
-# Film Grain Studio v5.1.24
+# Film Grain Studio v5.1.25
 
-- LUT 图库及预览重建共用 GPU Normalized CUBE 校验。不兼容项在重建日志中计为不支持，旧索引和缩略图无法将其带回图库。原始 CUBE 可继续手工选择。
-- AV1 NVENC 的 SDR Digital Grain 可与 GPU Expand Canvas 合用。颗粒处理和外扩合成在 Vulkan 内完成，再经 CUDA 交给 AV1 Main10。
-- AV1 NVENC 新增单独的 PQ HDR10／HLG Preserve GPU Normalized LUT 路线，适用于已准入的 TV 范围 HEVC Main10 片源。保留 BT.2020 与原 HDR 传输标签，PQ 输出继续写入并验证源片已有的 MDCV 和 CLLI。
-- 四档 GPU Normalized LUT 对照、75% 回填、SDR Color Grade 与 75% 基础 LUT 合成均完成实机验收。PQ／HLG 与 CPU LUT 对照时，95% 采样点偏差不超过 1 个 10-bit 码值，最大 3 码。
+- AV1 NVENC 的 SDR Digital Grain 支持 GPU Classic Overlay，颗粒与边框在 Vulkan 内完成后直通 CUDA/NVENC；复用源画面 PTS 驱动边框纹理。
+- HDR Preserve GPU Normalized LUT 扩展至 TV PQ/HLG 的 Resize/Crop、Classic Overlay、Expand Canvas 已验收组合，以及 PC PQ/HLG 独立 LUT。保留 BT.2020、原 HDR 传输特性及范围，PQ 源 MDCV/CLLI 继续写入并验证。LUT 后不回读整帧。
+- SDR BT.709 TV 的 GPU LUT + Digital Grain 优化：Vulkan P010 → Nearest NV12 量化 → 颗粒 Shader → CUDA → AV1 Main10，消除 LUT 与颗粒之间的整帧 CPU 回读，保持既有 8-bit 颗粒输入语义。
+- HDR Preserve LUT 四档对照使用正式 Normalized LUT 后转 SDR 显示；独立 HDR LUT 高级 GPU 单帧交互预览将 canonical CUBE 绑定至源帧 Normalized LUT，保留 D3D11 显示、强度调整与 Seek。
+- Q7M4、K8V3、P4N8 编码及 V5N8 四档对照实机通过；T9H4 高级预览由用户确认主体功能通过，测试器判定异常单独记录。AV1 NVENC Grain Plate 仍为独立待开发功能。
 
-详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/v5.1.24/docs/todo/FGS_Route_Liberation_TODO.md)。
+详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/v5.1.25/docs/todo/FGS_Route_Liberation_TODO.md)。
