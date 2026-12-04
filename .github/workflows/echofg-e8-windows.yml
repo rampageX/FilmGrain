@@ -2,7 +2,7 @@ name: EchoFG E10 integration Windows
 on:
   push:
     branches: [test/echofg-poc]
-    paths: ['dotnet/**','experiments/EchoFG/**','tests/echofg_e8/**','tests/echofg_e9/**','.github/release/**','.github/workflows/echofg-e8-windows.yml']
+    paths: ['dotnet/**','experiments/EchoFG/**','tests/echofg_e8/**','tests/echofg_e9/**','tests/echofg_e10/**','.github/release/**','.github/workflows/echofg-e8-windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,12 @@ jobs:
       - name: E9 result parser self-test
         shell: pwsh
         run: python tests/echofg_e9/e9_accept_M6T9.py --self-test
+      - name: E10 runtime harness compile
+        shell: powershell
+        run: .\tests\echofg_e10\Run_E10Runtime.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
+      - name: E10 acceptance parser and selection self-test
+        shell: pwsh
+        run: python tests/echofg_e10/e10_accept_K4W8.py --self-test
       - name: Existing production contracts (separate process)
         shell: powershell
         run: .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
@@ -48,7 +54,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           New-Item -ItemType Directory -Path package/_EchoFG -Force | Out-Null
-          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination package/FilmGrain_Studio_E9_M6T9.exe
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination package/FilmGrain_Studio_E10_K4W8.exe
           Copy-Item -LiteralPath _EchoFG -Destination package -Recurse -Force
           # Check the staged files, not merely the compiler exit status.
           $shaderNames = @((0..22 | ForEach-Object { "$_.cso" })) + @('ToRgb.cso','ToYuv.cso')
@@ -60,17 +66,64 @@ jobs:
           }
           $staged = @(Get-ChildItem -LiteralPath 'package/_EchoFG/dropin' -File -Filter '*.cso')
           if ($staged.Count -ne $shaderNames.Count) { throw 'Unexpected packaged shader inventory' }
-          $staged | Sort-Object Name | ForEach-Object { "$(($_ | Get-FileHash -Algorithm SHA256).Hash)  $($_.Name)" } | Set-Content package/E9_SHADER_SHA256.txt -Encoding ascii
-          Copy-Item tests/echofg_e9/* -Destination package
+          $staged | Sort-Object Name | ForEach-Object { "$(($_ | Get-FileHash -Algorithm SHA256).Hash)  $($_.Name)" } | Set-Content package/E10_SHADER_SHA256.txt -Encoding ascii
+          Copy-Item tests/echofg_e10/* -Destination package
           Copy-Item -LiteralPath FilmGrain_Config.default.ini -Destination package
           Copy-Item -LiteralPath dotnet/BuildTools/UiAudit/UI_Startup_Result.txt -Destination package
           Copy-Item tests/route_liberation/*.py -Destination package
           Copy-Item -LiteralPath tests/route_liberation/RouteRuntimeAdapter.cs -Destination package
           git archive --format=zip -o package/Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          @("commit=$env:GITHUB_SHA","fgs_baseline=7c6e4e27e2b66252c13c2e40b9fc6235c07e515e","fgs_sha256=$((Get-FileHash package/FilmGrain_Studio_E9_M6T9.exe -Algorithm SHA256).Hash)","source_sha256=$((Get-FileHash package/Source.zip -Algorithm SHA256).Hash)","producer_sha256=$((Get-FileHash package/_EchoFG/EchoProducer.exe -Algorithm SHA256).Hash)","dropin_sha256=$((Get-FileHash package/_EchoFG/EchoDropIn.exe -Algorithm SHA256).Hash)","production_contract=PASS","gpu=NOT_RUN") | Set-Content package/E9_CI_PROOF.txt -Encoding ascii
+          @("commit=$env:GITHUB_SHA","fgs_baseline=7c6e4e27e2b66252c13c2e40b9fc6235c07e515e","fgs_sha256=$((Get-FileHash package/FilmGrain_Studio_E10_K4W8.exe -Algorithm SHA256).Hash)","source_sha256=$((Get-FileHash package/Source.zip -Algorithm SHA256).Hash)","producer_sha256=$((Get-FileHash package/_EchoFG/EchoProducer.exe -Algorithm SHA256).Hash)","dropin_sha256=$((Get-FileHash package/_EchoFG/EchoDropIn.exe -Algorithm SHA256).Hash)","production_contract=PASS","gpu=NOT_RUN") | Set-Content package/E10_CI_PROOF.txt -Encoding ascii
+          $root=(Resolve-Path -LiteralPath package).Path
+          $files=[ordered]@{}
+          Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object { $key=$_.FullName.Substring($root.Length+1).Replace('\','/'); $files[$key]=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+          [ordered]@{commit=$env:GITHUB_SHA; files=$files} | ConvertTo-Json -Depth 5 | Set-Content package/E10_MANIFEST.json -Encoding utf8
+          if (!(Test-Path -LiteralPath package/e10_accept_K4W8.py) -or !(Test-Path -LiteralPath package/Start_EchoFG_E10_K4W8.cmd)) { throw 'E10 launcher or script missing' }
+          $launcher=[IO.File]::ReadAllText((Resolve-Path -LiteralPath package/Start_EchoFG_E10_K4W8.cmd).Path)
+          if (!$launcher.Contains('"%~dp0e10_accept_K4W8.py"')) { throw 'E10 launcher script mismatch' }
       - uses: actions/upload-artifact@v4
         with:
-          name: EchoFG-E10-Integration-CI
+          name: EchoFG-E10-K4W8-CI
           path: package/
+          if-no-files-found: error
+  release-dry-run:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up UCRT64 GPU preview toolchain
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libplacebo
+      - name: Formal Windows Stable packaging dry run (no publish)
+        shell: powershell
+        env:
+          FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $version=(Get-Content -LiteralPath '.github/release/version.txt' -Raw).Trim()
+          $out=Join-Path $env:RUNNER_TEMP 'EchoFG_Release_DryRun'
+          & '.\.github\release\build_release.ps1' -RepositoryRoot $env:GITHUB_WORKSPACE -Version $version -OutputDirectory $out
+          $zip=Join-Path $out ("FilmGrain_Studio_v"+$version+"_Stable.zip")
+          if (!(Test-Path -LiteralPath $zip -PathType Leaf)) { throw 'Stable ZIP missing' }
+          $runtime=Join-Path $env:RUNNER_TEMP 'EchoFG_Release_Runtime'
+          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+          & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtime 'FilmGrain_Studio.exe')
+          $proof=Join-Path $out 'E10_RELEASE_DRY_RUN.txt'
+          @("commit=$env:GITHUB_SHA","stable_sha256=$((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash)","formal_windows_packaging=PASS","published=false") | Set-Content -LiteralPath $proof -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoFG-E10-Release-Dry-Run
+          path: ${{ runner.temp }}/EchoFG_Release_DryRun/E10_RELEASE_DRY_RUN.txt
           if-no-files-found: error
