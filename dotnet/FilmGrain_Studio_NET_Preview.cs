@@ -2395,6 +2395,7 @@ namespace FilmGrainStudioPreview
                             int w=resize.Enabled?resize.Width:media.Width,h=resize.Enabled?resize.Height:media.Height;
                             size+=" → "+w+"×"+h;
                             if(cmbCodec.SelectedIndex==0) {
+                                w=frame.ActiveWidth;h=frame.ActiveHeight;size=pw+"×"+ph+" → "+w+"×"+h;
                                 string rejected=NativeAv1Core.PlateHintRejection(appRoot,media,hardwareCaps,state,frame,resize);
                                 bool ready=rejected.Length==0;
                                 if(rejected==NativeAv1Core.PlateGpuBorderRequirement)
