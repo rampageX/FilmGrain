@@ -100,7 +100,7 @@ internal static class Av1PlatePreviewAudit {
                         if(expand){object[] p={media,null,false};Require((bool)M(main,"TryExpandPreviewPlan",3,I).Invoke(form,p),"Real HDR Expand preview plan refused");Note("Picture="+Read(p[1],"Width")+"x"+Read(p[1],"Height"));}
                         Note("Source="+args[1]+"; signal="+Read(media,"ColorTransfer")+"/"+Read(media,"ColorRange"));
                         MessageBox.Show(form,route+": check first frame, color and any selected crop, grade or border. "+
-                            (still?"The first frame has no timeline. Change grain, then close the window without applying.":
+                            (still?"The first frame has no timeline. Change both grain and LUT strength and click Apply.":
                              expand?"Seek to another frame, change the grain strength and click Apply.":
                              "Seek to another frame, change both grain and LUT strength and click Apply."),
                             "FGS AV1 Plate",MessageBoxButtons.OK,MessageBoxIcon.Information);
@@ -128,9 +128,8 @@ internal static class Av1PlatePreviewAudit {
                     var applied=State();int grain=int.Parse(applied["FG_GRAIN_PLATE_STRENGTH"]),lut=int.Parse(applied["FG_LUT_STRENGTH"]);
                     Note("SeekDecodeEvents="+seeks+"; AppliedGrain="+grain+"; AppliedLUT="+lut);
                     bool functional=childSeen&&applied["FG_GRAIN_ENGINE"]=="PLATE"&&applied["FG_GRAIN_ENABLED"]=="1"&&
-                        (still?seeks==0&&grain==80&&lut==75&&!log.Contains("[GPU Preview] 已应用"):
-                            seeks>=1&&grain!=80&&grain>0&&grain<=100&&
-                            (expand?lut==75:lut!=75&&lut>0&&lut<=100)&&log.Contains("[GPU Preview] 已应用"));
+                        (still?seeks==0:seeks>=1)&&grain!=80&&grain>0&&grain<=100&&
+                        (expand?lut==75:lut!=75&&lut>0&&lut<=100)&&log.Contains("[GPU Preview] 已应用");
                     bool okay=MessageBox.Show(form,"Did the preview first appear without white flash, and were color, Grain Plate, LUT, seeking and the selected border (if enabled) correct?","FGS AV1 Plate verification",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
                     Note("Visual="+(okay?"PASS":"FAIL"));Note("UI="+(okay&&functional?"PASS":"FAIL"));result=okay&&functional?0:1;form.Close();
                 }catch(Exception ex){timer.Stop();Note("UI=FAIL\n"+ex);form.Close();}

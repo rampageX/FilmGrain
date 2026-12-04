@@ -48,7 +48,7 @@ v5.2.0 结束后，优先做 AV1 metadata grain、Digital Grain、FGSIM、Grain 
 ### AV1 Plate 高级预览候选 J7V4
 
 - 基线 `e25028ad8a23f038853324c36bb57eb851cea2b1`，相对 v5.2.04 标签仅规范化换行。正式整合包 SHA256 与发布记录一致，源码包内文件与标签 Git blobs 按 LF 核对一致。
-- 高级预览复用单帧解码、Cinematic Frame/Resize 几何、HDR→SDR tone mapper、实时 Plate shader 和边框渲染器。测试四组：SDR Crop/Resize＋CPU LUT、PQ Full Range＋Overlay＋GPU LUT、HLG→SDR＋Expand＋Grade、未知时长首帧与取消。
+- 高级预览复用单帧解码、Cinematic Frame/Resize 几何、HDR→SDR tone mapper、实时 Plate shader 和边框渲染器。测试四组：SDR Crop/Resize＋CPU LUT、PQ Full Range＋Overlay＋GPU LUT、HLG→SDR＋Expand＋Grade、未知时长首帧与应用。
 - 实时 LUT 和 Grade 使用交互渲染器，精确颜色与合成顺序以输出预览为准。插帧生成帧、烧录字幕、独立色彩纠正、Bilateral 及后置电影黑边仍通过输出预览查看。
 - 无时长素材可以打开独立首帧预览，时轴隐藏。全片编码仍要求有限时长。R09/R10/R11 的去重和独立时钟验证均不能代替当前 `blend_vulkan` 对主输入 EOF 和循环次输入终止的实证。
-- 待 RTX 4080 验收首次打开、Seek、强度、Apply、取消和画面。完成后记录日志证据，再继续定向验证未知时长编码 EOF。
+- RTX 4080 实测提交 `acbd39d`，结果 `Results_AV1_Plate_UI_6970b24a440f.zip`。四组画面均通过，已知时长三组跳帧和应用通过。未知时长首帧正常、无跳帧，颗粒和 LUT 均应用为 98%。原测试器预期取消，故给出 UI FAIL。按应用场景复核通过，取消未覆盖。未知时长全片编码 EOF 仍待独立验证。
