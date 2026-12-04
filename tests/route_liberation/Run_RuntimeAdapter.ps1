@@ -25,6 +25,7 @@ $resolved=(Resolve-Path -LiteralPath $Exe).Path
 if($SelfTest){[RouteRuntimeAdapter]::SelfTest($resolved);exit 0}
 if($Av1Copy){[RouteRuntimeAdapter]::RunAv1Copy($resolved,$Root,$InputFile,$Ffmpeg,$Grav,$Av1CopyMode,$Av1CopyTable,$Av1CopyStrength,$Av1CopyAction,$Av1CopyContainer,$Av1CopyAudio);exit 0}
 if($PlateEof -and $CancelPlateEof){throw 'Choose one AV1 Plate EOF scenario.'}
-if($PlateEof){$ExpectRoute='r18-av1-plate-eof'}
-if($CancelPlateEof){$ExpectRoute='r18-av1-plate-eof-cancel'}
-[RouteRuntimeAdapter]::Run($resolved,$Root,$InputFile,$Ffmpeg,$Plate,$Lut,$ExpectRoute)
+$route=$ExpectRoute
+if($PlateEof){$route='r18-av1-plate-eof'}
+if($CancelPlateEof){$route='r18-av1-plate-eof-cancel'}
+[RouteRuntimeAdapter]::Run($resolved,$Root,$InputFile,$Ffmpeg,$Plate,$Lut,$route)
