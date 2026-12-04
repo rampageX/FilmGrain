@@ -1198,7 +1198,7 @@ namespace FilmGrainStudioPreview
         {
             ffmpeg=tool;lut=selectedLut;video=source;media=info;zh=language=="zh-CN";
             preserveHdr=preserve&&media!=null&&media.IsHdr;tone=tonemap;toneSettings=settings;
-            normalizedLut=normalized&&!preserveHdr;
+            normalizedLut=normalized;
             Text=T("LUT 四档对照","LUT strength comparison");Size=new Size(1180,860);MinimumSize=new Size(900,680);StartPosition=FormStartPosition.CenterParent;
             var layout=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,RowCount=5,Padding=new Padding(8)};
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
@@ -1258,6 +1258,31 @@ namespace FilmGrainStudioPreview
             if(preserve)args.AddRange(new[]{"-c:v","ffv1"});
             args.Add(output);return args;
         }
+        // Preserve the source HDR code domain and native geometry for the single shared LUT sample.
+        internal static List<string> NormalizedPreserveSampleArguments(string video,MediaProbeInfo media,double position,string output)
+        {
+            if(!media.IsHdr||(media.ColorRange!="pc"&&media.ColorRange!="tv")||
+                media.ColorPrimaries!="bt2020"||media.ColorSpace!="bt2020nc")
+                throw new ArgumentException("HDR Normalized LUT requires explicit BT.2020 PQ/HLG PC/TV signal.");
+            return new List<string>{"-hide_banner","-v","error","-y","-ss",position.ToString("0.######",CultureInfo.InvariantCulture),
+                "-i",video,"-map","0:v:0","-an","-sn","-dn","-frames:v","1",
+                "-vf","format=yuv420p10le,setparams=range="+(media.ColorRange=="pc"?"full":"limited")+
+                ":color_primaries=bt2020:color_trc="+media.ColorTransfer+":colorspace=bt2020nc",
+                "-c:v","ffv1","-threads:v","1","-color_range",media.ColorRange,"-color_primaries","bt2020",
+                "-color_trc",media.ColorTransfer,"-colorspace","bt2020nc",output};
+        }
+        // Exact production Normalized LUT in HDR code domain, then the existing SDR display conversion.
+        // The download is a single preview frame, never an encoding workfile or a CUDA requirement.
+        internal static List<string> NormalizedPreserveFrameArguments(string sample,string cube,MediaProbeInfo media,string tone,string settings,string output)
+        {
+            bool effect=!string.IsNullOrEmpty(cube);
+            var args=new List<string>{"-hide_banner","-v","error","-y"};
+            if(effect)args.AddRange(new[]{"-init_hw_device",VulkanDevicePolicy.Spec("vk")+G04cLutCore.DirectDeviceFlags,"-filter_hw_device","vk"});
+            string filter=effect?G04cLutCore.NormalizedHdrFilter(cube,media.ColorTransfer,media.ColorRange)+G04cLutCore.Download:"format=p010le";
+            filter+=","+HdrColorProcessingCore.DisplayToSdr(media,tone,settings)+","+G04cLutCore.DisplayRgbFilter(G04cLutCore.HdrSdrLutMedia());
+            args.AddRange(new[]{"-i",sample,"-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",filter,"-threads:v","1","-pix_fmt","rgb24",output});
+            return args;
+        }
         // Use the same selected HDR conversion as the encoding core, but save one SDR reference frame.
         internal static List<string> NormalizedHdrSampleArguments(IList<string> selected,string video,double position,string output)
         {
@@ -1290,7 +1315,17 @@ namespace FilmGrainStudioPreview
                 try {
                     if(media!=null&&media.Identity!=null)media.Identity.RequireCurrent();Directory.CreateDirectory(dir);
                     Action<List<string>> run=delegate(List<string> args) {var log=new StringBuilder();int rc=NativeLibraryTools.RunProcess(ffmpeg,args,dir,cancel.Token,delegate(string line){lock(log)log.AppendLine(line);});if(rc!=0)throw new InvalidOperationException(log.ToString());};
-                    if(normalizedLut){
+                    if(normalizedLut&&preserveHdr){
+                        string sample=Path.Combine(dir,"source.hdr.mkv");
+                        run(NormalizedPreserveSampleArguments(video,media,position,sample));
+                        run(NormalizedPreserveFrameArguments(sample,"",media,tone,toneSettings,Path.Combine(dir,"original.png")));
+                        for(int i=0;i<4;i++){
+                            cancel.Token.ThrowIfCancellationRequested();string name="strength"+levels[i]+".cube",table;
+                            if(!G04cLutCore.TryCanonicalCube(lut,levels[i],out table))throw new InvalidDataException("LUT no longer qualifies for GPU preview.");
+                            File.WriteAllText(Path.Combine(dir,name),table,Encoding.ASCII);
+                            run(NormalizedPreserveFrameArguments(sample,name,media,tone,toneSettings,Path.Combine(dir,"preview"+i+".png")));
+                        }
+                    }else if(normalizedLut){
                         string sample=Path.Combine(dir,"source.sdr.mkv");
                         bool hdrSdr=media!=null&&media.IsHdr;
                         MediaProbeInfo lutMedia=hdrSdr?G04cLutCore.HdrSdrLutMedia():media;
@@ -1339,7 +1374,8 @@ namespace FilmGrainStudioPreview
                                 nextOriginal=LoadCopy(Path.Combine(dir,"original.png"));for(int i=0;i<4;i++)next.Add(LoadCopy(Path.Combine(dir,"preview"+i+".png")));
                                 ReleaseImages();original=nextOriginal;nextOriginal=null;rendered.AddRange(next);next.Clear();ShowImages();foreach(var b in apply)b.Enabled=true;
                                 status.Text=T("视频取帧时刻：","Video frame time: ")+NativeSeekStrip.FormatTime(position)+(normalizedLut?
-                                    (media!=null&&media.IsHdr?T("；HDR → SDR BT.709 TV · GPU Normalized，和编码使用同一转换及 LUT 核心。","; HDR → SDR BT.709 TV · GPU Normalized, same conversion and LUT core as encoding."):
+                                    (preserveHdr?T("；HDR GPU Normalized → SDR 显示，同一编码 LUT 核心；不含几何/CC，非 HDR 亮度校准。","; HDR GPU Normalized → SDR display, same encoding LUT core; geometry/CC excluded, not HDR luminance calibration."):
+                                    media!=null&&media.IsHdr?T("；HDR → SDR BT.709 TV · GPU Normalized，和编码使用同一转换及 LUT 核心。","; HDR → SDR BT.709 TV · GPU Normalized, same conversion and LUT core as encoding."): 
                                     T("；GPU Normalized，原始分辨率，和编码使用同一 LUT 核心。","; GPU Normalized, native resolution, same LUT core as encoding.")):preserveHdr?T("；先在HDR上应用LUT，再转SDR显示；不含CC，非HDR亮度校准。","; LUT on HDR before SDR display; CC excluded, not HDR luminance calibration."):T("；同一基础帧，仅比较 LUT。HDR 输入先转为 SDR 供预览。","; one shared frame, LUT only. HDR input is converted to SDR for preview."));
                             }finally {if(nextOriginal!=null)nextOriginal.Dispose();foreach(var b in next)b.Dispose();}
                         }catch(Exception ex){status.Text=ex.Message;}finally {Cleanup(dir);if(closing)Cleanup(temporary);}

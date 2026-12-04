@@ -12,7 +12,7 @@
 ### v5.1.26 — HDR Preserve 混合路线及高级预览
 - [x] P0 AV1 HDR Preserve GPU LUT + Resize/Crop；GPU LUT + Classic Overlay/Expand Canvas（K8V3 四例 L3/visual PASS，按代表性验收结项）。
 - [ ] P0 HDR Preserve GPU LUT 高级预览：核对编码与显示域、首帧/Seek、PQ/HLG、范围与画面。
-- [ ] P1 PC Range HDR Preserve GPU LUT；仅在实际信号和像素验证支持时开放。
+- [x] P1 PC Range HDR Preserve GPU LUT 独立路线（P4N8 实机 PASS）。混合几何保持原准入。
 - 使用 J7M2/N6H4 的 TV PQ/HLG 独立 LUT 证据；Normalized 保留，Native 不作为等价路线。核对 PQ MDCV/CLLI、标签、范围、帧数/PTS 与视觉。HDR 与 SDR 处理顺序不得互相误用。
 
 ### v5.2.0 — Route Liberation 结项
@@ -30,7 +30,7 @@
 
 阶段执行遵循 AGENTS.md：先搜索复用、最小改动、生产图 L0–L2、代表性 L3、真实 GPU 优先、禁止静默软编、同窗轻量交付、Windows runner。无收益的全排列不做，未验收不计通过。
 
-当前唯一下一步：P4N8 三组 RTX 4080 实机及画面验收。Windows CI 已通过；D7M3 NVIDIA T600 前置诊断通过，不重测。
+当前唯一下一步：V5N8 HDR Preserve LUT 四档对照 UI；P4N8 三组 L3/visual 已关闭，不重测。高级实时 GPU 预览独立 renderer 暂不改变，待后续真实显示核心审查。
 
 - Q7M4 L0–L2 PASS / L3 NOT_RUN：正式基线 CI #47144256302 Artifact 15746021912 已下载，Stable/完整源码/EXE SHA256 与 v5.1.24 接力卡一致。候选 `1a65aeaebe3af23a1e502d48a56b12493e48a816`，Windows CI [#47147030475](https://github.com/rampageX/FilmGrain/actions/runs/47147030475) PASS。复用 W4M8 Vulkan Digital Grain picture、R17d source PTS texture clock，Classic Overlay 独立时钟在颗粒前分流；颗粒只作用于源内容，最终 Vulkan→CUDA；GUI 提示和生产图复用几何/纹理准入。L1 保留 PC、HDR、非目标组合原路径，更新旧 R18 观察器。Artifact 15747686389 SHA256 `eebae063ca36d57c51c5d53f36d3eeddb4b8e43229d628f1aac55e8dfaa68ee9`，完整源码 SHA256 `af48d15c3e39f8f2b95f21ef483626ead40318292b5b54b1c4b83ffdaf5a1448`，EXE SHA256 `bfffcd125508fad7265b2969c79f5f5fb4295635237a271b695f8ef3f2b794ba`。已下载核对源码/EXE/proof/测试器，新增的 35 个 benchmark 文件为基线仓库本来存在、正式 Source ZIP 排除的文件，Git blob 未变。待实际帧数/PTS、色彩、无 metadata grain、成品画面确认。
 - P1 预审：AV1 NVENC Grain Plate 当前未实现（NativeAv1Core、BridgeEnvironmentCore 与 GUI grain mode 仅有 metadata/PROCEDURAL/FGSIM）；属于新增功能，而非简单准入解限。后续评估复用 HEVC Plate 图及独立 AV1 参数颗粒语义，不能把 NATIVE 误解释为 Plate。AV1 GPU LUT + Digital Grain 已具备混合路线，Normalized LUT 后仍经 CPU 8-bit 量化再上传 Vulkan；进一步 GPU 化需验证同等量化及画质，不重复已有路线。
@@ -169,3 +169,6 @@
 - D7M3 NVIDIA T600 实机诊断 PASS：`Results_Vulkan_D7M3_3786f7551eda.zip` SHA256 `275465e9d6d5f83670511b96ac9ae7a38124e1a4e798cef86cfdd2abd2a23747`，7 条 Vulkan GPU 日志均明确 NVIDIA T600 Laptop GPU；脚本指纹与交付一致。PC PQ/HLG flat patch Y/Cb/Cr P95=0/1/1，max=1/1/1。Nearest 10-bit identity 全平面逐像素一致，10→8bit max 1、约75%精确。LUT+Digital Grain 原始4帧 baseline repeat 逐字节一致；候选 Y P95=4/max=11、UV P95=2/max=3、最大绝对均值偏差0.857 10-bit code，符合事前筛查，非精确等价。独立复算原始 YUV PASS。前置诊断不是实际 AV1 L3。
 - P4N8：共享 HDR LUT 显式 PC/TV range；PC 仅独立 LUT，未开放 PC HDR 混合几何。SDR 普通 BT.709 TV 的 AV1 GPU Normalized LUT 后 Vulkan nearest NV12→既有 G05d shader，保持 8-bit 颗粒输入与 P010 输出语义；CPU LUT、PC SDR、插帧、字幕、边框、调色合成等保留原量化/处理图。首轮 PQ PC、HLG PC、SDR LUT+DG 三个独立短片，音轨/PTS/元数据/实际 GPU 图和视觉，PQ/HLG 编码后 CPU 参考平坦区补证。高级 HDR 显示预览仍未修改。
 - P4N8 L0–L2 PASS / L3 NOT_RUN：候选 `cd09a0b9ac6c6f9a7a03dc852788972af5b76b5e`，Windows CI [#47247587627](https://github.com/rampageX/FilmGrain/actions/runs/47247587627) verify completed/success；Artifact 15795520398 SHA256 `56f1ddee4493864a9e96239edaf16834a941954384fa776af8ee8ac0306c51c3`；完整源码 SHA256 `4ba2d2c75ce218b25d893cb503d3b0690c37d232db6ec931d8b340eeac3c3d03`，EXE SHA256 `1751406552ee2b4b4cf93ee328ed961546d72659ae96c8c95be65803bc941e57`，轻量测试包 SHA256 `46fe6c6845b80f1ad93627afe3a8b7d7be20f43ca3cc284192f3a4b30a381f63`。已下载核对 CI、源码/EXE/proof、实际测试文件与源码逐字节一致、ZIP CRC、PS1/CMD 编码；K8V3→P4N8 只有预期10个文件变更，无删除；本地取实际 CI 源码执行 R28 Python self-test PASS，FFmpeg 7.1.5 独立生成三组素材均48帧/95 AAC解码帧，PQ/HLG 确认为 PC BT.2020 Main10；SDR FFV1 matrix/range 为 BT.709 TV，开发侧 primaries/transfer 缺失按项目既有规则解释。待真实 AV1 NVENC 输出、颜色、HDR10 OBU、PTS、原音轨、实际量化处理图和人工确认。尚未合并/发布。 
+
+- [x] P4N8 L3/visual 3/3 PASS：`Results_AV1_D7M3_Production_1ffb52360263.zip` SHA256 `e86cc83f7a277dfdcd364fa1a2bc58ba6f1dd337d3ad5dbb029ed89901d1a527`；候选 `cd09a0b9ac6c6f9a7a03dc852788972af5b76b5e` 与 CI proof/EXE 指纹一致。实际 FFmpeg NVIDIA RTX 4080、PC PQ/HLG Normalized LUT→CUDA→AV1、SDR Normalized LUT→Vulkan nearest NV12→Digital Grain→CUDA→AV1，无 LUT 后 hwdownload。48/48 帧，PTS 最大 0/1/1ms，三组音轨 COPY、Main10/色彩/视觉 PASS，PQ MDCV/CLLI 日志源核验，metadata grain OFF。PQ/HLG 平坦区域 P95 各1，最大 Y/Cb/Cr=1/3/2 10-bit 码（回传指标，未包含原始像素）；不再重测。P1 LUT+DG 普通 BT.709 TV 路线关闭，其他有具体需求才扩展。
+- V5N8：先完成 HDR Preserve LUT 四档对照精确 GPU 核心。共享原生分辨率单帧、显式 HDR PC/TV 标签，调用正式 NormalizedHdrFilter，再以已有 HDR→SDR 显示函数生成 PNG，四档25/50/75/100%，不含几何/CC，不是 HDR 亮度校准。实际 MainForm AV1 路线准入、原图/四档/两次 seek/75% 应用，自动生成 PQ TV、HLG PC 控制素材；编译与图结构契约通过后仅 UI 实机。高级实时预览 renderer 继续独立，不能把四档验收作为其实时验收。

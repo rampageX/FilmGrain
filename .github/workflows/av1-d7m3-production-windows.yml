@@ -1,7 +1,7 @@
 name: AV1 PC HDR and Vulkan Grain Quantization (Windows)
 on:
   push:
-    branches: [test/av1-route-finish-v5.1.25]
+    branches: [test/av1-d7m3-production]
 permissions:
   contents: read
 jobs:

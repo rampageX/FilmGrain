@@ -1,0 +1,70 @@
+name: AV1 HDR LUT Strength Comparison (Windows)
+on:
+  push:
+    branches: [test/av1-route-finish-v5.1.25]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build Windows executable
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: Real preview binding and HDR display graph contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /utf8output /target:exe /reference:System.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:HdrLutCompareAudit_V5N8.exe tests\route_liberation\HdrLutCompareAudit.cs
+          if ($LASTEXITCODE -ne 0) { throw 'UI driver compile failed' }
+          & .\HdrLutCompareAudit_V5N8.exe --check (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'HDR preview contracts failed' }
+          .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
+          .\dotnet\BuildTools\Test_G04c_GpuLut.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Launcher and Python regressions
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $t=$null; $e=$null
+          $p=(Resolve-Path -LiteralPath tests/route_liberation/Start_HDR_LUT_Compare_V5N8.ps1).Path
+          [void][System.Management.Automation.Language.Parser]::ParseFile($p,[ref]$t,[ref]$e)
+          if($e.Count){throw ($e | Out-String)}
+          python -m py_compile tests/route_liberation/hdr_lut_compare_V5N8.py
+          if ($LASTEXITCODE -ne 0) { throw 'Python compile failed' }
+          python -m unittest discover -s tests/route_liberation -p 'test_*.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Python regressions failed' }
+      - name: Package exact source and UI acceptance
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          git archive --format=zip --output=FGS_HDR_LUT_Compare_V5N8_Full_Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          $dst='UIStage'
+          New-Item -ItemType Directory -Path "$dst/tests/route_liberation" -Force | Out-Null
+          $exe="$dst/FilmGrain_Studio_HDR_LUT_Compare_V5N8.exe"
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination $exe
+          Copy-Item -LiteralPath HdrLutCompareAudit_V5N8.exe -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/Start_HDR_LUT_Compare_V5N8.ps1','tests/route_liberation/Start_HDR_LUT_Compare_V5N8.cmd' -Destination $dst
+          Copy-Item -LiteralPath 'tests/route_liberation/hdr_lut_compare_V5N8.py','tests/route_liberation/route_benchmark.py','tests/route_liberation/hdr_preserve_fixture.py','tests/route_liberation/HDR10_Curved_Reference.cube' -Destination "$dst/tests/route_liberation"
+          @(
+            "GitCommit=$env:GITHUB_SHA"
+            "ExecutableSHA256=$((Get-FileHash -LiteralPath $exe).Hash)"
+            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_HDR_LUT_Compare_V5N8_Full_Source.zip).Hash)"
+            "UiDriverSHA256=$((Get-FileHash -LiteralPath HdrLutCompareAudit_V5N8.exe).Hash)"
+            'Status=Windows graph/binding PASS; physical UI NOT_RUN'
+          ) | Set-Content -LiteralPath "$dst/HDR_LUT_Compare_V5N8_CI_PROOF.txt" -Encoding Ascii
+          Compress-Archive -Path "$dst/*" -DestinationPath FGS_HDR_LUT_Compare_V5N8_Test.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_HDR_LUT_Compare_V5N8_CI
+          path: |
+            FGS_HDR_LUT_Compare_V5N8_Test.zip
+            FGS_HDR_LUT_Compare_V5N8_Full_Source.zip
+          if-no-files-found: error
+          retention-days: 14

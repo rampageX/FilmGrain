@@ -5036,8 +5036,10 @@ namespace FilmGrainStudioPreview
                         frucNormalizedPreview=G02cFrucPlateCore.GpuLutHintEligible(media,hardwareCaps,previewState,pw,ph,frame,resize);
                 }
             }
-            bool normalizedPreview=previewState!=null&&(G04cLutCore.RouteEligible(media,hardwareCaps,previewState)||hdrNormalizedPreview||frucNormalizedPreview||
-                NativeAv1Core.NormalizedLutPictureEligible(appRoot,media,hardwareCaps,previewState))&&
+            bool normalizedPreview=previewState!=null&&(hdrPreview?
+                NativeAv1Core.NormalizedLutEncodePictureEligible(appRoot,media,hardwareCaps,previewState):
+                (G04cLutCore.RouteEligible(media,hardwareCaps,previewState)||hdrNormalizedPreview||frucNormalizedPreview||
+                NativeAv1Core.NormalizedLutPictureEligible(appRoot,media,hardwareCaps,previewState)))&&
                 G04cLutCore.WantsGpu(previewState)&&G04cLutCore.TryCanonicalCube(selectedLutPath,100,out canonical);
             using(var window=new NativeLutStrengthPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),selectedLutPath,video,lang.Code,media,hdrPreview,config.Get("TONE_MAP_ALGO"),config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO"))),normalizedPreview)) {
                 AttachOwnedTheme(window,this,log);window.ShowDialog(this);
