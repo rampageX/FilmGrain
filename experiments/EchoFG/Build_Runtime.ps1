@@ -8,12 +8,27 @@ Set-StrictMode -Version 2.0
 $root=$PSScriptRoot
 $dest=[IO.Path]::GetFullPath($DestinationRoot)
 if (Test-Path -LiteralPath $dest) { throw "EchoFG runtime destination already exists: $dest" }
+# Prefer the proven windows-2022 runner installation; discover other VS installs
+# for local release builds. Validate real files instead of a stale exit code.
+$candidates=@()
+if ($env:ProgramFiles) { $candidates+= (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Enterprise') }
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-if (!(Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw 'EchoFG build requires Windows Visual Studio C++ tools.' }
-$vs=(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
-if ($LASTEXITCODE -ne 0 -or !$vs) { throw 'EchoFG x64 MSVC toolchain not found.' }
+if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+    $discovered=@(& $vswhere -latest -prerelease -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+    if ($LASTEXITCODE -eq 0) { $candidates+= $discovered }
+}
+$vs=$null
+foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate 'VC\Auxiliary\Build\vcvars64.bat') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $candidate 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll') -PathType Leaf)) {
+        $vs=$candidate
+        break
+    }
+}
+if (!$vs) { throw 'EchoFG x64 MSVC toolchain not found.' }
+Write-Host "[EchoFG] MSVC installation: $vs"
 Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll') -ErrorAction Stop
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+if (!(Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'EchoFG MSVC compiler unavailable after initialization.' }
 function Invoke-EchoTool {
     param([string]$Tool,[string[]]$Arguments)
     & $Tool @Arguments
