@@ -13,6 +13,14 @@ void CompileShaders(const std::filesystem::path& dir){
   auto hr=D3DCompileFromFile(file.c_str(),i<6?macros:nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,i<6?"main":entries[i-6],"cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&blobs[i],&errors);
   if(errors)std::cerr.write(static_cast<const char*>(errors->GetBufferPointer()),errors->GetBufferSize());
   if(FAILED(hr))throw std::runtime_error("Shader compile failed: "+std::to_string(i));
+  hr=D3DWriteBlobToFile(blobs[i],(dir/(std::to_wstring(i)+L".cso")).c_str(),TRUE);
+  if(FAILED(hr))throw std::runtime_error("Shader bytecode write failed: "+std::to_string(i));
+ }
+}
+void LoadShaders(const std::filesystem::path& dir){
+ for(UINT i=0;i<ShaderTotal;++i){
+  auto hr=D3DReadFileToBlob((dir/(std::to_wstring(i)+L".cso")).c_str(),&blobs[i]);
+  if(FAILED(hr))throw std::runtime_error("Shader bytecode unavailable: "+std::to_string(i));
  }
 }
 HRESULT GetDataFromResource(LPVOID& data,DWORD& size,UINT id){

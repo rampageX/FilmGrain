@@ -30,7 +30,8 @@ struct Timer{
  CComPtr<ID3D11Query> dis,a,b;
  Timer(ID3D11Device* d){D3D11_QUERY_DESC q={D3D11_QUERY_TIMESTAMP_DISJOINT,0};check(d->CreateQuery(&q,&dis),"disjoint");q.Query=D3D11_QUERY_TIMESTAMP;check(d->CreateQuery(&q,&a),"timestamp");check(d->CreateQuery(&q,&b),"timestamp");}
  void begin(ID3D11DeviceContext* c){c->Begin(dis);c->End(a);}
- double end(ID3D11DeviceContext* c){c->End(b);c->End(dis);c->Flush();D3D11_QUERY_DATA_TIMESTAMP_DISJOINT f{};UINT64 x=0,y=0;auto limit=Clock::now()+std::chrono::seconds(30);
+ void finish(ID3D11DeviceContext* c){c->End(b);c->End(dis);}
+ double result(ID3D11DeviceContext* c){D3D11_QUERY_DATA_TIMESTAMP_DISJOINT f{};UINT64 x=0,y=0;auto limit=Clock::now()+std::chrono::seconds(30);
  auto wait=[&](ID3D11Query* q,void* p,UINT n){while(true){auto hr=c->GetData(q,p,n,0);if(hr==S_OK)break;check(hr,"GPU query");if(Clock::now()>limit)throw std::runtime_error("GPU timeout");std::this_thread::yield();}};
  wait(dis,&f,sizeof(f));wait(a,&x,sizeof(x));wait(b,&y,sizeof(y));if(f.Disjoint||!f.Frequency||y<x)throw std::runtime_error("Invalid GPU timing");return 1000.0*double(y-x)/double(f.Frequency);}
 };
@@ -47,15 +48,17 @@ int wmain(int argc,wchar_t** argv){try{
  const auto nbytes=std::filesystem::file_size(inPath);if(nbytes%bytes||nbytes/bytes<2)throw std::runtime_error("Invalid raw input");
  const uint64_t frames=nbytes/bytes,outputFrames=(frames*dst+src-1)/src;
  std::ifstream in(inPath,std::ios::binary);std::ofstream out(outPath,std::ios::binary);if(!in||!out)throw std::runtime_error("File open failed");
- CompileShaders(shaders);
+ LoadShaders(shaders);
  CComPtr<IDXGIFactory1> factory;check(CreateDXGIFactory1(__uuidof(IDXGIFactory1),(void**)&factory.p),"DXGI factory");
  CComPtr<IDXGIAdapter1> adapter;DXGI_ADAPTER_DESC1 desc{};
  for(UINT i=0;;++i){CComPtr<IDXGIAdapter1> a;auto hr=factory->EnumAdapters1(i,&a);if(hr==DXGI_ERROR_NOT_FOUND)break;check(hr,"adapter enumeration");check(a->GetDesc1(&desc),"adapter description");if(!(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)&&desc.VendorId==0x10de){adapter=a;break;}}
  if(!adapter)throw std::runtime_error("No NVIDIA hardware adapter");
- LARGE_INTEGER driver{};check(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),&driver),"driver version");
+ LARGE_INTEGER driver{};const bool driverKnown=SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),&driver));
  CComPtr<ID3D11Device> dev;CComPtr<ID3D11DeviceContext> ctx;D3D_FEATURE_LEVEL level;D3D_FEATURE_LEVEL wanted[]={D3D_FEATURE_LEVEL_11_1};
  check(D3D11CreateDevice(adapter,D3D_DRIVER_TYPE_UNKNOWN,nullptr,0,wanted,1,D3D11_SDK_VERSION,&dev,&level,&ctx),"D3D11 device");
- std::wcerr<<L"Adapter: "<<desc.Description<<L"; driver: "<<HIWORD(driver.HighPart)<<L"."<<LOWORD(driver.HighPart)<<L"."<<HIWORD(driver.LowPart)<<L"."<<LOWORD(driver.LowPart)<<L"\n";
+ std::wcerr<<L"Adapter: "<<desc.Description<<L"; driver: ";
+ if(driverKnown)std::wcerr<<HIWORD(driver.HighPart)<<L"."<<LOWORD(driver.HighPart)<<L"."<<HIWORD(driver.LowPart)<<L"."<<LOWORD(driver.LowPart);else std::wcerr<<L"unavailable";
+ std::wcerr<<L"\n";
  CEchoFlow flow;CEchoSynth11 synth;flow.SetAnalysisScale(scale);
  if(!flow.Init(dev)||!flow.Ensure(dev,w,h)){std::wcerr<<flow.Status()<<L"\n";throw std::runtime_error("Flow init");}
  if(!synth.Init(dev)||!synth.Ensure(dev,w,h)){std::wcerr<<synth.Status()<<L"\n";throw std::runtime_error("Synth init");}
@@ -64,7 +67,7 @@ int wmain(int argc,wchar_t** argv){try{
  auto read=[&](std::vector<Pix>& p){if(!in.read(reinterpret_cast<char*>(p.data()),bytes))throw std::runtime_error("Truncated frame");};
  auto write=[&](const std::vector<Pix>& p){if(!out.write(reinterpret_cast<const char*>(p.data()),bytes))throw std::runtime_error("Output write failed");};
  auto upload=[&](Texture& t,const std::vector<Pix>& p){ctx->UpdateSubresource(t.tex,0,nullptr,p.data(),w*8,0);};
- Timer timer(dev);double flowMs=0,synthMs=0;uint64_t measured=0,inserted=0,j=0;auto start=Clock::now();
+ Timer flowTimer(dev),synthTimer(dev);double flowMs=0,synthMs=0;uint64_t measured=0,inserted=0,j=0;auto start=Clock::now();
  read(prev);upload(a,prev);flow.Prime(ctx,a.srv,encoding,203.0f);
  for(uint64_t pair=0;pair+1<frames;++pair){
   read(next);upload(b,next);bool motion=false;
@@ -72,10 +75,11 @@ int wmain(int argc,wchar_t** argv){try{
    auto rem=j*src-pair*dst;
    if(!rem)write(prev);
    else{
-    if(!motion){timer.begin(ctx);flow.Measure(ctx,b.srv,a.srv,encoding,203.0f);flowMs+=timer.end(ctx);++measured;motion=true;}
-    timer.begin(ctx);if(!synth.Make(ctx,a.srv,b.srv,flow.MotionView(),g.uav,float(rem)/dst,encoding,203.0f,0.0f,0.0f))throw std::runtime_error("Synthesis failed");synthMs+=timer.end(ctx);
+    const bool newMotion=!motion;
+    if(newMotion){flowTimer.begin(ctx);flow.Measure(ctx,b.srv,a.srv,encoding,203.0f);flowTimer.finish(ctx);++measured;motion=true;}
+    synthTimer.begin(ctx);if(!synth.Make(ctx,a.srv,b.srv,flow.MotionView(),g.uav,float(rem)/dst,encoding,203.0f,0.0f,0.0f))throw std::runtime_error("Synthesis failed");synthTimer.finish(ctx);
     ctx->CopyResource(r.tex,g.tex);D3D11_MAPPED_SUBRESOURCE m{};check(ctx->Map(r.tex,0,D3D11_MAP_READ,0,&m),"Readback");
-    for(UINT y=0;y<h;++y)memcpy(result.data()+size_t(y)*w*4,static_cast<char*>(m.pData)+size_t(y)*m.RowPitch,w*8);ctx->Unmap(r.tex,0);write(result);++inserted;
+    for(UINT y=0;y<h;++y)memcpy(result.data()+size_t(y)*w*4,static_cast<char*>(m.pData)+size_t(y)*m.RowPitch,w*8);ctx->Unmap(r.tex,0);if(newMotion)flowMs+=flowTimer.result(ctx);synthMs+=synthTimer.result(ctx);write(result);++inserted;
    }
    ++j;
   }

@@ -67,10 +67,11 @@ def schedule(n, src, dst):
     return [j for j in range((n*dst+src-1)//src)
             if j*src % dst and j*src < (n-1)*dst]
 
-def metrics(ff, result, truth, w, h, depth, src, dst, count, path, tag):
+def metrics(ff, result, truth, w, h, depth, src, dst, count, path, tag, original=False):
     # Only true intermediate timestamps. Tail holds are excluded.
     fmt = "yuv420p10le" if depth == 10 else "yuv420p"
-    expr = f"gt(mod(n*{src},{dst}),0)*lt(n*{src},{(count-1)*dst})"
+    expr = (f"eq(mod(n*{src},{dst}),0)*lt(n*{src},{count*dst})" if original else
+            f"gt(mod(n*{src},{dst}),0)*lt(n*{src},{(count-1)*dst})")
     filters = (
         f"[0:v]select='{expr}',setpts=N/TB/{dst}[a];"
         f"[1:v]select='{expr}',setpts=N/TB/{dst}[b];"
@@ -88,7 +89,7 @@ def metrics(ff, result, truth, w, h, depth, src, dst, count, path, tag):
     s = re.findall(r"All:([0-9.]+)",ssim_log.read_text(encoding="utf-8", errors="replace"))
     if not p or not s:
         raise RuntimeError("Missing PSNR/SSIM result")
-    return {"psnr_db":p[-1],"ssim":float(s[-1]),"scored_frames":len(schedule(count,src,dst))}
+    return {"psnr_db":p[-1],"ssim":float(s[-1]),"scored_frames":(sum(j*src%dst==0 for j in range((count*dst+src-1)//src)) if original else len(schedule(count,src,dst)))}
 
 def raw_to_media(ff, raw, path, fmt, w, h, fps, sig, log):
     # Lossless inspection file; no NVENC quality loss can contaminate A/B.
@@ -190,7 +191,9 @@ def run_case(ff, vs, vpy, plugins, work, info, *, width, height, src, dst, sig, 
                  "svp_raw_pipeline_seconds":svp_wall+svp_convert,
                  "svp_producer_seconds":svp_wall,
                  "echo_metrics":metrics(ff,echo_yuv,truth,w,h,depth,src,dst,source_frames,work,"echo"),
-                 "svp_metrics":metrics(ff,svp_yuv,truth,w,h,depth,src,dst,source_frames,work,"svp")})
+                 "svp_metrics":metrics(ff,svp_yuv,truth,w,h,depth,src,dst,source_frames,work,"svp"),
+                 "echo_original_yuv_metrics":metrics(ff,echo_yuv,truth,w,h,depth,src,dst,source_frames,work,"echo_original",original=True),
+                 "svp_original_yuv_metrics":metrics(ff,svp_yuv,truth,w,h,depth,src,dst,source_frames,work,"svp_original",original=True)})
     info["raw_pipeline_speed_ratio"]=info["svp_raw_pipeline_seconds"]/info["echo_raw_pipeline_seconds"]
     # The timing is offline raw file pipeline, not final production encode.
     for tag, raw in (("EchoFG",echo_yuv),("OpenSVPFlow",svp_yuv),("Truth",truth)):
@@ -214,9 +217,9 @@ def probe_sources(ffprobe, root):
             s=json.loads(p.stdout)["streams"][0]
             from fractions import Fraction
             fps=Fraction(s["avg_frame_rate"])
-            if fps.denominator!=1 or int(fps) not in (50,60,100,120):
+            if fps.denominator!=1 or int(fps) not in (50,60) or Fraction(s["r_frame_rate"])!=fps:
                 continue
-            if s["field_order"] not in ("progressive","unknown"):
+            if s.get("field_order","unknown") not in ("progressive","unknown"):
                 continue
             w,h=s["width"],s["height"]
             if (w,h)!=(1920,1080):
@@ -235,7 +238,7 @@ def probe_sources(ffprobe, root):
                 matches[sig]=(path,int(fps))
             if len(matches)==2:
                 break
-        except (ValueError,KeyError,IndexError,subprocess.SubprocessError,OSError):
+        except (ValueError,ZeroDivisionError,KeyError,IndexError,subprocess.SubprocessError,OSError):
             continue
     return matches
 
@@ -285,8 +288,11 @@ def main():
                 ("PQ_1080_2p5x",dict(width=1920,height=1080,src=24,dst=60,sig="PQ",duration=2)),
                 ("SDR_4K_2x",dict(width=3840,height=2160,src=30,dst=60,sig="SDR",duration=1)),
                 ("PQ_4K_2x",dict(width=3840,height=2160,src=30,dst=60,sig="PQ",duration=1))]
-            for sig,(path,fps) in probe_sources(fp,args.benchmark).items():
-                target=60 if fps%60==0 else 50
+            real_sources=probe_sources(fp,args.benchmark)
+            summary["real_truth_sources"]={sig:{"path":str(path),"fps":fps} for sig,(path,fps) in real_sources.items()}
+            summary["real_truth_unavailable"]=[sig for sig in ("SDR","PQ") if sig not in real_sources]
+            for sig,(path,fps) in real_sources.items():
+                target=fps
                 cases.append((f"{sig}_real",dict(width=1920,height=1080,src=target//2,dst=target,sig=sig,duration=2,source=path)))
         # Require safe free space based on raw data plus inspection and intermediate files.
         blocked=set()
@@ -306,7 +312,7 @@ def main():
                     for label in ("EchoFG","OpenSVPFlow","Truth"):
                         print(label,results/name/f"{label}.mkv")
                         os.startfile(str(results/name/f"{label}.mkv"))
-                        input("Inspect this clip, then press Enter to continue: ")
+                        input("Inspect and close this clip, then press Enter to continue: ")
                     ans=input("All three clips correct (no corruption/color errors)? [y/n]: ").strip().lower()
                     info["visual"]="PASS" if ans=="y" else "FAIL"
                     if ans!="y":
