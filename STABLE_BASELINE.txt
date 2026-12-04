@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.1.26
+v5.2.0
 Supersedes:
-v5.1.25
+v5.1.26
 
 GitHub Release asset:
-FilmGrain_Studio_v5.1.26_Stable.zip
+FilmGrain_Studio_v5.2.0_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.1.26_Source.zip
+FilmGrain_Studio_v5.2.0_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -35,3 +35,5 @@ v5.1.24 accepted production baseline: d46b9a8844009aba31b6aa48bc750537aec08c3b, 
 v5.1.25 accepted production: 0ef77c382ea85e5fc5111a8231588125ac7e6d6c; Q7M4, K8V3, P4N8, V5N8 and T9H4 evidence in Route Liberation TODO. Native preview CI 47250642304 PASS; user confirmed T9H4 product UI; audit-only failure retained separately. Accepted test head 17fdb469f4c713227dba1fef40362def4a806a9c contains only test/workflow/docs changes after production candidate.
 
 v5.1.26 accepted production: 5d919cf8061943bd106a4f50c02c61e70bd54b81 (F6V2, Windows CI 47281671012); six representative AV1 NVENC Grain Plate encoding routes and product UI accepted. F6V2 source SHA256 3a9e72a3773fd4d4cce4b5cb70fc0c4f7a659fa99c8a3c2f548941a6171b1f13; EXE SHA256 b2321a95af1cc2cac1fdb842e7d558c0ae56539bb98c48f3af55500a2c81e41a. User confirmed UI; audit-only open-log IOException retained separately. Evidence commit 3fc5930400efbc27ed54edcf67e77cfa9f2ada89. See Route Liberation TODO.
+
+v5.2.0 accepted candidate: 1ec4a59a67fdd1fdf635367073efddac48e46287; Windows CI 47284736474. AV1 Grain Plate Overlay preflight and production reject missing or malformed GPU textures consistently. Prior encoding and preview acceptance is archived at v5.1.26.

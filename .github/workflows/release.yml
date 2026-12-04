@@ -268,6 +268,9 @@ jobs:
             $expected = '3fc5930400efbc27ed54edcf67e77cfa9f2ada89'
             git merge-base --is-ancestor 5d919cf8061943bd106a4f50c02c61e70bd54b81 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted F6V2 production commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.2.0') {
+            $ref = 'heads/test/route-liberation-v5.2.0'
+            $expected = '1ec4a59a67fdd1fdf635367073efddac48e46287'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

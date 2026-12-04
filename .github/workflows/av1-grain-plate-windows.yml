@@ -1,7 +1,7 @@
 name: AV1 Grain Plate (Windows)
 on:
   push:
-    branches: [test/av1-grain-plate, test/route-liberation-v5.2.0]
+    branches: [test/av1-grain-plate]
 permissions:
   contents: read
 jobs:

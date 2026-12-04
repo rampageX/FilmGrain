@@ -1,6 +1,6 @@
 # FGS Route Liberation · v5.2.0 结项
 
-正式基线为 [v5.1.26 Stable](https://github.com/rampageX/FilmGrain/releases/tag/v5.1.26)，master 和标签均指向 `24559a94b86cd0a2cd6cb7a824ef2806dec48565`。Windows [发布构建](https://github.com/rampageX/FilmGrain/actions/runs/47283134485) 与 [master 回归](https://github.com/rampageX/FilmGrain/actions/runs/47283134554) 已通过。正式整合包、Stable、Source 和 EXE 的 SHA256 已核对。源码包 SOURCE_BUILD_INFO.txt 中的提交和 EXE 指纹也已核对。
+上一正式基线为 [v5.1.26 Stable](https://github.com/rampageX/FilmGrain/releases/tag/v5.1.26)，master 和标签均指向 `24559a94b86cd0a2cd6cb7a824ef2806dec48565`。Windows [发布构建](https://github.com/rampageX/FilmGrain/actions/runs/47283134485) 与 [master 回归](https://github.com/rampageX/FilmGrain/actions/runs/47283134554) 已通过。正式整合包、Stable、Source 和 EXE 的 SHA256 已核对。源码包 SOURCE_BUILD_INFO.txt 中的提交和 EXE 指纹也已核对。
 
 ## 已完成
 
@@ -14,7 +14,7 @@
 - [x] 核对正式入口。普通命令行文件参数导入 GUI，单任务和队列走 `NativeExecutionPreparationCore`。独立 `--truehdr` 走 TrueHDR 核心。Legacy 交互 CLI 未随 Stable 分发。README 已同步描述正式编码入口。
 - [x] 核对 AV1 Plate 与 HDR LUT 的准入关系。Plate 提示和生产共用 `PlateRejection`，正式准备继续校验素材和实际处理图。独立 HDR LUT 高级预览复用正式 LUT 图的准入，混合 Plate/LUT 使用交互渲染器。
 - [x] AV1 Plate 的 GUI 提示和正式构图共用 GPU 边框纹理检查。Overlay 纹理缺失或尺寸不符时提前提示，Expand Canvas 沿用自己的几何和纹理路径。
-- [ ] 确认结项改动和 Windows CI 后，另行授权正式发布。
+- [x] 结项候选 `1ec4a59a67fdd1fdf635367073efddac48e46287` 已通过 [Windows CI](https://github.com/rampageX/FilmGrain/actions/runs/47284736474)，源码和 EXE 已核验。正式基线见 [v5.2.0 Stable](https://github.com/rampageX/FilmGrain/releases/tag/v5.2.0)。
 
 ## 能力边界和延期
 

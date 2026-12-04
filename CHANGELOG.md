@@ -1,3 +1,9 @@
+## v5.2.0 — Route Liberation 结项（2026-12-04）
+
+- 完成 Route Liberation 结项。验收记录和未开放组合见 [路线文档](https://github.com/rampageX/FilmGrain/blob/v5.2.0/docs/todo/FGS_Route_Liberation_TODO.md)。
+- AV1 NVENC Grain Plate 启用 Overlay 时，纹理缺失或尺寸错误会在颗粒强度下方提前提示。预判与正式编码共用纹理检查。
+- 文档已同步 Stable 的命令行入口。普通文件参数导入 GUI，TrueHDR 仍可独立从命令行运行。
+
 ## v5.1.26 — AV1 NVENC Grain Plate（2026-12-04）
 
 - AV1 NVENC 新增真实扫描 Grain Plate，直接烘焙像素，不写入新的 Film Grain metadata。扫描 MOV、循环、缩放与 1–100% 强度复用既有 Plate 机制；原有五种 AV1 颗粒模式及已保存选择保持兼容。
