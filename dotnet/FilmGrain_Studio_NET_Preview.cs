@@ -1016,7 +1016,15 @@ namespace FilmGrainStudioPreview
             shortcut.AccessibleName = UiText("打开高级设置：", "Open advanced settings: ") + page;
             lutToolTip.SetToolTip(shortcut, shortcut.AccessibleName);
             shortcut.Click += delegate { if(tabIndex==0)ShowEncoderQuickSettings();else if(tabIndex<0)OpenCinematicCrop();else if(tabIndex==2)ShowHdrSourceShortcut();else ShowProcessingQuickSettings(false); };
-            row.Controls.Add(content, 0, 0); row.Controls.Add(shortcut, 1, 0);
+            row.Controls.Add(content, 0, 0);
+            if(tabIndex==2)
+            {
+                // Disabled buttons do not receive mouse messages. Give their cell its own tooltip target.
+                var hitArea=new Panel {Dock=DockStyle.Fill,Margin=Padding.Empty};
+                hitArea.Controls.Add(shortcut);
+                row.Controls.Add(hitArea,1,0);
+            }
+            else row.Controls.Add(shortcut,1,0);
             return row;
         }
 
@@ -3196,12 +3204,14 @@ namespace FilmGrainStudioPreview
         private void RefreshChangedHardware(string before)
         {
             if (before != HardwareCapabilityCore.ConfigurationKey(CreateHardwareRequest())) BeginHardwareDetection();
+            else BeginNvencInspection();
         }
 
         private void BeginHardwareDetection(bool force = false)
         {
             if (hardwareCapabilityCore == null) return;
             if (!startupCatalogReady) { hardwareForceQueued |= force; return; }
+            BeginNvencInspection(force || hardwareForceQueued);
             StartupTiming.Mark("hardware.request.begin");
             HardwareCapabilityRequest request = CreateHardwareRequest();
             request.ForceDetection = force || hardwareForceQueued;
@@ -4439,9 +4449,9 @@ namespace FilmGrainStudioPreview
             {
                 btnHdrShortcut.Visible = single && (info != null && info.IsHdr || trueHdr);
                 btnHdrShortcut.Text = trueHdr ? "SDR → TrueHDR" : "...";
-                ((TableLayoutPanel)btnHdrShortcut.Parent).ColumnStyles[1].Width = trueHdr ? 116 : 28;
+                ((TableLayoutPanel)btnHdrShortcut.Parent.Parent).ColumnStyles[1].Width = trueHdr ? 116 : 28;
                 btnHdrShortcut.AccessibleName = trueHdr ? "SDR → TrueHDR" : UiText("打开高级设置：", "Open advanced settings: ") + "HDR";
-                lutToolTip.SetToolTip(btnHdrShortcut, btnHdrShortcut.AccessibleName);
+                UpdateTrueHdrShortcutAvailability(trueHdr);
             }
             if(info!=null&&info.IsHdr&&NewCpuSelected()&&(listFiles==null||listFiles.SelectedItems.Count<=1)) {
                 // Route display needs processing choices only: no bitrate/file/catalog readiness validation.
@@ -5676,7 +5686,33 @@ namespace FilmGrainStudioPreview
 
 namespace FilmGrainStudioPreview {
     internal sealed partial class MainForm {
+        private string TrueHdrUnavailableReason()
+        {
+            string dir=config.Get("NVENC_DIR");
+            if(!File.Exists(NvencInterpolationCore.Exe(dir)))
+                return UiText("未配置 NVEncC。","NVEncC is not configured.");
+            var report=NvencInterpolationCore.Cached(appRoot,dir);
+            if(nvencInspectRunning||report==null||report.TrueHdrError==null)
+                return UiText("等待 NVEncC 能力检测完成。","Waiting for NVEncC capability detection.");
+            string error=report.TrueHdrError;
+            if(error.IndexOf("not supported on current hardware",StringComparison.OrdinalIgnoreCase)>=0)
+                return UiText("此硬件不支持 SDR → TrueHDR。","This hardware does not support SDR → TrueHDR.");
+            if(error.IndexOf("does not list --vpp-ngx-truehdr",StringComparison.OrdinalIgnoreCase)>=0)
+                return UiText("当前 NVEncC 构建不支持 SDR → TrueHDR。","This NVEncC build does not support SDR → TrueHDR.");
+            return error.Length==0?"":UiText("当前系统无法启动 TrueHDR。","TrueHDR could not start on this system.");
+        }
+
+        private void UpdateTrueHdrShortcutAvailability(bool trueHdr)
+        {
+            if(btnHdrShortcut==null)return;
+            string reason=trueHdr?TrueHdrUnavailableReason():"";
+            btnHdrShortcut.Enabled=reason.Length==0;
+            lutToolTip.SetToolTip(btnHdrShortcut,reason.Length==0?btnHdrShortcut.AccessibleName:null);
+            lutToolTip.SetToolTip(btnHdrShortcut.Parent,reason.Length==0?null:reason);
+        }
+
         private void UpdateNvencStatus() {
+            if(btnHdrShortcut!=null)UpdateTrueHdrShortcutAvailability(btnHdrShortcut.Text=="SDR → TrueHDR");
             ToolStripStatusLabel item;if(!statusCapabilities.TryGetValue("NVEncC",out item))return;
             string dir=config.Get("NVENC_DIR");
             item.ForeColor=ColorMuted;
@@ -5691,7 +5727,7 @@ namespace FilmGrainStudioPreview {
             item.Text="NVEncC "+(version.Success?version.Value:"")+(available?" ✓":" ✗");
             item.ForeColor=available?Color.FromArgb(25,135,65):Color.FromArgb(190,50,45);
             item.ToolTipText=NvencInterpolationCore.Exe(dir)+"\r\n"+report.Version+"\r\nFRUC: "+(fruc.Length==0?"✓":fruc)+"\r\nAI: "+(ai.Length==0?"✓":ai)+"\r\nTrueHDR: "+
-                (trueHdr==null?UiText("未检测","Not checked"):trueHdr.Length==0?"✓":trueHdr.Split('\r','\n')[0])+"\r\n"+UiText("请使用最新 NVEncC 构建；实际输入和 DLL 由运行验证。点击仅刷新 NVEncC。","Use an up-to-date NVEncC build; input and DLLs are verified at runtime. Click to refresh NVEncC only.");
+                (trueHdr==null?UiText("未检测","Not checked"):trueHdr.Length==0?"✓":TrueHdrUnavailableReason())+"\r\n"+UiText("请使用最新 NVEncC 构建；实际输入和 DLL 由运行验证。点击仅刷新 NVEncC。","Use an up-to-date NVEncC build; input and DLLs are verified at runtime. Click to refresh NVEncC only.");
         }
         private bool nvencInspectRunning;
         private string NvencOptionReason(int index) {
@@ -5700,11 +5736,17 @@ namespace FilmGrainStudioPreview {
         private void BeginNvencInspection(bool force=false) {
             string dir=config.Get("NVENC_DIR");
             if(nvencInspectRunning)return;
-            if(!File.Exists(NvencInterpolationCore.Exe(dir)) || (!force&&NvencInterpolationCore.Cached(appRoot,dir)!=null)){UpdateNvencStatus();return;}
+            var report=NvencInterpolationCore.Cached(appRoot,dir);
+            if(!File.Exists(NvencInterpolationCore.Exe(dir)) || (!force&&report!=null&&report.TrueHdrError!=null)){UpdateNvencStatus();return;}
             nvencInspectRunning=true;UpdateNvencStatus();
             System.Threading.ThreadPool.QueueUserWorkItem(delegate {
                 NvencInterpolationCore.Inspect(appRoot,dir,force);
-                try{if(!IsDisposed && IsHandleCreated)BeginInvoke((Action)delegate {nvencInspectRunning=false;UpdateNvencStatus();if(cmbInterpolationMode!=null)cmbInterpolationMode.Invalidate();});}catch{}
+                try{if(!IsDisposed && IsHandleCreated)BeginInvoke((Action)delegate {
+                    nvencInspectRunning=false;
+                    if(dir!=config.Get("NVENC_DIR"))BeginNvencInspection();
+                    UpdateNvencStatus();
+                    if(cmbInterpolationMode!=null)cmbInterpolationMode.Invalidate();
+                });}catch{}
             });
         }
     }

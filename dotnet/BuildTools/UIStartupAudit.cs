@@ -302,6 +302,10 @@ internal static class UIStartupSmoke {
   var shortcut=(Button)type.GetField("btnHdrShortcut",flags).GetValue(main);
   update.Invoke(main,new[]{source});
   if(!shortcut.Visible||!shortcut.Text.Contains("TrueHDR"))throw new Exception("SDR TrueHDR shortcut missing");
+  var reason=(string)type.GetMethod("TrueHdrUnavailableReason",flags).Invoke(main,null);
+  var tip=(ToolTip)type.GetField("lutToolTip",flags).GetValue(main);
+  if(shortcut.Enabled!=(reason.Length==0))throw new Exception("The SDR shortcut did not follow NVEncC readiness");
+  if(reason.Length!=0 && tip.GetToolTip(shortcut.Parent)!=reason)throw new Exception("The disabled SDR shortcut has no hover explanation");
   using(var timer=new System.Windows.Forms.Timer{Interval=100})
   {
    bool appeared=false;
@@ -324,6 +328,7 @@ internal static class UIStartupSmoke {
   source.GetType().GetField("ColorTransfer",flags).SetValue(source,"smpte2084");
   update.Invoke(main,new[]{source});
   if(!shortcut.Visible||shortcut.Text!="...")throw new Exception("HDR shortcut changed");
+  if(!shortcut.Enabled||tip.GetToolTip(shortcut.Parent).Length!=0)throw new Exception("NVEncC TrueHDR readiness must not disable HDR to SDR");
   // Test the real shortcut, not a duplicate policy mapping. All writes use the
   // isolated configuration installed by Main, including the cancel case.
   var cfg=type.GetField("config",flags).GetValue(main);
