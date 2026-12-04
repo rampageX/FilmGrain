@@ -882,6 +882,38 @@ namespace FilmGrainStudioPreview
             return new[]{rate.Numerator.ToString(CultureInfo.InvariantCulture),rate.Denominator.ToString(CultureInfo.InvariantCulture)};
         }
         static void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("EchoFG: "+message);}
+        // Y4M does not carry SDR matrix, primaries and transfer reliably.
+        // Restore the verified P8 BT.709 source domain before any consumer filters.
+        // Do not force the output range: existing grade/resize graphs may normalize it.
+        internal static string StampDirectSdrConsumerSignal(string command,string range)
+        {
+            var args=HardwareDecodeCore.SplitArguments(command);
+            var signal=new MediaProbeInfo{ColorRange=range=="PC"?"pc":"tv",ColorSpace="bt709",ColorPrimaries="bt709",ColorTransfer="bt709"};
+            string stamp=G04cLutCore.SignalFor(signal);
+            int complex=args.IndexOf("-filter_complex"),simple=args.IndexOf("-vf");
+            if(simple<0)simple=args.IndexOf("-filter:v");
+            if(complex>=0)
+            {
+                string graph=args[complex+1];
+                const string source="[0:v:0]";
+                if(graph.Contains(source))
+                    args[complex+1]=graph.Replace(source+stamp+",",source).Replace(source,source+stamp+",");
+            }
+            else if(simple>=0)
+            {
+                if(!args[simple+1].StartsWith(stamp+",",StringComparison.Ordinal))args[simple+1]=stamp+","+args[simple+1];
+            }
+            else args.InsertRange(args.Count-1,new[]{"-vf",stamp});
+            // Ordinary output otherwise loses CICP at the Y4M boundary. If a
+            // downstream graph already sets explicit output CICP, leave it intact.
+            int input=args.LastIndexOf("-i");
+            if(args.FindIndex(input+1,x=>x=="-colorspace"||x=="-color_primaries"||x=="-color_trc")<0)
+            {
+                var tags=G04cLutCore.OutputColorArgs(signal);
+                args.InsertRange(args.Count-1,new[]{tags[2],tags[3],tags[4],tags[5],tags[6],tags[7]});
+            }
+            return SharedFrucCore.JoinArguments(args);
+        }
         internal static void AttachStage(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware)
         {AttachStageWithOptions(stage,root,source,info,hardware,"10","2");}
         private static void AttachStageWithOptions(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware,string scene,string scale)
@@ -944,6 +976,7 @@ namespace FilmGrainStudioPreview
                 }
                 stage.PipeProducerPath=producer;
                 stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
+                if(sig=="SDR")stage.DirectArguments=StampDirectSdrConsumerSignal(stage.DirectArguments,range);
             }
             stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow","EchoFG")+" / EchoFG Y4M";
         }
