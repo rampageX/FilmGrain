@@ -62,6 +62,8 @@ namespace FilmGrainStudioPreview
         {
             normalized = null; notice = ""; reason = "";
             if (info == null || state == null) return true;
+            var echoNormalized=EchoBackendCore.NormalizeState(state);
+            if(!object.ReferenceEquals(echoNormalized,state)){normalized=echoNormalized;state=echoNormalized;}
             string enabled=Get(state,"FG_SVP_INTERPOLATE"),engine=Get(state,"FG_INTERPOLATION_ENGINE");
             string policy=Get(state,"FG_HDR_POLICY");
             if(BypassesInterlacedInput(info,state))
@@ -113,7 +115,7 @@ namespace FilmGrainStudioPreview
                         normalized.Remove("FG_SVP_HDR12_TRANSFER");
                     }
                 }
-                notice += (notice.Length>0?Environment.NewLine:"") + "[Native .NET] OpenSVPFlow " + (info.ColorTransfer == "arib-std-b67" ? "HLG experimental" : "HDR10") + ": 8-bit motion analysis + " +
+                notice += (notice.Length>0?Environment.NewLine:"") + (EchoBackendCore.Enabled(state)?"[Reference Y4M plan; EchoFG renders] OpenSVPFlow ":"[Native .NET] OpenSVPFlow ") + (info.ColorTransfer == "arib-std-b67" ? "HLG experimental" : "HDR10") + ": 8-bit motion analysis + " +
                     (backend == "CPU10" ? "10-bit CPU render" : "16-bit GPU render") + " + 10-bit output; no SDR conversion.";
                 if(input12)notice+=" [RL-R02k] 12-bit "+range.ToUpperInvariant()+" input -> "+(backend=="CPU10"?"P10 before CPU10 render":"P16 GPU render without intermediate P10")+" -> P10 output; quantization to 10-bit is intentional.";
                 return true;
@@ -152,6 +154,7 @@ namespace FilmGrainStudioPreview
             out BridgePreparedExecution prepared,out string reason)
         {
             if(state==null){prepared=null;reason="missing execution state";return false;}
+            state=EchoBackendCore.NormalizeState(state);
             var timer=System.Diagnostics.Stopwatch.StartNew();
             string previewFlag;state.TryGetValue("FG_ENCODE_PREVIEW",out previewFlag);
             string previewSeconds, previewStart;
@@ -250,7 +253,12 @@ namespace FilmGrainStudioPreview
             }
             string svpEnabled, svpEngine;
             state.TryGetValue("FG_SVP_INTERPOLATE", out svpEnabled); state.TryGetValue("FG_INTERPOLATION_ENGINE", out svpEngine);
-            if (!noReencode && svpEnabled == "1" && (string.IsNullOrEmpty(svpEngine) || string.Equals(svpEngine, "SVP", StringComparison.OrdinalIgnoreCase)))
+            if(!noReencode&&EchoBackendCore.Enabled(state)&&svpEnabled=="1")
+            {
+                string scene,scale;
+                if(!EchoBackendCore.TryOptions(state,out scene,out scale,out reason)||!EchoBackendCore.TryDependencies(appRoot,out reason))return false;
+            }
+            if (!noReencode && !EchoBackendCore.Enabled(state) && svpEnabled == "1" && (string.IsNullOrEmpty(svpEngine) || string.Equals(svpEngine, "SVP", StringComparison.OrdinalIgnoreCase)))
             {
                 string speed, tuning, block, analyse;
                 if (!state.TryGetValue("FG_SVP_SPEED", out speed)) speed = "FGS";

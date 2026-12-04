@@ -811,11 +811,54 @@ namespace FilmGrainStudioPreview
     internal static class EchoBackendCore
     {
         internal const string StateKey="FG_INTERPOLATION_BACKEND";
+        internal const string EngineName="ECHOFG";
+        internal const string SceneKey="FG_ECHO_SCENE_THRESHOLD",ScaleKey="FG_ECHO_SYNTH_SCALE";
+        static string Value(IDictionary<string,string> state,string key)
+        {string v;return state!=null&&state.TryGetValue(key,out v)?v??"":"";}
         internal static bool Enabled(IDictionary<string,string> state)
         {
-            string value;
-            return state!=null && state.TryGetValue(StateKey,out value) && value=="EchoFG";
+            return state!=null&&Value(state,"FG_SVP_INTERPOLATE")!="0"&&
+                (Value(state,StateKey)=="EchoFG"||Value(state,"FG_INTERPOLATION_ENGINE")==EngineName);
         }
+        // The existing SVP consumer plan describes Y4M transport, not the engine
+        // implementation. Normalize at the common request boundary, never persist
+        // SVP-specific renderer settings as EchoFG settings.
+        internal static IDictionary<string,string> NormalizeState(IDictionary<string,string> state)
+        {
+            if(state==null)return state;
+            bool selected=Value(state,"FG_INTERPOLATION_ENGINE")==EngineName;
+            if(!selected&&!Enabled(state))return state;
+            if(!selected&&Value(state,"FG_SVP_HDR_BACKEND")=="GPU16")return state;
+            var copy=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+            copy["FG_INTERPOLATION_ENGINE"]="SVP";copy[StateKey]="EchoFG";
+            copy["FG_SVP_HDR_BACKEND"]="GPU16";
+            return copy;
+        }
+        internal static string DependencyReason(string root)
+        {
+            string dir=Path.Combine(root,"_EchoFG");
+            foreach(string file in new[]{"EchoProducer.exe","EchoDropIn.exe"})
+                if(!File.Exists(Path.Combine(dir,file)))return "EchoFG dependency missing: "+file;
+            for(int i=0;i<25;i++){
+                string file=i<23?i.ToString(CultureInfo.InvariantCulture)+".cso":i==23?"ToRgb.cso":"ToYuv.cso";
+                if(!File.Exists(Path.Combine(dir,"dropin",file)))return "EchoFG shader missing: "+file;
+            }
+            return "";
+        }
+        internal static bool TryOptions(IDictionary<string,string> state,out string scene,out string scale,out string reason)
+        {
+            scene=Value(state,SceneKey);scale=Value(state,ScaleKey);reason="";
+            if(scene.Length==0)scene="10";if(scale.Length==0)scale="2";
+            double n;
+            if(!double.TryParse(scene,NumberStyles.Float,CultureInfo.InvariantCulture,out n)||double.IsNaN(n)||double.IsInfinity(n)||n<0||n>100)
+            {reason="EchoFG scene threshold must be 0..100";return false;}
+            if(scale!="2"&&scale!="4"){reason="EchoFG analysis scale must be 2 or 4";return false;}
+            scene=n.ToString("0.################",CultureInfo.InvariantCulture);return true;
+        }
+        internal static bool TryDependencies(string root,out string reason)
+        {reason=DependencyReason(root);return reason.Length==0;}
+        internal static string FilePrefix(IDictionary<string,string> state)
+        {return Enabled(state)?"_EchoFG":"_SVP";}
         static string Option(IList<string> args,string key,bool optional=false)
         {
             string found=null;
@@ -840,6 +883,8 @@ namespace FilmGrainStudioPreview
         }
         static void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("EchoFG: "+message);}
         internal static void AttachStage(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware)
+        {AttachStageWithOptions(stage,root,source,info,hardware,"10","2");}
+        private static void AttachStageWithOptions(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware,string scene,string scale)
         {
             var old=HardwareDecodeCore.SplitArguments(stage.PipeProducerArguments);
             Require(Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase)&&old.Contains("y4m"),"expected SVP Y4M plan");
@@ -870,7 +915,7 @@ namespace FilmGrainStudioPreview
                     return notice+"\n[EchoFG] HDR-to-SDR upstream Y4M P8 BT.709 TV; no second decode or tone mapping";
                 };
                 stage.PipeProducerPath=core;
-                stage.PipeProducerArguments=SharedFrucCore.JoinArguments(new[]{tr[0],tr[1],"SDR","TV","10","2"});
+                stage.PipeProducerArguments=SharedFrucCore.JoinArguments(new[]{tr[0],tr[1],"SDR","TV",scene,scale});
             }
             else
             {
@@ -885,7 +930,7 @@ namespace FilmGrainStudioPreview
                     Require(hdr&&depth!="P8"&&info.ColorSpace=="bt2020nc"&&info.ColorPrimaries=="bt2020","HDR producer signal differs from consumer plan");
                 }
                 Require(Path.GetFileName(stage.ToolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase),"expected FFmpeg consumer tool");
-                var args=new List<string>{stage.ToolPath,source,sr[0],sr[1],tr[0],tr[1],sig,range,depth,"indexed","10","2"};
+                var args=new List<string>{stage.ToolPath,source,sr[0],sr[1],tr[0],tr[1],sig,range,depth,"indexed",scene,scale};
                 if(hardware)
                 {
                     Require(backend=="cuda"||backend=="d3d11va","hardware decode requested but no verified backend; no software fallback");
@@ -922,18 +967,21 @@ namespace FilmGrainStudioPreview
 
         internal static void AttachPrepared(BridgeExecutionRequest request,string root,string source,MediaProbeInfo info,IDictionary<string,string> state)
         {
-            if(!Enabled(state))return;
+            if(!Enabled(state)||info.IsInterlaced)return;
+            string scene,scale,reason;
+            Require(TryOptions(state,out scene,out scale,out reason),reason);
+            Require(TryDependencies(root,out reason),reason);
             string hwd;bool hardware=state.TryGetValue("FG_GPU_DECODE",out hwd)&&hwd=="1";
             int count=0;
             if(request.DirectStages!=null)foreach(var stage in request.DirectStages)
                 if(!string.IsNullOrEmpty(stage.PipeProducerPath)&&Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase))
-                {AttachStage(stage,root,source,info,hardware);count++;}
+                {AttachStageWithOptions(stage,root,source,info,hardware,scene,scale);count++;}
             Require(count>0,"no compatible SVP Y4M producer in the selected production graph");
             // Keep reference-plan diagnostics identifiable, without claiming SVP
             // rendering took place. File naming remains experimental in E8.
             string[] lines=(request.ExecutionNotice??"").Split(new[]{'\n'});
             for(int i=0;i<lines.Length;i++)if(lines[i].Contains("OpenSVPFlow"))lines[i]="[Reference plan, not executed] "+lines[i];
-            request.ExecutionNotice=string.Join("\n",lines)+"\n[EchoFG E8] internal backend selected; existing SVP Y4M consumer and output naming retained; producers="+count;
+            request.ExecutionNotice=string.Join("\n",lines)+"\n[EchoFG E9] selected; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; producers="+count;
             NativeProcessPolicy.ValidateRequest(request);
         }
     }
@@ -945,7 +993,7 @@ namespace FilmGrainStudioPreview
         // Distinguish both output files without changing legacy SDR names.
         internal static string BackendFileSuffix(IDictionary<string,string> state)
         {
-            if (Get(state, "FG_SVP_HDR10") != "1") return "";
+            if (EchoBackendCore.Enabled(state)||Get(state, "FG_SVP_HDR10") != "1") return "";
             return string.Equals(Get(state, "FG_SVP_HDR_BACKEND"), "CPU10", StringComparison.OrdinalIgnoreCase) ? "C" : "G";
         }
 
@@ -1034,6 +1082,19 @@ namespace FilmGrainStudioPreview
         internal static void AttachProducer(BridgeExecutionStage stage, string vspipe, string vpy, string plugins, string input, IDictionary<string,string> state, string outputFps)
         {
             if(NvencInterpolationCore.Enabled(state)){NvencInterpolationCore.AttachProducer(stage,input,state,outputFps);return;}
+            if(EchoBackendCore.Enabled(state))
+            {
+                // Reference transport plan only. The common preparation boundary
+                // binds EchoProducer/EchoDropIn before any process starts.
+                // No VapourSynth script, plugin or SVP option is inspected.
+                var echoPlan=new List<string>{"-c","y4m","--arg","input="+input,
+                    "--arg","target_num="+outputFps.Split('/')[0],"--arg","target_den="+(outputFps.Contains("/")?outputFps.Split('/')[1]:"1")};
+                if(Get(state,"FG_SVP_HDR10")=="1")echoPlan.AddRange(new[]{"--arg","hdr10=1"});
+                string echoHw=HardwareDecodeCore.ProducerBackend(input,state);
+                if(echoHw.Length>0)echoPlan.AddRange(new[]{"--arg","hwdevice="+echoHw});
+                stage.PipeProducerPath=vspipe;
+                stage.PipeProducerArguments=JoinArgs(echoPlan);return;
+            }
             string algo = Get(state, "FG_SVP_ALGO"), analyse = Get(state, "FG_SVP_ANALYSE");
             string scene = Get(state, "FG_SVP_SCENE_MODE"), mask = Get(state, "FG_SVP_MASK_AREA");
             int n;
