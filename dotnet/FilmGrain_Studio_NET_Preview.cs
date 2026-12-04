@@ -3235,6 +3235,7 @@ namespace FilmGrainStudioPreview
         {
             if (before != HardwareCapabilityCore.ConfigurationKey(CreateHardwareRequest())) BeginHardwareDetection();
             else BeginNvencInspection();
+            if(ffmpegDetailsWindow!=null&&!ffmpegDetailsWindow.IsDisposed)RefreshFfmpegDetails(false);
         }
 
         private void BeginHardwareDetection(bool force = false)
@@ -5856,11 +5857,12 @@ namespace FilmGrainStudioPreview {
                 if(ffmpeg)
                 {
                     var request=CreateHardwareRequest();
-                    string main=request.FfmpegPath,special=config.Get("FRUC_FFMPEG_PATH");
+                    string main=request.FfmpegPath,special=request.SpecialFfmpegPath;
+                    bool shared=string.Equals(main,special,StringComparison.OrdinalIgnoreCase);
                     rows[0].Text=string.IsNullOrWhiteSpace(config.Get("FFMPEG_DIR"))?missing:main;
                     rows[1].Text=main==ffmpegDetailsMainPath?(ffmpegDetailsMainVersion??unknown):(hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.FfmpegVersion));
-                    rows[2].Text=string.IsNullOrWhiteSpace(special)?missing:special;
-                    rows[3].Text=special==ffmpegDetailsSpecialPath?(ffmpegDetailsSpecialVersion??unknown):unknown;
+                    rows[2].Text=shared?rows[0].Text:string.IsNullOrWhiteSpace(special)?missing:special;
+                    rows[3].Text=shared?rows[1].Text:special==ffmpegDetailsSpecialPath?(ffmpegDetailsSpecialVersion??unknown):unknown;
                     rows[4].Text=hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.GpuName);
                     rows[5].Text=hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.DriverVersion);
                 }
@@ -5885,7 +5887,8 @@ namespace FilmGrainStudioPreview {
         private void RefreshFfmpegDetails(bool force)
         {
             if(ffmpegDetailsBusy)return;
-            string main=CreateHardwareRequest().FfmpegPath,special=config.Get("FRUC_FFMPEG_PATH");
+            var request=CreateHardwareRequest();
+            string main=request.FfmpegPath,special=request.SpecialFfmpegPath;
             if(!force&&main==ffmpegDetailsMainPath&&special==ffmpegDetailsSpecialPath)return;
             ffmpegDetailsBusy=true;
             ffmpegDetailsMainPath=main;ffmpegDetailsSpecialPath=special;
@@ -5904,7 +5907,8 @@ namespace FilmGrainStudioPreview {
                 string mainVersion=probe(main),specialVersion=string.Equals(main,special,StringComparison.OrdinalIgnoreCase)?mainVersion:probe(special);
                 try {BeginInvoke((Action)delegate {
                     ffmpegDetailsBusy=false;
-                    if(main!=CreateHardwareRequest().FfmpegPath||special!=config.Get("FRUC_FFMPEG_PATH")){RefreshFfmpegDetails(false);return;}
+                    var current=CreateHardwareRequest();
+                    if(main!=current.FfmpegPath||special!=current.SpecialFfmpegPath){RefreshFfmpegDetails(false);return;}
                     ffmpegDetailsMainVersion=mainVersion;ffmpegDetailsSpecialVersion=specialVersion;
                     UpdateToolDetails(ffmpegDetailsWindow);
                 });} catch(InvalidOperationException) {}

@@ -315,12 +315,38 @@ internal static class UIStartupSmoke {
   if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned NVEncC details");
   CheckCompactToolDetails(window,5);
   window.Close();
-  click.Invoke(ffmpeg,new object[]{EventArgs.Empty});
-  WaitForToolStatusClick();
-  window=(Form)type.GetField("ffmpegDetailsWindow",flags).GetValue(main);
-  if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned FFmpeg details");
-  CheckCompactToolDetails(window,6);
-  window.Close();
+  var cfg=type.GetField("config",flags).GetValue(main);
+  var get=cfg.GetType().GetMethod("Get",flags);
+  var save=cfg.GetType().GetMethod("SaveValue",flags);
+  const string sameKey="FRUC_FFMPEG_SAME_AS_MAIN", pathKey="FRUC_FFMPEG_PATH";
+  string oldSame=(string)get.Invoke(cfg,new object[]{sameKey});
+  string oldPath=(string)get.Invoke(cfg,new object[]{pathKey});
+  string other=Path.Combine(Path.GetTempPath(),"fgs-special-fixture.exe");
+  try
+  {
+   save.Invoke(cfg,new object[]{sameKey,"true"});
+   save.Invoke(cfg,new object[]{pathKey,other});
+   click.Invoke(ffmpeg,new object[]{EventArgs.Empty});
+   WaitForToolStatusClick();
+   window=(Form)type.GetField("ffmpegDetailsWindow",flags).GetValue(main);
+   if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned FFmpeg details");
+   CheckCompactToolDetails(window,6);
+   var grid=window.Controls.OfType<TableLayoutPanel>().Single();
+   var stablePath=grid.GetControlFromPosition(1,0);
+   var specialPath=grid.GetControlFromPosition(1,2);
+   if(stablePath.Text!=specialPath.Text||specialPath.Text==other||
+      grid.GetControlFromPosition(1,1).Text!=grid.GetControlFromPosition(1,3).Text)
+    throw new Exception("Shared special FFmpeg must display the stable path and version");
+   save.Invoke(cfg,new object[]{sameKey,"false"});
+   ((Action)window.Tag)();
+   if(specialPath.Text!=other)throw new Exception("Separate special FFmpeg must display its own path");
+   window.Close();
+  }
+  finally
+  {
+   save.Invoke(cfg,new object[]{sameKey,oldSame});
+   save.Invoke(cfg,new object[]{pathKey,oldPath});
+  }
   var location=type.GetMethod("ToolDetailsLocation",flags|BindingFlags.Static);
   var area=new Rectangle(-1920,0,1920,1040);
   var size=new Size(550,200);
