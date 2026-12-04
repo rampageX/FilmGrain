@@ -30,6 +30,8 @@ MISSING=(None,"","unknown","unspecified")
 PREFIX="r18-av1-plate-lib-"
 # Representative first; gate only combinations of the same underlying route.
 GROUPS=(
+    (("pq","pq-bars-preview"),),
+    (("pq","pq-svp-preview"),),
     (("pq","pq-bars"),("pq","pq-crop-lut"),("pq","pq-crop-resize-lut-sub")),
     (("sdr","sdr-crop-resize-lut-cpu-bilateral-cc-sub"),("sdr","sdr-crop-lut-grade-expand")),
     (("pq","pq-svp"),("pq","pq-svp-lut-expand")),
@@ -129,16 +131,28 @@ def validate(route,before,after,sp,dp,log,name):
     stem=Path(name).stem
     need("_AV1_" in stem and "_FG_" in stem and "_STR80" in stem and "_GS_" not in stem,"Plate output name differs")
     need(("_EXPNAT" in stem)==("-expand" in route),"Expand output name differs")
-    need("[RL PlateLib] actual prepared graph PASS: "+PREFIX+route in log,"Actual prepared graph marker missing")
+    if route.endswith("-preview"):
+        need("[RL PlateLib] actual preview execution PASS: "+PREFIX+route in log and "[Preview] actual_clip_seconds=" in log and "keyframe" in log.lower(),"Actual preview clipping/execution evidence missing")
+    else:need("[RL PlateLib] actual prepared graph PASS: "+PREFIX+route in log,"Actual prepared graph marker missing")
     commands=sm.actual_encoder_commands(log,"av1_nvenc")
     need(len(commands)==1 and "blend_vulkan=all_mode=overlay:all_opacity=0.80" in commands[0],"Actual AV1 Plate execution command missing")
+    if "-bars" in route:need("drawbox=" in commands[0] and commands[0].index("drawbox=")>commands[0].index("blend_vulkan="),"Actual bars layer missing")
     for key,marker in (("-svp","vspipe.exe"),("-echo","EchoProducer.exe"),("-fruc","fruc_vulkan"),("-nvai","--vpp-nvvfx-framegen"),("-nvfruc","--vpp-fruc"),("-bob-cuda","bwdif_cuda"),("-bob-vulkan","bwdif_vulkan"),("-bob-w3fdif","w3fdif")):
         if key in route:need(marker.lower() in log.lower(),"Requested producer/filter absent: "+marker)
     ev.update(geometry="PASS",signal="PASS",source_frames=n,output_frames=m)
     return ev
+def pixel_pair(pair,ff,fp,expected):
+    videos=[v for v in probe(pair,fp)["streams"] if v["codec_type"]=="video"]
+    need(len(videos)==2 and all((v["width"],v["height"])==expected and int(v["nb_read_frames"])==4 for v in videos),"A/B geometry or frame count differs")
+    hashes=[]
+    for i in range(2):
+        p=subprocess.run([str(ff),"-hide_banner","-v","error","-xerror","-nostdin","-i",str(pair),"-map","0:v:"+str(i),"-c:v","rawvideo","-threads:v","1","-pix_fmt","yuv420p10le","-f","hash","-hash","sha256","-"],capture_output=True,check=True,timeout=60,shell=False)
+        hashes.append(p.stdout.decode("ascii").strip())
+    need(all(re.fullmatch(r"SHA256=[0-9a-fA-F]{64}",h) for h in hashes) and hashes[0]!=hashes[1],"Plate clean/full decoded pixels are identical or invalid")
+    return dict(clean=hashes[0],full=hashes[1],frames=4,status="PASS")
 def self_test():
     routes=[r for group in GROUPS for _,r in group]
-    need(len(routes)==len(set(routes))==23,"Matrix coverage/unique case identifiers")
+    need(len(routes)==len(set(routes))==25,"Matrix coverage/unique case identifiers")
     need(expected_geometry({"width":1920,"height":1080,"sample_aspect_ratio":"1:1"},"sdr-crop-resize-lut")== (1264,696),"Resize/crop oracle")
     need(expected_geometry({"width":1920,"height":1080},"pq-bars")== (1920,1080),"Bars canvas")
     print("PASS PlateLib matrix and geometry self-test")
@@ -199,7 +213,13 @@ def main():
                     output=outputs[0];row["output"]=str(output);row["output_sha256"]=rb.sha256(output)
                     after=probe(output,fp);dp=packets(output,fp)
                     write(case/"output_probe.json",after);write(case/"output_packets.json",dp)
+                    if route.endswith("-preview"):
+                        clips=list(isolated.glob("preview_source.*"));need(len(clips)==1,"Actual clipped source evidence missing")
+                        before=probe(clips[0],fp);sp=packets(clips[0],fp)
+                        write(case/"actual_clip_probe.json",before);write(case/"actual_clip_packets.json",sp)
                     row["media"]=validate(route,before,after,sp,dp,log,output.name)
+                    if route in ("pq-crop-lut","sdr-crop-resize-lut-cpu-bilateral-cc-sub"):
+                        row["pixel_ab"]=pixel_pair(isolated/"plate_pair.mkv",ff,fp,expected_geometry(sm.video(before),route))
                     row["grain_headers"]=grain_headers(output,ff,case,False)
                     row["automatic"]="PASS"
                     # Inspect the first successful representative of each group and

@@ -3619,10 +3619,44 @@ public static class RouteRuntimeAdapter {
             state["FG_HWD_BACKEND"]="d3d11va";state["FG_HWD_SOURCE"]=input;
             state.Remove("FG_HWD_PLAN");
         }
+        bool libPreview=av1PlateLib&&expectRoute.EndsWith("-preview",StringComparison.Ordinal);
+        if(libPreview){
+            int seconds=Math.Min(5,(int)Math.Floor(double.Parse((string)Read(media,"Duration"),CultureInfo.InvariantCulture)-0.1));
+            HdrRequire(seconds>=1,"PLATE_CAPABILITY_NOT_RUN: source too short for a real preview cut");
+            state["FG_ENCODE_PREVIEW"]="1";state["FG_PREVIEW_START"]="00:00:00";state["FG_PREVIEW_SECONDS"]=seconds.ToString(CultureInfo.InvariantCulture);
+        }
         object[] prepare={root,input,media,state,caps,false,null,""};
         if(!(bool)Static("NativeExecutionPreparationCore",hwdD3dSelected?"TryPrepareCore":"TryPrepare",8).Invoke(null,prepare))
             throw new InvalidOperationException("Production preparation rejected: "+prepare[7]);
         object req=Read(prepare[6],"ExecutionRequest");
+        if(libPreview){
+            HdrRequire(Read(req,"ContinueAfterStages")!=null,"Actual preview must use deferred preparation");
+            var clips=(IList<string>)Read(req,"TemporaryFiles");
+            HdrRequire(clips.Count==1&&Inside(clips[0],root),"Preview clip isolation");
+            string captured=Path.Combine(root,"preview_source"+Path.GetExtension(clips[0]));
+            string captureError="";
+            Set(req,"SkipPreviewSpool",true);
+            using(var core=(IDisposable)New("BridgeExecutionCore")){
+                EventInfo evt=core.GetType().GetEvent("LogLine",I);
+                Delegate handler=Handler(evt,delegate(object v){
+                    string line=(string)Read(v,"Line");Console.WriteLine(line);
+                    if(line.Contains("[Preview] actual_clip_seconds=")){
+                        try{if(!File.Exists(captured))File.Copy(clips[0],captured);}
+                        catch(Exception ex){captureError=ex.ToString();}
+                    }
+                });
+                evt.AddEventHandler(core,handler);
+                try{
+                    object result=Read(WaitCore(core,new[]{req},620),"Result");
+                    HdrRequire((int)Read(result,"ExitCode")==0&&!(bool)Read(result,"Cancelled")&&Read(result,"Exception")==null,"Real preview execution: "+Read(result,"Exception"));
+                }finally{evt.RemoveEventHandler(core,handler);}
+            }
+            HdrRequire(File.Exists(captured)&&captureError.Length==0,"Actual cut evidence missing: "+captureError);
+            string[] outputs=Directory.GetFiles(output,"*.mkv");HdrRequire(outputs.Length==1,"One preview result required");
+            CheckOwned(outputs[0],output);
+            Console.WriteLine("[RL PlateLib] actual preview execution PASS: "+expectRoute);
+            return;
+        }
         bool started=false;
         try{
             if(hwdD3dSelected){
@@ -4126,6 +4160,22 @@ public static class RouteRuntimeAdapter {
                     if(libOverlay||libExpand)HdrRequire(g.Contains("[2:v:0]")&&g.Contains("[fgsfilm_gpu_video]"),"GPU border graph missing: "+g);
                 };
                 check(args);
+                if(expectRoute=="r18-av1-plate-lib-pq-crop-lut"||expectRoute=="r18-av1-plate-lib-sdr-crop-resize-lut-cpu-bilateral-cc-sub"){
+                    string full=(string)Read(req,"PixelGrainFullFilter"),clean=(string)Read(req,"PixelGrainCleanFilter");
+                    HdrRequire(!String.IsNullOrEmpty(full)&&!String.IsNullOrEmpty(clean)&&full.Contains("blend_vulkan")&&!clean.Contains("blend_vulkan"),"Production A/B filters");
+                    foreach(string effect in new[]{"crop=","lut3d=","lut_type=normalized","bilateral=","subtitles="})
+                        HdrRequire(full.Contains(effect)==clean.Contains(effect),"A/B effect symmetry "+effect);
+                    string pairPath=Path.Combine(root,"plate_pair.mkv");
+                    var pair=(List<string>)Static("PixelGrainStrengthCore","PreviewArguments",4).Invoke(null,new object[]{args,full,clean,pairPath});
+                    pair[pair.IndexOf("-frames:v:0")+1]="4";pair[pair.IndexOf("-frames:v:1")+1]="4";pair[pair.IndexOf("-t")+1]="2";
+                    Static("PixelGrainStrengthCore","StampPreviewColor",3).Invoke(null,new object[]{pair,Read(req,"PixelGrainHdr"),media});
+                    using(var sampleCancel=new CancellationTokenSource(TimeSpan.FromSeconds(90))){
+                        Action<string> sampleLog=delegate(string line){Console.WriteLine(line);};
+                        int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,pair,Read(req,"WorkingDirectory"),sampleCancel.Token,sampleLog});
+                        HdrRequire(rc==0&&File.Exists(pairPath),"Actual production paired preview graph failed");
+                    }
+                    Console.WriteLine("[RL PlateLib] actual four-frame A/B rendered");
+                }
                 string name=Path.GetFileNameWithoutExtension(outputs[0]);
                 HdrRequire(name.Contains("_AV1_")&&name.Contains("_FG_")&&name.Contains("_STR80")&&!name.Contains("_GS_")&&name.Contains("_EXPNAT")==libExpand,"Plate naming: "+name);
                 var stages=new List<object>();object encStage=null;
