@@ -1,8 +1,8 @@
-name: EchoFG E9 independent backend Windows
+name: EchoFG E10 integration Windows
 on:
   push:
     branches: [test/echofg-poc]
-    paths: ['dotnet/**','experiments/EchoFG/**','tests/echofg_e8/**','tests/echofg_e9/**','.github/workflows/echofg-e8-windows.yml']
+    paths: ['dotnet/**','experiments/EchoFG/**','tests/echofg_e8/**','tests/echofg_e9/**','.github/release/**','.github/workflows/echofg-e8-windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,36 +36,12 @@ jobs:
       - name: Existing HDR to SDR contract
         shell: powershell
         run: .\dotnet\BuildTools\Test_R08_HdrSdr.ps1 -Exe .\FilmGrain_Studio.exe
-      - name: Build EchoFG native binaries and shaders
-        shell: cmd
-        run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          if errorlevel 1 exit /b 1
-          cd experiments\EchoFG
-          python prepare.py
-          if errorlevel 1 exit /b 1
-          python prepare_dropin.py
-          if errorlevel 1 exit /b 1
-          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE CompileDropIn.cpp ShaderLoader.cpp /Fe:CompileDropIn.exe /link d3dcompiler.lib
-          if errorlevel 1 exit /b 1
-          CompileDropIn.exe dropin
-          if errorlevel 1 exit /b 1
-          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE EchoDropIn.cpp EchoFlow.cpp EchoSynth11.cpp ShaderLoader.cpp /Fe:EchoDropIn.exe /link d3d11.lib dxgi.lib d3dcompiler.lib
-          if errorlevel 1 exit /b 1
-          EchoDropIn.exe --compile-only
-          if errorlevel 1 exit /b 1
-          EchoDropIn.exe --self-test
-          if errorlevel 1 exit /b 1
-          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE EchoProducer.cpp /Fe:EchoProducer.exe /link shell32.lib
-          if errorlevel 1 exit /b 1
-          EchoProducer.exe --self-test
-          if errorlevel 1 exit /b 1
+      - name: Build EchoFG runtime using formal release builder
+        shell: powershell
+        run: .\experiments\EchoFG\Build_Runtime.ps1 -DestinationRoot (Join-Path $PWD.Path '_EchoFG')
       - name: E9 actual WinForms and preset audit
         shell: powershell
         run: |
-          New-Item -ItemType Directory -Path _EchoFG -Force | Out-Null
-          Copy-Item -LiteralPath experiments/EchoFG/EchoProducer.exe,experiments/EchoFG/EchoDropIn.exe -Destination _EchoFG
-          Copy-Item -LiteralPath experiments/EchoFG/dropin -Destination _EchoFG -Recurse
           .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe .\FilmGrain_Studio.exe
       - name: Package exact source and executables
         shell: pwsh
@@ -73,8 +49,7 @@ jobs:
           $ErrorActionPreference='Stop'
           New-Item -ItemType Directory -Path package/_EchoFG -Force | Out-Null
           Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination package/FilmGrain_Studio_E9_M6T9.exe
-          Copy-Item -LiteralPath experiments/EchoFG/EchoProducer.exe,experiments/EchoFG/EchoDropIn.exe -Destination package/_EchoFG
-          Copy-Item -LiteralPath experiments/EchoFG/dropin -Destination package/_EchoFG -Recurse
+          Copy-Item -LiteralPath _EchoFG -Destination package -Recurse -Force
           # Check the staged files, not merely the compiler exit status.
           $shaderNames = @((0..22 | ForEach-Object { "$_.cso" })) + @('ToRgb.cso','ToYuv.cso')
           foreach ($name in $shaderNames) {
@@ -96,6 +71,6 @@ jobs:
           @("commit=$env:GITHUB_SHA","fgs_baseline=7c6e4e27e2b66252c13c2e40b9fc6235c07e515e","fgs_sha256=$((Get-FileHash package/FilmGrain_Studio_E9_M6T9.exe -Algorithm SHA256).Hash)","source_sha256=$((Get-FileHash package/Source.zip -Algorithm SHA256).Hash)","producer_sha256=$((Get-FileHash package/_EchoFG/EchoProducer.exe -Algorithm SHA256).Hash)","dropin_sha256=$((Get-FileHash package/_EchoFG/EchoDropIn.exe -Algorithm SHA256).Hash)","production_contract=PASS","gpu=NOT_RUN") | Set-Content package/E9_CI_PROOF.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: EchoFG-E9-M6T9-CI
+          name: EchoFG-E10-Integration-CI
           path: package/
           if-no-files-found: error
