@@ -9,6 +9,7 @@
 #include <iostream>
 #include <filesystem>
 #include <stdexcept>
+#include <algorithm>
 #include "DropInContract.h"
 struct Handle {
  HANDLE h=nullptr;
@@ -51,16 +52,48 @@ struct Child{
  }
  DWORD code(){DWORD c=0;ok(GetExitCodeProcess(process.h,&c),"GetExitCodeProcess");return c;}
 };
+// File producer hardware mode is explicit. Requiring a hardware surface and
+// hwdownload makes a software decoder result a hard filter/decoder failure.
+void bindDecode(std::vector<std::wstring>& decoder,const std::wstring& backend,const std::wstring& surface,const std::wstring& depth){
+ if(backend==L"cpu"){
+  if(!surface.empty())throw std::runtime_error("CPU decode does not accept a hardware surface");
+  return;
+ }
+ if(backend!=L"cuda"&&backend!=L"d3d11va")throw std::runtime_error("Unsupported hardware decode backend");
+ if(!((surface==L"nv12"&&depth==L"P8")||(surface==L"p010le"&&depth==L"P10")))
+  throw std::runtime_error("Hardware surface/depth not qualified");
+ const auto at=std::find(decoder.begin(),decoder.end(),L"-i");
+ if(at==decoder.end())throw std::runtime_error("Decoder input missing");
+ decoder.insert(at,{L"-hwaccel",backend,L"-hwaccel_output_format",backend==L"cuda"?L"cuda":L"d3d11"});
+ const auto vf=std::find(decoder.begin(),decoder.end(),L"-vf");
+ if(vf==decoder.end()||vf+1==decoder.end())throw std::runtime_error("Decoder filter missing");
+ *(vf+1)=L"hwdownload,format="+surface+L","+*(vf+1);
+ const auto v=std::find(decoder.begin(),decoder.end(),L"-v");
+ if(v==decoder.end()||v+1==decoder.end())throw std::runtime_error("Decoder logging option missing");
+ *(v+1)=L"debug";
+}
 void selftest(){
  std::vector<std::wstring> a={L"program.exe",L"",L"H:\\Tester & ( ) ^ % ! -=\\中文\\",L"q\"uote",L"space tail\\",L"plain&^%!"};
  auto cmd=command(a);int n=0;auto p=CommandLineToArgvW(cmd.c_str(),&n);if(!p)throw std::runtime_error("argv test");
  bool equal=n==int(a.size());for(int i=0;equal&&i<n;i++)equal=a[i]==p[i];LocalFree(p);
  if(!equal)throw std::runtime_error("quote roundtrip");
+ const std::vector<std::wstring> cpu={L"ffmpeg.exe",L"-v",L"warning",L"-i",L"source.mkv",L"-vf",L"setpts=N"};
+ for(const auto& backend:{std::wstring(L"cuda"),std::wstring(L"d3d11va")}){
+  auto hw=cpu;bindDecode(hw,backend,L"p010le",L"P10");
+  const std::vector<std::wstring> expected={L"ffmpeg.exe",L"-v",L"debug",L"-hwaccel",backend,L"-hwaccel_output_format",backend==L"cuda"?L"cuda":L"d3d11",L"-i",L"source.mkv",L"-vf",L"hwdownload,format=p010le,setpts=N"};
+  if(hw!=expected)throw std::runtime_error("Hardware decode argument contract");
+ }
+ auto plain=cpu;bindDecode(plain,L"cpu",L"",L"P8");
+ if(plain!=cpu)throw std::runtime_error("CPU decode changed");
+ auto nv12=cpu;bindDecode(nv12,L"cuda",L"nv12",L"P8");
+ if(nv12.back()!=L"hwdownload,format=nv12,setpts=N")throw std::runtime_error("NV12 decode contract");
+ bool rejected=false;try{auto invalid=cpu;bindDecode(invalid,L"cuda",L"nv12",L"P10");}catch(const std::runtime_error&){rejected=true;}
+ if(!rejected)throw std::runtime_error("Invalid surface accepted");
  ContractSelfTest();
 }
 int wmain(int argc,wchar_t** argv){try{
  if(argc==2&&std::wstring(argv[1])==L"--self-test"){selftest();std::cerr<<"Producer quote and timeline PASS\n";return 0;}
- if(argc!=13){std::cerr<<"EchoProducer ffmpeg input src_num src_den target_num target_den SDR|PQ|HLG TV|PC P8|P10|P12 indexed|vfr scene_threshold synth_scale\n";return 2;}
+ if(argc!=13&&argc!=14&&argc!=15){std::cerr<<"EchoProducer ffmpeg input src_num src_den target_num target_den SDR|PQ|HLG TV|PC P8|P10|P12 indexed|vfr scene_threshold synth_scale [cpu|cuda|d3d11va [nv12|p010le]]\n";return 2;}
  const auto ff=std::filesystem::absolute(argv[1]),input=std::filesystem::absolute(argv[2]);
  const auto core=std::filesystem::absolute(argv[0]).parent_path()/L"EchoDropIn.exe";
  if(!std::filesystem::is_regular_file(ff)||!std::filesystem::is_regular_file(input)||!std::filesystem::is_regular_file(core))throw std::runtime_error("Missing producer dependency or input");
@@ -72,6 +105,9 @@ int wmain(int argc,wchar_t** argv){try{
  // Source signal/layout admission is the caller's responsibility; no implicit HDR->SDR or HW fallback.
  std::wstring vf=cadence==L"indexed"?L"settb=expr="+std::to_wstring(sd)+L"/"+std::to_wstring(sn)+L",setpts=N":L"setpts=PTS-STARTPTS,fps=fps="+rate+L":round=near:eof_action=pass";
  std::vector<std::wstring> decoder={ff.wstring(),L"-hide_banner",L"-nostdin",L"-v",L"warning",L"-xerror",L"-i",input.wstring(),L"-map",L"0:v:0",L"-an",L"-sn",L"-dn",L"-vf",vf,L"-r",rate,L"-fps_mode",L"cfr",L"-pix_fmt",pix,L"-color_range",range==L"PC"?L"pc":L"tv",L"-strict",L"-1",L"-f",L"yuv4mpegpipe",L"-"};
+ const std::wstring backend=argc>=14?argv[13]:L"cpu",surface=argc==15?argv[14]:L"";
+ bindDecode(decoder,backend,surface,depth);
+ std::wcerr<<L"[EchoProducer] decode_requested="<<backend<<L" surface="<<(surface.empty()?L"none":surface)<<L" (hardware selection evidence in FFmpeg log)\n";
  std::vector<std::wstring> interp={core.wstring(),std::to_wstring(tn),std::to_wstring(td),sig,range,argv[11],argv[12]};
  Handle job(CreateJobObjectW(nullptr,nullptr));if(!job.h)throw std::runtime_error("CreateJobObject");
  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;ok(SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&limits,sizeof(limits)),"Job limits");
