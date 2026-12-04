@@ -1,0 +1,67 @@
+name: EchoFG E8 shared backend Windows
+on:
+  push:
+    branches: [test/echofg-poc]
+    paths: ['dotnet/**','experiments/EchoFG/**','tests/echofg_e8/**','.github/workflows/echofg-e8-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build FGS with E8 internal selector
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: E8 shared producer contract
+        shell: powershell
+        run: .\tests\echofg_e8\Run_E8Contract.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Existing production contracts (separate process)
+        shell: powershell
+        run: .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
+      - name: Existing HDR to SDR contract
+        shell: powershell
+        run: .\dotnet\BuildTools\Test_R08_HdrSdr.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Build EchoFG native binaries and shaders
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cd experiments\EchoFG
+          python prepare.py
+          if errorlevel 1 exit /b 1
+          python prepare_dropin.py
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE CompileDropIn.cpp ShaderLoader.cpp /Fe:CompileDropIn.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          CompileDropIn.exe dropin
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE EchoDropIn.cpp EchoFlow.cpp EchoSynth11.cpp ShaderLoader.cpp /Fe:EchoDropIn.exe /link d3d11.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          EchoDropIn.exe --self-test
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE EchoProducer.cpp /Fe:EchoProducer.exe /link shell32.lib
+          if errorlevel 1 exit /b 1
+          EchoProducer.exe --self-test
+          if errorlevel 1 exit /b 1
+      - name: Package exact source and executables
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path package/_EchoFG -Force | Out-Null
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination package/FilmGrain_Studio_E8_J4M7.exe
+          Copy-Item -LiteralPath experiments/EchoFG/EchoProducer.exe,experiments/EchoFG/EchoDropIn.exe -Destination package/_EchoFG
+          Copy-Item -LiteralPath experiments/EchoFG/dropin -Destination package/_EchoFG -Recurse
+          Copy-Item tests/echofg_e8/* -Destination package
+          Copy-Item tests/route_liberation/*.py -Destination package
+          Copy-Item -LiteralPath tests/route_liberation/RouteRuntimeAdapter.cs -Destination package
+          git archive --format=zip -o package/Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          @("commit=$env:GITHUB_SHA","fgs_baseline=7c6e4e27e2b66252c13c2e40b9fc6235c07e515e","fgs_sha256=$((Get-FileHash package/FilmGrain_Studio_E8_J4M7.exe -Algorithm SHA256).Hash)","source_sha256=$((Get-FileHash package/Source.zip -Algorithm SHA256).Hash)","producer_sha256=$((Get-FileHash package/_EchoFG/EchoProducer.exe -Algorithm SHA256).Hash)","dropin_sha256=$((Get-FileHash package/_EchoFG/EchoDropIn.exe -Algorithm SHA256).Hash)","production_contract=PASS","gpu=NOT_RUN") | Set-Content package/E8_CI_PROOF.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoFG-E8-J4M7-CI
+          path: package/
+          if-no-files-found: error

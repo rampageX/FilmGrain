@@ -684,7 +684,12 @@ namespace FilmGrainStudioPreview
             bool bestSource=false;var tools=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if(request.DirectStages!=null)foreach(var stage in request.DirectStages){
                 if(!string.IsNullOrEmpty(stage.PipeProducerArguments)){
-                    var a=Tokens(stage.PipeProducerArguments);foreach(var token in a)if(token.Value.StartsWith("input=",StringComparison.Ordinal)&&Same(token.Value.Substring(6),input))bestSource=true;
+                    var a=Tokens(stage.PipeProducerArguments);foreach(var token in a)if(token.Value.StartsWith("input=",StringComparison.Ordinal)&&Same(token.Value.Substring(6),input))
+                    {
+                        // EchoFG retains the SVP plan until final producer binding, but
+                        // decodes with FFmpeg, not BestSource. Probe the actual decoder.
+                        if(EchoBackendCore.Enabled(state))tools.Add(stage.ToolPath);else bestSource=true;
+                    }
                 }
                 if(!string.IsNullOrEmpty(stage.DirectArguments)&&SourceAt(stage.DirectArguments,input)>=0&&Path.GetFileName(stage.ToolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase))tools.Add(stage.ToolPath);
             }
