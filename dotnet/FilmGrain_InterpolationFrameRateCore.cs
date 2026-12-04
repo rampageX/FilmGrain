@@ -804,6 +804,140 @@ namespace FilmGrainStudioPreview
         static string Number(double value){return value.ToString("0.#########",CultureInfo.InvariantCulture);}
     }
 
+    // E8 internal backend selector. Existing SVP graph planning, dependencies and
+    // shared clocks remain intact; only the prepared Y4M producer is exchanged.
+    // No UI/config exposure until actual GPU validation. Workfile and preview
+    // producer contracts not yet qualified here must fail explicitly.
+    internal static class EchoBackendCore
+    {
+        internal const string StateKey="FG_INTERPOLATION_BACKEND";
+        internal static bool Enabled(IDictionary<string,string> state)
+        {
+            string value;
+            return state!=null && state.TryGetValue(StateKey,out value) && value=="EchoFG";
+        }
+        static string Option(IList<string> args,string key,bool optional=false)
+        {
+            string found=null;
+            string prefix=key+"=";
+            foreach(string value in args)if(value.StartsWith(prefix,StringComparison.Ordinal))
+            {
+                if(found!=null)throw new InvalidOperationException("EchoFG duplicate producer argument: "+key);
+                found=value.Substring(prefix.Length);
+            }
+            if(found==null&&!optional)throw new InvalidOperationException("EchoFG missing producer argument: "+key);
+            return found??"";
+        }
+        static bool Missing(string s){return string.IsNullOrEmpty(s)||s=="unknown"||s=="unspecified";}
+        static string[] Rate(string s)
+        {
+            InterpolationFrameRate rate;string reason;
+            if(!InterpolationFrameRateCore.TryParse(s,"",out rate,out reason))
+                throw new InvalidOperationException("EchoFG invalid clock: "+s);
+            if(rate.Numerator>1000000||rate.Denominator>1000000)
+                throw new InvalidOperationException("EchoFG clock exceeds native rational contract");
+            return new[]{rate.Numerator.ToString(CultureInfo.InvariantCulture),rate.Denominator.ToString(CultureInfo.InvariantCulture)};
+        }
+        static void Require(bool ok,string message){if(!ok)throw new InvalidOperationException("EchoFG: "+message);}
+        internal static void AttachStage(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware)
+        {
+            var old=HardwareDecodeCore.SplitArguments(stage.PipeProducerArguments);
+            Require(Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase)&&old.Contains("y4m"),"expected SVP Y4M plan");
+            Require(string.Equals(Path.GetFullPath(Option(old,"input")),Path.GetFullPath(source),StringComparison.OrdinalIgnoreCase),"workfile input requires a separate verified contract");
+            Require(info!=null&&!info.IsInterlaced,"progressive source required");
+            var sr=Rate(info.AvgFrameRate);
+            var tr=Rate(Option(old,"target_num")+"/"+Option(old,"target_den"));
+            string sig=info.ColorTransfer=="smpte2084"?"PQ":info.ColorTransfer=="arib-std-b67"?"HLG":"SDR";
+            string pix=info.PixelFormat??"",depth=pix=="yuv420p"||pix=="yuvj420p"?"P8":pix=="yuv420p10le"?"P10":pix=="yuv420p12le"?"P12":"";
+            string range=info.ColorRange=="pc"||pix.StartsWith("yuvj",StringComparison.Ordinal)?"PC":"TV";
+            string backend=Option(old,"hwdevice",true);
+            bool upstream=Option(old,"hdr_sdr_pipe",true)=="1";
+            bool hdr=Option(old,"hdr10",true)=="1";
+            var consumer=HardwareDecodeCore.SplitArguments(stage.DirectArguments);
+            Require(consumer.Contains("yuv4mpegpipe")&&consumer.Contains("pipe:0"),"expected Y4M consumer");
+            string dir=Path.Combine(root,"_EchoFG");
+            string core=Path.Combine(dir,"EchoDropIn.exe"),producer=Path.Combine(dir,"EchoProducer.exe");
+            Require(File.Exists(core),"missing "+core);
+            if(upstream)
+            {
+                Require(info.IsHdr&&!hdr,"upstream must supply converted SDR");
+                Require(!hardware&&backend.Length==0,"combined upstream hardware decode needs separate qualification");
+                var previous=stage.BeforeRunPreparation;
+                Require(previous!=null,"missing existing HDR-to-SDR pipe preparation");
+                stage.BeforeRunPreparation=delegate {
+                    string notice=previous();
+                    stage.PipeInputArguments=BuildSdrPipe(stage.PipeInputArguments,sr);
+                    return notice+"\n[EchoFG] HDR-to-SDR upstream Y4M P8 BT.709 TV; no second decode or tone mapping";
+                };
+                stage.PipeProducerPath=core;
+                stage.PipeProducerArguments=SharedFrucCore.JoinArguments(new[]{tr[0],tr[1],"SDR","TV","10","2"});
+            }
+            else
+            {
+                Require(File.Exists(producer),"missing "+producer);
+                Require(depth.Length>0,"unsupported source pixel format: "+pix);
+                Require(info.ColorRange=="pc"||info.ColorRange=="tv"||Missing(info.ColorRange),"unsupported color range");
+                if(sig=="SDR"){
+                    Require(!hdr&&depth=="P8","SDR source requires the validated P8 consumer contract");
+                    Require((info.ColorSpace=="bt709"||Missing(info.ColorSpace))&&(info.ColorPrimaries=="bt709"||Missing(info.ColorPrimaries))&&
+                        (info.ColorTransfer=="bt709"||Missing(info.ColorTransfer)),"explicit non-BT.709 SDR signal not yet qualified");
+                }else{
+                    Require(hdr&&depth!="P8"&&info.ColorSpace=="bt2020nc"&&info.ColorPrimaries=="bt2020","HDR producer signal differs from consumer plan");
+                }
+                Require(Path.GetFileName(stage.ToolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase),"expected FFmpeg consumer tool");
+                var args=new List<string>{stage.ToolPath,source,sr[0],sr[1],tr[0],tr[1],sig,range,depth,"indexed","10","2"};
+                if(hardware)
+                {
+                    Require(backend=="cuda"||backend=="d3d11va","hardware decode requested but no verified backend; no software fallback");
+                    Require(depth=="P8"||depth=="P10","hardware decode surface not qualified for "+depth);
+                    args.Add(backend);args.Add(depth=="P8"?"nv12":"p010le");
+                }
+                else
+                {
+                    Require(backend.Length==0,"unexpected hardware backend in software plan");
+                    args.Add("cpu");
+                }
+                stage.PipeProducerPath=producer;
+                stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
+            }
+            stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow","EchoFG")+" / EchoFG Y4M";
+        }
+
+        // Reuse the prepared R08b Vulkan/CPU tone mapping graph. Normalize the
+        // producer-local frame index, and select P8 at the existing output boundary.
+        // The AV1 remux clock still restores the original audio/video offset.
+        internal static string BuildSdrPipe(string command,string[] sourceRate)
+        {
+            var p=HardwareDecodeCore.SplitArguments(command);
+            int vf=p.IndexOf("-vf"),pix=p.IndexOf("-pix_fmt"),fmt=p.IndexOf("-f"),mode=p.IndexOf("-fps_mode:v");
+            Require(vf>=0&&vf+1<p.Count&&pix>=0&&pix+1<p.Count&&p[pix+1]=="yuv420p10le"&&fmt>=0&&fmt+1<p.Count&&p[fmt+1]=="yuv4mpegpipe"&&
+                mode>=0&&mode+1<p.Count&&p[mode+1]=="passthrough"&&p[p.Count-1]=="pipe:1","unexpected existing SDR pipe command");
+            Require(p[vf+1].Contains("color_primaries=bt709")&&p[vf+1].Contains("color_trc=bt709")&&p[vf+1].Contains("colorspace=bt709"),"upstream does not establish BT.709");
+            p[vf+1]+=",format=yuv420p,settb=expr="+sourceRate[1]+"/"+sourceRate[0]+",setpts=N,setfield=prog";
+            p[pix+1]="yuv420p";p[mode+1]="cfr";
+            p.InsertRange(mode,new[]{"-r",sourceRate[0]+"/"+sourceRate[1]});
+            p.InsertRange(0,new[]{"-nostdin","-xerror"});
+            return SharedFrucCore.JoinArguments(p);
+        }
+
+        internal static void AttachPrepared(BridgeExecutionRequest request,string root,string source,MediaProbeInfo info,IDictionary<string,string> state)
+        {
+            if(!Enabled(state))return;
+            string hwd;bool hardware=state.TryGetValue("FG_GPU_DECODE",out hwd)&&hwd=="1";
+            int count=0;
+            if(request.DirectStages!=null)foreach(var stage in request.DirectStages)
+                if(!string.IsNullOrEmpty(stage.PipeProducerPath)&&Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase))
+                {AttachStage(stage,root,source,info,hardware);count++;}
+            Require(count>0,"no compatible SVP Y4M producer in the selected production graph");
+            // Keep reference-plan diagnostics identifiable, without claiming SVP
+            // rendering took place. File naming remains experimental in E8.
+            string[] lines=(request.ExecutionNotice??"").Split(new[]{'\n'});
+            for(int i=0;i<lines.Length;i++)if(lines[i].Contains("OpenSVPFlow"))lines[i]="[Reference plan, not executed] "+lines[i];
+            request.ExecutionNotice=string.Join("\n",lines)+"\n[EchoFG E8] internal backend selected; existing SVP Y4M consumer and output naming retained; producers="+count;
+            NativeProcessPolicy.ValidateRequest(request);
+        }
+    }
+
     // Shared .NET process preparation; VapourSynth remains the interpolation engine.
     internal static class SharedSvpCore
     {

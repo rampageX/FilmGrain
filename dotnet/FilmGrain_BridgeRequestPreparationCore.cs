@@ -187,7 +187,10 @@ namespace FilmGrainStudioPreview
             if(ok && prepared!=null && decodeNotice.Length>0)prepared.ExecutionRequest.ExecutionNotice=(prepared.ExecutionRequest.ExecutionNotice??"")+Environment.NewLine+decodeNotice;
             if(ok && prepared!=null && prepared.ExecutionRequest!=null)
             {
-                try { SharedInputTimelineCore.Bind(prepared.ExecutionRequest,input,info.Identity.Probe,info,noReencode); }
+                try {
+                    SharedInputTimelineCore.Bind(prepared.ExecutionRequest,input,info.Identity.Probe,info,noReencode);
+                    if(!noReencode && previewFlag!="1")EchoBackendCore.AttachPrepared(prepared.ExecutionRequest,appRoot,input,info,state);
+                }
                 catch(Exception ex) {
                     BridgeExecutionCore.CleanupTemporaryFiles(prepared.ExecutionRequest);
                     prepared=null;reason="Shared input timeline binding failed: "+ex.Message;ok=false;
