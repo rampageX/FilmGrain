@@ -6,3 +6,6 @@
 *.cmd text eol=crlf
 *.vbs text eol=crlf
 *.ps1 text eol=crlf
+
+# Bash build scripts must retain LF on Windows, including core.autocrlf=true.
+*.sh text eol=lf
