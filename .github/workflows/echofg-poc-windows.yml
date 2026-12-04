@@ -1,0 +1,39 @@
+name: EchoFG PoC Windows
+on:
+  push:
+    branches: [test/echofg-poc]
+    paths: ['experiments/EchoFG/**', '.github/workflows/echofg-poc-windows.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated sources
+        run: python experiments/EchoFG/prepare.py
+      - name: Build x64 PoC and compile shaders
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cd experiments\EchoFG
+          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE EchoBench.cpp EchoFlow.cpp EchoSynth11.cpp ShaderLoader.cpp /Fe:EchoBench.exe /link d3d11.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          EchoBench.exe --compile-only
+          if errorlevel 1 exit /b 1
+      - name: Stage source and executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path package | Out-Null
+          Copy-Item experiments/EchoFG/* package -Recurse -Exclude '*.obj','*.pdb'
+          git archive --format=zip -o package/Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
+          $hash = (Get-FileHash package/EchoBench.exe -Algorithm SHA256).Hash
+          "commit=$env:GITHUB_SHA`nexe_sha256=$hash`nshader_compile=PASS`ngpu=NOT_RUN" | Set-Content package/CI_PROOF.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoFG-PoC-${{ github.sha }}
+          path: package/
+          if-no-files-found: error
