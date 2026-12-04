@@ -1,0 +1,11 @@
+MPCVR-Plus adc077115266196ab704298f6cf17f2bcacdf49f
+MIT-marked core only; original EchoStorm revision 8d3eac351d42480326290b0f8965127a630b44f2 inaccessible (404). No GPL helpers imported. Original files unchanged.
+93ac1eae6adb689a5cd5dcda2281e99c56c9d808  Source/FrameGen/echo/EchoFlow.cpp
+dd0f1ac2b68a1aceef730ed29d4885d0cbd0e66f  Source/FrameGen/echo/EchoFlow.h
+0de667a60d7b180c84dcc5bbd5d602183fb908f0  Source/FrameGen/echo/EchoSynth11.cpp
+d7feda4e3b8910719a9aff3480bce758b88296cd  Source/FrameGen/echo/EchoSynth11.h
+1b83d93231ec31e85d512e9e3f4e59b10bb3c671  Source/FrameGen/echo/EchoStorm-LICENSE.txt
+340aeb3c996ead07383dc488ae5a9e3deb77c1c9  Shaders/d3d11/cs_echo_flow.hlsl
+c2ffd044568a6200022c3b2dc7e1b67633b75c15  Shaders/d3d11/cs_echo_flowfix.hlsl
+7ad1febc34060f04cfa8cf711457ac79a17d72cd  Shaders/d3d11/cs_echo_synth.hlsl
+b3a8d678edb7b976e2acdbdefc52400344377a6c  Shaders/d3d11/echo_hdr.hlsli
