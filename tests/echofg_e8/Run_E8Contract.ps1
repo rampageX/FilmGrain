@@ -87,6 +87,36 @@ public static class E8Contract
             stateDefault["FG_INTERPOLATION_BACKEND"]="EchoFG";
             Need((bool)Call("EchoBackendCore","Enabled",stateDefault),"explicit internal backend not selected");
             Console.WriteLine("PASS E8 shared producer selection, hard-decode fail-closed and upstream graph (GPU NOT_RUN)");
+            var echo=new Dictionary<string,string>{{"FG_INTERPOLATION_ENGINE","ECHOFG"},{"FG_SVP_INTERPOLATE","1"},{"FG_SVP_HDR_BACKEND","CPU10"},{"FG_SVP_SPEED","invalid-svp-option"},{"FG_ECHO_SCENE_THRESHOLD","12.50"},{"FG_ECHO_SYNTH_SCALE","4"}};
+            var normalized=(IDictionary<string,string>)Call("EchoBackendCore","NormalizeState",echo);
+            Need(echo["FG_INTERPOLATION_ENGINE"]=="ECHOFG"&&normalized["FG_INTERPOLATION_ENGINE"]=="SVP"&&normalized["FG_INTERPOLATION_BACKEND"]=="EchoFG"&&normalized["FG_SVP_HDR_BACKEND"]=="GPU16","EchoFG state normalization");
+            object[] opts={normalized,null,null,null};Need((bool)Call("EchoBackendCore","TryOptions",opts)&&(string)opts[1]=="12.5"&&(string)opts[2]=="4","EchoFG options");
+            var invalid=new Dictionary<string,string>(normalized);invalid["FG_ECHO_SCENE_THRESHOLD"]="NaN";
+            Need(!(bool)Call("EchoBackendCore","TryOptions",invalid,null,null,null),"Nonfinite threshold accepted");
+            invalid=new Dictionary<string,string>(normalized);invalid["FG_ECHO_SYNTH_SCALE"]="3";
+            Need(!(bool)Call("EchoBackendCore","TryOptions",invalid,null,null,null),"Invalid scale accepted");
+            var dropin=Path.Combine(root,"_EchoFG","dropin");Directory.CreateDirectory(dropin);
+            for(int i=0;i<23;i++)File.WriteAllBytes(Path.Combine(dropin,i+".cso"),new byte[0]);
+            File.WriteAllBytes(Path.Combine(dropin,"ToRgb.cso"),new byte[0]);
+            Need(((string)Call("EchoBackendCore","DependencyReason",root)).Contains("ToYuv.cso"),"Missing shader accepted");
+            File.WriteAllBytes(Path.Combine(dropin,"ToYuv.cso"),new byte[0]);
+            Need((string)Call("EchoBackendCore","DependencyReason",root)==""&&!Directory.Exists(Path.Combine(root,"_OpenSVPFlow")),"Independent dependency failed");
+            Need((string)Call("EchoBackendCore","FilePrefix",normalized)=="_EchoFG"&&(string)Call("SharedSvpCore","BackendFileSuffix",normalized)=="","EchoFG filename");
+            var stage=New("BridgeExecutionStage");Set(stage,"ToolPath",ff);
+            Set(stage,"DirectArguments","-f yuv4mpegpipe -i pipe:0 -c:v hevc_nvenc output.mkv");
+            string svp=Path.Combine(root,"_OpenSVPFlow","vspipe.exe");
+            Call("SharedSvpCore","AttachProducer",stage,svp,Path.Combine(root,"missing.vpy"),Path.Combine(root,"missing-plugins"),source,normalized,"60000/1001");
+            var tokens=Tokens((string)Get(stage,"PipeProducerArguments"));
+            Need(!tokens.Any(t=>t.Contains("plugin_dir=")||t.Contains("missing.vpy")||t.Contains("speed=")),"SVP options leaked into EchoFG plan");
+            var req=New("BridgeExecutionRequest");Set(req,"ToolPath",ff);Set(req,"DirectProcess",true);
+            var stages=(System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(T("BridgeExecutionStage")));
+            stages.Add(stage);Set(req,"DirectStages",stages);
+            string consumer=(string)Get(stage,"DirectArguments");
+            Call("EchoBackendCore","AttachPrepared",req,root,source,Media("bt709","yuv420p"),normalized);
+            var final=Tokens((string)Get(stage,"PipeProducerArguments"));
+            Need(Path.GetFileName((string)Get(stage,"PipeProducerPath"))=="EchoProducer.exe"&&final[10]=="12.5"&&final[11]=="4"&&final[12]=="cpu"&&consumer==(string)Get(stage,"DirectArguments"),"Prepared options/consumer mismatch");
+            Need((int)Call("NvencInterpolationCore","StoredIndex",4)==5&&(int)Call("NvencInterpolationCore","DisplayIndex",5)==4&&(string)Call("NvencInterpolationCore","Engine",5)=="ECHOFG","Editor mapping");
+            Console.WriteLine("PASS E9 independent dependencies, options, production binding and naming (GPU NOT_RUN)");
         }finally{Directory.Delete(root,true);}
     }
 }
