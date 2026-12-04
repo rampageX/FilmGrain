@@ -179,7 +179,7 @@ jobs:
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           foreach ($audit in @('LutGalleryCompatibilityAudit','LutUiAudit')) {
-            $out = Join-Path $env:RUNNER_TEMP ($audit + '.exe')
+            $out = Join-Path $env:GITHUB_WORKSPACE ($audit + '.exe')
             $auditSource = Join-Path $env:GITHUB_WORKSPACE ("tests\route_liberation\$audit.cs")
             & $csc /nologo /utf8output /target:exe /reference:System.Drawing.dll /reference:System.Windows.Forms.dll ("/out:" + $out) $auditSource
             if ($LASTEXITCODE -ne 0) { throw ('Audit compile failed: ' + $audit) }
