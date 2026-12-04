@@ -73,6 +73,9 @@ public static class Av1PlateAudit {
             Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");
             foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
                 Set(m,"ColorTransfer",transfer);
+                foreach(string field in new[]{"progressive","","unknown","unspecified"}){
+                Set(m,"FieldOrder",field);
+                Set(m,"AvgFrameRate","19001/317");
                 foreach(bool withLut in new[]{false,true}){
                     if(withLut)s["FG_LUT_PATH"]=cube;else s.Remove("FG_LUT_PATH");
                     Must((string)gate.Invoke(null,new[]{m,c,s})=="","HDR Plate admission "+transfer);
@@ -88,6 +91,10 @@ public static class Av1PlateAudit {
                     T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
                 }
             }
+            }
+            Set(m,"FieldOrder","tt");
+            Must((string)gate.Invoke(null,new[]{m,c,s})!="","explicit interlaced field order rejected");
+            Set(m,"FieldOrder","progressive");
             s["FG_HDR_POLICY"]="SDR";Must((string)gate.Invoke(null,new[]{m,c,s})!="","HDR conversion outside current route");s["FG_HDR_POLICY"]="PRESERVE";
             Set(m,"ColorTransfer","");Set(m,"ColorPrimaries","");Set(m,"ColorSpace","");Set(m,"PixelFormat","yuv420p");
             File.WriteAllText(cube,"LUT_3D_SIZE 2\n1.1 0 0\n");Must((string)gate.Invoke(null,new[]{m,c,s})!="","incompatible cube rejected");

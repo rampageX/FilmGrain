@@ -497,7 +497,7 @@ namespace FilmGrainStudioPreview
                 }
             }
             bool hdrStaticStream=hdrPreserve && NvencHdr10StreamCore.HasSourceHdr10(info);
-            bool hdrOrdinaryStream=hdrPreserve && !interpolate && !deinterlace && !resize.Enabled && preprocessing.Length==0 && colorFilter.Length==0 && frame.Filter.Length==0 && (string.IsNullOrEmpty(lutCompatName)||av1HdrGpuLut) && string.IsNullOrEmpty(subtitleAss) && (!grainEnabled||metadataGrain||plateGrain) && NvencHdr10StreamCore.Eligible(info,state);
+            bool hdrOrdinaryStream=hdrPreserve && !interpolate && !deinterlace && !resize.Enabled && preprocessing.Length==0 && colorFilter.Length==0 && frame.Filter.Length==0 && (string.IsNullOrEmpty(lutCompatName)||av1HdrGpuLut) && string.IsNullOrEmpty(subtitleAss) && (!grainEnabled||metadataGrain||plateGrain) && (NvencHdr10StreamCore.Eligible(info,state)||(plateGrain&&info.ColorTransfer=="smpte2084"&&PlateHdrLutSourceEligible(info,state)));
             // grav1synth inspect derives model event times from nominal FPS; retain its old clock for the existing HDR ISO-strength fallback.
             bool hdrOrdinaryClock=hdrOrdinaryStream && !(metadataGrain && Eq(state,"FG_AV1_GRAIN_MODE","ISO") && Av1GrainStrengthCore.Read(state)!=100);
             List<string> encode = new List<string>();
@@ -857,10 +857,19 @@ namespace FilmGrainStudioPreview
 
         private static bool HdrLutSourceEligible(MediaProbeInfo info,IDictionary<string,string> state)
         {
+            if(SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)=="PLATE")
+                return PlateHdrLutSourceEligible(info,state);
             if(info.ColorTransfer!="arib-std-b67")return NvencHdr10StreamCore.Eligible(info,state);
             return info.VideoCodec=="hevc"&&info.PixelFormat=="yuv420p10le"&&info.ColorPrimaries=="bt2020"&&
                 info.ColorSpace=="bt2020nc"&&!info.IsInterlaced&&info.FieldOrder=="progressive"&&
                 (Get(state,"FG_FPS_MODE")=="SOURCE"||Get(state,"FG_FPS_MODE")=="KEEP");
+        }
+
+        private static bool PlateHdrLutSourceEligible(MediaProbeInfo info,IDictionary<string,string> state)
+        {
+            return G06cHdrCore.SourceEligible(info)&&info.VideoCodec=="hevc"&&info.PixelFormat=="yuv420p10le"&&
+                (info.ColorTransfer=="smpte2084"||info.ColorTransfer=="arib-std-b67")&&
+                Get(state,"FG_GPU_DECODE")!="1"&&(Get(state,"FG_FPS_MODE")=="SOURCE"||Get(state,"FG_FPS_MODE")=="KEEP");
         }
 
         // Shared picture/texture admission for production and the editor.

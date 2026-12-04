@@ -50,30 +50,30 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          git archive --format=zip --output=FGS_AV1_GrainPlate_HDR_H8P3_Full_Source.zip HEAD
+          git archive --format=zip --output=FGS_AV1_GrainPlate_HDR_J4Q7_Full_Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_AV1_GrainPlate_HDR_H8P3.exe
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_AV1_GrainPlate_HDR_J4Q7.exe
           @(
             "GitCommit=$env:GITHUB_SHA"
-            "ExecutableSHA256=$((Get-FileHash -LiteralPath FilmGrain_Studio_AV1_GrainPlate_HDR_H8P3.exe).Hash)"
-            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_AV1_GrainPlate_HDR_H8P3_Full_Source.zip).Hash)"
+            "ExecutableSHA256=$((Get-FileHash -LiteralPath FilmGrain_Studio_AV1_GrainPlate_HDR_J4Q7.exe).Hash)"
+            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_AV1_GrainPlate_HDR_J4Q7_Full_Source.zip).Hash)"
             'WindowsBuild=PASS'
             'ProductionGraphContracts=PASS'
             'PhysicalGPU=NOT_RUN'
-          ) | Set-Content -LiteralPath AV1_GrainPlate_HDR_H8P3_CI_PROOF.txt -Encoding Ascii
+          ) | Set-Content -LiteralPath AV1_GrainPlate_HDR_J4Q7_CI_PROOF.txt -Encoding Ascii
           $dst='AV1PlateStage'
           New-Item -ItemType Directory -Path "$dst/tests/route_liberation" -Force | Out-Null
-          Copy-Item -LiteralPath 'FilmGrain_Studio_AV1_GrainPlate_HDR_H8P3.exe','AV1_GrainPlate_HDR_H8P3_CI_PROOF.txt','tests/route_liberation/Start_RL_R18_T8K4.ps1','tests/route_liberation/Start_AV1_GrainPlate_HDR_H8P3.cmd' -Destination $dst
+          Copy-Item -LiteralPath 'FilmGrain_Studio_AV1_GrainPlate_HDR_J4Q7.exe','AV1_GrainPlate_HDR_J4Q7_CI_PROOF.txt','tests/route_liberation/Start_RL_R18_T8K4.ps1','tests/route_liberation/Start_AV1_GrainPlate_HDR_J4Q7.cmd' -Destination $dst
           Copy-Item -LiteralPath 'tests/route_liberation/RouteRuntimeAdapter.cs','tests/route_liberation/Run_R18Adapter_T8K4.ps1','tests/route_liberation/R28_Reference_LUT.cube' -Destination "$dst/tests/route_liberation"
           Copy-Item -Path 'tests/route_liberation/*.py' -Destination "$dst/tests/route_liberation"
-          Compress-Archive -Path "$dst/*" -DestinationPath FGS_AV1_GrainPlate_HDR_H8P3_Test.zip
+          Compress-Archive -Path "$dst/*" -DestinationPath FGS_AV1_GrainPlate_HDR_J4Q7_Test.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: FGS_AV1_GrainPlate_HDR_H8P3_CI
+          name: FGS_AV1_GrainPlate_HDR_J4Q7_CI
           path: |
-            FGS_AV1_GrainPlate_HDR_H8P3_Full_Source.zip
-            FGS_AV1_GrainPlate_HDR_H8P3_Test.zip
-            FilmGrain_Studio_AV1_GrainPlate_HDR_H8P3.exe
-            AV1_GrainPlate_HDR_H8P3_CI_PROOF.txt
+            FGS_AV1_GrainPlate_HDR_J4Q7_Full_Source.zip
+            FGS_AV1_GrainPlate_HDR_J4Q7_Test.zip
+            FilmGrain_Studio_AV1_GrainPlate_HDR_J4Q7.exe
+            AV1_GrainPlate_HDR_J4Q7_CI_PROOF.txt
           if-no-files-found: error
           retention-days: 14
