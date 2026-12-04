@@ -9,10 +9,37 @@ $source=Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs'
 if(-not (Test-Path -LiteralPath $source)){$source=Join-Path $PSScriptRoot '..\route_liberation\RouteRuntimeAdapter.cs'}
 $code=[IO.File]::ReadAllText($source)
 $helper=@'
+    static int E10ProducerIndex(IList<string> paths,IList<string> arguments,string exe,bool av1){
+        HdrRequire(paths.Count==arguments.Count,"Producer inventory mismatch");
+        int index=-1,mux=0;
+        for(int i=0;i<paths.Count;i++){
+            string path=paths[i];
+            if(Path.GetFileName(path).Equals("EchoProducer.exe",StringComparison.OrdinalIgnoreCase)){
+                HdrRequire(index<0,"Duplicate EchoFG producer");
+                index=i;
+            }else{
+                HdrRequire(av1&&Path.GetFullPath(path).Equals(Path.GetFullPath(exe),StringComparison.OrdinalIgnoreCase)
+                    &&(arguments[i]??"").StartsWith("--av1-hdr-ivf-stream ",StringComparison.Ordinal),"Unexpected producer: "+path);
+                HdrRequire(index>=0&&++mux==1,"Unexpected AV1 HDR mux sequence");
+            }
+        }
+        HdrRequire(index>=0,"EchoFG producer missing");
+        HdrRequire(mux==(av1?1:0),"AV1 HDR mux producer inventory differs");
+        return index;
+    }
     public static void E10SelfTest(string exe){
         asm=Assembly.LoadFrom(exe);
         HdrRequire(Static("NativeExecutionPreparationCore","TryPrepare",8)!=null,"Production preparation missing");
-        Console.WriteLine("PASS E10 runtime harness compilation (GPU NOT_RUN)");
+        string echo=Path.Combine(Path.GetDirectoryName(exe),"EchoProducer.exe");
+        HdrRequire(E10ProducerIndex(new[]{echo},new[]{"args"},exe,false)==0,"HEVC/H264 producer selection");
+        HdrRequire(E10ProducerIndex(new[]{echo,exe},new[]{"args","--av1-hdr-ivf-stream clip.ivf tags"},exe,true)==0,"AV1 HDR producer selection");
+        bool rejected=false;
+        try{E10ProducerIndex(new[]{echo,exe},new[]{"args","--unexpected"},exe,true);}catch{rejected=true;}
+        HdrRequire(rejected,"Unrelated producer accepted");
+        rejected=false;
+        try{E10ProducerIndex(new[]{echo,echo},new[]{"args","args"},exe,true);}catch{rejected=true;}
+        HdrRequire(rejected,"Duplicate EchoFG producer accepted");
+        Console.WriteLine("PASS E10 runtime harness compilation and producer inventory (GPU NOT_RUN)");
     }
     public static void E10Run(string exe,string root,string input,string ffmpeg,string variant){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
@@ -76,8 +103,13 @@ $helper=@'
             var producers=new List<object>();
             foreach(object stage in (IEnumerable)Read(req,"DirectStages"))
                 if(!String.IsNullOrEmpty((string)Read(stage,"PipeProducerPath")))producers.Add(stage);
-            HdrRequire(producers.Count==1,"Expected one producer in production graph");
-            object st=producers[0];
+            var producerPaths=new List<string>();
+            var producerArguments=new List<string>();
+            foreach(object stage in producers){
+                producerPaths.Add((string)Read(stage,"PipeProducerPath"));
+                producerArguments.Add((string)Read(stage,"PipeProducerArguments"));
+            }
+            object st=producers[E10ProducerIndex(producerPaths,producerArguments,exe,av1)];
             string expected="EchoProducer.exe";
             HdrRequire(Path.GetFileName((string)Read(st,"PipeProducerPath")).Equals(expected,StringComparison.OrdinalIgnoreCase),"Internal backend selection did not bind EchoFG");
             Action prior=(Action)Read(st,"PreparedObserver");
