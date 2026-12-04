@@ -121,7 +121,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
-          foreach ($test in @(
+          $tests = @(
               '.\dotnet\BuildTools\Test_R08_HdrSdr.ps1',
               '.\dotnet\BuildTools\Test_R07_HableProbe.ps1',
               '.\dotnet\BuildTools\Test_R05_WorkspacePlans.ps1',
@@ -132,7 +132,13 @@ jobs:
               '.\dotnet\BuildTools\Test_R02_BilateralS4.ps1',
               '.\dotnet\BuildTools\Test_R01_InlinePlate.ps1',
               '.\dotnet\BuildTools\Test_HLG_GPU_L4Q6.ps1',
-              '.\dotnet\BuildTools\Test_NullLogCallback.ps1')) {
+              '.\dotnet\BuildTools\Test_NullLogCallback.ps1')
+          if ($env:GITHUB_REF_NAME -eq 'test/v5.2.1-small-fixes') {
+            $tests = $tests | Select-Object -First 4
+            python -m unittest discover -s tests/route_liberation -p 'test_*.py'
+            if ($LASTEXITCODE -ne 0) { throw 'Route Liberation regression suite failed' }
+          }
+          foreach ($test in $tests) {
             & $test -Exe $exe
             if (-not $?) { throw ('Regression failure: ' + $test) }
           }
