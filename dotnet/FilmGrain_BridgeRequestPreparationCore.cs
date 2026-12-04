@@ -52,7 +52,7 @@ namespace FilmGrainStudioPreview
             if(engine=="NVENC_AI" && NvencInterpolationCore.Hdr10Eligible(info,state)) return "";
             if(engine=="NVENC_FRUC" || engine=="NVENC_AI") return "NVEncC 插帧使用 SDR 路线";
             if((engine=="SVP" || engine=="") && !SupportsHighDepthSvpHdr(info))
-                return "此 HDR 采样/传递格式未接入 OpenSVPFlow 高位深路线";
+                return "此 HDR 采样/传递格式未接入 "+(EchoBackendCore.Enabled(state)?"EchoFG":"OpenSVPFlow")+" 高位深路线";
             return "";
         }
 
@@ -68,11 +68,12 @@ namespace FilmGrainStudioPreview
             string policy=Get(state,"FG_HDR_POLICY");
             if(BypassesInterlacedInput(info,state))
             {
+                string bypassEngine=EchoBackendCore.Enabled(state)?"EchoFG":(engine=="SVP" || engine=="" ? "OpenSVPFlow" : engine);
                 normalized=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                 normalized["FG_SVP_INTERPOLATE"]="0";
                 normalized["FG_FPS_MODE"]="AUTO";
                 normalized["FG_DEINTERLACE"]="AUTO";
-                notice="[Native .NET] " + (engine=="SVP" || engine=="" ? "OpenSVPFlow" : engine) +
+                notice="[Native .NET] " + bypassEngine +
                     " 已绕过：隔行输入改用所选反交错算法的 2x 场率输出；不会向插帧器传递交错帧。";
                 state=normalized;
                 enabled="0";
