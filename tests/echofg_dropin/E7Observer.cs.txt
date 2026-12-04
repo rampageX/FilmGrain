@@ -1,0 +1,99 @@
+    // E7 test-only insertion into the existing RouteRuntimeAdapter, never the shipping EXE.
+    static string E7Option(List<string> tokens,string key){
+        string prefix=key+"=";
+        var values=tokens.Where(t=>t.StartsWith(prefix,StringComparison.Ordinal)).ToList();
+        HdrRequire(values.Count==1,"E7 missing/duplicate producer option "+key);
+        return values[0].Substring(prefix.Length);
+    }
+    static List<string> E7Tokens(string command){
+        return (List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
+    }
+    static string E7Join(IEnumerable<string> tokens){
+        return (string)Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{tokens});
+    }
+    static string[] E7Rate(string value){
+        string[] r=value.Split('/');
+        if(r.Length==1)r=new[]{r[0],"1"};
+        int a,b;
+        HdrRequire(r.Length==2&&Int32.TryParse(r[0],out a)&&Int32.TryParse(r[1],out b)&&a>0&&b>0,"E7 invalid clock "+value);
+        return r;
+    }
+    static string E7Map(string oldPath,string oldArgs,string input,string ffmpeg,object media){
+        HdrRequire(Path.GetFileName(oldPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase),"E7 requires original SVP producer");
+        var a=E7Tokens(oldArgs);
+        HdrRequire(a.Contains("y4m")&&a.Last()=="-"&&!a.Any(t=>t.StartsWith("hwdevice=")||t.StartsWith("hdr_sdr_pipe=")),"E7 unsupported upstream or hardware-decode contract");
+        HdrRequire(String.Equals(Path.GetFullPath(E7Option(a,"input")),Path.GetFullPath(input),StringComparison.OrdinalIgnoreCase),"E7 input differs from source");
+        string[] sr=E7Rate((string)Read(media,"AvgFrameRate")),tr=E7Rate(E7Option(a,"target_num")+"/"+E7Option(a,"target_den"));
+        string pix=(string)Read(media,"PixelFormat"),transfer=(string)Read(media,"ColorTransfer"),matrix=(string)Read(media,"ColorSpace"),prim=(string)Read(media,"ColorPrimaries"),range=(string)Read(media,"ColorRange");
+        string signal=transfer=="smpte2084"?"PQ":transfer=="arib-std-b67"?"HLG":"SDR";
+        string depth=pix=="yuv420p"||pix=="yuvj420p"?"P8":pix=="yuv420p10le"?"P10":pix=="yuv420p12le"?"P12":"";
+        string[] missing={"","unknown","unspecified"};
+        HdrRequire(!(bool)Read(media,"IsInterlaced"),"E7 cannot silently bypass deinterlace");
+        HdrRequire(depth!="","E7 planar 420 input required");
+        if(signal=="SDR"){
+            HdrRequire((matrix=="bt709"||missing.Contains(matrix))&&(prim=="bt709"||missing.Contains(prim))&&(transfer=="bt709"||missing.Contains(transfer)),"E7 SDR matrix/transfer unsupported");
+            HdrRequire(!a.Contains("hdr10=1")&&depth=="P8","E7 current SDR contract requires P8 to match SVP consumer");
+        }else{
+            HdrRequire(matrix=="bt2020nc"&&prim=="bt2020"&&depth!="P8"&&a.Contains("hdr10=1"),"E7 HDR producer contract mismatch");
+        }
+        HdrRequire(range=="tv"||range=="pc"||missing.Contains(range),"E7 unknown explicit range");
+        string levels=range=="pc"||pix.StartsWith("yuvj")?"PC":"TV";
+        return E7Join(new[]{ffmpeg,input,sr[0],sr[1],tr[0],tr[1],signal,levels,depth,"indexed","10","2"});
+    }
+    static string E7Hash(string s){
+        using(var sha=System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(s))).Replace("-","").ToLowerInvariant();
+    }
+    static void E7Attach(object req,object media,string input,string ffmpeg,string route){
+        string exe=Environment.GetEnvironmentVariable("FGS_E7_PRODUCER");
+        if(String.IsNullOrEmpty(exe))throw new InvalidOperationException("E7 producer missing");
+        HdrRequire(File.Exists(exe),"E7 producer file missing");
+        HdrRequire(route=="r12-mixed-svp"||route=="r19-hdr-svp-plate","E7 bounded acceptance route");
+        var stages=new List<object>();
+        foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
+        HdrRequire(stages.Count==1,"E7 one production stage required");
+        object stage=stages[0];
+        HdrRequire(String.IsNullOrEmpty((string)Read(stage,"PipeInputArguments")),"E7 upstream input not yet admitted");
+        string oldPath=(string)Read(stage,"PipeProducerPath"),oldArgs=(string)Read(stage,"PipeProducerArguments");
+        string replacement=E7Map(oldPath,oldArgs,input,ffmpeg,media);
+        Action prior=(Action)Read(stage,"PreparedObserver");
+        HdrRequire(prior!=null,"E7 requires existing production graph observer");
+        Set(stage,"PreparedObserver",new Action(delegate{
+            prior(); // Existing production graph and timeline checks run unchanged first.
+            string original=(string)Read(stage,"DirectArguments");
+            var consumer=E7Tokens(original);
+            int pipe=consumer.IndexOf("pipe:0");
+            HdrRequire(pipe>=1&&consumer[pipe-1]=="-i"&&consumer.Contains("yuv4mpegpipe"),"E7 expected Y4M consumer");
+            HdrRequire((string)Read(stage,"PipeProducerPath")==oldPath&&(string)Read(stage,"PipeProducerArguments")==oldArgs,"E7 producer changed during preparation");
+            string before=E7Hash(original);
+            Set(stage,"PipeProducerPath",exe);
+            Set(stage,"PipeProducerArguments",replacement);
+            string after=E7Hash((string)Read(stage,"DirectArguments"));
+            HdrRequire(before==after,"E7 consumer command changed");
+            Console.WriteLine("[E7] CONSUMER_BEFORE="+before+" CONSUMER_AFTER="+after);
+            Console.WriteLine("[E7] original_producer="+oldPath+" "+oldArgs);
+            Console.WriteLine("[E7] echo_producer="+exe+" "+replacement);
+            Console.WriteLine("[E7] producer-only swap PASS");
+        }));
+    }
+    public static void E7SelfTest(string exe){
+        asm=Assembly.LoadFrom(exe);
+        object media=New("MediaProbeInfo");
+        Set(media,"AvgFrameRate","24000/1001");Set(media,"PixelFormat","yuv420p10le");Set(media,"ColorRange","tv");
+        Set(media,"ColorTransfer","arib-std-b67");Set(media,"ColorSpace","bt2020nc");Set(media,"ColorPrimaries","bt2020");Set(media,"FieldOrder","progressive");
+        string input=@"H:\Tester & ( ) ^ % ! -=\source.mkv",ff=@"E:\EnCoder\FFMpeg\x64\bin\ffmpeg.exe";
+        object st=New("BridgeExecutionStage");
+        var state=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){{"FG_SVP_HDR10","1"},{"FG_SVP_HDR_BACKEND","GPU16"}};
+        Static("SharedSvpCore","AttachProducer",7).Invoke(null,new object[]{st,@"C:\svp\vspipe.exe",@"C:\svp\script.vpy",@"C:\svp\Plugins",input,state,"60000/1001"});
+        string cmd=E7Map((string)Read(st,"PipeProducerPath"),(string)Read(st,"PipeProducerArguments"),input,ff,media);
+        var t=E7Tokens(cmd);
+        HdrRequire(t.SequenceEqual(new[]{ff,input,"24000","1001","60000","1001","HLG","TV","P10","indexed","10","2"}),"E7 real AttachProducer argument roundtrip");
+        bool rejected=false;
+        try{E7Map((string)Read(st,"PipeProducerPath"),(string)Read(st,"PipeProducerArguments")+" --arg hwdevice=cuda",input,ff,media);}
+        catch(Exception){rejected=true;}
+        HdrRequire(rejected,"E7 hardware binding silently ignored");
+        Set(media,"ColorTransfer","smpte2084");Set(media,"PixelFormat","yuv420p12le");Set(media,"ColorRange","pc");
+        t=E7Tokens(E7Map((string)Read(st,"PipeProducerPath"),(string)Read(st,"PipeProducerArguments"),input,ff,media));
+        HdrRequire(t[6]=="PQ"&&t[7]=="PC"&&t[8]=="P12","E7 HDR parameter mapping");
+        Console.WriteLine("PASS E7 actual FGS AttachProducer mapping, paths and fail-closed guard (GPU NOT_RUN)");
+    }
