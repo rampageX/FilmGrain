@@ -2792,8 +2792,8 @@ int wmain(int argc, wchar_t **argv)
         return 2;
     }
     if (!!s_plate_path != !!s_plate_frame_path ||
-        (s_plate_path && (!s_ffmpeg_path || !s_video_path || wcscmp(argv[4],L"-") != 0))) {
-        fprintf(stderr,"Grain Plate requires --plate/--plate-frame, --video/--ffmpeg and no AV1 grain table\n");
+        (s_plate_path && wcscmp(argv[4],L"-") != 0)) {
+        fprintf(stderr,"Grain Plate requires --plate/--plate-frame and no AV1 grain table\n");
         return 2;
     }
     if (s_plate_cycle_seconds>0 && !s_plate_path) return 2;

@@ -2,7 +2,7 @@ name: FGS Film Border Merge Verification
 
 on:
   push:
-    branches: [master]
+    branches: [master, test/av1-plate-live-preview]
     paths:
       - 'dotnet/FilmGrain_FilmBorderCatalog.cs'
       - 'dotnet/FilmGrain_GpuAdvancedPreview.cs'
@@ -168,7 +168,58 @@ jobs:
             $env:PATH = $previousPath
           }
 
+      - name: Build and bundle AV1 Plate live preview audit
+        if: github.ref_name == 'test/av1-plate-live-preview'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testRoot = Join-Path $env:GITHUB_WORKSPACE 'tests\route_liberation'
+          $launcher = Join-Path $testRoot 'Start_AV1_Plate_Preview_J7V4.ps1'
+          $tokens = $null; $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile($launcher,[ref]$tokens,[ref]$errors)
+          if ($errors.Count) { throw ($errors | Out-String) }
+          & python (Join-Path $testRoot 'av1_plate_preview_J7V4.py') --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Preview test launcher import failed.' }
+          $deliver = Join-Path $env:RUNNER_TEMP 'FGS_AV1_Plate_Preview_J7V4'
+          $scripts = Join-Path $deliver 'tests\route_liberation'
+          [void](New-Item -ItemType Directory -Path $scripts -Force)
+          $runtime = Join-Path $deliver 'Runtime'
+          Copy-Item -LiteralPath $env:FGS_MERGE_RUNTIME -Destination $runtime -Recurse
+          $exe = Join-Path $runtime 'FilmGrain_Studio.exe'
+          $driver = Join-Path $deliver 'Av1PlatePreviewAudit.exe'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /utf8output /platform:x64 ('/out:'+$driver) (Join-Path $testRoot 'Av1PlatePreviewAudit.cs')
+          if ($LASTEXITCODE -ne 0) { throw 'Preview audit compilation failed.' }
+          & $driver --check $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Preview audit bindings failed.' }
+          foreach ($name in @('Start_AV1_Plate_Preview_J7V4.ps1','av1_plate_preview_J7V4.py','route_benchmark.py','R28_Reference_LUT.cube')) {
+            Copy-Item -LiteralPath (Join-Path $testRoot $name) -Destination $scripts
+          }
+          Copy-Item -LiteralPath (Join-Path $testRoot 'Start_AV1_Plate_Preview_J7V4.cmd') -Destination $deliver
+          $source = Join-Path $deliver 'FGS_AV1_Plate_Preview_J7V4_Source.zip'
+          & git archive --format=zip "--output=$source" HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed.' }
+          @(
+            'GitCommit='+$env:GITHUB_SHA
+            'RunId='+$env:GITHUB_RUN_ID
+            'ExecutableSHA256='+((Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant())
+            'RendererSHA256='+((Get-FileHash -LiteralPath (Join-Path $runtime 'GpuAdvancedPreview\fgs_gpu_preview.exe')).Hash.ToLowerInvariant())
+            'SourceSHA256='+((Get-FileHash -LiteralPath $source).Hash.ToLowerInvariant())
+            'UiDriverSHA256='+((Get-FileHash -LiteralPath $driver).Hash.ToLowerInvariant())
+          ) | Set-Content -LiteralPath (Join-Path $deliver 'CI_PROOF.txt') -Encoding Ascii
+          'FGS_AV1_PLATE_PREVIEW_DELIVERY=' + $deliver | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload RTX 4080 preview acceptance package
+        if: github.ref_name == 'test/av1-plate-live-preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_AV1_Plate_Preview_J7V4
+          path: ${{ env.FGS_AV1_PLATE_PREVIEW_DELIVERY }}
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Prepare Q4M8 test EXE and matching complete source
+        if: github.ref_name != 'test/av1-plate-live-preview'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -184,6 +235,7 @@ jobs:
           Write-Host 'PASS: Q4M8 EXE and complete Git HEAD source are staged.'
 
       - name: Upload Q4M8 verification package
+        if: github.ref_name != 'test/av1-plate-live-preview'
         uses: actions/upload-artifact@v4
         with:
           name: FGS_GravMin022_Test_and_Source_${{ github.sha }}

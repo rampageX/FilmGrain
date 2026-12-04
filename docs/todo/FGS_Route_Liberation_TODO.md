@@ -43,3 +43,12 @@ v5.2.0 结束后，优先做 AV1 metadata grain、Digital Grain、FGSIM、Grain 
 - [ ] **未知时长素材的 EOF 安全准入。** 当前有限时长保护是为循环 Plate 输入，`prev_selected_pts` 去重本身不能证明主视频 EOF 后滤镜终止。优先检查已有 HEVC/AV1 独立时钟及 EOF/PTS 修复（R09/R10/R11）、FFmpeg 实际 blend_vulkan/framesync 支持与可靠视频流时长。用有限但容器无 duration 的真实样本验证无无限循环、无重复尾帧、视频/音频时钟和取消；无法证明安全则保留明确拒绝，不伪造 duration，不静默转软编。代表性验证 4080；L0–L2 先集中完成，不增加无意义检测。
 
 其它既有延期和 Deep Dig II 保持原优先级；本阶段不重复 EchoFG 或已验收 AV1 编码路线。
+
+
+### AV1 Plate 高级预览候选 J7V4
+
+- 基线 `e25028ad8a23f038853324c36bb57eb851cea2b1`，相对 v5.2.04 标签仅规范化换行。正式整合包 SHA256 与发布记录一致，源码包内文件与标签 Git blobs 按 LF 核对一致。
+- 高级预览复用单帧解码、Cinematic Frame/Resize 几何、HDR→SDR tone mapper、实时 Plate shader 和边框渲染器。测试四组：SDR Crop/Resize＋CPU LUT、PQ Full Range＋Overlay＋GPU LUT、HLG→SDR＋Expand＋Grade、未知时长首帧与取消。
+- 实时 LUT 和 Grade 使用交互渲染器，精确颜色与合成顺序以输出预览为准。插帧生成帧、烧录字幕、独立色彩纠正、Bilateral 及后置电影黑边仍通过输出预览查看。
+- 无时长素材可以打开独立首帧预览，时轴隐藏。全片编码仍要求有限时长。R09/R10/R11 的去重和独立时钟验证均不能代替当前 `blend_vulkan` 对主输入 EOF 和循环次输入终止的实证。
+- 待 RTX 4080 验收首次打开、Seek、强度、Apply、取消和画面。完成后记录日志证据，再继续定向验证未知时长编码 EOF。

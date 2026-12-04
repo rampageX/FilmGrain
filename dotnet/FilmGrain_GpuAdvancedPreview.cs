@@ -131,6 +131,7 @@ namespace FilmGrainStudioPreview
             string borderMode = config.Get("FILM_BORDER_MODE");
             bool softwareBorder = cmbCodec.SelectedIndex == 2 &&
                 (CpuCodec() == "X265" || CpuCodec() == "X264");
+            bool av1Plate = cmbCodec.SelectedIndex == 0 && IsGrainEnabled() && PlateGrainSelected();
             bool r28SdrPicture=media.IsHdr&&!hdrPreview&&Av1NormalizedPreviewEligible(media);
             bool sdrBorder=media.IsHdr && !hdrPreview &&
                 (FilmBorderEncodingCore.CanHdrSdrOverlay(media,chkInterpolation.Checked,FilmBorderExpandPx()) ||
@@ -147,13 +148,14 @@ namespace FilmGrainStudioPreview
             bool selectedBorder=FilmBorderCatalogCore.TryResolve(appRoot,borderMode,
                 out previewBorderChoice,out borderResolveError) &&
                 previewBorderChoice.Mode!=FilmBorderCatalogCore.Off;
-            if(media.IsHdr && hdrPreview && fullRange && selectedBorder && !pcHdrBorder)
+            if(media.IsHdr && hdrPreview && fullRange && selectedBorder && !pcHdrBorder && !av1Plate)
             {
                 FgsMessageBox.Show(this,UiText("PC HDR 边框要求逐行 HEVC NVENC，关闭插帧；Overlay 关闭颗粒，外扩支持 Grain Plate 或 Digital Grain。",
                     "PC HDR border requires progressive HEVC NVENC without interpolation; Overlay requires grain off, Expand supports Grain Plate or Digital Grain."));return;
             }
-            bool filmBorder = borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0 || r28SdrPicture) && selectedBorder;
-            bool sdrPicture=sdrBorder&&filmBorder||r28SdrPicture;
+            bool filmBorder = selectedBorder && (av1Plate ||
+                (borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0 || r28SdrPicture)));
+            bool sdrPicture=sdrBorder&&filmBorder||r28SdrPicture||(av1Plate&&media.IsHdr&&!hdrPreview);
             if(media.IsHdr && !hdrPreview && !sdrPicture) {
                 FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览要求逐行及受支持的边框组合；其他路线请使用原有预览。",
                     "HDR-to-SDR advanced GPU preview requires a supported progressive border combination."));return;
@@ -163,6 +165,7 @@ namespace FilmGrainStudioPreview
             int expandPx=filmBorder?FilmBorderExpandPx():0;
             ExpandPreviewPlan expandPreview=null;
             if(expandPx>0 && !TryExpandPreviewPlan(media,out expandPreview))return;
+            if (av1Plate && expandPx == 0 && !TryAv1PlatePreviewPicture(media,hdrPreview,out expandPreview)) return;
             LogSdrPreviewColor(media,pcSdrPreview,sdr601Preview,expandPreview!=null);
             string borderAsset=filmBorder ? previewBorderChoice.PngPath : "";
             if (filmBorder && !File.Exists(borderAsset)) {
@@ -198,7 +201,7 @@ namespace FilmGrainStudioPreview
             bool hdrNormalized=hasLut&&hdrPreview&&!filmBorder&&!hasGrain&&
                 TryAv1HdrNormalizedLiveLut(media,out hdrCanonical);
             if(!hdrNormalized)hdrCanonical="";
-            if(!hdrNormalized&&hasLut&&((cmbCodec.SelectedIndex==1&&!media.IsHdr)||Av1NormalizedPreviewEligible(media)||
+            if(!hdrNormalized&&hasLut&&IsLutEffectEnabled()&&((cmbCodec.SelectedIndex==1&&!media.IsHdr)||av1Plate||Av1NormalizedPreviewEligible(media)||
                 (cmbCodec.SelectedIndex==0&&hdrPreview))&&config.Get(G04cLutCore.ConfigKey)=="GPU")
                 AppendLog("[G04c] "+UiText("高级实时预览仍使用原渲染器；精确 Normalized LUT 请使用 LUT 四档对照或输出预览。","Advanced live preview retains its renderer; use LUT strength comparison or encoded output preview for the exact Normalized route.")+Environment.NewLine);
             string gradeRecipe=config.Get(ColorGrade.ConfigKey);
@@ -237,9 +240,21 @@ namespace FilmGrainStudioPreview
             double duration;
             if (!double.TryParse(media.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration) ||
                 double.IsNaN(duration) || double.IsInfinity(duration) || duration <= 0) duration = 0;
-            if (plateMode && duration <= 0) {
+            if (plateMode && duration <= 0 && !av1Plate) {
                 FgsMessageBox.Show(this,UiText("扫描颗粒实时预览需要视频时长信息，请重新探测。",
                     "Live Grain Plate preview requires a valid source duration. Reprobe the video."));return;
+            }
+            if (av1Plate) {
+                var limits = new List<string>();
+                if (chkInterpolation.Checked) limits.Add(UiText("仅显示源帧", "Source frames only"));
+                if (subtitleState.Enabled) limits.Add(UiText("不显示烧录字幕", "Burned-in subtitles are omitted"));
+                if (StudioColorEnabled()) limits.Add(UiText("不显示独立色彩纠正", "Separate color correction is omitted"));
+                if (config.GetBool("PRE_BILATERAL_ENABLED"))
+                    limits.Add(UiText("不显示 Bilateral", "Bilateral is omitted"));
+                if (chkCinematic.Checked || (config.GetBool(CinematicFrameCore.CropEnabledKey) && cmbFrameMode.SelectedIndex!=1))
+                    limits.Add(UiText("不显示后置电影黑边", "Post-grain cinematic bars are omitted"));
+                if (duration<=0) limits.Add(UiText("时长未知，仅显示首帧", "Unknown duration: first frame only"));
+                if (limits.Count>0) AppendLog("[GPU Preview] "+string.Join(" / ",limits)+Environment.NewLine);
             }
             // Reuse the already-tested grain-preview seek policy: a random,
             // safe timestamp for long or very short clips alike.
@@ -298,7 +313,7 @@ namespace FilmGrainStudioPreview
                         "-f","rawvideo",frame};
                     if(!sdrPicture)ApplyExpandPreviewFilter(ffArgs,expandPreview);
                     string sdrFilter="",sdrDevice="";
-                    if(sdrPicture) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview);
+                    if(sdrPicture) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview,av1Plate?parity:"");
                     else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(ffArgs,media,width,height,parity);
                     else if(sdr601Preview && expandPreview==null) sdrFilter=ApplySdr601OrDefaultPreview(ffArgs,media,width,height,parity);
                     // Start both independent FFmpeg decoders before waiting for
@@ -403,7 +418,7 @@ namespace FilmGrainStudioPreview
                             "--film-focus-x",FilmBorderFramingCore.N(FilmBorderFramingCore.Parse(config.Get(FilmBorderFramingCore.FocusXKey),0.5,0,1)),
                             "--film-focus-y",FilmBorderFramingCore.N(FilmBorderFramingCore.Parse(config.Get(FilmBorderFramingCore.FocusYKey),0.5,0,1)),
                             "--film-zoom",FilmBorderFramingCore.N(FilmBorderFramingCore.Parse(config.Get(FilmBorderFramingCore.ZoomKey),1,1,3))});
-                        AddExpandPreviewArguments(args,expandPreview,expandPx,!sdrBorder);
+                        if (expandPx>0) AddExpandPreviewArguments(args,expandPreview,expandPx,!sdrPicture);
                     }
                     if (plateCycle>0) args.AddRange(new[]{"--plate-cycle",plateCycle.ToString("0.#########",CultureInfo.InvariantCulture)});
                     // grav1synth advances AV1 grain seeds per output frame. Use the
@@ -412,6 +427,11 @@ namespace FilmGrainStudioPreview
                     if (duration>0) args.AddRange(new[]{"--video",input,"--ffmpeg",ffmpeg,
                         "--duration",Math.Min(86400,duration).ToString("0.######",CultureInfo.InvariantCulture)});
                     if (media.IsHdr && hdrPreview) args.AddRange(new[]{"--source-color",hdrSignal});
+                    if (av1Plate && expandPx==0 && expandPreview!=null) {
+                        if (sdrFilter.Length==0) AddPicturePreviewArguments(args,expandPreview.Filter,expandPreview.Device);
+                        if (expandPreview.PlateFilter.Length!=0)
+                            args.AddRange(new[]{"--picture-plate-filter",expandPreview.PlateFilter});
+                    }
                     AddPicturePreviewArguments(args,sdrFilter,sdrDevice);
                     if (parity.Length>0) args.AddRange(new[]{"--deinterlace",parity});
                     string child = exe;
@@ -807,9 +827,9 @@ namespace FilmGrainStudioPreview
         // Reuse the production tone mapper, including its existing capability decision.
         // The native viewer already accepts these same picture arguments for every seek.
         private static string PrepareHdrSdrBorderPreview(List<string> args,string ffmpeg,string input,MediaProbeInfo media,
-            string tone,string settings,int width,int height,out string device,ExpandPreviewPlan expand=null)
+            string tone,string settings,int width,int height,out string device,ExpandPreviewPlan expand=null,string parity="")
         {
-            var hdr=SharedHdrPreprocessCore.BuildTunedToSdr(input,"-",media,tone,false,"",settings);
+            var hdr=SharedHdrPreprocessCore.BuildTunedToSdr(input,"-",media,tone,false,parity.Length==0?"":"bwdif=mode=send_frame:parity="+parity+":deint=all,",settings);
             string notice;
             var selected=SharedHdrPreprocessCore.SelectTunedAutomatic(ffmpeg,hdr,tone,out notice,settings:settings);
             return ApplyHdrSdrBorderPreviewPicture(args,selected,width,height,out device,expand);
@@ -987,6 +1007,44 @@ namespace FilmGrainStudioPreview
                 G04cLutCore.TryCanonicalCube(selectedLutPath,100,out cube);
         }
 
+        private bool TryAv1PlatePreviewPicture(MediaProbeInfo media,bool preserve,out ExpandPreviewPlan preview)
+        {
+            preview=null;
+            var state=PreprocessEnvironment();
+            CinematicFramePlan frame;
+            ResizePlan resize;
+            string reason;
+            if (!CinematicFrameCore.TryBuild(media,state,out frame,out reason) ||
+                !ResizeCore.TryBuild(media,state,frame,out resize,out reason,preserve)) {
+                FgsMessageBox.Show(this,reason);
+                return false;
+            }
+            if (!resize.Enabled && frame.Filter.Length==0) return true;
+            preview=new ExpandPreviewPlan {Width=frame.ActiveWidth,Height=frame.ActiveHeight};
+            SetPreviewGeometryFilter(preview,media,frame,resize,media.IsHdr&&!preserve);
+            return true;
+        }
+
+        private static void SetPreviewGeometryFilter(ExpandPreviewPlan plan,MediaProbeInfo media,
+            CinematicFramePlan frame,ResizePlan resize,bool toneMapped)
+        {
+            bool pc=media.ColorRange=="pc" || media.ColorRange=="jpeg";
+            string p10=toneMapped || !media.IsHdr
+                ? "format=yuv420p10le"
+                : "scale=in_range="+(pc?"full":"limited")+":out_range="+(pc?"full":"limited")+",format=yuv420p10le";
+            plan.Filter=resize.Prefix+p10+(frame.Filter.StartsWith(",crop=",StringComparison.Ordinal)?frame.Filter:"");
+            if (resize.Enabled) plan.Device=VulkanDevicePolicy.Spec("vk");
+            else if (frame.Filter.StartsWith(",crop=",StringComparison.Ordinal))
+                plan.PlateFilter="scale="+media.Width+":"+media.Height+":flags=bilinear,format=yuv420p10le"+frame.Filter;
+            if (media.IsInterlaced && !toneMapped)
+                plan.Filter=SharedHdrPreprocessCore.ResolveDeinterlaceParity("bwdif=mode=send_frame:parity=auto:deint=all,",media)+plan.Filter;
+            if (!media.IsHdr && CanSdr601OrDefaultPreview(media)) {
+                var displayArgs=new List<string>{"-vf",""};
+                plan.Filter+=","+ApplySdr601OrDefaultPreview(displayArgs,media,frame.ActiveWidth,frame.ActiveHeight,"");
+            } else if (!media.IsHdr && CanPcSdrPreview(media))
+                plan.Filter+=",scale=in_range=pc:out_range=tv,format=yuv420p10le,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+        }
+
         private bool TryExpandPreviewPlan(MediaProbeInfo media,out ExpandPreviewPlan preview,bool showError=true)
         {
             preview=null;
@@ -1016,7 +1074,8 @@ namespace FilmGrainStudioPreview
                 }
                 bool preserve;string policyError;
                 if(!TryGetHdrColorPreview(media,out preserve,out policyError))throw new ArgumentException(policyError);
-                if((media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer,preserve)&&
+                bool av1Plate=codec=="AV1"&&IsGrainEnabled()&&PlateGrainSelected();
+                if(!av1Plate&&(media.IsInterlaced || interpolating) && !FilmBorderEncodingCore.ExpandTemporalEligible(media,state,interpolating,supportedProducer,preserve)&&
                     (preserve||!HdrSdrAiPlateExpandPreviewEligible(media)))
                     throw new ArgumentException(UiText("HEVC NVENC 外扩：BT.709 TV SDR 支持无颗粒插帧或自动反交错，以及纯扫描颗粒搭配 SVP、NVEncC AI 或自动反交错。BT.601 TV SDR 支持无颗粒自动反交错。保留 PQ／HLG HDR（TV 范围）时，支持高位深 OpenSVPFlow 搭配纯扫描颗粒。",FilmBorderEncodingCore.TemporalExpandRequirement));
                 CinematicFramePlan frame;
@@ -1027,7 +1086,7 @@ namespace FilmGrainStudioPreview
                     throw new ArgumentException(reason);
                 FilmBorderChoice choice;
                 string choiceError;
-                var border=new FilmBorderEncodingCore.Plan { ExpandThickness=FilmBorderExpandCanvasCore.DefaultThickness };
+                var border=new FilmBorderEncodingCore.Plan { ExpandThickness=FilmBorderExpandCanvasCore.DefaultThickness, Av1Plate=av1Plate };
                 if(FilmBorderCatalogCore.TryResolve(appRoot,borderPreviewPendingMode ?? config.Get("FILM_BORDER_MODE"),out choice,out choiceError) &&
                     choice.Mode!=FilmBorderCatalogCore.Off)
                 {
@@ -1040,6 +1099,10 @@ namespace FilmGrainStudioPreview
                     throw new ArgumentException(UiText("处理后的画面超出 GPU 预览尺寸限制。","Processed picture exceeds GPU preview dimensions."));
                 preview=new ExpandPreviewPlan { Width=frame.ActiveWidth,Height=frame.ActiveHeight,
                     SarNum=border.ExpandSarNum,SarDen=border.ExpandSarDen };
+                if (av1Plate) {
+                    SetPreviewGeometryFilter(preview,media,frame,resize,media.IsHdr&&!preserve);
+                    return true;
+                }
                 if(resize.Enabled || frame.Filter.Length!=0)
                     preview.Filter=resize.Prefix+"format=yuv420p10le"+frame.Filter;
                 if(sdr601)
@@ -1060,7 +1123,7 @@ namespace FilmGrainStudioPreview
                     if(G04cLutCore.RangeCode(media)=="pc")
                         preview.Filter+=",scale=in_range=pc:out_range=tv,format=yuv420p10le,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
                 }
-                if(media.IsInterlaced)
+                if(media.IsInterlaced && !(av1Plate&&media.IsHdr&&!preserve))
                 {
                     // Still-frame preview and seek share the same existing single-frame BWDIF.
                     if(preview.Filter.Length==0)preview.Filter="format=yuv420p10le";
