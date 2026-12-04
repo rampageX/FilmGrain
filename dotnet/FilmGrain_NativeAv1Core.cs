@@ -117,7 +117,7 @@ namespace FilmGrainStudioPreview
             if (plateGrain) {
                 reason=PlateRejection(info,caps,state);
                 if(reason.Length!=0)return false;
-                if(interpolate||deinterlace||resize.Enabled||frame.Filter.Length!=0||filmBorder!=null||colorFilter.Length!=0||resizeBars.Length!=0) { reason="AV1 Grain Plate: additional picture processing is not enabled in this first route";return false; }
+                if(interpolate||deinterlace||resize.Enabled||frame.Filter.Length!=0||colorFilter.Length!=0||resizeBars.Length!=0) { reason="AV1 Grain Plate: additional picture processing is not enabled in this first route";return false; }
                 plateInput=Get(state,"FG_HEVC_GRAIN_PATH");
                 if(!File.Exists(plateInput)){reason="selected Grain Plate is missing: "+plateInput;return false;}
                 plateStrength=GrainControlCore.PlatePercent(state);
@@ -433,7 +433,8 @@ namespace FilmGrainStudioPreview
             bool av1DigitalGpuBorder=digitalDirect && !interpolate && !deinterlace &&
                 string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) &&
                 DigitalGpuBorderGeometry(info,frame,resize,filmBorder);
-            bool av1S4GpuBorder=av1DigitalGpuBorder || (av1GpuLut&&filmBorder!=null) || (filmBorder!=null && caps!=null && caps.Ready && caps.Av1Available && caps.VulkanP010CudaHevcAvailable &&
+            bool av1PlateGpuBorder=plateGrain&&filmBorder!=null;
+            bool av1S4GpuBorder=av1PlateGpuBorder || av1DigitalGpuBorder || (av1GpuLut&&filmBorder!=null) || (filmBorder!=null && caps!=null && caps.Ready && caps.Av1Available && caps.VulkanP010CudaHevcAvailable &&
                 !hdrToSdr && !interpolate && !deinterlace && !info.IsInterlaced && !resize.Enabled && frame.Filter.Length==0 &&
                 preprocessing.Length==0 && colorFilter.Length==0 && string.IsNullOrEmpty(lutCompatName) && string.IsNullOrEmpty(subtitleFilter) &&
                 (!grainEnabled || metadataGrain) &&
@@ -443,19 +444,21 @@ namespace FilmGrainStudioPreview
             if(av1S4GpuBorder && filmBorder.ExpandGeometry==null &&
                 (string.IsNullOrEmpty(filmBorder.GpuRaw) || !File.Exists(filmBorder.GpuRaw) || new FileInfo(filmBorder.GpuRaw).Length!=1920L*1080*4))
                 av1S4GpuBorder=false;
+            if(av1PlateGpuBorder&&!av1S4GpuBorder){TryDelete(lutCompatPath);reason="AV1 Grain Plate requires a compatible GPU border texture";return false;}
             if(av1S4GpuBorder)
             {
-                filmBorder.GpuInputIndex=1;
+                filmBorder.GpuInputIndex=av1PlateGpuBorder?2:1;
                 bool fractionalClock=Math.Abs(sourceFps-Math.Round(sourceFps))>0.001 ||
                     Math.Abs(outputFps-Math.Round(outputFps))>0.001;
                 // R17d source-PTS clocking avoids a fractional-CFR EOF frame when
                 // the 1 ms source time base meets the looping raw RGBA texture.
-                filmBorder.GpuClockGated=filmBorder.ExpandGeometry==null&&!fractionalClock&&!av1GpuLut&&!av1DigitalGpuBorder;
-                filmBorder.GpuSourceClockTexture=filmBorder.ExpandGeometry==null&&(fractionalClock||av1GpuLut||av1DigitalGpuBorder);
+                filmBorder.GpuClockGated=filmBorder.ExpandGeometry==null&&!fractionalClock&&!av1GpuLut&&!av1DigitalGpuBorder&&!av1PlateGpuBorder;
+                filmBorder.GpuSourceClockTexture=filmBorder.ExpandGeometry==null&&(fractionalClock||av1GpuLut||av1DigitalGpuBorder||av1PlateGpuBorder);
                 filmBorder.GpuSdr=!hdrPreserve;
                 filmBorder.GpuH264=false;
                 filmBorder.GpuUseLegacy4k=false;
                 filmBorder.ExpandGpu=filmBorder.ExpandGeometry!=null;
+                if(av1PlateGpuBorder)filmBorder.ExpandIndependentClock=filmBorder.ExpandGpu&&filmBorder.Dynamic;
                 FilmBorderEncodingCore.ConfigureGpuGeometry(filmBorder,frame,av1GpuLut&&resize.Enabled,false);
             }
             var borderTemporary=new List<string>();
@@ -469,7 +472,9 @@ namespace FilmGrainStudioPreview
                         string signal=hdrPreserve
                             ? "setparams=range=limited:color_primaries=bt2020:color_trc="+info.ColorTransfer+":colorspace=bt2020nc,"
                             : "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
-                        if(av1DigitalGpuBorder)
+                        if(av1PlateGpuBorder)
+                            filterGraph=PlateBorderPicture(filterGraph,filmBorder,av1GpuLut);
+                        else if(av1DigitalGpuBorder)
                             filterGraph=DigitalGpuBorderPicture(info,digitalHookName,filmBorder.ExpandGeometry==null);
                         else if(!av1GpuLut)
                         {
@@ -802,7 +807,10 @@ namespace FilmGrainStudioPreview
             if(info==null||!info.HasVideo||info.IsInterlaced)return "AV1 Grain Plate requires ordinary non-interlaced pictures";
             if(info.IsHdr&&(!G06cHdrCore.SourceEligible(info)||HdrColorProcessingCore.NvencToSdr(info,state)))return "AV1 Grain Plate HDR requires supported PQ/HLG BT.2020 Preserve signal; HDR to SDR not admitted on this route";
             if(info.Width<8||info.Height<8||((info.Width|info.Height)&1)!=0||ParseDuration(info.Duration)<=0)return "AV1 Grain Plate requires valid even dimensions and a known duration";
-            if(Get(state,"FG_SVP_INTERPOLATE")=="1"||ResizeCore.Enabled(state)||PreprocessingCore.Enabled(state)||Get(state,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive||Get(state,"FG_SUBTITLE")=="1"||Get(state,"FG_CINEMATIC_FRAME")=="1"||(Get(state,"FG_FILM_BORDER_MODE")!=""&&Get(state,"FG_FILM_BORDER_MODE")!="OFF"))return "AV1 Grain Plate: additional geometry, temporal, grade or subtitle effects are not enabled on this route";
+            if(Get(state,"FG_SVP_INTERPOLATE")=="1"||ResizeCore.Enabled(state)||PreprocessingCore.Enabled(state)||Get(state,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive||Get(state,"FG_SUBTITLE")=="1"||Get(state,"FG_CINEMATIC_FRAME")=="1")return "AV1 Grain Plate: additional geometry, temporal, grade or subtitle effects are not enabled on this route";
+            if(Get(state,"FG_FILM_BORDER_MODE")!=""&&Get(state,"FG_FILM_BORDER_MODE")!="OFF"&&
+                (info.IsHdr?info.ColorRange!="tv":!FilmBorderEncodingCore.SdrSubtitleSignal(info)))
+                return "AV1 Grain Plate GPU border requires effective BT.709 TV or BT.2020 PQ/HLG TV signal";
             if(Get(state,"FG_LUT_PATH")!=""){
                 string why=NormalizedLutRejection(info,caps,state);
                 if(why.Length!=0)return "AV1 Grain Plate LUT: "+why;
@@ -820,6 +828,26 @@ namespace FilmGrainStudioPreview
         {
             string grain="[1:v:0]fps="+fps+",format=p010le,setpts=PTS-STARTPTS,hwupload"+(scale?",scale_vulkan=w="+info.Width.ToString(CultureInfo.InvariantCulture)+":h="+info.Height.ToString(CultureInfo.InvariantCulture)+":scaler=bilinear":"")+"[grainvk]";
             return picture+"[basevk];"+grain+";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity="+(strength/100.0).ToString("0.00",CultureInfo.InvariantCulture)+SharedGrainCore.PlatePtsGuard+(direct?G04cLutCore.Direct:G04cLutCore.Download)+"[vout]";
+        }
+        private static string PlateBorderPicture(string graph,FilmBorderEncodingCore.Plan border,bool normalizedLut)
+        {
+            const string end=",hwupload=derive_device=cuda[vout]";
+            if(!graph.EndsWith(end,StringComparison.Ordinal))throw new InvalidOperationException("AV1 Plate CUDA boundary differs.");
+            graph=graph.Substring(0,graph.Length-end.Length)+"[fgsfilm_gpu_video]";
+            int at=graph.IndexOf("[basevk];",StringComparison.Ordinal);
+            if(at<0)throw new InvalidOperationException("AV1 Plate base picture boundary differs.");
+            string picture=graph.Substring(0,at+8),tail=graph.Substring(at+8);
+            if(border.ExpandIndependentClock)
+                picture=FilmBorderExpandCanvasCore.SplitIndependentClock(picture,normalizedLut);
+            else if(border.GpuSourceClockTexture)
+            {
+                const string upload=",hwupload";
+                int pos=picture.IndexOf(upload,StringComparison.Ordinal);
+                if(pos<0||pos!=picture.LastIndexOf(upload,StringComparison.Ordinal))
+                    throw new InvalidOperationException("AV1 Plate source upload boundary differs.");
+                picture=picture.Substring(0,pos)+",split=2[fgsfilm_plate_src][fgsfilm_clock_src];[fgsfilm_plate_src]"+picture.Substring(pos);
+            }
+            return picture+tail;
         }
         private static string PlateSignalValue(string value){return string.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified"?"bt709":value;}
         private static string[] PlateColorArgs(MediaProbeInfo info)

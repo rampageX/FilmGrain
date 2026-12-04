@@ -38,6 +38,7 @@ DIGITAL_EXPAND_GROUPS = (("sdr", ("r18-s4-sdr-expand-digital",)),)
 DIGITAL_OVERLAY_GROUPS = (("sdr", ("r18-s4-sdr-overlay-digital",)),)
 PLATE_GROUPS = (("sdr", ("r18-av1-plate",)),)
 PLATE_LUT_GROUPS = (("sdr", ("r18-av1-plate-lut",)),)
+PLATE_BORDER_GROUPS = (("sdr", ("r18-av1-plate-overlay",)), ("pq", ("r18-av1-plate-pq-expand-lut",)))
 PLATE_HDR_GROUPS = (("pq", ("r18-av1-plate-pq-lut",)), ("hlg", ("r18-av1-plate-hlg",)))
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
@@ -53,6 +54,9 @@ def signal(v,kind):
 def check_name(route,name):
     stem=Path(name).stem
     if route.startswith("r18-av1-plate"):
+        if route in ("r18-av1-plate-overlay","r18-av1-plate-pq-expand-lut"):
+            if "_FILMCLASSIC35" not in stem or ("_EXPNAT" in stem)!=("expand" in route):raise ValueError("AV1 Plate border name differs")
+            stem=stem.split("_FILMCLASSIC35",1)[0]
         if "_AV1_" not in stem or "_FG_" not in stem or (not stem.endswith("_STR80") if not route.endswith("-lut") else not ("_STR80_LUT_" in stem and stem.endswith("_75_G"))) or "_GS_" in stem or Path(name).suffix.lower()!=".mkv":
             raise ValueError("unexpected AV1 Plate output name: "+name)
         return
@@ -87,7 +91,8 @@ def validate(route,kind,before,after,sp,dp,name,log):
         want={k:(a.get(k) if a.get(k) not in missing else "bt709") for k in ("color_space","color_primaries","color_transfer")}
         want["color_range"]=sm.sdr_grade_range(a) if kind=="sdr" else a["color_range"]
         if any(b.get(k)!=v for k,v in want.items()):raise ValueError("output color signal differs: "+str(want))
-        if (a["width"],a["height"])!=(b["width"],b["height"]) or (sm.known_sar(a) or 1)!=(sm.known_sar(b) or 1):raise ValueError("output geometry/SAR differs")
+        expected=geometry(a,False) if "expand" in route else (a["width"],a["height"])
+        if expected!=(b["width"],b["height"]) or (sm.known_sar(a) or 1 if "expand" in route or not route.endswith("overlay") else 1)!=(sm.known_sar(b) or 1):raise ValueError("output geometry/SAR differs")
         if int(a["nb_read_frames"])!=int(b["nb_read_frames"]):raise ValueError("decoded frame count changed")
         if kind=="pq" and a.get("codec_name")=="hevc" and ("source-proven HDR OBU stream" not in log or "[NVENC HDR10] 已读取实际源静态信息" not in log):
             raise ValueError("source-proven HDR10 OBU execution evidence missing")
@@ -153,6 +158,8 @@ def self_test():
     check_name("r18-av1-plate-lut","input_AV1_FAST_VBR20000_FG_Kodak_STR80_LUT_Reference_75_G.mkv")
     check_name("r18-av1-plate-pq-lut","input_AV1_FAST_VBR20000_FG_Kodak_STR80_LUT_Reference_75_G.mkv")
     check_name("r18-av1-plate-hlg","input_AV1_FAST_VBR20000_FG_Kodak_STR80.mkv")
+    check_name("r18-av1-plate-overlay","input_AV1_FAST_VBR20000_FG_Kodak_STR80_FILMCLASSIC35D.mkv")
+    check_name("r18-av1-plate-pq-expand-lut","input_AV1_FAST_VBR20000_FG_Kodak_STR80_LUT_Reference_75_G_FILMCLASSIC35D_EXPNAT.mkv")
     for bad in ("input_AV1_FAST_FG_Kodak_STR80_SUB.mp4","input_AV1_FAST_GS_Kodak_STR80.mkv"):
         try:check_name("r18-av1-plate",bad)
         except ValueError:pass
@@ -198,12 +205,13 @@ def main():
     p.add_argument("--av1-plate-lut",action="store_true")
     p.add_argument("--av1-plate-hdr",action="store_true")
     p.add_argument("--av1-plate-pq-retry",action="store_true")
+    p.add_argument("--av1-plate-border",action="store_true")
     p.add_argument("--lut",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if a.s4_pq_overlay_only and not a.s4_gpu_only:p.error("--s4-pq-overlay-only requires --s4-gpu-only")
-    if a.av1_plate_lut or a.av1_plate_hdr:a.av1_plate=True
-    groups=PLATE_HDR_GROUPS[:1] if a.av1_plate_pq_retry else PLATE_HDR_GROUPS if a.av1_plate_hdr else PLATE_LUT_GROUPS if a.av1_plate_lut else PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
+    if a.av1_plate_lut or a.av1_plate_hdr or a.av1_plate_border:a.av1_plate=True
+    groups=PLATE_BORDER_GROUPS if a.av1_plate_border else PLATE_HDR_GROUPS[:1] if a.av1_plate_pq_retry else PLATE_HDR_GROUPS if a.av1_plate_hdr else PLATE_LUT_GROUPS if a.av1_plate_lut else PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
     source_clip.s4_gpu_only=a.s4_gpu_only or a.av1_digital_expand or a.av1_digital_overlay
     source_clip.av1_plate=a.av1_plate
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("runtime paths required")
@@ -230,9 +238,9 @@ def main():
         if a.av1_plate:
             if not a.plate:raise ValueError("Grain Plate not supplied")
             a.plate=a.plate.resolve(strict=True)
-            summary["mode"]="AV1 NVENC HDR Preserve Grain Plate" if a.av1_plate_hdr else "AV1 NVENC Grain Plate + GPU LUT" if a.av1_plate_lut else "AV1 NVENC Grain Plate"
+            summary["mode"]="AV1 NVENC Grain Plate + GPU film border" if a.av1_plate_border else "AV1 NVENC HDR Preserve Grain Plate" if a.av1_plate_hdr else "AV1 NVENC Grain Plate + GPU LUT" if a.av1_plate_lut else "AV1 NVENC Grain Plate"
             summary["plate"]=str(a.plate);summary["hashes"]["plate"]=rb.sha256(a.plate)
-            if a.av1_plate_lut or a.av1_plate_hdr:
+            if a.av1_plate_lut or a.av1_plate_hdr or a.av1_plate_border:
                 if not a.lut:raise ValueError("reference LUT not supplied")
                 a.lut=a.lut.resolve(strict=True);summary["hashes"]["lut"]=rb.sha256(a.lut)
         sources={};errors={}
@@ -276,7 +284,7 @@ def main():
                     row["media"]=validate(route,kind,before,after,sp,dp,output.name,log)
                     row["grain_headers"]=grain_headers(output,ffmpeg,case,route.endswith("-native"))
                     row["automatic"]="PASS"
-                    row["visual"]=review_output(route+(" (check scanned grain, color, motion and sync)" if a.av1_plate else " (check border geometry, signal, grain, motion and sync)"),output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
+                    row["visual"]=review_output(route+(" (check scanned grain, border geometry, color, motion and sync)" if a.av1_plate_border else " (check scanned grain, color, motion and sync)" if a.av1_plate else " (check border geometry, signal, grain, motion and sync)"),output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
                     row["status"]="PASS" if row["visual"]=="PASS" else "FAIL"
                 except KeyboardInterrupt:cancel.set();row["reason"]="cancelled"
                 except Exception as exc:row["reason"]=repr(exc)

@@ -92,6 +92,21 @@ public static class Av1PlateAudit {
                 }
             }
             }
+            Set(m,"ColorTransfer","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");Set(m,"ColorRange","tv");
+            Set(m,"FieldOrder","");Set(m,"AvgFrameRate","24000/1001");
+            foreach(bool expand in new[]{false,true}){
+                s["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";s["FG_FILM_BORDER_EXPAND_PX"]=expand?"48":"0";
+                if(expand){Set(m,"ColorTransfer","smpte2084");Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");s["FG_LUT_PATH"]=cube;}else s.Remove("FG_LUT_PATH");
+                p=new object[]{root,input,m,s,c,null,""};
+                Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"Plate border prepare "+p[6]);
+                req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+                Must(graph.Contains("[1:v:0]")&&graph.Contains("[2:v:0]")&&graph.Contains("blend_vulkan")&&graph.Contains("prev_selected_pts")&&graph.Contains("[fgsfilm_gpu_video]")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload"),"Plate border GPU graph "+graph);
+                Must(graph.Contains(expand?",split=2[basevk][fgsclock]":"[fgsfilm_clock_src]")&&graph.IndexOf("blend_vulkan",StringComparison.Ordinal)<graph.IndexOf("[fgsfilm_gpu_video]",StringComparison.Ordinal),"independent source clock");
+                files=(IList<string>)Read(req,"OutputFiles");Must(files[0].Contains("_STR80")&&files[0].Contains("_FILMCLASSIC35")&&(files[0].Contains("_EXPNAT")==expand),"Plate border name");
+                T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            }
+            s["FG_FILM_BORDER_MODE"]="OFF";s["FG_FILM_BORDER_EXPAND_PX"]="0";
+            Set(m,"ColorTransfer","arib-std-b67");
             Set(m,"FieldOrder","tt");
             Must((string)gate.Invoke(null,new[]{m,c,s})!="","explicit interlaced field order rejected");
             Set(m,"FieldOrder","progressive");
