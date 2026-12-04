@@ -71,19 +71,19 @@ internal static class UIStartupSmoke {
    lines.Add("PASS T600/RTX4080 AV1 backend defaults, common recommended Film Preset/title, shared selection, isolated HEVC choice, saved SVT plate restoration");
    // Old presets store 3 as NVEncC FRUC and 4 as NVEncC AI.
    var interpolationMode=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(form);
-   if(interpolationMode.Items.Count!=4 || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().Contains("AI") || !interpolationMode.Items[3].ToString().Contains("FRUC"))throw new Exception("NVEncC display order is incorrect");
+   if(interpolationMode.Items.Count!=5 || interpolationMode.Items[4].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().Contains("AI") || !interpolationMode.Items[3].ToString().Contains("FRUC"))throw new Exception("NVEncC display order is incorrect");
    var interpolationCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
    var map=interpolationCore.GetMethod("StoredIndex",BindingFlags.Static|BindingFlags.NonPublic);
    var engine=interpolationCore.GetMethod("Engine",BindingFlags.Static|BindingFlags.NonPublic);
-   for(int display=2;display<=3;display++) {
+   for(int display=2;display<=4;display++) {
     int stored=(int)map.Invoke(null,new object[]{display});
-    string expected=display==2?"NVENC_AI":"NVENC_FRUC";
+    string expected=display==2?"NVENC_AI":display==3?"NVENC_FRUC":"ECHOFG";
     if((string)engine.Invoke(null,new object[]{stored})!=expected)throw new Exception("Display engine mapping is incorrect");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=display;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     object editor=type.GetMethod("CaptureFileEditor",flags).Invoke(form,null);
     var controls=(Dictionary<string,string>)editor.GetType().GetField("Controls",flags).GetValue(editor);
-    if(controls["cmbInterpolationMode"]!=(display==2?"4":"3"))throw new Exception("Stored preset index changed meaning");
+    if(controls["cmbInterpolationMode"]!=(display==2?"4":display==3?"3":"5"))throw new Exception("Stored preset index changed meaning");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=0;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{editor,false});
@@ -128,6 +128,7 @@ internal static class UIStartupSmoke {
     CheckAdvanced(form,type,flags,lines,true,true,theme);
    }
    CheckSvpQuick(form,type,flags,lines);
+   CheckEchoQuick(form,type,flags,lines);
    CheckTrueHdr(form,type,flags,lines);
    CheckToolStatusDetails(form,type,flags,lines);
    CheckAqCapabilities(form,type,flags,lines);
@@ -166,6 +167,35 @@ internal static class UIStartupSmoke {
   }finally{if(form!=null){form.Close();form.Dispose();}}
  }
 
+ private static void CheckEchoQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
+  Exception failure=null;bool inspected=false;
+  using(var timer=new Timer{Interval=150}){
+   timer.Tick+=delegate{
+    Form dialog=null;
+    foreach(Form candidate in Application.OpenForms)if(candidate.Name=="PROCESSING_QUICK_DIALOG"){dialog=candidate;break;}
+    if(dialog==null)return;
+    timer.Stop();
+    try{
+     var scene=(NumericUpDown)dialog.Controls.Find("ECHO_SCENE_THRESHOLD",true)[0];
+     var scale=(ComboBox)dialog.Controls.Find("ECHO_SYNTH_SCALE",true)[0];
+     if(!scene.Visible||!scale.Visible||scene.Value!=10||scale.SelectedIndex!=0||scale.Items.Count!=2)throw new Exception("EchoFG defaults or layout");
+     scene.Value=12.5m;scale.SelectedIndex=1;inspected=true;
+     ((Button)dialog.Controls.Find("PROCESSING_QUICK_OK",false)[0]).PerformClick();
+     if(dialog.DialogResult!=DialogResult.OK)throw new Exception("EchoFG save failed");
+    }catch(Exception ex){failure=ex;}
+    finally{if(dialog.DialogResult!=DialogResult.OK){dialog.DialogResult=DialogResult.Cancel;dialog.Close();}}
+   };
+   timer.Start();
+   type.GetMethod("ShowAdvancedSettingsDialog",flags,null,new[]{typeof(int),typeof(string)},null).Invoke(main,new object[]{3,"ECHOFG"});
+  }
+  if(failure!=null||!inspected)throw new Exception("EchoFG quick settings regression",failure);
+  object cfg=type.GetField("config",flags).GetValue(main);
+  var get=cfg.GetType().GetMethod("Get",flags);
+  if(decimal.Parse((string)get.Invoke(cfg,new object[]{"ECHO_SCENE_THRESHOLD"}),System.Globalization.CultureInfo.InvariantCulture)!=12.5m||(string)get.Invoke(cfg,new object[]{"ECHO_SYNTH_SCALE"})!="4"||(string)get.Invoke(cfg,new object[]{"SVP_PRESET"})!="SMOOTH")throw new Exception("EchoFG persistence or SVP isolation failed");
+  var save=cfg.GetType().GetMethod("SaveValue",flags);
+  save.Invoke(cfg,new object[]{"ECHO_SCENE_THRESHOLD","10"});save.Invoke(cfg,new object[]{"ECHO_SYNTH_SCALE","2"});
+  lines.Add("PASS EchoFG quick settings and independent persistence");
+ }
  private static void CheckSvpQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   Exception failure=null;bool inspected=false;
   using(var timer=new Timer{Interval=150}) {
