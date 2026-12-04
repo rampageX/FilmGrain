@@ -278,7 +278,16 @@ namespace FilmGrainStudioPreview
             }
             else if (av1)
             {
-                if (grainMode == 3)
+                if (grainMode == 5)
+                {
+                    state["FG_GRAIN_ENGINE"]="PLATE";
+                    state["FG_GRAIN_ROOT"]=snapshot.GrainRoot;
+                    state["FG_HEVC_GRAIN_PATH"]=snapshot.GrainPlatePath;
+                    state["FG_HEVC_GRAIN_TAG"]=MakeGrainTag(snapshot.GrainPlatePath);
+                    state["FG_HEVC_STRENGTH_SEL"]=(snapshot.ScannedGrainStrengthIndex+1).ToString(CultureInfo.InvariantCulture);
+                    state["FG_GRAIN_PLATE_STRENGTH"]=snapshot.ScannedGrainStrengthPercent.ToString(CultureInfo.InvariantCulture);
+                }
+                else if (grainMode == 3)
                 {
                     state["FG_GRAIN_ENGINE"] = "PROCEDURAL";
                     state["FG_PROC_STRENGTH"] = snapshot.ProceduralStrength.ToString(CultureInfo.InvariantCulture);
@@ -740,7 +749,7 @@ namespace FilmGrainStudioPreview
     {
         private static readonly int[] DisplayToStored={3,4,1,5,0,2};
         // Cross-backend conversion uses semantic IDs, never presentation positions.
-        internal static int FromAv1(int stored) { return new[]{3,4,5,0,2}[stored]; }
+        internal static int FromAv1(int stored) { return new[]{3,4,5,0,2,1}[stored]; }
         internal static int ToAv1(int stored) { return new[]{3,5,4,0,1,2}[stored]; }
         // The pixel-only menu swaps Scan and Digital; applying twice restores the stored ID.
         internal static int PixelIndex(int index) { return new[]{1,0,2}[index]; }

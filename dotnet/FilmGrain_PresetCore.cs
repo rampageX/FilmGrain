@@ -136,7 +136,7 @@ namespace FilmGrainStudioPreview
                 if(k.StartsWith("selected")){ValidateResource(v);if(v!=""){string kind=k=="selectedLutPath"?"lut":k=="selectedAv1GrainTable"?"table":"plate";Require(v.StartsWith(kind+":",StringComparison.Ordinal)||v.StartsWith("external:",StringComparison.Ordinal),"资源类型不匹配: "+k);string ext=Path.GetExtension(v).ToLowerInvariant();Require(kind=="lut"?ext==".cube":kind=="table"?ext==".tbl"||ext==".txt":ext==".mov","不支持的资源扩展名: "+k);}continue;}
                 if(Contains("ordinaryGrainEnabled av1ChromaEnabled colorCorrectionEnabled colorBlackWhite",k)){Choice(v,"True False",k);continue;}
                 if(k.StartsWith("color")){Number(v,k=="colorContrast"?-2:k=="colorBrightness"?-1:k=="colorGamma"?.01:0,k=="colorBrightness"?1:k=="colorContrast"?2:3,k);continue;}
-                int max=k=="av1IsoValue"?1000000:k=="av1FormatIndex"?4:k=="av1StockIndex"||k=="fgsimPresetIndex"?3:k=="av1GrainModeIndex"?4:k=="pixelGrainModeIndex"?5:100;
+                int max=k=="av1IsoValue"?1000000:k=="av1FormatIndex"?4:k=="av1StockIndex"||k=="fgsimPresetIndex"?3:k=="av1GrainModeIndex"?5:k=="pixelGrainModeIndex"?5:100;
                 Integer(v,k=="av1IsoValue"||k=="scannedGrainStrengthPercent"?1:k=="proceduralStrength"?10:0,max,k);
             }
             foreach(string key in Controls.Split(' '))Require(p.Controls.ContainsKey(key),"缺少控件字段: "+key);
@@ -212,7 +212,7 @@ namespace FilmGrainStudioPreview
             if(p.Controls["chkInterpolation"]=="1")effects.Add((NvencInterpolationCore.Label(NvencInterpolationCore.Engine(int.Parse(p.Controls["cmbInterpolationMode"]))))+" → "+p.Controls["cmbInterpolationFps"]+" fps");
             if(p.Controls["chkGrainEnabled"]=="1"){
                 int index=int.Parse(p.Fields[c==0||c==4?"av1GrainModeIndex":"pixelGrainModeIndex"],CultureInfo.InvariantCulture);
-                string[] names=c==0||c==4?new[]{"胶片合成颗粒","ISO 颗粒","颗粒表","Digital Grain","FGSIM"}:new[]{"Digital Grain","扫描颗粒","FGSIM","胶片合成颗粒","ISO 颗粒","颗粒表"};effects.Add(names[index]);
+                string[] names=c==0||c==4?new[]{"胶片合成颗粒","ISO 颗粒","颗粒表","Digital Grain","FGSIM","扫描颗粒"}:new[]{"Digital Grain","扫描颗粒","FGSIM","胶片合成颗粒","ISO 颗粒","颗粒表"};effects.Add(names[index]);
             }
             if(effects.Count>0)lines.Add(string.Join(" · ",effects.ToArray()));
             string hdr=p.Config["HDR_POLICY"],audio=p.Config["AUDIO_MODE"];
@@ -315,7 +315,7 @@ namespace FilmGrainStudioPreview
             if(p.Controls["chkGrainEnabled"]=="1"){
                 bool av1=codec==0||codec==4;int mode=int.Parse(p.Fields[av1?"av1GrainModeIndex":"pixelGrainModeIndex"]);
                 if(codec==2&&p.Config.ContainsKey("CPU_CODEC")&&p.Config["CPU_CODEC"]=="SVT"&&mode>=3){av1=true;mode-=3;}
-                s.AppendLine("颗粒类型："+(av1?new[]{"胶片","ISO","颗粒表","Digital Grain","FGSIM"}:new[]{"Digital Grain","扫描颗粒","FGSIM"})[mode]);
+                s.AppendLine("颗粒类型："+(av1?new[]{"胶片","ISO","颗粒表","Digital Grain","FGSIM","扫描颗粒"}:new[]{"Digital Grain","扫描颗粒","FGSIM"})[mode]);
                 var keys=new List<string>();
                 if(av1&&mode==0){s.AppendLine("颗粒画幅："+new[]{"Classic35","Modern35","16mm","Super8","MaxMid"}[int.Parse(p.Fields["av1FormatIndex"])]);s.AppendLine("胶片："+new[]{"Eterna250D","Eterna500T","Vision3 250D","Vision3 200T"}[int.Parse(p.Fields["av1StockIndex"])]);}
                 if(av1&&mode==1)keys.Add("av1IsoValue");
@@ -323,7 +323,7 @@ namespace FilmGrainStudioPreview
                 if(av1&&mode==2)keys.Add("selectedAv1GrainTable");
                 if(mode==(av1?3:0))keys.Add("proceduralStrength");
                 if(mode==(av1?4:2))s.AppendLine("FGSIM："+new[]{"light","normal","medium","heavy"}[int.Parse(p.Fields["fgsimPresetIndex"])]);
-                if(!av1&&mode==1){keys.Add("selectedGrainPlatePath");keys.Add("scannedGrainStrengthPercent");}
+                if((av1&&mode==5)||(!av1&&mode==1)){keys.Add("selectedGrainPlatePath");keys.Add("scannedGrainStrengthPercent");}
                 foreach(string k in keys)s.AppendLine(Label(k)+" = "+p.Fields[k]);
             }
             bool interp=p.Controls["chkInterpolation"]=="1";
@@ -364,7 +364,7 @@ namespace FilmGrainStudioPreview
             case "AUDIO_BITRATE":return "音频码率";case "selectedLutPath":return "LUT 资源";case "selectedGrainPlatePath":return "扫描颗粒资源";case "selectedAv1GrainTable":return "AV1 颗粒表资源";
             default:
                 var labels=new Dictionary<string,string> {
-                    {"ordinaryGrainEnabled","颗粒总开关"},{"av1GrainModeIndex","AV1 颗粒类型 [0 胶片 / 1 ISO / 2 表 / 3 Digital / 4 FGSIM]"},
+                    {"ordinaryGrainEnabled","颗粒总开关"},{"av1GrainModeIndex","AV1 颗粒类型 [0 胶片 / 1 ISO / 2 表 / 3 Digital / 4 FGSIM / 5 扫描]"},
                     {"pixelGrainModeIndex","CPU/像素颗粒类型 [0 Digital / 1 扫描 / 2 FGSIM / SVT: 3 胶片 / 4 ISO / 5 表]"},{"av1FormatIndex","颗粒画幅 [0 Classic35 / 1 Modern35 / 2 16mm / 3 Super8 / 4 MaxMid]"},
                     {"av1StockIndex","胶片 [0 Eterna250D / 1 Eterna500T / 2 Vision3 250D / 3 Vision3 200T]"},{"av1IsoValue","ISO"},{"av1ChromaEnabled","彩色颗粒"},
                     {"proceduralStrength","Digital Grain 强度"},{"fgsimPresetIndex","FGSIM [0 light / 1 normal / 2 medium / 3 heavy]"},{"scannedGrainStrengthPercent","扫描颗粒强度 (%)"},

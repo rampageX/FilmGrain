@@ -177,7 +177,7 @@ namespace FilmGrainStudioPreview
             string pixelMode = fgsimMode ? "FGSIM" : digitalMode ? "DIGITAL" : "";
             bool grainInitiallyEnabled = IsGrainEnabled();
             // The stored pixel mode ID for Grain Plate is 1 (also on SVT-AV1).
-            bool plateMode = IsGrainEnabled() && !ParameterGrainSelected() && CurrentGrainMode() == 1;
+            bool plateMode = IsGrainEnabled() && PlateGrainSelected();
             bool embeddedPreview = !filmBorder && (plateMode || (!newPixelMode && media.IsHdr)) && typeof(MainForm).Assembly.GetManifestResourceInfo(HdrGpuPreviewResource)!=null;
             if (exe.Length == 0 && !embeddedPreview) {
                 FgsMessageBox.Show(this,UiText("未找到独立 GPU 预览程序。请将 fgs_gpu_preview.exe 放在 FGS\\GpuAdvancedPreview 目录，或设置 FGS_GPU_PREVIEW_EXE 环境变量。",

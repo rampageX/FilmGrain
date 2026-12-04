@@ -2007,7 +2007,7 @@ namespace FilmGrainStudioPreview
 
         }
 
-        private static string ResolvePlateTag(string plate, string fallback)
+        internal static string ResolvePlateTag(string plate, string fallback)
 
         {
 

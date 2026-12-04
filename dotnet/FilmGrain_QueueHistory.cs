@@ -180,7 +180,7 @@ namespace FilmGrainStudioPreview
             }
             if (SharedGrainCore.IsEnabled(state)) {
                 string engine = Get(state,"FG_GRAIN_ENGINE","NATIVE");
-                parts.Add("颗粒 " + (engine == "PROCEDURAL" ? "数字 / 强度 " + Get(state,"FG_PROC_STRENGTH") : engine == "FGSIM" ? "FGSIM / " + Get(state,"FG_FGSIM_PRESET") : engine) + (Get(state,"FG_MODE") == "AV1" && engine == "NATIVE" ? " / " + Get(state,"FG_AV1_GRAIN_MODE") + " / " + Get(state,"FG_AV1_GRAIN_STRENGTH","100") + "%" : engine == "NATIVE" ? " / " + Path.GetFileName(Get(state,"FG_HEVC_GRAIN_PATH")) + " / " + Get(state,"FG_GRAIN_PLATE_STRENGTH","100") + "%" : ""));
+                parts.Add("颗粒 " + (engine == "PROCEDURAL" ? "数字 / 强度 " + Get(state,"FG_PROC_STRENGTH") : engine == "FGSIM" ? "FGSIM / " + Get(state,"FG_FGSIM_PRESET") : engine) + (Get(state,"FG_MODE") == "AV1" && engine == "NATIVE" ? " / " + Get(state,"FG_AV1_GRAIN_MODE") + " / " + Get(state,"FG_AV1_GRAIN_STRENGTH","100") + "%" : (engine == "NATIVE" || engine == "PLATE") ? " / " + Path.GetFileName(Get(state,"FG_HEVC_GRAIN_PATH")) + " / " + Get(state,"FG_GRAIN_PLATE_STRENGTH","100") + "%" : ""));
             }
             if (!task.NoReencode) {
                 string rate = Get(state,"FG_NVENC_RATE_CONTROL","VBR");

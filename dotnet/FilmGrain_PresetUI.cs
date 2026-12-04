@@ -105,7 +105,7 @@ namespace FilmGrainStudioPreview
         private static string SelectedGrainResource(FileEditorSettings value)
         {
             int codec=int.Parse(value.Controls["cmbCodec"],CultureInfo.InvariantCulture);
-            if(codec==0||codec==4)return (int)value.Fields["av1GrainModeIndex"]==2?"selectedAv1GrainTable":"";
+            if(codec==0||codec==4)return (int)value.Fields["av1GrainModeIndex"]==2?"selectedAv1GrainTable":codec==0&&(int)value.Fields["av1GrainModeIndex"]==5?"selectedGrainPlatePath":"";
             bool svt=codec==2&&value.Config.ContainsKey("CPU_CODEC")&&value.Config["CPU_CODEC"]=="SVT";
             int mode=(int)value.Fields["pixelGrainModeIndex"];
             return svt&&mode==5?"selectedAv1GrainTable":mode==1?"selectedGrainPlatePath":"";

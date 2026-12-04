@@ -1356,7 +1356,7 @@ namespace FilmGrainStudioPreview
                 } else if(SvtSelected()) {
                     pixelGrainModeIndex=svtGrainModeIndex=CurrentGrainMode();
                     int common=SvtGrainOrderCore.ToAv1(svtGrainModeIndex);
-                    if(common<5)av1GrainModeIndex=common;
+                    if(common<=5)av1GrainModeIndex=common;
                 } else pixelGrainModeIndex=pixelOnlyGrainModeIndex=CurrentGrainMode();
                 EnsureCurrentGrainCatalog(false);
                 BuildGrainContent();
@@ -1434,7 +1434,7 @@ namespace FilmGrainStudioPreview
         {
             if (!IsGrainEnabled() || cmbCodec == null || cmbGrainMode == null) return 0;
             bool av1 = cmbCodec.SelectedIndex == 0 || cmbCodec.SelectedIndex == 4;
-            return (av1 && cmbGrainMode.SelectedIndex == 2 || SvtSelected() && CurrentGrainMode()==5) ? 1 : (!av1 && CurrentGrainMode() == 1 ? 2 : 0);
+            return (av1 && cmbGrainMode.SelectedIndex == 2 || SvtSelected() && CurrentGrainMode()==5) ? 1 : (PlateGrainSelected() ? 2 : 0);
         }
 
         private bool RequiredGrainCatalogReady()
@@ -1690,7 +1690,7 @@ namespace FilmGrainStudioPreview
                         : UiText("当前按 " + preferredTier + " 自动筛选。", "Currently filtered automatically to " + preferredTier + ".")));
                 t.Controls.Add(note, 0, 1); t.SetColumnSpan(note, 2);
             }
-            else if (!av1 && mode == 1)
+            else if (PlateGrainSelected())
             {
                 cmbGrainPlate = new ThemeComboBox(); cmbGrainPlate.DropDownStyle = ComboBoxStyle.DropDownList; cmbGrainPlate.Dock = DockStyle.Fill; cmbGrainPlate.Margin = new Padding(4, 5, 6, 5); cmbGrainPlate.DropDownWidth = 520;
                 cmbGrainPlate.DropDown += delegate { if(restoringFileEditor)return; EnsureCurrentGrainCatalog(false); };
@@ -1888,7 +1888,9 @@ namespace FilmGrainStudioPreview
             {
                 if (av1)
                 {
-                    SetGrainModeChoices(new object[] { lang.T("grain.mode.film"), lang.T("grain.mode.iso"), lang.T("grain.mode.table"), lang.T("grain.mode.digital"), lang.T("grain.mode.fgsim") }, Math.Max(0, Math.Min(4, av1GrainModeIndex)));
+                    var choices=new List<object>{lang.T("grain.mode.film"),lang.T("grain.mode.iso"),lang.T("grain.mode.table"),lang.T("grain.mode.digital"),lang.T("grain.mode.fgsim")};
+                    if(cmbCodec.SelectedIndex==0)choices.Add(UiText("扫描颗粒文件","Scanned Grain Plate"));
+                    SetGrainModeChoices(choices.ToArray(),av1GrainModeIndex==5&&cmbCodec.SelectedIndex==4?0:Math.Max(0,Math.Min(choices.Count-1,av1GrainModeIndex)));
                     grpGrain.Text = cmbCodec.SelectedIndex == 4 ? lang.T("grain.av1_copy") : lang.T("grain.av1_metadata");
                 }
                 else
@@ -2345,6 +2347,14 @@ namespace FilmGrainStudioPreview
                         {
                             int w=resize.Enabled?resize.Width:media.Width,h=resize.Enabled?resize.Height:media.Height;
                             size+=" → "+w+"×"+h;
+                            if(cmbCodec.SelectedIndex==0) {
+                                string rejected=NativeAv1Core.PlateRejection(media,hardwareCaps,state);
+                                bool ready=rejected.Length==0&&frame.Filter.Length==0&&!resize.Enabled;
+                                route=ready?(pw==w&&ph==h?UiText("GPU 直通 · 同尺寸","GPU direct · same size"):UiText("GPU 直通 · GPU 缩放","GPU direct · GPU scaling")):UiText("当前组合不可用","Current combination unavailable");
+                                note.Text="Plate "+size+" · "+route;
+                                lutToolTip.SetToolTip(note,ready?note.Text:rejected);
+                                return;
+                            }
                             bool gradeDirect=G04cLutCore.GradePlateLutEligible(media,hardwareCaps,state,frame,resize,false);
                             bool hdrColorTail=G06cHdrCore.ColorPlateTailEligible(media,hardwareCaps,state,frame,resize);
                             bool hdrPreserveTail=G06cHdrCore.PreservePlateTailEligible(media,hardwareCaps,state,frame,resize,pw,ph);
@@ -5161,7 +5171,7 @@ namespace FilmGrainStudioPreview
                 using(var window=new NativeGrainPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),appRoot,input,pixelState,hardwareCaps,info,lang.Code))
                 {window.ShowDialog(this);if(window.SelectedStrength>0 && trackFilmGrainStrength!=null) {
                     if(pixelState["FG_GRAIN_ENGINE"]=="FGSIM")trackFilmGrainStrength.Value=window.SelectedStrength-1;
-                    else if(pixelState["FG_GRAIN_ENGINE"]=="NATIVE")trackFilmGrainStrength.Value=window.SelectedStrength;
+                    else if(pixelState["FG_GRAIN_ENGINE"]=="NATIVE"||pixelState["FG_GRAIN_ENGINE"]=="PLATE")trackFilmGrainStrength.Value=window.SelectedStrength;
                     else trackFilmGrainStrength.Value=window.SelectedStrength/5;
                 }}
                 return;
@@ -5475,6 +5485,7 @@ namespace FilmGrainStudioPreview
             return SvtSelected()?SvtGrainOrderCore.StoredIndex(display):cmbCodec!=null&&(cmbCodec.SelectedIndex==0||cmbCodec.SelectedIndex==4)?display:SvtGrainOrderCore.PixelIndex(display);
         }
         private bool SvtSelected() { return cmbCodec!=null && cmbCodec.SelectedIndex==2 && CpuCodec()=="SVT"; }
+        private bool PlateGrainSelected() {return cmbCodec!=null&&cmbGrainMode!=null&&(cmbCodec.SelectedIndex==0?CurrentGrainMode()==5:cmbCodec.SelectedIndex!=4&&CurrentGrainMode()==1);}
         private bool ParameterGrainSelected() { return cmbCodec!=null && cmbGrainMode!=null && ((cmbCodec.SelectedIndex==0 || cmbCodec.SelectedIndex==4) && cmbGrainMode.SelectedIndex<=2 || SvtSelected() && CurrentGrainMode()>=3); }
         private string CpuCodec() {string c=config.Get("CPU_CODEC");return c=="SVT"||c=="X265"?c:"X264";}
         private bool NewCpuSelected() {return cmbCodec!=null&&cmbCodec.SelectedIndex==2&&CpuCodec()!="X264";}

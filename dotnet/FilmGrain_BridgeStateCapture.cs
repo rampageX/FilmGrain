@@ -73,7 +73,7 @@ namespace FilmGrainStudioPreview
                     return null;
                 }
             }
-            if (IsGrainEnabled() && !av1 && grainMode == 1)
+            if (IsGrainEnabled() && (av1 ? grainMode == 5 : grainMode == 1))
             {
                 if (string.IsNullOrWhiteSpace(selectedGrainPlatePath) || !File.Exists(selectedGrainPlatePath))
                 {
@@ -386,9 +386,9 @@ namespace FilmGrainStudioPreview
                 if(grainCodec==2 && value.Config.ContainsKey("CPU_CODEC") && value.Config["CPU_CODEC"]=="SVT") {
                     svtGrainModeIndex=Math.Max(0,Math.Min(5,pixelGrainModeIndex));
                     int common=SvtGrainOrderCore.ToAv1(svtGrainModeIndex);
-                    if(common<5)av1GrainModeIndex=common;
+                    if(common<=5)av1GrainModeIndex=common;
                 } else if(grainCodec==0||grainCodec==4) {
-                    svtGrainModeIndex=SvtGrainOrderCore.FromAv1(Math.Max(0,Math.Min(4,av1GrainModeIndex)));
+                    svtGrainModeIndex=SvtGrainOrderCore.FromAv1(Math.Max(0,Math.Min(5,av1GrainModeIndex)));
                 } else pixelOnlyGrainModeIndex=Math.Max(0,Math.Min(2,pixelGrainModeIndex));
                 Array.Copy(value.Bitrates,modeBitrate,modeBitrate.Length);Array.Copy(value.Automatic,modeBitrateAuto,modeBitrateAuto.Length);
                 if (int.Parse(value.Controls["cmbCodec"], CultureInfo.InvariantCulture) == 4 && !CanSelectNoReencode())

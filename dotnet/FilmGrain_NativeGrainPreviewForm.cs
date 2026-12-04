@@ -101,7 +101,7 @@ namespace FilmGrainStudioPreview
             if(ResizeCore.Enabled(pixelState))actualSize.Text=T("1:1 输出像素","1:1 output pixels");
             for(int i=0;i<4;i++) {
                 if(pixelKind=="FGSIM")strengths[i]=i+1;
-                else if(pixelKind=="NATIVE") {
+                else if((pixelKind=="NATIVE"||pixelKind=="PLATE")) {
                     int platePercent=GrainControlCore.PlatePercent(pixelState);
                     if(platePercent<15 || platePercent%5!=0) {
                         int[] plateLevels={1,5,10,15};
@@ -317,7 +317,7 @@ namespace FilmGrainStudioPreview
                 var state=new Dictionary<string,string>(pixelState,StringComparer.OrdinalIgnoreCase);
                 state["FG_PIXEL_GRAIN_STRENGTH"]="100";
                 if(pixelKind=="FGSIM")state["FG_FGSIM_PRESET"]=GrainControlCore.FgsimPresets[level];
-                else if(pixelKind=="NATIVE")state["FG_GRAIN_PLATE_STRENGTH"]=strengths[level].ToString(CultureInfo.InvariantCulture);
+                else if((pixelKind=="NATIVE"||pixelKind=="PLATE"))state["FG_GRAIN_PLATE_STRENGTH"]=strengths[level].ToString(CultureInfo.InvariantCulture);
                 else state["FG_PROC_STRENGTH"]=strengths[level].ToString(CultureInfo.InvariantCulture);
                 state["FG_COLOR_ENABLED"]="0";state["FG_LUT_PATH"]="";state.Remove(ColorGrade.StateKey);
                 state["FG_SUBTITLE"]="0";if(!ResizeCore.Enabled(state))state["FG_CINEMATIC_FRAME"]="0";state["FG_SVP_INTERPOLATE"]="0";

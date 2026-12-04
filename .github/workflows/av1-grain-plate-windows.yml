@@ -1,0 +1,46 @@
+name: AV1 Grain Plate (Windows)
+on:
+  push:
+    branches: [test/av1-grain-plate]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Windows executable
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: AV1 production contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\dotnet\BuildTools\Test_G05d_DigitalGrain.ps1 -Exe .\FilmGrain_Studio.exe
+          .\dotnet\BuildTools\Test_FilmBorderAv1UiGuard.ps1 -Exe .\FilmGrain_Studio.exe
+          .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Package exact source and executable
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git archive --format=zip --output=FGS_AV1_GrainPlate_C7N4_Full_Source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination FilmGrain_Studio_AV1_GrainPlate_C7N4.exe
+          @(
+            "GitCommit=$env:GITHUB_SHA"
+            "ExecutableSHA256=$((Get-FileHash -LiteralPath FilmGrain_Studio_AV1_GrainPlate_C7N4.exe).Hash)"
+            "SourceSHA256=$((Get-FileHash -LiteralPath FGS_AV1_GrainPlate_C7N4_Full_Source.zip).Hash)"
+            'WindowsBuild=PASS'
+            'ProductionGraphContracts=PASS'
+            'PhysicalGPU=NOT_RUN'
+          ) | Set-Content -LiteralPath AV1_GrainPlate_CI_PROOF.txt -Encoding Ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_AV1_GrainPlate_C7N4_CI
+          path: |
+            FGS_AV1_GrainPlate_C7N4_Full_Source.zip
+            FilmGrain_Studio_AV1_GrainPlate_C7N4.exe
+            AV1_GrainPlate_CI_PROOF.txt
+          if-no-files-found: error
+          retention-days: 14
