@@ -18,8 +18,9 @@ $helper=@'
                 HdrRequire(index<0,"Duplicate EchoFG producer");
                 index=i;
             }else{
+                var flags=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{arguments[i]??""});
                 HdrRequire(av1&&Path.GetFullPath(path).Equals(Path.GetFullPath(exe),StringComparison.OrdinalIgnoreCase)
-                    &&(arguments[i]??"").StartsWith("--av1-hdr-ivf-stream ",StringComparison.Ordinal),"Unexpected producer: "+path);
+                    &&flags.Count==3&&flags[0]=="--av1-hdr-ivf-stream","Unexpected producer: "+path);
                 HdrRequire(index>=0&&++mux==1,"Unexpected AV1 HDR mux sequence");
             }
         }
@@ -32,7 +33,7 @@ $helper=@'
         HdrRequire(Static("NativeExecutionPreparationCore","TryPrepare",8)!=null,"Production preparation missing");
         string echo=Path.Combine(Path.GetDirectoryName(exe),"EchoProducer.exe");
         HdrRequire(E10ProducerIndex(new[]{echo},new[]{"args"},exe,false)==0,"HEVC/H264 producer selection");
-        HdrRequire(E10ProducerIndex(new[]{echo,exe},new[]{"args","--av1-hdr-ivf-stream clip.ivf tags"},exe,true)==0,"AV1 HDR producer selection");
+        HdrRequire(E10ProducerIndex(new[]{echo,exe},new[]{"args","\"--av1-hdr-ivf-stream\" \"clip.ivf\" \"tags\""},exe,true)==0,"AV1 HDR producer selection");
         bool rejected=false;
         try{E10ProducerIndex(new[]{echo,exe},new[]{"args","--unexpected"},exe,true);}catch{rejected=true;}
         HdrRequire(rejected,"Unrelated producer accepted");
