@@ -31,23 +31,28 @@ HDR_MIXED_GROUPS = (
     ("hlg", ("r28-hlg-preserve-lut-overlay",)),
     ("hlg", ("r28-hlg-preserve-lut-expand",)),
 )
+D7M3_GROUPS = (
+    ("pq", ("r28-pq-preserve-lut-pc",)),
+    ("hlg", ("r28-hlg-preserve-lut-pc",)),
+    ("sdr", ("r28-sdr-lut-digital",)),
+)
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
-def signal(v,kind):
+def signal(v,kind,pc=False):
     if kind=="sdr":
         sm.sdr_grade_defaults(v,allow_pc=True)
         return
     transfer="smpte2084" if kind=="pq" else "arib-std-b67"
-    if any(v.get(k)!=x for k,x in {"color_range":"tv","color_space":"bt2020nc","color_primaries":"bt2020","color_transfer":transfer}.items()):
-        raise ValueError("source does not match "+kind+" TV BT.2020")
+    if any(v.get(k)!=x for k,x in {"color_range":"pc" if pc else "tv","color_space":"bt2020nc","color_primaries":"bt2020","color_transfer":transfer}.items()):
+        raise ValueError("source does not match "+kind+(" PC" if pc else " TV")+" BT.2020")
 
 def check_name(route,name):
     stem=Path(name).stem
     expand="-expand" in route
     if "_AV1_" not in stem or "_75_G" not in stem or ("_FILMCLASSIC35" in stem)!=("-overlay" in route or expand) or ("_EXPNAT" in stem)!=expand:
         raise ValueError("unexpected output name: "+name)
-    if ("_GS_" in stem)!= route.endswith("-native"):
+    if ("_GS_" in stem)!= route.endswith(("-native","-digital")):
         raise ValueError("grain output token differs: "+name)
     if Path(name).suffix.lower()!=(".mp4" if "-expand" in route else ".mkv"):
         raise ValueError("output container differs")
@@ -74,6 +79,7 @@ def validate(route,kind,before,after,sp,dp,name,log):
     want=dict(SDR)
     if "-preserve-lut" in route:
         want.update(color_space="bt2020nc",color_primaries="bt2020",color_transfer="smpte2084" if kind=="pq" else "arib-std-b67")
+    if route.endswith("-pc"):want["color_range"]="pc"
     if kind=="sdr":want["color_range"]=sm.sdr_grade_range(a)
     if any(b.get(k)!=v for k,v in want.items()):raise ValueError("output color signal differs: "+str(want))
     expand="-expand" in route
@@ -116,9 +122,9 @@ def validate(route,kind,before,after,sp,dp,name,log):
     return {"geometry":"PASS","signal":"PASS","frames":"PASS","packet_timeline":"PASS","max_relative_pts_error_seconds":float(worst),"audio":audio}
 
 def self_test():
-    for kind,routes in GROUPS+HDR_MIXED_GROUPS:
+    for kind,routes in GROUPS+HDR_MIXED_GROUPS+D7M3_GROUPS:
         for r in routes:
-            name="in_AV1_FAST_VBR20000"+("_GS_TEST" if r.endswith("-native") else "")+"_LUT_test_75_G"+("_FILMCLASSIC35D" if "-overlay" in r or "-expand" in r else "")+("_EXPNAT.mp4" if "-expand" in r else ".mkv")
+            name="in_AV1_FAST_VBR20000"+("_GS_TEST" if r.endswith(("-native","-digital")) else "")+"_LUT_test_75_G"+("_FILMCLASSIC35D" if "-overlay" in r or "-expand" in r else "")+("_EXPNAT.mp4" if "-expand" in r else ".mkv")
             check_name(r,name)
             try:check_name(r,name.replace("_75_G","_75_C"))
             except ValueError:pass
@@ -128,17 +134,17 @@ def self_test():
     assert "-expand" in "r28-pq-lut-expand"
     print("PASS R28 test route/name dispatch; GPU NOT_RUN")
 
-def source_clip(source,kind,root,ffmpeg,ffprobe):
+def source_clip(source,kind,root,ffmpeg,ffprobe,pc=False):
     if source is None:raise ValueError("source not selected")
     source=source.resolve(strict=True)
     info=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_format","-show_streams","-of","json",str(source)],capture_output=True,check=True,timeout=30).stdout)
-    signal(sm.video(info),kind)
+    signal(sm.video(info),kind,pc)
     if kind=="sdr" and sm.sdr_grade_range(sm.video(info))!="tv":
         raise ValueError("AV1 S4 GPU SDR route requires effective BT.709 TV range")
     if sm.video(info).get("field_order") in FIELDS:raise ValueError("R28 temporal border is outside this acceptance")
     original=source
     # No fixed-duration sample gate; run the existing selected source.
-    before=probe(source,ffprobe);signal(sm.video(before),kind)
+    before=probe(source,ffprobe);signal(sm.video(before),kind,pc)
     return source,before,packets(source,ffprobe),original
 
 def main():
@@ -151,12 +157,13 @@ def main():
     preserve_args.add_argument("--hdr-preserve-pq",action="store_true")
     preserve_args.add_argument("--hdr-preserve-hlg",action="store_true")
     preserve_args.add_argument("--hdr-preserve-mixed",action="store_true")
+    preserve_args.add_argument("--d7m3-production",action="store_true")
     a=p.parse_args()
     if a.self_test:self_test();return 0
     preserve_kind="pq" if a.hdr_preserve_pq else "hlg" if a.hdr_preserve_hlg else None
-    groups=HDR_MIXED_GROUPS if a.hdr_preserve_mixed else HDR_PRESERVE_GROUPS[preserve_kind] if preserve_kind else GROUPS
+    groups=D7M3_GROUPS if a.d7m3_production else HDR_MIXED_GROUPS if a.hdr_preserve_mixed else HDR_PRESERVE_GROUPS[preserve_kind] if preserve_kind else GROUPS
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof","lut")):p.error("runtime paths required")
-    prefix="Results_AV1_HDR_Mixed_LUT_" if a.hdr_preserve_mixed else "Results_AV1_HDR10_LUT_" if a.hdr_preserve_pq else "Results_AV1_HLG_LUT_" if a.hdr_preserve_hlg else "Results_RL_R28_"
+    prefix="Results_AV1_D7M3_Production_" if a.d7m3_production else "Results_AV1_HDR_Mixed_LUT_" if a.hdr_preserve_mixed else "Results_AV1_HDR10_LUT_" if a.hdr_preserve_pq else "Results_AV1_HLG_LUT_" if a.hdr_preserve_hlg else "Results_RL_R28_"
     root=a.out.resolve()/(prefix+uuid.uuid4().hex[:12]);root.mkdir(parents=True)
     summary={"schema":1,"status":"FAIL","visual":"NOT_RUN","cases":[]};cancel=threading.Event()
     try:
@@ -182,6 +189,21 @@ def main():
             for kind in ("pq","hlg"):
                 fixture_dir=root/(kind+"_fixture");fixture_dir.mkdir()
                 setattr(a,kind,hdr_preserve_fixture.produce(ffmpeg,fixture_dir,hlg=kind=="hlg",mixed=True))
+        if a.d7m3_production:
+            import hdr_preserve_fixture
+            summary["mode"]="D7M3 AV1 PC HDR and SDR GPU quantization"
+            for kind in ("pq","hlg"):
+                fixture_dir=root/(kind+"_fixture");fixture_dir.mkdir()
+                setattr(a,kind,hdr_preserve_fixture.produce(ffmpeg,fixture_dir,hlg=kind=="hlg",mixed=True,pc=True))
+            a.sdr=root/"SDR_Digital_Grain_fixture.mkv"
+            cmd=[str(ffmpeg),"-hide_banner","-nostdin","-loglevel","error",
+                 "-f","lavfi","-i","testsrc2=size=1920x1080:rate=24000/1001",
+                 "-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=2.002",
+                 "-map","0:v:0","-map","1:a:0","-frames:v","48","-c:v","ffv1","-pix_fmt","yuv420p10le",
+                 "-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",
+                 "-field_order","progressive","-c:a","aac","-b:a","128k",str(a.sdr)]
+            with (root/"SDR_fixture.log").open("w",encoding="utf-8") as log:
+                subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=90)
         sources={};errors={}
         for kind,routes in groups:
             gate=True
@@ -191,7 +213,7 @@ def main():
                 if route.endswith("-native") and not a.grav:row["reason"]="grav1synth unavailable";continue
                 if "-ai-" in route and not a.nvenc:row["reason"]="NVEncC unavailable";continue
                 if kind not in sources and kind not in errors:
-                    try:sources[kind]=source_clip(getattr(a,kind),kind,root,ffmpeg,ffprobe)
+                    try:sources[kind]=source_clip(getattr(a,kind),kind,root,ffmpeg,ffprobe,pc=a.d7m3_production and kind!="sdr")
                     except Exception as exc:errors[kind]=repr(exc)
                 if kind in errors:row["reason"]=errors[kind];continue
                 case=root/route;case.mkdir();row["status"]="FAIL"
@@ -202,7 +224,9 @@ def main():
                     isolated=case/"isolated & ( ) ^ % !";isolated.mkdir()
                     inp=isolated/("input"+source.suffix);shutil.copy2(source,inp)
                     if rb.sha256(inp)!=row["source_sha256"]:raise ValueError("isolated input hash differs")
-                    argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",rb.HERE/"Run_R28Adapter_Q6F8.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ffmpeg,"-ExpectRoute",route,"-Lut",a.lut.resolve(strict=True)]
+                    case_lut=(rb.HERE/"R28_Reference_LUT.cube").resolve(strict=True) if a.d7m3_production and kind=="sdr" else selected_lut
+                    row["lut_sha256"]=rb.sha256(case_lut)
+                    argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",rb.HERE/"Run_R28Adapter_Q6F8.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ffmpeg,"-ExpectRoute",route,"-Lut",case_lut]
                     if a.nvenc:argv+=["-Nvenc",a.nvenc.resolve(strict=True)]
                     if a.grav:argv+=["-Grav",a.grav.resolve(strict=True)]
                     print("Running:",route,flush=True)
@@ -220,10 +244,10 @@ def main():
                         raise ValueError("production path failed: "+(" | ".join(errors_found[-3:]) if errors_found else str(row["process"])))
                     row["media"]=validate(route,kind,before,after,sp,dp,output.name,log)
                     row["grain_headers"]=grain_headers(output,ffmpeg,case,route.endswith("-native"))
-                    if preserve_kind:
-                        if a.hdr_preserve_pq and ("MDCV=有 CLLI=有" not in log or "source-proven HDR OBU stream" not in log):
+                    if preserve_kind or (a.d7m3_production and kind!="sdr"):
+                        if kind=="pq" and ("MDCV=有 CLLI=有" not in log or "source-proven HDR OBU stream" not in log):
                             raise ValueError("source-proven MDCV and CLLI execution evidence missing")
-                        row["pixel_reference"]=hdr_preserve_fixture.compare(ffmpeg,inp,output,selected_lut,case)
+                        row["pixel_reference"]=hdr_preserve_fixture.compare(ffmpeg,inp,output,case_lut,case,pc=a.d7m3_production)
                         write(case/"pixel_reference.json",row["pixel_reference"])
                         if any(plane["p95_abs"]>12 for plane in row["pixel_reference"].values()):
                             raise ValueError("HDR encoded flat-patch P95 exceeds 12 code values vs CPU LUT")
@@ -233,6 +257,8 @@ def main():
                         if row["media"]["audio"]!=["COPY_PASS"]:
                             raise ValueError("controlled AAC source packet retention not proven")
                         row["pixel_reference"]="NOT_APPLICABLE_GEOMETRY_CHANGED"
+                    if a.d7m3_production and row["media"]["audio"]!=["COPY_PASS"]:
+                        raise ValueError("controlled AAC source packet retention not proven")
                     row["automatic"]="PASS"
                     row["visual"]=review_output(route+" (check LUT color, border geometry, grain, motion and sync)",output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
                     row["status"]="PASS" if row["visual"]=="PASS" else "FAIL"

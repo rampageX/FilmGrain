@@ -1440,7 +1440,9 @@ public static class RouteRuntimeAdapter {
         bool hdr=route.StartsWith("r28-pq-")||route.StartsWith("r28-hlg-");
         bool expand=route.Contains("-expand"),overlay=route.Contains("-overlay");
         Set(snapshot,"Mode","AV1");Set(snapshot,"Av1",true);
-        Set(snapshot,"GrainEnabled",route.EndsWith("-native"));Set(snapshot,"GrainMode",0);
+        bool digital=route.EndsWith("-digital",StringComparison.Ordinal);
+        Set(snapshot,"GrainEnabled",route.EndsWith("-native")||digital);Set(snapshot,"GrainMode",digital?3:0);
+        if(digital)Set(snapshot,"ProceduralStrength",75);
         Set(snapshot,"FilmBorderMode",overlay||expand?"CLASSIC_WEAVE":"OFF");
         Set(snapshot,"FilmBorderExpandPx",expand?Convert.ToString(T("FilmBorderExpandCanvasCore").GetField("DefaultThickness",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public).GetRawConstantValue(),CultureInfo.InvariantCulture):"0");
         Set(snapshot,"Container",expand?"MP4":"MKV");Set(snapshot,"NvencRateControl","VBR");
@@ -1522,14 +1524,39 @@ public static class RouteRuntimeAdapter {
                 }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
             }
             Set(caps,"VulkanP010CudaHevcAvailable",true);
+            Set(m,"FieldOrder","progressive");
+            foreach(string mode in new[]{"tv","unknown","pc","cpu"}){
+                Set(m,"ColorRange",mode=="unknown"?"unknown":mode=="pc"?"pc":"tv");
+                Set(m,"PixelFormat","yuv420p10le");
+                foreach(string tag in new[]{"ColorSpace","ColorPrimaries","ColorTransfer"})Set(m,tag,"bt709");
+                s["FG_GRAIN_ENABLED"]="1";s["FG_GRAIN_ENGINE"]="PROCEDURAL";s["FG_PROC_STRENGTH"]="75";
+                s["FG_LUT_PROCESSING_MODE"]=mode=="cpu"?"CPU":"GPU";
+                s["FG_RESIZE_MODE"]="OFF";s["FG_FILM_BORDER_MODE"]="OFF";s["FG_FILM_BORDER_EXPAND_PX"]="0";
+                object[] dp={root,input,m,s,caps,null,""};
+                HdrRequire((bool)Static("NativeAv1Core","TryPrepare",7).Invoke(null,dp),"D7M3 digital LUT plan "+mode+": "+dp[6]);
+                object dr=Read(dp[5],"ExecutionRequest");
+                try {
+                    var av=(IList<string>)Read(dr,"PixelGrainEncodeArguments");
+                    string g=av[av.IndexOf("-filter_complex")+1];
+                    bool quant=mode=="tv"||mode=="unknown";
+                    HdrRequire(g.Contains("upscaler=nearest:downscaler=nearest:skip_aa=1:disable_linear=1")==quant&&
+                        g.Contains("custom_shader_path=__FGS_G05D_")&&g.Contains("hwupload=derive_device=cuda"),"D7M3 actual grain transport "+mode+": "+g);
+                    if(quant)HdrRequire(!g.Contains("hwdownload")&&g.IndexOf("lut_type=normalized",StringComparison.Ordinal)<g.IndexOf("libplacebo=format=nv12:",StringComparison.Ordinal),"D7M3 no LUT readback "+mode);
+                    else if(mode=="pc")HdrRequire(g.Contains("hwdownload,format=p010le,format=yuv420p,hwupload"),"D7M3 retains PC quantization");
+                    else HdrRequire(g.Contains("lut3d="),"D7M3 retains explicit CPU LUT");
+                    HdrRequire(((IList)Read(dr,"DirectStages")).Count==2,"D7M3 IVF/remux only");
+                } finally {Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{dr});}
+            }
+            s["FG_GRAIN_ENGINE"]="NATIVE";s["FG_GRAIN_ENABLED"]="0";
             Set(m,"VideoCodec","hevc");Set(m,"FieldOrder","progressive");Set(m,"ColorPrimaries","bt2020");
             Set(m,"ColorSpace","bt2020nc");Set(m,"ColorTransfer","smpte2084");Set(m,"PixelFormat","yuv420p10le");
             s["FG_HDR_POLICY"]="PRESERVE";s["FG_FILM_BORDER_MODE"]="OFF";s["FG_FILM_BORDER_EXPAND_PX"]="0";
             s["FG_GRAIN_ENABLED"]="0";s["FG_RESIZE_MODE"]="OFF";
-            foreach(string route in new[]{"pq-gpu","pq-explicit-cpu","pq-pc","pq-resize","pq-overlay","pq-expand","hlg-gpu","hlg-explicit-cpu","hlg-resize","hlg-overlay","hlg-expand"}) {
+            foreach(string route in new[]{"pq-gpu","pq-explicit-cpu","pq-pc","pq-pc-resize","pq-resize","pq-overlay","pq-expand","hlg-gpu","hlg-pc","hlg-explicit-cpu","hlg-resize","hlg-overlay","hlg-expand"}) {
                 bool hlg=route.StartsWith("hlg",StringComparison.Ordinal),resize=route.EndsWith("-resize"),overlay=route.EndsWith("-overlay"),expand=route.EndsWith("-expand");
-                bool gpu=route.EndsWith("-gpu",StringComparison.Ordinal)||resize||overlay||expand;
-                Set(m,"ColorRange",route=="pq-pc"?"pc":"tv");
+                bool full=route.Contains("-pc");
+                bool gpu=route.EndsWith("-gpu",StringComparison.Ordinal)||route.EndsWith("-pc",StringComparison.Ordinal)||(!full&&(resize||overlay||expand));
+                Set(m,"ColorRange",full?"pc":"tv");
                 Set(m,"ColorTransfer",hlg?"arib-std-b67":"smpte2084");
                 s["FG_LUT_PROCESSING_MODE"]=route.EndsWith("-cpu",StringComparison.Ordinal)?"CPU":"GPU";
                 s["FG_RESIZE_MODE"]=resize?"720":"OFF";
@@ -1548,8 +1575,8 @@ public static class RouteRuntimeAdapter {
                         var stages=(IList)Read(hdrRequest,"DirectStages");
                         string transfer=hlg?"arib-std-b67":"smpte2084";
                         HdrRequire(stages.Count==2&&((string)Read(stages[1],"StageText")).Contains("source-proven HDR OBU")==!hlg,"HDR IVF and matching mux");
-                        HdrRequire(g.Contains("colorspace=bt2020nc:range=limited:color_primaries=bt2020:color_trc="+transfer)&&
-                            g.Contains("hwupload=derive_device=cuda")&&!g.Substring(g.IndexOf("lut_type=normalized",StringComparison.Ordinal)).Contains("hwdownload")&&!av.Contains("-pix_fmt")&&
+                        HdrRequire(g.Contains("colorspace=bt2020nc:range="+(full?"full":"limited")+":color_primaries=bt2020:color_trc="+transfer)&&
+                            av[av.IndexOf("-color_range")+1]==(full?"pc":"tv")&&g.Contains("hwupload=derive_device=cuda")&&!g.Substring(g.IndexOf("lut_type=normalized",StringComparison.Ordinal)).Contains("hwdownload")&&!av.Contains("-pix_fmt")&&
                             av[av.IndexOf("-fps_mode:v")+1]==(hlg||resize?"cfr":"passthrough"),"HDR LUT keeps existing cadence and direct GPU signal");
                         if(resize)HdrRequire(g.IndexOf("libplacebo=w=",StringComparison.Ordinal)>=0&&g.IndexOf("libplacebo=w=",StringComparison.Ordinal)<g.IndexOf("lut_type=normalized",StringComparison.Ordinal),"HDR resize before LUT");
                         if(overlay)HdrRequire(g.Contains("[fgsfilm_clock_src]")&&g.Contains("[fgsfilm_gpu_video]"),"HDR LUT source-clocked Classic");
@@ -3990,16 +4017,21 @@ public static class RouteRuntimeAdapter {
                     if(r28Expand)HdrRequire(!g.Contains("[fgs_expand_input]"),"R28 no CPU Expand");
                     if(expectRoute.Contains("-preserve-lut")) {
                         string transfer=expectRoute.StartsWith("r28-hlg-",StringComparison.Ordinal)?"arib-std-b67":"smpte2084";
-                        HdrRequire(av[av.IndexOf("-color_trc")+1]==transfer&&av[av.IndexOf("-color_range")+1]=="tv"&&
-                            g.Contains("colorspace=bt2020nc:range=limited:color_primaries=bt2020:color_trc="+transfer)&&
+                        bool full=expectRoute.EndsWith("-pc",StringComparison.Ordinal);
+                        HdrRequire(av[av.IndexOf("-color_trc")+1]==transfer&&av[av.IndexOf("-color_range")+1]==(full?"pc":"tv")&&
+                            g.Contains("colorspace=bt2020nc:range="+(full?"full":"limited")+":color_primaries=bt2020:color_trc="+transfer)&&
                             !g.Contains("color_trc=bt709")&&(!g.Contains("tonemapping=")||r28Overlay||r28Expand),"HDR Preserve LUT signal (existing HDR border composition allowed)");
                     }
                     else if(r28Hdr)HdrRequire(av[av.IndexOf("-color_trc")+1]=="bt709"&&av[av.IndexOf("-color_range")+1]=="tv","R28 converted SDR signal");
                     if(r28Resize)HdrRequire(g.Contains("libplacebo=w="),"R28 resize stage");
+                    if(expectRoute.EndsWith("-digital",StringComparison.Ordinal)){
+                        int quant=g.IndexOf("libplacebo=format=nv12:",StringComparison.Ordinal),grain=g.IndexOf("custom_shader_path=__FGS_G05D_",StringComparison.Ordinal);
+                        HdrRequire(quant>lutAt&&grain>quant&&g.Contains("upscaler=nearest:downscaler=nearest:skip_aa=1:disable_linear=1"),"D7M3 Vulkan LUT -> NV12 -> Grain");
+                    }
                 };
                 check(args);
                 string name=Path.GetFileNameWithoutExtension(outputs[0]);
-                HdrRequire(name.Contains("_AV1_")&&name.Contains("_75_G")&&name.Contains("_GS_")==r28Native&&
+                HdrRequire(name.Contains("_AV1_")&&name.Contains("_75_G")&&name.Contains("_GS_")== (r28Native||expectRoute.EndsWith("-digital",StringComparison.Ordinal))&&
                     name.Contains("_FILMCLASSIC35")== (r28Overlay||r28Expand)&&name.Contains("_EXPNAT")==r28Expand,"R28 output name "+name);
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
                 HdrRequire(stages.Count==(r28Ai?3:2)+(r28Native?1:0),"R28 actual stage topology");

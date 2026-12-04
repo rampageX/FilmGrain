@@ -55,12 +55,18 @@ def metrics(first, second):
     return out
 
 
-def produce(ffmpeg, root, hlg=False, mixed=False):
+def produce(ffmpeg, root, hlg=False, mixed=False, pc=False):
     raw = root / "hdr10-input.yuv"
     fixture(raw)
+    if pc:
+        # D7M3 equivalent full-range codes, not a relabelled limited-range picture.
+        count = WIDTH * HEIGHT
+        full = [min(1023,max(0,round((v-64)*1023/876))) if i<count else
+                min(1023,max(0,round((v-512)*1023/896+512))) for i,v in enumerate(unpack(raw))]
+        raw.write_bytes(little_endian(full).tobytes())
     output = root / ("hlg-fixture.mkv" if hlg else "hdr10-with-mdcv-clli.mkv")
     transfer = "arib-std-b67" if hlg else "smpte2084"
-    x265 = f"pools=1:frame-threads=1:colorprim=bt2020:transfer={transfer}:colormatrix=bt2020nc:range=limited"
+    x265 = f"pools=1:frame-threads=1:colorprim=bt2020:transfer={transfer}:colormatrix=bt2020nc:range={'full' if pc else 'limited'}"
     if not hlg:
         x265 += (":hdr10=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)"
                  "WP(15635,16450)L(10000000,50):max-cll=1000,400")
@@ -73,7 +79,7 @@ def produce(ffmpeg, root, hlg=False, mixed=False):
     else:
         argv += ["-an"]
     argv += ["-frames:v", "48", "-c:v", "libx265", "-preset", "ultrafast", "-crf", "12",
-            "-x265-params", x265, "-color_range", "tv", "-colorspace", "bt2020nc",
+            "-x265-params", x265, "-color_range", "pc" if pc else "tv", "-colorspace", "bt2020nc",
             "-color_primaries", "bt2020", "-color_trc", transfer, "-field_order", "progressive",
             str(output)]
     with (root / "HDR10_fixture.log").open("w", encoding="utf-8") as log:
@@ -81,12 +87,14 @@ def produce(ffmpeg, root, hlg=False, mixed=False):
     return output
 
 
-def compare(ffmpeg, source, encoded, lut, directory):
+def compare(ffmpeg, source, encoded, lut, directory, pc=False):
     (directory / "reference.cube").write_bytes(lut.read_bytes())
     cpu_graph = ("zscale=matrixin=bt2020nc:matrix=gbr:rangein=tv:range=pc,format=gbrp16le,"
                  "split=2[original][effect];[effect]lut3d=file=reference.cube:interp=tetrahedral"
                  "[graded];[graded][original]blend=all_mode=normal:all_opacity=0.75,"
                  "zscale=matrixin=gbr:matrix=bt2020nc:rangein=pc:range=tv,format=yuv420p10le")
+    if pc:
+        cpu_graph = cpu_graph.replace("rangein=tv:range=pc","rangein=pc:range=pc").replace("rangein=pc:range=tv","rangein=pc:range=pc")
     for name, path, graph in (("cpu", source, cpu_graph), ("gpu", encoded, None)):
         argv = [str(ffmpeg), "-hide_banner", "-nostdin", "-loglevel", "error",
                 "-i", str(path), "-filter_complex_threads", "1"]
