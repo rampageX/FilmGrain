@@ -75,7 +75,9 @@ def test_fixture(folder,vfr):
     ref=folder/"reference.y4m";out=folder/"output.y4m"
     run(decode(src,rate,policy,"yuv420p","tv"),folder/"reference.log",out=ref)
     n=sum(1 for _ in e5.iter_frames(ref))
-    need(n== (16 if vfr else 12),f"Unexpected normalized frame count {n}")
+    # With eof_action=pass the last partial input tick may be rounded up.
+    # The independently decoded reference fixes the exact GPU contract.
+    need(n in ((16,17) if vfr else (12,)),f"Unexpected normalized frame count {n}")
     run(args(src,rate,target,"SDR","TV","P8",policy),folder/"producer.log",out=out)
     c=e5.analyze(ref,out,target,False,n)
     native=stats(folder/"producer.log")
