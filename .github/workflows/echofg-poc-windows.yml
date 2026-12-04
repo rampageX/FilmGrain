@@ -34,6 +34,8 @@ jobs:
           if errorlevel 1 exit /b 1
       - name: Validate profiler launcher
         run: python -m py_compile experiments/EchoFG/Profile_K4V8.py
+      - name: Validate E3 script contracts
+        run: python experiments/EchoFG/StreamBenchmark_R7N4.py --self-test
       - name: Stage source and executable
         shell: pwsh
         run: |
