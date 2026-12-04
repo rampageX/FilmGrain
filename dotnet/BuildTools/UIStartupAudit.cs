@@ -128,6 +128,7 @@ internal static class UIStartupSmoke {
    }
    CheckSvpQuick(form,type,flags,lines);
    CheckTrueHdr(form,type,flags,lines);
+   CheckToolStatusDetails(form,type,flags,lines);
    CheckAqCapabilities(form,type,flags,lines);
    CheckCapturedAq(form,type,flags,lines);
    File.WriteAllLines(Path.Combine(visualDirectory,"ControlBounds.csv"),metrics,new UTF8Encoding(true));
@@ -292,6 +293,41 @@ internal static class UIStartupSmoke {
   if(hevc.SelectedIndex!=2||ht.Checked||h264.SelectedIndex!=1||!nt.Checked)throw new Exception("AV1/HEVC reset changed H264 settings");
   hevc.SelectedIndex=5;ht.Checked=true;tabs.SelectedIndex=2;reset.PerformClick();
   if(h264.SelectedIndex!=2||nt.Checked||hevc.SelectedIndex!=5||!ht.Checked)throw new Exception("H264/x264 reset changed HEVC settings");
+ }
+ private static void CheckToolStatusDetails(Form main,Type type,BindingFlags flags,List<string> lines)
+ {
+  var ffmpeg=(ToolStripStatusLabel)type.GetField("statusFfmpeg",flags).GetValue(main);
+  var nvenc=(ToolStripStatusLabel[])type.GetField("nvencStatusItems",flags).GetValue(main);
+  if(ffmpeg.Text!="FFmpeg"||nvenc.Length!=4||!nvenc[1].Text.StartsWith("FRUC ")||
+      !nvenc[2].Text.StartsWith("AI ")||!nvenc[3].Text.StartsWith("TrueHDR "))
+   throw new Exception("The tool status strip does not expose the expected labels");
+  var click=typeof(ToolStripItem).GetMethod("OnClick",flags);
+  var doubleClick=typeof(ToolStripItem).GetMethod("OnDoubleClick",flags);
+  var details=type.GetField("nvencDetailsWindow",flags);
+  click.Invoke(nvenc[2],new object[]{EventArgs.Empty});
+  doubleClick.Invoke(nvenc[2],new object[]{EventArgs.Empty});
+  WaitForToolStatusClick();
+  if(details.GetValue(main)!=null)throw new Exception("A double-click opened NVEncC details");
+  click.Invoke(nvenc[2],new object[]{EventArgs.Empty});
+  WaitForToolStatusClick();
+  var window=(Form)details.GetValue(main);
+  if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned NVEncC details");
+  window.Close();
+  click.Invoke(ffmpeg,new object[]{EventArgs.Empty});
+  WaitForToolStatusClick();
+  window=(Form)type.GetField("ffmpegDetailsWindow",flags).GetValue(main);
+  if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned FFmpeg details");
+  window.Close();
+  lines.Add("PASS FFmpeg and NVEncC status details, with double-click suppression");
+ }
+ private static void WaitForToolStatusClick()
+ {
+  var watch=System.Diagnostics.Stopwatch.StartNew();
+  while(watch.ElapsedMilliseconds<SystemInformation.DoubleClickTime+250)
+  {
+   Application.DoEvents();
+   System.Threading.Thread.Sleep(10);
+  }
  }
  private static void CheckTrueHdr(Form main, Type type, BindingFlags flags, List<string> lines)
  {

@@ -2197,8 +2197,9 @@ namespace FilmGrainStudioPreview
             ToolStripStatusLabel version = CreateProjectVersionLink(this);
             strip.ShowItemToolTips = true;
             strip.Items.Add(statusHardware);
-            statusFfmpeg = new ToolStripStatusLabel("FFmpeg ?"); statusFfmpeg.ForeColor = ColorMuted;
+            statusFfmpeg = new ToolStripStatusLabel("FFmpeg"); statusFfmpeg.ForeColor = ColorMuted;
             strip.Items.Add(statusFfmpeg);
+            BindToolStatusClicks(strip, new[] { statusFfmpeg }, () => ShowToolDetails(true), () => RefreshFfmpegDetails(true));
             AddCapabilityGroup(strip, "NVENC", UiText(
                 "硬件编码：NVIDIA 显卡 + 驱动 + FFmpeg NVENC 编码器；以实际编码检查为准。UHQ 是 AV1 编码模式。",
                 "Hardware encoding: NVIDIA GPU + driver + FFmpeg NVENC encoder; verified by an encode probe. UHQ is an AV1 mode."),
@@ -2211,14 +2212,35 @@ namespace FilmGrainStudioPreview
                 "CPU 软件编码能力，与 NVENC 支持无关；由 FFmpeg 的编码器及对应参数检查决定。",
                 "CPU software encoding, independent of NVENC support; determined by the FFmpeg encoder and parameter checks."),
                 "SVT-HDR");
-            AddCapabilityGroup(strip,"NVEncC",UiText("可选插帧工具；点击只刷新 NVEncC 检测，不重测整机硬件。","Optional interpolation tool; click refreshes NVEncC only."),"NVEncC");
-            statusCapabilities["NVEncC"].Click+=delegate {BeginNvencInspection(true);};
+            strip.Items.Add(new ToolStripStatusLabel("│") {ForeColor=ColorMuted,Margin=new Padding(5,0,5,0)});
+            var nvencTitle=new ToolStripStatusLabel(UiText("NVEncC：","NVEncC:")) {ForeColor=ColorMuted};
+            strip.Items.Add(nvencTitle);
+            nvencStatusItems=new[] {nvencTitle, new ToolStripStatusLabel(), new ToolStripStatusLabel(), new ToolStripStatusLabel()};
+            for(int i=1;i<nvencStatusItems.Length;i++)
+            {
+                nvencStatusItems[i].Margin=new Padding(2,0,2,0);
+                strip.Items.Add(nvencStatusItems[i]);
+            }
+            BindToolStatusClicks(strip,nvencStatusItems,() => ShowToolDetails(false),() => BeginNvencInspection(true));
             UpdateNvencStatus();
             statusCapabilities["FRUC"].Click += delegate { BeginScopedRefresh(CapabilityRefresh.Fruc); };
             statusCapabilities["SVP"].Click += delegate { BeginSvpRefresh(); };
             statusCapabilities["SVT-HDR"].Click += delegate { BeginScopedRefresh(CapabilityRefresh.SvtHdr); };
             BuildThemeMenu(strip);
             strip.Items.Add(version); return strip;
+        }
+
+        private void BindToolStatusClicks(StatusStrip strip,ToolStripStatusLabel[] items,Action show,Action refresh)
+        {
+            var timer=new System.Windows.Forms.Timer {Interval=SystemInformation.DoubleClickTime+25};
+            timer.Tick+=delegate {timer.Stop();show();};
+            foreach(var item in items)
+            {
+                item.DoubleClickEnabled=true;
+                item.Click+=delegate {timer.Stop();timer.Start();};
+                item.DoubleClick+=delegate {timer.Stop();refresh();};
+            }
+            strip.Disposed+=delegate {timer.Dispose();};
         }
 
         private static string CapabilityDisplayName(string name)
@@ -3393,7 +3415,7 @@ namespace FilmGrainStudioPreview
                     " · FFmpeg " + SafeHardwareText(hardwareCaps.FfmpegVersion) + " · " + SafeHardwareText(cacheText);
                 statusHardware.ToolTipText = details;
                 statusFfmpeg.ToolTipText = details;
-                statusFfmpeg.Text = "FFmpeg " + SafeHardwareText(hardwareCaps.FfmpegVersion);
+                UpdateToolDetails(ffmpegDetailsWindow);
             }
             SetCapabilityStatus("AV1", hardwareCaps.Av1Available);
             SetCapabilityStatus("UHQ", hardwareCaps.Av1UhqAvailable);
@@ -3433,7 +3455,7 @@ namespace FilmGrainStudioPreview
         private void SetCapabilityStatusPending()
         {
             foreach (KeyValuePair<string,ToolStripStatusLabel> pair in statusCapabilities)
-            { if(pair.Key=="NVEncC")continue;pair.Value.Text = CapabilityDisplayName(pair.Key) + " ?"; pair.Value.ForeColor = ColorMuted; }
+            { pair.Value.Text = CapabilityDisplayName(pair.Key) + " ?"; pair.Value.ForeColor = ColorMuted; }
             UpdateNvencStatus();
         }
 
@@ -5711,24 +5733,157 @@ namespace FilmGrainStudioPreview {
             lutToolTip.SetToolTip(btnHdrShortcut.Parent,reason.Length==0?null:reason);
         }
 
-        private void UpdateNvencStatus() {
-            if(btnHdrShortcut!=null)UpdateTrueHdrShortcutAvailability(btnHdrShortcut.Text=="SDR → TrueHDR");
-            ToolStripStatusLabel item;if(!statusCapabilities.TryGetValue("NVEncC",out item))return;
-            string dir=config.Get("NVENC_DIR");
-            item.ForeColor=ColorMuted;
-            if(!File.Exists(NvencInterpolationCore.Exe(dir))) {item.Text=UiText("NVEncC 未配置","NVEncC not configured");item.ToolTipText=NvencInterpolationCore.Exe(dir)+"\r\n"+UiText("未找到 NVEncC64.exe；可在配置中设置目录。","NVEncC64.exe not found; choose its directory in Configuration.");return;}
-            if(nvencInspectRunning){item.Text=UiText("NVEncC 检测中","NVEncC checking");item.ToolTipText=UiText("NVEncC 检测中","NVEncC checking");return;}
-            var report=NvencInterpolationCore.Cached(appRoot,dir);
-            if(report==null){item.Text="NVEncC ?";item.ToolTipText=UiText("尚未检查；点击仅检测可选 NVEncC。","Not checked; click to inspect NVEncC only.");return;}
-            string fruc=NvencOptionReason(3),ai=NvencOptionReason(4);
-            string trueHdr=report.TrueHdrError;
-            bool available=fruc.Length==0||ai.Length==0||trueHdr=="";
-            var version=System.Text.RegularExpressions.Regex.Match(report.Version??"",@"\d+\.\d+");
-            item.Text="NVEncC "+(version.Success?version.Value:"")+(available?" ✓":" ✗");
-            item.ForeColor=available?Color.FromArgb(25,135,65):Color.FromArgb(190,50,45);
-            item.ToolTipText=NvencInterpolationCore.Exe(dir)+"\r\n"+report.Version+"\r\nFRUC: "+(fruc.Length==0?"✓":fruc)+"\r\nAI: "+(ai.Length==0?"✓":ai)+"\r\nTrueHDR: "+
-                (trueHdr==null?UiText("未检测","Not checked"):trueHdr.Length==0?"✓":TrueHdrUnavailableReason())+"\r\n"+UiText("请使用最新 NVEncC 构建；实际输入和 DLL 由运行验证。点击仅刷新 NVEncC。","Use an up-to-date NVEncC build; input and DLLs are verified at runtime. Click to refresh NVEncC only.");
+        private static readonly string[] NvencToolFeatures={"FRUC","AI","TrueHDR"};
+        private ToolStripStatusLabel[] nvencStatusItems;
+        private Form ffmpegDetailsWindow,nvencDetailsWindow;
+        private bool ffmpegDetailsBusy;
+        private string ffmpegDetailsMainPath,ffmpegDetailsSpecialPath;
+        private string ffmpegDetailsMainVersion,ffmpegDetailsSpecialVersion;
+
+        private string[] NvencToolFeatureReasons(NvencInterpolationReport report)
+        {
+            string exe=NvencInterpolationCore.Exe(config.Get("NVENC_DIR"));
+            if(!File.Exists(exe))
+            {
+                string missing=UiText("未配置 NVEncC。","NVEncC is not configured.");
+                return new[]{missing,missing,missing};
+            }
+            if(nvencInspectRunning||report==null)return new string[3];
+
+            string gpu=hardwareCaps==null?"":hardwareCaps.GpuName;
+            string device=gpu!=null&&gpu.IndexOf("T600",StringComparison.OrdinalIgnoreCase)>=0?"T600":gpu;
+            if(string.IsNullOrWhiteSpace(device))device=UiText("当前硬件","Current hardware");
+            string unsupported=device+" 不支持本路线所需硬件 / "+device+" unsupported.";
+            string[] reasons={NvencOptionReason(3),NvencOptionReason(4),report.TrueHdrError==null?null:TrueHdrUnavailableReason()};
+            if(NvencInterpolationCore.HardwareReason("NVENC_FRUC",gpu).Length!=0)reasons[0]=unsupported;
+            if(NvencInterpolationCore.HardwareReason("NVENC_AI",gpu).Length!=0)reasons[1]=unsupported;
+            if(report.TrueHdrError!=null&&report.TrueHdrError.IndexOf("not supported on current hardware",StringComparison.OrdinalIgnoreCase)>=0)
+                reasons[2]=unsupported;
+            // The status tooltip contains capability descriptions only, never the process error or executable path.
+            for(int i=0;i<2;i++)
+                if(!string.IsNullOrEmpty(report.Error)&&reasons[i]==report.Error)
+                    reasons[i]=UiText("NVEncC 检测未通过。","NVEncC detection failed.");
+            return reasons;
         }
+
+        private void UpdateNvencStatus()
+        {
+            if(btnHdrShortcut!=null)UpdateTrueHdrShortcutAvailability(btnHdrShortcut.Text=="SDR → TrueHDR");
+            if(nvencStatusItems==null)return;
+            var report=NvencInterpolationCore.Cached(appRoot,config.Get("NVENC_DIR"));
+            string[] reasons=NvencToolFeatureReasons(report);
+            var tips=new string[4];
+            for(int i=0;i<reasons.Length;i++)
+            {
+                string reason=reasons[i],mark=reason==null?"?":reason.Length==0?"✓":"✗";
+                var label=nvencStatusItems[i+1];
+                label.Text=NvencToolFeatures[i]+" "+mark;
+                label.ForeColor=reason==null?ColorMuted:reason.Length==0?Color.FromArgb(25,135,65):Color.FromArgb(190,50,45);
+                tips[i]=NvencToolFeatures[i]+": "+(reason==null?(nvencInspectRunning?UiText("检测中","Checking"):UiText("未检测","Not checked")):reason.Length==0?UiText("支持","Supported"):reason);
+            }
+            tips[3]=UiText("请使用 FGS 推荐的版本，双击刷新相关信息。","Use the FGS-recommended version. Double-click to refresh.");
+            foreach(var label in nvencStatusItems)label.ToolTipText=string.Join(Environment.NewLine,tips);
+            UpdateToolDetails(nvencDetailsWindow);
+        }
+
+        private void UpdateToolDetails(Form window)
+        {
+            if(window==null||window.IsDisposed)return;
+            var update=window.Tag as Action;
+            if(update!=null)update();
+        }
+
+        private void ShowToolDetails(bool ffmpeg)
+        {
+            var old=ffmpeg?ffmpegDetailsWindow:nvencDetailsWindow;
+            if(old!=null&&!old.IsDisposed){old.Activate();return;}
+            string tool=ffmpeg?"FFmpeg":"NVEncC";
+            var window=new SettingsDialogForm {
+                Text=tool+UiText(" 详情"," details"),Font=UiFont(9f,FontStyle.Regular),
+                AutoScaleMode=AutoScaleMode.Dpi,ClientSize=new Size(690,ffmpeg?274:335),StartPosition=FormStartPosition.CenterParent,
+                FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false
+            };
+            var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,Padding=new Padding(22,12,22,12)};
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,120));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            window.Controls.Add(grid);
+            var title=new ThemeLabel {Text=tool,Font=UiFont(16f,FontStyle.Bold),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute,41));
+            grid.Controls.Add(title,0,0);grid.SetColumnSpan(title,2);
+            var rows=new List<ThemeTextBox>();
+            string[] labels=ffmpeg?new[]{UiText("稳定版路径","Stable path"),UiText("稳定版版本","Stable version"),
+                UiText("特殊版路径","Special path"),UiText("特殊版版本","Special version")}:
+                new[]{UiText("程序路径","Executable path"),UiText("版本","Version"),"FRUC","AI","TrueHDR"};
+            for(int i=0;i<labels.Length;i++)
+            {
+                grid.RowStyles.Add(new RowStyle(SizeType.Absolute,40));
+                grid.Controls.Add(new ThemeLabel {Text=labels[i],Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft},0,i+1);
+                var value=new ThemeTextBox {Dock=DockStyle.Fill,ReadOnly=true,Margin=new Padding(0,6,0,6),AccessibleName=labels[i]};
+                grid.Controls.Add(value,1,i+1);rows.Add(value);
+            }
+            var close=new ThemeButton {Text=UiText("关闭","Close"),Anchor=AnchorStyles.Right,Width=94};
+            close.Click+=delegate {window.Close();};
+            grid.Controls.Add(close,1,labels.Length+1);
+            window.CancelButton=close;
+            window.Tag=(Action)delegate {
+                string unknown=UiText("未检测","Not checked");
+                string missing=UiText("未配置","Not configured");
+                if(ffmpeg)
+                {
+                    var request=CreateHardwareRequest();
+                    string main=request.FfmpegPath,special=config.Get("FRUC_FFMPEG_PATH");
+                    rows[0].Text=string.IsNullOrWhiteSpace(config.Get("FFMPEG_DIR"))?missing:main;
+                    rows[1].Text=main==ffmpegDetailsMainPath?(ffmpegDetailsMainVersion??unknown):(hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.FfmpegVersion));
+                    rows[2].Text=string.IsNullOrWhiteSpace(special)?missing:special;
+                    rows[3].Text=special==ffmpegDetailsSpecialPath?(ffmpegDetailsSpecialVersion??unknown):unknown;
+                }
+                else
+                {
+                    string dir=config.Get("NVENC_DIR");
+                    var report=NvencInterpolationCore.Cached(appRoot,dir);
+                    rows[0].Text=string.IsNullOrWhiteSpace(dir)?missing:NvencInterpolationCore.Exe(dir);
+                    rows[1].Text=report==null||string.IsNullOrWhiteSpace(report.Version)?unknown:report.Version;
+                    string[] reasons=NvencToolFeatureReasons(report);
+                    for(int i=0;i<reasons.Length;i++)
+                        rows[i+2].Text=reasons[i]==null?unknown:reasons[i].Length==0?UiText("✓ 支持","✓ Supported"):"✗ "+reasons[i];
+                }
+            };
+            if(ffmpeg)ffmpegDetailsWindow=window;else nvencDetailsWindow=window;
+            AttachOwnedTheme(window,this);
+            UpdateToolDetails(window);
+            window.Show(this);
+            if(ffmpeg)RefreshFfmpegDetails(false);
+        }
+
+        private void RefreshFfmpegDetails(bool force)
+        {
+            if(ffmpegDetailsBusy)return;
+            string main=CreateHardwareRequest().FfmpegPath,special=config.Get("FRUC_FFMPEG_PATH");
+            if(!force&&main==ffmpegDetailsMainPath&&special==ffmpegDetailsSpecialPath)return;
+            ffmpegDetailsBusy=true;
+            ffmpegDetailsMainPath=main;ffmpegDetailsSpecialPath=special;
+            string pending=UiText("正在读取版本…","Reading version…"),missing=UiText("未找到程序","Executable not found"),
+                failed=UiText("无法读取版本","Version unavailable");
+            ffmpegDetailsMainVersion=pending;ffmpegDetailsSpecialVersion=string.IsNullOrWhiteSpace(special)?missing:pending;
+            UpdateToolDetails(ffmpegDetailsWindow);
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+                Func<string,string> probe=delegate(string path) {
+                    if(!File.Exists(path))return missing;
+                    string output,error;
+                    if(!SharedFrucCore.Run(path,"-version",5000,out output,out error))return failed;
+                    string[] lines=output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+                    return lines.Length==0?failed:lines[0];
+                };
+                string mainVersion=probe(main),specialVersion=string.Equals(main,special,StringComparison.OrdinalIgnoreCase)?mainVersion:probe(special);
+                try {BeginInvoke((Action)delegate {
+                    ffmpegDetailsBusy=false;
+                    if(main!=CreateHardwareRequest().FfmpegPath||special!=config.Get("FRUC_FFMPEG_PATH")){RefreshFfmpegDetails(false);return;}
+                    ffmpegDetailsMainVersion=mainVersion;ffmpegDetailsSpecialVersion=specialVersion;
+                    UpdateToolDetails(ffmpegDetailsWindow);
+                });} catch(InvalidOperationException) {}
+            });
+        }
+
         private bool nvencInspectRunning;
         private string NvencOptionReason(int index) {
             return NvencInterpolationCore.Availability(appRoot,config.Get("NVENC_DIR"),NvencInterpolationCore.Engine(index),hardwareCaps==null?"":hardwareCaps.GpuName);

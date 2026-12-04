@@ -187,31 +187,31 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw ('Audit failed: ' + $audit) }
           }
           $stage = New-Item -ItemType Directory -Path 'SmallFixesStage'
-          $candidate = Join-Path $stage.FullName 'FilmGrain_Studio_5.2.1_Small_Fixes_K4M8.exe'
+          $candidate = Join-Path $stage.FullName 'FilmGrain_Studio_5.2.1_Small_Fixes_J6T9.exe'
           Copy-Item -LiteralPath $exe -Destination $candidate
-          Copy-Item -LiteralPath 'FGS_TrueHDR_4D9B7E_Full_Source.zip' -Destination (Join-Path $stage.FullName 'FGS_5.2.1_Small_Fixes_K4M8_Source.zip')
-          $script = 'tests/truehdr/Start_Small_Fixes_K4M8.ps1'
+          Copy-Item -LiteralPath 'FGS_TrueHDR_4D9B7E_Full_Source.zip' -Destination (Join-Path $stage.FullName 'FGS_5.2.1_Small_Fixes_J6T9_Source.zip')
+          $script = 'tests/truehdr/Start_Small_Fixes_J6T9.ps1'
           $tokens = $null
           $errors = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $script).Path,[ref]$tokens,[ref]$errors)
           if ($errors.Count) { throw ($errors | Out-String) }
           $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $script).Path)
           if ($bytes[0] -ne 0xef -or $bytes[1] -ne 0xbb -or $bytes[2] -ne 0xbf) { throw 'PowerShell script missing BOM' }
-          Copy-Item -LiteralPath $script,'tests/truehdr/Start_Small_Fixes_K4M8.cmd' -Destination $stage.FullName
+          Copy-Item -LiteralPath $script,'tests/truehdr/Start_Small_Fixes_J6T9.cmd' -Destination $stage.FullName
           @(
             "GitCommit=$env:GITHUB_SHA"
             "ExecutableSHA256=$((Get-FileHash -LiteralPath $candidate).Hash)"
-            "SourceSHA256=$((Get-FileHash -LiteralPath (Join-Path $stage.FullName 'FGS_5.2.1_Small_Fixes_K4M8_Source.zip')).Hash)"
+            "SourceSHA256=$((Get-FileHash -LiteralPath (Join-Path $stage.FullName 'FGS_5.2.1_Small_Fixes_J6T9_Source.zip')).Hash)"
             'WindowsBuild=PASS'
             'GalleryContracts=PASS'
             'T600=NOT_RUN'
-          ) | Set-Content -LiteralPath (Join-Path $stage.FullName 'Small_Fixes_K4M8_CI.txt') -Encoding Ascii
-          Compress-Archive -Path 'SmallFixesStage/*' -DestinationPath 'FGS_5.2.1_Small_Fixes_K4M8.zip'
+          ) | Set-Content -LiteralPath (Join-Path $stage.FullName 'Small_Fixes_J6T9_CI.txt') -Encoding Ascii
+          Compress-Archive -Path 'SmallFixesStage/*' -DestinationPath 'FGS_5.2.1_Small_Fixes_J6T9.zip'
 
       - name: Upload consolidated small-fixes bundle
         if: github.ref_name == 'test/v5.2.1-small-fixes'
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_5.2.1_Small_Fixes_K4M8
-          path: FGS_5.2.1_Small_Fixes_K4M8.zip
+          name: FGS_5.2.1_Small_Fixes_J6T9
+          path: FGS_5.2.1_Small_Fixes_J6T9.zip
           if-no-files-found: error
