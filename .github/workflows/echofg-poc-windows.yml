@@ -44,6 +44,10 @@ jobs:
           if errorlevel 1 exit /b 1
           EchoDropIn.exe --self-test
           if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /W4 /DUNICODE /D_UNICODE EchoProducer.cpp /Fe:EchoProducer.exe /link shell32.lib
+          if errorlevel 1 exit /b 1
+          EchoProducer.exe --self-test
+          if errorlevel 1 exit /b 1
       - name: Validate profiler launcher
         run: python -m py_compile experiments/EchoFG/Profile_K4V8.py
       - name: Validate E3 script contracts
@@ -66,6 +70,8 @@ jobs:
           "commit=$env:GITHUB_SHA`nstream_sha256=$streamHash`ngpu=NOT_RUN" | Set-Content package/STREAM_CI_PROOF.txt
           $dropinHash = (Get-FileHash package/EchoDropIn.exe -Algorithm SHA256).Hash
           "commit=$env:GITHUB_SHA`ndropin_sha256=$dropinHash`ngpu=NOT_RUN" | Set-Content package/DROPIN_CI_PROOF.txt
+          $producerHash = (Get-FileHash package/EchoProducer.exe -Algorithm SHA256).Hash
+          "commit=$env:GITHUB_SHA`nproducer_sha256=$producerHash`ngpu=NOT_RUN" | Set-Content package/PRODUCER_CI_PROOF.txt
       - uses: actions/upload-artifact@v4
         with:
           name: EchoFG-PoC-${{ github.sha }}
