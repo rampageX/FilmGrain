@@ -9,6 +9,7 @@
 3. BAT/CMD/VBS 无 BOM；PS1 UTF-8 BOM，禁止中文弯引号。使用参数数组、LiteralPath 等安全方式处理空格、中文、合法特殊字符（& | < > ^ % ! ( ) 等）及末尾反斜杠；禁止把未转义路径拼接为 CMD 命令。BAT 检查 @echo off、括号块及续行，^ 后不得有空格或 Tab，不随意重排已验证转义。PowerShell 反射参数避免 PSObject 包装，必要时使用强类型 C#。
 4. README 描述当前行为，CHANGELOG 独立记录变化。README 顶部的两张软件截图之前，只保留项目标题、一句简介和 CHANGELOG 指引；新增功能、限制、验证记录或发布说明放入相关章节。
 5. UI、日志、输出文件名和文档中的技术术语及缩写遵循行业惯用或上游官方大小写，例如 BT.2390、HDR、SDR、LUT、HEVC、NVENC、FFmpeg 和 libplacebo。复用明确的显示名称，不对技术术语套用标题大小写；配置键和命令参数按各自接口约定保留。
+6. **Git 仓库文本换行规范（强制）：** 所有文本文件提交至 Git 仓库前必须规范化为 LF，包括 BAT、CMD、PS1 和 VBS。Windows 工作区的 CRLF 转换由 `.gitattributes` 负责。通过 GitHub API 直接创建或更新文件（包括 Contents API、Git Blob/Tree API）时，同样必须在提交前执行 LF 规范化并检查实际提交内容；不得将 CRLF 写入 Git Blob。换行规范化不改变文件编码及 BOM 约定：BAT/CMD/VBS 无 BOM，PS1 UTF-8 BOM。
 
 ## 2. 既有技术优先复用与跨模块排查规范（强制）
 
