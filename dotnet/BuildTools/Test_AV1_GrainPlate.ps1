@@ -94,6 +94,27 @@ public static class Av1PlateAudit {
             }
             Set(m,"ColorTransfer","bt709");Set(m,"ColorPrimaries","bt709");Set(m,"ColorSpace","bt709");Set(m,"ColorRange","tv");
             Set(m,"FieldOrder","");Set(m,"AvgFrameRate","24000/1001");
+            object frame=New("CinematicFramePlan"),resize=New("ResizePlan");
+            Set(frame,"ActiveWidth",1920);Set(frame,"ActiveHeight",1080);
+            var hint=t.GetMethod("PlateHintRejection",S);
+            string borderRoot=Path.Combine(root,"Utils","_FilmBorders");
+            Directory.CreateDirectory(borderRoot);
+            File.WriteAllText(Path.Combine(borderRoot,"cinema35_dark_1920x1080.png"),"plan only");
+            string raw=Path.Combine(borderRoot,"cinema35_dark_1920x1080_rgba.raw");
+            s["FG_FILM_BORDER_MODE"]="DARK_STATIC";s["FG_FILM_BORDER_EXPAND_PX"]="0";
+            s.Remove("FG_LUT_PATH");
+            foreach(bool wrongSize in new[]{false,true}){
+                if(wrongSize)File.WriteAllBytes(raw,new byte[4]);
+                string warning=(string)hint.Invoke(null,new[]{root,m,c,s,frame,resize});
+                Must(warning.Contains("compatible GPU border texture"),"Overlay preflight must reject the missing or malformed raw texture");
+                p=new object[]{root,input,m,s,c,null,""};
+                Must(!(bool)t.GetMethod("TryPrepare",S).Invoke(null,p)&&warning==(string)p[6],"Overlay production rejection must match the hint");
+            }
+            using(var texture=File.Create(raw))texture.SetLength(1920L*1080*4);
+            Must((string)hint.Invoke(null,new[]{root,m,c,s,frame,resize})=="","Overlay preflight must accept the correct texture size");
+            File.Delete(raw);
+            s["FG_FILM_BORDER_EXPAND_PX"]="48";
+            Must((string)hint.Invoke(null,new[]{root,m,c,s,frame,resize})=="","Expand preflight must not require the Overlay raw texture");
             foreach(bool expand in new[]{false,true}){
                 s["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";s["FG_FILM_BORDER_EXPAND_PX"]=expand?"48":"0";
                 if(expand){Set(m,"ColorTransfer","smpte2084");Set(m,"ColorPrimaries","bt2020");Set(m,"ColorSpace","bt2020nc");s["FG_LUT_PATH"]=cube;}else s.Remove("FG_LUT_PATH");

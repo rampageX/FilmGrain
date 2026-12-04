@@ -2349,8 +2349,11 @@ namespace FilmGrainStudioPreview
                             int w=resize.Enabled?resize.Width:media.Width,h=resize.Enabled?resize.Height:media.Height;
                             size+=" → "+w+"×"+h;
                             if(cmbCodec.SelectedIndex==0) {
-                                string rejected=NativeAv1Core.PlateRejection(media,hardwareCaps,state);
-                                bool ready=rejected.Length==0&&frame.Filter.Length==0&&!resize.Enabled;
+                                string rejected=NativeAv1Core.PlateHintRejection(appRoot,media,hardwareCaps,state,frame,resize);
+                                bool ready=rejected.Length==0;
+                                if(rejected==NativeAv1Core.PlateGpuBorderRequirement)
+                                    rejected=UiText("所选边框缺少有效的 GPU 纹理，Overlay 需要 1920×1080 的 RGBA 纹理。",
+                                        "The selected border needs a valid 1920×1080 RGBA texture for GPU Overlay.");
                                 route=ready?(pw==w&&ph==h?UiText("GPU 直通 · 同尺寸","GPU direct · same size"):UiText("GPU 直通 · GPU 缩放","GPU direct · GPU scaling")):UiText("当前组合不可用","Current combination unavailable");
                                 note.Text="Plate "+size+" · "+route;
                                 lutToolTip.SetToolTip(note,ready?note.Text:rejected);

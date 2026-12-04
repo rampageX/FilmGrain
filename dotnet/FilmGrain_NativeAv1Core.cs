@@ -441,10 +441,8 @@ namespace FilmGrainStudioPreview
                 (hdrPreserve
                     ? HdrRange(info)=="tv" && (info.ColorTransfer=="smpte2084" || info.ColorTransfer=="arib-std-b67")
                     : !info.IsHdr && FilmBorderEncodingCore.SdrSubtitleSignal(info) && G04cLutCore.RangeCode(info)=="tv"));
-            if(av1S4GpuBorder && filmBorder.ExpandGeometry==null &&
-                (string.IsNullOrEmpty(filmBorder.GpuRaw) || !File.Exists(filmBorder.GpuRaw) || new FileInfo(filmBorder.GpuRaw).Length!=1920L*1080*4))
-                av1S4GpuBorder=false;
-            if(av1PlateGpuBorder&&!av1S4GpuBorder){TryDelete(lutCompatPath);reason="AV1 Grain Plate requires a compatible GPU border texture";return false;}
+            if(av1S4GpuBorder&&!HasGpuBorderTexture(filmBorder))av1S4GpuBorder=false;
+            if(av1PlateGpuBorder&&!av1S4GpuBorder){TryDelete(lutCompatPath);reason=PlateGpuBorderRequirement;return false;}
             if(av1S4GpuBorder)
             {
                 filmBorder.GpuInputIndex=av1PlateGpuBorder?2:1;
@@ -855,6 +853,32 @@ namespace FilmGrainStudioPreview
         internal static bool NormalizedLutEligible(MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
         {return NormalizedLutRejection(info,caps,state).Length==0;}
 
+        internal const string PlateGpuBorderRequirement = "AV1 Grain Plate requires a compatible GPU border texture";
+
+        internal static string PlateHintRejection(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,
+            IDictionary<string,string> state,CinematicFramePlan frame,ResizePlan resize)
+        {
+            string reason=PlateRejection(info,caps,state);
+            if(reason.Length!=0)return reason;
+            if(frame.Filter.Length!=0||resize.Enabled)return "AV1 Grain Plate requires the original picture geometry";
+            string mode=Get(state,"FG_FILM_BORDER_MODE");
+            if(mode.Length==0||mode=="OFF")return "";
+            FilmBorderEncodingCore.Plan border;
+            if(!FilmBorderEncodingCore.TryCreate(root,info,state,false,info.IsHdr,out border,out reason))return reason;
+            if(border!=null&&!FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))
+                return "Film border requires even picture dimensions in the range 32..16384.";
+            if(!FilmBorderEncodingCore.ConfigureExpand(border,frame,resize,info,"AV1",out reason))return reason;
+            return border==null||HasGpuBorderTexture(border)?"":PlateGpuBorderRequirement;
+        }
+
+        private static bool HasGpuBorderTexture(FilmBorderEncodingCore.Plan border)
+        {
+            if(border.ExpandGeometry!=null)return true;
+            if(string.IsNullOrEmpty(border.GpuRaw))return false;
+            var texture=new FileInfo(border.GpuRaw);
+            return texture.Exists&&texture.Length==1920L*1080*4;
+        }
+
         // Same admission as R28b, with a specific diagnostic instead of a generic false.
         internal static string NormalizedLutRejection(MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
         {
@@ -904,8 +928,7 @@ namespace FilmGrainStudioPreview
         private static bool NormalizedLutBorderEligible(MediaProbeInfo media,FilmBorderEncodingCore.Plan border)
         {
             return border==null||border.ExpandGeometry!=null||
-                (G04cLutCore.RangeCode(media)=="tv"&&!string.IsNullOrEmpty(border.GpuRaw)&&
-                 File.Exists(border.GpuRaw)&&new FileInfo(border.GpuRaw).Length==1920L*1080*4);
+                (G04cLutCore.RangeCode(media)=="tv"&&HasGpuBorderTexture(border));
         }
 
         private static bool HdrLutGeometryEligible(MediaProbeInfo info,ResizePlan resize,FilmBorderEncodingCore.Plan border)
