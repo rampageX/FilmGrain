@@ -67,7 +67,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($path in @('.github/release/build_release.ps1', '.github/release/release_layout.ps1', 'dotnet/BuildTools/Install_Bundled_FilmBorders.ps1', 'tests/archive/Test_FilmBorderIntegrationReadiness.ps1')) {
+          foreach ($path in @('.github/release/build_release.ps1', '.github/release/release_layout.ps1', 'dotnet/BuildTools/Install_Bundled_FilmBorders.ps1', 'tests/archive/Test_FilmBorderIntegrationReadiness.ps1', 'tests/route_liberation/Run_PlateLib_Q4M8.ps1')) {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $path).Path, [ref]$tokens, [ref]$errors)
             if ($errors.Count -ne 0) { throw ('PowerShell syntax error in ' + $path + ': ' + ($errors | Out-String)) }
@@ -181,6 +181,21 @@ jobs:
           $source = Join-Path $deliver 'FGS_Q4M8_Full_Source.zip'
           & git -C $env:GITHUB_WORKSPACE archive --format=zip "--output=$source" HEAD
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Matching full source ZIP creation failed.' }
+          $accept=Join-Path $deliver 'FGS_Q4M8_4080'
+          [void](New-Item -ItemType Directory -Path $accept -Force)
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $accept 'FilmGrain_Studio.exe')
+          $testRoot=Join-Path $env:GITHUB_WORKSPACE 'tests\route_liberation'
+          foreach($file in @(Get-ChildItem -LiteralPath $testRoot -File)){
+            if($file.Extension -in @('.py','.ps1','.cs','.cube','.cmd','.json','.md')){Copy-Item -LiteralPath $file.FullName -Destination $accept}
+          }
+          @(
+            'GitCommit='+$env:GITHUB_SHA
+            'RunId='+$env:GITHUB_RUN_ID
+            'ExecutableSHA256='+((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant())
+            'SourceSHA256='+((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant())
+            'AdapterSHA256='+((Get-FileHash -LiteralPath (Join-Path $accept 'RouteRuntimeAdapter.cs') -Algorithm SHA256).Hash.ToLowerInvariant())
+            'RunnerSHA256='+((Get-FileHash -LiteralPath (Join-Path $accept 'av1_plate_lib_Q4M8.py') -Algorithm SHA256).Hash.ToLowerInvariant())
+          ) | Set-Content -LiteralPath (Join-Path $accept 'CI_PROOF.txt') -Encoding Ascii
           'FGS_Q4M8_DELIVERY=' + $deliver | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host 'PASS: Q4M8 EXE and complete Git HEAD source are staged.'
 

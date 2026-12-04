@@ -138,7 +138,7 @@ def validate(route,before,after,sp,dp,log,name):
     return ev
 def self_test():
     routes=[r for group in GROUPS for _,r in group]
-    need(len(routes)==len(set(routes))==21,"Matrix coverage/unique case identifiers")
+    need(len(routes)==len(set(routes))==23,"Matrix coverage/unique case identifiers")
     need(expected_geometry({"width":1920,"height":1080,"sample_aspect_ratio":"1:1"},"sdr-crop-resize-lut")== (1264,696),"Resize/crop oracle")
     need(expected_geometry({"width":1920,"height":1080},"pq-bars")== (1920,1080),"Bars canvas")
     print("PASS PlateLib matrix and geometry self-test")
@@ -164,9 +164,14 @@ def main():
         proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="utf-8-sig").splitlines() if "=" in line)
         need(rb.sha256(exe)==proof.get("ExecutableSHA256","").lower(),"EXE SHA256 mismatch")
         need(rb.sha256(HERE/"RouteRuntimeAdapter.cs")==proof.get("AdapterSHA256","").lower(),"Adapter SHA256 mismatch")
+        need(rb.sha256(Path(__file__))==proof.get("RunnerSHA256","").lower(),"Matrix runner SHA256 mismatch")
         summary["commit"]=proof["GitCommit"];shutil.copy2(a.proof,root/"CI_PROOF.txt")
         summary["hashes"]={k:rb.sha256(v) for k,v in (("exe",exe),("ffmpeg",ff),("ffprobe",fp),("plate",plate),("lut",lut))}
         sources={}
+        # Stock border assets may have lazy caches. Work only on a copy.
+        border_copy=root/"border_assets"
+        try:shutil.copytree(a.home/"Utils"/"_FilmBorders",border_copy)
+        except OSError as exc:summary["border_asset_error"]=repr(exc)
         for group in GROUPS:
             gate=True
             for kind,route in group:
@@ -183,7 +188,7 @@ def main():
                     if "-lut" in route:argv+=["-Lut",lut]
                     if "-svp" in route:argv+=["-SvpRoot",(a.home/"_OpenSVPFlow").resolve(strict=True)]
                     if "-echo" in route:argv+=["-EchoRoot",(a.home/"_EchoFG").resolve(strict=True)]
-                    if "-overlay" in route or "-expand" in route:argv+=["-BorderRoot",(a.home/"Utils"/"_FilmBorders").resolve(strict=True)]
+                    if "-overlay" in route or "-expand" in route:argv+=["-BorderRoot",border_copy.resolve(strict=True)]
                     if "-nvai" in route or "-nvfruc" in route:argv+=["-NvencRoot",a.nvenc.resolve(strict=True)]
                     row["status"]="FAIL";print("Running",route,flush=True)
                     row["process"]=rb.run_process(argv,root,case/"runtime.log",850,cancel)
