@@ -195,6 +195,7 @@ jobs:
             'SourceSHA256='+((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant())
             'AdapterSHA256='+((Get-FileHash -LiteralPath (Join-Path $accept 'RouteRuntimeAdapter.cs') -Algorithm SHA256).Hash.ToLowerInvariant())
             'RunnerSHA256='+((Get-FileHash -LiteralPath (Join-Path $accept 'av1_plate_lib_Q4M8.py') -Algorithm SHA256).Hash.ToLowerInvariant())
+            'WrapperSHA256='+((Get-FileHash -LiteralPath (Join-Path $accept 'Run_PlateLib_Q4M8.ps1') -Algorithm SHA256).Hash.ToLowerInvariant())
           ) | Set-Content -LiteralPath (Join-Path $accept 'CI_PROOF.txt') -Encoding Ascii
           'FGS_Q4M8_DELIVERY=' + $deliver | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host 'PASS: Q4M8 EXE and complete Git HEAD source are staged.'

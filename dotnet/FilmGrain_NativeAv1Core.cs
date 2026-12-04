@@ -644,7 +644,7 @@ namespace FilmGrainStudioPreview
             request.PixelGrainFullFilter = pixelFull;
             request.PixelGrainCleanFilter = pixelClean;
             request.ToolPath = ffmpeg;
-            request.WorkingDirectory = digitalDirect?encodeWorkingDirectory:tempRoot;
+            request.WorkingDirectory = (digitalDirect||plateGrain)?encodeWorkingDirectory:tempRoot;
             request.InputFiles = new List<string> { input };
             if(plateGrain)request.InputFiles.Add(plateInput);
             if (needsHdrWorkfile) request.InputFiles.Add(hdrWorkfile);

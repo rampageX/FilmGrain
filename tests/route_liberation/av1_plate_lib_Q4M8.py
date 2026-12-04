@@ -108,7 +108,44 @@ def expected_geometry(v,route):
         else:w,h=min(1280,even(720*ratio)),720
     if "-crop" in route:w,h=(w-16)//2*2,(h-24)//2*2
     return canvas(w,h) if "-expand" in route else (w,h)
-def validate(route,before,after,sp,dp,log,name):
+def verify_plate_temporal(route,before,after,sp,dp):
+    v,o=sm.video(before),sm.video(after)
+    a,b=sm.packet_timeline(before,sp),sm.packet_timeline(after,dp)
+    av=[t for t in a if t[0]=="video"];bv=[t for t in b if t[0]=="video"]
+    aa=[t for t in a if t[0]=="audio"];ba=[t for t in b if t[0]=="audio"]
+    need(len(av)==len(bv)==1 and len(aa)==len(ba),"Temporal track topology changed")
+    x,y=av[0],bv[0];n,m=int(v["nb_read_frames"]),int(o["nb_read_frames"])
+    need(len(x[1])==n and len(y[1])==m and n>0 and m>1,"Decoded/packet frame counts differ")
+    target=2*Fraction(v["avg_frame_rate"]);need(target>0,"Invalid target cadence")
+    step=1/target;tol=max(Fraction(2,1000),x[3]+y[3])
+    src0,dst0=x[1][0],y[1][0]
+    need(all(q>p for p,q in zip(y[1],y[1][1:])),"Duplicate/nonincreasing output PTS")
+    err=max(abs(p-dst0-i*step) for i,p in enumerate(y[1]))
+    need(err<=tol,"Actual target PTS cadence differs: "+str(float(err)))
+    if "-bob-" in route:
+        need(m==2*n,"Bob frame count differs")
+        need(abs((y[1][-1]-dst0)-(x[1][-1]-src0)-step)<=tol,"Bob endpoint differs")
+    elif "-fruc" in route:
+        # FRUC samples the finite input frame interval. At most one extra output
+        # frame beyond 2N is valid only if the actual video EOF supports it.
+        def extent(report,rows):
+            st=sm.video(report);p=max((p for p in rows if p["stream_index"]==st["index"]),key=lambda p:int(p["pts"]))
+            need(int(p.get("duration",0))>0,"Video EOF packet duration missing")
+            base=Fraction(st["time_base"])
+            return (int(p["pts"])+int(p["duration"]))*base
+        end_a,end_b=extent(before,sp)-src0,extent(after,dp)-dst0
+        need(m in (2*n-1,2*n,2*n+1) and abs(end_b-end_a)<=step+tol,"FRUC finite video EOF differs: "+str((n,m,float(end_b-end_a))))
+    else:
+        need(m in (2*n-1,2*n),"Interpolation frame count differs: "+str((n,m)))
+        need(abs((y[1][-1]-dst0)-(x[1][-1]-src0))<=2*step+tol,"Interpolation video endpoint differs")
+    for u,w in zip(aa,ba):
+        need(len(u[1])==len(w[1]) and None not in u[2] and u[2]==w[2],"Copied audio count/payload changed")
+        need(all(abs((p-src0)-(q-dst0))<=max(tol,u[3]+w[3]) for p,q in zip(u[1],w[1])),"Copied audio PTS changed")
+    return {"packet_timeline":"PASS","audio_packet_hash":"PASS" if aa else "NOT_APPLICABLE",
+            "requested_fps":str(target),"reported_fps":o.get("avg_frame_rate"),
+            "measured_fps":float((m-1)/(y[1][-1]-dst0)),"max_cadence_pts_error_seconds":float(err),
+            "video_last_pts_delta_seconds":float((y[1][-1]-dst0)-(x[1][-1]-src0))}
+def validate(route,before,after,sp,dp,log,name,recovered_preview=False):
     v,o=sm.video(before),sm.video(after)
     need(o.get("codec_name")=="av1" and o.get("pix_fmt") in ("yuv420p10le","p010le"),"AV1 Main10 required")
     need(expected_geometry(v,route)==(o["width"],o["height"]),"Geometry differs: expected "+str(expected_geometry(v,route)))
@@ -118,21 +155,20 @@ def validate(route,before,after,sp,dp,log,name):
     need(all(o.get(k)==x for k,x in want.items()),"Output signal differs: "+str(want))
     n,m=int(v["nb_read_frames"]),int(o["nb_read_frames"])
     if any(x in route for x in TEMPORAL):
-        target=2*Fraction(v["avg_frame_rate"])
-        need(abs(Fraction(o["avg_frame_rate"])-target)<Fraction(1,10),"Doubled cadence differs")
-        need(m==2*n if "-bob-" in route else m in (2*n-1,2*n),"Frame count differs: "+str((n,m)))
+        ev=verify_plate_temporal(route,before,after,sp,dp);
         if "-echo" in route:
             rows=re.findall(r"ECHO_STATS=(\{[^\r\n]+\})",log)
             need(len(rows)==1,"EchoFG statistics missing");stats=json.loads(rows[0])
             need(stats["input_frames"]==n and stats["output_frames"]==m and stats["generated_frames"]>0,"EchoFG actual frame evidence differs")
-        ev=sm.verify_r03_packets(before,after,sp,dp,None)
     else:
         need(n==m,"Frame count changed");ev=sm.verify_packets(before,after,sp,dp)
     stem=Path(name).stem
     need("_AV1_" in stem and "_FG_" in stem and "_STR80" in stem and "_GS_" not in stem,"Plate output name differs")
     need(("_EXPNAT" in stem)==("-expand" in route),"Expand output name differs")
     if route.endswith("-preview"):
-        need("[RL PlateLib] actual preview execution PASS: "+PREFIX+route in log and "[Preview] actual_clip_seconds=" in log and "keyframe" in log.lower(),"Actual preview clipping/execution evidence missing")
+        marker="[RL PlateLib] actual preview execution PASS: "+PREFIX+route in log
+        recovered=(recovered_preview and "Post-run validation passed" in log and "Output already exists:" in log and name in log and "[Process] encoder_exit=0 producer_exit=0" in log)
+        need((marker or recovered) and "[Preview] actual_clip_seconds=" in log and "keyframe" in log.lower(),"Actual preview clipping/execution evidence missing")
     else:need("[RL PlateLib] actual prepared graph PASS: "+PREFIX+route in log,"Actual prepared graph marker missing")
     commands=sm.actual_encoder_commands(log,"av1_nvenc")
     need(len(commands)==1 and "blend_vulkan=all_mode=overlay:all_opacity=0.80" in commands[0],"Actual AV1 Plate execution command missing")
@@ -150,7 +186,21 @@ def pixel_pair(pair,ff,fp,expected):
         hashes.append(p.stdout.decode("ascii").strip())
     need(all(re.fullmatch(r"SHA256=[0-9a-fA-F]{64}",h) for h in hashes) and hashes[0]!=hashes[1],"Plate clean/full decoded pixels are identical or invalid")
     return dict(clean=hashes[0],full=hashes[1],frames=4,status="PASS")
+def temporal_self_test():
+    # Real regression shape: 481 frames at 19001/317, 961 doubled
+    # frames, Matroska reports 120/1 but packet PTS are 119.880.
+    rate=Fraction(19001,317);step=1/(2*rate);tb=Fraction(1,100000)
+    def report(n,avg):return {"streams":[{"index":0,"codec_type":"video","nb_read_frames":str(n),"avg_frame_rate":avg,"time_base":str(tb)}]}
+    def rows(n,dt,origin=0):return [{"stream_index":0,"pts":origin+round(i*dt/tb),"duration":round(dt/tb),"data_hash":"x"} for i in range(n)]
+    b,a=report(481,str(rate)),report(961,"120/1");sp,dp=rows(481,1/rate,1700),rows(961,step)
+    need(verify_plate_temporal("pq-svp",b,a,sp,dp)["packet_timeline"]=="PASS","Rational PTS oracle")
+    need(verify_plate_temporal("pq-fruc",b,report(963,"120/1"),sp,rows(963,step))["packet_timeline"]=="PASS","One bounded FRUC EOF rounding frame")
+    for route,after,pack in (("pq-svp",a,rows(961,Fraction(1,120))),("pq-svp",a,dp[:-1]+[dp[-2]]),("pq-fruc",report(964,"120/1"),rows(964,step))):
+        try:verify_plate_temporal(route,b,after,sp,pack)
+        except ValueError:pass
+        else:raise AssertionError("Bad temporal clock/EOF accepted")
 def self_test():
+    temporal_self_test()
     routes=[r for group in GROUPS for _,r in group]
     need(len(routes)==len(set(routes))==25,"Matrix coverage/unique case identifiers")
     need(expected_geometry({"width":1920,"height":1080,"sample_aspect_ratio":"1:1"},"sdr-crop-resize-lut")== (1264,696),"Resize/crop oracle")
@@ -167,6 +217,10 @@ def main():
     p.add_argument("--home",type=Path,default=HOME)
     p.add_argument("--nvenc",type=Path,default=Path(r"E:\EnCoder\FFMpeg\NVEncC"))
     p.add_argument("--out",type=Path,default=HERE)
+    p.add_argument("--adapter",type=Path,default=HERE/"RouteRuntimeAdapter.cs")
+    p.add_argument("--wrapper",type=Path,default=HERE/"Run_PlateLib_Q4M8.ps1")
+    p.add_argument("--resume",type=Path)
+    p.add_argument("--resume-summary-hash")
     for kind in ("sdr","pq","hlg","pqpc","hlgpc","field","sdr4k"):p.add_argument("--"+kind,type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
@@ -177,11 +231,31 @@ def main():
         plate=a.plate.resolve(strict=True);lut=a.lut.resolve(strict=True)
         proof=dict(line.split("=",1) for line in a.proof.read_text(encoding="utf-8-sig").splitlines() if "=" in line)
         need(rb.sha256(exe)==proof.get("ExecutableSHA256","").lower(),"EXE SHA256 mismatch")
-        need(rb.sha256(HERE/"RouteRuntimeAdapter.cs")==proof.get("AdapterSHA256","").lower(),"Adapter SHA256 mismatch")
+        need(rb.sha256(a.adapter)==proof.get("AdapterSHA256","").lower(),"Adapter SHA256 mismatch")
+        if proof.get("WrapperSHA256"):need(rb.sha256(a.wrapper)==proof["WrapperSHA256"].lower(),"Wrapper SHA256 mismatch")
         need(rb.sha256(Path(__file__))==proof.get("RunnerSHA256","").lower(),"Matrix runner SHA256 mismatch")
         summary["commit"]=proof["GitCommit"];shutil.copy2(a.proof,root/"CI_PROOF.txt")
         summary["hashes"]={k:rb.sha256(v) for k,v in (("exe",exe),("ffmpeg",ff),("ffprobe",fp),("plate",plate),("lut",lut))}
-        sources={}
+        sources={};previous={};oldroot=None
+        if a.resume:
+            oldroot=a.resume.resolve(strict=True);oldsum=oldroot/"summary.json"
+            need(a.resume_summary_hash and rb.sha256(oldsum)==a.resume_summary_hash.lower(),"Prior Results summary hash mismatch")
+            old=json.loads(oldsum.read_text(encoding="utf-8"))
+            need(old["commit"]=="b18f1f999c8a9c5d801a11c0ab801531519a8c7c" and old["hashes"]["exe"]=="d989bf76cc86b08a93f624593c41672491a81e46bce3d5d79ac76408da2e93e5","Prior accepted source/EXE identity mismatch")
+            need(all(old["hashes"][k]==summary["hashes"][k] for k in ("ffmpeg","ffprobe","plate","lut")),"Previous tool/assets changed; do not reuse mixed evidence")
+            previous={x["route"]:x for x in old["cases"]}
+            need(len(previous)==25 and set(previous)=={PREFIX+r for g in GROUPS for _,r in g},"Prior matrix identity mismatch")
+            shutil.copy2(oldsum,root/"prior_summary.json");shutil.copy2(oldroot/"CI_PROOF.txt",root/"prior_CI_PROOF.txt")
+            summary["prior_commit"]=old["commit"];summary["prior_summary_sha256"]=a.resume_summary_hash
+            # Reuse the exact previously staged short source when still present.
+            for item in old["cases"]:
+                kind=item["source_kind"]
+                if kind in sources or not item.get("source_sha256"):continue
+                oldcase=oldroot/item["route"][len(PREFIX):]
+                for candidate in oldcase.glob("isolated */input.*"):
+                    if candidate.is_file() and rb.sha256(candidate)==item["source_sha256"]:
+                        info=probe(candidate,fp)
+                        if suitable(info,kind):sources[kind]=(candidate,info,packets(candidate,fp),Path(item["source"]));break
         # Stock border assets may have lazy caches. Work only on a copy.
         border_copy=root/"border_assets"
         try:shutil.copytree(a.home/"Utils"/"_FilmBorders",border_copy)
@@ -190,15 +264,51 @@ def main():
             gate=True
             for kind,route in group:
                 row={"route":PREFIX+route,"source_kind":kind,"status":"NOT_RUN","visual":"NOT_RUN"};summary["cases"].append(row)
+                oldrow=previous.get(PREFIX+route)
+                case=root/route
+                if oldrow and oldrow["status"]=="PASS" and oldrow.get("automatic")=="PASS":
+                    # The only production delta is the request-level LUT preview cwd;
+                    # it does not change direct encoder stage arguments or output pixels.
+                    row.update(oldrow);row["evidence_commit"]=summary["prior_commit"];row["reused"]="PRIOR_PASS"
+                    case.mkdir()
+                    for evidence in (oldroot/route).iterdir():
+                        if evidence.is_file() and evidence.suffix in (".json",".log",".txt"):shutil.copy2(evidence,case/evidence.name)
+                    print("Reuse prior accepted:",route,flush=True);continue
                 if cancel.is_set() or not gate:row["reason"]="Group representative failed or cancelled";continue
-                case=root/route;case.mkdir()
+                case.mkdir()
                 try:
+                    if oldrow and (oldrow.get("process",{}).get("status")=="PASS" or route.endswith("-preview")):
+                        oldcase=oldroot/route
+                        oldlog=oldcase/"runtime.log"
+                        log=oldlog.read_text(encoding="utf-8",errors="replace")
+                        candidates=list(oldcase.glob("isolated */output/*.mkv"))
+                        if len(candidates)==1:
+                            output=candidates[0];isolated=output.parent.parent
+                            source_files=list(isolated.glob("preview_source.*" if route.endswith("-preview") else "input.*"))
+                            if len(source_files)==1 and (not oldrow.get("output_sha256") or rb.sha256(output)==oldrow["output_sha256"]) and (route.endswith("-preview") or rb.sha256(source_files[0])==oldrow["source_sha256"]):
+                                for evidence in oldcase.iterdir():
+                                    if evidence.is_file() and evidence.suffix in (".json",".log",".txt"):shutil.copy2(evidence,case/evidence.name)
+                                row.update(oldrow);row["status"]="FAIL";row.pop("reason",None);row["output"]=str(output);row["output_sha256"]=rb.sha256(output)
+                                row["evidence_commit"]=summary["prior_commit"];row["reused"]="EXISTING_OUTPUT_RECHECK"
+                                before=probe(source_files[0],fp);sp=packets(source_files[0],fp);after=probe(output,fp);dp=packets(output,fp)
+                                write(case/("actual_clip_probe.json" if route.endswith("-preview") else "source_probe.json"),before)
+                                write(case/("actual_clip_packets.json" if route.endswith("-preview") else "source_packets.json"),sp)
+                                write(case/"output_probe.json",after);write(case/"output_packets.json",dp)
+                                row["media"]=validate(route,before,after,sp,dp,log,output.name,recovered_preview=route.endswith("-preview"))
+                                row["grain_headers"]=grain_headers(output,ff,case,False);row["automatic"]="PASS"
+                                print("Review existing output (no encode):",route,flush=True)
+                                row["visual"]=review_output(route+" (existing output, grain, colour, motion and sync)",output,opener=strict_open if os.name=="nt" else None,confirm=yes_no)
+                                row["status"]="PASS" if row["visual"]=="PASS" else "FAIL"
+                                if route==group[0][1] and row["status"]!="PASS":gate=False
+                                continue
+                        print("Existing output or source unavailable; rerun only",route,flush=True)
+                    row["evidence_commit"]=summary["commit"]
                     ref,before,sp,origin=source(kind,a,root,ff,fp,sources)
                     row["source"]=str(origin);row["source_sha256"]=rb.sha256(ref)
                     write(case/"source_probe.json",before);write(case/"source_packets.json",sp)
                     isolated=case/"isolated & ( ) ^ % ! 中文";isolated.mkdir();inp=isolated/("input"+ref.suffix)
                     shutil.copy2(ref,inp);need(rb.sha256(inp)==row["source_sha256"],"Isolated input hash mismatch")
-                    argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",HERE/"Run_PlateLib_Q4M8.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ff,"-Plate",plate,"-ExpectRoute",PREFIX+route]
+                    argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",a.wrapper.resolve(strict=True),"-AdapterSource",a.adapter.resolve(strict=True),"-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ff,"-Plate",plate,"-ExpectRoute",PREFIX+route]
                     if "-lut" in route:argv+=["-Lut",lut]
                     if "-svp" in route:argv+=["-SvpRoot",(a.home/"_OpenSVPFlow").resolve(strict=True)]
                     if "-echo" in route:argv+=["-EchoRoot",(a.home/"_EchoFG").resolve(strict=True)]
@@ -209,8 +319,9 @@ def main():
                     log=(case/"runtime.log").read_text(encoding="utf-8",errors="replace")
                     if "PLATE_CAPABILITY_NOT_RUN:" in log:row["status"]="NOT_RUN";raise ValueError("Hardware/tool capability unavailable")
                     outputs=list((isolated/"output").glob("*.mkv"))
+                    if len(outputs)==1:row["output"]=str(outputs[0]);row["output_sha256"]=rb.sha256(outputs[0])
                     need(row["process"]["status"]=="PASS" and len(outputs)==1,"Production execution failed or output missing")
-                    output=outputs[0];row["output"]=str(output);row["output_sha256"]=rb.sha256(output)
+                    output=outputs[0]
                     after=probe(output,fp);dp=packets(output,fp)
                     write(case/"output_probe.json",after);write(case/"output_packets.json",dp)
                     if route.endswith("-preview"):

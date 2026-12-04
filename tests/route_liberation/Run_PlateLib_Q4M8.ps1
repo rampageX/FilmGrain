@@ -9,10 +9,11 @@
     [string]$EchoRoot='',
     [string]$BorderRoot='',
     [string]$NvencRoot='',
+    [string]$AdapterSource=(Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs'),
     [Parameter(Mandatory=$true)][ValidatePattern('^r18-av1-plate-lib-')][string]$ExpectRoute
 )
 $ErrorActionPreference='Stop'
-Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'RouteRuntimeAdapter.cs')))
+Add-Type -TypeDefinition ([IO.File]::ReadAllText((Resolve-Path -LiteralPath $AdapterSource).Path))
 $links=New-Object 'System.Collections.Generic.List[string]'
 try{
     $pairs=@{}

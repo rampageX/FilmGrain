@@ -63,6 +63,9 @@ public static class Av1PlateAudit {
                 Must(graph.Contains("lut_type=normalized:format=p010le")&&graph.IndexOf("lut_type=normalized",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal)&&graph.Contains("scale_vulkan=w=1920:h=1080")&&graph.Contains("prev_selected_pts")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload"),"actual Plate LUT graph and scaling "+graph);
                 Must(args.Contains(plate)&&args.Contains("av1_nvenc")&&!args.Contains("-pix_fmt")&&args[args.IndexOf("-color_range")+1]==(range=="pc"?"pc":"tv"),"Plate LUT encoder/signal");
                 files=(IList<string>)Read(req,"OutputFiles");Must(files[0].Contains("_FG_TestPlate_STR80")&&files[0].Contains("_75_G"),"mixed filename");
+                var plateStages=(System.Collections.IList)Read(req,"DirectStages");
+                Must(String.Equals((string)Read(req,"WorkingDirectory"),(string)Read(plateStages[0],"WorkingDirectory"),StringComparison.OrdinalIgnoreCase),"Plate pair and encoder must share LUT working directory");
+                Must(Directory.GetFiles((string)Read(req,"WorkingDirectory"),"__FGS_LUT_*.cube").Length>0,"Staged normalized cube exists in preview working directory");
                 string full=(string)Read(req,"PixelGrainFullFilter"),clean=(string)Read(req,"PixelGrainCleanFilter");
                 Must(full.Contains("lut_type=normalized")&&full.Contains("blend_vulkan")&&full.Contains("hwdownload")&&clean.Contains("lut_type=normalized")&&!clean.Contains("blend_vulkan")&&clean.Contains("hwdownload"),"paired grain comparison applies same LUT");
                 T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
@@ -73,6 +76,9 @@ public static class Av1PlateAudit {
             req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
             Must(graph.Contains("lut3d=")&&graph.IndexOf("lut3d=",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal)&&graph.Contains("hwupload=derive_device=cuda"),"CPU LUT precedes Plate");
             Must(graph.Contains("zscale=matrixin=bt709:matrix=gbr:rangein=tv:range=pc"),"CPU Plate LUT explicitly uses effective SDR source signal");
+            var cpuStages=(System.Collections.IList)Read(req,"DirectStages");
+            Must(String.Equals((string)Read(req,"WorkingDirectory"),(string)Read(cpuStages[0],"WorkingDirectory"),StringComparison.OrdinalIgnoreCase),"CPU LUT pair uses actual encode directory");
+            Must(Directory.GetFiles((string)Read(req,"WorkingDirectory"),"__FGS_LUT_*.cube").Length>0,"Staged CPU cube exists in preview working directory");
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             s["FG_LUT_PROCESSING_MODE"]="GPU";
             Set(m,"VideoCodec","hevc");Set(m,"PixelFormat","yuv420p10le");Set(m,"FieldOrder","progressive");

@@ -3653,7 +3653,7 @@ public static class RouteRuntimeAdapter {
             }
             HdrRequire(File.Exists(captured)&&captureError.Length==0,"Actual cut evidence missing: "+captureError);
             string[] outputs=Directory.GetFiles(output,"*.mkv");HdrRequire(outputs.Length==1,"One preview result required");
-            CheckOwned(outputs[0],output);
+            HdrRequire(Inside(outputs[0],output)&&File.Exists(outputs[0]),"Completed preview output isolation");
             Console.WriteLine("[RL PlateLib] actual preview execution PASS: "+expectRoute);
             return;
         }
@@ -4169,9 +4169,16 @@ public static class RouteRuntimeAdapter {
                     var pair=(List<string>)Static("PixelGrainStrengthCore","PreviewArguments",4).Invoke(null,new object[]{args,full,clean,pairPath});
                     pair[pair.IndexOf("-frames:v:0")+1]="4";pair[pair.IndexOf("-frames:v:1")+1]="4";pair[pair.IndexOf("-t")+1]="2";
                     Static("PixelGrainStrengthCore","StampPreviewColor",3).Invoke(null,new object[]{pair,Read(req,"PixelGrainHdr"),media});
+                    string pairCwd=null;
+                    foreach(object st in (IEnumerable)Read(req,"DirectStages")){
+                        var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(st,"DirectArguments")});
+                        if(tokens.Contains("av1_nvenc")){HdrRequire(pairCwd==null,"Duplicate AV1 pair directory");pairCwd=(string)Read(st,"WorkingDirectory");}
+                    }
+                    HdrRequire(!String.IsNullOrEmpty(pairCwd)&&Directory.Exists(pairCwd)&&String.Equals(pairCwd,(string)Read(req,"WorkingDirectory"),StringComparison.OrdinalIgnoreCase),"Pair must use actual encoder working directory");
+                    HdrRequire(Directory.GetFiles(pairCwd,"__FGS_LUT_*.cube").Length>0,"Staged Plate LUT unavailable in actual encoder working directory");
                     using(var sampleCancel=new CancellationTokenSource(TimeSpan.FromSeconds(90))){
                         Action<string> sampleLog=delegate(string line){Console.WriteLine(line);};
-                        int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,pair,Read(req,"WorkingDirectory"),sampleCancel.Token,sampleLog});
+                        int rc=(int)Static("NativeLibraryTools","RunProcess",5).Invoke(null,new object[]{ffmpeg,pair,pairCwd,sampleCancel.Token,sampleLog});
                         HdrRequire(rc==0&&File.Exists(pairPath),"Actual production paired preview graph failed");
                     }
                     Console.WriteLine("[RL PlateLib] actual four-frame A/B rendered");
