@@ -35,6 +35,7 @@ namespace FilmGrainStudioPreview
             bool fgsimGrain = grainEngine == "FGSIM";
             bool metadataGrain = grainEngine == "NATIVE";
             bool plateGrain = grainEngine == "PLATE";
+            bool clockedPlate = plateGrain && ParseDuration(info.Duration)<=0;
             if (grainEnabled && !proceduralGrain && !fgsimGrain && !metadataGrain && !plateGrain) { reason = "unsupported AV1 grain engine"; return false; }
 
             // Keep every shared or unported transformation on the known Legacy route.
@@ -393,9 +394,9 @@ namespace FilmGrainStudioPreview
                     }
                 }
                 platePostSoftware=post.Length>0;
-                pixelFull=PlateGraphFromPicture(frame.ActiveWidth,frame.ActiveHeight,plateFps,plateStrength,scale,false,picture,post);
+                pixelFull=PlateGraphFromPicture(frame.ActiveWidth,frame.ActiveHeight,plateFps,plateStrength,scale,false,picture,post,clockedPlate);
                 pixelClean=ordinary&&!av1GpuLut?PlateSourcePicture(info)+"[vout]":picture+G04cLutCore.Download+post+(post.Length>0?",format=p010le":"")+"[vout]";
-                filterGraph=PlateGraphFromPicture(frame.ActiveWidth,frame.ActiveHeight,plateFps,plateStrength,scale,true,picture,post);
+                filterGraph=PlateGraphFromPicture(frame.ActiveWidth,frame.ActiveHeight,plateFps,plateStrength,scale,true,picture,post,clockedPlate);
             }
             else if (pixelFull != null)
             {
@@ -552,7 +553,12 @@ namespace FilmGrainStudioPreview
             if (interpolate) Add(encode, "-copyts");
             if (directSvp || directNvencAi || directNvencFruc) Add(encode, "-f", "yuv4mpegpipe");
             Add(encode, "-i", encodeInput);
-            if(plateGrain)Add(encode,"-stream_loop","-1","-t",ParseDuration(info.Duration).ToString("0.######",CultureInfo.InvariantCulture),"-i",plateInput);
+            if(plateGrain) {
+                if(clockedPlate)encode.Insert(0,"-xerror");
+                Add(encode,"-stream_loop","-1");
+                if(!clockedPlate)Add(encode,"-t",ParseDuration(info.Duration).ToString("0.######",CultureInfo.InvariantCulture));
+                Add(encode,"-i",plateInput);
+            }
             if(filmBorder!=null)
             {
                 if(av1S4GpuBorder && filmBorder.ExpandGeometry==null)
@@ -809,6 +815,7 @@ namespace FilmGrainStudioPreview
                 if(digitalDirect&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             }
             if(plateGrain)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[AV1 Grain Plate] "+(av1GpuLut?"GPU Normalized LUT -> ":Get(state,"FG_LUT_PATH")!=""?"CPU LUT -> ":"")+"Vulkan P010 overlay -> "+(platePostSoftware?"existing bars/subtitle software boundary -> Vulkan -> ":"")+"CUDA -> AV1 NVENC; source A/V clock and existing IVF remux.";
+            if(clockedPlate)request.ExecutionNotice+=Environment.NewLine+"[AV1 Plate EOF] Source clock bounds the looping Plate; no duration cap.";
             if(plateGrain&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             if(av1GpuLut&&!plateGrain)
             {
@@ -841,10 +848,26 @@ namespace FilmGrainStudioPreview
             if(info.IsHdr&&!HdrColorProcessingCore.NvencToSdr(info,state)&&
                 (info.ColorPrimaries!="bt2020"||info.ColorSpace!="bt2020nc"||(info.ColorRange!="pc"&&info.ColorRange!="tv")))
                 return "AV1 Grain Plate HDR Preserve requires explicit BT.2020 PQ/HLG PC or TV signal";
-            if(ParseDuration(info.Duration)<=0)return "AV1 Grain Plate needs a finite source duration for its looping secondary input";
+            if(ParseDuration(info.Duration)<=0 &&
+                !CanClockUnknownPlate(info,state))
+                return "AV1 Grain Plate with unknown duration requires SDR Matroska, source cadence, MKV output and no other picture processing";
             string lut=Get(state,"FG_LUT_PATH");
             if(lut.Length>0&&!File.Exists(lut))return "selected LUT is missing: "+lut;
             return "";
+        }
+        private static bool CanClockUnknownPlate(MediaProbeInfo info,IDictionary<string,string> state)
+        {
+            string border=Get(state,"FG_FILM_BORDER_MODE");
+            string[] rate=(info.AvgFrameRate??"").Split('/');
+            int numerator,denominator;
+            return !info.IsHdr&&!info.IsInterlaced&&
+                rate.Length==2&&int.TryParse(rate[0],out numerator)&&int.TryParse(rate[1],out denominator)&&numerator>0&&denominator>0&&
+                Array.IndexOf((info.FormatName??"").Split(','),"matroska")>=0&&
+                Eq(state,"FG_CONTAINER","MKV")&&(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP"))&&
+                Get(state,"FG_SVP_INTERPOLATE")!="1"&&Get(state,"FG_GPU_DECODE")!="1"&&Get(state,"FG_HWD_BACKEND")==""&&
+                (border==""||border=="OFF")&&!ResizeCore.Enabled(state)&&Get(state,"FG_CINEMATIC_FRAME")!="1"&&
+                Get(state,"FG_SUBTITLE")!="1"&&!PreprocessingCore.Enabled(state)&&Get(state,"FG_COLOR_ENABLED")!="1"&&
+                !ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive&&Get(state,"FG_LUT_PATH")=="";
         }
         internal static string PlateGeometryRejection(CinematicFramePlan frame)
         {
@@ -866,9 +889,21 @@ namespace FilmGrainStudioPreview
         }
         private static string PlateSourcePicture(MediaProbeInfo info)
         {return "[0:v:0]"+G05dDigitalGrainCore.DefaultSignal(info)+"format=p010le"+(info.IsHdr?BuildHdrFrameFilter(info):"")+",setpts=PTS-STARTPTS";}
-        private static string PlateGraphFromPicture(int width,int height,string fps,int strength,bool scale,bool direct,string picture,string post)
+        private static string PlateGraphFromPicture(int width,int height,string fps,int strength,bool scale,bool direct,string picture,string post,bool clocked=false)
         {
-            string grain="[1:v:0]fps="+fps+",format=p010le,setpts=PTS-STARTPTS,hwupload"+(scale?",scale_vulkan=w="+width.ToString(CultureInfo.InvariantCulture)+":h="+height.ToString(CultureInfo.InvariantCulture)+":scaler=bilinear":"")+"[grainvk]";
+            string upload="hwupload"+(scale?",scale_vulkan=w="+width.ToString(CultureInfo.InvariantCulture)+":h="+height.ToString(CultureInfo.InvariantCulture)+":scaler=bilinear":"")+"[grainvk]";
+            string grain="[1:v:0]fps="+fps+",format=p010le,setpts=PTS-STARTPTS,"+upload;
+            if(clocked) {
+                // The off-screen overlay terminates the looping Plate on source EOF before Vulkan upload.
+                // The main picture and its timestamps still drive the blend.
+                const string tail=",hwupload";
+                if(!picture.EndsWith(tail,StringComparison.Ordinal))
+                    throw new InvalidOperationException("AV1 Plate source clock requires a software split before upload");
+                picture=picture.Substring(0,picture.Length-tail.Length)+
+                    ",split=2[fgsbase][fgsclock];[fgsclock]scale=2:2,format=yuv420p10le[fgsstop];[fgsbase]hwupload";
+                grain="[1:v:0]fps="+fps+",format=yuv420p10le,setpts=PTS-STARTPTS[fgsplate];"+
+                    "[fgsplate][fgsstop]overlay=x=main_w:shortest=1:format=yuv420p10,format=p010le,"+upload;
+            }
             return picture+"[basevk];"+grain+";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity="+(strength/100.0).ToString("0.00",CultureInfo.InvariantCulture)+SharedGrainCore.PlatePtsGuard+(post.Length==0?(direct?G04cLutCore.Direct:G04cLutCore.Download):G04cLutCore.Download+post+",format=p010le"+(direct?",hwupload"+G04cLutCore.Direct:""))+"[vout]";
         }
         private static string PlateBorderPicture(string graph,FilmBorderEncodingCore.Plan border,bool normalizedLut)
@@ -1474,7 +1509,7 @@ namespace FilmGrainStudioPreview
 
         private static string Get(IDictionary<string, string> state, string key) { string value; return state != null && state.TryGetValue(key, out value) ? value ?? "" : ""; }
         private static bool Eq(IDictionary<string, string> state, string key, string value) { return string.Equals(Get(state, key), value, StringComparison.OrdinalIgnoreCase); }
-        private static double ParseDuration(string value) { double result; return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result) && result > 0.0 ? result : 0.0; }
+        private static double ParseDuration(string value) { double result; return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result) && !double.IsInfinity(result) && result > 0.0 ? result : 0.0; }
 
         private static bool TryResolveTempRoot(string input, IDictionary<string, string> state, out string root, out string reason)
         {

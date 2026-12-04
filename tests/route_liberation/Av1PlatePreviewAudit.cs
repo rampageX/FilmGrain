@@ -94,7 +94,7 @@ internal static class Av1PlatePreviewAudit {
                         Require(state["FG_MODE"]=="AV1"&&state["FG_GRAIN_ENGINE"]=="PLATE"&&state["FG_GRAIN_PLATE_STRENGTH"]=="80"&&String.Equals(state["FG_HEVC_GRAIN_PATH"],args[9],StringComparison.OrdinalIgnoreCase)&&state["FG_LUT_STRENGTH"]=="75"&&state["FG_LUT_PROCESSING_MODE"]==(crop?"CPU":"GPU")&&state["FG_FILM_BORDER_MODE"]==((expand||overlay)?"CLASSIC_WEAVE":"OFF"),"Actual GUI state differs");
                         object media=Call("GetSelectedMediaInfo");object caps=Read(form,"hardwareCaps");
                         string rejected=(string)M(asm.GetType("FilmGrainStudioPreview.NativeAv1Core",true),"PlateRejection",3,S).Invoke(null,new[]{media,caps,state});
-                        Require(still?rejected.Contains("finite source duration"):rejected.Length==0,"Production admission: "+rejected);
+                        Require(still?rejected.Contains("unknown duration"):rejected.Length==0,"Production admission: "+rejected);
                         Call("UpdateLutUi");var lutHint=(Label)Read(form,"lblLutCompoundHint");
                         Note("LUT hint="+lutHint.Text+"; visible="+lutHint.Visible);
                         if(expand){object[] p={media,null,false};Require((bool)M(main,"TryExpandPreviewPlan",3,I).Invoke(form,p),"Real HDR Expand preview plan refused");Note("Picture="+Read(p[1],"Width")+"x"+Read(p[1],"Height"));}

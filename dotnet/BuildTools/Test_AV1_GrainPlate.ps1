@@ -171,7 +171,26 @@ public static class Av1PlateAudit {
             Must(graph.Contains("crop=w=1720:h=1040")&&graph.Contains("scale_vulkan=w=1720:h=1040")&&graph.IndexOf("crop=",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal),"actual cropped geometry");
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             s.Remove("FG_CROP_MARGINS");s["FG_CINEMATIC_FRAME"]="0";
-            Set(m,"Duration","");Must((string)gate.Invoke(null,new[]{m,c,s})!="","unbounded Plate loop rejected");Set(m,"Duration","4");
+            Set(m,"Duration","");
+            Must((string)gate.Invoke(null,new[]{m,c,s})!="","untimestamped input is rejected");
+            Set(m,"FormatName","matroska,webm");
+            Must((string)gate.Invoke(null,new[]{m,c,s})=="","unknown-duration SDR MKV Plate admission");
+            p=new object[]{root,input,m,s,c,null,""};
+            Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"unknown-duration Plate prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
+            graph=args[args.IndexOf("-filter_complex")+1];
+            Must(!args.Contains("-t")&&!args.Contains("-shortest")&&args.Contains("-xerror")&&
+                graph.Contains("overlay=x=main_w:shortest=1:format=yuv420p10")&&
+                graph.IndexOf("overlay=x=main_w",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal)&&
+                graph.Contains("hwupload=derive_device=cuda"),"source-bounded Plate production graph");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            foreach(string key in new[]{"FG_CINEMATIC_FRAME","FG_SVP_INTERPOLATE","FG_GPU_DECODE"}){
+                s[key]="1";
+                Must((string)gate.Invoke(null,new[]{m,c,s})!="","unknown-duration Plate must reject "+key);
+                s.Remove(key);
+            }
+            s["FG_CONTAINER"]="MP4";Must((string)gate.Invoke(null,new[]{m,c,s})!="","unknown-duration MP4 remains unqualified");
+            s["FG_CONTAINER"]="MKV";Set(m,"Duration","4");
         } finally {Directory.Delete(root,true);}
         Console.WriteLine("AV1 Grain Plate production contract PASS (no physical GPU)");
     }
