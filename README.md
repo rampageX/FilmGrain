@@ -27,7 +27,7 @@ AV1 NVENC 的扫描 Grain Plate 直接合成至 P010 像素，复用 MOV 扫描�
 
 主界面选择「OpenSVPFlow · HDR」后，可在高级设置或快捷小窗的「总体预设」选平滑或平衡。悬停可查看当前 SmoothFps 场景参数。HDR 高位深 OpenSVPFlow 插帧按后端区分输出文件名：`_SVP50C` 为 CPU10，`_SVP50G` 为 GPU16；SDR 原有 `_SVP50` 命名不变。右下角 `SVP-GPU` 使用与在线更新相同的 `vspipe` GPU 自检命令，悬停查看失败原因、点击主动刷新；其余硬件能力仍按缓存策略检测。
 
-**EchoFG · HDR（E10 实验分支）** 与 OpenSVPFlow 为同级、独立插帧引擎。使用 Direct3D 11 GPU 光流和帧合成，复用现有 Y4M 编码消费者及 HDR 输出策略，无需 VapourSynth/SVP 插件。`_EchoFG` 随 Windows 构建提供两个 EXE、25 个 Shader 和 MIT 许可证；高级/快捷设置可调整切镜阈值（0–100，默认 10）及分析缩放（2/4，默认 2）。选择 EchoFG 不改变 OpenSVPFlow 预设；输出文件名使用 `_EchoFG<fps>`。高级 GPU 预览显示源帧，不播放生成帧；实际插帧效果使用预览编码查看。当前生产准入以真实信号、格式和处理图为准，SDR P8 BT.709、PQ/HLG 4:2:0 P10/P12（P12 明确范围）；P12 硬解、HDR→SDR 联合硬解及其它尚未验证的组合不自动放开，不静默切换引擎或转软编。E9 HLG 保留与转 SDR 路线已实机通过，E10 扩展及 UI 尚待验收。原作者仓库删除后采用 MPCVR-Plus MIT 核心快照，来源及无法复核的原 revision 见 `experiments/EchoFG/UPSTREAM.txt`。
+**EchoFG · HDR（E10 实验分支）** 与 OpenSVPFlow 为同级、独立插帧引擎。使用 Direct3D 11 GPU 光流和帧合成，复用现有 Y4M 编码消费者及 HDR 输出策略，无需 VapourSynth/SVP 插件。`_EchoFG` 随 Windows 构建提供两个 EXE、25 个 Shader 和 MIT 许可证；高级/快捷设置可调整切镜阈值（0–100，默认 10）及分析缩放（2/4，默认 2）。选择 EchoFG 不改变 OpenSVPFlow 预设；输出文件名使用 `_EchoFG<fps>`。高级 GPU 预览显示源帧，不播放生成帧；实际插帧效果使用预览编码查看。当前生产准入以真实信号、格式和处理图为准，SDR P8 BT.709、PQ/HLG 4:2:0 P10/P12（P12 明确范围）；P12 硬解、HDR→SDR 联合硬解及其它尚未验证的组合不自动放开，不静默切换引擎或转软编。E9 HLG 保留与转 SDR、E10 4K SDR/H.264、PC/P12 PQ/HEVC 及 GUI PQ/AV1 预览均已实机及视觉验收。独立 PQ/AV1 测试器曾误拒绝正式 AV1 HDR 封装的第二个生产者，已有 GUI 实际编码证据，无需重测。原作者仓库删除后采用 MPCVR-Plus MIT 核心快照，来源及无法复核的原 revision 见 `experiments/EchoFG/UPSTREAM.txt`。
 
 主界面提供 AV1 / HEVC / H264 三个编码家族，勾选旁边 CPU 开关切换软件编码：
 
