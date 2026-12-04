@@ -180,7 +180,8 @@ jobs:
           $exe = Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'
           foreach ($audit in @('LutGalleryCompatibilityAudit','LutUiAudit')) {
             $out = Join-Path $env:RUNNER_TEMP ($audit + '.exe')
-            & $csc /nologo /utf8output /target:exe /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$out" "tests/route_liberation/$audit.cs"
+            $auditSource = Join-Path $env:GITHUB_WORKSPACE ("tests\route_liberation\$audit.cs")
+            & $csc /nologo /utf8output /target:exe /reference:System.Drawing.dll /reference:System.Windows.Forms.dll ("/out:" + $out) $auditSource
             if ($LASTEXITCODE -ne 0) { throw ('Audit compile failed: ' + $audit) }
             & $out $exe
             if ($LASTEXITCODE -ne 0) { throw ('Audit failed: ' + $audit) }
