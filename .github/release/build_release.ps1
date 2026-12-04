@@ -417,6 +417,9 @@ function Test-PackageContent {
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\fgs_gpu_preview.exe'
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\LICENSE_libplacebo.txt'
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\THIRD_PARTY_RUNTIME.txt'
+    foreach ($relative in @('_EchoFG\EchoProducer.exe','_EchoFG\EchoDropIn.exe','_EchoFG\EchoStorm-LICENSE.txt','_EchoFG\UPSTREAM.txt','_EchoFG\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
+    $echoShaders = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot '_EchoFG\dropin') -File -Filter '*.cso')
+    if ($echoShaders.Count -ne 25) { throw 'EchoFG staged shader inventory mismatch.' }
     $nativeExe = Join-Path $StageRoot 'dotnet/build/FilmGrain_Studio_NET_Preview.exe'
     $rootExe = Join-Path $StageRoot 'FilmGrain_Studio.exe'
     if ((Get-FileHash -LiteralPath $nativeExe -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $rootExe -Algorithm SHA256).Hash) { throw 'Root and compatible EXEs differ.' }
@@ -512,7 +515,7 @@ $RuntimeFiles = @(
     'Utils/_FilmGrainSimplified/THIRD_PARTY_LICENSE_FilmGrainSimplified.txt',
     '_LUT_Tools/LUT_Reference_Default.jpg'
 )
-$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', 'GpuAdvancedPreview')
+$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_EchoFG', 'GpuAdvancedPreview')
 
 function Get-RuntimeRelativeFiles {
     param([string]$Directory, [string]$Prefix = '')
@@ -724,6 +727,7 @@ try {
     Normalize-PackageTextFiles -StageRoot $stageRoot
     Build-DotNetPreview -StageRoot $stageRoot -ReleaseVersion $Version
     Build-GpuAdvancedPreview -StageRoot $stageRoot
+    & (Join-Path $stageRoot 'experiments\EchoFG\Build_Runtime.ps1') -DestinationRoot (Join-Path $stageRoot '_EchoFG')
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
 
