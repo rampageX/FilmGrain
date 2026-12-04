@@ -2,7 +2,7 @@ name: AV1 HDR Live Normalized LUT (Windows)
 
 on:
   push:
-    branches: [test/av1-route-finish-v5.1.25]
+    branches: [test/av1-hdr-live-lut]
 
 permissions:
   contents: read

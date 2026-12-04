@@ -16,6 +16,22 @@ internal static class HdrLiveLutAudit {
     static object Read(object o,string n){return F(o.GetType(),n).GetValue(o);}
     static object Call(string n,params object[] a){return M(main,n,a.Length,I).Invoke(form,a);}
     static void Require(bool ok,string why){if(!ok)throw new InvalidOperationException(why);}
+    // The FGS session writer remains open until MainForm closes.
+    static string ReadActiveLog(string path){
+        using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+        using(var reader=new StreamReader(stream,Encoding.UTF8,true))return reader.ReadToEnd();
+    }
+    static void CheckSharedLog(){
+        string path=Path.Combine(Path.GetTempPath(),"FGS_Audit_"+Guid.NewGuid().ToString("N")+".log");
+        try{
+            using(var writer=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read)){
+                byte[] sample=Encoding.UTF8.GetBytes("LUT_DOMAIN,source-normalized\n");
+                writer.Write(sample,0,sample.Length);writer.Flush();
+                Require(ReadActiveLog(path)=="LUT_DOMAIN,source-normalized\n","Live log sharing regression");
+            }
+        }finally{if(File.Exists(path))File.Delete(path);}
+        Console.WriteLine("PASS active session log reader with writer held open");
+    }
     static void Note(string s){File.AppendAllText(report,s+Environment.NewLine,new UTF8Encoding(false));Console.WriteLine(s);}
     static bool WeaveArg(string a){return a.Contains("\"--film-weave\" \"1\"");}
     static void Bind(Assembly asm){
@@ -42,7 +58,7 @@ internal static class HdrLiveLutAudit {
             Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"FilmGrain_Studio.exe")).EntryPoint.Invoke(null,new object[]{args});return Environment.ExitCode;
         }
         if(args.Length==2&&args[0]=="--check"){
-            Bind(Assembly.LoadFrom(Path.GetFullPath(args[1])));Console.WriteLine("PASS R28 real UI bindings (GPU/UI NOT_RUN)");return 0;
+            Bind(Assembly.LoadFrom(Path.GetFullPath(args[1])));CheckSharedLog();Console.WriteLine("PASS HDR live UI bindings (GPU/UI NOT_RUN)");return 0;
         }
         if(args.Length!=9)return 2;
         string route=args[7];bool expand=false,ai=false,border=false,native=false;
@@ -114,7 +130,7 @@ internal static class HdrLiveLutAudit {
                     timer.Stop();phase=2;
                     object full=Read(form,"fullLog");
                     string logPath=(string)full.GetType().GetProperty("FilePath",I).GetValue(full,null);
-                    string log=File.ReadAllText(logPath);Note("Actual FGS session log:\n"+log);
+                    string log=ReadActiveLog(logPath);Note("Actual FGS session log:\n"+log);
                     Require(childSeen&&log.Contains("LUT_DOMAIN,source-normalized"),"Real native Normalized render not observed");
                     int seeks=0;foreach(string line in log.Split('\n'))if(line.Contains("[GPU Preview]")&&line.Contains("切换帧抽取"))seeks++;
                     Note("SeekDecodeEvents="+seeks);Require(seeks>=2,"Two real seek decode events required");

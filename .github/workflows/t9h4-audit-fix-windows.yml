@@ -1,0 +1,49 @@
+name: T9H4 shared log reader repair (Windows)
+on:
+  push:
+    branches: [test/av1-route-finish-v5.1.25]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FGS_HDR_Live_LUT_T9H4_CI
+          run-id: 47250642304
+          github-token: ${{ github.token }}
+          path: original
+      - name: Verify original production binaries, build and exercise replacement audit
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $originalZip='original/FGS_HDR_Live_LUT_T9H4_Test.zip'
+          Expand-Archive -LiteralPath $originalZip -DestinationPath originalTest
+          $exe='originalTest/FilmGrain_Studio_HDR_Live_LUT_T9H4.exe'
+          $native='originalTest/GpuAdvancedPreview/fgs_gpu_preview.exe'
+          $proof='originalTest/HDR_Live_LUT_T9H4_CI_PROOF.txt'
+          if((Get-FileHash -LiteralPath $exe).Hash -ne '5995BC2E3BE0457872B00CC9A833BBE11958916D8224979DFC2921F5ADD2EDAB'){throw 'Original production EXE mismatch'}
+          if((Get-FileHash -LiteralPath $native).Hash -ne '6347F6970756C56695C098A9B0E5076ED27CDDB4EDD8E21CE56530F5E10ECC62'){throw 'Original renderer mismatch'}
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          New-Item -ItemType Directory -Path patch | Out-Null
+          & $csc /nologo /utf8output /target:exe /reference:System.dll /reference:System.Windows.Forms.dll /out:patch/HdrLiveLutAudit_T9H4.exe tests/route_liberation/HdrLiveLutAudit.cs
+          if($LASTEXITCODE -ne 0){throw 'Audit compile failed'}
+          & .\patch\HdrLiveLutAudit_T9H4.exe --check (Resolve-Path -LiteralPath $exe).Path
+          if($LASTEXITCODE -ne 0){throw 'Audit binding or live log regression failed'}
+          $original=[IO.File]::ReadAllText((Resolve-Path -LiteralPath $proof).Path)
+          if($original -notmatch '(?m)^GitCommit=0ef77c382ea85e5fc5111a8231588125ac7e6d6c\r?$'){throw 'Original production commit mismatch'}
+          $newHash=(Get-FileHash -LiteralPath patch/HdrLiveLutAudit_T9H4.exe).Hash
+          $updated=$original -replace '(?m)^UiDriverSHA256=[0-9A-Fa-f]{64}',('UiDriverSHA256='+$newHash)
+          $updated=$updated.TrimEnd()+[Environment]::NewLine+'AuditFixCommit='+$env:GITHUB_SHA+[Environment]::NewLine+'AuditFix=SharedLogReader Windows regression PASS; production unchanged'+[Environment]::NewLine
+          [IO.File]::WriteAllText((Join-Path $PWD 'patch/HDR_Live_LUT_T9H4_CI_PROOF.txt'),$updated,[Text.Encoding]::ASCII)
+          Compress-Archive -Path 'patch/*' -DestinationPath FGS_T9H4_AuditFix_L6R2.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_T9H4_AuditFix_L6R2
+          path: FGS_T9H4_AuditFix_L6R2.zip
+          if-no-files-found: error
+          retention-days: 14
