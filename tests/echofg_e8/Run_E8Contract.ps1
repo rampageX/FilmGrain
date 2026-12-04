@@ -51,7 +51,11 @@ public static class E8Contract
                 var st=Stage(source,ff,hdr,backend);
                 string before=(string)Get(st,"DirectArguments");
                 Call("EchoBackendCore","AttachStage",st,root,source,m,backend!="");
-                Need((string)Get(st,"DirectArguments")==before,"consumer changed");
+                if(hdr)Need((string)Get(st,"DirectArguments")==before,"HDR consumer changed");
+                else{
+                    var restored=Tokens((string)Get(st,"DirectArguments"));
+                    Need(restored.SequenceEqual(Tokens(before).Take(Tokens(before).Count-1).Concat(new[]{"-vf","setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709","-color_primaries","bt709","-color_trc","bt709","-colorspace","bt709","output.mkv"})),"SDR consumer CICP contract");
+                }
                 var a=Tokens((string)Get(st,"PipeProducerArguments"));
                 Need(a[0]==ff&&a[1]==source&&a[2]=="24000"&&a[3]=="1001"&&a[4]=="60000"&&a[5]=="1001","producer clock/path");
                 Need(a[6]==(hdr?(sig=="smpte2084"?"PQ":"HLG"):"SDR")&&a[7]=="TV"&&a[8]==(hdr?"P10":"P8"),"producer signal");
@@ -114,8 +118,22 @@ public static class E8Contract
             string consumer=(string)Get(stage,"DirectArguments");
             Call("EchoBackendCore","AttachPrepared",req,root,source,Media("bt709","yuv420p"),normalized);
             var final=Tokens((string)Get(stage,"PipeProducerArguments"));
-            Need(Path.GetFileName((string)Get(stage,"PipeProducerPath"))=="EchoProducer.exe"&&final[10]=="12.5"&&final[11]=="4"&&final[12]=="cpu"&&consumer==(string)Get(stage,"DirectArguments"),"Prepared options/consumer mismatch");
+            Need(Path.GetFileName((string)Get(stage,"PipeProducerPath"))=="EchoProducer.exe"&&final[10]=="12.5"&&final[11]=="4"&&final[12]=="cpu"&&Tokens((string)Get(stage,"DirectArguments")).Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),"Prepared options/consumer mismatch");
             Need((int)Call("NvencInterpolationCore","StoredIndex",4)==5&&(int)Call("NvencInterpolationCore","DisplayIndex",5)==4&&(string)Call("NvencInterpolationCore","Engine",5)=="ECHOFG","Editor mapping");
+            const string graph="[0:v:0]format=p010le,format=yuv420p,settb=expr=1001/48000,setpts=N,fps=fps=48000/1001:round=near:eof_action=pass[vout]";
+            const string tv="setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709",pc="setparams=range=full:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+            var original=new[]{"-f","yuv4mpegpipe","-i","pipe:0","-i",source,"-filter_complex",graph,"-map","[vout]","-c:v","h264_nvenc","output.mkv"};
+            foreach(string range in new[]{"TV","PC"}){
+                var corrected=Tokens((string)Call("EchoBackendCore","StampDirectSdrConsumerSignal",Join(original),range));
+                string stamp=range=="PC"?pc:tv;
+                Need(corrected[corrected.IndexOf("-filter_complex")+1]=="[0:v:0]"+stamp+","+graph.Substring(7),"SDR complex graph signal not restored");
+                Need(corrected[corrected.IndexOf("-colorspace")+1]=="bt709"&&corrected[corrected.IndexOf("-color_primaries")+1]=="bt709"&&corrected[corrected.IndexOf("-color_trc")+1]=="bt709"&&!corrected.Contains("-color_range"),"SDR output CICP or range contract");
+                Need(Tokens((string)Call("EchoBackendCore","StampDirectSdrConsumerSignal",Join(corrected),range)).SequenceEqual(corrected),"Repeated SDR stamp");
+            }
+            var explicitTags=original.Take(original.Length-1).Concat(new[]{"-color_range","tv","-color_primaries","bt2020","-color_trc","smpte2084","-colorspace","bt2020nc","output.mkv"});
+            var retained=Tokens((string)Call("EchoBackendCore","StampDirectSdrConsumerSignal",Join(explicitTags),"TV"));
+            Need(retained.Skip(retained.IndexOf("-color_range")).SequenceEqual(new[]{"-color_range","tv","-color_primaries","bt2020","-color_trc","smpte2084","-colorspace","bt2020nc","output.mkv"}),"Explicit downstream signal overwritten");
+            Console.WriteLine("PASS E10b SDR Y4M source/output signal, explicit tags and idempotence (GPU NOT_RUN)");
             Console.WriteLine("PASS E9 independent dependencies, options, production binding and naming (GPU NOT_RUN)");
         }finally{Directory.Delete(root,true);}
     }
