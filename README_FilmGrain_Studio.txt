@@ -1,7 +1,7 @@
 Film Grain Studio - 使用说明
 ============================
 
-当前产品版本：v5.2.01；构建 Stable。
+当前产品版本：v5.2.02；构建 Stable。
 
 颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择不变。SVT 扫描颗粒位于第三；HEVC/H.264 软硬编码的扫描颗粒位于第一；AV1 NVENC 在原五种模式后新增扫描颗粒，支持已验收的 SDR/PQ/HLG GPU 路线，强度 1–100%；AV1 不重编码替换仍不提供扫描颗粒。
 
@@ -19,6 +19,7 @@ NVEncC AI 插帧的 HDR10(PQ)/HLG 10-bit 直通仅适用逐行 4:2:0 BT.2020 NCL
 Stable 为便携运行包；Source 为开发源码包，二者用途不同。
 请保持运行包内程序、语言文件及资源的相对位置。首次运行按提示指定或安装 FFmpeg/FFprobe 与需要的依赖。
 前处理提供滤波与缩放两页；Resize 使用 Vulkan/libplacebo Lanczos，支持常用分辨率、自定义宽高与保持显示比例，默认关闭。
+EchoFG · HDR 是独立的 D3D11 GPU 插帧引擎，不依赖 VapourSynth/OpenSVPFlow。独立快捷及高级设置支持切镜阈值（默认 10）与分析缩放（默认 2）；实际生成帧通过预览编码查看，高级 GPU 预览仍显示源帧。输出文件名包含 _EchoFG<fps>。具体准入限制见 README.md。
 默认保持原帧率；无硬件 AV1 时主动选择 AV1 自动启用 CPU·SVT。
 主编码家族选择 AV1、HEVC、H264；CPU 开关切换 SVT-AV1-HDR、x265、x264；启用颗粒默认开启，可关闭后只做插帧、调色等处理。
 
@@ -94,6 +95,6 @@ AV1 不重编码仅对当前已确认 AV1 的单选文件提供；不适用于 H
 
 插帧高级设置：左列为 OpenSVPFlow 参数，右列分组显示 FRUC Vulkan 与 NVEncC AI；悬停控件或标题查看说明与限制。
 
-HDR 与插帧快捷设置：快捷按钮仅打开当前功能的小窗；两种 OpenSVP 共用 SVP 参数，FRUC Vulkan 与 NVEncC AI 分别设置，NVEncC FRUC 无独立高级参数。确定、取消及恢复默认仅作用于当前功能；完整高级设置仍保留。
+HDR 与插帧快捷设置：快捷按钮仅打开当前功能的小窗；OpenSVPFlow 与 EchoFG 分别使用独立参数，FRUC Vulkan 与 NVEncC AI 分别设置，NVEncC FRUC 无独立高级参数。确定、取消及恢复默认仅作用于当前功能；完整高级设置仍保留。
 
 普通 SDR HEVC NVENC 的兼容处理链默认使用 GPU Digital Grain：动态噪声、形态学整形、Cubic 缩小及亮度遮罩均在 GPU 合成，P010 直接经 Vulkan → CUDA 送入 NVENC。颗粒强度下方显示预计路线，实际以运行日志为准。PC/TV 与缺失色彩标签不构成额外准入限制；保留现有 8bit 中间处理与 Main10 输出策略。HDR、插帧、硬解、LUT／色彩纠正及其他尚未接入的处理链继续使用原算法。
