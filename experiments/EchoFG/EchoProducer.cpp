@@ -71,7 +71,7 @@ int wmain(int argc,wchar_t** argv){try{
  // Explicit policy: indexed preserves decoded frame order; vfr normalizes elapsed timestamps.
  // Source signal/layout admission is the caller's responsibility; no implicit HDR->SDR or HW fallback.
  std::wstring vf=cadence==L"indexed"?L"settb=expr="+std::to_wstring(sd)+L"/"+std::to_wstring(sn)+L",setpts=N":L"setpts=PTS-STARTPTS,fps=fps="+rate+L":round=near:eof_action=pass";
- std::vector<std::wstring> decoder={ff.wstring(),L"-hide_banner",L"-nostdin",L"-v",L"warning",L"-xerror",L"-i",input.wstring(),L"-map",L"0:v:0",L"-an",L"-sn",L"-dn",L"-vf",vf,L"-r",rate,L"-fps_mode",L"passthrough",L"-pix_fmt",pix,L"-color_range",range==L"PC"?L"pc":L"tv",L"-strict",L"-1",L"-f",L"yuv4mpegpipe",L"-"};
+ std::vector<std::wstring> decoder={ff.wstring(),L"-hide_banner",L"-nostdin",L"-v",L"warning",L"-xerror",L"-i",input.wstring(),L"-map",L"0:v:0",L"-an",L"-sn",L"-dn",L"-vf",vf,L"-r",rate,L"-fps_mode",L"cfr",L"-pix_fmt",pix,L"-color_range",range==L"PC"?L"pc":L"tv",L"-strict",L"-1",L"-f",L"yuv4mpegpipe",L"-"};
  std::vector<std::wstring> interp={core.wstring(),std::to_wstring(tn),std::to_wstring(td),sig,range,argv[11],argv[12]};
  Handle job(CreateJobObjectW(nullptr,nullptr));if(!job.h)throw std::runtime_error("CreateJobObject");
  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;ok(SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&limits,sizeof(limits)),"Job limits");

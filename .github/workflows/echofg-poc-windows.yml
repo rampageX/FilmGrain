@@ -54,6 +54,8 @@ jobs:
         run: python experiments/EchoFG/StreamBenchmark_R7N4.py --self-test
       - name: Verify E5 contract fixture
         run: python experiments/EchoFG/DropInTest_C9T2.py --self-test
+      - name: Verify E6 producer test contract
+        run: python experiments/EchoFG/ProducerTest_N6W4.py --self-test
       - name: Stage source and executable
         shell: pwsh
         run: |
