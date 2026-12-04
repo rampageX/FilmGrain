@@ -1,6 +1,6 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.2.03 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **Film Grain Studio v5.2.04 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 <table>
   <tr>
@@ -23,7 +23,7 @@ AV1 NVENC 的 GPU Normalized LUT 在符合实际处理图、CUBE 与硬件互操
 
 AV1 NVENC 保留 HDR 时，TV 范围 PQ/HLG 的 GPU Normalized LUT 可与已验收的 Resize/Crop、Classic Overlay 和 Expand Canvas 组合；PC 范围 PQ/HLG 支持独立 GPU LUT。独立 HDR LUT 四档对照与高级 GPU 单帧预览使用源域 Normalized LUT，四档对照转 SDR 显示。SDR BT.709 TV 的 GPU LUT + Digital Grain 使用 Vulkan Nearest NV12 量化，颗粒处理后直通 CUDA/NVENC，消除 LUT 与颗粒之间的整帧 CPU 回读。SDR Digital Grain 支持 GPU Classic Overlay 及 Expand Canvas。
 
-AV1 NVENC 的扫描 Grain Plate 直接合成至 P010 像素，复用 MOV 扫描、循环、缩放和连续强度调节。已验收 SDR 独立 Plate、SDR GPU LUT + Plate、HLG Preserve Plate、PQ Preserve GPU LUT + Plate、SDR Classic Overlay + Plate、PQ Preserve GPU LUT + Plate + Expand Canvas；Vulkan 合成后直通 CUDA/AV1 Main10，沿用 IVF/remux 和原画面时钟、音轨策略，不添加 AV1 metadata grain。高级 GPU 预览支持 SDR 与 PQ 外扩混合交互；精确画质以正式编码为准。PC 边框、插帧及 HDR→SDR Plate 尚未开放。
+AV1 NVENC 的扫描 Grain Plate 直接合成至 P010 像素，复用 MOV 扫描、循环、缩放和连续强度调节。正式编码及预览编码已扩展至 Cinematic Frame、Resize/Crop、CPU/GPU LUT、Bilateral、色彩纠正、Grade、字幕、Classic Overlay、Expand Canvas、PQ/HLG Preserve（包括 PC Range 边框）与 HDR→SDR；支持符合各自能力条件的 OpenSVPFlow、EchoFG、FRUC Vulkan、NVEncC AI / FRUC 及 BWDIF CUDA / Vulkan、W3FDIF。先处理画面再按有效几何缩放 Plate，保留实际色彩信号和独立时钟；Vulkan 合成后直通 CUDA/AV1 Main10，沿用 IVF/remux 和音轨策略，不添加 AV1 metadata grain。需要 AV1 NVENC、Vulkan P010→CUDA 互操作能力、有效偶数尺寸、兼容纹理及可确定的有限时长；不静默转软编。高级 GPU 单帧混合预览仍按已验证范围使用，新增组合及未知时长素材的 EOF 安全准入见 [当前待办](docs/todo/FGS_Route_Liberation_TODO.md)。
 
 主界面选择「OpenSVPFlow · HDR」后，可在高级设置或快捷小窗的「总体预设」选平滑或平衡。悬停可查看当前 SmoothFps 场景参数。HDR 高位深 OpenSVPFlow 插帧按后端区分输出文件名：`_SVP50C` 为 CPU10，`_SVP50G` 为 GPU16；SDR 原有 `_SVP50` 命名不变。右下角 `SVP-GPU` 使用与在线更新相同的 `vspipe` GPU 自检命令，悬停查看失败原因、点击主动刷新；其余硬件能力仍按缓存策略检测。
 
@@ -219,7 +219,7 @@ S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Pl
 
 **v5.0.81**：HEVC NVENC 可将 OpenSVPFlow（GPU16／CPU10）或 NVEncC AI FrameGen 与胶片边框组合编码。支持已验证的 SDR BT.709 TV Limited、HDR PQ／HLG BT.2020 TV Limited，静态／动态边框、预装及自定义样式；插帧后由 Vulkan/libplacebo 合成并送往 CUDA/NVENC。HDR NVEncC AI 要求包含上游 #811 的 NVEncC 构建。该历史版本的 PC Full Range 尚未开放，后续已验收范围见当前路线说明及 [历史 TODO](docs/todo/FGS_FGB02_Full_Range_TODO.md)。不满足格式或 GPU 管线要求时显示中文原因，任务运行中失败也显示警告，不自动改走 CPU 边框。该版本的 AV1 边框、FRUC Vulkan＋边框、HDR→SDR 边框当时尚未开放。
 
-当前 HEVC NVENC 胶片边框的已验收路线扩展至 PC/TV BT.709、明确 BT.601、HDR Preserve 与 HDR→SDR，并支持选定的 CPU/GPU LUT、Color Grade、Grain Plate、Digital Grain 和字幕组合。动态外扩在已处理画面外生成片基，精确区域复制保留中心画面与原画时间轴；字幕、插帧、颗粒、色彩及几何必须符合实际处理顺序。高级 GPU 预览已支持并验收 HDR→SDR Resize/Crop 与动态外扩的混合预览。已验收 GPU Normalized LUT 后烧录字幕外扩包括 HDR→SDR、BT.709 TV 及 BT.601 PC/TV 代表性组合。SDR BT.709 TV 的 Classic Overlay 支持 CPU LUT 与色彩纠正组合；自动 Bob 或 OpenSVPFlow 可与扫描 Grain Plate、动态外扩组合，普通 SDR HEVC S4 支持源文件硬解后软件帧上传。AV1 边框及其它未验收组合保留原限制。详细验收边界见 [当前待办](docs/todo/FGS_Route_Liberation_TODO.md) 和 CHANGELOG。
+当前 HEVC NVENC 胶片边框的已验收路线扩展至 PC/TV BT.709、明确 BT.601、HDR Preserve 与 HDR→SDR，并支持选定的 CPU/GPU LUT、Color Grade、Grain Plate、Digital Grain 和字幕组合。动态外扩在已处理画面外生成片基，精确区域复制保留中心画面与原画时间轴；字幕、插帧、颗粒、色彩及几何必须符合实际处理顺序。高级 GPU 预览已支持并验收 HDR→SDR Resize/Crop 与动态外扩的混合预览。已验收 GPU Normalized LUT 后烧录字幕外扩包括 HDR→SDR、BT.709 TV 及 BT.601 PC/TV 代表性组合。SDR BT.709 TV 的 Classic Overlay 支持 CPU LUT 与色彩纠正组合；自动 Bob 或 OpenSVPFlow 可与扫描 Grain Plate、动态外扩组合，普通 SDR HEVC S4 支持源文件硬解后软件帧上传。AV1 Grain Plate 的 PC Range、HDR→SDR 和时域混合边框按上文生产准入执行；其余未验收组合保留实际能力限制。详细验收边界见 [当前待办](docs/todo/FGS_Route_Liberation_TODO.md) 和 CHANGELOG。
 
 开发/整合追踪见 [FILM_BORDER_INTEGRATION.md](docs/film-border/FILM_BORDER_INTEGRATION.md)。
 

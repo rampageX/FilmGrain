@@ -63,11 +63,23 @@ public static class Av1PlateAudit {
                 Must(graph.Contains("lut_type=normalized:format=p010le")&&graph.IndexOf("lut_type=normalized",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal)&&graph.Contains("scale_vulkan=w=1920:h=1080")&&graph.Contains("prev_selected_pts")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload"),"actual Plate LUT graph and scaling "+graph);
                 Must(args.Contains(plate)&&args.Contains("av1_nvenc")&&!args.Contains("-pix_fmt")&&args[args.IndexOf("-color_range")+1]==(range=="pc"?"pc":"tv"),"Plate LUT encoder/signal");
                 files=(IList<string>)Read(req,"OutputFiles");Must(files[0].Contains("_FG_TestPlate_STR80")&&files[0].Contains("_75_G"),"mixed filename");
+                var plateStages=(System.Collections.IList)Read(req,"DirectStages");
+                Must(String.Equals((string)Read(req,"WorkingDirectory"),(string)Read(plateStages[0],"WorkingDirectory"),StringComparison.OrdinalIgnoreCase),"Plate pair and encoder must share LUT working directory");
+                Must(Directory.GetFiles((string)Read(req,"WorkingDirectory"),"__FGS_LUT_*.cube").Length>0,"Staged normalized cube exists in preview working directory");
                 string full=(string)Read(req,"PixelGrainFullFilter"),clean=(string)Read(req,"PixelGrainCleanFilter");
                 Must(full.Contains("lut_type=normalized")&&full.Contains("blend_vulkan")&&full.Contains("hwdownload")&&clean.Contains("lut_type=normalized")&&!clean.Contains("blend_vulkan")&&clean.Contains("hwdownload"),"paired grain comparison applies same LUT");
                 T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             }
-            s["FG_LUT_PROCESSING_MODE"]="CPU";Must((string)gate.Invoke(null,new[]{m,c,s})!="","CPU LUT not admitted by new GPU route");
+            s["FG_LUT_PROCESSING_MODE"]="CPU";Must((string)gate.Invoke(null,new[]{m,c,s})=="","CPU LUT admitted");
+            p=new object[]{root,input,m,s,c,null,""};
+            Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"CPU Plate LUT prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+            Must(graph.Contains("lut3d=")&&graph.IndexOf("lut3d=",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal)&&graph.Contains("hwupload=derive_device=cuda"),"CPU LUT precedes Plate");
+            Must(graph.Contains("zscale=matrixin=bt709:matrix=gbr:rangein=tv:range=pc"),"CPU Plate LUT explicitly uses effective SDR source signal");
+            var cpuStages=(System.Collections.IList)Read(req,"DirectStages");
+            Must(String.Equals((string)Read(req,"WorkingDirectory"),(string)Read(cpuStages[0],"WorkingDirectory"),StringComparison.OrdinalIgnoreCase),"CPU LUT pair uses actual encode directory");
+            Must(Directory.GetFiles((string)Read(req,"WorkingDirectory"),"__FGS_LUT_*.cube").Length>0,"Staged CPU cube exists in preview working directory");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             s["FG_LUT_PROCESSING_MODE"]="GPU";
             Set(m,"VideoCodec","hevc");Set(m,"PixelFormat","yuv420p10le");Set(m,"FieldOrder","progressive");
             Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");
@@ -126,14 +138,40 @@ public static class Av1PlateAudit {
                 files=(IList<string>)Read(req,"OutputFiles");Must(files[0].Contains("_STR80")&&files[0].Contains("_FILMCLASSIC35")&&(files[0].Contains("_EXPNAT")==expand),"Plate border name");
                 T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             }
+            // Exercise the merge contract using the actual production Plate graph, not a synthetic graph.
+            s["FG_HDR_POLICY"]="SDR";
+            s.Remove("FG_LUT_PATH");
+            foreach(bool expand in new[]{false,true}){
+                s["FG_FILM_BORDER_MODE"]="CLASSIC_WEAVE";s["FG_FILM_BORDER_EXPAND_PX"]=expand?"48":"0";
+                p=new object[]{root,input,m,s,c,null,""};
+                Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"HDR-to-SDR Plate border prepare: "+p[6]);
+                req=Read(p[5],"ExecutionRequest");
+                var original=new List<string>((IList<string>)Read(req,"PixelGrainEncodeArguments"));
+                string flags=(string)T("G04cLutCore").GetField("DirectDeviceFlags",S).GetRawConstantValue();
+                string productionGraph=original[original.IndexOf("-filter_complex")+1];
+                Must(productionGraph.Contains("[fgsfilm_gpu_video]")&&productionGraph.Contains(",hwupload=derive_device=cuda"),"actual Plate GPU border CUDA boundary: "+productionGraph);
+                Must(original[original.IndexOf("-init_hw_device")+1].EndsWith(flags,StringComparison.Ordinal),"actual Plate device flags before merge");
+                var merged=(IList<string>)T("SharedHdrPreprocessCore").GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{original,new List<string>{"-vf","null"},true,0.0,0.0,"NVIDIA GeForce RTX 4080",true});
+                Must(merged[merged.IndexOf("-init_hw_device")+1].EndsWith(flags,StringComparison.Ordinal),"HDR merge preserves actual AV1 Plate border device flags: "+string.Join(" ",merged));
+                T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            }
+            s["FG_HDR_POLICY"]="PRESERVE";
             s["FG_FILM_BORDER_MODE"]="OFF";s["FG_FILM_BORDER_EXPAND_PX"]="0";
             Set(m,"ColorTransfer","arib-std-b67");
             Set(m,"FieldOrder","tt");
             Must((string)gate.Invoke(null,new[]{m,c,s})!="","explicit interlaced field order rejected");
             Set(m,"FieldOrder","progressive");
-            s["FG_HDR_POLICY"]="SDR";Must((string)gate.Invoke(null,new[]{m,c,s})!="","HDR conversion outside current route");s["FG_HDR_POLICY"]="PRESERVE";
+            s["FG_HDR_POLICY"]="SDR";Must((string)gate.Invoke(null,new[]{m,c,s})=="","HDR conversion admitted");s["FG_HDR_POLICY"]="PRESERVE";
             Set(m,"ColorTransfer","");Set(m,"ColorPrimaries","");Set(m,"ColorSpace","");Set(m,"PixelFormat","yuv420p");
-            File.WriteAllText(cube,"LUT_3D_SIZE 2\n1.1 0 0\n");Must((string)gate.Invoke(null,new[]{m,c,s})!="","incompatible cube rejected");
+            s.Remove("FG_LUT_PATH");
+            s["FG_CINEMATIC_FRAME"]="1";s["FG_FRAME_MODE"]="CROP";s["FG_CROP_MARGINS"]="100,20,100,20";
+            p=new object[]{root,input,m,s,c,null,""};
+            Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"Crop Plate prepare: "+p[6]);
+            req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+            Must(graph.Contains("crop=w=1720:h=1040")&&graph.Contains("scale_vulkan=w=1720:h=1040")&&graph.IndexOf("crop=",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal),"actual cropped geometry");
+            T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+            s.Remove("FG_CROP_MARGINS");s["FG_CINEMATIC_FRAME"]="0";
+            Set(m,"Duration","");Must((string)gate.Invoke(null,new[]{m,c,s})!="","unbounded Plate loop rejected");Set(m,"Duration","4");
         } finally {Directory.Delete(root,true);}
         Console.WriteLine("AV1 Grain Plate production contract PASS (no physical GPU)");
     }

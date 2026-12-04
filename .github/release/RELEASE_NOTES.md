@@ -1,8 +1,8 @@
-# Film Grain Studio v5.2.03
+# Film Grain Studio v5.2.04
 
-- 插帧菜单将 EchoFG · HDR 移至 OpenSVPFlow · HDR 下方，保留原有预设编号及兼容映射。
-- 修正 EchoFG HDR 路线、任务状态及时间轴日志中的 OpenSVPFlow 残留显示；补充切镜保护阈值和帧合成分析缩放的悬停说明。
-- 新增 `experiments/EchoFG/build_ucrt64.sh`：使用 MSYS2 UCRT64 GCC 独立编译 `_EchoFG`，不需要 Visual Studio/ATL；保留正式 Windows MSVC 打包方式。两个原生 EXE、25 个 Shader、许可证和 SHA256 清单自动验证。
-- Git Bash 脚本强制 LF 检出，避免 Windows CRLF 造成 `set -o pipefail` 失败；本地生成的 EchoFG 运行库及临时构建目录不进入 Git。
-- 用户确认 X8R3 菜单、日志及 GPU 编码验收通过，本机 UCRT64 编译及自检通过。Windows CI 47379715586 和 47383272065 的 MSVC、GCC、生产契约与打包演练均通过；MSVC/GCC 的 25 个 Shader SHA256 一致。
-- AV1 Grain Plate 与额外几何、插帧、调色、字幕等组合的现有准入限制不变；本轮发现的限制集中列入路线解放后续任务。
+- 解除 AV1 NVENC Grain Plate 正式编码与预览编码的历史混合功能限制：Cinematic Frame、Resize/Crop、CPU/GPU LUT、Bilateral、色彩纠正、Grade、字幕、Classic Overlay、Expand Canvas，以及符合各自真实能力的 OpenSVPFlow HDR、EchoFG HDR、FRUC Vulkan、NVEncC AI / FRUC 和三种反交错。
+- 扩展 PQ/HLG Preserve、PC Range Plate 边框、HDR→SDR Plate；保持有效色彩域、处理后的 Plate 几何、画面与纹理独立时钟、P010 Vulkan→CUDA/AV1 Main10、IVF/remux 和音轨策略。实际硬件、纹理、格式、尺寸和 EOF 安全限制保留，不静默转软编。
+- GUI 提示及正式准备共享准入检查；修复预览编码先裁剪后被笼统组合 gate 拒绝的问题，以及相对路径 LUT 的颗粒强度预览工作目录。
+- RTX 4080 集中验收 25/25 PASS（含两例真实预览编码及配对像素验证）。Q4M8/M7K2/N4T7 保留有效成品、按实际 PTS/音频及有限 EOF 复核；最后 PQ Crop + GPU LUT 在三个同 PTS 帧上通过像素 A/B、AV1 无 metadata grain 和人工画质验收。Windows 候选 CI 47396517609、47400701131 PASS。
+- 本轮未结项：新增混合路线的高级 GPU 单帧预览兼容性及未知时长素材的 EOF 安全准入，保留 TODO。
+- AGENTS.md 强制所有 Git 文本（含直接 GitHub API 写入）使用 LF，Windows 工作区 CRLF 由 .gitattributes 转换；保留脚本 BOM 规范。正式合并规范化本轮提交的文本并清理临时测试启动器与专用 CI。

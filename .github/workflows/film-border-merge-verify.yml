@@ -11,6 +11,10 @@ on:
       - 'dotnet/FilmGrain_Studio_NET_Preview.cs'
       - 'dotnet/BuildTools/Test_S4_GpuBorder.ps1'
       - 'dotnet/FilmGrain_NativeAv1Core.cs'
+      - 'dotnet/FilmGrain_SharedHdrPreprocessCore.cs'
+      - 'dotnet/FilmGrain_BridgeRequestPreparationCore.cs'
+      - 'dotnet/BuildTools/Test_AV1_GrainPlate.ps1'
+      - 'tests/route_liberation/RouteRuntimeAdapter.cs'
       - 'dotnet/FilmGrain_NativeX264DigitalGrainCore.cs'
       - 'dotnet/FilmGrain_NativeLibraryTools.cs'
       - 'dotnet/BuildTools/Test_NullLogCallback.ps1'
@@ -114,6 +118,14 @@ jobs:
           $exe = Join-Path $env:FGS_MERGE_RUNTIME 'FilmGrain_Studio.exe'
           & $script -Exe $exe
           if (-not $?) { throw 'HLG/PQ graph regression failed.' }
+
+      - name: AV1 Grain Plate production contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe (Join-Path $env:FGS_MERGE_RUNTIME 'FilmGrain_Studio.exe')
+          if (-not $?) { throw 'AV1 Plate production contract failed.' }
+          & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe (Join-Path $env:FGS_MERGE_RUNTIME 'FilmGrain_Studio.exe') -SelfTest
 
       - name: Verify null log callback never crashes FGS
         shell: powershell

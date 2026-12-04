@@ -77,14 +77,14 @@ namespace FilmGrainStudioPreview
             // R28b: only the qualified SDR picture from the HDR->SDR AI producer may
             // enter the AV1 temporal border. A failed admission is not a CPU-border fallback.
             string av1CubeText="";
-            string av1LutRejection=NormalizedLutRejection(info,caps,state);
+            string av1LutRejection=plateGrain?PlateLutRejection(info,state):NormalizedLutRejection(info,caps,state);
             if(av1LutRejection.Length==0&&!G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH")),out av1CubeText))
                 av1LutRejection="CUBE is outside the supported normalized 3D LUT domain or cannot be read";
             bool av1LutCandidate=av1LutRejection.Length==0;
             bool av1AiLut=av1LutCandidate&&hdrToSdr&&interpolate;
-            bool av1AiBorder=av1AiLut&&!resize.Enabled&&frame.Filter.Length==0;
+            bool av1AiBorder=!plateGrain&&av1AiLut&&!resize.Enabled&&frame.Filter.Length==0;
             FilmBorderEncodingCore.Plan filmBorder;
-            if(!FilmBorderEncodingCore.TryCreate(appRoot,info,state,interpolate,hdrPreserve,out filmBorder,out reason,av1AiBorder))
+            if(!FilmBorderEncodingCore.TryCreate(appRoot,info,state,interpolate,hdrPreserve,out filmBorder,out reason,av1AiBorder||plateGrain))
             {
                 if(hdrToSdr&&interpolate&&Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI")&&Get(state,"FG_LUT_PATH")!=""&&G04cLutCore.WantsGpu(state)&&av1LutRejection.Length>0)
                     reason+=" / AV1 GPU Normalized LUT: "+av1LutRejection;
@@ -93,6 +93,8 @@ namespace FilmGrainStudioPreview
             if(filmBorder!=null && !FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))
             {reason="Film border requires even picture dimensions in the range 32..16384.";return false;}
             if(!FilmBorderEncodingCore.ConfigureExpand(filmBorder,frame,resize,info,"AV1",out reason))return false;
+            if(plateGrain&&filmBorder!=null&&(FilmBorderEncodingCore.FinalWidth(filmBorder,frame.ActiveWidth)>8192||FilmBorderEncodingCore.FinalHeight(filmBorder,frame.ActiveHeight)>8192))
+            {reason="AV1 Grain Plate final canvas exceeds the AV1 encoder dimension limit";return false;}
             string resizeBars=resize.Enabled?frame.Filter:"";if(resize.Enabled)frame.Filter="";
             string colorFilter, colorSuffix;
             if (!TryBuildColorFilter(state, out colorFilter, out colorSuffix, out reason)) return false;
@@ -117,7 +119,8 @@ namespace FilmGrainStudioPreview
             if (plateGrain) {
                 reason=PlateRejection(info,caps,state);
                 if(reason.Length!=0)return false;
-                if(interpolate||deinterlace||resize.Enabled||frame.Filter.Length!=0||colorFilter.Length!=0||resizeBars.Length!=0) { reason="AV1 Grain Plate: additional picture processing is not enabled in this first route";return false; }
+                reason=PlateGeometryRejection(frame);
+                if(reason.Length!=0)return false;
                 plateInput=Get(state,"FG_HEVC_GRAIN_PATH");
                 if(!File.Exists(plateInput)){reason="selected Grain Plate is missing: "+plateInput;return false;}
                 plateStrength=GrainControlCore.PlatePercent(state);
@@ -193,10 +196,10 @@ namespace FilmGrainStudioPreview
             if(digitalLut&&lutNamingSuffix.Length>0)lutNamingSuffix+=digitalGpuLut?"_G":"_C";
             // R28: metadata grain remains an IVF operation; normalized LUT is a picture effect.
             MediaProbeInfo av1LutMedia=hdrToSdr?G05dDigitalGrainCore.SdrMedia(info):info;
-            bool av1HdrGpuLut=av1LutCandidate&&hdrPreserve&&!interpolate&&!deinterlace&&
+            bool av1HdrGpuLut=av1LutCandidate&&hdrPreserve&&(plateGrain||(!interpolate&&!deinterlace&&
                 frame.Filter.Length==0&&resizeBars.Length==0&&colorFilter==resize.Prefix&&
-                HdrLutGeometryEligible(info,resize,filmBorder);
-            bool av1GpuLut=av1HdrGpuLut || (av1LutCandidate && !hdrPreserve &&
+                HdrLutGeometryEligible(info,resize,filmBorder)));
+            bool av1GpuLut=av1HdrGpuLut || (plateGrain&&av1LutCandidate) || (av1LutCandidate && !hdrPreserve &&
                 colorFilter==resize.Prefix && frame.Filter.Length==0 && resizeBars.Length==0 &&
                 NormalizedLutBorderEligible(av1LutMedia,filmBorder));
             if(av1LutCandidate&&!av1GpuLut)av1LutRejection=hdrPreserve?"HDR Preserve LUT is not admitted":
@@ -204,7 +207,7 @@ namespace FilmGrainStudioPreview
                 "Classic Overlay requires a compatible TV-range S4 raw texture";
             if(av1AiBorder&&filmBorder!=null&&!av1GpuLut)
             {reason="AV1 HDR-to-SDR AI Overlay requires the qualified GPU Normalized LUT and S4 texture: "+av1LutRejection;return false;}
-            if(plateGrain&&Get(state,"FG_LUT_PATH")!=""&&!av1GpuLut){reason="AV1 Grain Plate requires a compatible GPU Normalized LUT: "+av1LutRejection;return false;}
+            if(plateGrain&&!av1GpuLut&&lutNamingSuffix.Length>0)lutNamingSuffix+="_C";
             if(av1GpuLut && lutNamingSuffix.Length>0)lutNamingSuffix+="_G";
             string speed = Eq(state, "FG_SPEED", "STANDARD") ? "STD" : Eq(state, "FG_SPEED", "UHQ") ? "UHQ" : "FAST";
             string fpsSuffix = "";
@@ -242,7 +245,7 @@ namespace FilmGrainStudioPreview
             // Encoding through FRUC is independent of SimpleSource's MOV/direct-container proof.
             // Only the calibrated SDR Digital Grain tail (including its qualified LUT
             // prefix) may bypass the FFV1 stage. Other pixel effects keep existing admission.
-            bool directFruc=fruc && (digitalCandidate?Av1RouteOptimizationCore.DigitalFrucEncodeSource(info,state,sfeEngines,frame,resize):Av1RouteOptimizationCore.FrucEncodeSource(info,state,sfeEngines,hdrToSdr,grainEnabled && !metadataGrain)) &&
+            bool directFruc=fruc && ((plateGrain&&!hdrToSdr)|| (digitalCandidate?Av1RouteOptimizationCore.DigitalFrucEncodeSource(info,state,sfeEngines,frame,resize):Av1RouteOptimizationCore.FrucEncodeSource(info,state,sfeEngines,hdrToSdr,grainEnabled && !metadataGrain))) &&
                 string.Equals(Path.GetFullPath(frucFfmpeg),Path.GetFullPath(ffmpeg),StringComparison.OrdinalIgnoreCase);
             // OpenSVPFlow already emits Y4M. Preserve the existing HDR-to-SDR workfile route
             // and require its 8/10-bit producer contract to match the source color policy.
@@ -261,7 +264,7 @@ namespace FilmGrainStudioPreview
                 !info.IsHdr && !hdrToSdr && Get(state,"FG_NVENC_VFG_HDR10")!="1" && !info.IsInterlaced;
             // These producers still require the seekable SDR input. Bypass only the second,
             // video-only FFV1 stage when the downstream graph has no temporal pixel grain.
-            if (CanPipeConvertedSdr(svp, hdrToSdr, info.IsInterlaced, grainEnabled && !metadataGrain,
+            if (CanPipeConvertedSdr(svp, hdrToSdr, info.IsInterlaced, grainEnabled && !metadataGrain && !plateGrain,
                 Get(state,"FG_SVP_HDR10")=="1" || Get(state,"FG_NVENC_VFG_HDR10")=="1"))
             {
                 directSvp = !NvencInterpolationCore.Enabled(state);
@@ -316,9 +319,9 @@ namespace FilmGrainStudioPreview
             // Explicit 0 opts back into the SDR workfile for troubleshooting.
             // R25 verified the seekable SDR workfile feeding NVEncC AI (8-bit raw NUT).
             // Keep that boundary for R28b, and keep the existing streaming option on all older routes.
-            bool streamSdrAi = hdrToSdr && directNvencAi && !av1GpuLut && !string.Equals(
+            bool streamSdrAi = hdrToSdr && directNvencAi && !plateGrain && !av1GpuLut && !string.Equals(
                 Environment.GetEnvironmentVariable("FGS_R08_NVENC_STDIN"),"0",StringComparison.Ordinal);
-            bool streamSdrSvp = hdrToSdr && directSvp && !string.Equals(
+            bool streamSdrSvp = hdrToSdr && directSvp && !plateGrain && !string.Equals(
                 Environment.GetEnvironmentVariable("FGS_R08_SVP_STDIN"),"0",StringComparison.Ordinal);
             bool needsHdrWorkfile=hdrToSdr && !mergedHdr && !mergedFrucHdr && !streamSdrAi && !streamSdrSvp;
             string hdrWorkfile = needsHdrWorkfile || separateDeint ? Path.Combine(tempRoot, job + (hdrToSdr ? "_hdr2sdr.mkv" : "_fields.mkv")) : "";
@@ -359,19 +362,40 @@ namespace FilmGrainStudioPreview
             if(resizeBars.Length>0)filterGraph=filterGraph.Replace("[vout]",resizeBars+"[vout]");
             string pixelFull = grainEnabled && !metadataGrain ? filterGraph : null;
             string pixelClean = null;
+            bool platePostSoftware=false;
             if(plateGrain) {
-                bool scale=SharedGrainCore.NeedsPlateScaling(ffprobe,plateInput,info.Width,info.Height);
-                string plateFps=(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP"))&&info.AvgFrameRate.Contains("/")?info.AvgFrameRate:fpsText;
-                if(av1GpuLut){
-                    string picture=hdrPreserve?NormalizedHdrLutPicture(lutCompatName,info,"setpts=PTS-STARTPTS,",false):NormalizedLutPicture(lutCompatName,av1LutMedia,"",false);
-                    pixelFull=PlateGraphFromPicture(info,plateFps,plateStrength,scale,false,picture);
-                    pixelClean=picture+G04cLutCore.Download+"[vout]";
-                    filterGraph=PlateGraphFromPicture(info,plateFps,plateStrength,scale,true,picture);
-                }else{
-                    pixelFull=PlateGraph(info,plateFps,plateStrength,scale,false);
-                    pixelClean=PlateSourcePicture(info)+"[vout]";
-                    filterGraph=PlateGraph(info,plateFps,plateStrength,scale,true);
+                bool scale=SharedGrainCore.NeedsPlateScaling(ffprobe,plateInput,frame.ActiveWidth,frame.ActiveHeight);
+                string plateFps=!interpolate&&!deinterlace&&(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP"))&&info.AvgFrameRate.Contains("/")?info.AvgFrameRate:fpsText;
+                bool ordinary=!interpolate&&!deinterlace&&!resize.Enabled&&!hdrToSdr&&frame.Filter.Length==0&&colorFilter.Length==0&&resizeBars.Length==0&&subtitleFilter.Length==0&&(av1GpuLut||lutCompatName.Length==0);
+                string picture,post="";
+                if(ordinary)picture=av1GpuLut?(hdrPreserve?NormalizedHdrLutPicture(lutCompatName,info,"setpts=PTS-STARTPTS,",false):NormalizedLutPicture(lutCompatName,av1LutMedia,"",false)):PlateSourcePicture(info)+",hwupload";
+                else {
+                    // Finish active picture geometry before Plate. Keep bars/text ungrained.
+                    string crop=frame.Filter.StartsWith(",crop=",StringComparison.Ordinal)?frame.Filter:"";
+                    post=(crop.Length==0?frame.Filter:"")+(subtitleFilter.Length>0?",format=yuv420p10le"+subtitleFilter:"")+resizeBars;
+                    // Pipes may omit VUI; establish the actual picture signal before resize,
+                    // color correction and LUT, not just on the encoder output.
+                    string before=PlatePictureSignal(av1LutMedia)+","+deinterlaceFilter;
+                    if(av1GpuLut) {
+                        picture=hdrPreserve?NormalizedHdrLutPicture(lutCompatName,info,before+colorFilter+"setpts=PTS-STARTPTS,",false):NormalizedLutPicture(lutCompatName,av1LutMedia,before+colorFilter,false);
+                        if(crop.Length>0)picture+=G04cLutCore.Download+crop+",format=p010le,hwupload";
+                    } else {
+                        var plateFrame=new CinematicFramePlan { Filter=crop };
+                        string plateColor=colorFilter,plateLutName=lutCompatName;
+                        if(!hdrPreserve&&plateLutName.Length>0) {
+                            // Reuse explicit source-domain conversion, including PC/TV and BT.601.
+                            plateColor+=HdrColorProcessingCore.Lut(PlateEffectiveSignal(av1LutMedia),EscapeFilterPath(plateLutName),lutOpacity);
+                            plateLutName="";
+                        }
+                        string baseGraph=BuildFilterGraph(info,plateFrame,state,before,plateColor,plateLutName,lutOpacity,"",false,false,false,hdrPreserve);
+                        if(!baseGraph.EndsWith("[vout]",StringComparison.Ordinal))throw new InvalidOperationException("AV1 Plate processed picture boundary differs.");
+                        picture=baseGraph.Substring(0,baseGraph.Length-6)+(hdrPreserve?BuildHdrFrameFilter(info):"")+",format=p010le,setpts=PTS-STARTPTS,hwupload";
+                    }
                 }
+                platePostSoftware=post.Length>0;
+                pixelFull=PlateGraphFromPicture(frame.ActiveWidth,frame.ActiveHeight,plateFps,plateStrength,scale,false,picture,post);
+                pixelClean=ordinary&&!av1GpuLut?PlateSourcePicture(info)+"[vout]":picture+G04cLutCore.Download+post+(post.Length>0?",format=p010le":"")+"[vout]";
+                filterGraph=PlateGraphFromPicture(frame.ActiveWidth,frame.ActiveHeight,plateFps,plateStrength,scale,true,picture,post);
             }
             else if (pixelFull != null)
             {
@@ -417,7 +441,7 @@ namespace FilmGrainStudioPreview
             }
             if(av1GpuLut)
             {
-                if(string.IsNullOrEmpty(lutCompatPath)||string.IsNullOrEmpty(lutCompatName)||!string.IsNullOrEmpty(subtitleFilter))
+                if(string.IsNullOrEmpty(lutCompatPath)||string.IsNullOrEmpty(lutCompatName)||(!plateGrain&&!string.IsNullOrEmpty(subtitleFilter)))
                 {TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="AV1 normalized LUT prepared picture boundary changed";return false;}
                 try{File.WriteAllText(lutCompatPath,av1CubeText,Encoding.ASCII);}
                 catch(Exception ex){TryDelete(lutCompatPath);TryDelete(subtitleAss);TryDelete(subtitleFilterPath);reason="cannot stage AV1 normalized LUT: "+ex.Message;return false;}
@@ -456,8 +480,17 @@ namespace FilmGrainStudioPreview
                 filmBorder.GpuH264=false;
                 filmBorder.GpuUseLegacy4k=false;
                 filmBorder.ExpandGpu=filmBorder.ExpandGeometry!=null;
-                if(av1PlateGpuBorder)filmBorder.ExpandIndependentClock=filmBorder.ExpandGpu&&filmBorder.Dynamic;
-                FilmBorderEncodingCore.ConfigureGpuGeometry(filmBorder,frame,av1GpuLut&&resize.Enabled,false);
+                if(av1PlateGpuBorder) {
+                    filmBorder.ExpandIndependentClock=filmBorder.ExpandGpu&&filmBorder.Dynamic;
+                    filmBorder.ExpandBobReclock=filmBorder.ExpandIndependentClock&&deinterlace&&!interpolate;
+                }
+                if(av1PlateGpuBorder) {
+                    string saved=frame.Filter;
+                    if(resizeBars.Length>0)frame.Filter=resizeBars;
+                    FilmBorderEncodingCore.ConfigureGpuGeometry(filmBorder,frame,resize.Enabled||frame.Filter.StartsWith(",crop=",StringComparison.Ordinal),false);
+                    filmBorder.GpuSquareOutput=resize.Enabled;
+                    frame.Filter=saved;
+                } else FilmBorderEncodingCore.ConfigureGpuGeometry(filmBorder,frame,av1GpuLut&&resize.Enabled,false);
             }
             var borderTemporary=new List<string>();
             if(filmBorder!=null)
@@ -552,16 +585,16 @@ namespace FilmGrainStudioPreview
                 if (highMotionEncoderProfile && caps.Av1SceneCut) Add(encode, "-no-scenecut", "0");
             }
             if (sfeEngines >= 2) Add(encode, "-split_encode_mode", sfeEngines.ToString(CultureInfo.InvariantCulture));
-            if(svp && !NvencInterpolationCore.Enabled(state))SharedInterpolationEncodeCore.NormalizeRenderedCadence(encode,fpsText);
+            if(svp && !NvencInterpolationCore.Enabled(state) && !av1PlateGpuBorder)SharedInterpolationEncodeCore.NormalizeRenderedCadence(encode,fpsText);
             if (interpolate) Add(encode, "-enc_time_base:v",fpsText.Contains("/")?fpsText.Split('/')[1]+"/"+fpsText.Split('/')[0]:"1/"+fpsText,"-fps_mode:v", "passthrough");
-            else if(hdrOrdinaryClock || (plateGrain&&(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP")))) Add(encode,"-enc_time_base:v","demux","-fps_mode:v","passthrough");
+            else if(hdrOrdinaryClock || (plateGrain&&!deinterlace&&(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP")))) Add(encode,"-enc_time_base:v","demux","-fps_mode:v","passthrough");
             else Add(encode, "-r", fpsText, "-fps_mode:v", "cfr");
             if (hdrPreserve) Add(encode, "-color_range", HdrRange(info), "-color_primaries", HdrPrimaries(info), "-color_trc", info.ColorTransfer, "-colorspace", HdrSpace(info));
             else if (hdrToSdr) Add(encode, "-color_range", "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709");
             else if(plateGrain)encode.AddRange(av1GpuLut?G04cLutCore.OutputColorArgs(info):PlateColorArgs(info));
             else if(filmBorder!=null||av1GpuLut)encode.AddRange(G04cLutCore.OutputColorArgs(info));
             else if(digitalDirect&&digitalLut&&(G04cLutCore.HasDefaults(digitalMedia)||G04cLutCore.RangeCode(digitalMedia)=="pc")) encode.AddRange(G04cLutCore.OutputColorArgs(digitalMedia));
-            if(av1S4GpuBorder && filmBorder.ExpandGeometry==null && !av1AiLut)
+            if(av1S4GpuBorder && filmBorder.ExpandGeometry==null && !av1AiLut && !(plateGrain&&(interpolate||deinterlace)))
                 Add(encode,"-t",ParseDuration(info.Duration).ToString("0.######",CultureInfo.InvariantCulture));
             if (!interpolate) SharedOrdinaryTimelineCore.NormalizeVideoOnly(encode);
             NvencRateControlCore.Apply(encode,state);
@@ -611,7 +644,7 @@ namespace FilmGrainStudioPreview
             request.PixelGrainFullFilter = pixelFull;
             request.PixelGrainCleanFilter = pixelClean;
             request.ToolPath = ffmpeg;
-            request.WorkingDirectory = digitalDirect?encodeWorkingDirectory:tempRoot;
+            request.WorkingDirectory = (digitalDirect||plateGrain)?encodeWorkingDirectory:tempRoot;
             request.InputFiles = new List<string> { input };
             if(plateGrain)request.InputFiles.Add(plateInput);
             if (needsHdrWorkfile) request.InputFiles.Add(hdrWorkfile);
@@ -737,7 +770,7 @@ namespace FilmGrainStudioPreview
                 stage.FrucArguments=new List<string>(direct);stage.FrucProbePath=ffprobe;
                 stage.StageText+=" / FRUC direct, no FFV1";
                 request.PixelGrainEncodeArguments=direct;
-                request.ExecutionNotice="[AV1 route] FRUC direct to AV1; no FFV1; IVF/remux retained; "+(digitalDirect?"calibrated Digital Grain GPU tail.":"pixel effects disabled on this route.");
+                request.ExecutionNotice="[AV1 route] FRUC direct to AV1; no FFV1; IVF/remux retained; "+(plateGrain?"Grain Plate Vulkan/CUDA tail.":digitalDirect?"calibrated Digital Grain GPU tail.":"pixel effects disabled on this route.");
                 if(hdrPreserve)request.ExecutionNotice+=Environment.NewLine+SharedFrucCore.HdrNotice;
                 if(mergedFrucHdr&&digitalDirect){
                     SharedHdrPreprocessCore.AttachMergedFruc(stage,input,info,tonemap,caps.GpuName,settings:toneSettings);
@@ -775,7 +808,7 @@ namespace FilmGrainStudioPreview
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[G05d] Digital Grain="+(digitalDirect?(hdrToSdr?"HDR -> SDR / ":"")+"GPU / P010 / "+(filmBorder==null?"Vulkan -> CUDA":av1DigitalGpuBorder?(filmBorder.ExpandGeometry==null?"Vulkan grain -> GPU Classic Overlay -> CUDA":"Vulkan grain -> GPU Expand -> CUDA"):"Vulkan -> P010 readback -> CPU border -> NVENC")+" / AV1 IVF"+(digitalGpuLut?(digitalGpuQuant?"; GPU Normalized LUT -> Vulkan NV12 nearest quantization -> GPU grain; no picture readback":"; GPU Normalized LUT -> CPU 8-bit quantization -> GPU grain"):digitalLut?"; existing CPU tetrahedral LUT before grain":""):"CPU / "+(digitalReason.Length==0?"existing combined graph retained":digitalReason));
                 if(digitalDirect&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             }
-            if(plateGrain)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[AV1 Grain Plate] "+(av1GpuLut?"GPU Normalized LUT -> ":"")+"Vulkan P010 overlay -> CUDA -> AV1 NVENC; no picture readback after blend; source A/V clock and existing IVF remux.";
+            if(plateGrain)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[AV1 Grain Plate] "+(av1GpuLut?"GPU Normalized LUT -> ":Get(state,"FG_LUT_PATH")!=""?"CPU LUT -> ":"")+"Vulkan P010 overlay -> "+(platePostSoftware?"existing bars/subtitle software boundary -> Vulkan -> ":"")+"CUDA -> AV1 NVENC; source A/V clock and existing IVF remux.";
             if(plateGrain&&G04cLutCore.HasDefaults(info))request.ExecutionNotice+=Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info);
             if(av1GpuLut&&!plateGrain)
             {
@@ -789,7 +822,7 @@ namespace FilmGrainStudioPreview
             if(filmBorder!=null)
             {
                 request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+(av1S4GpuBorder
-                    ? "[R18 AV1 S4] Vulkan P010 film border -> CUDA -> AV1 NVENC; "+(av1GpuLut?"no CPU frame download after LUT.":"no CPU frame download.")
+                    ? "[R18 AV1 S4] Vulkan P010 film border -> CUDA -> AV1 NVENC; "+(av1PlateGpuBorder&&platePostSoftware?"existing post-grain software picture boundary.":av1PlateGpuBorder?"GPU compositor tail.":av1GpuLut?"no CPU frame download after LUT.":"no CPU frame download.")
                     : "[R18 AV1 border] P010 software compositor before AV1 NVENC; pixel effects precede the border.");
                 if(filmBorder.ExpandGeometry!=null)request.ExecutionNotice+=Environment.NewLine+FilmBorderEncodingCore.ExpandNotice(filmBorder);
                 if(metadataGrain)request.ExecutionNotice+=Environment.NewLine+"AV1 metadata grain applies to the entire decoded canvas, including the border.";
@@ -798,34 +831,45 @@ namespace FilmGrainStudioPreview
             return true;
         }
 
-        // Ordinary SDR or preserved HDR Plate, optionally after the existing Normalized LUT picture. Shared by prediction and production.
+        // Shared capability and signal checks; validate geometry on the processed picture.
         internal static string PlateRejection(MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
         {
             if(caps==null||!caps.Ready||!caps.Av1Available||!caps.VulkanP010CudaHevcAvailable)return "AV1 NVENC or Vulkan P010 CUDA capability unavailable";
-            if(info==null||!info.HasVideo||info.IsInterlaced)return "AV1 Grain Plate requires ordinary non-interlaced pictures";
-            if(info.IsHdr&&(!G06cHdrCore.SourceEligible(info)||HdrColorProcessingCore.NvencToSdr(info,state)))return "AV1 Grain Plate HDR requires supported PQ/HLG BT.2020 Preserve signal; HDR to SDR not admitted on this route";
-            if(info.Width<8||info.Height<8||((info.Width|info.Height)&1)!=0||ParseDuration(info.Duration)<=0)return "AV1 Grain Plate requires valid even dimensions and a known duration";
-            if(Get(state,"FG_SVP_INTERPOLATE")=="1"||ResizeCore.Enabled(state)||PreprocessingCore.Enabled(state)||Get(state,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive||Get(state,"FG_SUBTITLE")=="1"||Get(state,"FG_CINEMATIC_FRAME")=="1")return "AV1 Grain Plate: additional geometry, temporal, grade or subtitle effects are not enabled on this route";
-            if(Get(state,"FG_FILM_BORDER_MODE")!=""&&Get(state,"FG_FILM_BORDER_MODE")!="OFF"&&
-                (info.IsHdr?info.ColorRange!="tv":!FilmBorderEncodingCore.SdrSubtitleSignal(info)))
-                return "AV1 Grain Plate GPU border requires effective BT.709 TV or BT.2020 PQ/HLG TV signal";
-            if(Get(state,"FG_LUT_PATH")!=""){
-                string why=NormalizedLutRejection(info,caps,state);
-                if(why.Length!=0)return "AV1 Grain Plate LUT: "+why;
-                if(!G04cLutCore.IsCanonicalCube(Get(state,"FG_LUT_PATH")))return "AV1 Grain Plate requires a compatible normalized CUBE";
-            }
+            if(info==null||!info.HasVideo||state==null)return "AV1 Grain Plate requires usable video and state";
+            if(info.IsInterlaced&&Get(state,"FG_DEINTERLACE")!="AUTO"&&Get(state,"FG_SVP_INTERPOLATE")!="1")
+                return "AV1 Grain Plate requires automatic deinterlacing for interlaced pictures";
+            if(info.IsHdr&&!HdrColorProcessingCore.NvencToSdr(info,state)&&
+                (info.ColorPrimaries!="bt2020"||info.ColorSpace!="bt2020nc"||(info.ColorRange!="pc"&&info.ColorRange!="tv")))
+                return "AV1 Grain Plate HDR Preserve requires explicit BT.2020 PQ/HLG PC or TV signal";
+            if(ParseDuration(info.Duration)<=0)return "AV1 Grain Plate needs a finite source duration for its looping secondary input";
+            string lut=Get(state,"FG_LUT_PATH");
+            if(lut.Length>0&&!File.Exists(lut))return "selected LUT is missing: "+lut;
             return "";
+        }
+        internal static string PlateGeometryRejection(CinematicFramePlan frame)
+        {
+            return frame==null||frame.ActiveWidth<2||frame.ActiveHeight<2||frame.ActiveWidth>8192||frame.ActiveHeight>8192||((frame.ActiveWidth|frame.ActiveHeight)&1)!=0
+                ?"AV1 Grain Plate requires an even processed picture within the AV1 encoder dimension limit":"";
+        }
+        private static string PlateLutRejection(MediaProbeInfo info,IDictionary<string,string> state)
+        {
+            if(!G04cLutCore.WantsGpu(state))return "CPU LUT explicitly selected";
+            if(Get(state,"FG_LUT_PATH")==""||NormalizeLutStrength(Get(state,"FG_LUT_STRENGTH"))<=0)return "LUT missing or disabled";
+            if(info.IsHdr&&!HdrColorProcessingCore.NvencToSdr(info,state))
+                return info.ColorPrimaries=="bt2020"&&info.ColorSpace=="bt2020nc"&&(info.ColorRange=="tv"||info.ColorRange=="pc")?"":"unsupported HDR normalized LUT signal";
+            if(info.IsHdr||FilmBorderEncodingCore.ExpandSdrColorEligible(info)||FilmBorderEncodingCore.ExpandSdr601ColorEligible(info))return "";
+            return "source signal requires existing CPU LUT processing";
         }
         internal static string PlateGraph(MediaProbeInfo info,string fps,int strength,bool scale,bool direct)
         {
-            return PlateGraphFromPicture(info,fps,strength,scale,direct,PlateSourcePicture(info)+",hwupload");
+            return PlateGraphFromPicture(info.Width,info.Height,fps,strength,scale,direct,PlateSourcePicture(info)+",hwupload","");
         }
         private static string PlateSourcePicture(MediaProbeInfo info)
         {return "[0:v:0]"+G05dDigitalGrainCore.DefaultSignal(info)+"format=p010le"+(info.IsHdr?BuildHdrFrameFilter(info):"")+",setpts=PTS-STARTPTS";}
-        private static string PlateGraphFromPicture(MediaProbeInfo info,string fps,int strength,bool scale,bool direct,string picture)
+        private static string PlateGraphFromPicture(int width,int height,string fps,int strength,bool scale,bool direct,string picture,string post)
         {
-            string grain="[1:v:0]fps="+fps+",format=p010le,setpts=PTS-STARTPTS,hwupload"+(scale?",scale_vulkan=w="+info.Width.ToString(CultureInfo.InvariantCulture)+":h="+info.Height.ToString(CultureInfo.InvariantCulture)+":scaler=bilinear":"")+"[grainvk]";
-            return picture+"[basevk];"+grain+";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity="+(strength/100.0).ToString("0.00",CultureInfo.InvariantCulture)+SharedGrainCore.PlatePtsGuard+(direct?G04cLutCore.Direct:G04cLutCore.Download)+"[vout]";
+            string grain="[1:v:0]fps="+fps+",format=p010le,setpts=PTS-STARTPTS,hwupload"+(scale?",scale_vulkan=w="+width.ToString(CultureInfo.InvariantCulture)+":h="+height.ToString(CultureInfo.InvariantCulture)+":scaler=bilinear":"")+"[grainvk]";
+            return picture+"[basevk];"+grain+";[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity="+(strength/100.0).ToString("0.00",CultureInfo.InvariantCulture)+SharedGrainCore.PlatePtsGuard+(post.Length==0?(direct?G04cLutCore.Direct:G04cLutCore.Download):G04cLutCore.Download+post+",format=p010le"+(direct?",hwupload"+G04cLutCore.Direct:""))+"[vout]";
         }
         private static string PlateBorderPicture(string graph,FilmBorderEncodingCore.Plan border,bool normalizedLut)
         {
@@ -836,20 +880,35 @@ namespace FilmGrainStudioPreview
             if(at<0)throw new InvalidOperationException("AV1 Plate base picture boundary differs.");
             string picture=graph.Substring(0,at+8),tail=graph.Substring(at+8);
             if(border.ExpandIndependentClock)
-                picture=FilmBorderExpandCanvasCore.SplitIndependentClock(picture,normalizedLut);
+                picture=FilmBorderExpandCanvasCore.SplitIndependentClock(picture,normalizedLut&&!picture.EndsWith(",hwupload[basevk]",StringComparison.Ordinal));
             else if(border.GpuSourceClockTexture)
             {
                 const string upload=",hwupload";
-                int pos=picture.IndexOf(upload,StringComparison.Ordinal);
-                if(pos<0||pos!=picture.LastIndexOf(upload,StringComparison.Ordinal))
+                int pos=picture.LastIndexOf(upload,StringComparison.Ordinal);
+                if(pos<0)
                     throw new InvalidOperationException("AV1 Plate source upload boundary differs.");
                 picture=picture.Substring(0,pos)+",split=2[fgsfilm_plate_src][fgsfilm_clock_src];[fgsfilm_plate_src]"+picture.Substring(pos+1);
             }
             return picture+tail;
         }
         private static string PlateSignalValue(string value){return string.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified"?"bt709":value;}
+        private static MediaProbeInfo PlateEffectiveSignal(MediaProbeInfo info)
+        {
+            return new MediaProbeInfo {ColorRange=info.IsHdr?HdrRange(info):info.ColorRange=="jpeg"?"pc":G04cLutCore.RangeCode(info),
+                ColorPrimaries=info.IsHdr?HdrPrimaries(info):PlateSignalValue(info.ColorPrimaries),
+                ColorTransfer=info.IsHdr?info.ColorTransfer:PlateSignalValue(info.ColorTransfer),
+                ColorSpace=info.IsHdr?HdrSpace(info):PlateSignalValue(info.ColorSpace)};
+        }
+        private static string PlatePictureSignal(MediaProbeInfo info)
+        {
+            var signal=PlateEffectiveSignal(info);
+            return "setparams=range="+(signal.ColorRange=="pc"?"full":"limited")+":color_primaries="+signal.ColorPrimaries+":color_trc="+signal.ColorTransfer+":colorspace="+signal.ColorSpace;
+        }
         private static string[] PlateColorArgs(MediaProbeInfo info)
-        {return new[]{"-color_range",G04cLutCore.RangeCode(info),"-color_primaries",PlateSignalValue(info.ColorPrimaries),"-color_trc",PlateSignalValue(info.ColorTransfer),"-colorspace",PlateSignalValue(info.ColorSpace)};}
+        {
+            var signal=PlateEffectiveSignal(info);
+            return new[]{"-color_range",signal.ColorRange,"-color_primaries",signal.ColorPrimaries,"-color_trc",signal.ColorTransfer,"-colorspace",signal.ColorSpace};
+        }
         internal static bool NormalizedLutEligible(MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
         {return NormalizedLutRejection(info,caps,state).Length==0;}
 
@@ -860,14 +919,16 @@ namespace FilmGrainStudioPreview
         {
             string reason=PlateRejection(info,caps,state);
             if(reason.Length!=0)return reason;
-            if(frame.Filter.Length!=0||resize.Enabled)return "AV1 Grain Plate requires the original picture geometry";
+            reason=PlateGeometryRejection(frame);if(reason.Length!=0)return reason;
             string mode=Get(state,"FG_FILM_BORDER_MODE");
             if(mode.Length==0||mode=="OFF")return "";
             FilmBorderEncodingCore.Plan border;
-            if(!FilmBorderEncodingCore.TryCreate(root,info,state,false,info.IsHdr,out border,out reason))return reason;
+            if(!FilmBorderEncodingCore.TryCreate(root,info,state,Get(state,"FG_SVP_INTERPOLATE")=="1"&&!info.IsInterlaced,info.IsHdr&&!HdrColorProcessingCore.NvencToSdr(info,state),out border,out reason,true))return reason;
             if(border!=null&&!FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))
                 return "Film border requires even picture dimensions in the range 32..16384.";
             if(!FilmBorderEncodingCore.ConfigureExpand(border,frame,resize,info,"AV1",out reason))return reason;
+            if(border!=null&&(FilmBorderEncodingCore.FinalWidth(border,frame.ActiveWidth)>8192||FilmBorderEncodingCore.FinalHeight(border,frame.ActiveHeight)>8192))
+                return "AV1 Grain Plate final canvas exceeds the AV1 encoder dimension limit";
             return border==null||HasGpuBorderTexture(border)?"":PlateGpuBorderRequirement;
         }
 
@@ -941,7 +1002,15 @@ namespace FilmGrainStudioPreview
         internal static bool NormalizedLutPictureEligible(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
         {return NormalizedLutPictureHint(root,info,caps,state,false);}
         internal static bool NormalizedLutEncodePictureEligible(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
-        {return NormalizedLutPictureHint(root,info,caps,state,true);}
+        {
+            if(info!=null&&state!=null&&SharedGrainCore.Engine(state)=="PLATE") {
+                string cube;CinematicFramePlan frame;ResizePlan resize;string reason;
+                return PlateLutRejection(info,state)==""&&G04cLutCore.TryCanonicalCube(Get(state,"FG_LUT_PATH"),100,out cube)&&
+                    CinematicFrameCore.TryBuild(info,state,out frame,out reason)&&ResizeCore.TryBuild(info,state,frame,out resize,out reason,info.IsHdr&&!HdrColorProcessingCore.NvencToSdr(info,state))&&
+                    PlateHintRejection(root,info,caps,state,frame,resize)=="";
+            }
+            return NormalizedLutPictureHint(root,info,caps,state,true);
+        }
         private static bool NormalizedLutPictureHint(string root,MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state,bool allowHdr)
         {
             if(!NormalizedLutEligible(info,caps,state))return false;

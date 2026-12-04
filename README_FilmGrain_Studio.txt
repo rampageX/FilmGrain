@@ -1,9 +1,9 @@
 Film Grain Studio - 使用说明
 ============================
 
-当前产品版本：v5.2.03；构建 Stable。
+当前产品版本：v5.2.04；构建 Stable。
 
-颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择不变。SVT 扫描颗粒位于第三；HEVC/H.264 软硬编码的扫描颗粒位于第一；AV1 NVENC 在原五种模式后新增扫描颗粒，支持已验收的 SDR/PQ/HLG GPU 路线，强度 1–100%；AV1 不重编码替换仍不提供扫描颗粒。
+颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择不变。SVT 扫描颗粒位于第三；HEVC/H.264 软硬编码的扫描颗粒位于第一；AV1 NVENC 在原五种模式后新增扫描颗粒，支持 SDR/PQ/HLG、HDR→SDR、几何、LUT、调色、字幕、边框及兼容插帧/反交错混合编码，强度 1–100%；需要实际 AV1/Vulkan P010→CUDA 能力及有限时长。AV1 不重编码替换仍不提供扫描颗粒。新增高级 GPU 预览混合组合暂列待办。
 
 SVT Film Preset / ISO / Grain Table 使用 grav1synth 0.2.2 的外部参数颗粒，内部 film-grain=0。支持AV1源；此路线关闭旧颗粒合成，使用软件解码，GPU滤镜仍按能力运行。颗粒OFF不主动移除源颗粒。
 「自动」或「保持 HDR」下，AV1/HEVC NVENC、SVT 和 x265 支持 LUT 与高位深色彩纠正；逐行 10-bit 4:2:0 BT.2020/PQ HDR10 和 HLG 在「自动」下可使用 OpenSVPFlow GPU16 或 CPU10。隔行输入按 2x 场率反交错并跳过插帧器。请选择匹配源HDR输入/输出颜色域的LUT。调色窗口及LUT四档转换为SDR显示，不作HDR亮度校准。

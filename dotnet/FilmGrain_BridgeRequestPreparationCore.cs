@@ -239,6 +239,14 @@ namespace FilmGrainStudioPreview
             string preview;
             if (state.TryGetValue("FG_ENCODE_PREVIEW", out preview) && preview == "1")
             {
+                if(!noReencode&&state.ContainsKey("FG_MODE")&&state["FG_MODE"]=="AV1"&&SharedGrainCore.Engine(state)=="PLATE") {
+                    var previewState=effective??state;
+                    CinematicFramePlan frame;ResizePlan resize;
+                    if(!CinematicFrameCore.TryBuild(info,previewState,out frame,out reason)||
+                        !ResizeCore.TryBuild(info,previewState,frame,out resize,out reason,info.IsHdr&&!HdrColorProcessingCore.NvencToSdr(info,previewState)))return false;
+                    reason=NativeAv1Core.PlateHintRejection(appRoot,info,caps,previewState,frame,resize);
+                    if(reason.Length!=0)return false;
+                }
                 bool ok=SharedEncodePreviewCore.TryPrepare(appRoot,input,info,state,caps,noReencode,out prepared,out reason);
                 if(ok) { prepared.ExecutionRequest.SourceIdentity=info.Identity;prepared.ExecutionRequest.SourceConfigRoot=appRoot; }
                 return ok;

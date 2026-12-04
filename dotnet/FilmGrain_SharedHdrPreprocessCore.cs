@@ -561,7 +561,8 @@ namespace FilmGrainStudioPreview
                 // A08h: the already prepared Plate CUDA tail needs the same verified interop flags
                 // after the merged HDR graph rebinds the existing Vulkan adapter.
                 bool plateTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&
-                    args[graph+1].EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal)&&
+                    (args[graph+1].EndsWith(G04cLutCore.Direct+"[vout]",StringComparison.Ordinal)||
+                     (args.Contains("av1_nvenc")&&args[graph+1].Contains("[fgsfilm_gpu_video]")&&args[graph+1].Contains(G04cLutCore.Direct)))&&
                     args[graph+1].Contains("[basevk][grainvk]blend_vulkan=");
                 bool digitalTail=args[init+1].EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal)&&(G05dDigitalGrainCore.IsEncoderGraph(args[graph+1])||(args.Contains("av1_nvenc")&&args[graph+1].Contains("__FGS_G05D_")&&args[graph+1].Contains("[fgsfilm_src]")));
                 // Expand has its own existing S4 interop qualification. Retain precisely the options

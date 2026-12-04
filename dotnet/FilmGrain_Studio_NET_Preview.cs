@@ -107,8 +107,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.2.03";
-        internal const string FileReleaseVersion = "5.2.3.0";
+        internal const string ReleaseVersion = "5.2.04";
+        internal const string FileReleaseVersion = "5.2.4.0";
         internal const string BuildLabel = "Stable";
         [STAThread]
         private static void Main(string[] args)
@@ -2395,6 +2395,7 @@ namespace FilmGrainStudioPreview
                             int w=resize.Enabled?resize.Width:media.Width,h=resize.Enabled?resize.Height:media.Height;
                             size+=" → "+w+"×"+h;
                             if(cmbCodec.SelectedIndex==0) {
+                                w=frame.ActiveWidth;h=frame.ActiveHeight;size=pw+"×"+ph+" → "+w+"×"+h;
                                 string rejected=NativeAv1Core.PlateHintRejection(appRoot,media,hardwareCaps,state,frame,resize);
                                 bool ready=rejected.Length==0;
                                 if(rejected==NativeAv1Core.PlateGpuBorderRequirement)

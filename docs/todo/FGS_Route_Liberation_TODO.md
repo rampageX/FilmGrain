@@ -20,7 +20,7 @@
 
 | 项目 | 当前边界 |
 |---|---|
-| AV1 NVENC Plate | 需要 AV1 NVENC 和 Vulkan P010 → CUDA 能力，逐行、有效偶数尺寸、已知时长。HDR Plate 支持合格 PQ/HLG Preserve。GPU 边框有独立信号和纹理要求。HDR→SDR Plate、PC Range Plate 边框及额外 temporal、几何、调色和字幕组合延期。 |
+| AV1 NVENC Plate | 需要 AV1 NVENC、Vulkan P010 → CUDA 能力、有效偶数尺寸及有限时长。合格 PQ/HLG Preserve、HDR→SDR、PC Range Plate 边框及额外 temporal、几何、调色和字幕的代表性组合已验收；仍按真实插帧器、输入信号、纹理与处理图能力准入。高级 GPU 混合预览及未知时长 EOF 见下文。 |
 | AV1 HDR Preserve GPU LUT | 独立路线按已验收 PC/TV 范围开放，混合几何及边框按各自生产条件。保留 PQ/HLG 的源信号要求。 |
 | AV1 源颗粒替换 | 独立 GPU 高级预览延期，现有入口指向原有预览。动态 Grain Table 可走现有免重编码提取/应用/重封装路径并执行完整检查。容器直读快速路径要求覆盖全片的单一有效事件，扩展动态表快路径留待实际需求及时间轴证据。 |
 | 其余延期 | BT.601 冷门混合组合、HDR temporal 排列和 SVT 软件路线继续延期。NVEncC 维持 9.42。HDR 高位深 Digital Grain 及 NVEncC AI 跨进程和 8-bit 边界有新证据再评估。 |
@@ -29,8 +29,17 @@
 
 v5.2.0 结束后，优先做 AV1 metadata grain、Digital Grain、FGSIM、Grain Plate 等码率 A/B。记录底图画质、颗粒时空特征、主观自然度、体积和性能。随后按实际收益核对 4K 瓶颈和预览与成品的一致性。
 
-## AV1 Grain Plate 后续集中解限（v5.2.03）
+## AV1 Grain Plate · v5.2.04 集中编码解限已验收
 
-- [ ] 审查并集中扩展 `NativeAv1Core.PlateRejection()` 对额外几何（Cinematic Frame、Resize/Crop）、插帧（OpenSVPFlow / EchoFG 等）、预处理、调色和字幕的限制。先复用已验收的 AV1 P010 Vulkan/CUDA Plate、HEVC 组合及共享 Y4M 生产图，逐项核对处理顺序、有效色彩域、颗粒时钟及画面几何，再按实际能力开放；不得只删除 gate。
-- [ ] 将真实准入原因细化并在预览裁剪/正式任务启动前使用共用预检；核对 GUI/CLI、预览编码与正式编码一致性，避免裁剪成功后才抛出笼统错误。
-- 2026-12-05 两份实际日志：1080p 24 fps PQ HEVC、HDR Preserve、AV1 NVENC、扫描 Grain Plate。首例启用 Cinematic Frame 且未插帧；第二例关闭 Cinematic Frame、启用 SVP 2x。两次预览无损裁剪 FFmpeg exit=0，后续生产准备均被 `AV1 Grain Plate: additional geometry, temporal, grade or subtitle effects are not enabled on this route` 拒绝。不是 EchoFG 或 GCC 构建故障。v5.2.03 不改变这些准入规则，集中下一阶段处理。
+- [x] 完成正式编码与预览编码的混合路线扩展；几何、五种插帧引擎、三种反交错、CPU/GPU LUT、Bilateral、调色、Grade、字幕、Classic Overlay、Expand Canvas、PQ/HLG Preserve、PC Range 及 HDR→SDR 的 25 项实机验收全部通过。
+- [x] 两例原始预览故障（PQ + Cinematic Frame、PQ + SVP 2x）真实裁剪后编码成功；细化共用预检。修复颗粒强度预览 LUT 工作目录，保留生产编码图。
+- [x] 合并 Q4M8/M7K2/N4T7 有效验收，排除测试器路径冲突、LUT 工作目录、帧率标签、A/B 帧数误判。按实际 PTS、音频包哈希、有限视频 EOF 和同 PTS 像素差异判断；FRUC 尾部相对源视频 EOF 只增加约 8.01 ms。无需重复 25 项编码矩阵。
+- 证据：Accepted production: `fb710af93d52f985a7758dd9222ed46f6d9638bb` (M7K2), Windows CI 47400701131 PASS, prior Q4M8 `b18f1f999c8a9c5d801a11c0ab801531519a8c7c` CI 47396517609 PASS. M7K2 source SHA256 `bfc36fe7ba70549506564f9bee7fddb409ae31d3fd54dd88d03e3f3dffc7bcdd`; EXE SHA256 `f712e54274608c4ad9c15fa1f10e7c1238bcb06012bd4d7cd42dc51660074fa2`. `Results_AV1_PlateLib_477c5a3ffd65.zip` SHA256 `acb687feae61b566bf5156e6678c2a24ffad69b77b650ab66f6936a7603dd7c7`: 24 PASS, one tester-only A/B frame-count FAIL; `Results_AV1_PlateFinal_355ac1f7bb63.zip` SHA256 `a2164425f6381acaff1ad28d05b3cddb8b2c6b5b2ff749e56f775b98a4aea88a`: same output SHA256 and prior summary verified, three same-PTS A/B frames differ, visual and no AV1 metadata grain PASS. Combined matrix 25/25 accepted. No remaining production encoding failure in matrix.
+- 临时矩阵、适配器与 CI 历史：固定 [M7K2 源码](https://github.com/rampageX/FilmGrain/tree/fb710af93d52f985a7758dd9222ed46f6d9638bb)；可复用生产契约保留在 `dotnet/BuildTools/Test_AV1_GrainPlate.ps1` 和 `tests/route_liberation/RouteRuntimeAdapter.cs`。
+
+## 下一阶段 TODO（按优先级）
+
+- [ ] **AV1 Grain Plate 高级 GPU 预览混合路线。** 从现有 F6V2、R15m/R13c、R27 及 HEVC 高级预览的已验收实现入手，比较 `FilmGrain_GpuAdvancedPreview.cs`、原生 `experiments/GpuSingleFrame/preview_win.c`、GUI 准入和正式 AV1 处理图。明确源帧静态/Seek 预览不生成插帧；核对 Crop/Resize、LUT/Grade、PC/TV、PQ/HLG、HDR→SDR、边框、颗粒与字幕能力和显示提示。仅在现有实现基础上开放实际兼容组合，不能宣称未验证的像素等价。集中验收首次打开、Seek、调节/应用、主题及有代表性的画面对照；不用再跑已通过的编码矩阵。
+- [ ] **未知时长素材的 EOF 安全准入。** 当前有限时长保护是为循环 Plate 输入，`prev_selected_pts` 去重本身不能证明主视频 EOF 后滤镜终止。优先检查已有 HEVC/AV1 独立时钟及 EOF/PTS 修复（R09/R10/R11）、FFmpeg 实际 blend_vulkan/framesync 支持与可靠视频流时长。用有限但容器无 duration 的真实样本验证无无限循环、无重复尾帧、视频/音频时钟和取消；无法证明安全则保留明确拒绝，不伪造 duration，不静默转软编。代表性验证 4080；L0–L2 先集中完成，不增加无意义检测。
+
+其它既有延期和 Deep Dig II 保持原优先级；本阶段不重复 EchoFG 或已验收 AV1 编码路线。

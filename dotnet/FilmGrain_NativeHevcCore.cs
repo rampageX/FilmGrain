@@ -2488,6 +2488,7 @@ vec4 hook() {
             internal string HdrTransfer = "";
             internal bool SdrFromHdr,SdrAiOverlay;
             internal bool R18Av1;
+            internal bool Av1Plate;
             internal bool HdrFullRange;
             internal bool SdrAiFullRangeOutput;
             internal bool GpuSdr;
@@ -2769,27 +2770,30 @@ vec4 hook() {
             if(Read(state,"FG_MODE")=="AV1")
             {
                 plan.R18Av1=true;
-                if(hdrPreserve && media.ColorRange=="pc")
+                plan.Av1Plate=SharedGrainCore.Engine(state)=="PLATE";
+                if(hdrPreserve && media.ColorRange=="pc" && !plan.Av1Plate)
                 {plan=null;reason="AV1 PC HDR border requires a separate full-range HDR compositor.";return false;}
-                if(!hdrPreserve&&!media.IsHdr&&!ExpandSdrColorEligible(media))
+                if(!hdrPreserve&&!media.IsHdr&&!ExpandSdrColorEligible(media)&&!(plan.Av1Plate&&thickness>0&&ExpandSdr601ColorEligible(media)))
                 {plan=null;reason="AV1 border requires effective BT.709 SDR or supported HDR; BT.601 needs its source-domain compositor.";return false;}
                 // The AV1 caller qualifies the actual normalized LUT picture before
                 // opting in; only Classic Overlay is admitted for this temporal route.
                 bool av1SdrAiOverlay=allowInterpolatedGpu&&interpolating&&thickness==0&&
                     media.IsHdr&&!hdrPreserve&&G06cHdrCore.SourceEligible(media)&&
                     Read(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI";
-                if(interpolating&&!av1SdrAiOverlay)
+                if(interpolating&&!av1SdrAiOverlay&&!plan.Av1Plate)
                 {plan=null;reason="AV1 temporal border requires a qualified HDR-to-SDR NVEncC AI + GPU LUT Classic Overlay.";return false;}
-                if(media.IsHdr&&!hdrPreserve&&!CanHdrSdrOverlay(media,interpolating,0)&&!av1SdrAiOverlay)
+                if(media.IsHdr&&!hdrPreserve&&!CanHdrSdrOverlay(media,interpolating,0)&&!av1SdrAiOverlay&&!plan.Av1Plate)
                 {plan=null;reason="AV1 HDR-to-SDR border requires progressive video or qualified AI + GPU LUT Overlay.";return false;}
                 plan.SdrAiOverlay=av1SdrAiOverlay;
-                if(thickness>0&&media.IsInterlaced)
+                if(thickness>0&&media.IsInterlaced&&!plan.Av1Plate)
                 {plan=null;reason="AV1 temporal Expand requires separate validation.";return false;}
                 plan.SdrFromHdr=media.IsHdr&&!hdrPreserve;
+                if(plan.Av1Plate&&hdrPreserve&&media.ColorRange=="pc"){plan.HdrFullRange=true;plan.ExpandFullRange=true;}
                 if(!hdrPreserve)
                 {
                     plan.ExpandFullRange=!media.IsHdr&&G04cLutCore.RangeCode(media)=="pc";
                     plan.ExpandSdrSignal=plan.SdrFromHdr?"setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709":G04cLutCore.SignalFor(media);
+                    if(plan.Av1Plate){plan.SdrAiFullRangeOutput=plan.ExpandFullRange;plan.ExpandSdr601=thickness>0&&ExpandSdr601ColorEligible(media);if(plan.ExpandSdr601){plan.ExpandPrimaries=EffectiveExpandTag(media.ColorPrimaries);plan.ExpandTransfer=EffectiveExpandTag(media.ColorTransfer);plan.ExpandMatrix=media.ColorSpace;}}
                 }
                 if(thickness>0)plan.FileSuffix+="_EXPNAT";
                 return true;
@@ -2867,7 +2871,7 @@ vec4 hook() {
         {
             reason="";
             if(plan==null || plan.ExpandThickness==0)return true;
-            if(frame.CinematicBars)
+            if(frame.CinematicBars&&!plan.Av1Plate)
             { reason="Expand Canvas does not support the separate Cinematic bars option.";return false; }
             if(!ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))
             { reason="Expand Canvas requires even picture dimensions in the range 32..16384.";return false; }
