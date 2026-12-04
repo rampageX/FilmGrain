@@ -98,3 +98,17 @@
 # Optional NVEncC tool metadata, machine-specific
 NVEncC_Interpolation.cache.json
 /Utils/NVEncC_Interpolation.cache.json.*.tmp
+
+# Local test workspace and generated acceptance artifacts (not test source)
+/_Tests_Local/
+/Start_RL_*.cmd
+/Start_RL_*.ps1
+/Start_EchoFG_*.cmd
+/Start_EchoFG_*.ps1
+/Resume_RL_*.cmd
+/Resume_RL_*.ps1
+/Results_*/
+/Results_*.zip
+/tests/**/Results_*/
+/tests/**/Results_*.zip
+/tests/**/__pycache__/

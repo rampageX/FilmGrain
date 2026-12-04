@@ -42,6 +42,21 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify clean repository and reusable regression checks
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tracked = @(git ls-files -- ':(top,glob)Start_*.cmd' ':(top,glob)Start_*.ps1' ':(top,glob)Resume_*.cmd' ':(top,glob)Resume_*.ps1')
+          if ($LASTEXITCODE -ne 0 -or $tracked.Count -ne 0) { throw ('Unexpected root test launcher: ' + ($tracked -join ', ')) }
+          & git check-ignore --no-index -- '_Tests_Local/example.cmd'
+          if ($LASTEXITCODE -ne 0) { throw 'Local test workspace is not ignored.' }
+          & python -m unittest discover -s tests/route_liberation -p 'test_*.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Shared route regression failed.' }
+          foreach ($script in @('tests/echofg_e8/e8_accept_J4M7.py','tests/echofg_e9/e9_accept_M6T9.py','tests/echofg_e10/e10_accept_K4W8.py','tests/echofg_e10/e10_sdr_tags_N7V4.py')) {
+            & python $script --self-test
+            if ($LASTEXITCODE -ne 0) { throw ('EchoFG validator failed: ' + $script) }
+          }
+
       - name: Parse PowerShell scripts before installing GPU toolchain
         shell: powershell
         run: |

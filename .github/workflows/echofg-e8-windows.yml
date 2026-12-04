@@ -1,8 +1,5 @@
-name: EchoFG E10 integration Windows
+name: EchoFG regression Windows
 on:
-  push:
-    branches: [test/echofg-poc]
-    paths: ['dotnet/**','experiments/EchoFG/**','tests/echofg_e8/**','tests/echofg_e9/**','tests/echofg_e10/**','.github/release/**','.github/workflows/echofg-e8-windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
