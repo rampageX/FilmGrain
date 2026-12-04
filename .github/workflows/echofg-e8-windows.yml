@@ -18,6 +18,12 @@ jobs:
       - name: E8 shared producer contract
         shell: powershell
         run: .\tests\echofg_e8\Run_E8Contract.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: E8 runtime harness compile
+        shell: powershell
+        run: .\tests\echofg_e8\Run_E8Runtime.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
+      - name: E8 result parser self-test
+        shell: pwsh
+        run: python tests/echofg_e8/e8_accept_J4M7.py --self-test
       - name: Existing production contracts (separate process)
         shell: powershell
         run: .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe .\FilmGrain_Studio.exe -SelfTest
