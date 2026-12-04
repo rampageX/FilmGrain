@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare isolated sources
         run: python experiments/EchoFG/prepare.py
+      - name: Validate test timeline
+        run: python experiments/EchoFG/Benchmark.py --self-test
       - name: Build x64 PoC and compile shaders
         shell: cmd
         run: |
