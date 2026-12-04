@@ -305,12 +305,14 @@ namespace FilmGrainStudioPreview
                     double plateCycle = plateMode ? ProbeGpuPlateSeekCycle(ffmpeg,platePath) : 0;
                     long bytes = (long)width*height*3;
                     var ffmpegLog = new StringBuilder();
-                    var ffArgs = new List<string> {"-hide_banner","-v","error","-y","-ss",seconds.ToString("0.######",CultureInfo.InvariantCulture),
-                        "-i",input,"-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",
+                    var ffArgs = new List<string> {"-hide_banner","-v","error","-y"};
+                    // Raw inputs without timestamps may discard every frame even at -ss 0.
+                    if (seconds>0) ffArgs.AddRange(new[]{"-ss",seconds.ToString("0.######",CultureInfo.InvariantCulture)});
+                    ffArgs.AddRange(new[]{"-i",input,"-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",
                         (parity.Length==0?"":"bwdif=mode=send_frame:parity="+parity+":deint=all,")+
                         "scale="+width.ToString(CultureInfo.InvariantCulture)+":"+height.ToString(CultureInfo.InvariantCulture)+":flags=bicubic"+
                         (!media.IsHdr?"":fullRange?":in_range=full:out_range=full":":in_range=limited:out_range=limited")+",format=yuv420p10le",
-                        "-f","rawvideo",frame};
+                        "-f","rawvideo",frame});
                     if(!sdrPicture)ApplyExpandPreviewFilter(ffArgs,expandPreview);
                     string sdrFilter="",sdrDevice="";
                     if(sdrPicture) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview,av1Plate?parity:"");
@@ -1034,8 +1036,6 @@ namespace FilmGrainStudioPreview
                 : "scale=in_range="+(pc?"full":"limited")+":out_range="+(pc?"full":"limited")+",format=yuv420p10le";
             plan.Filter=resize.Prefix+p10+(frame.Filter.StartsWith(",crop=",StringComparison.Ordinal)?frame.Filter:"");
             if (resize.Enabled) plan.Device=VulkanDevicePolicy.Spec("vk");
-            else if (frame.Filter.StartsWith(",crop=",StringComparison.Ordinal))
-                plan.PlateFilter="scale="+media.Width+":"+media.Height+":flags=bilinear,format=yuv420p10le"+frame.Filter;
             if (media.IsInterlaced && !toneMapped)
                 plan.Filter=SharedHdrPreprocessCore.ResolveDeinterlaceParity("bwdif=mode=send_frame:parity=auto:deint=all,",media)+plan.Filter;
             if (!media.IsHdr && CanSdr601OrDefaultPreview(media)) {

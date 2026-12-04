@@ -1,3 +1,7 @@
+## 未发布
+
+- AV1 NVENC Grain Plate 高级预览接入几何、HDR→SDR 和 PC Range HDR 边框。未知时长素材可查看首帧。
+
 ## v5.2.04 — AV1 Grain Plate 混合编码路线解限（2026-12-05）
 
 - 解除 AV1 NVENC Grain Plate 正式编码与预览编码的历史混合功能限制：Cinematic Frame、Resize/Crop、CPU/GPU LUT、Bilateral、色彩纠正、Grade、字幕、Classic Overlay、Expand Canvas，以及符合各自真实能力的 OpenSVPFlow HDR、EchoFG HDR、FRUC Vulkan、NVEncC AI / FRUC 和三种反交错。
