@@ -12,13 +12,36 @@ namespace FilmGrainStudioPreview
 {
     internal sealed partial class MainForm
     {
-        private void ShowHdrSourceShortcut()
+        private async void ShowHdrSourceShortcut()
         {
             MediaProbeInfo source = GetSelectedMediaInfo();
             if (source == null || !source.HasVideo) return;
             if (source.IsHdr) ShowTrueHdrDialog(source, true);
             else if (TrueHdrCore.Eligible(source) && bridgeTaskCoordinator != null && !bridgeTaskCoordinator.IsActive)
+            {
+                if(nvencInspectRunning)return;
+                string directory=config.Get("NVENC_DIR");
+                var report=NvencInterpolationCore.Cached(appRoot,directory);
+                if(report==null||report.TrueHdrError==null)
+                {
+                    nvencInspectRunning=true;
+                    btnHdrShortcut.Enabled=false;
+                    UpdateNvencStatus();
+                    try { report=await Task.Run(() => NvencInterpolationCore.Inspect(appRoot,directory,false)); }
+                    finally
+                    {
+                        nvencInspectRunning=false;
+                        if(!IsDisposed){btnHdrShortcut.Enabled=true;UpdateNvencStatus();}
+                    }
+                }
+                if(IsDisposed||source!=GetSelectedMediaInfo()||directory!=config.Get("NVENC_DIR")||bridgeTaskCoordinator.IsActive)return;
+                if(!string.IsNullOrEmpty(report.TrueHdrError))
+                {
+                    FgsMessageBox.Show(this,UiText("SDR → TrueHDR 当前不可用。","SDR → TrueHDR is unavailable.")+Environment.NewLine+report.TrueHdrError);
+                    return;
+                }
                 ShowTrueHdrDialog(source);
+            }
         }
 
         private void ShowTrueHdrDialog(MediaProbeInfo source, bool toSdr = false)

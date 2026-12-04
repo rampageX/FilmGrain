@@ -1002,6 +1002,8 @@ namespace FilmGrainStudioPreview
     {
         public string Stamp {get;set;} public string Version {get;set;} public string Error {get;set;}
         public bool Fruc {get;set;} public bool Ai {get;set;} public string Devices {get;set;}
+        [System.Web.Script.Serialization.ScriptIgnore]
+        public string TrueHdrError {get;set;}
     }
     internal static class NvencInterpolationCore
     {
@@ -1105,7 +1107,7 @@ namespace FilmGrainStudioPreview
         }
         internal static NvencInterpolationReport Inspect(string root,string directory,bool force) {
             lock(inspectGate) {
-                var cached=force?null:Cached(root,directory);if(cached!=null)return cached;
+                var cached=force?null:Cached(root,directory);if(cached!=null&&cached.TrueHdrError!=null)return cached;
                 var r=new NvencInterpolationReport {Error="",Version="",Devices=""};
                 try {
                     r.Stamp=Stamp(directory);if(r.Stamp.Length==0)throw new FileNotFoundException("未找到 NVEncC64.exe，请在配置中选择 NVEncC 目录 / NVEncC64.exe not found");
@@ -1120,7 +1122,10 @@ namespace FilmGrainStudioPreview
                     r.Ai=HasAi(version,help);
                     if(!SharedFrucCore.Run(Exe(directory),"--check-device",8000,out devices,out error))throw new InvalidOperationException("NVEncC device enumeration failed: "+error);
                     r.Devices=devices;
-                } catch(Exception ex){r.Error=ex.Message;r.Fruc=false;r.Ai=false;}
+                    r.TrueHdrError=TrueHdrCore.AdvertisesTrueHdr(help)
+                        ? TrueHdrCore.ProbeNgx(Exe(directory))
+                        : "NVEncC does not list --vpp-ngx-truehdr.";
+                } catch(Exception ex){r.Error=ex.Message;r.TrueHdrError=r.Error;r.Fruc=false;r.Ai=false;}
                 if(!string.IsNullOrEmpty(r.Stamp)) {
                     lock(gate)
                     {

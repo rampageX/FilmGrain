@@ -68,6 +68,39 @@ namespace FilmGrainStudioPreview
             return Regex.IsMatch(help ?? "", @"(?m)^\s*--vpp-ngx-truehdr(?:\s|$)");
         }
 
+        internal static string ProbeNgx(string executable)
+        {
+            const int width=640,height=360;
+            string directory=Path.Combine(Path.GetTempPath(),"FGS-TrueHDR-Probe-"+Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(directory);
+                string input=Path.Combine(directory,"sdr.y4m"),output=Path.Combine(directory,"hdr.y4m");
+                byte[] header=System.Text.Encoding.ASCII.GetBytes("YUV4MPEG2 W640 H360 F24:1 Ip A1:1 C420mpeg2 XCOLORRANGE=LIMITED\n");
+                byte[] marker=System.Text.Encoding.ASCII.GetBytes("FRAME\n");
+                var frame=new byte[width*height*3/2];
+                for(int i=0;i<frame.Length;i++)frame[i]=(byte)(i<width*height?96:128);
+                using(var stream=File.Create(input))
+                {
+                    stream.Write(header,0,header.Length);
+                    for(int i=0;i<2;i++)
+                    {
+                        stream.Write(marker,0,marker.Length);
+                        stream.Write(frame,0,frame.Length);
+                    }
+                }
+                var args=LiveFrameArguments(input,output,0,TrueHdrOptions.Defaults,false);
+                args.RemoveRange(args.IndexOf("--seek"),2);
+                RunLiveFrameTool(executable,args,CancellationToken.None);
+                using(var image=TrueHdrPreviewFrames.Read(output,new MediaProbeInfo {Width=width,Height=height,
+                    ColorTransfer="smpte2084",ColorSpace="bt2020nc",ColorPrimaries="bt2020",ColorRange="tv"},
+                    true,TrueHdrOptions.Defaults[3],CancellationToken.None)) { }
+                return "";
+            }
+            catch(Exception ex) { return ex.Message; }
+            finally { try { Directory.Delete(directory,true); } catch(IOException) { } catch(UnauthorizedAccessException) { } }
+        }
+
         internal static void RequireTrueHdr(string executable)
         {
             RequireFilters(executable, false);

@@ -70,6 +70,18 @@ namespace FilmGrainStudioPreview
             {using(var brush=new SolidBrush(BackColor))e.Graphics.FillRectangle(brush,ClientRectangle);}
         }
 
+        private List<LutGalleryEntry> initialEntries;
+
+        internal bool ScanBeforeOpening(IWin32Window owner,string title,string message)
+        {
+            var result=NativeLibraryToolDialog.Show(owner,title,delegate(CancellationToken token,Action<string> log) {
+                log(message);
+                initialEntries=NativeLibraryTools.ScanGalleryEntries(root,previews,token);
+                return new LibraryToolResult{Success=1};
+            },true);
+            return result.Success>0&&!result.Cancelled;
+        }
+
         internal void PrepareTheme(IWin32Window owner)
         {
             MainForm.AttachOwnedTheme(this,owner,cards);
@@ -313,7 +325,8 @@ namespace FilmGrainStudioPreview
         {
             string current=folders.SelectedItem as string;updating=true;
             try {
-                all=NativeLibraryTools.GalleryEntries(root,previews);
+                all=initialEntries??NativeLibraryTools.GalleryEntries(root,previews);
+                initialEntries=null;
                 classes=NativeLutSmartFilter.Classify(all);
                 try {NativeLutSmartFilter.Report(previews,all,classes);}catch(Exception ex){status.Text="报告保存失败："+ex.Message;}
                 var cfg=new FgsConfig(appRoot,null);smartEnabled=new[]{"true","1","yes","on"}.Contains(cfg.Get("SMART_FILTER_ENABLED").ToLowerInvariant());UpdateSmart();

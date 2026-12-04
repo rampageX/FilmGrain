@@ -103,13 +103,15 @@ namespace FilmGrainStudioPreview
                 return buffer.ToString();
             }
         }
-        internal static List<string> Scan(string root, string excluded, string[] extensions, Action<string> log)
+        internal static List<string> Scan(string root, string excluded, string[] extensions, Action<string> log,
+            CancellationToken token = default(CancellationToken))
         {
             var found = new List<string>(); var stack = new Stack<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string exclude = string.IsNullOrEmpty(excluded) ? "" : Path.GetFullPath(excluded).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             stack.Push(Path.GetFullPath(root));
             while (stack.Count > 0) {
+                token.ThrowIfCancellationRequested();
                 string dir = stack.Pop();
                 if (exclude.Length > 0 && (dir + Path.DirectorySeparatorChar).StartsWith(exclude, StringComparison.OrdinalIgnoreCase)) continue;
                 try {
@@ -205,6 +207,11 @@ namespace FilmGrainStudioPreview
 
         internal static List<LutGalleryEntry> GalleryEntries(string root, string previews)
         {
+            return ScanGalleryEntries(root,previews,CancellationToken.None);
+        }
+
+        internal static List<LutGalleryEntry> ScanGalleryEntries(string root,string previews,CancellationToken token)
+        {
             var indexed=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             try {
                 foreach(var row in ReadIndex(Path.Combine(previews,"_LUT_GALLERY_INDEX.json"))) {
@@ -215,12 +222,14 @@ namespace FilmGrainStudioPreview
             }catch { /* A damaged index does not hide previews found on disk. */ }
             var result = new List<LutGalleryEntry>();
             var compatibility = new LutCompatibilityCache(previews);
-            foreach (string path in Scan(root, previews, new[] { ".cube" }, delegate { })) {
+            foreach (string path in Scan(root, previews, new[] { ".cube" }, delegate { },token)) {
+                token.ThrowIfCancellationRequested();
                 string preview=PreviewPath(root,previews,path),fallback;
                 if(!File.Exists(preview)&&indexed.TryGetValue(Path.GetFullPath(path),out fallback))preview=fallback;
                 if (File.Exists(preview) && compatibility.IsCompatible(path)) result.Add(new LutGalleryEntry { Name=Path.GetFileNameWithoutExtension(path), Relative=Relative(root,path), LutPath=path, PreviewPath=preview });
             }
             compatibility.Save();
+            token.ThrowIfCancellationRequested();
             return result;
         }
         internal static string PrepareCube(string lut, string workspace)

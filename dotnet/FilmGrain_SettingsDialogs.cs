@@ -568,7 +568,8 @@ namespace FilmGrainStudioPreview
                 Func<NvencInterpolationReport,string> nvencStatusText=delegate(NvencInterpolationReport r) {
                     if(r==null)return UiText("NVEncC：未检测（点击刷新）","NVEncC: not checked (click refresh)");
                     if(!string.IsNullOrEmpty(r.Error))return r.Error;
-                    return r.Version+" | FRUC="+r.Fruc+" | AI="+r.Ai;
+                    string trueHdr=r.TrueHdrError==null?"?":r.TrueHdrError.Length==0?"✓":"✗";
+                    return r.Version+" | FRUC="+r.Fruc+" | AI="+r.Ai+" | TrueHDR="+trueHdr;
                 };
                 Label statusNvenc=ConfigStatusLabel(nvencStatusText(NvencInterpolationCore.Cached(appRoot,txtNvenc.Text.Trim())));
                 table.Controls.Add(ConfigLabelWithWebLink("NVEncC", "https://github.com/rigaya/NVEnc/releases", "NVEncC",dlg),0,4);

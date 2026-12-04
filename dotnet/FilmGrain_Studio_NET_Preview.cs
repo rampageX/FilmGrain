@@ -5102,6 +5102,9 @@ namespace FilmGrainStudioPreview
             btnLutGallery.Enabled=false;
             try {
                 using(var gallery=new NativeLutGalleryForm(appRoot,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),LutRoot,LutPreviewRoot)) {
+                    if(!gallery.ScanBeforeOpening(this,UiText("正在打开 LUT 图库","Opening LUT Gallery"),
+                        UiText("[LUT] 正在扫描图库并检查 CUBE 兼容性。文件较多时可能需要一些时间。",
+                            "[LUT] Scanning the gallery and checking CUBE compatibility. Large libraries may take a while.")))return;
                     gallery.PrepareTheme(this);
                     if(gallery.ShowDialog(this)==DialogResult.OK) {
                         if(gallery.DisabledLut){selectedLutPath="";selectedLutSource="None";chkLut.Checked=false;}
@@ -5508,7 +5511,11 @@ namespace FilmGrainStudioPreview
             if(syncingCodecPicker||restoringFileEditor)return;
             int family=Math.Max(0,cmbCodecFamily.SelectedIndex);bool copy=family==3;bool cpu=!copy&&chkCpuEncoder.Checked;
             if(copy && !CanSelectNoReencode()) { UpdateNoReencodeAvailability(); SyncCodecPicker(); return; }
-            if(userFamilySelection && family==0 && hardwareCapsReady && hardwareCaps!=null && !hardwareCaps.Av1Available)cpu=true;
+            if(userFamilySelection&&!copy&&hardwareCapsReady&&hardwareCaps!=null)
+            {
+                if(family==0)cpu=!hardwareCaps.Av1Available;
+                else if(family==1?hardwareCaps.HevcAvailable:hardwareCaps.H264Available)cpu=false;
+            }
             int previousCodec=cmbCodec.SelectedIndex;
             int nextCodec=copy?4:cpu?2:family==0?0:family==1?1:3;
             string nextCpu=family==0?"SVT":family==1?"X265":"X264";
@@ -5678,11 +5685,13 @@ namespace FilmGrainStudioPreview {
             var report=NvencInterpolationCore.Cached(appRoot,dir);
             if(report==null){item.Text="NVEncC ?";item.ToolTipText=UiText("尚未检查；点击仅检测可选 NVEncC。","Not checked; click to inspect NVEncC only.");return;}
             string fruc=NvencOptionReason(3),ai=NvencOptionReason(4);
-            bool available=fruc.Length==0||ai.Length==0;
+            string trueHdr=report.TrueHdrError;
+            bool available=fruc.Length==0||ai.Length==0||trueHdr=="";
             var version=System.Text.RegularExpressions.Regex.Match(report.Version??"",@"\d+\.\d+");
             item.Text="NVEncC "+(version.Success?version.Value:"")+(available?" ✓":" ✗");
             item.ForeColor=available?Color.FromArgb(25,135,65):Color.FromArgb(190,50,45);
-            item.ToolTipText=NvencInterpolationCore.Exe(dir)+"\r\n"+report.Version+"\r\nFRUC: "+(fruc.Length==0?"✓":fruc)+"\r\nAI: "+(ai.Length==0?"✓":ai)+"\r\n"+UiText("请使用最新 NVEncC 构建；实际输入和 DLL 由运行验证。点击仅刷新 NVEncC。","Use an up-to-date NVEncC build; input and DLLs are verified at runtime. Click to refresh NVEncC only.");
+            item.ToolTipText=NvencInterpolationCore.Exe(dir)+"\r\n"+report.Version+"\r\nFRUC: "+(fruc.Length==0?"✓":fruc)+"\r\nAI: "+(ai.Length==0?"✓":ai)+"\r\nTrueHDR: "+
+                (trueHdr==null?UiText("未检测","Not checked"):trueHdr.Length==0?"✓":trueHdr.Split('\r','\n')[0])+"\r\n"+UiText("请使用最新 NVEncC 构建；实际输入和 DLL 由运行验证。点击仅刷新 NVEncC。","Use an up-to-date NVEncC build; input and DLLs are verified at runtime. Click to refresh NVEncC only.");
         }
         private bool nvencInspectRunning;
         private string NvencOptionReason(int index) {
