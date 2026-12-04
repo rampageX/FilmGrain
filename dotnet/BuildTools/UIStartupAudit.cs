@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Text;
@@ -312,13 +313,21 @@ internal static class UIStartupSmoke {
   WaitForToolStatusClick();
   var window=(Form)details.GetValue(main);
   if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned NVEncC details");
+  CheckCompactToolDetails(window,5);
   window.Close();
   click.Invoke(ffmpeg,new object[]{EventArgs.Empty});
   WaitForToolStatusClick();
   window=(Form)type.GetField("ffmpegDetailsWindow",flags).GetValue(main);
   if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned FFmpeg details");
+  CheckCompactToolDetails(window,4);
   window.Close();
   lines.Add("PASS FFmpeg and NVEncC status details, with double-click suppression");
+ }
+ private static void CheckCompactToolDetails(Form window,int rows)
+ {
+  var grid=window.Controls.OfType<TableLayoutPanel>().Single();
+  if(grid.Controls.OfType<TextBoxBase>().Any()||grid.Controls.OfType<Label>().Count()!=rows*2)
+   throw new Exception("Tool details should display only the expected label/value pairs");
  }
  private static void WaitForToolStatusClick()
  {
@@ -341,7 +350,10 @@ internal static class UIStartupSmoke {
   var reason=(string)type.GetMethod("TrueHdrUnavailableReason",flags).Invoke(main,null);
   var tip=(ToolTip)type.GetField("lutToolTip",flags).GetValue(main);
   if(shortcut.Enabled!=(reason.Length==0))throw new Exception("The SDR shortcut did not follow NVEncC readiness");
-  if(reason.Length!=0 && tip.GetToolTip(shortcut.Parent)!=reason)throw new Exception("The disabled SDR shortcut has no hover explanation");
+  var hover=(Label)type.GetField("hdrUnavailableLabel",flags).GetValue(main);
+  if(reason.Length!=0 && (!hover.Visible||!hover.Enabled||tip.GetToolTip(hover)!=reason||
+      shortcut.Parent.GetChildAtPoint(new Point(1,1))!=hover))
+   throw new Exception("The disabled SDR shortcut has no reachable hover target");
   using(var timer=new System.Windows.Forms.Timer{Interval=100})
   {
    bool appeared=false;
@@ -364,7 +376,7 @@ internal static class UIStartupSmoke {
   source.GetType().GetField("ColorTransfer",flags).SetValue(source,"smpte2084");
   update.Invoke(main,new[]{source});
   if(!shortcut.Visible||shortcut.Text!="...")throw new Exception("HDR shortcut changed");
-  if(!shortcut.Enabled||tip.GetToolTip(shortcut.Parent).Length!=0)throw new Exception("NVEncC TrueHDR readiness must not disable HDR to SDR");
+  if(!shortcut.Enabled||hover.Visible||tip.GetToolTip(hover).Length!=0)throw new Exception("NVEncC TrueHDR readiness must not disable HDR to SDR");
   // Test the real shortcut, not a duplicate policy mapping. All writes use the
   // isolated configuration installed by Main, including the cancel case.
   var cfg=type.GetField("config",flags).GetValue(main);

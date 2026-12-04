@@ -314,6 +314,7 @@ namespace FilmGrainStudioPreview
         private Label lblExistingOutput;
         private Label lblHdrRoute;
         private Button btnHdrShortcut;
+        private Label hdrUnavailableLabel;
         private Button btnAv1Bake;
         private Label lblStatus;
         private Label lblRunStage;
@@ -1019,9 +1020,15 @@ namespace FilmGrainStudioPreview
             row.Controls.Add(content, 0, 0);
             if(tabIndex==2)
             {
-                // Disabled buttons do not receive mouse messages. Give their cell its own tooltip target.
+                // An enabled, non-interactive label owns the hover area over the disabled shortcut.
                 var hitArea=new Panel {Dock=DockStyle.Fill,Margin=Padding.Empty};
+                hdrUnavailableLabel=new ThemeLabel {
+                    Dock=DockStyle.Fill,Margin=Padding.Empty,TextAlign=ContentAlignment.MiddleCenter,
+                    ForeColor=ColorMuted,Visible=false,TabStop=false
+                };
                 hitArea.Controls.Add(shortcut);
+                hitArea.Controls.Add(hdrUnavailableLabel);
+                hdrUnavailableLabel.BringToFront();
                 row.Controls.Add(hitArea,1,0);
             }
             else row.Controls.Add(shortcut,1,0);
@@ -5730,7 +5737,10 @@ namespace FilmGrainStudioPreview {
             string reason=trueHdr?TrueHdrUnavailableReason():"";
             btnHdrShortcut.Enabled=reason.Length==0;
             lutToolTip.SetToolTip(btnHdrShortcut,reason.Length==0?btnHdrShortcut.AccessibleName:null);
-            lutToolTip.SetToolTip(btnHdrShortcut.Parent,reason.Length==0?null:reason);
+            hdrUnavailableLabel.Text=btnHdrShortcut.Text;
+            hdrUnavailableLabel.AccessibleDescription=reason;
+            hdrUnavailableLabel.Visible=reason.Length!=0;
+            lutToolTip.SetToolTip(hdrUnavailableLabel,reason.Length==0?null:reason);
         }
 
         private static readonly string[] NvencToolFeatures={"FRUC","AI","TrueHDR"};
@@ -5800,30 +5810,30 @@ namespace FilmGrainStudioPreview {
             string tool=ffmpeg?"FFmpeg":"NVEncC";
             var window=new SettingsDialogForm {
                 Text=tool+UiText(" 详情"," details"),Font=UiFont(9f,FontStyle.Regular),
-                AutoScaleMode=AutoScaleMode.Dpi,ClientSize=new Size(690,ffmpeg?274:335),StartPosition=FormStartPosition.CenterParent,
+                AutoScaleMode=AutoScaleMode.Dpi,ClientSize=new Size(550,ffmpeg?140:162),StartPosition=FormStartPosition.CenterParent,
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false
             };
-            var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,Padding=new Padding(22,12,22,12)};
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,120));
+            var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,Padding=new Padding(14,8,14,8)};
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,98));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             window.Controls.Add(grid);
-            var title=new ThemeLabel {Text=tool,Font=UiFont(16f,FontStyle.Bold),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute,41));
-            grid.Controls.Add(title,0,0);grid.SetColumnSpan(title,2);
-            var rows=new List<ThemeTextBox>();
+            var rows=new List<ThemeLabel>();
             string[] labels=ffmpeg?new[]{UiText("稳定版路径","Stable path"),UiText("稳定版版本","Stable version"),
                 UiText("特殊版路径","Special path"),UiText("特殊版版本","Special version")}:
                 new[]{UiText("程序路径","Executable path"),UiText("版本","Version"),"FRUC","AI","TrueHDR"};
             for(int i=0;i<labels.Length;i++)
             {
-                grid.RowStyles.Add(new RowStyle(SizeType.Absolute,40));
-                grid.Controls.Add(new ThemeLabel {Text=labels[i],Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft},0,i+1);
-                var value=new ThemeTextBox {Dock=DockStyle.Fill,ReadOnly=true,Margin=new Padding(0,6,0,6),AccessibleName=labels[i]};
-                grid.Controls.Add(value,1,i+1);rows.Add(value);
+                grid.RowStyles.Add(new RowStyle(SizeType.Absolute,22));
+                grid.Controls.Add(new ThemeLabel {Text=labels[i],Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,
+                    ForeColor=ColorMuted,Margin=Padding.Empty},0,i);
+                var value=new ThemeLabel {Dock=DockStyle.Fill,Margin=Padding.Empty,AutoEllipsis=true,
+                    TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false,AccessibleName=labels[i]};
+                value.TextChanged+=delegate {lutToolTip.SetToolTip(value,value.Text);};
+                grid.Controls.Add(value,1,i);rows.Add(value);
             }
-            var close=new ThemeButton {Text=UiText("关闭","Close"),Anchor=AnchorStyles.Right,Width=94};
+            var close=new ThemeButton {Text=UiText("关闭","Close"),Anchor=AnchorStyles.Right,Width=76,Height=24};
             close.Click+=delegate {window.Close();};
-            grid.Controls.Add(close,1,labels.Length+1);
+            grid.Controls.Add(close,1,labels.Length);
             window.CancelButton=close;
             window.Tag=(Action)delegate {
                 string unknown=UiText("未检测","Not checked");
