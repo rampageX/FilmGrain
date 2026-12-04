@@ -206,12 +206,13 @@ def main():
     p.add_argument("--av1-plate-hdr",action="store_true")
     p.add_argument("--av1-plate-pq-retry",action="store_true")
     p.add_argument("--av1-plate-border",action="store_true")
+    p.add_argument("--av1-plate-overlay-retry",action="store_true")
     p.add_argument("--lut",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if a.s4_pq_overlay_only and not a.s4_gpu_only:p.error("--s4-pq-overlay-only requires --s4-gpu-only")
     if a.av1_plate_lut or a.av1_plate_hdr or a.av1_plate_border:a.av1_plate=True
-    groups=PLATE_BORDER_GROUPS if a.av1_plate_border else PLATE_HDR_GROUPS[:1] if a.av1_plate_pq_retry else PLATE_HDR_GROUPS if a.av1_plate_hdr else PLATE_LUT_GROUPS if a.av1_plate_lut else PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
+    groups=PLATE_BORDER_GROUPS[:1] if a.av1_plate_overlay_retry else PLATE_BORDER_GROUPS if a.av1_plate_border else PLATE_HDR_GROUPS[:1] if a.av1_plate_pq_retry else PLATE_HDR_GROUPS if a.av1_plate_hdr else PLATE_LUT_GROUPS if a.av1_plate_lut else PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
     source_clip.s4_gpu_only=a.s4_gpu_only or a.av1_digital_expand or a.av1_digital_overlay
     source_clip.av1_plate=a.av1_plate
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("runtime paths required")

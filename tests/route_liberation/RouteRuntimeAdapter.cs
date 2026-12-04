@@ -4065,7 +4065,7 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(g>=0&&command.Contains("av1_nvenc")&&command.Contains(plate)&&command.Contains(input),"AV1 Plate inputs/encoder");
                     string graphText=command[g+1];
                     HdrRequire(graphText.Contains("[1:v:0]")&&graphText.Contains("blend_vulkan=all_mode=overlay:all_opacity=0.80")&&graphText.Contains("prev_selected_pts")&&graphText.Contains("hwupload=derive_device=cuda")&&!graphText.Contains("hwdownload")&&!command.Contains("-pix_fmt"),"AV1 Plate GPU graph");
-                    if(av1PlateBorder)HdrRequire(graphText.Contains("[2:v:0]")&&graphText.Contains("[fgsfilm_gpu_video]")&&graphText.Contains(av1PlateExpand?",split=2[basevk][fgsclock]":"[fgsfilm_clock_src]"),"AV1 Plate border and independent clock");
+                    if(av1PlateBorder)HdrRequire(graphText.Contains("[2:v:0]")&&graphText.Contains("[fgsfilm_gpu_video]")&&graphText.Contains(av1PlateExpand?",split=2[basevk][fgsclock]":"[fgsfilm_clock_src];[fgsfilm_plate_src]hwupload[basevk]"),"AV1 Plate border and independent clock");
                     if(av1PlateHdr)HdrRequire(command.Contains(expectRoute=="r18-av1-plate-hlg"?"arib-std-b67":"smpte2084")&&command.Contains("bt2020nc")&&graphText.Contains("bt2020"),"AV1 Plate HDR Preserve signal");
                     if(av1PlateLut)HdrRequire(graphText.Contains("lut_type=normalized:format=p010le")&&graphText.IndexOf("lut_type=normalized",StringComparison.Ordinal)<graphText.IndexOf("blend_vulkan",StringComparison.Ordinal),"AV1 LUT precedes Plate");
                 };

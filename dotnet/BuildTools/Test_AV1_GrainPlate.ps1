@@ -101,7 +101,7 @@ public static class Av1PlateAudit {
                 Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"Plate border prepare "+p[6]);
                 req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
                 Must(graph.Contains("[1:v:0]")&&graph.Contains("[2:v:0]")&&graph.Contains("blend_vulkan")&&graph.Contains("prev_selected_pts")&&graph.Contains("[fgsfilm_gpu_video]")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload"),"Plate border GPU graph "+graph);
-                Must(graph.Contains(expand?",split=2[basevk][fgsclock]":"[fgsfilm_clock_src]")&&graph.IndexOf("blend_vulkan",StringComparison.Ordinal)<graph.IndexOf("[fgsfilm_gpu_video]",StringComparison.Ordinal),"independent source clock");
+                Must(graph.Contains(expand?",split=2[basevk][fgsclock]":"[fgsfilm_clock_src];[fgsfilm_plate_src]hwupload[basevk]")&&graph.IndexOf("blend_vulkan",StringComparison.Ordinal)<graph.IndexOf("[fgsfilm_gpu_video]",StringComparison.Ordinal),"independent source clock");
                 files=(IList<string>)Read(req,"OutputFiles");Must(files[0].Contains("_STR80")&&files[0].Contains("_FILMCLASSIC35")&&(files[0].Contains("_EXPNAT")==expand),"Plate border name");
                 T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             }

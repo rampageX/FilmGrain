@@ -845,7 +845,7 @@ namespace FilmGrainStudioPreview
                 int pos=picture.IndexOf(upload,StringComparison.Ordinal);
                 if(pos<0||pos!=picture.LastIndexOf(upload,StringComparison.Ordinal))
                     throw new InvalidOperationException("AV1 Plate source upload boundary differs.");
-                picture=picture.Substring(0,pos)+",split=2[fgsfilm_plate_src][fgsfilm_clock_src];[fgsfilm_plate_src]"+picture.Substring(pos);
+                picture=picture.Substring(0,pos)+",split=2[fgsfilm_plate_src][fgsfilm_clock_src];[fgsfilm_plate_src]"+picture.Substring(pos+1);
             }
             return picture+tail;
         }
