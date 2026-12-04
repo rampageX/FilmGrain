@@ -126,10 +126,10 @@ def main():
             folder.mkdir()
             try:
                 source = fixture(ffmpeg, ffprobe, folder, audio, seconds=8 if cancellation else 2)
-                route = "r18-av1-plate-eof-cancel" if cancellation else "r18-av1-plate-eof"
+                route = "-CancelPlateEof" if cancellation else "-PlateEof"
                 result = run(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass",
                               "-File",adapter,"-Exe",exe,"-Root",folder,"-InputFile",source,
-                              "-Ffmpeg",ffmpeg,"-Plate",plate,"-ExpectRoute",route], folder / "production.log", 400)
+                              "-Ffmpeg",ffmpeg,"-Plate",plate,route], folder / "production.log", 400)
                 summary["cases"][name] = result
                 if result["status"] != "EXITED":
                     continue
