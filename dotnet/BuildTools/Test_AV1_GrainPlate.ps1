@@ -72,6 +72,7 @@ public static class Av1PlateAudit {
             Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"CPU Plate LUT prepare: "+p[6]);
             req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
             Must(graph.Contains("lut3d=")&&graph.IndexOf("lut3d=",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal)&&graph.Contains("hwupload=derive_device=cuda"),"CPU LUT precedes Plate");
+            Must(graph.Contains("zscale=matrixin=bt709:matrix=gbr:rangein=tv:range=pc"),"CPU Plate LUT explicitly uses effective SDR source signal");
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             s["FG_LUT_PROCESSING_MODE"]="GPU";
             Set(m,"VideoCodec","hevc");Set(m,"PixelFormat","yuv420p10le");Set(m,"FieldOrder","progressive");
@@ -147,6 +148,12 @@ public static class Av1PlateAudit {
             T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             s.Remove("FG_CROP_MARGINS");s["FG_CINEMATIC_FRAME"]="0";
             Set(m,"Duration","");Must((string)gate.Invoke(null,new[]{m,c,s})!="","unbounded Plate loop rejected");Set(m,"Duration","4");
+            // Preserve device flags even when the AV1 Plate GPU border adds final setparams.
+            string flags=(string)T("G04cLutCore").GetField("DirectDeviceFlags",S).GetRawConstantValue();
+            var original=new List<string>{"-init_hw_device","vulkan=vk:0"+flags,"-filter_hw_device","vk","-i",input,"-filter_complex",
+                "[0:v:0]format=p010le,hwupload[basevk];[1:v:0]format=p010le,hwupload[grainvk];[basevk][grainvk]blend_vulkan=all_mode=overlay:all_opacity=0.80[fgsfilm_gpu_video];[fgsfilm_gpu_video]hwupload=derive_device=cuda,setparams=range=tv[vout]","-c:v","av1_nvenc","output.ivf"};
+            var merged=(IList<string>)T("SharedHdrPreprocessCore").GetMethod("MergeEncodeArguments",S).Invoke(null,new object[]{original,new List<string>{"-vf","null"},true,0.0,0.0,"NVIDIA GeForce RTX 4080",true});
+            Must(merged[merged.IndexOf("-init_hw_device")+1].EndsWith(flags,StringComparison.Ordinal),"HDR merge preserves AV1 Plate border device flags");
         } finally {Directory.Delete(root,true);}
         Console.WriteLine("AV1 Grain Plate production contract PASS (no physical GPU)");
     }

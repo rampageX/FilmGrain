@@ -4,6 +4,9 @@ on:
   push:
     branches: [test/av1-plate-liberation]
     paths:
+      - 'dotnet/FilmGrain_SharedHdrPreprocessCore.cs'
+      - 'dotnet/BuildTools/Test_AV1_GrainPlate.ps1'
+      - '.github/workflows/av1-plate-liberation.yml'
       - 'dotnet/FilmGrain_FilmBorderCatalog.cs'
       - 'dotnet/FilmGrain_GpuAdvancedPreview.cs'
       - 'dotnet/FilmGrain_NativeHevcCore.cs'

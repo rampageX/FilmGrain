@@ -93,6 +93,8 @@ namespace FilmGrainStudioPreview
             if(filmBorder!=null && !FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))
             {reason="Film border requires even picture dimensions in the range 32..16384.";return false;}
             if(!FilmBorderEncodingCore.ConfigureExpand(filmBorder,frame,resize,info,"AV1",out reason))return false;
+            if(plateGrain&&filmBorder!=null&&(FilmBorderEncodingCore.FinalWidth(filmBorder,frame.ActiveWidth)>8192||FilmBorderEncodingCore.FinalHeight(filmBorder,frame.ActiveHeight)>8192))
+            {reason="AV1 Grain Plate final canvas exceeds the AV1 encoder dimension limit";return false;}
             string resizeBars=resize.Enabled?frame.Filter:"";if(resize.Enabled)frame.Filter="";
             string colorFilter, colorSuffix;
             if (!TryBuildColorFilter(state, out colorFilter, out colorSuffix, out reason)) return false;
@@ -370,21 +372,29 @@ namespace FilmGrainStudioPreview
                 else {
                     // Finish active picture geometry before Plate. Keep bars/text ungrained.
                     string crop=frame.Filter.StartsWith(",crop=",StringComparison.Ordinal)?frame.Filter:"";
-                    post=(crop.Length==0?frame.Filter:"")+subtitleFilter+resizeBars;
-                    string before=G05dDigitalGrainCore.DefaultSignal(av1LutMedia)+deinterlaceFilter;
+                    post=(crop.Length==0?frame.Filter:"")+(subtitleFilter.Length>0?",format=yuv420p10le"+subtitleFilter:"")+resizeBars;
+                    // Pipes may omit VUI; establish the actual picture signal before resize,
+                    // color correction and LUT, not just on the encoder output.
+                    string before=PlatePictureSignal(av1LutMedia)+","+deinterlaceFilter;
                     if(av1GpuLut) {
                         picture=hdrPreserve?NormalizedHdrLutPicture(lutCompatName,info,before+colorFilter+"setpts=PTS-STARTPTS,",false):NormalizedLutPicture(lutCompatName,av1LutMedia,before+colorFilter,false);
                         if(crop.Length>0)picture+=G04cLutCore.Download+crop+",format=p010le,hwupload";
                     } else {
                         var plateFrame=new CinematicFramePlan { Filter=crop };
-                        string baseGraph=BuildFilterGraph(info,plateFrame,state,before,colorFilter,lutCompatName,lutOpacity,"",false,false,false,hdrPreserve);
+                        string plateColor=colorFilter,plateLutName=lutCompatName;
+                        if(!hdrPreserve&&plateLutName.Length>0) {
+                            // Reuse explicit source-domain conversion, including PC/TV and BT.601.
+                            plateColor+=HdrColorProcessingCore.Lut(PlateEffectiveSignal(av1LutMedia),EscapeFilterPath(plateLutName),lutOpacity);
+                            plateLutName="";
+                        }
+                        string baseGraph=BuildFilterGraph(info,plateFrame,state,before,plateColor,plateLutName,lutOpacity,"",false,false,false,hdrPreserve);
                         if(!baseGraph.EndsWith("[vout]",StringComparison.Ordinal))throw new InvalidOperationException("AV1 Plate processed picture boundary differs.");
                         picture=baseGraph.Substring(0,baseGraph.Length-6)+(hdrPreserve?BuildHdrFrameFilter(info):"")+",format=p010le,setpts=PTS-STARTPTS,hwupload";
                     }
                 }
                 platePostSoftware=post.Length>0;
                 pixelFull=PlateGraphFromPicture(frame.ActiveWidth,frame.ActiveHeight,plateFps,plateStrength,scale,false,picture,post);
-                pixelClean=ordinary&&!av1GpuLut?PlateSourcePicture(info)+"[vout]":picture+G04cLutCore.Download+post+"[vout]";
+                pixelClean=ordinary&&!av1GpuLut?PlateSourcePicture(info)+"[vout]":picture+G04cLutCore.Download+post+(post.Length>0?",format=p010le":"")+"[vout]";
                 filterGraph=PlateGraphFromPicture(frame.ActiveWidth,frame.ActiveHeight,plateFps,plateStrength,scale,true,picture,post);
             }
             else if (pixelFull != null)
@@ -882,8 +892,23 @@ namespace FilmGrainStudioPreview
             return picture+tail;
         }
         private static string PlateSignalValue(string value){return string.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified"?"bt709":value;}
+        private static MediaProbeInfo PlateEffectiveSignal(MediaProbeInfo info)
+        {
+            return new MediaProbeInfo {ColorRange=info.IsHdr?HdrRange(info):info.ColorRange=="jpeg"?"pc":G04cLutCore.RangeCode(info),
+                ColorPrimaries=info.IsHdr?HdrPrimaries(info):PlateSignalValue(info.ColorPrimaries),
+                ColorTransfer=info.IsHdr?info.ColorTransfer:PlateSignalValue(info.ColorTransfer),
+                ColorSpace=info.IsHdr?HdrSpace(info):PlateSignalValue(info.ColorSpace)};
+        }
+        private static string PlatePictureSignal(MediaProbeInfo info)
+        {
+            var signal=PlateEffectiveSignal(info);
+            return "setparams=range="+(signal.ColorRange=="pc"?"full":"limited")+":color_primaries="+signal.ColorPrimaries+":color_trc="+signal.ColorTransfer+":colorspace="+signal.ColorSpace;
+        }
         private static string[] PlateColorArgs(MediaProbeInfo info)
-        {return new[]{"-color_range",G04cLutCore.RangeCode(info),"-color_primaries",PlateSignalValue(info.ColorPrimaries),"-color_trc",PlateSignalValue(info.ColorTransfer),"-colorspace",PlateSignalValue(info.ColorSpace)};}
+        {
+            var signal=PlateEffectiveSignal(info);
+            return new[]{"-color_range",signal.ColorRange,"-color_primaries",signal.ColorPrimaries,"-color_trc",signal.ColorTransfer,"-colorspace",signal.ColorSpace};
+        }
         internal static bool NormalizedLutEligible(MediaProbeInfo info,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
         {return NormalizedLutRejection(info,caps,state).Length==0;}
 
@@ -902,6 +927,8 @@ namespace FilmGrainStudioPreview
             if(border!=null&&!FilmBorderEncodingCore.ValidDimensions(frame.ActiveWidth,frame.ActiveHeight))
                 return "Film border requires even picture dimensions in the range 32..16384.";
             if(!FilmBorderEncodingCore.ConfigureExpand(border,frame,resize,info,"AV1",out reason))return reason;
+            if(border!=null&&(FilmBorderEncodingCore.FinalWidth(border,frame.ActiveWidth)>8192||FilmBorderEncodingCore.FinalHeight(border,frame.ActiveHeight)>8192))
+                return "AV1 Grain Plate final canvas exceeds the AV1 encoder dimension limit";
             return border==null||HasGpuBorderTexture(border)?"":PlateGpuBorderRequirement;
         }
 
