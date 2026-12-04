@@ -3327,7 +3327,7 @@ public static class RouteRuntimeAdapter {
         string output=Path.Combine(root,"output"), temp=Path.Combine(root,"temp");
         Directory.CreateDirectory(output);Directory.CreateDirectory(temp);
         bool av1DigitalGpuBorder=expectRoute=="r18-s4-sdr-expand-digital"||expectRoute=="r18-s4-sdr-overlay-digital";
-        bool av1PlateLut=expectRoute=="r18-av1-plate-lut",av1Plate=expectRoute=="r18-av1-plate"||av1PlateLut;
+        bool av1PlateHdr=expectRoute=="r18-av1-plate-pq-lut"||expectRoute=="r18-av1-plate-hlg",av1PlateLut=expectRoute=="r18-av1-plate-lut"||expectRoute=="r18-av1-plate-pq-lut",av1Plate=expectRoute=="r18-av1-plate"||av1PlateHdr||av1PlateLut;
         if(av1Plate&&(String.IsNullOrEmpty(plate)||av1PlateLut==String.IsNullOrEmpty(lut)))throw new ArgumentException("AV1 Plate asset mismatch");
         bool r18=!av1Plate&&expectRoute.StartsWith("r18-",StringComparison.Ordinal),r18Gpu=av1DigitalGpuBorder||r18&&!expectRoute.EndsWith("-digital")&&!expectRoute.EndsWith("-fgsim")&&!expectRoute.Contains("-convert-");
         bool r28=expectRoute.StartsWith("r28-",StringComparison.Ordinal),r28Ai=r28&&expectRoute.Contains("-ai-"),r28Hdr=r28&&(expectRoute.StartsWith("r28-pq-")||expectRoute.StartsWith("r28-hlg-")),r28Overlay=r28&&expectRoute.Contains("-overlay"),r28Expand=r28&&expectRoute.Contains("-expand"),r28Native=r28&&expectRoute.EndsWith("-native"),r28Resize=r28&&expectRoute.Contains("-resize");
@@ -3396,11 +3396,11 @@ public static class RouteRuntimeAdapter {
         bool av1Grade=expectRoute.StartsWith("r04-av1-grade-")||expectRoute.StartsWith("r04-av1-hdr-grade-")||expectRoute.StartsWith("r04-av1-hdr-resize-grade-");
         bool gradeDigital=expectRoute=="r04-hevc-grade"||expectRoute=="r04-hdr-grade-fruc"||av1Grade;
         if(r04&&(!String.IsNullOrEmpty(plate)||gradeDigital==String.IsNullOrEmpty(lut)))throw new ArgumentException("R04 digital asset mismatch");
-        bool hdr=r28Hdr||hdrSdrAi||hdrAiPlate||hdrSvpPlate||r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||UsesR01HdrConvertObserver(expectRoute)||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
+        bool hdr=av1PlateHdr||r28Hdr||hdrSdrAi||hdrAiPlate||hdrSvpPlate||r13Hdr||r11||r10Hdr||r09||r03||hdrDigital||UsesR01HdrConvertObserver(expectRoute)||r18&&(expectRoute.Contains("-hdr-")||expectRoute.StartsWith("r18-hdr-"));
         if((bool)Read(media,"IsHdr")!=hdr)throw new InvalidOperationException("Unexpected source HDR classification; test scope only");
         string gradeDefaults=gradeDigital&&!hdrDigital?SdrGradeDefaults(media):"";
         string gradeRange=gradeDigital&&!hdrDigital?SdrGradeRange(media):"tv";
-        if(hdr&&!r28&&!hdrSdrAiLut&&!hdrAiPlate&&!hdrSvpPlate&&!r03&&!hdrDigital&&!r09&&!r10&&!r11&&!r12Mixed&&!r13Plate&&!r15Mixed&&!r15c&&!r15e&&!r15f&&!r15g&&!r15h&&!r15i&&!r15j&&!r15k&&!r15m&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
+        if(hdr&&!av1PlateHdr&&!r28&&!hdrSdrAiLut&&!hdrAiPlate&&!hdrSvpPlate&&!r03&&!hdrDigital&&!r09&&!r10&&!r11&&!r12Mixed&&!r13Plate&&!r15Mixed&&!r15c&&!r15e&&!r15f&&!r15g&&!r15h&&!r15i&&!r15j&&!r15k&&!r15m&&(!String.IsNullOrEmpty(plate)||!String.IsNullOrEmpty(lut)))throw new InvalidOperationException("R01h first smoke excludes Plate and LUT");
         if(r03&&(String.IsNullOrEmpty(plate)||String.IsNullOrEmpty(lut)))throw new ArgumentException("R03 grade requires both assets");
         object hw=New("HardwareCapabilityRequest");
         Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
@@ -4065,6 +4065,7 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(g>=0&&command.Contains("av1_nvenc")&&command.Contains(plate)&&command.Contains(input),"AV1 Plate inputs/encoder");
                     string graphText=command[g+1];
                     HdrRequire(graphText.Contains("[1:v:0]")&&graphText.Contains("blend_vulkan=all_mode=overlay:all_opacity=0.80")&&graphText.Contains("prev_selected_pts")&&graphText.Contains("hwupload=derive_device=cuda")&&!graphText.Contains("hwdownload")&&!command.Contains("-pix_fmt"),"AV1 Plate GPU graph");
+                    if(av1PlateHdr)HdrRequire(command.Contains(expectRoute=="r18-av1-plate-hlg"?"arib-std-b67":"smpte2084")&&command.Contains("bt2020nc")&&graphText.Contains("bt2020"),"AV1 Plate HDR Preserve signal");
                     if(av1PlateLut)HdrRequire(graphText.Contains("lut_type=normalized:format=p010le")&&graphText.IndexOf("lut_type=normalized",StringComparison.Ordinal)<graphText.IndexOf("blend_vulkan",StringComparison.Ordinal),"AV1 LUT precedes Plate");
                 };
                 check(args);
@@ -4072,6 +4073,7 @@ public static class RouteRuntimeAdapter {
                 HdrRequire(name.Contains("_AV1_")&&name.Contains("_FG_")&&name.Contains("_STR80")&&!name.Contains("_GS_")&&(!av1PlateLut||name.Contains("_75_G")),"AV1 Plate output name");
                 var stages=new List<object>();foreach(object st in (IEnumerable)Read(req,"DirectStages"))stages.Add(st);
                 HdrRequire(stages.Count==2&&((string)Read(stages[1],"StageText")).StartsWith("AV1 container remux"),"AV1 Plate encode/remux topology");
+                if(expectRoute=="r18-av1-plate-pq-lut"&&(string)Read(media,"VideoCodec")=="hevc")HdrRequire(((string)Read(stages[1],"StageText")).Contains("source-proven HDR OBU stream"),"AV1 Plate HDR10 stream proof");
                 object stage=stages[0];Action previous=(Action)Read(stage,"PreparedObserver");
                 Set(stage,"PreparedObserver",new Action(delegate{
                     if(previous!=null)previous();

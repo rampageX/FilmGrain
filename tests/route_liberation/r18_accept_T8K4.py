@@ -38,6 +38,7 @@ DIGITAL_EXPAND_GROUPS = (("sdr", ("r18-s4-sdr-expand-digital",)),)
 DIGITAL_OVERLAY_GROUPS = (("sdr", ("r18-s4-sdr-overlay-digital",)),)
 PLATE_GROUPS = (("sdr", ("r18-av1-plate",)),)
 PLATE_LUT_GROUPS = (("sdr", ("r18-av1-plate-lut",)),)
+PLATE_HDR_GROUPS = (("pq", ("r18-av1-plate-pq-lut",)), ("hlg", ("r18-av1-plate-hlg",)))
 FIELDS={"tt","tb","bt","bb"}
 SDR={"color_range":"tv","color_space":"bt709","color_primaries":"bt709","color_transfer":"bt709"}
 
@@ -51,8 +52,8 @@ def signal(v,kind):
 
 def check_name(route,name):
     stem=Path(name).stem
-    if route in ("r18-av1-plate","r18-av1-plate-lut"):
-        if "_AV1_" not in stem or "_FG_" not in stem or (not stem.endswith("_STR80") if route=="r18-av1-plate" else not ("_STR80_LUT_" in stem and stem.endswith("_75_G"))) or "_GS_" in stem or Path(name).suffix.lower()!=".mkv":
+    if route.startswith("r18-av1-plate"):
+        if "_AV1_" not in stem or "_FG_" not in stem or (not stem.endswith("_STR80") if not route.endswith("-lut") else not ("_STR80_LUT_" in stem and stem.endswith("_75_G"))) or "_GS_" in stem or Path(name).suffix.lower()!=".mkv":
             raise ValueError("unexpected AV1 Plate output name: "+name)
         return
     if "_AV1_" not in stem or "_FILMCLASSIC35" not in stem or ("_EXPNAT" in stem)!=("-expand-" in route):
@@ -81,13 +82,15 @@ def validate(route,kind,before,after,sp,dp,name,log):
     if b.get("codec_name")!="av1" or b.get("pix_fmt") not in ("p010le","yuv420p10le"):
         raise ValueError("AV1 Main10 output required")
     check_name(route,name)
-    if route in ("r18-av1-plate","r18-av1-plate-lut"):
+    if route.startswith("r18-av1-plate"):
         missing=(None,"","unknown","unspecified")
         want={k:(a.get(k) if a.get(k) not in missing else "bt709") for k in ("color_space","color_primaries","color_transfer")}
-        want["color_range"]=sm.sdr_grade_range(a)
+        want["color_range"]=sm.sdr_grade_range(a) if kind=="sdr" else a["color_range"]
         if any(b.get(k)!=v for k,v in want.items()):raise ValueError("output color signal differs: "+str(want))
         if (a["width"],a["height"])!=(b["width"],b["height"]) or (sm.known_sar(a) or 1)!=(sm.known_sar(b) or 1):raise ValueError("output geometry/SAR differs")
         if int(a["nb_read_frames"])!=int(b["nb_read_frames"]):raise ValueError("decoded frame count changed")
+        if kind=="pq" and a.get("codec_name")=="hevc" and ("source-proven HDR OBU stream" not in log or "[NVENC HDR10] 已读取实际源静态信息" not in log):
+            raise ValueError("source-proven HDR10 OBU execution evidence missing")
         return dict(sm.verify_packets(before,after,sp,dp),geometry="PASS",signal="PASS",frames="PASS")
     if kind=="sdr" or "-convert-" in route:
         want=dict(SDR)
@@ -148,6 +151,8 @@ def self_test():
     assert len({r for _,rs in S4_PQ_OVERLAY_GROUPS for r in rs})==1
     check_name("r18-av1-plate","input_AV1_FAST_VBR20000_FG_Kodak_STR80.mkv")
     check_name("r18-av1-plate-lut","input_AV1_FAST_VBR20000_FG_Kodak_STR80_LUT_Reference_75_G.mkv")
+    check_name("r18-av1-plate-pq-lut","input_AV1_FAST_VBR20000_FG_Kodak_STR80_LUT_Reference_75_G.mkv")
+    check_name("r18-av1-plate-hlg","input_AV1_FAST_VBR20000_FG_Kodak_STR80.mkv")
     for bad in ("input_AV1_FAST_FG_Kodak_STR80_SUB.mp4","input_AV1_FAST_GS_Kodak_STR80.mkv"):
         try:check_name("r18-av1-plate",bad)
         except ValueError:pass
@@ -160,7 +165,12 @@ def source_clip(source,kind,root,ffmpeg,ffprobe):
     info=json.loads(subprocess.run([str(ffprobe),"-v","error","-show_format","-show_streams","-of","json",str(source)],capture_output=True,check=True,timeout=30).stdout)
     plate=getattr(source_clip,"av1_plate",False)
     if plate:
-        if sm.video(info).get("color_transfer") in ("smpte2084","arib-std-b67"):raise ValueError("ordinary SDR required")
+        v=sm.video(info)
+        if kind=="sdr":
+            if v.get("color_transfer") in ("smpte2084","arib-std-b67"):raise ValueError("ordinary SDR required")
+        elif v.get("color_transfer")!=("smpte2084" if kind=="pq" else "arib-std-b67") or v.get("color_range") not in ("pc","tv") or v.get("color_space")!="bt2020nc" or v.get("color_primaries")!="bt2020":
+            raise ValueError("HDR Plate source signal does not match requested PQ/HLG Preserve")
+        if not 0<float(info["format"]["duration"])<=60:raise ValueError("Plate test resource budget: source duration outside 0..60 seconds")
     else:signal(sm.video(info),kind)
     if getattr(source_clip,"s4_gpu_only",False) and kind=="sdr" and sm.sdr_grade_range(sm.video(info))!="tv":
         raise ValueError("AV1 S4 GPU SDR route requires effective BT.709 TV range")
@@ -186,12 +196,13 @@ def main():
     p.add_argument("--av1-plate",action="store_true")
     p.add_argument("--plate",type=Path)
     p.add_argument("--av1-plate-lut",action="store_true")
+    p.add_argument("--av1-plate-hdr",action="store_true")
     p.add_argument("--lut",type=Path)
     a=p.parse_args()
     if a.self_test:self_test();return 0
     if a.s4_pq_overlay_only and not a.s4_gpu_only:p.error("--s4-pq-overlay-only requires --s4-gpu-only")
-    if a.av1_plate_lut:a.av1_plate=True
-    groups=PLATE_LUT_GROUPS if a.av1_plate_lut else PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
+    if a.av1_plate_lut or a.av1_plate_hdr:a.av1_plate=True
+    groups=PLATE_HDR_GROUPS if a.av1_plate_hdr else PLATE_LUT_GROUPS if a.av1_plate_lut else PLATE_GROUPS if a.av1_plate else DIGITAL_OVERLAY_GROUPS if a.av1_digital_overlay else DIGITAL_EXPAND_GROUPS if a.av1_digital_expand else S4_PQ_OVERLAY_GROUPS if a.s4_pq_overlay_only else S4_GPU_GROUPS if a.s4_gpu_only else GROUPS
     source_clip.s4_gpu_only=a.s4_gpu_only or a.av1_digital_expand or a.av1_digital_overlay
     source_clip.av1_plate=a.av1_plate
     if any(getattr(a,k) is None for k in ("candidate","ffmpeg","out","proof")):p.error("runtime paths required")
@@ -218,9 +229,9 @@ def main():
         if a.av1_plate:
             if not a.plate:raise ValueError("Grain Plate not supplied")
             a.plate=a.plate.resolve(strict=True)
-            summary["mode"]="AV1 NVENC Grain Plate + GPU LUT" if a.av1_plate_lut else "AV1 NVENC Grain Plate"
+            summary["mode"]="AV1 NVENC HDR Preserve Grain Plate" if a.av1_plate_hdr else "AV1 NVENC Grain Plate + GPU LUT" if a.av1_plate_lut else "AV1 NVENC Grain Plate"
             summary["plate"]=str(a.plate);summary["hashes"]["plate"]=rb.sha256(a.plate)
-            if a.av1_plate_lut:
+            if a.av1_plate_lut or a.av1_plate_hdr:
                 if not a.lut:raise ValueError("reference LUT not supplied")
                 a.lut=a.lut.resolve(strict=True);summary["hashes"]["lut"]=rb.sha256(a.lut)
         sources={};errors={}
@@ -250,7 +261,7 @@ def main():
                     argv=[rb.powershell_path(),"-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",rb.HERE/"Run_R18Adapter_T8K4.ps1","-Exe",exe,"-Root",isolated,"-InputFile",inp,"-Ffmpeg",ffmpeg,"-ExpectRoute",route]
                     if a.grav:argv+=["-Grav",a.grav.resolve(strict=True)]
                     if a.av1_plate:argv+=["-Plate",a.plate]
-                    if a.av1_plate_lut:argv+=["-Lut",a.lut]
+                    if route.startswith("r18-av1-plate") and route.endswith("-lut"):argv+=["-Lut",a.lut]
                     print("Running:",route,flush=True)
                     row["process"]=rb.run_process(argv,root,case/"runtime.log",850,cancel)
                     log=(case/"runtime.log").read_text(encoding="utf-8",errors="replace")

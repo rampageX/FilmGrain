@@ -68,7 +68,28 @@ public static class Av1PlateAudit {
                 T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
             }
             s["FG_LUT_PROCESSING_MODE"]="CPU";Must((string)gate.Invoke(null,new[]{m,c,s})!="","CPU LUT not admitted by new GPU route");
-            s["FG_LUT_PROCESSING_MODE"]="GPU";File.WriteAllText(cube,"LUT_3D_SIZE 2\n1.1 0 0\n");Must((string)gate.Invoke(null,new[]{m,c,s})!="","incompatible cube rejected");
+            s["FG_LUT_PROCESSING_MODE"]="GPU";
+            Set(m,"VideoCodec","hevc");Set(m,"PixelFormat","yuv420p10le");Set(m,"FieldOrder","progressive");
+            Set(m,"ColorRange","tv");Set(m,"ColorSpace","bt2020nc");Set(m,"ColorPrimaries","bt2020");
+            foreach(string transfer in new[]{"smpte2084","arib-std-b67"}){
+                Set(m,"ColorTransfer",transfer);
+                foreach(bool withLut in new[]{false,true}){
+                    if(withLut)s["FG_LUT_PATH"]=cube;else s.Remove("FG_LUT_PATH");
+                    Must((string)gate.Invoke(null,new[]{m,c,s})=="","HDR Plate admission "+transfer);
+                    p=new object[]{root,input,m,s,c,null,""};
+                    Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"HDR Plate plan: "+p[6]);
+                    req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
+                    Must(graph.Contains("color_trc="+transfer)&&graph.Contains("bt2020nc")&&graph.Contains("blend_vulkan=all_mode=overlay:all_opacity=0.80")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload"),"HDR Plate graph "+graph);
+                    Must(graph.Contains("lut_type=normalized")==withLut&&args[args.IndexOf("-color_trc")+1]==transfer&&args[args.IndexOf("-enc_time_base:v")+1]=="demux"&&args[args.IndexOf("-fps_mode:v")+1]=="passthrough","HDR Plate signal/LUT/clock");
+                    var stages=(System.Collections.IList)Read(req,"DirectStages");
+                    Must(stages.Count==2,"HDR Plate stage count");
+                    if(transfer=="smpte2084")Must(((string)Read(stages[1],"StageText")).Contains("source-proven HDR OBU stream"),"HDR10 metadata writer");
+                    T("BridgeExecutionCore").GetMethod("CleanupTemporaryFiles",S).Invoke(null,new[]{req});
+                }
+            }
+            s["FG_HDR_POLICY"]="SDR";Must((string)gate.Invoke(null,new[]{m,c,s})!="","HDR conversion outside current route");s["FG_HDR_POLICY"]="PRESERVE";
+            Set(m,"ColorTransfer","");Set(m,"ColorPrimaries","");Set(m,"ColorSpace","");Set(m,"PixelFormat","yuv420p");
+            File.WriteAllText(cube,"LUT_3D_SIZE 2\n1.1 0 0\n");Must((string)gate.Invoke(null,new[]{m,c,s})!="","incompatible cube rejected");
         } finally {Directory.Delete(root,true);}
         Console.WriteLine("AV1 Grain Plate production contract PASS (no physical GPU)");
     }
