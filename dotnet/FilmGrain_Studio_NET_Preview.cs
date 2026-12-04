@@ -1603,6 +1603,7 @@ namespace FilmGrainStudioPreview
             int mode = CurrentGrainMode();
             if (mode < 0) mode = 0;
             if(SvtSelected() && mode>=3) { av1=true; mode-=3; }
+            if(cmbCodec.SelectedIndex==0)grpGrain.Text=mode==5?UiText("AV1 · 扫描颗粒","AV1 · Scanned Grain Plate"):lang.T("grain.av1_metadata");
 
             if (av1 && mode == 0)
             {

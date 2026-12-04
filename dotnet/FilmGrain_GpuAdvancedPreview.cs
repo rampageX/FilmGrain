@@ -1005,7 +1005,7 @@ namespace FilmGrainStudioPreview
                 int producer=NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex);
                 bool supportedProducer=interpolating && (producer==0 || producer==4);
                 if(IsGrainEnabled()){
-                    state["FG_GRAIN_ENGINE"]=!ParameterGrainSelected()&&CurrentGrainMode()==1?"NATIVE":"PROCEDURAL";
+                    state["FG_GRAIN_ENGINE"]=PlateGrainSelected()?(codec=="AV1"?"PLATE":"NATIVE"):"PROCEDURAL";
                     state["FG_INTERPOLATION_ENGINE"]=NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));
                     state["FG_LUT_PATH"]=IsLutEffectEnabled()?selectedLutPath:"";
                     state["FG_LUT_STRENGTH"]=GetLutStrength().ToString(CultureInfo.InvariantCulture);
