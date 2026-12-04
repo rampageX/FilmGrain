@@ -1,3 +1,10 @@
+## Unreleased — EchoFG E10（实验分支，尚未正式发布）
+
+- 独立 EchoFG HDR 插帧引擎，复用正式 Y4M 编码链，独立高级/快捷设置与预设；输出 `_EchoFG<fps>`，不依赖 OpenSVPFlow。
+- 修正插帧旁路及格式提示中的引擎名称，明确高级预览仅渲染源帧，实际生成帧通过预览编码观察。
+- Windows CI 与正式打包复用 EchoFG 原生构建脚本，验证两个 EXE、25 个 Shader、MIT 许可证及 SHA256 清单。
+- E9 的两条 HLG 路线已经实机验收；E10 定向实机验收和 GUI 视觉验收尚未完成。
+
 ## v5.2.01 — 状态栏与日常操作调整（2026-12-04）
 
 - 状态栏的 FFmpeg 与 NVEncC 详情改用紧凑窗口，单击查看、双击定向刷新。FFmpeg 显示实际生效的稳定版和特殊版路径及版本，并列出显卡和驱动。NVEncC 分别显示 FRUC、AI 和 TrueHDR 能力。
