@@ -363,7 +363,7 @@ namespace FilmGrainStudioPreview
                 bool scale=SharedGrainCore.NeedsPlateScaling(ffprobe,plateInput,info.Width,info.Height);
                 string plateFps=(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP"))&&info.AvgFrameRate.Contains("/")?info.AvgFrameRate:fpsText;
                 if(av1GpuLut){
-                    string picture=hdrPreserve?NormalizedHdrLutPicture(lutCompatName,info,"",false):NormalizedLutPicture(lutCompatName,av1LutMedia,"",false);
+                    string picture=hdrPreserve?NormalizedHdrLutPicture(lutCompatName,info,"setpts=PTS-STARTPTS,",false):NormalizedLutPicture(lutCompatName,av1LutMedia,"",false);
                     pixelFull=PlateGraphFromPicture(info,plateFps,plateStrength,scale,false,picture);
                     pixelClean=picture+G04cLutCore.Download+"[vout]";
                     filterGraph=PlateGraphFromPicture(info,plateFps,plateStrength,scale,true,picture);

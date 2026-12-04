@@ -80,6 +80,7 @@ public static class Av1PlateAudit {
                     Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"HDR Plate plan: "+p[6]);
                     req=Read(p[5],"ExecutionRequest");args=(IList<string>)Read(req,"PixelGrainEncodeArguments");graph=args[args.IndexOf("-filter_complex")+1];
                     Must(graph.Contains("color_trc="+transfer)&&graph.Contains("bt2020nc")&&graph.Contains("blend_vulkan=all_mode=overlay:all_opacity=0.80")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload"),"HDR Plate graph "+graph);
+                    Must(graph.IndexOf("setpts=PTS-STARTPTS",StringComparison.Ordinal)>=0&&graph.IndexOf("setpts=PTS-STARTPTS",StringComparison.Ordinal)<graph.IndexOf("blend_vulkan",StringComparison.Ordinal),"HDR Plate source PTS origin before blend");
                     Must(graph.Contains("lut_type=normalized")==withLut&&args[args.IndexOf("-color_trc")+1]==transfer&&args[args.IndexOf("-enc_time_base:v")+1]=="demux"&&args[args.IndexOf("-fps_mode:v")+1]=="passthrough","HDR Plate signal/LUT/clock");
                     var stages=(System.Collections.IList)Read(req,"DirectStages");
                     Must(stages.Count==2,"HDR Plate stage count");
