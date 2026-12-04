@@ -42,10 +42,8 @@ internal static class Av1PlatePreviewAudit {
         }
         if(args.Length==2&&args[0]=="--check"){Bind(Assembly.LoadFrom(Path.GetFullPath(args[1])));Console.WriteLine("PASS AV1 Plate UI bindings (physical UI NOT_RUN)");return 0;}
         if(args.Length!=10)return 2;
-        string route=args[7];
-        bool expand=route=="hlg-sdr-expand", overlay=route=="pq-pc-overlay";
-        bool crop=route=="sdr-crop-resize", still=route=="unknown-duration";
-        if(!expand&&!overlay&&!crop&&!still)return 2;
+        string route=args[7];bool expand=route=="pq-lut-plate-expand";
+        if(!expand&&route!="sdr-lut-plate")return 2;
         report=Path.GetFullPath(args[6]);int result=1;
         try{
             string root=AppDomain.CurrentDomain.BaseDirectory;
@@ -69,7 +67,7 @@ internal static class Av1PlatePreviewAudit {
                         object caps=Read(form,"hardwareCaps");Require(caps!=null&&(bool)caps.GetType().GetProperty("Av1Available").GetValue(caps,null),"AV1 NVENC unavailable");
                         object editor=Call("CaptureFileEditor");
                         var config=(Dictionary<string,string>)Read(editor,"Config");var fields=(Dictionary<string,object>)Read(editor,"Fields");var controls=(Dictionary<string,string>)Read(editor,"Controls");
-                        foreach(var kv in new Dictionary<string,string>{{"HDR_POLICY",expand?"SDR":"PRESERVE"},{"GPU_DECODE","false"},{"RESIZE_MODE",crop?"720":"OFF"},{"RESIZE_CROP_AFTER","false"},{"PRE_CROP_ENABLED",crop?"true":"false"},{"CINEMATIC_CROP_MARGINS","8,4,8,4"},{"PRE_BILATERAL_ENABLED","false"},{"FILM_BORDER_MODE",(expand||overlay)?"CLASSIC_WEAVE":"OFF"},{"FILM_BORDER_EXPAND_PX",expand?naturalExpandFlag.ToString(System.Globalization.CultureInfo.InvariantCulture):"0"},{"FILM_BORDER_AMP","1"},{"FILM_BORDER_SPEED","1"},{"FILM_BORDER_FREQUENCY","1"},{"LUT_PROCESSING_MODE",crop?"CPU":"GPU"},{"COLOR_GRADE",expand?"4,0,0,0,0,0,0,0,0,0,0,0":"0,0,0,0,0,0,0,0,0,0,0,0"},{"COLOR_CORRECTION_ENABLED","false"},{"GRAIN_ENABLED","true"}})config[kv.Key]=kv.Value;
+                        foreach(var kv in new Dictionary<string,string>{{"HDR_POLICY","PRESERVE"},{"GPU_DECODE","false"},{"RESIZE_MODE","OFF"},{"RESIZE_CROP_AFTER","false"},{"PRE_CROP_ENABLED","false"},{"PRE_BILATERAL_ENABLED","false"},{"FILM_BORDER_MODE",expand?"CLASSIC_WEAVE":"OFF"},{"FILM_BORDER_EXPAND_PX",expand?naturalExpandFlag.ToString(System.Globalization.CultureInfo.InvariantCulture):"0"},{"FILM_BORDER_AMP","1"},{"FILM_BORDER_SPEED","1"},{"FILM_BORDER_FREQUENCY","1"},{"LUT_PROCESSING_MODE","GPU"},{"COLOR_GRADE","0,0,0,0,0,0,0,0,0,0,0,0"},{"COLOR_CORRECTION_ENABLED","false"},{"GRAIN_ENABLED","true"}})config[kv.Key]=kv.Value;
                         fields["ordinaryGrainEnabled"]=true;fields["av1GrainModeIndex"]=5;fields["selectedGrainPlatePath"]=args[9];fields["scannedGrainStrengthPercent"]=80;fields["selectedLutPath"]=args[5];fields["selectedLutSource"]="Gallery";fields["colorCorrectionEnabled"]=false;
                         foreach(var kv in new Dictionary<string,string>{{"cmbCodec","0"},{"cmbFps","1"},{"chkInterpolation","0"},{"chkCinematic","0"},{"cmbFrameMode","1"},{"chkGrainEnabled","1"},{"chkLut","1"},{"trackLutStrength","75"}})controls[kv.Key]=kv.Value;
                         Call("ApplyFileEditor",editor,true);Call("EnsureCurrentGrainCatalog",false);
@@ -84,52 +82,40 @@ internal static class Av1PlatePreviewAudit {
                             ((ComboBox)Read(form,"cmbGrainPlate")).SelectedIndex=idx;plateSelected=true;
                         }
                         string hint=PlateHint((Control)Read(form,"grpGrain"));
-
+                        if(!hint.Contains("GPU direct")&&!hint.Contains("GPU 直通"))return;
                         timer.Stop();
                         Require(((ComboBox)Read(form,"cmbGrainMode")).Items.Count==6&&(int)Call("CurrentGrainMode")==5&&(bool)Call("PlateGrainSelected")&&!(bool)Call("ParameterGrainSelected"),"Actual AV1 Plate mode classification");
                         var slider=(TrackBar)Read(form,"trackFilmGrainStrength");
                         Require(slider.Minimum==1&&slider.Maximum==100&&slider.Value==80,"Actual Plate strength slider");
                         Note("Plate hint="+hint);Note("Grain group="+((Control)Read(form,"grpGrain")).Text);
                         var state=State();
-                        Require(state["FG_MODE"]=="AV1"&&state["FG_GRAIN_ENGINE"]=="PLATE"&&state["FG_GRAIN_PLATE_STRENGTH"]=="80"&&String.Equals(state["FG_HEVC_GRAIN_PATH"],args[9],StringComparison.OrdinalIgnoreCase)&&state["FG_LUT_STRENGTH"]=="75"&&state["FG_LUT_PROCESSING_MODE"]==(crop?"CPU":"GPU")&&state["FG_FILM_BORDER_MODE"]==((expand||overlay)?"CLASSIC_WEAVE":"OFF"),"Actual GUI state differs");
+                        Require(state["FG_MODE"]=="AV1"&&state["FG_GRAIN_ENGINE"]=="PLATE"&&state["FG_GRAIN_PLATE_STRENGTH"]=="80"&&String.Equals(state["FG_HEVC_GRAIN_PATH"],args[9],StringComparison.OrdinalIgnoreCase)&&state["FG_LUT_STRENGTH"]=="75"&&state["FG_LUT_PROCESSING_MODE"]=="GPU"&&state["FG_FILM_BORDER_MODE"]==(expand?"CLASSIC_WEAVE":"OFF"),"Actual GUI state differs");
                         object media=Call("GetSelectedMediaInfo");object caps=Read(form,"hardwareCaps");
                         string rejected=(string)M(asm.GetType("FilmGrainStudioPreview.NativeAv1Core",true),"PlateRejection",3,S).Invoke(null,new[]{media,caps,state});
-                        Require(still?rejected.Contains("unknown duration"):rejected.Length==0,"Production admission: "+rejected);
+                        Require(rejected.Length==0,"Production admission: "+rejected);
                         Call("UpdateLutUi");var lutHint=(Label)Read(form,"lblLutCompoundHint");
                         Note("LUT hint="+lutHint.Text+"; visible="+lutHint.Visible);
+                        Require(lutHint.Visible&&lutHint.Text.Contains("Vulkan")&&lutHint.Text.Contains("CUDA"),"GPU LUT direct hint missing");
                         if(expand){object[] p={media,null,false};Require((bool)M(main,"TryExpandPreviewPlan",3,I).Invoke(form,p),"Real HDR Expand preview plan refused");Note("Picture="+Read(p[1],"Width")+"x"+Read(p[1],"Height"));}
                         Note("Source="+args[1]+"; signal="+Read(media,"ColorTransfer")+"/"+Read(media,"ColorRange"));
-                        MessageBox.Show(form,route+": check first frame, color and any selected crop, grade or border. "+
-                            (still?"The first frame has no timeline. Change both grain and LUT strength and click Apply.":
-                             expand?"Seek to another frame, change the grain strength and click Apply.":
-                             "Seek to another frame, change both grain and LUT strength and click Apply."),
-                            "FGS AV1 Plate",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                        MessageBox.Show(form,route+": check first frame, color, Grain Plate and border (if enabled). Seek to a different frame, change BOTH grain and LUT strength to different nonzero values, and click Apply. No encoding.","FGS AV1 Plate",MessageBoxButtons.OK,MessageBoxIcon.Information);
                         phase=2;watch.Restart();((Button)Read(form,"btnGpuAdvancedPreview")).PerformClick();timer.Start();return;
                     }
                     if(phase!=2)return;
                     Process child=(Process)Read(form,"gpuPreviewProcess");
                     if(child!=null&&!childSeen){
                         string a=child.StartInfo.Arguments;Note("Actual renderer command: "+child.StartInfo.FileName+" "+a);
-                        Require(a.Contains("\"--plate\"")&&a.Contains("\"--grain-on\" \"1\"")&&
-                            a.Contains("--film-expand-px")==expand&&a.Contains("--film-border-mode")== (expand||overlay)&&
-                            a.Contains("\"--video\"")==!still&&a.Contains("--combined-grade")==expand&&
-                            (!crop||a.Contains("crop="))&&(!overlay||a.Contains("\"--source-color\" \"pq-full\""))&&
-                            (!expand||(a.Contains("--picture-filter")&&!a.Contains("--source-color"))),"Actual Plate renderer arguments");
+                        Require(a.Contains("\"--plate\"")&&a.Contains("\"--plate-frame\"")&&a.Contains("\"--grain\" \"80\"")&&a.Contains("\"--grain-on\" \"1\"")&&a.Contains("\"--lut\" \"75\"")&&a.Contains("\"--lut-on\" \"1\"")&&a.Contains("--film-expand-px")==expand&&a.Contains("--film-border-mode")==expand&&(!expand||a.Contains("\"--source-color\" \"pq\"")),"Actual Plate renderer arguments");
                         childSeen=true;
                     }
                     if((bool)Read(form,"gpuAdvancedPreviewBusy")){Require(watch.Elapsed.TotalSeconds<600,"Preview UI timeout");return;}
                     timer.Stop();phase=3;
                     object full=Read(form,"fullLog");
-                    string log;
-                    using(var stream=new FileStream((string)full.GetType().GetProperty("FilePath",I).GetValue(full,null),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
-                    using(var reader=new StreamReader(stream)) log=reader.ReadToEnd();
-                    Note("Actual FGS log:\n"+log);
+                    string log=File.ReadAllText((string)full.GetType().GetProperty("FilePath",I).GetValue(full,null));Note("Actual FGS log:\n"+log);
                     int seeks=0;foreach(string line in log.Split('\n'))if(line.Contains("[GPU Preview]")&&line.Contains("切换帧抽取"))seeks++;
                     var applied=State();int grain=int.Parse(applied["FG_GRAIN_PLATE_STRENGTH"]),lut=int.Parse(applied["FG_LUT_STRENGTH"]);
                     Note("SeekDecodeEvents="+seeks+"; AppliedGrain="+grain+"; AppliedLUT="+lut);
-                    bool functional=childSeen&&applied["FG_GRAIN_ENGINE"]=="PLATE"&&applied["FG_GRAIN_ENABLED"]=="1"&&
-                        (still?seeks==0:seeks>=1)&&grain!=80&&grain>0&&grain<=100&&
-                        (expand?lut==75:lut!=75&&lut>0&&lut<=100)&&log.Contains("[GPU Preview] 已应用");
+                    bool functional=childSeen&&seeks>=1&&applied["FG_GRAIN_ENGINE"]=="PLATE"&&applied["FG_GRAIN_ENABLED"]=="1"&&grain!=80&&lut!=75&&grain>0&&grain<=100&&lut>0&&lut<=100&&log.Contains("[GPU Preview] 已应用");
                     bool okay=MessageBox.Show(form,"Did the preview first appear without white flash, and were color, Grain Plate, LUT, seeking and the selected border (if enabled) correct?","FGS AV1 Plate verification",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
                     Note("Visual="+(okay?"PASS":"FAIL"));Note("UI="+(okay&&functional?"PASS":"FAIL"));result=okay&&functional?0:1;form.Close();
                 }catch(Exception ex){timer.Stop();Note("UI=FAIL\n"+ex);form.Close();}

@@ -1,6 +1,6 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.2.04 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+> **Film Grain Studio v5.2.05 · Stable · .NET Native-only。** AV1、HEVC、x264、H.264 NVENC使用当前.NET原生实现；历史版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
 <table>
   <tr>
@@ -166,7 +166,7 @@ FGSIM 在任务执行前以实际 shader 检查 GPU 输出像素，优先选择�
 
 颗粒区域的「高级预览调整…」打开独立的 GPU 单帧交互窗口，可同时调整 **颗粒强度与 3D LUT 强度**，直接拖动滑杆观察变化。支持 AV1／SVT-AV1 的内置胶片预设及已选 Grain Table，以及 HEVC／H.264／x264／SVT 像素扫描模式使用的 Grain Plate（MOV）。FGSIM 支持 Light／Normal／Medium／Heavy 四档，Digital Grain 支持 0.15–1.00（0.05 步进）。也可只预览 3D LUT。AV1 参数颗粒按 1% 步进调整，扫描 Grain Plate 为 15%–100%（5% 步进），LUT 为 0%–100%（1% 步进）。点击「应用到 FGS」才回传选项，直接关闭或取消不修改主界面参数。
 
-AV1 NVENC Grain Plate 的高级预览可查看裁剪／缩放、PQ／HLG 保留或转 SDR、Classic Overlay、Expand Canvas 和实时 LUT／Grade。启用颗粒后打开「高级预览调整…」。素材缺少时长时仅显示首帧。精确 LUT、插帧、烧录字幕及后置电影黑边请使用输出预览查看。
+AV1 NVENC Grain Plate 的高级预览可查看裁剪／缩放、PQ／HLG 保留或转 SDR、Classic Overlay、Expand Canvas 和实时 LUT／Grade。启用颗粒后打开「高级预览调整…」。素材缺少时长时仅显示首帧。 未知时长的隔行、HDR 和混合处理仍按生产准入检查。普通逐行 SDR Matroska 在保持源帧率、输出 MKV 的条件下，可走 AV1 Grain Plate 全片编码，循环颗粒由主视频结束信号限定。精确 LUT、插帧、烧录字幕及后置电影黑边请使用输出预览查看。
 
 打开时自动选择适合当前片长的随机帧；底部可输入时间码、随机换帧或跳转到指定位置。窗口会记住上次位置、大小和最大化状态，并在多屏布局变化时避免跑出屏幕。**拖动滑杆**使用 libplacebo／D3D11 GPU 实时重绘，不重新抽取视频；**换帧**仍使用 FFmpeg 解码一次原片，扫描颗粒则同步抽取对应的循环 Grain Plate 帧。ProRes Grain Plate 支持快速循环定位，在 RTX 4080 用户测试中，颗粒抽帧从约 3–4.5 秒降至约 0.28 秒；原片抽帧时间随素材和硬件变化，不能把换帧延迟等同于滑杆渲染延迟。
 

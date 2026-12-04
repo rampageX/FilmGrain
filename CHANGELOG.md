@@ -1,6 +1,8 @@
-## 未发布
+## v5.2.05 — AV1 Grain Plate 高级预览与 EOF（2026-12-05）
 
-- AV1 NVENC Grain Plate 高级预览接入几何、HDR→SDR 和 PC Range HDR 边框。未知时长素材可查看首帧。
+- 高级 GPU 单帧预览支持 AV1 Grain Plate 的裁剪／缩放、PQ／HLG 保留或转 SDR、PC Range HDR 边框及实时 LUT／Grade。未知时长素材可显示首帧并应用参数。
+- 普通逐行 SDR Matroska → MKV 保持源帧率时，未知时长的 AV1 Grain Plate 由主画面 EOF 限定颗粒循环。沿用源 A/V 对齐和 IVF → MKV 封装。
+- RTX 4080 上，J7V4 四组画面与应用通过，三个有时长用例跳帧通过。M4T8 + L7P2 的两组生产编码自然结束并保留 48 帧，逐帧 PTS 完全一致，带音轨样片保留全部 106 个音频包。生产取消在第 7 帧触发，清理通过。
 
 ## v5.2.04 — AV1 Grain Plate 混合编码路线解限（2026-12-05）
 

@@ -95,7 +95,7 @@ jobs:
           "sha_name=$([IO.Path]::GetFileName($shaFile))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Verify packaged UI
-        if: env.FGS_RELEASE_TAG == 'v5.1.20' || env.FGS_RELEASE_TAG == 'v5.2.01' || env.FGS_RELEASE_TAG == 'v5.2.02' || env.FGS_RELEASE_TAG == 'v5.2.03' || env.FGS_RELEASE_TAG == 'v5.2.04'
+        if: env.FGS_RELEASE_TAG == 'v5.1.20' || env.FGS_RELEASE_TAG == 'v5.2.01' || env.FGS_RELEASE_TAG == 'v5.2.02' || env.FGS_RELEASE_TAG == 'v5.2.03' || env.FGS_RELEASE_TAG == 'v5.2.04' || env.FGS_RELEASE_TAG == 'v5.2.05'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -104,7 +104,7 @@ jobs:
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
 
       - name: Verify AV1 Plate production contracts before publication
-        if: env.FGS_RELEASE_TAG == 'v5.2.04'
+        if: env.FGS_RELEASE_TAG == 'v5.2.04' || env.FGS_RELEASE_TAG == 'v5.2.05'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -296,6 +296,11 @@ jobs:
             $expected = 'e6a4abbaf4b8a0d07e0dd7c805e18aca1db969d4'
             git merge-base --is-ancestor fb710af93d52f985a7758dd9222ed46f6d9638bb $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted M7K2 production commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.2.05') {
+            $ref = 'heads/test/av1-plate-live-preview'
+            $expected = '9913a8fb81bb0b7c5ce90df5bf1ec4aac6086fd8'
+            git merge-base --is-ancestor ff250dba7a5591d01e0db37a957130e86aa9cb61 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted M4T8 production commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

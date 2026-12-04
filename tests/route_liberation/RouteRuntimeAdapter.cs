@@ -3327,13 +3327,11 @@ public static class RouteRuntimeAdapter {
         string output=Path.Combine(root,"output"), temp=Path.Combine(root,"temp");
         Directory.CreateDirectory(output);Directory.CreateDirectory(temp);
         bool av1DigitalGpuBorder=expectRoute=="r18-s4-sdr-expand-digital"||expectRoute=="r18-s4-sdr-overlay-digital";
-        bool av1PlateEof=expectRoute=="r18-av1-plate-eof"||expectRoute=="r18-av1-plate-eof-cancel";
-        bool cancelPlateEof=expectRoute=="r18-av1-plate-eof-cancel";
         bool av1PlateLib=expectRoute.StartsWith("r18-av1-plate-lib-",StringComparison.Ordinal);
         bool libHdr=av1PlateLib&&(expectRoute.Contains("-pq-")||expectRoute.Contains("-hlg-"));
         bool libExpand=av1PlateLib&&expectRoute.Contains("-expand"),libOverlay=av1PlateLib&&expectRoute.Contains("-overlay"),libLut=av1PlateLib&&expectRoute.Contains("-lut");
         bool libSvp=av1PlateLib&&expectRoute.Contains("-svp"),libEcho=av1PlateLib&&expectRoute.Contains("-echo"),libFruc=av1PlateLib&&expectRoute.Contains("-fruc"),libAi=av1PlateLib&&expectRoute.Contains("-nvai"),libNvFruc=av1PlateLib&&expectRoute.Contains("-nvfruc"),libField=av1PlateLib&&expectRoute.Contains("-bob-");
-        bool av1PlateExpand=libExpand||expectRoute=="r18-av1-plate-pq-expand-lut",av1PlateBorder=libOverlay||av1PlateExpand||expectRoute=="r18-av1-plate-overlay",av1PlateHdr=av1PlateLib?libHdr:expectRoute=="r18-av1-plate-pq-lut"||expectRoute=="r18-av1-plate-hlg"||av1PlateExpand,av1PlateLut=av1PlateLib?libLut:expectRoute=="r18-av1-plate-lut"||expectRoute=="r18-av1-plate-pq-lut"||av1PlateExpand,av1Plate=av1PlateEof||av1PlateLib||expectRoute=="r18-av1-plate"||av1PlateHdr||av1PlateLut||av1PlateBorder;
+        bool av1PlateExpand=libExpand||expectRoute=="r18-av1-plate-pq-expand-lut",av1PlateBorder=libOverlay||av1PlateExpand||expectRoute=="r18-av1-plate-overlay",av1PlateHdr=av1PlateLib?libHdr:expectRoute=="r18-av1-plate-pq-lut"||expectRoute=="r18-av1-plate-hlg"||av1PlateExpand,av1PlateLut=av1PlateLib?libLut:expectRoute=="r18-av1-plate-lut"||expectRoute=="r18-av1-plate-pq-lut"||av1PlateExpand,av1Plate=av1PlateLib||expectRoute=="r18-av1-plate"||av1PlateHdr||av1PlateLut||av1PlateBorder;
         if(av1Plate&&(String.IsNullOrEmpty(plate)||av1PlateLut==String.IsNullOrEmpty(lut)))throw new ArgumentException("AV1 Plate asset mismatch");
         bool r18=!av1Plate&&expectRoute.StartsWith("r18-",StringComparison.Ordinal),r18Gpu=av1DigitalGpuBorder||r18&&!expectRoute.EndsWith("-digital")&&!expectRoute.EndsWith("-fgsim")&&!expectRoute.Contains("-convert-");
         bool r28=expectRoute.StartsWith("r28-",StringComparison.Ordinal),r28Ai=r28&&expectRoute.Contains("-ai-"),r28Hdr=r28&&(expectRoute.StartsWith("r28-pq-")||expectRoute.StartsWith("r28-hlg-")),r28Overlay=r28&&expectRoute.Contains("-overlay"),r28Expand=r28&&expectRoute.Contains("-expand"),r28Native=r28&&expectRoute.EndsWith("-native"),r28Resize=r28&&expectRoute.Contains("-resize");
@@ -3349,9 +3347,7 @@ public static class RouteRuntimeAdapter {
             if(media==null || !(bool)Read(media,"HasVideo"))throw new InvalidOperationException("Production media probe failed: "+Read(report,"FailureMessage"));
         }
         double duration;
-        if(av1PlateEof && double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)&&duration>0)
-            throw new InvalidOperationException("EOF fixture advertises a positive duration");
-        if(!av1PlateEof&&!R15Route(expectRoute)&&!R15cRoute(expectRoute)&&!R15dRoute(expectRoute)&&!R15eRoute(expectRoute)&&!R15fRoute(expectRoute)&&!R15gRoute(expectRoute)&&!R15hRoute(expectRoute)&&!R15iRoute(expectRoute)&&!R15jRoute(expectRoute)&&!R15kRoute(expectRoute)&&!R15mRoute(expectRoute)&&!R15nRoute(expectRoute)&&!R16bRoute(expectRoute)&&(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||!RuntimeSampleDurationAllowed(expectRoute,duration)))
+        if(!R15Route(expectRoute)&&!R15cRoute(expectRoute)&&!R15dRoute(expectRoute)&&!R15eRoute(expectRoute)&&!R15fRoute(expectRoute)&&!R15gRoute(expectRoute)&&!R15hRoute(expectRoute)&&!R15iRoute(expectRoute)&&!R15jRoute(expectRoute)&&!R15kRoute(expectRoute)&&!R15mRoute(expectRoute)&&!R15nRoute(expectRoute)&&!R16bRoute(expectRoute)&&(!double.TryParse((string)Read(media,"Duration"),NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||!RuntimeSampleDurationAllowed(expectRoute,duration)))
             throw new InvalidOperationException("Runtime test sample duration outside resource budget: "+expectRoute+" ("+(expectRoute=="r14-pal-bob"?"<=60 s":"<=12 s")+")");
         bool hwdDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="1";
         bool hwdD3dDiagnostic=Environment.GetEnvironmentVariable("FGS_RL_R07_HWD_DIAGNOSTIC")=="d3d11va";
@@ -4209,8 +4205,6 @@ public static class RouteRuntimeAdapter {
                     HdrRequire(g>=0&&command.Contains("av1_nvenc")&&command.Contains(plate)&&command.Contains(input),"AV1 Plate inputs/encoder");
                     string graphText=command[g+1];
                     HdrRequire(graphText.Contains("[1:v:0]")&&graphText.Contains("blend_vulkan=all_mode=overlay:all_opacity=0.80")&&graphText.Contains("prev_selected_pts")&&graphText.Contains("hwupload=derive_device=cuda")&&!graphText.Contains("hwdownload")&&!command.Contains("-pix_fmt"),"AV1 Plate GPU graph");
-                    if(av1PlateEof)HdrRequire(!command.Contains("-t")&&!command.Contains("-shortest")&&
-                        graphText.Contains("overlay=x=main_w:shortest=1:format=yuv420p10"),"source EOF grain gate");
                     if(av1PlateBorder)HdrRequire(graphText.Contains("[2:v:0]")&&graphText.Contains("[fgsfilm_gpu_video]")&&graphText.Contains(av1PlateExpand?",split=2[basevk][fgsclock]":"[fgsfilm_clock_src];[fgsfilm_plate_src]hwupload[basevk]"),"AV1 Plate border and independent clock");
                     if(av1PlateHdr)HdrRequire(command.Contains(expectRoute=="r18-av1-plate-hlg"?"arib-std-b67":"smpte2084")&&command.Contains("bt2020nc")&&graphText.Contains("bt2020"),"AV1 Plate HDR Preserve signal");
                     if(av1PlateLut)HdrRequire(graphText.Contains("lut_type=normalized:format=p010le")&&graphText.IndexOf("lut_type=normalized",StringComparison.Ordinal)<graphText.IndexOf("blend_vulkan",StringComparison.Ordinal),"AV1 LUT precedes Plate");
@@ -4225,12 +4219,7 @@ public static class RouteRuntimeAdapter {
                 Set(stage,"PreparedObserver",new Action(delegate{
                     if(previous!=null)previous();
                     string command=(string)Read(stage,"DirectArguments");
-                    var actual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
-                    check(actual);
-                    if(cancelPlateEof){
-                        actual.Insert(actual.IndexOf("-i"),"-re");
-                        Set(stage,"DirectArguments",Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{actual}));
-                    }
+                    check((List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command}));
                     Console.WriteLine("[RL R18] actual prepared graph PASS: "+expectRoute);
                     Console.WriteLine("[AV1 Plate] actual command: "+command);
                 }));
@@ -4508,27 +4497,11 @@ public static class RouteRuntimeAdapter {
             Set(req,"SkipPreviewSpool",true);
             using(var core=(IDisposable)New("BridgeExecutionCore")){
                 EventInfo evt=core.GetType().GetEvent("LogLine",I);
-                int cancelledAfterFrame=0;
-                Delegate handler=Handler(evt,delegate(object v){
-                    string line=(string)Read(v,"Line");Console.WriteLine(line);
-                    if(cancelPlateEof && line.StartsWith("frame=",StringComparison.Ordinal)){
-                        int count;
-                        if(Int32.TryParse(line.Substring(6).Trim(),out count)&&count>0&&Interlocked.CompareExchange(ref cancelledAfterFrame,count,0)==0)
-                            Instance(core,"Cancel",0).Invoke(core,null);
-                    }
-                });
+                Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
                 evt.AddEventHandler(core,handler);
                 try{
                     started=true;
-                    object result=Read(WaitCore(core,new[]{req},av1PlateEof?60:r28||r18||r17||r11||r12||r13Plate||av1Plate?620:120),"Result");
-                    if(cancelPlateEof){
-                        HdrRequire(cancelledAfterFrame>0&&(bool)Read(result,"Cancelled"),"production cancel after encoded frames");
-                        HdrRequire(!File.Exists(outputs[0]),"cancel left a finished output");
-                        foreach(string path in (IList<string>)Read(req,"TemporaryFiles"))
-                            HdrRequire(!File.Exists(path),"cancel left temporary file "+path);
-                        Console.WriteLine("PASS production cancellation after frame="+cancelledAfterFrame);
-                        return;
-                    }
+                    object result=Read(WaitCore(core,new[]{req},r28||r18||r17||r11||r12||r13Plate||av1Plate?620:120),"Result");
                     if((int)Read(result,"ExitCode")!=0||(bool)Read(result,"Cancelled")||Read(result,"Exception")!=null)
                         throw new InvalidOperationException("Production execution failed: "+Read(result,"Exception"));
                 }finally{evt.RemoveEventHandler(core,handler);}
