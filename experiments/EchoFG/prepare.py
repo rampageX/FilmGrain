@@ -12,4 +12,6 @@ for name in ('EchoFlow', 'EchoSynth11'):
         assert s.count(old) == 1
         s = s.replace(old, old.replace('return;', 'throw std::runtime_error("EchoFlow Map failed");'))
     (root/f'{name}.cpp').write_text(s, encoding='utf-8')
-    (root/f'{name}.h').write_bytes((root/'upstream'/f'{name}.h').read_bytes())
+    h = (root/'upstream'/f'{name}.h').read_bytes()
+    assert h.count(b'#include <atlbase.h>') == 1
+    (root/f'{name}.h').write_bytes(h.replace(b'#include <atlbase.h>', b'#include "EchoComPtr.h"'))

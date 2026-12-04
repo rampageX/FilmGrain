@@ -116,9 +116,10 @@ namespace FilmGrainStudioPreview
                         normalized.Remove("FG_SVP_HDR12_TRANSFER");
                     }
                 }
-                notice += (notice.Length>0?Environment.NewLine:"") + (EchoBackendCore.Enabled(state)?"[Reference Y4M plan; EchoFG renders] OpenSVPFlow ":"[Native .NET] OpenSVPFlow ") + (info.ColorTransfer == "arib-std-b67" ? "HLG experimental" : "HDR10") + ": 8-bit motion analysis + " +
-                    (backend == "CPU10" ? "10-bit CPU render" : "16-bit GPU render") + " + 10-bit output; no SDR conversion.";
-                if(input12)notice+=" [RL-R02k] 12-bit "+range.ToUpperInvariant()+" input -> "+(backend=="CPU10"?"P10 before CPU10 render":"P16 GPU render without intermediate P10")+" -> P10 output; quantization to 10-bit is intentional.";
+                bool echo=EchoBackendCore.Enabled(state);
+                notice += (notice.Length>0?Environment.NewLine:"") + "[Native .NET] " + EchoBackendCore.ProducerLabel(state) + " " + (info.ColorTransfer == "arib-std-b67" ? "HLG experimental" : "HDR10") + ": " +
+                    (echo ? "D3D11 GPU interpolation + 10-bit output; no SDR conversion." : "8-bit motion analysis + " + (backend == "CPU10" ? "10-bit CPU render" : "16-bit GPU render") + " + 10-bit output; no SDR conversion.");
+                if(input12)notice += echo ? " 12-bit "+range.ToUpperInvariant()+" input -> D3D11 processing -> P10 output; quantization to 10-bit is intentional." : " [RL-R02k] 12-bit "+range.ToUpperInvariant()+" input -> "+(backend=="CPU10"?"P10 before CPU10 render":"P16 GPU render without intermediate P10")+" -> P10 output; quantization to 10-bit is intentional.";
                 return true;
             }
             return true;
@@ -131,6 +132,10 @@ namespace FilmGrainStudioPreview
             {
                 if (notice.IndexOf(" 已绕过：隔行输入", StringComparison.Ordinal) >= 0)
                     prepared.ExecutionRequest.DirectStages[0].StageText += " / 隔行源插帧已绕过";
+                else if (notice.IndexOf("EchoFG HDR10:", StringComparison.Ordinal) >= 0 ||
+                         notice.IndexOf("EchoFG HLG experimental:", StringComparison.Ordinal) >= 0)
+                    prepared.ExecutionRequest.DirectStages[0].StageText += notice.IndexOf("EchoFG HLG experimental:", StringComparison.Ordinal) >= 0
+                        ? " / EchoFG HLG 已启用" : " / EchoFG HDR10 已启用";
                 else if (notice.IndexOf("OpenSVPFlow HDR10:", StringComparison.Ordinal) >= 0 ||
                          notice.IndexOf("OpenSVPFlow HLG experimental:", StringComparison.Ordinal) >= 0)
                     prepared.ExecutionRequest.DirectStages[0].StageText += notice.IndexOf("HLG experimental", StringComparison.Ordinal) >= 0

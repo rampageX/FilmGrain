@@ -703,8 +703,8 @@ namespace FilmGrainStudioPreview
                     stage.PipeProducerArguments="--requests 1 --arg hdr_sdr_pipe=1 "+stage.PipeProducerArguments;
                     SharedHdrPreprocessCore.AttachSdrPipeInput(stage,input,info,tonemap,true,settings:toneSettings);
                 }
-                stage.StageText+=" / OpenSVPFlow direct Y4M, no FFV1";
-                request.ExecutionNotice="[AV1 route] OpenSVPFlow Y4M direct to AV1; no FFV1; IVF/grain/remux retained; original final A/V clock adapter retained.";
+                stage.StageText+=" / "+EchoBackendCore.ProducerLabel(state)+" direct Y4M, no FFV1";
+                request.ExecutionNotice="[AV1 route] "+EchoBackendCore.ProducerLabel(state)+" Y4M direct to AV1; no FFV1; IVF/grain/remux retained; original final A/V clock adapter retained.";
             } else if(directNvencAi) {
                 // NVEncC's existing producer adapter switches the demuxer to NUT,
                 // zeroes only the local origin and restores PQ/HLG setparams.
@@ -761,7 +761,7 @@ namespace FilmGrainStudioPreview
             // IVF and grain synthesis own a local video clock; always restore the original A/V clock once.
             foreach (BridgeExecutionStage stage in directStages)
                     if (stage.StageText.StartsWith("AV1 container remux", StringComparison.Ordinal))
-                        SharedFrucCore.AttachAv1RemuxTimeline(stage, ffprobe, remuxVideo, input, remux, !interpolate ? "ordinary" : fruc ? "FRUC" : "OpenSVPFlow");
+                        SharedFrucCore.AttachAv1RemuxTimeline(stage, ffprobe, remuxVideo, input, remux, !interpolate ? "ordinary" : fruc ? "FRUC" : EchoBackendCore.ProducerLabel(state));
             if (postScale) Av1GrainStrengthCore.NumberStages(directStages);
             request.DirectStages = directStages;
             if(info.IsHdr && info.IsInterlaced && !deinterlace)request.ExecutionNotice="[Native .NET] 反交错 OFF：沿用不反交错的逐帧处理，不启用 bob/光流或双倍场率；不保证隔行编码标记。 / Deinterlace OFF: frame processing without bob/interpolation; no interlaced-encoding flags are added.";

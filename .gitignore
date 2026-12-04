@@ -112,3 +112,7 @@ NVEncC_Interpolation.cache.json
 /tests/**/Results_*/
 /tests/**/Results_*.zip
 /tests/**/__pycache__/
+
+# Local EchoFG runtime / staged builds
+/_EchoFG/
+/.EchoFG-build.*/

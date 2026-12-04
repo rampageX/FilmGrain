@@ -1158,7 +1158,7 @@ namespace FilmGrainStudioPreview
                 request.ExecutionNotice = (request.ExecutionNotice ?? "") +
                     (expand?" [RL-R13] HDR -> BT.709 TV SDR -> S4 Expand Canvas / Vulkan -> CUDA.":" [RL-R02d] HDR -> BT.709 TV SDR -> software Overlay border; HDR GPU border is not selected.");
             else if (temporalPlate && hdrPreserve && s4GpuBorder)
-                request.ExecutionNotice=(request.ExecutionNotice??"")+" [HDR] "+(NvencInterpolationCore.Enabled(state)?"NVEncC AI":"OpenSVPFlow")+" -> Grain Plate -> GPU Expand Canvas -> HEVC NVENC / HDR preserved.";
+                request.ExecutionNotice=(request.ExecutionNotice??"")+" [HDR] "+(NvencInterpolationCore.Enabled(state)?"NVEncC AI":EchoBackendCore.ProducerLabel(state))+" -> Grain Plate -> GPU Expand Canvas -> HEVC NVENC / HDR preserved.";
             else if (filmBorder!=null && filmBorder.SdrAiFullRangeOutput)
                 request.ExecutionNotice=(request.ExecutionNotice??"")+" [RL-R02i] PC SDR -> TV normalization before NVEncC AI -> S4 Full Range Overlay -> CUDA.";
             else if (filmBorder!=null && filmBorder.HdrFullRange)

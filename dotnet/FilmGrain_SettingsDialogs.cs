@@ -1309,8 +1309,8 @@ namespace FilmGrainStudioPreview
                 interpRow(svpHdrBackendLabel,svpHdrBackend,386,222);
                 interpRow(echoSceneLabel,echoScene,386,348);
                 interpRow(echoScaleLabel,echoScale,386,374);
-                setInterpTip(echoScene,echoSceneLabel,UiText("EchoFG 切镜保护阈值，0–100；默认 10。仅 EchoFG 生效。","EchoFG scene-cut guard threshold, 0–100; default 10. EchoFG only."));
-                setInterpTip(echoScale,echoScaleLabel,UiText("EchoFG 分析缩放因子，2 或 4；默认 2。","EchoFG analysis scale factor, 2 or 4; default 2."));
+                setInterpTip(echoScene,echoSceneLabel,UiText("切镜保护阈值 0–100，默认 10。越小越敏感；0 关闭保护。触发时使用最近原始帧，避免跨镜头合成。","Scene-cut guard, 0–100; default 10. Lower is more sensitive; 0 disables the guard. On a cut, use the nearest original frame."));
+                setInterpTip(echoScale,echoScaleLabel,UiText("帧合成分析网格缩放：2（默认，更细）或 4（更快、更粗）。不改变光流分析分辨率及输出尺寸。","Synthesis analysis grid: 2 (default, finer) or 4 (coarser, faster). Does not change optical-flow resolution or output dimensions."));
                 foreach(Control field in new Control[]{algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance})
                     field.Top+=24;
                 Control[] interpOrder={svpPreset,algo,analyse,mask,svpSpeed,svpTuning,svpBlock,svpFast,svpLean,dedup,still,stillLimit,stillEdge,stillTolerance,peel,peelLimit,frucPerf,frucGrid,aiMode,svpHdrBackend,echoScene,echoScale};

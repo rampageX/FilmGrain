@@ -119,7 +119,18 @@ public static class E8Contract
             Call("EchoBackendCore","AttachPrepared",req,root,source,Media("bt709","yuv420p"),normalized);
             var final=Tokens((string)Get(stage,"PipeProducerArguments"));
             Need(Path.GetFileName((string)Get(stage,"PipeProducerPath"))=="EchoProducer.exe"&&final[10]=="12.5"&&final[11]=="4"&&final[12]=="cpu"&&Tokens((string)Get(stage,"DirectArguments")).Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),"Prepared options/consumer mismatch");
-            Need((int)Call("NvencInterpolationCore","StoredIndex",4)==5&&(int)Call("NvencInterpolationCore","DisplayIndex",5)==4&&(string)Call("NvencInterpolationCore","Engine",5)=="ECHOFG","Editor mapping");
+            int[] storedIndices={0,5,2,4,3};
+            for(int display=0;display<storedIndices.Length;display++)Need((int)Call("NvencInterpolationCore","StoredIndex",display)==storedIndices[display]&&(int)Call("NvencInterpolationCore","DisplayIndex",storedIndices[display])==display,"Editor mapping");
+            Need((int)Call("NvencInterpolationCore","DisplayIndex",1)==0&&(string)Call("NvencInterpolationCore","Engine",5)=="ECHOFG","Legacy/editor mapping");
+            foreach(string signal in new[]{"smpte2084","arib-std-b67"}){
+                var hdrState=new Dictionary<string,string>(echo);hdrState["FG_HDR_POLICY"]="PRESERVE";hdrState["FG_MODE"]="HEVC";hdrState["FG_GRAIN_ENABLED"]="0";
+                object[] hdrArgs={Media(signal,"yuv420p10le"),hdrState,null,null,null};
+                Need((bool)Call("SharedInterpolationBypassCore","TryResolve",hdrArgs),"Echo HDR route resolve");
+                string notice=(string)hdrArgs[3];Need(notice.Contains("EchoFG")&&!notice.Contains("OpenSVP")&&!notice.Contains("8-bit motion analysis"),"Echo HDR route notice");
+                var prep=Activator.CreateInstance(T("BridgePreparedExecution"),I,null,new object[]{req,false,ff,new List<string>{source}},null);Set(stage,"StageText","HEVC final encode");
+                Call("SharedInterpolationBypassCore","Attach",prep,notice);
+                Need(((string)Get(stage,"StageText")).Contains("EchoFG")&&!((string)Get(stage,"StageText")).Contains("OpenSVP"),"Echo HDR stage notice");
+            }
             const string graph="[0:v:0]format=p010le,format=yuv420p,settb=expr=1001/48000,setpts=N,fps=fps=48000/1001:round=near:eof_action=pass[vout]";
             const string tv="setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709",pc="setparams=range=full:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
             var original=new[]{"-f","yuv4mpegpipe","-i","pipe:0","-i",source,"-filter_complex",graph,"-map","[vout]","-c:v","h264_nvenc","output.mkv"};

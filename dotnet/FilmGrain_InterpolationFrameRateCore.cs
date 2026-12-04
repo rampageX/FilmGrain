@@ -857,6 +857,10 @@ namespace FilmGrainStudioPreview
         }
         internal static bool TryDependencies(string root,out string reason)
         {reason=DependencyReason(root);return reason.Length==0;}
+        internal static bool IsEchoProducer(string path)
+        {string name=Path.GetFileName(path??"");return name.Equals("EchoProducer.exe",StringComparison.OrdinalIgnoreCase)||name.Equals("EchoDropIn.exe",StringComparison.OrdinalIgnoreCase);}
+        internal static string ProducerLabel(IDictionary<string,string> state)
+        {return Enabled(state)?"EchoFG": "OpenSVPFlow";}
         internal static string FilePrefix(IDictionary<string,string> state)
         {return Enabled(state)?"_EchoFG":"_SVP";}
         static string Option(IList<string> args,string key,bool optional=false)
@@ -1009,12 +1013,8 @@ namespace FilmGrainStudioPreview
             if(request.DirectStages!=null)foreach(var stage in request.DirectStages)
                 if(!string.IsNullOrEmpty(stage.PipeProducerPath)&&Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase))
                 {AttachStageWithOptions(stage,root,source,info,hardware,scene,scale);count++;}
-            Require(count>0,"no compatible SVP Y4M producer in the selected production graph");
-            // Keep reference-plan diagnostics identifiable, without claiming SVP
-            // rendering took place. File naming remains experimental in E8.
-            string[] lines=(request.ExecutionNotice??"").Split(new[]{'\n'});
-            for(int i=0;i<lines.Length;i++)if(lines[i].Contains("OpenSVPFlow"))lines[i]="[Reference plan, not executed] "+lines[i];
-            request.ExecutionNotice=string.Join("\n",lines)+"\n[EchoFG E9] selected; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; producers="+count;
+            Require(count>0,"no compatible EchoFG Y4M producer in the selected production graph");
+            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n[EchoFG] D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; producers="+count;
             NativeProcessPolicy.ValidateRequest(request);
         }
     }
@@ -1204,7 +1204,7 @@ namespace FilmGrainStudioPreview
             }
             var stage = new BridgeExecutionStage{ToolPath=ffmpeg, WorkingDirectory=cwd,
                 DirectArguments=JoinArgs(originalArgs), ProgressDurationSeconds=duration,
-                StageCurrent=index, StageTotal=total, StageText="OpenSVPFlow shared video preprocessing"};
+                StageCurrent=index, StageTotal=total, StageText=EchoBackendCore.ProducerLabel(state)+" shared video preprocessing"};
             string dir = Path.Combine(root, "_OpenSVPFlow");
             AttachProducer(stage, Path.Combine(dir, ".venv", "Scripts", "vspipe.exe"),
                 Path.Combine(dir, "FilmGrain_OpenSVPFlow.vpy"), Path.Combine(dir, "Plugins"), input, state, fps);
@@ -1214,7 +1214,7 @@ namespace FilmGrainStudioPreview
                 int at = args.IndexOf("-i");
                 args.InsertRange(at, new string[]{"-copyts", "-itsoffset", timeline.VideoDelay.ToString("0.#########", CultureInfo.InvariantCulture)});
                 stage.DirectArguments=JoinArgs(args);
-                return "[OpenSVPFlow timeline] source_common=" + timeline.CommonOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
+                return "["+EchoBackendCore.ProducerLabel(state)+" timeline] source_common=" + timeline.CommonOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
                     " video_delay=" + timeline.VideoDelay.ToString("0.#########", CultureInfo.InvariantCulture) +
                     (timeline.VideoOriginFromFrame ? " video_origin_evidence=first_decoded_frame" : "");
             };
@@ -1240,11 +1240,11 @@ namespace FilmGrainStudioPreview
         // Preset/editor indices 0 and 1 both select OpenSVPFlow; their scene presets remain distinct.
         internal static int DisplayIndex(int storedIndex)
         {
-            switch(storedIndex) { case 0: case 1:return 0; case 2:return 1; case 4:return 2; case 3:return 3; case 5:return 4; default:return -1; }
+            switch(storedIndex) { case 0: case 1:return 0; case 5:return 1; case 2:return 2; case 4:return 3; case 3:return 4; default:return -1; }
         }
         internal static int StoredIndex(int displayIndex)
         {
-            switch(displayIndex) { case 1:return 2; case 2:return 4; case 3:return 3; case 4:return 5; default:return 0; }
+            switch(displayIndex) { case 1:return 5; case 2:return 2; case 3:return 4; case 4:return 3; default:return 0; }
         }
         internal static string Engine(int index) { return index==5?EchoBackendCore.EngineName:index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
         internal static bool IsEngine(string engine) { return engine=="NVENC_FRUC" || engine=="NVENC_AI"; }

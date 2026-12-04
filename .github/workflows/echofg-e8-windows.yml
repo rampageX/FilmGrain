@@ -1,5 +1,7 @@
-name: EchoFG regression Windows
+name: EchoFG polish and UCRT64 regression Windows
 on:
+  push:
+    branches: [test/echofg-polish]
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,7 +56,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           New-Item -ItemType Directory -Path package/_EchoFG -Force | Out-Null
-          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination package/FilmGrain_Studio_E10_K4W8.exe
+          Copy-Item -LiteralPath FilmGrain_Studio.exe -Destination package/FilmGrain_Studio_EchoFG_X8R3.exe
           Copy-Item -LiteralPath _EchoFG -Destination package -Recurse -Force
           # Check the staged files, not merely the compiler exit status.
           $shaderNames = @((0..22 | ForEach-Object { "$_.cso" })) + @('ToRgb.cso','ToYuv.cso')
@@ -67,24 +69,20 @@ jobs:
           $staged = @(Get-ChildItem -LiteralPath 'package/_EchoFG/dropin' -File -Filter '*.cso')
           if ($staged.Count -ne $shaderNames.Count) { throw 'Unexpected packaged shader inventory' }
           $staged | Sort-Object Name | ForEach-Object { "$(($_ | Get-FileHash -Algorithm SHA256).Hash)  $($_.Name)" } | Set-Content package/E10_SHADER_SHA256.txt -Encoding ascii
-          Copy-Item tests/echofg_e10/* -Destination package
           Copy-Item -LiteralPath FilmGrain_Config.default.ini -Destination package
           Copy-Item -LiteralPath dotnet/BuildTools/UiAudit/UI_Startup_Result.txt -Destination package
           Copy-Item tests/route_liberation/*.py -Destination package
           Copy-Item -LiteralPath tests/route_liberation/RouteRuntimeAdapter.cs -Destination package
           git archive --format=zip -o package/Source.zip HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
-          @("commit=$env:GITHUB_SHA","fgs_baseline=7c6e4e27e2b66252c13c2e40b9fc6235c07e515e","fgs_sha256=$((Get-FileHash package/FilmGrain_Studio_E10_K4W8.exe -Algorithm SHA256).Hash)","source_sha256=$((Get-FileHash package/Source.zip -Algorithm SHA256).Hash)","producer_sha256=$((Get-FileHash package/_EchoFG/EchoProducer.exe -Algorithm SHA256).Hash)","dropin_sha256=$((Get-FileHash package/_EchoFG/EchoDropIn.exe -Algorithm SHA256).Hash)","production_contract=PASS","gpu=NOT_RUN") | Set-Content package/E10_CI_PROOF.txt -Encoding ascii
+          @("commit=$env:GITHUB_SHA","fgs_baseline=7c6e4e27e2b66252c13c2e40b9fc6235c07e515e","fgs_sha256=$((Get-FileHash package/FilmGrain_Studio_EchoFG_X8R3.exe -Algorithm SHA256).Hash)","source_sha256=$((Get-FileHash package/Source.zip -Algorithm SHA256).Hash)","producer_sha256=$((Get-FileHash package/_EchoFG/EchoProducer.exe -Algorithm SHA256).Hash)","dropin_sha256=$((Get-FileHash package/_EchoFG/EchoDropIn.exe -Algorithm SHA256).Hash)","production_contract=PASS","gpu=NOT_RUN") | Set-Content package/E10_CI_PROOF.txt -Encoding ascii
           $root=(Resolve-Path -LiteralPath package).Path
           $files=[ordered]@{}
           Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object { $key=$_.FullName.Substring($root.Length+1).Replace('\','/'); $files[$key]=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
           [ordered]@{commit=$env:GITHUB_SHA; files=$files} | ConvertTo-Json -Depth 5 | Set-Content package/E10_MANIFEST.json -Encoding utf8
-          if (!(Test-Path -LiteralPath package/e10_accept_K4W8.py) -or !(Test-Path -LiteralPath package/Start_EchoFG_E10_K4W8.cmd)) { throw 'E10 launcher or script missing' }
-          $launcher=[IO.File]::ReadAllText((Resolve-Path -LiteralPath package/Start_EchoFG_E10_K4W8.cmd).Path)
-          if (!$launcher.Contains('"%~dp0e10_accept_K4W8.py"')) { throw 'E10 launcher script mismatch' }
       - uses: actions/upload-artifact@v4
         with:
-          name: EchoFG-E10-K4W8-CI
+          name: EchoFG-Polish-X8R3-CI
           path: package/
           if-no-files-found: error
   release-dry-run:
@@ -126,4 +124,48 @@ jobs:
         with:
           name: EchoFG-E10-Release-Dry-Run
           path: ${{ runner.temp }}/EchoFG_Release_DryRun/E10_RELEASE_DRY_RUN.txt
+          if-no-files-found: error
+
+  ucrt64:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install UCRT64 GCC and Python
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-python
+      - name: Build and self-test from special character path
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          bash -n experiments/EchoFG/build_ucrt64.sh
+          mkdir -p '_Tests_Local/Build & ( ) ^ % ! 中文'
+          cp -R experiments/EchoFG '_Tests_Local/Build & ( ) ^ % ! 中文/EchoFG'
+          bash '_Tests_Local/Build & ( ) ^ % ! 中文/EchoFG/build_ucrt64.sh' '_EchoFG_UCRT64'
+      - name: Verify GCC runtime inventory and hashes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=(Resolve-Path -LiteralPath _EchoFG_UCRT64).Path
+          $names=@('EchoProducer.exe','EchoDropIn.exe','UPSTREAM.txt','EchoStorm-LICENSE.txt')+@(0..22 | ForEach-Object { "dropin\$_.cso" })+@('dropin\ToRgb.cso','dropin\ToYuv.cso')
+          $lines=@(Get-Content -LiteralPath (Join-Path $root 'SHA256.txt'))
+          if ($lines.Count -ne $names.Count) { throw 'Unexpected manifest count' }
+          foreach ($name in $names) {
+            $hash=(Get-FileHash -LiteralPath (Join-Path $root $name)).Hash
+            if ($lines -notcontains "$hash  $name") { throw "GCC manifest mismatch: $name" }
+          }
+          @("commit=$env:GITHUB_SHA","ucrt64=PASS","gpu=NOT_RUN") | Set-Content UCRT64_PROOF.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EchoFG-Polish-X8R3-UCRT64
+          path: |
+            _EchoFG_UCRT64/
+            UCRT64_PROOF.txt
           if-no-files-found: error

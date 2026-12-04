@@ -90,7 +90,7 @@ namespace FilmGrainStudioPreview
                 AddColor(args,"-color_trc",transfer);
                 AddColor(args,"-colorspace",space);
                 stage.DirectArguments=SharedFrucCore.JoinArguments(args);
-                return "[Native SVP transport timeline] source_common="+Number(time.CommonOrigin)+" video_delay="+Number(time.VideoDelay)+"; Y4M video / original audio and subtitles; no remux required";
+                return "[Native "+(EchoBackendCore.IsEchoProducer(stage.PipeProducerPath)?"EchoFG":"SVP")+" transport timeline] source_common="+Number(time.CommonOrigin)+" video_delay="+Number(time.VideoDelay)+"; Y4M video / original audio and subtitles; no remux required";
             };
         }
         private static void AddColor(List<string> args,string name,string value)
