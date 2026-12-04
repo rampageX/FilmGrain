@@ -2206,7 +2206,7 @@ namespace FilmGrainStudioPreview
             strip.Items.Add(statusHardware);
             statusFfmpeg = new ToolStripStatusLabel("FFmpeg"); statusFfmpeg.ForeColor = ColorMuted;
             strip.Items.Add(statusFfmpeg);
-            BindToolStatusClicks(strip, new[] { statusFfmpeg }, () => ShowToolDetails(true), () => RefreshFfmpegDetails(true));
+            BindToolStatusClicks(strip, new[] { statusFfmpeg }, point => ShowToolDetails(true,point), () => RefreshFfmpegDetails(true));
             AddCapabilityGroup(strip, "NVENC", UiText(
                 "硬件编码：NVIDIA 显卡 + 驱动 + FFmpeg NVENC 编码器；以实际编码检查为准。UHQ 是 AV1 编码模式。",
                 "Hardware encoding: NVIDIA GPU + driver + FFmpeg NVENC encoder; verified by an encode probe. UHQ is an AV1 mode."),
@@ -2228,7 +2228,7 @@ namespace FilmGrainStudioPreview
                 nvencStatusItems[i].Margin=new Padding(2,0,2,0);
                 strip.Items.Add(nvencStatusItems[i]);
             }
-            BindToolStatusClicks(strip,nvencStatusItems,() => ShowToolDetails(false),() => BeginNvencInspection(true));
+            BindToolStatusClicks(strip,nvencStatusItems,point => ShowToolDetails(false,point),() => BeginNvencInspection(true));
             UpdateNvencStatus();
             statusCapabilities["FRUC"].Click += delegate { BeginScopedRefresh(CapabilityRefresh.Fruc); };
             statusCapabilities["SVP"].Click += delegate { BeginSvpRefresh(); };
@@ -2237,14 +2237,15 @@ namespace FilmGrainStudioPreview
             strip.Items.Add(version); return strip;
         }
 
-        private void BindToolStatusClicks(StatusStrip strip,ToolStripStatusLabel[] items,Action show,Action refresh)
+        private void BindToolStatusClicks(StatusStrip strip,ToolStripStatusLabel[] items,Action<Point> show,Action refresh)
         {
             var timer=new System.Windows.Forms.Timer {Interval=SystemInformation.DoubleClickTime+25};
-            timer.Tick+=delegate {timer.Stop();show();};
+            Point clickPoint=Point.Empty;
+            timer.Tick+=delegate {timer.Stop();show(clickPoint);};
             foreach(var item in items)
             {
                 item.DoubleClickEnabled=true;
-                item.Click+=delegate {timer.Stop();timer.Start();};
+                item.Click+=delegate {clickPoint=Cursor.Position;timer.Stop();timer.Start();};
                 item.DoubleClick+=delegate {timer.Stop();refresh();};
             }
             strip.Disposed+=delegate {timer.Dispose();};
@@ -5803,23 +5804,37 @@ namespace FilmGrainStudioPreview {
             if(update!=null)update();
         }
 
-        private void ShowToolDetails(bool ffmpeg)
+        private static Point ToolDetailsLocation(Point anchor,Size size,Rectangle area)
+        {
+            const int gap=8;
+            int maxX=Math.Max(area.Left,area.Right-size.Width);
+            int maxY=Math.Max(area.Top,area.Bottom-size.Height);
+            return new Point(Math.Max(area.Left,Math.Min(anchor.X,maxX)),
+                Math.Max(area.Top,Math.Min(anchor.Y-size.Height-gap,maxY)));
+        }
+
+        private void ShowToolDetails(bool ffmpeg,Point anchor)
         {
             var old=ffmpeg?ffmpegDetailsWindow:nvencDetailsWindow;
             if(old!=null&&!old.IsDisposed){old.Activate();return;}
             string tool=ffmpeg?"FFmpeg":"NVEncC";
             var window=new SettingsDialogForm {
                 Text=tool+UiText(" 详情"," details"),Font=UiFont(9f,FontStyle.Regular),
-                AutoScaleMode=AutoScaleMode.Dpi,ClientSize=new Size(550,ffmpeg?140:162),StartPosition=FormStartPosition.CenterParent,
+                AutoScaleMode=AutoScaleMode.Dpi,ClientSize=new Size(550,ffmpeg?184:162),StartPosition=FormStartPosition.Manual,
                 FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,ShowInTaskbar=false
             };
+            Rectangle anchorArea=Screen.FromPoint(anchor).WorkingArea;
+            window.Location=ToolDetailsLocation(anchor,window.Size,anchorArea);
+            // Position again after WinForms has scaled the form for the selected monitor.
+            window.Load+=delegate {window.Location=ToolDetailsLocation(anchor,window.Size,anchorArea);};
             var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,Padding=new Padding(14,8,14,8)};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,98));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             window.Controls.Add(grid);
             var rows=new List<ThemeLabel>();
             string[] labels=ffmpeg?new[]{UiText("稳定版路径","Stable path"),UiText("稳定版版本","Stable version"),
-                UiText("特殊版路径","Special path"),UiText("特殊版版本","Special version")}:
+                UiText("特殊版路径","Special path"),UiText("特殊版版本","Special version"),
+                UiText("显卡型号","Graphics card"),UiText("驱动版本","Driver version")}:
                 new[]{UiText("程序路径","Executable path"),UiText("版本","Version"),"FRUC","AI","TrueHDR"};
             for(int i=0;i<labels.Length;i++)
             {
@@ -5846,6 +5861,8 @@ namespace FilmGrainStudioPreview {
                     rows[1].Text=main==ffmpegDetailsMainPath?(ffmpegDetailsMainVersion??unknown):(hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.FfmpegVersion));
                     rows[2].Text=string.IsNullOrWhiteSpace(special)?missing:special;
                     rows[3].Text=special==ffmpegDetailsSpecialPath?(ffmpegDetailsSpecialVersion??unknown):unknown;
+                    rows[4].Text=hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.GpuName);
+                    rows[5].Text=hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.DriverVersion);
                 }
                 else
                 {

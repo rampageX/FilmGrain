@@ -319,9 +319,16 @@ internal static class UIStartupSmoke {
   WaitForToolStatusClick();
   window=(Form)type.GetField("ffmpegDetailsWindow",flags).GetValue(main);
   if(window==null||!window.Visible||window.Owner!=main)throw new Exception("A single click did not open the owned FFmpeg details");
-  CheckCompactToolDetails(window,4);
+  CheckCompactToolDetails(window,6);
   window.Close();
-  lines.Add("PASS FFmpeg and NVEncC status details, with double-click suppression");
+  var location=type.GetMethod("ToolDetailsLocation",flags);
+  var area=new Rectangle(-1920,0,1920,1040);
+  var size=new Size(550,200);
+  var inside=(Point)location.Invoke(null,new object[]{new Point(-840,1000),size,area});
+  var edge=(Point)location.Invoke(null,new object[]{new Point(-10,20),size,area});
+  if(inside!=new Point(-840,792)||edge!=new Point(-550,0))
+   throw new Exception("Tool details must open above the click and stay inside their monitor");
+  lines.Add("PASS FFmpeg and NVEncC status details, with double-click suppression and anchored placement");
  }
  private static void CheckCompactToolDetails(Form window,int rows)
  {

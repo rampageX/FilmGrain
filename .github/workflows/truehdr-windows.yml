@@ -186,12 +186,12 @@ jobs:
             & $out $exe
             if ($LASTEXITCODE -ne 0) { throw ('Audit failed: ' + $audit) }
           }
-          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_N4Q7.exe'
+          Copy-Item -LiteralPath $exe -Destination 'FilmGrain_Studio_P8R3.exe'
 
-      - name: Upload N4Q7 single EXE
+      - name: Upload P8R3 single EXE
         if: github.ref_name == 'test/v5.2.1-small-fixes'
         uses: actions/upload-artifact@v4
         with:
-          name: FilmGrain_Studio_N4Q7
-          path: FilmGrain_Studio_N4Q7.exe
+          name: FilmGrain_Studio_P8R3
+          path: FilmGrain_Studio_P8R3.exe
           if-no-files-found: error
