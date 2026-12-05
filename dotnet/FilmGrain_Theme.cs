@@ -713,15 +713,23 @@ namespace FilmGrainStudioPreview
         internal static Size Measure(Graphics graphics,string text,Font font,int screenWidth)
         {
             int width=Math.Max(120,Math.Min((int)(520*graphics.DpiX/96f),screenWidth-32));
-            SizeF size=graphics.MeasureString(text??"",font,width-24,StringFormat.GenericDefault);
-            return new Size(size.Height>font.Height*1.5?width:Math.Min(width,(int)Math.Ceiling(size.Width)+26),(int)Math.Ceiling(size.Height)+20);
+            var state=graphics.Save();
+            try {
+                graphics.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                SizeF size=graphics.MeasureString(text??"",font,width-24,StringFormat.GenericDefault);
+                return new Size(size.Height>font.Height*1.5?width:Math.Min(width,(int)Math.Ceiling(size.Width)+26),(int)Math.Ceiling(size.Height)+20);
+            } finally {graphics.Restore(state);}
         }
         internal static void Render(Graphics graphics,Rectangle bounds,string text,Font font,bool dark)
         {
             using(var brush=new SolidBrush(dark?UiTheme.Surface:SystemColors.Info))graphics.FillRectangle(brush,bounds);
             using(var pen=new Pen(dark?UiTheme.Border:SystemColors.InfoText))graphics.DrawRectangle(pen,bounds.X,bounds.Y,Math.Max(0,bounds.Width-1),Math.Max(0,bounds.Height-1));
-            using(var brush=new SolidBrush(dark?UiTheme.TextColor:SystemColors.InfoText))
-                graphics.DrawString(text??"",font,brush,new RectangleF(bounds.X+12,bounds.Y+9,Math.Max(1,bounds.Width-24),Math.Max(1,bounds.Height-18)),StringFormat.GenericDefault);
+            // The popup DC can default to unsmoothed text. Use the same opaque
+            // antialiased text path as the dark labels, buttons and combos.
+            ThemeDrawing.DrawNativeText(graphics,text??"",font,
+                new Rectangle(bounds.X+12,bounds.Y+9,Math.Max(1,bounds.Width-24),Math.Max(1,bounds.Height-18)),
+                dark?UiTheme.TextColor:SystemColors.InfoText,dark?UiTheme.Surface:SystemColors.Info,
+                TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
         }
         internal ThemeToolTip()
         {

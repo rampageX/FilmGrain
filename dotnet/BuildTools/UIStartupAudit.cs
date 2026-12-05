@@ -122,6 +122,7 @@ internal static class UIStartupSmoke {
    lines.Add("PASS actual main window show / first paint");
    CheckCompactViewport(form,type,flags,lines);
    CheckCompactRestore(form,type,flags,lines);
+   CheckCompactTooltip(type.Assembly,lines);
    using(var graphics=form.CreateGraphics())lines.Add("Observed DPI: "+graphics.DpiX+" x "+graphics.DpiY+"; no simulated DPI coverage claimed");
    foreach(string theme in new[]{"LIGHT","DARK"}){
     type.GetField("selectedThemeMode",flags).SetValue(form,theme);
@@ -519,6 +520,34 @@ internal static class UIStartupSmoke {
  }
  [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
  private static extern int CompactWindowStyle(IntPtr hwnd,int index);
+ private static void CheckCompactTooltip(Assembly asm,List<string> lines){
+  var renderer=asm.GetType("FilmGrainStudioPreview.ThemeToolTip",true);
+  var render=renderer.GetMethod("Render",BindingFlags.Static|BindingFlags.NonPublic);
+  var measure=renderer.GetMethod("Measure",BindingFlags.Static|BindingFlags.NonPublic);
+  foreach(bool dark in new[]{false,true}){
+   using(var bitmap=new Bitmap(460,100,PixelFormat.Format24bppRgb))
+   using(var graphics=Graphics.FromImage(bitmap))
+   using(var font=new Font("Segoe UI",9f)){
+    graphics.TextRenderingHint=System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
+    const string sample="Tooltip antialias / AV1 HDR 59.94 fps\nSecond line";
+    Size size=(Size)measure.Invoke(null,new object[]{graphics,sample,font,800});
+    Rectangle bounds=new Rectangle(Point.Empty,size);
+    if(bounds.Width>bitmap.Width||bounds.Height>bitmap.Height)throw new Exception("Tooltip fixture bounds exceed bitmap");
+    render.Invoke(null,new object[]{graphics,bounds,sample,font,dark});
+    int bg=bitmap.GetPixel(5,5).ToArgb();
+    int ink=(dark?Color.FromArgb(221,221,221):SystemColors.InfoText).ToArgb();
+    int antialiased=0;
+    for(int yy=9;yy<bounds.Bottom-9;yy++)for(int xx=12;xx<bounds.Right-12;xx++){
+     int value=bitmap.GetPixel(xx,yy).ToArgb();if(value!=bg&&value!=ink)antialiased++;
+    }
+    if(antialiased<20)throw new Exception("Tooltip has no antialiased glyph edge pixels");
+    if(graphics.TextRenderingHint!=System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit)
+     throw new Exception("Tooltip renderer changed caller graphics state");
+    bitmap.Save(Path.Combine(visualDirectory,"COMPACT_tooltip_"+(dark?"dark":"light")+".png"),ImageFormat.Png);
+    lines.Add("PASS "+(dark?"dark":"light")+" tooltip antialiased text pixels="+antialiased);
+   }
+  }
+ }
  private static void CheckCompactRestore(Form form,Type type,BindingFlags flags,List<string> lines){
   var startup=type.GetField("composeStartupFrame",flags);
   var restore=type.GetField("composeRestoreFrame",flags);
@@ -530,19 +559,37 @@ internal static class UIStartupSmoke {
   var fileList=(ListView)type.GetField("listFiles",flags).GetValue(form);
   IntPtr fileHandle=fileList.Handle, timelineHandle=timeline.Handle;
   var previous=form.WindowState;
+  Size previousSize=form.Size;
+  var layout=(TableLayoutPanel)form.Controls.Find("COMPACT_MAIN_LAYOUT",true)[0];
+  Control root=form.Controls.Cast<Control>().First(c=>c is TableLayoutPanel);
+  var frozen=type.GetField("compactLayoutFrozen",flags);
   try{
-   for(int pass=0;pass<2;pass++){
-    form.WindowState=pass==0?FormWindowState.Normal:FormWindowState.Maximized;
+   for(int pass=0;pass<3;pass++){
+    form.WindowState=pass==1?FormWindowState.Maximized:FormWindowState.Normal;
+    if(pass==2)form.Size=new Size(Math.Max(form.MinimumSize.Width,1420*form.DeviceDpi/96),Math.Max(form.MinimumSize.Height,900*form.DeviceDpi/96));
+    Application.DoEvents();
+    Rectangle layoutBefore=layout.Bounds,rootBefore=root.Bounds;
+    int columns=layout.ColumnCount;
+    if(pass==2&&columns!=3)throw new Exception("Wide restore fixture did not enter three-column mode");
+    int changed=0;
+    EventHandler watch=delegate{if(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns)changed++;};
+    layout.SizeChanged+=watch;layout.LocationChanged+=watch;
+    try{
     form.WindowState=FormWindowState.Minimized;Application.DoEvents();
+    if(!(bool)frozen.GetValue(form)||root.Bounds!=rootBefore||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||changed!=0)
+     throw new Exception("Minimization resized the retained layout or changed column mode");
     if(!(bool)restore.GetValue(form)||(CompactWindowStyle(form.Handle,-20)&0x02000000)==0)
      throw new Exception("Restore composition was not armed during minimization");
-    form.WindowState=pass==0?FormWindowState.Normal:FormWindowState.Maximized;
+    form.WindowState=pass==1?FormWindowState.Maximized:FormWindowState.Normal;
     Application.DoEvents();form.Update();Application.DoEvents();
+    if((bool)frozen.GetValue(form)||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||changed!=0)
+     throw new Exception("Same-size restore changed layout bounds or column mode");
     if((bool)restore.GetValue(form)||(CompactWindowStyle(form.Handle,-20)&0x02000000)!=0)
      throw new Exception("Restore composition was not released after first frame");
     if(form.Handle!=mainHandle||timeline.Handle!=timelineHandle||fileList.Handle!=fileHandle)
      throw new Exception("Restore recreated native handles");
     Capture(form,"COMPACT_restored_"+pass);
+    }finally{layout.SizeChanged-=watch;layout.LocationChanged-=watch;}
    }
    int initialCount=timeline.Items.Count;
    try{
@@ -555,8 +602,8 @@ internal static class UIStartupSmoke {
      throw new Exception("Immersive timeline cannot reveal latest row");
     Capture(form,"COMPACT_immersive_timeline");
    }finally{while(timeline.Items.Count>initialCount)timeline.Items.RemoveAt(timeline.Items.Count-1);}
-   lines.Add("PASS minimize/normal and minimize/maximized composition lifecycle, native handles preserved, immersive timeline latest row visible without bars");
-  }finally{form.WindowState=previous;Application.DoEvents();}
+   lines.Add("PASS minimize/normal, minimize/maximized and wide restore preserve root/layout bounds, column mode and native handles; immersive timeline latest row visible without bars");
+  }finally{form.WindowState=FormWindowState.Normal;form.Size=previousSize;form.WindowState=previous;Application.DoEvents();}
  }
  private static void CheckCompactViewport(Form form,Type type,BindingFlags flags,List<string> lines){
   var viewport=(Panel)form.Controls.Find("COMPACT_MAIN_VIEWPORT",true)[0];

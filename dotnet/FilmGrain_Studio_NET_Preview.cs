@@ -211,14 +211,50 @@ namespace FilmGrainStudioPreview
         // Compose first startup and the first frame after minimizing. Leave
         // steady-state encoding and animated resource monitors uncomposited.
         private bool composeStartupFrame=true;
-        private bool composeRestoreFrame, restoreFrameQueued;
+        private bool composeRestoreFrame, restoreFrameQueued, compactLayoutFrozen;
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr window);
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct CompactWindowPosition
+        {
+            internal IntPtr Window, InsertAfter;
+            internal int X,Y,Width,Height;
+            internal uint Flags;
+        }
+        private bool CompactUsableClientSize
+        {
+            get {return ClientSize.Width>=Math.Max(1,MinimumSize.Width/2)&&ClientSize.Height>=Math.Max(1,MinimumSize.Height/2);}
+        }
+        private void FreezeCompactLayout()
+        {
+            if(compactLayoutFrozen||IsDisposed||Disposing||!IsHandleCreated)return;
+            compactLayoutFrozen=true;
+            // The root is the only docked child. Keep its last useful size,
+            // rather than letting a minimized icon resize the whole hierarchy.
+            SuspendLayout();
+        }
+        private void ThawCompactLayout()
+        {
+            if(!compactLayoutFrozen)return;
+            compactLayoutFrozen=false;
+            ResumeLayout(true);
+        }
+        protected override void OnResize(EventArgs e)
+        {
+            // WinForms may raise Resize from WM_WINDOWPOSCHANGED before WM_SIZE.
+            if(IsHandleCreated&&(IsIconic(Handle)||WindowState==FormWindowState.Minimized||!CompactUsableClientSize))
+                FreezeCompactLayout();
+            base.OnResize(e);
+        }
         protected override CreateParams CreateParams
         {
             get {var cp=base.CreateParams;if(composeStartupFrame||composeRestoreFrame)cp.ExStyle|=0x02000000;return cp;}
         }
         private void ArmRestoreComposition()
         {
-            if(composeRestoreFrame||IsDisposed||Disposing||!IsHandleCreated)return;
+            if(IsDisposed||Disposing||!IsHandleCreated)return;
+            FreezeCompactLayout();
+            if(composeRestoreFrame)return;
             composeRestoreFrame=true;
             UpdateStyles();
         }
@@ -229,12 +265,15 @@ namespace FilmGrainStudioPreview
             try {
                 BeginInvoke(new Action(delegate {
                     restoreFrameQueued=false;
-                    if(IsDisposed||Disposing||!IsHandleCreated||WindowState==FormWindowState.Minimized)return;
-                    // All resize/layout and queued child repairs precede this
-                    // composed paint. Do not recreate any child or main HWND.
-                    ScrollLogToEnd();
-                    try { Refresh(); }
-                    finally {composeRestoreFrame=false;UpdateStyles();}
+                    if(IsDisposed||Disposing||!IsHandleCreated||IsIconic(Handle)||WindowState==FormWindowState.Minimized||!CompactUsableClientSize)return;
+                    // Finish the native restore transaction first. The root
+                    // gets the final client size once, never the icon size.
+                    try {
+                        ThawCompactLayout();
+                        ScrollLogToEnd();
+                        Invalidate(true);
+                        Update();
+                    } finally {composeRestoreFrame=false;UpdateStyles();}
                 }));
             } catch(InvalidOperationException) {restoreFrameQueued=false;}
         }
@@ -274,16 +313,27 @@ namespace FilmGrainStudioPreview
                 using(var brush=new SolidBrush(BackColor))graphics.FillRectangle(brush,ClientRectangle);
                 m.Result=new IntPtr(1);return;
             }
-            // WM_SIZE/SIZE_MINIMIZED arrives before the next restore, including
-            // programmatic ShowWindow and taskbar restore to a maximized window.
+            // Freeze before native WINDOWPOS processing, which can resize
+            // WinForms controls before the later WM_SIZE notification.
             int sizeKind=m.Msg==0x0005?m.WParam.ToInt32():-1;
+            if(m.Msg==0x0046||m.Msg==0x0047) {
+                bool iconic=IsIconic(m.HWnd);
+                bool iconSize=false;
+                if(m.LParam!=IntPtr.Zero) {
+                    var p=(CompactWindowPosition)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam,typeof(CompactWindowPosition));
+                    iconSize=(p.Flags&1)==0&&(p.Width<Math.Max(1,MinimumSize.Width/2)||p.Height<Math.Max(1,MinimumSize.Height/2));
+                }
+                if(iconic||iconSize)ArmRestoreComposition();
+            }
             if(sizeKind==1)ArmRestoreComposition();
-            if(m.Msg==0x0112&&WindowState==FormWindowState.Minimized) {
+            if(m.Msg==0x0112) {
                 long command=m.WParam.ToInt64()&0xfff0;
-                if(command==0xf120||command==0xf030)ArmRestoreComposition();
+                if(command==0xf020||((command==0xf120||command==0xf030)&&WindowState==FormWindowState.Minimized))ArmRestoreComposition();
             }
             base.WndProc(ref m);
-            if(sizeKind==0||sizeKind==2)QueueRestoreCompositionEnd();
+            if(sizeKind==0||sizeKind==2||m.Msg==0x0047) {
+                if(!IsIconic(m.HWnd)&&CompactUsableClientSize)QueueRestoreCompositionEnd();
+            }
             if(taskbarCreatedMessage!=0&&(uint)m.Msg==taskbarCreatedMessage) {
                 ReleaseTaskbarProgress();
                 taskbarReady=true;
@@ -294,6 +344,7 @@ namespace FilmGrainStudioPreview
         {
             taskbarReady=false;
             composeRestoreFrame=false;restoreFrameQueued=false;
+            if(compactLayoutFrozen){compactLayoutFrozen=false;ResumeLayout(false);}
             ReleaseTaskbarProgress();
             base.OnHandleDestroyed(e);
         }
@@ -864,7 +915,8 @@ namespace FilmGrainStudioPreview
             bool? narrowMode = null;
             int layoutDpi = 0;
             viewport.Layout += delegate {
-                if (arranging || viewport.Width <= 0) return;
+                if (arranging || compactLayoutFrozen || WindowState==FormWindowState.Minimized ||
+                    viewport.Width<Math.Max(1,MinimumSize.Width/2) || viewport.Height<=0) return;
                 arranging = true;
                 try {
                     int dpi = viewport.DeviceDpi;
