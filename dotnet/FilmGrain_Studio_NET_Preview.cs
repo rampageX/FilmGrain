@@ -248,9 +248,17 @@ namespace FilmGrainStudioPreview
         protected override void OnResize(EventArgs e)
         {
             // WinForms may raise Resize from WM_WINDOWPOSCHANGED before WM_SIZE.
-            if(IsHandleCreated&&(IsIconic(Handle)||WindowState==FormWindowState.Minimized||!CompactUsableClientSize))
+            if(IsHandleCreated&&(IsIconic(Handle)||!CompactUsableClientSize))
                 FreezeCompactLayout();
             base.OnResize(e);
+            if(IsHandleCreated&&!IsIconic(Handle)&&CompactUsableClientSize)
+                QueueRestoreCompositionEnd();
+        }
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if(IsHandleCreated&&!IsIconic(Handle)&&CompactUsableClientSize)
+                QueueRestoreCompositionEnd();
         }
         protected override CreateParams CreateParams
         {
@@ -266,12 +274,14 @@ namespace FilmGrainStudioPreview
         }
         private void QueueRestoreCompositionEnd()
         {
-            if(!composeRestoreFrame||restoreFrameQueued||!IsHandleCreated||IsDisposed||Disposing)return;
+            if((!composeRestoreFrame&&!compactLayoutFrozen)||restoreFrameQueued||!IsHandleCreated||IsDisposed||Disposing)return;
             restoreFrameQueued=true;
             try {
                 BeginInvoke(new Action(delegate {
                     restoreFrameQueued=false;
-                    if(IsDisposed||Disposing||!IsHandleCreated||IsIconic(Handle)||WindowState==FormWindowState.Minimized||!CompactUsableClientSize)return;
+                    // Managed Form.WindowState can lag native ShowWindow/WM_SIZE
+                    // during programmatic and taskbar restoration.
+                    if(IsDisposed||Disposing||!IsHandleCreated||IsIconic(Handle)||!CompactUsableClientSize)return;
                     // Finish the native restore transaction first. The root
                     // gets the final client size once, never the icon size.
                     try {
@@ -279,7 +289,9 @@ namespace FilmGrainStudioPreview
                         ScrollLogToEnd();
                         Invalidate(true);
                         Update();
-                    } finally {composeRestoreFrame=false;UpdateStyles();}
+                    } finally {
+                        if(composeRestoreFrame){composeRestoreFrame=false;UpdateStyles();}
+                    }
                 }));
             } catch(InvalidOperationException) {restoreFrameQueued=false;}
         }
@@ -921,7 +933,7 @@ namespace FilmGrainStudioPreview
             bool? narrowMode = null;
             int layoutDpi = 0;
             viewport.Layout += delegate {
-                if (arranging || compactLayoutFrozen || WindowState==FormWindowState.Minimized ||
+                if (arranging || compactLayoutFrozen || (IsHandleCreated&&IsIconic(Handle)) ||
                     viewport.Width<Math.Max(1,MinimumSize.Width/2) || viewport.Height<=0) return;
                 arranging = true;
                 try {

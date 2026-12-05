@@ -566,6 +566,7 @@ internal static class UIStartupSmoke {
   try{
    for(int pass=0;pass<3;pass++){
     form.WindowState=pass==1?FormWindowState.Maximized:FormWindowState.Normal;
+    if(pass==0)form.Size=new Size(Math.Max(form.MinimumSize.Width,1000*form.DeviceDpi/96),Math.Max(form.MinimumSize.Height,740*form.DeviceDpi/96));
     if(pass==2)form.Size=new Size(Math.Max(form.MinimumSize.Width,1420*form.DeviceDpi/96),Math.Max(form.MinimumSize.Height,900*form.DeviceDpi/96));
     Application.DoEvents();
     Rectangle layoutBefore=layout.Bounds,rootBefore=root.Bounds;
@@ -589,11 +590,18 @@ internal static class UIStartupSmoke {
      throw new Exception("Restore composition was not armed during minimization");
     form.WindowState=pass==1?FormWindowState.Maximized:FormWindowState.Normal;
     Application.DoEvents();form.Update();Application.DoEvents();
-    if((bool)frozen.GetValue(form)||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||changed!=0)
-     throw new Exception("Same-size restore changed layout bounds or column mode: pass="+pass+
-      " frozen="+frozen.GetValue(form)+" client="+clientBefore+" -> "+form.ClientSize+
+    bool sameClient=clientBefore==form.ClientSize;
+    var viewport=(Panel)layout.Parent;
+    int finalColumns=viewport.Width<1300*viewport.DeviceDpi/96?2:3;
+    if((bool)frozen.GetValue(form)||root.Bounds!=form.ClientRectangle||
+       layout.ColumnCount!=finalColumns||(sameClient&&(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||changed!=0)))
+     throw new Exception("Restore did not settle at the final client geometry: pass="+pass+
+      " frozen="+frozen.GetValue(form)+" queued="+type.GetField("restoreFrameQueued",flags).GetValue(form)+
+      " managedState="+form.WindowState+" client="+clientBefore+" -> "+form.ClientSize+
       " root="+rootBefore+" -> "+root.Bounds+" layout="+layoutBefore+" -> "+layout.Bounds+
       " columns="+columns+" -> "+layout.ColumnCount+" transitions="+string.Join(" | ",transitions));
+    if(!sameClient)lines.Add("Native restore changed client size; final layout verified: "+clientBefore+" -> "+form.ClientSize);
+    else lines.Add("Same-size restore retained layout: "+layout.Bounds+" columns="+columns);
     if((bool)restore.GetValue(form)||(CompactWindowStyle(form.Handle,-20)&0x02000000)!=0)
      throw new Exception("Restore composition was not released after first frame");
     if(form.Handle!=mainHandle||timeline.Handle!=timelineHandle||fileList.Handle!=fileHandle)
