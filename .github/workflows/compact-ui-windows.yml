@@ -93,6 +93,26 @@ jobs:
           if (-not $?) { throw 'AV1 production contract failed.' }
           & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe $exe -SelfTest
           if (-not $?) { throw 'Runtime adapter self-test failed.' }
+      - name: Verify GPU border snapshot export with D3D11 WARP
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $preview = Join-Path $env:FGS_COMPACT_RUNTIME 'GpuAdvancedPreview\fgs_gpu_preview.exe'
+          $snapshot = Join-Path $env:RUNNER_TEMP 'FGS_Border_Snapshot_Audit.bmp'
+          & $preview --audit-border-snapshot $snapshot
+          if ($LASTEXITCODE -ne 0) { throw 'Native border snapshot failed.' }
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap($snapshot)
+          try {
+            if ($bmp.Width -ne 270 -or $bmp.Height -ne 270) { throw 'Wrong snapshot aspect ratio.' }
+            $edge = $bmp.GetPixel(0,0)
+            $center = $bmp.GetPixel(135,135)
+            if ($edge.R -gt 24 -or $edge.G -gt 24 -or $edge.B -gt 24 -or $center.R -lt 120 -or $center.G -lt 120 -or $center.B -lt 120) {
+              throw 'Snapshot pixels do not contain the actual border and source.'
+            }
+          } finally { $bmp.Dispose() }
+          Copy-Item -LiteralPath $snapshot -Destination 'dotnet\BuildTools\UiAudit\BorderSnapshot_WARP.bmp'
+          Write-Host 'PASS actual composited GPU snapshot, BMP dimensions and pixel content.'
       - name: Upload UI audit evidence
         if: always()
         uses: actions/upload-artifact@v4

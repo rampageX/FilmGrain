@@ -592,7 +592,23 @@ internal static class UIStartupSmoke {
    save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_STATIC"});
    update.Invoke(form,null);
    if(picture.Image==null)throw new Exception("Compact border thumbnail failed to reload");
-   lines.Add("PASS single Compact technology header; real border thumbnail, style changes, weave reuse and clear");
+   var install=type.GetMethod("InstallCompactBorderSnapshot",flags);
+   var snapshotKey=type.GetField("compactBorderSnapshotKey",flags);
+   string video=(string)type.GetMethod("GetPreviewVideoPath",flags).Invoke(form,null);
+   using(var fixture=new Bitmap(320,180))
+   using(var stream=new MemoryStream()){
+    using(var paint=Graphics.FromImage(fixture))paint.Clear(Color.CornflowerBlue);
+    fixture.Save(stream,ImageFormat.Bmp);
+    install.Invoke(form,new object[]{stream.ToArray(),video,"DARK_STATIC"});
+   }
+   if(snapshotKey.GetValue(form)==null||picture.Image.Width!=320||picture.Image.Height!=180)
+    throw new Exception("Applied video snapshot was not installed");
+   Image applied=picture.Image;update.Invoke(form,null);
+   if(picture.Image!=applied)throw new Exception("Routine refresh replaced applied snapshot");
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_WEAVE"});update.Invoke(form,null);
+   if(snapshotKey.GetValue(form)!=null||picture.Image==null||picture.Image.Width!=128)
+    throw new Exception("Changed mode retained a stale video snapshot");
+   lines.Add("PASS single Compact technology header; stock thumbnail, applied video snapshot, refresh retention, mode invalidation and clear");
   }finally{save.Invoke(config,new object[]{"FILM_BORDER_MODE",previous});codec.SelectedIndex=previousCodec;update.Invoke(form,null);}
  }
  private static void CheckCompactTooltip(Assembly asm,List<string> lines){

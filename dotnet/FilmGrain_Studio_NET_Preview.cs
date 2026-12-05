@@ -518,7 +518,7 @@ namespace FilmGrainStudioPreview
         private Button btnFilmBorder;
         private PictureBox picCompactBorder;
         private Label lblCompactBorder;
-        private string compactBorderThumbnailKey;
+        private string compactBorderThumbnailKey,compactBorderSnapshotKey;
         private readonly ToolTip lutToolTip = new ThemeToolTip();
         private readonly ToolTip sfeToolTip = new ThemeToolTip();
         private ComboBox cmbLanguage;
@@ -1020,7 +1020,8 @@ namespace FilmGrainStudioPreview
             FitFileColumns();
             listFiles.DragEnter += OnDragEnter;
             listFiles.DragDrop += OnDragDrop;
-            listFiles.SelectedIndexChanged += delegate { ClearExistingOutputNotice(); SelectFileEditor(); UpdateSelectedInfo(); UpdateNoReencodeAvailability(); };
+            listFiles.SelectedIndexChanged += delegate { ClearExistingOutputNotice(); SelectFileEditor(); UpdateSelectedInfo(); UpdateNoReencodeAvailability();
+                if(compactBorderSnapshotKey!=null)UpdateFilmBorderButton(); };
             listFiles.MouseDoubleClick += delegate(object sender,MouseEventArgs e) {
                 if(e.Button==MouseButtons.Left && listFiles.GetItemAt(e.X,e.Y)!=null)ResetSelectedQueueStatus();
             };
