@@ -410,7 +410,9 @@ namespace FilmGrainStudioPreview
         private Button btnAv1Bake;
         private Label lblStatus;
         private Label lblRunStage;
+#if !FGS_COMPACT
         private Label lblQueueElapsed;
+#endif
         private readonly object queueClockSync = new object();
         private readonly Stopwatch queueClock = new Stopwatch();
         private string queueClockStatus = "";
@@ -2552,11 +2554,11 @@ namespace FilmGrainStudioPreview
             Button clear = new ThemeButton(); clear.Text = lang.T("button.clear_log"); clear.Size = new Size(78, 24); clear.Anchor = AnchorStyles.Right;
             copy.Click += delegate { CopyFullLog(); };
             clear.Click += delegate { ClearTimelineRows(); };
+#if !FGS_COMPACT
             toolbar.ColumnStyles[1].SizeType = SizeType.Absolute; toolbar.ColumnStyles[1].Width = 280;
             lblQueueElapsed = new ThemeLabel { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = ColorMuted, AutoEllipsis = true };
             toolbar.Controls.Add(lblQueueElapsed, 1, 0);
             UpdateQueueElapsedLabel();
-#if !FGS_COMPACT
             toolbar.Controls.Add(lblRunStage, 0, 0);
 #endif
             toolbar.Controls.Add(copy, 2, 0); toolbar.Controls.Add(clear, 3, 0);
@@ -2583,7 +2585,6 @@ namespace FilmGrainStudioPreview
             toolbar.ColumnStyles[0].SizeType = SizeType.Absolute;
             toolbar.ColumnStyles[0].Width = 0;
             toolbar.Padding = Padding.Empty;
-            lblQueueElapsed.TextAlign = ContentAlignment.MiddleLeft;
             layout.Controls.Add(lblRunStage, 0, 0);
             layout.Controls.Add(toolbar, 2, 0);
 #else
@@ -2617,6 +2618,7 @@ namespace FilmGrainStudioPreview
             layout.Controls.Add(encodingMonitor, 1, 0);
             layout.SetRowSpan(encodingMonitor, 2);
             layout.Controls.Add(encodingMonitor.BitrateChart, 2, 1);
+            UpdateQueueElapsedLabel();
 #else
             TableLayoutPanel monitorSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
             monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -4192,12 +4194,20 @@ namespace FilmGrainStudioPreview
 
         private void UpdateQueueElapsedLabel()
         {
+#if FGS_COMPACT
+            if (encodingMonitor == null) return;
+#else
             if (lblQueueElapsed == null) return;
+#endif
             TimeSpan elapsed; string status;
             lock (queueClockSync) { elapsed = queueClock.Elapsed; status = queueClockStatus; }
             string text = UiText("全队列耗时 ", "Queue elapsed ") + FormatTaskElapsed(elapsed).Split('.')[0];
             if (!string.IsNullOrEmpty(status)) text += " · " + status;
+#if FGS_COMPACT
+            encodingMonitor.SetQueueElapsed(text);
+#else
             if (lblQueueElapsed.Text != text) lblQueueElapsed.Text = text;
+#endif
         }
 
         private void StartBridgeExecution()
@@ -6146,7 +6156,15 @@ namespace FilmGrainStudioPreview
         private readonly Stopwatch clock = new Stopwatch();
         private DateTime lastRefresh = DateTime.MinValue;
 #if FGS_COMPACT
+        private string queueElapsedText = "";
         internal Control BitrateChart { get; private set; }
+
+        internal void SetQueueElapsed(string text)
+        {
+            if (queueElapsedText == text) return;
+            queueElapsedText = text;
+            Invalidate();
+        }
 
         private sealed class BitrateChartSurface : Control
         {
@@ -6266,7 +6284,7 @@ namespace FilmGrainStudioPreview
                             g.DrawString(t,Font,b,new RectangleF(px(8),y,Math.Max(1,w-px(16)),textHeight),f);
                     };
                     int top = Math.Max(0, (px(32) - textHeight) / 2);
-                    int gap = Math.Max(textHeight, Math.Min(px(21), (h - top - textHeight - px(4)) / 6));
+                    int gap = Math.Max(textHeight, Math.Min(px(21), (h - top - textHeight - px(4)) / 7));
                     string reportedQ = T("反馈 Q ", "Reported Q ") + q;
                     line(config.Length == 0 ? reportedQ : reportedQ + "   " + config, top, accent);
 #else
@@ -6283,6 +6301,9 @@ namespace FilmGrainStudioPreview
                     line(T("区间 ", "Interval ")+Rate(current)+"   "+T("平均 ", "Average ")+Rate(average),top+4*gap,accent);
                     line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+T("编码输出 ", "Encoded ")+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
                     line(T("位置 ", "Position ")+position,top+6*gap,muted);
+#if FGS_COMPACT
+                    line(queueElapsedText, top + 7 * gap, muted);
+#endif
 #if !FGS_COMPACT
                     Rectangle plot=new Rectangle(half+8,25,Math.Max(1,w-half-18),Math.Max(12,h-36));
                     if(h>70 && w>180) {
