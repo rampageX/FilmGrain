@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.07
+v5.2.08
 Supersedes:
-v5.2.05
+v5.2.07
 
 GitHub Release asset:
-FilmGrain_Studio_v5.2.06_Stable.zip
+FilmGrain_Studio_v5.2.08_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.2.06_Source.zip
+FilmGrain_Studio_v5.2.08_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -50,3 +50,5 @@ Formal rebuild from accepted production plus release metadata and LF-only text n
 v5.2.05 accepted production: J7V4 acbd39d49d02aabaaed855f0412cd55a2a2de256 (Windows CI 47409005289) and M4T8 ff250dba7a5591d01e0db37a957130e86aa9cb61 (Windows CI 47414880126), with L7P2 test wrapper fix 9913a8fb81bb0b7c5ce90df5bf1ec4aac6086fd8. All four preview cases and three production EOF cases accepted on RTX 4080. See Route Liberation TODO for the evidence and exact scope.
 
 v5.2.06 accepted production: user approved FilmGrain_Studio_OutputFix_K7M4.exe (SHA256 c8e21a54cb7908a87cdc934813b2aafe8df842f69e4008820c8a6fbaf8885e1c). Output collision and late cancellation fixes, permanent release gates, and project documentation cleanup. This development and acceptance round is closed.
+
+v5.2.08 accepted Compact UI candidate: N8R2, 6eae641ff54853aceef857653adc8b94cd1c0008; Windows CI 47525615550 and user visual acceptance.
