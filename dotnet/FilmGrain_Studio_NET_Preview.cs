@@ -2534,6 +2534,12 @@ namespace FilmGrainStudioPreview
 
             TableLayoutPanel layout = new TableLayoutPanel(); layout.Dock = DockStyle.Fill; layout.RowCount = 2; layout.ColumnCount = 1;
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+#if FGS_COMPACT
+            layout.ColumnCount = 3;
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 480));
+#endif
             box.Controls.Add(layout);
 
             TableLayoutPanel toolbar = new TableLayoutPanel(); toolbar.Dock = DockStyle.Fill; toolbar.ColumnCount = 6; toolbar.RowCount = 1; toolbar.Margin = Padding.Empty; toolbar.Padding = new Padding(3, 0, 0, 0);
@@ -2550,7 +2556,10 @@ namespace FilmGrainStudioPreview
             lblQueueElapsed = new ThemeLabel { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = ColorMuted, AutoEllipsis = true };
             toolbar.Controls.Add(lblQueueElapsed, 1, 0);
             UpdateQueueElapsedLabel();
-            toolbar.Controls.Add(lblRunStage, 0, 0); toolbar.Controls.Add(copy, 2, 0); toolbar.Controls.Add(clear, 3, 0);
+#if !FGS_COMPACT
+            toolbar.Controls.Add(lblRunStage, 0, 0);
+#endif
+            toolbar.Controls.Add(copy, 2, 0); toolbar.Controls.Add(clear, 3, 0);
             Button openLog = new ThemeButton(); openLog.Text = UiText("完整日志", "Full log"); openLog.Size = new Size(88, 24);
             Button openFolder = new ThemeButton(); openFolder.Text = UiText("日志目录", "Log folder"); openFolder.Size = new Size(88, 24);
             foreach (Button button in new Button[] { copy, clear, openLog, openFolder })
@@ -2568,7 +2577,18 @@ namespace FilmGrainStudioPreview
             openFolder.ContextMenuStrip = logFolderMenu;
             lutToolTip.SetToolTip(openFolder, UiText("右键：清空日志目录。", "Right-click: clear the log folder."));
             toolbar.Controls.Add(openLog, 4, 0); toolbar.Controls.Add(openFolder, 5, 0);
+#if FGS_COMPACT
+            toolbar.ColumnStyles[1].SizeType = SizeType.Percent;
+            toolbar.ColumnStyles[1].Width = 100;
+            toolbar.ColumnStyles[0].SizeType = SizeType.Absolute;
+            toolbar.ColumnStyles[0].Width = 0;
+            toolbar.Padding = Padding.Empty;
+            lblQueueElapsed.TextAlign = ContentAlignment.MiddleLeft;
+            layout.Controls.Add(lblRunStage, 0, 0);
+            layout.Controls.Add(toolbar, 2, 0);
+#else
             layout.Controls.Add(toolbar, 0, 0);
+#endif
 
             log = new ThemeListView { Dock=DockStyle.Fill, View=View.Details, HeaderStyle=ColumnHeaderStyle.None,
 #if FGS_COMPACT
@@ -2590,20 +2610,21 @@ namespace FilmGrainStudioPreview
             AppendLog("[Full log] " + fullLog.FilePath + Environment.NewLine);
             AddTimelineRow(UiText("等待任务 · 完整日志可通过上方按钮查看","Waiting for task · Full log is available above"),ColorMuted);
             CheckTimelineLogError();
-            TableLayoutPanel monitorSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-#if FGS_COMPACT
-            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 37.5f));
-            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62.5f));
-#else
-            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-#endif
-            monitorSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             encodingMonitor = new EncodingMonitorPanel(lang.Code == "zh" || lang.Code.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
             encodingMonitor.Dock = DockStyle.Fill;
+#if FGS_COMPACT
+            layout.Controls.Add(log, 0, 1);
+            layout.Controls.Add(encodingMonitor, 1, 0);
+            layout.SetRowSpan(encodingMonitor, 2);
+            layout.Controls.Add(encodingMonitor.BitrateChart, 2, 1);
+#else
+            TableLayoutPanel monitorSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            monitorSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             monitorSplit.Controls.Add(log, 0, 0); monitorSplit.Controls.Add(encodingMonitor, 1, 0);
             layout.Controls.Add(monitorSplit, 0, 1);
-            // Flow is painted in the monitor text column; keep the log at full height.
+#endif
             return box;
         }
 
@@ -6124,12 +6145,25 @@ namespace FilmGrainStudioPreview
         private bool running, tracking, copyOnly, dirty = true;
         private readonly Stopwatch clock = new Stopwatch();
         private DateTime lastRefresh = DateTime.MinValue;
+#if FGS_COMPACT
+        internal Control BitrateChart { get; private set; }
+
+        private sealed class BitrateChartSurface : Control
+        {
+            internal BitrateChartSurface()
+            {
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.ResizeRedraw, true);
+            }
+        }
+#endif
         public EncodingMonitorPanel(bool zh)
         {
             chinese = zh; DoubleBuffered = true; BackColor = Color.FromArgb(28,30,34);
 #if FGS_COMPACT
-            // Both the plot origin and its border move when the monitor changes size.
             SetStyle(ControlStyles.ResizeRedraw, true);
+            BitrateChart = new BitrateChartSurface { Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 0) };
+            BitrateChart.Paint += PaintCompactBitrateChart;
 #endif
             ForeColor = Color.Gainsboro; Font = new Font("Segoe UI", 9f);
             Margin = new Padding(6,0,0,0); stage = T("等待任务", "Waiting for task");
@@ -6201,6 +6235,9 @@ namespace FilmGrainStudioPreview
             if((DateTime.UtcNow-lastRefresh).TotalMilliseconds<500)return;
             lock(gate) {if(!dirty && !running)return;dirty=false;}
             lastRefresh=DateTime.UtcNow;Invalidate();
+#if FGS_COMPACT
+            BitrateChart.Invalidate();
+#endif
         }
         private static string Rate(double value) {return value<0 ? "—" : (value/1000).ToString("0.00",CultureInfo.InvariantCulture)+" Mbps";}
         protected override void OnPaint(PaintEventArgs e)
@@ -6211,29 +6248,34 @@ namespace FilmGrainStudioPreview
                 Graphics g=e.Graphics; int w=ClientSize.Width, h=ClientSize.Height;
                 g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 Func<int,int> px=value=>(int)Math.Round(value*g.DpiX/96.0);
-                int half=w/2+px(24), textHeight=Math.Max(Font.Height+1,(int)Math.Ceiling(Font.GetHeight(g))+1);
+                int textHeight=Math.Max(Font.Height+1,(int)Math.Ceiling(Font.GetHeight(g))+1);
 #else
                 Graphics g=e.Graphics; int w=ClientSize.Width, h=ClientSize.Height; int half=w/2+35;
 #endif
                 using(Brush muted=new SolidBrush(Color.FromArgb(151,159,168)))
                 using(Brush accent=new SolidBrush(Color.FromArgb(91,200,132)))
                 using(Brush text=new SolidBrush(ForeColor))
+#if !FGS_COMPACT
                 using(Pen border=new Pen(Color.FromArgb(57,62,68)))
-                using(Pen curve=new Pen(Color.FromArgb(91,200,132),1.5f)) {
+                using(Pen curve=new Pen(Color.FromArgb(91,200,132),1.5f))
+#endif
+                {
                     Action<string,int,Brush> line=delegate(string t,int y,Brush b) {
                         using(StringFormat f=new StringFormat {Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
 #if FGS_COMPACT
-                            g.DrawString(t,Font,b,new RectangleF(px(8),y,Math.Max(1,half-px(16)),textHeight),f);
+                            g.DrawString(t,Font,b,new RectangleF(px(8),y,Math.Max(1,w-px(16)),textHeight),f);
                     };
-                    int gap = Math.Max(textHeight, Math.Min(px(21), (h - px(8) - textHeight) / 6));
-                    int top = Math.Max(px(2), (h - (6 * gap + textHeight)) / 2);
+                    int top = Math.Max(0, (px(32) - textHeight) / 2);
+                    int gap = Math.Max(textHeight, Math.Min(px(21), (h - top - textHeight - px(4)) / 6));
+                    string reportedQ = T("反馈 Q ", "Reported Q ") + q;
+                    line(config.Length == 0 ? reportedQ : reportedQ + "   " + config, top, accent);
 #else
                             g.DrawString(t,Font,b,new RectangleF(10,y,Math.Max(1,half-18),19),f);
                     };
                     int gap = Math.Max(19, Math.Min(23, (h - 18) / 7));
                     int top = Math.Max(5, (h - (6 * gap + Font.Height)) / 2);
-#endif
                     line(config+"   "+T("反馈 Q ", "Reported Q ")+q,top,accent);
+#endif
                     line(stage,top+1*gap,muted);
                     string[] metricParts=metrics.Split(new string[]{"   ETA: "},StringSplitOptions.None);
                     line(metrics=="" ? "FPS: —   Speed: —" : metricParts[0],top+2*gap,text);
@@ -6241,39 +6283,61 @@ namespace FilmGrainStudioPreview
                     line(T("区间 ", "Interval ")+Rate(current)+"   "+T("平均 ", "Average ")+Rate(average),top+4*gap,accent);
                     line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+T("编码输出 ", "Encoded ")+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
                     line(T("位置 ", "Position ")+position,top+6*gap,muted);
-#if FGS_COMPACT
-                    Rectangle plot=new Rectangle(half+px(8),textHeight+px(6),Math.Max(1,w-half-px(18)),Math.Max(px(12),h-textHeight-px(16)));
-                    if(h>px(70) && w>px(180)) {
-                        g.DrawString(T("区间码率", "Interval bitrate"),Font,accent,half+px(8),px(2));
-                        g.DrawRectangle(border,plot);
-                        for(int i=1;i<4;i++)g.DrawLine(border,plot.Left,plot.Top+plot.Height*i/4,plot.Right,plot.Top+plot.Height*i/4);
-                        double max=1;foreach(double v in history)max=Math.Max(max,v*1.15);
-                        g.DrawString((max/1000).ToString("0.#",CultureInfo.InvariantCulture),Font,muted,plot.Left+px(4),plot.Top+px(3));
-                        g.DrawString("Mbps",Font,muted,plot.Left+px(4),plot.Bottom-Font.Height-px(3));
-#else
+#if !FGS_COMPACT
                     Rectangle plot=new Rectangle(half+8,25,Math.Max(1,w-half-18),Math.Max(12,h-36));
                     if(h>70 && w>180) {
                         g.DrawString(T("区间码率", "Interval bitrate"),Font,accent,half+8,4);
-                        g.DrawRectangle(border,plot);
-                        for(int i=1;i<4;i++)g.DrawLine(border,plot.Left,plot.Top+plot.Height*i/4,plot.Right,plot.Top+plot.Height*i/4);
-                        double max=1;foreach(double v in history)max=Math.Max(max,v*1.15);
-                        g.DrawString((max/1000).ToString("0.#",CultureInfo.InvariantCulture),Font,muted,plot.Left+4,plot.Top+3);
-                        g.DrawString("Mbps",Font,muted,plot.Left+4,plot.Bottom-Font.Height-3);
-#endif
-                        if(history.Count>1) {
-                            PointF[] points=new PointF[history.Count];
-                            for(int i=0;i<points.Length;i++)points[i]=new PointF(plot.Left+(float)i/(points.Length-1)*plot.Width,plot.Bottom-(float)(history[i]/max)*plot.Height);
-                            g.DrawLines(curve,points);
-                        } else {
-                            using(StringFormat f=new StringFormat {Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
-#if FGS_COMPACT
-                                g.DrawString(T("等待码率采样…", "Waiting for bitrate samples…"),Font,muted,new RectangleF(plot.Left+px(4),plot.Top+px(4),Math.Max(1,plot.Width-px(8)),textHeight),f);
-#else
-                                g.DrawString(T("等待码率采样…", "Waiting for bitrate samples…"),Font,muted,new RectangleF(plot.Left+4,plot.Top+4,Math.Max(1,plot.Width-8),22),f);
-#endif
-                        }
+                        DrawBitratePlot(g, plot, muted, border, curve, 4, 3, 3, 22);
                     }
+#endif
                 }
+            }
+        }
+#if FGS_COMPACT
+        private void PaintCompactBitrateChart(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            Func<int,int> px = value => (int)Math.Round(value * g.DpiX / 96.0);
+            int titleHeight = Math.Max(Font.Height + 1, (int)Math.Ceiling(Font.GetHeight(g)) + 1);
+            Size size = BitrateChart.ClientSize;
+            if (size.Width <= px(16) || size.Height <= titleHeight + px(12)) return;
+            var plot = Rectangle.FromLTRB(0, titleHeight + px(4), size.Width - px(6), size.Height - px(6));
+            using (var muted = new SolidBrush(Color.FromArgb(151,159,168)))
+            using (var accent = new SolidBrush(Color.FromArgb(91,200,132)))
+            using (var border = new Pen(Color.FromArgb(57,62,68)))
+            using (var curve = new Pen(accent.Color, 1.5f))
+            lock (gate)
+            {
+                TextRenderer.DrawText(g, T("区间码率", "Interval bitrate"), Font, Point.Empty, accent.Color, TextFormatFlags.NoPadding);
+                DrawBitratePlot(g, plot, muted, border, curve, px(4), px(3), px(4), titleHeight);
+            }
+        }
+#endif
+
+        private void DrawBitratePlot(Graphics g, Rectangle plot, Brush muted, Pen border, Pen curve,
+            int inset, int labelTop, int emptyTop, int emptyHeight)
+        {
+            g.DrawRectangle(border, plot);
+            for (int i = 1; i < 4; i++)
+                g.DrawLine(border, plot.Left, plot.Top + plot.Height * i / 4, plot.Right, plot.Top + plot.Height * i / 4);
+            double max = 1;
+            foreach (double value in history) max = Math.Max(max, value * 1.15);
+            g.DrawString((max / 1000).ToString("0.#", CultureInfo.InvariantCulture), Font, muted, plot.Left + inset, plot.Top + labelTop);
+            g.DrawString("Mbps", Font, muted, plot.Left + inset, plot.Bottom - Font.Height - labelTop);
+            if (history.Count > 1)
+            {
+                var points = new PointF[history.Count];
+                for (int i = 0; i < points.Length; i++)
+                    points[i] = new PointF(plot.Left + (float)i / (points.Length - 1) * plot.Width,
+                        plot.Bottom - (float)(history[i] / max) * plot.Height);
+                g.DrawLines(curve, points);
+            }
+            else
+            {
+                using (var format = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                    g.DrawString(T("等待码率采样…", "Waiting for bitrate samples…"), Font, muted,
+                        new RectangleF(plot.Left + inset, plot.Top + emptyTop, Math.Max(1, plot.Width - 2 * inset), emptyHeight), format);
             }
         }
     }
