@@ -1,0 +1,3 @@
+# Compact advanced settings and visual hierarchy
+
+The fourth Windows run (47491682836) passed the actual 96 DPI startup, narrow reflow, footer and seven-row monitor checks. The images and audit report were reviewed. This revision compacts shared NVENC/CPU encoder editors to a 30 logical-pixel row pitch where applicable, keeping the same parameter controls and quick-dialog bindings; ordinary header buttons use neutral dark fill and selected tabs use a green fill with a visible border and keyboard focus. A logical wide viewport test exercises three-column reflow on the same live controls even on a small CI desktop, and records its own bitmap separately from physical window screenshots. No claim of real high-DPI or wide-monitor validation is made.

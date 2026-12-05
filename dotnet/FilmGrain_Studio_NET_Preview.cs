@@ -788,6 +788,7 @@ namespace FilmGrainStudioPreview
         private Button HeaderButton(string text, int width)
         {
             Button b = new ThemeButton();
+            b.Tag = "CompactHeaderButton";
             b.Text = text;
             b.Size = new Size(width, 30);
             b.Anchor = AnchorStyles.Top | AnchorStyles.Right;

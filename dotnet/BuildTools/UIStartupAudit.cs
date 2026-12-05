@@ -546,6 +546,34 @@ internal static class UIStartupSmoke {
    if(monitor.Height<7*(monitor.Font.Height+1)+4)
     throw new Exception("Compact log monitor height cannot display all seven rows");
    lines.Add("PASS Compact two-column viewport, scroll reach, footer and monitor geometry at actual DPI");
+
+   // CI may have only a 1024x768 desktop. Exercise the wide geometry in
+   // the same live viewport without claiming a real wide-screen display test.
+   var layout=(TableLayoutPanel)content;
+   var originalControls=layout.Controls.Cast<Control>().ToArray();
+   Control host=viewport.Parent;
+   Size oldSize=viewport.Size; DockStyle oldDock=viewport.Dock; AnchorStyles oldAnchor=viewport.Anchor;
+   host.SuspendLayout();
+   try{
+    viewport.AutoScrollPosition=Point.Empty;
+    viewport.Dock=DockStyle.None;viewport.Anchor=AnchorStyles.Top|AnchorStyles.Left;
+    int width=(int)Math.Ceiling(1400.0*viewport.DeviceDpi/96.0),height=(int)Math.Ceiling(680.0*viewport.DeviceDpi/96.0);
+    viewport.Size=new Size(width,height);viewport.PerformLayout();Application.DoEvents();
+    if(layout.ColumnCount!=3||layout.RowCount!=1||layout.Controls.Count!=originalControls.Length||originalControls.Any(c=>c.Parent!=layout))
+     throw new Exception("Compact wide logical viewport did not preserve its three original groups");
+    foreach(Control group in originalControls)
+     if(group.Width<=0||group.Height<=0||group.Right>layout.ClientSize.Width||group.Bottom>layout.ClientSize.Height)
+      throw new Exception("Compact wide group lies outside its logical layout");
+    using(var bitmap=new Bitmap(viewport.Width,viewport.Height)){
+     viewport.DrawToBitmap(bitmap,new Rectangle(Point.Empty,viewport.Size));
+     bitmap.Save(Path.Combine(visualDirectory,"COMPACT_wide_logical_viewport.png"),ImageFormat.Png);
+    }
+    Record(viewport,"COMPACT_wide_logical_viewport");
+    lines.Add("PASS logical wide viewport reflow preserves all existing groups; physical wide-screen and high DPI remain unverified");
+   }finally{
+    viewport.AutoScrollPosition=Point.Empty;viewport.Size=oldSize;viewport.Anchor=oldAnchor;viewport.Dock=oldDock;
+    host.ResumeLayout(true);viewport.PerformLayout();Application.DoEvents();
+   }
   }finally{viewport.AutoScrollPosition=Point.Empty;form.Size=previous;form.PerformLayout();Application.DoEvents();}
  }
  private static void Capture(Form form,string name){

@@ -322,6 +322,12 @@ namespace FilmGrainStudioPreview
                     b.FlatAppearance.MouseDownBackColor = dark ? Color.FromArgb(35, 78, 66) : s.Down;
                     if (dark && b.UseVisualStyleBackColor==false && s.Back.G>s.Back.R*1.5 && s.Back.G>s.Back.B*1.25) {b.BackColor=s.Back;b.ForeColor=Color.White;}
                     if (dark && (s.Back.R > s.Back.G * 1.5 || s.Back.B > s.Back.R * 1.5 || s.Back.ToArgb() == Color.LightSteelBlue.ToArgb())) { b.BackColor = s.Back.R > s.Back.G * 1.5 ? s.Back : Accent; b.ForeColor = Color.White; if (s.Back.B > s.Back.R * 1.5 || s.Back.ToArgb() == Color.LightSteelBlue.ToArgb()) { b.FlatAppearance.MouseOverBackColor = Color.FromArgb(0,170,126); b.FlatAppearance.MouseDownBackColor = Color.FromArgb(0,123,90); } }
+                    // Ordinary toolbar actions are neutral; reserve green for selection and Start.
+                    if(dark && object.Equals(b.Tag,"CompactHeaderButton")) {
+                        b.BackColor=Input; b.ForeColor=TextColor;
+                        b.FlatAppearance.MouseOverBackColor=Color.FromArgb(53,53,53);
+                        b.FlatAppearance.MouseDownBackColor=Color.FromArgb(63,63,63);
+                    }
                 }
                 ComboBox combo = c as ComboBox;
                 if (combo != null && s.Draw == DrawMode.Normal && combo.DropDownStyle == ComboBoxStyle.DropDownList) combo.DrawMode = dark ? DrawMode.OwnerDrawFixed : s.Draw;
@@ -822,14 +828,15 @@ namespace FilmGrainStudioPreview
         {
             if (IsDisposed || Disposing || index < 0 || index >= TabPages.Count || bounds.Width <= 0 || bounds.Height <= 0) return;
             bool selected = index == SelectedIndex;
-            using (Brush brush = new SolidBrush(selected ? UiTheme.Input : UiTheme.Surface)) graphics.FillRectangle(brush,bounds);
-            using (Pen pen = new Pen(selected ? UiTheme.FieldFocusBorder : UiTheme.Border))
+            Color background=selected?Color.FromArgb(20,115,69):UiTheme.Input;
+            using (Brush brush = new SolidBrush(background)) graphics.FillRectangle(brush,bounds);
+            using (Pen pen = new Pen(selected ? Color.FromArgb(31,137,84) : UiTheme.Border))
                 graphics.DrawRectangle(pen,bounds.X,bounds.Y,Math.Max(0,bounds.Width-1),Math.Max(0,bounds.Height-1));
             ThemeDrawing.DrawText(graphics,TabPages[index].Text,Font,Rectangle.Inflate(bounds,-3,-2),
-                Enabled && TabPages[index].Enabled ? UiTheme.TextColor : UiTheme.Muted,
+                Enabled && TabPages[index].Enabled ? (selected?Color.White:UiTheme.TextColor) : UiTheme.Muted,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (selected && Focused && ShowFocusCues)
-                ControlPaint.DrawFocusRectangle(graphics,Rectangle.Inflate(bounds,-3,-3),UiTheme.TextColor,UiTheme.Input);
+                ControlPaint.DrawFocusRectangle(graphics,Rectangle.Inflate(bounds,-3,-3),Color.White,background);
         }
         protected override void OnDrawItem(DrawItemEventArgs e)
         {
