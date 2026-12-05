@@ -584,6 +584,25 @@ internal static class UIStartupSmoke {
     var shortcut=layout.Controls.Find("ENCODER_SPEED_SHORTCUT",true)[0];
     if(Math.Abs(speed.Height-shortcut.Height)>1||Math.Abs(speed.PointToScreen(Point.Empty).Y-shortcut.PointToScreen(Point.Empty).Y)>2)
      throw new Exception("Compact shortcut and combo vertical alignment differs");
+    var frame=(Control)type.GetField("cmbFrameMode",flags).GetValue(form);
+    var subtitle=(Control)type.GetField("btnSubtitle",flags).GetValue(form);
+    if(frame.Height!=subtitle.Height||frame.PointToScreen(Point.Empty).Y!=subtitle.PointToScreen(Point.Empty).Y)
+     throw new Exception("Subtitle button is not aligned with its editor");
+    var plate=(Control)type.GetField("cmbGrainPlate",flags).GetValue(form);
+    var refresh=layout.Controls.Find("COMPACT_GRAIN_PLATE_REFRESH",true);
+    if(plate==null||refresh.Length!=1||plate.Height!=refresh[0].Height||plate.PointToScreen(Point.Empty).Y!=refresh[0].PointToScreen(Point.Empty).Y)
+     throw new Exception("Grain Plate refresh button is not aligned with its editor");
+    string[][] edges={
+     new[]{"cmbContainer","cmbFps","cmbDeint","cmbDeintMethod","btnPreprocess","btnFilmBorder","btnSubtitle"},
+     new[]{"cmbRecentLut","cmbFavoriteLut","btnColorCorrection","cmbGrainMode","btnGpuAdvancedPreview"}
+    };
+    foreach(var group in edges){
+     var positions=group.Select(name=>(Control)type.GetField(name,flags).GetValue(form))
+       .Select(control=>control.PointToScreen(new Point(control.Width,0)).X).ToArray();
+     if(positions.Max()-positions.Min()>Math.Max(2,viewport.DeviceDpi/48))
+      throw new Exception("Compact right edge mismatch: "+string.Join(", ",group.Zip(positions,(name,x)=>name+"="+x)));
+    }
+    lines.Add("PASS Compact shortcut, subtitle, grain refresh geometry and common right edges");
     using(var bitmap=new Bitmap(viewport.Width,viewport.Height)){
      viewport.DrawToBitmap(bitmap,new Rectangle(Point.Empty,viewport.Size));
      bitmap.Save(Path.Combine(visualDirectory,"COMPACT_wide_logical_viewport.png"),ImageFormat.Png);

@@ -1078,6 +1078,23 @@ namespace FilmGrainStudioPreview
             lutToolTip.SetToolTip(lblExistingOutput, path);
         }
 
+        // A native ComboBox has a fixed editor height even in a taller table
+        // row. Match its actual top and height, not the row's midpoint.
+        private static void AlignCompactComboButton(ComboBox combo, Button button, TableLayoutPanel row)
+        {
+            button.Dock=DockStyle.None;
+            button.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+            EventHandler align=delegate {
+                Padding margin=button.Margin;
+                margin.Top=combo.Margin.Top; margin.Bottom=0;
+                if(button.Margin!=margin)button.Margin=margin;
+                if(button.Height!=combo.Height)button.Height=combo.Height;
+            };
+            row.Layout+=delegate {align(null,EventArgs.Empty);};
+            combo.SizeChanged+=align;
+            align(null,EventArgs.Empty);
+        }
+
         private Control WithAdvancedShortcut(Control content, int tabIndex, string page, out Button shortcut)
         {
             TableLayoutPanel row = new TableLayoutPanel();
@@ -1304,6 +1321,7 @@ namespace FilmGrainStudioPreview
             framingAndSubtitle.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));
             framingAndSubtitle.Controls.Add(cmbFrameMode,0,0);
             framingAndSubtitle.Controls.Add(btnSubtitle,1,0);
+            AlignCompactComboButton(cmbFrameMode,btnSubtitle,framingAndSubtitle);
             t.Controls.Add(framingAndSubtitle,0,11);
             t.SetColumnSpan(framingAndSubtitle,2);
             lutToolTip.SetToolTip(cmbFrameMode,lang.T("encode.framing"));
@@ -1802,7 +1820,9 @@ namespace FilmGrainStudioPreview
                 lutToolTip.SetToolTip(refreshTable, UiText("重新扫描颗粒表", "Rescan grain tables"));
                 chkMatchAv1TableResolution.CheckedChanged += delegate { filterAv1TablesByResolution = chkMatchAv1TableResolution.Checked; BuildGrainContent(); };
 
+                refreshTable.Name="COMPACT_GRAIN_TABLE_REFRESH";
                 tablePanel.Controls.Add(cmbGrainTable, 0, 0); tablePanel.Controls.Add(refreshTable, 1, 0); tablePanel.Controls.Add(chkMatchAv1TableResolution, 2, 0);
+                AlignCompactComboButton(cmbGrainTable,refreshTable,tablePanel);
                 AddLabeledRow(t, 0, "Grain Table", tablePanel);
                 Label note = MutedLabel(!filterAv1TablesByResolution
                     ? UiText("显示全部分辨率；最接近当前视频的颗粒表优先。", "Showing all resolutions; tables closest to the current video are listed first.")
@@ -1844,7 +1864,9 @@ namespace FilmGrainStudioPreview
                 platePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 42));
                 var refreshPlate = new ThemeButton { Text = "↻", Anchor=AnchorStyles.Left|AnchorStyles.Right, Height=cmbGrainPlate.PreferredHeight, Margin = new Padding(0,0,3,0) };
                 refreshPlate.Click += delegate { bool ready = plateCatalog.Ready; EnsureCurrentGrainCatalog(true); if (!ready) BuildGrainContent(); };
+                refreshPlate.Name="COMPACT_GRAIN_PLATE_REFRESH";
                 platePanel.Controls.Add(cmbGrainPlate, 0, 0); platePanel.Controls.Add(refreshPlate, 1, 0);
+                AlignCompactComboButton(cmbGrainPlate,refreshPlate,platePanel);
                 AddLabeledRow(t, 0, UiText("颗粒文件", "Grain Plate"), platePanel);
                 BuildUnifiedGrainSlider(t, 1, "PLATE");
                 const string generatorName = "Film Grain Generator";
