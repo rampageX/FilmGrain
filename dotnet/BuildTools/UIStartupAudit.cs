@@ -569,10 +569,17 @@ internal static class UIStartupSmoke {
     if(pass==2)form.Size=new Size(Math.Max(form.MinimumSize.Width,1420*form.DeviceDpi/96),Math.Max(form.MinimumSize.Height,900*form.DeviceDpi/96));
     Application.DoEvents();
     Rectangle layoutBefore=layout.Bounds,rootBefore=root.Bounds;
+    Size clientBefore=form.ClientSize;
     int columns=layout.ColumnCount;
     if(pass==2)lines.Add(columns==3?"Observed wide three-column restore fixture":"Runner limited window width; wide physical restore not covered");
     int changed=0;
-    EventHandler watch=delegate{if(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns)changed++;};
+    var transitions=new List<string>();
+    EventHandler watch=delegate{
+     if(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns){
+      changed++;
+      if(transitions.Count<12)transitions.Add(layout.Bounds+" columns="+layout.ColumnCount+" client="+form.ClientSize);
+     }
+    };
     layout.SizeChanged+=watch;layout.LocationChanged+=watch;
     try{
     form.WindowState=FormWindowState.Minimized;Application.DoEvents();
@@ -583,7 +590,10 @@ internal static class UIStartupSmoke {
     form.WindowState=pass==1?FormWindowState.Maximized:FormWindowState.Normal;
     Application.DoEvents();form.Update();Application.DoEvents();
     if((bool)frozen.GetValue(form)||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||changed!=0)
-     throw new Exception("Same-size restore changed layout bounds or column mode");
+     throw new Exception("Same-size restore changed layout bounds or column mode: pass="+pass+
+      " frozen="+frozen.GetValue(form)+" client="+clientBefore+" -> "+form.ClientSize+
+      " root="+rootBefore+" -> "+root.Bounds+" layout="+layoutBefore+" -> "+layout.Bounds+
+      " columns="+columns+" -> "+layout.ColumnCount+" transitions="+string.Join(" | ",transitions));
     if((bool)restore.GetValue(form)||(CompactWindowStyle(form.Handle,-20)&0x02000000)!=0)
      throw new Exception("Restore composition was not released after first frame");
     if(form.Handle!=mainHandle||timeline.Handle!=timelineHandle||fileList.Handle!=fileHandle)

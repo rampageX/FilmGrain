@@ -212,6 +212,7 @@ namespace FilmGrainStudioPreview
         // steady-state encoding and animated resource monitors uncomposited.
         private bool composeStartupFrame=true;
         private bool composeRestoreFrame, restoreFrameQueued, compactLayoutFrozen;
+        private TableLayoutPanel compactRoot;
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool IsIconic(IntPtr window);
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -237,7 +238,12 @@ namespace FilmGrainStudioPreview
         {
             if(!compactLayoutFrozen)return;
             compactLayoutFrozen=false;
-            ResumeLayout(true);
+            // Resume without forcing a redundant dock-layout pass when the
+            // retained root already matches the final restored client size.
+            // A genuine size/DPI change still gets normal WinForms layout.
+            bool needsLayout=compactRoot==null||compactRoot.Bounds!=ClientRectangle;
+            ResumeLayout(false);
+            if(needsLayout)PerformLayout();
         }
         protected override void OnResize(EventArgs e)
         {
@@ -752,7 +758,7 @@ namespace FilmGrainStudioPreview
 
             TryLoadIcon();
 
-            TableLayoutPanel root = new TableLayoutPanel();
+            TableLayoutPanel root = compactRoot = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
             root.Margin = Padding.Empty;
             root.Padding = Padding.Empty;
