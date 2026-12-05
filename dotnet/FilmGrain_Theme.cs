@@ -74,10 +74,10 @@ namespace FilmGrainStudioPreview
     // One engine per registered form; images are never transformed.
     internal sealed class UiTheme : IDisposable
     {
-        internal static readonly Color Surface = Color.FromArgb(37, 38, 40);
-        internal static readonly Color Input = Color.FromArgb(27, 28, 30);
-        internal static readonly Color TextColor = Color.FromArgb(235, 237, 240);
-        internal static readonly Color Muted = Color.FromArgb(162, 167, 174);
+        internal static readonly Color Surface = Color.FromArgb(28, 28, 28);
+        internal static readonly Color Input = Color.FromArgb(44, 44, 44);
+        internal static readonly Color TextColor = Color.FromArgb(221, 221, 221);
+        internal static readonly Color Muted = Color.FromArgb(160, 160, 160);
         internal static readonly Color Accent = Color.FromArgb(0, 151, 111);
         internal static readonly Color Border = Color.FromArgb(64, 66, 71);
         internal static readonly Color FieldHoverBorder = Color.FromArgb(88, 94, 101);
@@ -1019,7 +1019,7 @@ namespace FilmGrainStudioPreview
             if (!DarkTheme) { base.OnPaint(e); return; }
             int gap = TextRenderer.MeasureText(" ",Font).Width;
             int y = Font.Height/2;
-            using (Pen p = new Pen(UiTheme.Border)) e.Graphics.DrawRectangle(p,0,y,Math.Max(0,Width-1),Math.Max(0,Height-y-1));
+            using (Pen p = new Pen(Color.FromArgb(52,52,52))) e.Graphics.DrawLine(p,0,y,Math.Max(0,Width-1),y);
             Size size = TextRenderer.MeasureText(Text,Font);
             Rectangle r = new Rectangle(gap,0,Math.Min(size.Width,Math.Max(0,Width-2*gap)),Font.Height+2);
             using (Brush b = new SolidBrush(BackColor)) e.Graphics.FillRectangle(b,r);
@@ -1078,7 +1078,8 @@ namespace FilmGrainStudioPreview
             // draw the mark explicitly so Checked and Indeterminate remain legible.
             int box = Math.Max(9, (int)Math.Round(13.0 * e.Graphics.DpiX / 96.0));
             Rectangle bounds = new Rectangle(Padding.Left, Padding.Top + Math.Max(0, (Height-Padding.Vertical-box)/2), box, box);
-            using (Brush fill = new SolidBrush(UiTheme.Input)) e.Graphics.FillRectangle(fill,bounds);
+            Color glyphFill = Enabled && CheckState != CheckState.Unchecked ? Color.FromArgb(25,135,84) : UiTheme.Input;
+            using (Brush fill = new SolidBrush(glyphFill)) e.Graphics.FillRectangle(fill,bounds);
             using (Pen border = new Pen(Enabled ? Color.FromArgb(160,165,172) : Color.FromArgb(105,110,118)))
                 e.Graphics.DrawRectangle(border,bounds.X,bounds.Y,bounds.Width-1,bounds.Height-1);
             if (CheckState != CheckState.Unchecked) {

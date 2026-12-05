@@ -653,7 +653,7 @@ namespace FilmGrainStudioPreview
         private void BuildUi()
         {
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-            Text = "Film Grain Studio";
+            Text = "Film Grain Studio - Compact";
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(1320, 994);
             // The default layout is the smallest supported layout (includes window borders).
@@ -673,7 +673,7 @@ namespace FilmGrainStudioPreview
             root.ColumnCount = 1;
             root.RowCount = 5;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 225));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
@@ -694,11 +694,11 @@ namespace FilmGrainStudioPreview
             header.BackColor = ColorHeader;
 
             Label title = new ThemeLabel();
-            title.Text = "Film Grain Studio";
+            title.Text = "Film Grain Studio - Compact";
             title.ForeColor = Color.White;
-            title.Font = UiFont(18f, FontStyle.Bold);
+            title.Font = UiFont(14f, FontStyle.Bold);
             title.AutoSize = true;
-            title.Location = new Point(20, 10);
+            title.Location = new Point(12, 4);
             header.Controls.Add(title);
 
             Label subtitle = new ThemeLabel();
@@ -706,7 +706,7 @@ namespace FilmGrainStudioPreview
             subtitle.ForeColor = Color.FromArgb(205, 214, 224);
             subtitle.Font = UiFont(9f, FontStyle.Regular);
             subtitle.AutoSize = true;
-            subtitle.Location = new Point(22, 43);
+            subtitle.Location = new Point(13, 28);
             header.Controls.Add(subtitle);
 
             Button btnConfig = HeaderButton(lang.T("button.config"), 92);
@@ -763,15 +763,15 @@ namespace FilmGrainStudioPreview
             EventHandler place = delegate
             {
                 btnConfig.Left = header.ClientSize.Width - btnConfig.Width - 20;
-                btnConfig.Top = 19;
+                btnConfig.Top = 11;
                 btnAdvanced.Left = btnConfig.Left - btnAdvanced.Width - 8;
-                btnAdvanced.Top = 19;
+                btnAdvanced.Top = 11;
                 btnProxy.Left = btnAdvanced.Left - btnProxy.Width - 8;
-                btnProxy.Top = 19;
+                btnProxy.Top = 11;
                 cmbLanguage.Left = btnProxy.Left - cmbLanguage.Width - 8;
-                cmbLanguage.Top = 20;
+                cmbLanguage.Top = 12;
                 baseline.Left = cmbLanguage.Left - baseline.Width - 18;
-                baseline.Top = 27;
+                baseline.Top = 18;
             };
             header.Resize += place;
             place(null, EventArgs.Empty);
@@ -795,7 +795,7 @@ namespace FilmGrainStudioPreview
         {
             TableLayoutPanel main = new TableLayoutPanel();
             main.Dock = DockStyle.Fill;
-            main.Padding = new Padding(10, 10, 10, 6);
+            main.Padding = new Padding(8, 6, 8, 4);
             main.Margin = Padding.Empty;
             main.ColumnCount = 3;
             main.RowCount = 1;
@@ -1051,7 +1051,7 @@ namespace FilmGrainStudioPreview
             t.RowCount = 14;
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 13; i++) t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            for (int i = 0; i < 13; i++) t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             box.Controls.Add(t);
 
@@ -1164,7 +1164,7 @@ namespace FilmGrainStudioPreview
             chkGpuDecode.CheckedChanged+=delegate {if(restoringFileEditor)return;try{config.SaveValue("GPU_DECODE",chkGpuDecode.Checked?"true":"false");}catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}};
             foreach(CheckBox option in new[]{chkSfe,chkCq,chkGpuDecode}) {
                 option.Dock=DockStyle.None;option.AutoSize=true;option.Anchor=AnchorStyles.Left;
-                option.Margin=new Padding(4,7,3,3);
+                option.Margin=new Padding(4,4,3,2);
                 rateModes.Controls.Add(option);
             }
             t.Controls.Add(rateModes,0,4);t.SetColumnSpan(rateModes,2);
@@ -2304,7 +2304,7 @@ namespace FilmGrainStudioPreview
 
         private ComboBox Combo(string[] items, int index)
         {
-            ComboBox c = new ThemeComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 5, 6, 5);
+            ComboBox c = new ThemeComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 3, 6, 3);
             foreach (string item in items) c.Items.Add(item);
             if (c.Items.Count > 0) c.SelectedIndex = Math.Max(0, Math.Min(index, c.Items.Count - 1));
             return c;
@@ -2312,13 +2312,13 @@ namespace FilmGrainStudioPreview
 
         private ComboBox ComboEditable(string[] items, string text)
         {
-            ComboBox c = new ThemeComboBox(); c.DropDownStyle = ComboBoxStyle.DropDown; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 5, 3, 5);
+            ComboBox c = new ThemeComboBox(); c.DropDownStyle = ComboBoxStyle.DropDown; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 3, 3, 3);
             foreach (string item in items) c.Items.Add(item); c.Text = text; return c;
         }
 
         private CheckBox Check(string text, bool value)
         {
-            CheckBox c = new ThemeCheckBox(); c.Text = text; c.Checked = value; c.AutoSize = true; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 7, 3, 3); return c;
+            CheckBox c = new ThemeCheckBox(); c.Text = text; c.Checked = value; c.AutoSize = true; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 4, 3, 2); return c;
         }
 
         private Label MidLabel(string text)
