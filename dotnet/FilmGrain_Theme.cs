@@ -602,6 +602,8 @@ namespace FilmGrainStudioPreview
             uiTheme = new UiTheme();
             uiTheme.EnableNativeScrollbars(listFiles);
             uiTheme.EnableNativeScrollbars(log);
+            Control[] compactViewports=Controls.Find("COMPACT_MAIN_VIEWPORT",true);
+            if(compactViewports.Length>0)uiTheme.EnableNativeScrollbars(compactViewports[0]);
             selectedThemeMode = NormalizeThemeMode(config.Get("UI_THEME"));
             ApplySelectedTheme();
             try {

@@ -655,7 +655,7 @@ namespace FilmGrainStudioPreview
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
             Text = "Film Grain Studio - Compact";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1320, 940);
+            ClientSize = new Size(1320, 974);
             // Keep the footer and header reachable on small displays. The central
             // viewport scrolls rather than squeezing existing parameter editors.
             MinimumSize = new Size(900, 680);
@@ -676,7 +676,7 @@ namespace FilmGrainStudioPreview
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 170));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 204));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
             Controls.Add(root);
@@ -811,7 +811,8 @@ namespace FilmGrainStudioPreview
             main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
             main.Controls.Add(BuildInputGroup(), 0, 0);
             main.Controls.Add(BuildEncodeGroup(), 1, 0);
-            main.Controls.Add(BuildRightArea(), 2, 0);
+            var look = (TableLayoutPanel)BuildRightArea();
+            main.Controls.Add(look, 2, 0);
 
             // Minimum content bounds are scaled by WinForms. At small window
             // sizes retain every original control, using native scrolling.
@@ -824,10 +825,67 @@ namespace FilmGrainStudioPreview
             main.MinimumSize = new Size(1280, 620);
             main.Size = main.MinimumSize;
             viewport.Controls.Add(main);
+            bool arranging = false;
+            bool? narrowMode = null;
+            int layoutDpi = 0;
             viewport.Layout += delegate {
-                Size desired = new Size(Math.Max(main.MinimumSize.Width, viewport.ClientSize.Width),
-                    Math.Max(main.MinimumSize.Height, viewport.ClientSize.Height));
-                if (main.Size != desired) main.Size = desired;
+                if (arranging || viewport.Width <= 0) return;
+                arranging = true;
+                try {
+                    int dpi = viewport.DeviceDpi;
+                    Func<int,int> px = value => (int)Math.Round(value * dpi / 96.0);
+                    bool narrow = viewport.Width < px(1300);
+                    if (narrowMode != narrow || layoutDpi != dpi) {
+                        main.SuspendLayout(); look.SuspendLayout();
+                        try {
+                            main.SetColumnSpan(look,1);
+                            look.SetColumnSpan(btnGpuAdvancedPreview,1);
+                            main.ColumnStyles.Clear(); main.RowStyles.Clear();
+                            look.ColumnStyles.Clear(); look.RowStyles.Clear();
+                            if (narrow) {
+                                main.RowCount=2;
+                                main.SetCellPosition(look,new TableLayoutPanelCellPosition(0,1));
+                                main.ColumnCount=2; main.SetColumnSpan(look,2);
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,46));
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,54));
+                                main.RowStyles.Add(new RowStyle(SizeType.Absolute,px(560)));
+                                main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                                look.Margin=Padding.Empty;
+                                look.ColumnCount=2;
+                                look.SetCellPosition(grpGrain,new TableLayoutPanelCellPosition(1,0));
+                                look.SetCellPosition(btnGpuAdvancedPreview,new TableLayoutPanelCellPosition(0,1));
+                                look.RowCount=2; look.SetColumnSpan(btnGpuAdvancedPreview,2);
+                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+                                look.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                                look.RowStyles.Add(new RowStyle(SizeType.Absolute,px(42)));
+                            } else {
+                                main.ColumnCount=3;
+                                main.SetCellPosition(look,new TableLayoutPanelCellPosition(2,0)); main.RowCount=1;
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,32));
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,35));
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,33));
+                                main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                                look.Margin=new Padding(px(6),0,0,0);
+                                look.RowCount=3;
+                                look.SetCellPosition(grpGrain,new TableLayoutPanelCellPosition(0,1));
+                                look.SetCellPosition(btnGpuAdvancedPreview,new TableLayoutPanelCellPosition(0,2));
+                                look.ColumnCount=1;
+                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                                look.RowStyles.Add(new RowStyle(SizeType.Percent,53));
+                                look.RowStyles.Add(new RowStyle(SizeType.Percent,47));
+                                look.RowStyles.Add(new RowStyle(SizeType.Absolute,px(42)));
+                            }
+                            narrowMode=narrow; layoutDpi=dpi;
+                            viewport.AutoScrollPosition=Point.Empty;
+                        } finally { look.ResumeLayout(true); main.ResumeLayout(true); }
+                    }
+                    Size minimum = new Size(px(narrow ? 850 : 1280),px(narrow ? 960 : 620));
+                    if (main.MinimumSize != minimum) main.MinimumSize = minimum;
+                    int width = viewport.Width - (viewport.Height < minimum.Height ? SystemInformation.VerticalScrollBarWidth : 0);
+                    Size desired = new Size(Math.Max(minimum.Width,width),Math.Max(minimum.Height,viewport.ClientSize.Height));
+                    if (main.Size != desired) main.Size=desired;
+                } finally { arranging=false; }
             };
             return viewport;
         }
@@ -855,14 +913,14 @@ namespace FilmGrainStudioPreview
             buttons.Dock = DockStyle.Fill;
             buttons.FlowDirection = FlowDirection.LeftToRight;
             buttons.WrapContents = false;
-            Button add = new ThemeButton(); add.Text = lang.T("button.add"); add.Size = new Size(92, 29);
-            Button remove = new ThemeButton(); remove.Text = lang.T("button.remove"); remove.Size = new Size(82, 29);
-            Button clear = new ThemeButton(); clear.Text = lang.T("button.clear"); clear.Size = new Size(62, 29);
+            Button add = new ThemeButton(); add.Text = lang.T("button.add"); add.Size = new Size(86, 29);
+            Button remove = new ThemeButton(); remove.Text = lang.T("button.remove"); remove.Size = new Size(76, 29);
+            Button clear = new ThemeButton(); clear.Text = lang.T("button.clear"); clear.Size = new Size(56, 29);
             add.Click += delegate { ClearExistingOutputNotice(); AddFilesWithDialog(); };
             remove.Click += delegate { ClearExistingOutputNotice(); RemoveSelected(); };
             clear.Click += delegate { ClearExistingOutputNotice(); ClearInputFiles(); };
             buttons.Controls.Add(add); buttons.Controls.Add(remove); buttons.Controls.Add(clear);
-            btnAv1Bake = new ThemeButton { Text = UiText("AV1 烘焙...", "AV1 Bake..."), Size = new Size(106,29), Enabled = false };
+            btnAv1Bake = new ThemeButton { Text = UiText("AV1 烘焙...", "AV1 Bake..."), Size = new Size(100,29), Enabled = false };
             btnAv1Bake.Click += delegate { ShowAv1BakeDialog(); }; buttons.Controls.Add(btnAv1Bake);
             var inputBars=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(0) };
             inputBars.RowStyles.Add(new RowStyle(SizeType.Absolute,36));inputBars.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
@@ -5731,7 +5789,9 @@ namespace FilmGrainStudioPreview
         {
             base.OnPaint(e);
             lock(gate) {
-                Graphics g=e.Graphics; int w=ClientSize.Width, h=ClientSize.Height; int half=w/2+35;
+                Graphics g=e.Graphics; int w=ClientSize.Width, h=ClientSize.Height;
+                Func<int,int> px=value=>(int)Math.Round(value*g.DpiX/96.0);
+                int half=w/2+px(24), textHeight=Math.Max(Font.Height+1,(int)Math.Ceiling(Font.GetHeight(g))+1);
                 using(Brush muted=new SolidBrush(Color.FromArgb(151,159,168)))
                 using(Brush accent=new SolidBrush(Color.FromArgb(91,200,132)))
                 using(Brush text=new SolidBrush(ForeColor))
@@ -5739,10 +5799,10 @@ namespace FilmGrainStudioPreview
                 using(Pen curve=new Pen(Color.FromArgb(91,200,132),1.5f)) {
                     Action<string,int,Brush> line=delegate(string t,int y,Brush b) {
                         using(StringFormat f=new StringFormat {Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
-                            g.DrawString(t,Font,b,new RectangleF(10,y,Math.Max(1,half-18),19),f);
+                            g.DrawString(t,Font,b,new RectangleF(px(8),y,Math.Max(1,half-px(16)),textHeight),f);
                     };
-                    int gap = Math.Max(19, Math.Min(23, (h - 18) / 7));
-                    int top = Math.Max(5, (h - (6 * gap + Font.Height)) / 2);
+                    int gap = Math.Max(textHeight, Math.Min(px(21), (h - px(8) - textHeight) / 6));
+                    int top = Math.Max(px(2), (h - (6 * gap + textHeight)) / 2);
                     line(config+"   "+T("反馈 Q ", "Reported Q ")+q,top,accent);
                     line(stage,top+1*gap,muted);
                     string[] metricParts=metrics.Split(new string[]{"   ETA: "},StringSplitOptions.None);
@@ -5751,21 +5811,21 @@ namespace FilmGrainStudioPreview
                     line(T("区间 ", "Interval ")+Rate(current)+"   "+T("平均 ", "Average ")+Rate(average),top+4*gap,accent);
                     line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+T("编码输出 ", "Encoded ")+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
                     line(T("位置 ", "Position ")+position,top+6*gap,muted);
-                    Rectangle plot=new Rectangle(half+8,25,Math.Max(1,w-half-18),Math.Max(12,h-36));
-                    if(h>70 && w>180) {
-                        g.DrawString(T("区间码率", "Interval bitrate"),Font,accent,half+8,4);
+                    Rectangle plot=new Rectangle(half+px(8),textHeight+px(6),Math.Max(1,w-half-px(18)),Math.Max(px(12),h-textHeight-px(16)));
+                    if(h>px(70) && w>px(180)) {
+                        g.DrawString(T("区间码率", "Interval bitrate"),Font,accent,half+px(8),px(2));
                         g.DrawRectangle(border,plot);
                         for(int i=1;i<4;i++)g.DrawLine(border,plot.Left,plot.Top+plot.Height*i/4,plot.Right,plot.Top+plot.Height*i/4);
                         double max=1;foreach(double v in history)max=Math.Max(max,v*1.15);
-                        g.DrawString((max/1000).ToString("0.#",CultureInfo.InvariantCulture),Font,muted,plot.Left+4,plot.Top+3);
-                        g.DrawString("Mbps",Font,muted,plot.Left+4,plot.Bottom-Font.Height-3);
+                        g.DrawString((max/1000).ToString("0.#",CultureInfo.InvariantCulture),Font,muted,plot.Left+px(4),plot.Top+px(3));
+                        g.DrawString("Mbps",Font,muted,plot.Left+px(4),plot.Bottom-Font.Height-px(3));
                         if(history.Count>1) {
                             PointF[] points=new PointF[history.Count];
                             for(int i=0;i<points.Length;i++)points[i]=new PointF(plot.Left+(float)i/(points.Length-1)*plot.Width,plot.Bottom-(float)(history[i]/max)*plot.Height);
                             g.DrawLines(curve,points);
                         } else {
                             using(StringFormat f=new StringFormat {Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
-                                g.DrawString(T("等待码率采样…", "Waiting for bitrate samples…"),Font,muted,new RectangleF(plot.Left+4,plot.Top+4,Math.Max(1,plot.Width-8),22),f);
+                                g.DrawString(T("等待码率采样…", "Waiting for bitrate samples…"),Font,muted,new RectangleF(plot.Left+px(4),plot.Top+px(4),Math.Max(1,plot.Width-px(8)),textHeight),f);
                         }
                     }
                 }

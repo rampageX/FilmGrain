@@ -524,7 +524,11 @@ internal static class UIStartupSmoke {
    form.Size=form.MinimumSize;form.PerformLayout();Application.DoEvents();
    if(!viewport.AutoScroll||content.Width<content.MinimumSize.Width||content.Height<content.MinimumSize.Height)
     throw new Exception("Compact viewport squeezed its content");
+   if(((TableLayoutPanel)content).ColumnCount!=2)
+    throw new Exception("Compact minimum window did not reflow to two columns");
    int x=Math.Max(0,content.Width-viewport.ClientSize.Width),y=Math.Max(0,content.Height-viewport.ClientSize.Height);
+   if(x>2&&viewport.ClientSize.Width>=content.MinimumSize.Width)
+    throw new Exception("Compact narrow layout introduced unnecessary horizontal scrolling");
    if((x>2&&!viewport.HorizontalScroll.Visible)||(y>2&&!viewport.VerticalScroll.Visible))
     throw new Exception("Compact viewport cannot reach overflow content");
    viewport.AutoScrollPosition=new Point(x,y);Application.DoEvents();
@@ -538,7 +542,10 @@ internal static class UIStartupSmoke {
    var status=(Control)type.GetField("lblStatus",flags).GetValue(form);
    if(preview.Right>cancel.Left||status.Width<100||status.Bottom>preview.Top)
     throw new Exception("Compact footer controls overlap or status is clipped");
-   lines.Add("PASS Compact minimum viewport scroll reach and footer geometry at actual DPI");
+   var monitor=(Control)type.GetField("encodingMonitor",flags).GetValue(form);
+   if(monitor.Height<7*(monitor.Font.Height+1)+4)
+    throw new Exception("Compact log monitor height cannot display all seven rows");
+   lines.Add("PASS Compact two-column viewport, scroll reach, footer and monitor geometry at actual DPI");
   }finally{viewport.AutoScrollPosition=Point.Empty;form.Size=previous;form.PerformLayout();Application.DoEvents();}
  }
  private static void Capture(Form form,string name){

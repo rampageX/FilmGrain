@@ -1,0 +1,3 @@
+# Responsive Compact layout
+
+At the minimum supported window size the same existing main controls reflow to two columns, with LUT and grain below the file and encoder groups. Wide windows keep three columns; the viewport scrolls vertically when necessary and horizontally only below its minimum usable width. No controls are recreated by resizing. The log monitor retains all seven data lines and scales drawing dimensions with DPI. Actual Windows UI tests now check narrow layout, scroll reach, footer spacing and monitor height. This is not a claim of 125–200% DPI acceptance or complete visual redesign.
