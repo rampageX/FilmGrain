@@ -401,7 +401,8 @@ namespace FilmGrainStudioPreview
             if(dark&&list.Enabled&&!e.Item.Selected&&themed!=null&&themed.UseItemColors)
                 ink=e.Item.ForeColor.ToArgb()==Color.FromArgb(30,100,175).ToArgb()?Color.FromArgb(116,183,255):Foreground(e.Item.ForeColor);
             using (Brush b = new SolidBrush(back)) e.Graphics.FillRectangle(b,e.Bounds);
-            using (Pen p = new Pen(dark ? Border : SystemColors.ControlLight)) { e.Graphics.DrawLine(p,e.Bounds.Left,e.Bounds.Bottom-1,e.Bounds.Right,e.Bounds.Bottom-1); e.Graphics.DrawLine(p,e.Bounds.Right-1,e.Bounds.Top,e.Bounds.Right-1,e.Bounds.Bottom); }
+            if(themed==null || !themed.SuppressItemGrid)
+                using (Pen p = new Pen(dark ? Border : SystemColors.ControlLight)) { e.Graphics.DrawLine(p,e.Bounds.Left,e.Bounds.Bottom-1,e.Bounds.Right,e.Bounds.Bottom-1); e.Graphics.DrawLine(p,e.Bounds.Right-1,e.Bounds.Top,e.Bounds.Right-1,e.Bounds.Bottom); }
             TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
             flags |= e.Header.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : e.Header.TextAlign == HorizontalAlignment.Center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left;
             Rectangle bounds=Rectangle.Inflate(e.Bounds,-4,0);string text=e.SubItem.Text;
@@ -755,21 +756,21 @@ namespace FilmGrainStudioPreview
                 System.Drawing.Drawing2D.GraphicsState saved = graphics.Save();
                 try {
                     graphics.SetClip(bounds, System.Drawing.Drawing2D.CombineMode.Intersect);
+                    graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                     graphics.DrawString(text, font, brush, bounds, format);
                 } finally { graphics.Restore(saved); }
             }
         }
-        // Match the native enabled controls' GDI text metrics. Never acquire an HDC
-        // from parent-backed/buffered paint graphics: rasterize on an opaque bitmap,
-        // then copy it through GDI+, preserving the existing flicker-free paint path.
+        // Render on an opaque RGB bitmap, with explicit text smoothing, then
+        // copy unscaled to the buffered surface. Do not change OS font settings.
         internal static void DrawNativeText(Graphics graphics,string text,Font font,Rectangle bounds,Color color,Color background,TextFormatFlags flags)
         {
             if(string.IsNullOrEmpty(text)||bounds.Width<=0||bounds.Height<=0)return;
-            using(var bitmap=new Bitmap(bounds.Width,bounds.Height)) {
+            using(var bitmap=new Bitmap(bounds.Width,bounds.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb)) {
                 bitmap.SetResolution(graphics.DpiX,graphics.DpiY);
                 using(var buffer=Graphics.FromImage(bitmap)) {
                     buffer.Clear(background);
-                    TextRenderer.DrawText(buffer,text,font,new Rectangle(Point.Empty,bounds.Size),color,background,flags);
+                    DrawText(buffer,text,font,new Rectangle(Point.Empty,bounds.Size),color,flags);
                 }
                 graphics.DrawImageUnscaled(bitmap,bounds.Location);
             }
@@ -993,9 +994,9 @@ namespace FilmGrainStudioPreview
         public bool DarkTheme { get; set; }
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (!DarkTheme || Enabled || Image != null) { base.OnPaint(e); return; }
+            if (!DarkTheme || Image != null || ImageList != null) { base.OnPaint(e); return; }
             Rectangle r = new Rectangle(Padding.Left, Padding.Top, Math.Max(0,ClientSize.Width-Padding.Horizontal),Math.Max(0,ClientSize.Height-Padding.Vertical));
-            ThemeDrawing.DrawNativeText(e.Graphics,Text,Font,r,UiTheme.Muted,BackColor,ThemeDrawing.TextFlags(TextAlign,AutoEllipsis) | (UseMnemonic ? (ShowKeyboardCues ? 0 : TextFormatFlags.HidePrefix) : TextFormatFlags.NoPrefix));
+            ThemeDrawing.DrawNativeText(e.Graphics,Text,Font,r,Enabled?ForeColor:UiTheme.Muted,BackColor,ThemeDrawing.TextFlags(TextAlign,AutoEllipsis) | (UseMnemonic ? (ShowKeyboardCues ? 0 : TextFormatFlags.HidePrefix) : TextFormatFlags.NoPrefix));
         }
     }
     // Confine descendant-window composition to the small grain surface, never the main Form.
@@ -1143,6 +1144,7 @@ namespace FilmGrainStudioPreview
         private bool restorePaintPending;
         internal bool MiddleEllipsisFirstColumn;
         internal bool UseItemColors;
+        internal bool SuppressItemGrid;
         internal ThemeListView() { DoubleBuffered=true; }
         protected override void OnColumnWidthChanged(ColumnWidthChangedEventArgs e)
         { base.OnColumnWidthChanged(e);if(MiddleEllipsisFirstColumn)Invalidate(); }

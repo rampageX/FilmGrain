@@ -540,8 +540,18 @@ internal static class UIStartupSmoke {
    var preview=(Control)type.GetField("encodePreviewPanel",flags).GetValue(form);
    var cancel=(Control)type.GetField("btnCancelTask",flags).GetValue(form);
    var status=(Control)type.GetField("lblStatus",flags).GetValue(form);
-   if(preview.Right>cancel.Left||status.Width<100||status.Bottom>preview.Top)
-    throw new Exception("Compact footer controls overlap or status is clipped");
+   var progress=(Control)type.GetField("progressRun",flags).GetValue(form);
+   var start=(Control)type.GetField("btnStart",flags).GetValue(form);
+   var output=(Control)type.GetField("btnOutputPreview",flags).GetValue(form);
+   if(preview.Right>progress.Left||progress.Width<=0||progress.Right>cancel.Left||cancel.Right>start.Left||start.Right>output.Left||
+       status.Width<100||status.Bottom>preview.Top||cancel.Top!=start.Top||start.Top!=output.Top||
+       cancel.Bottom!=start.Bottom||start.Bottom!=output.Bottom||output.Bottom>=output.Parent.ClientSize.Height||
+       progress.Top<start.Top||progress.Bottom>start.Bottom)
+    throw new Exception("Compact footer alignment, progress order or bounds invalid");
+   var timeline=(ListView)type.GetField("log",flags).GetValue(form);
+   if(timeline.GridLines||!(bool)timeline.GetType().GetField("SuppressItemGrid",flags).GetValue(timeline))
+    throw new Exception("Task timeline grid was not suppressed");
+   lines.Add("PASS Compact footer progress before three aligned buttons, no bottom clipping, timeline grid disabled");
    var monitor=(Control)type.GetField("encodingMonitor",flags).GetValue(form);
    if(monitor.Height<7*(monitor.Font.Height+1)+4)
     throw new Exception("Compact log monitor height cannot display all seven rows");
@@ -564,6 +574,16 @@ internal static class UIStartupSmoke {
     foreach(Control group in originalControls)
      if(group.Width<=0||group.Height<=0||group.Right>layout.ClientSize.Width||group.Bottom>layout.ClientSize.Height)
       throw new Exception("Compact wide group lies outside its logical layout");
+    var resource=layout.Controls.Find("COMPACT_RESOURCE_MONITOR",true)[0];
+    var advanced=(Control)type.GetField("btnGpuAdvancedPreview",flags).GetValue(form);
+    int resourceBottom=resource.PointToScreen(new Point(0,resource.ClientSize.Height)).Y;
+    int advancedBottom=advanced.PointToScreen(new Point(0,advanced.ClientSize.Height)).Y;
+    if(Math.Abs(resourceBottom-advancedBottom)>Math.Max(2,viewport.DeviceDpi/48)||resource.Height>Math.Ceiling(90.0*viewport.DeviceDpi/96.0))
+     throw new Exception("Compact resource monitor is not compact and bottom aligned");
+    var speed=(Control)type.GetField("cmbSpeed",flags).GetValue(form);
+    var shortcut=layout.Controls.Find("ENCODER_SPEED_SHORTCUT",true)[0];
+    if(Math.Abs(speed.Height-shortcut.Height)>1||Math.Abs(speed.PointToScreen(Point.Empty).Y-shortcut.PointToScreen(Point.Empty).Y)>2)
+     throw new Exception("Compact shortcut and combo vertical alignment differs");
     using(var bitmap=new Bitmap(viewport.Width,viewport.Height)){
      viewport.DrawToBitmap(bitmap,new Rectangle(Point.Empty,viewport.Size));
      bitmap.Save(Path.Combine(visualDirectory,"COMPACT_wide_logical_viewport.png"),ImageFormat.Png);

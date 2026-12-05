@@ -1,0 +1,3 @@
+# Compact UI acceptance corrections
+
+Based on the user's screenshot and seven observations against 37f9433: explicit text smoothing in custom paint, native-height shortcuts, consistent control right margins, progress immediately before task buttons, footer bottom clearance, no task timeline grid, fixed compact resource-monitor rows anchored at the bottom. Wide layout aligns resource-monitor and advanced-preview lower edges; narrow layout keeps each in its own row. No changes to processing, config keys or sampling. CI checks geometry and log policy; actual text appearance and visual alignment require physical screen acceptance.

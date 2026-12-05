@@ -348,7 +348,7 @@ namespace FilmGrainStudioPreview {
     internal static class ResourceMonitorPainter {
         internal static void Draw(Graphics graphics,Rectangle bounds,Font font,bool dark,Color background,Color foreground,ResourceSample sample,string memoryLabel,string videoLabel,double cpuFill,double gpuFill,Rectangle[] titleHitRegions=null){
             graphics.Clear(background);float scale=graphics.DpiX/96f;
-            int row=bounds.Height/4;if(row<1)return;
+            int row=Math.Min(bounds.Height/4,Math.Max(1,(int)Math.Round(22*scale)));if(row<1)return;
             var s=sample??new ResourceSample();
             string[] labels={"CPU",s.GpuSource=="NVML fallback"?"GPU*":"GPU",memoryLabel,videoLabel};
             double[] values={cpuFill,gpuFill,s.MemoryTotal>0?100*s.MemoryUsed/s.MemoryTotal:-1,s.VramTotal>0?100*s.VramUsed/s.VramTotal:-1};
@@ -366,7 +366,7 @@ namespace FilmGrainStudioPreview {
                 int height=Math.Min(row-gap,(int)Math.Ceiling(font.GetHeight(graphics)+4*scale));
                 if(height<1)return;
                 for(int i=0;i<4;i++){
-                    int y=bounds.Top+i*row+(row-height)/2;int width=Math.Max(0,bounds.Width-left);
+                    int y=bounds.Bottom-(4-i)*row+(row-height);int width=Math.Max(0,bounds.Width-left);
                     if(titleHitRegions!=null && titleHitRegions.Length>=4)
                         titleHitRegions[i]=new Rectangle(bounds.Left,y,Math.Max(0,left-gap),height);
                     Rectangle bar=new Rectangle(bounds.Left+left,y,width,height);
