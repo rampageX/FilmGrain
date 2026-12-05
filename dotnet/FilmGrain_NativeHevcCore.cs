@@ -1035,7 +1035,10 @@ namespace FilmGrainStudioPreview
 
                 request.ProgressDurationSeconds = durationSeconds > 0.0 ? durationSeconds : 0.0;
 
-                if (hdrPreserve) request.PostRunValidation = delegate { return VerifyHdrOutput(ffprobe, output, info); };
+                string staging = Path.Combine(outDir, "__FGS_NVENC_" + Guid.NewGuid().ToString("N") + Path.GetExtension(output));
+                request.PreviewFinalStagingPath = staging;
+                request.PostRunCommit = delegate { File.Move(staging, output); };
+                if (hdrPreserve) request.PostRunValidation = delegate { return VerifyHdrOutput(ffprobe, staging, info); };
 
                 string encodeInput = input;
 
@@ -1075,7 +1078,7 @@ namespace FilmGrainStudioPreview
 
                     if (filmBorder != null && !s4GpuBorder)
                         filter = FilmBorderEncodingCore.AppendFilter(filter,filmBorder,frame.ActiveWidth,frame.ActiveHeight,filmInputIndex,fps,info);
-                    List<string> hevcArgs = BuildHevcArgs(encodeInput, grainInput, filter, output, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, mkv, caps, state, hdrPreserve ? info : null, fruc, info, filmBorder);
+                    List<string> hevcArgs = BuildHevcArgs(encodeInput, grainInput, filter, staging, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, mkv, caps, state, hdrPreserve ? info : null, fruc, info, filmBorder);
                     if(g04cDirect||g04cLutDirect){
                         int device=hevcArgs.IndexOf("-init_hw_device");
                         if(device<0||device+1>=hevcArgs.Count)throw new InvalidOperationException("G04c Vulkan device missing.");
@@ -1442,7 +1445,7 @@ namespace FilmGrainStudioPreview
             bool expand=filmBorder!=null && filmBorder.ExpandGeometry!=null;
             bool digitalDirect=G05dDigitalGrainCore.IsEncoderGraph(filter);
             if(h264 && !digitalDirect && (filmBorder == null || !filmBorder.GpuH264))filter=filter.Replace("[vout]",",format=yuv420p[vout]");
-            List<string> a = new List<string>{"-hide_banner","-stats","-progress","pipe:2","-stats_period","0.5","-y"};
+            List<string> a = new List<string>{"-hide_banner","-stats","-progress","pipe:2","-stats_period","0.5","-n"};
 
             if (plateMode || filter.Contains("libplacebo=") || filter.Contains("fruc_vulkan=") || (expand && filmBorder.ExpandGpu)) { a.Add("-init_hw_device"); a.Add(VulkanDevicePolicy.Spec("vk") + (filmBorder != null && (filmBorder.GpuRaw != null || filmBorder.ExpandGpu) ? ",disable_multiplane=1" : "")); a.Add("-filter_hw_device"); a.Add("vk"); }
 

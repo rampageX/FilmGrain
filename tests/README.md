@@ -7,3 +7,12 @@ This directory contains reusable regression code, not runtime dependencies. Keep
 - truehdr/, r05/, r08/, expand-canvas/, archive/: retained independent regression checks, including those referenced by current CI.
 
 Use _Tests_Local/ (gitignored) for temporary test launchers, delivery archives and local Results directories. After acceptance, remove one-shot test assets and retired workflows from master; the historical sources remain available from the applicable release tags/commits. Never ignore the tracked reusable test suite or release build dependencies.
+
+## 实机验收与测试包
+
+- 优先复用实际生产入口、共享 Route Benchmark 和现有素材。只按直接影响测试结论的属性筛选素材，信号解释沿用生产规则。优先使用已有短片，只有当尺寸、性能、时间轴或尾帧需要时才增加分辨率或时长。必须准备副本时，核验关键媒体属性及时间轴，保护原始文件。
+- 每组先跑一个代表性用例，核对实际路线、退出码与相关媒体指标。首例通过后扩组，失败只暂停有依赖的用例。GPU 和重 CPU 编码串行，独立的轻量检查可有限并发。T600 只承担有独立验证价值的用例，避免两台机器重复跑整套矩阵。
+- 仅确需主观验收时自动打开对应真实成品，显示用例及输出路径。只有实际确认后的用例记视觉 PASS。测试器自身故障优先离线补验，避免重跑已通过的编码。复用验收结果前核对源码／EXE、测试方案、依赖、机器和素材指纹。
+- 工具和素材按显式参数、有效的路径记忆、测试环境默认位置依次查找。缺少必需文件时才提示选择，验证后按用途持久化。Stable 和 Master 分开记录，各用同目录 ffprobe。机器路径和固定 A/B 素材由测试工具或专项记录维护。
+- 测试器隔离输出并自动收集实际命令、媒体证据、退出码和诊断。成功后先记成品路径及 SHA256，再执行后置验收，后置检查失败时保留已成功成品。集中回传一个 Results ZIP。
+- Windows CI 保存对应的完整源码和 EXE。窗口内首次实机交付附完整源码、主 EXE、测试器、必要依赖和 CI 证明。后续生产修改提供主 EXE 及对应验证材料，仅测试器有改动时提供变化文件。合并前清理临时测试启动器和专用 CI，保留仍由构建或 CI 引用的测试。

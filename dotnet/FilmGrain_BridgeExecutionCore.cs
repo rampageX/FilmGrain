@@ -143,6 +143,7 @@ namespace FilmGrainStudioPreview
         internal BridgeExecutionRequest PreviewOwner;
         internal string PreviewOriginal;
         internal string PreviewFinalStagingPath;
+        internal readonly object OutputPreviewReadSync = new object();
         internal double PreviewOriginalOffset;
         internal MediaProbeIdentity SourceIdentity;
         internal string SourceConfigRoot;
@@ -368,6 +369,8 @@ namespace FilmGrainStudioPreview
             TimeSpan preparationElapsed=request.PreparationElapsed;
             int exitCode = -1;
             Exception failure = null;
+            bool outputCommitted = false;
+            double livePreviewSeconds = 0;
             List<BridgeExecutionRequest> previewOwners = new List<BridgeExecutionRequest>();
             var timelineScope=SharedInputTimelineCore.BeginScope();
             try
@@ -442,7 +445,8 @@ namespace FilmGrainStudioPreview
                     if (!cancelRequested) goto runPreparedRequest;
                 }
                 if (!cancelRequested && exitCode == 0 && failure == null)
-                    ValidateOutputFiles(request);
+                    ValidateOutputFiles(string.IsNullOrEmpty(request.PreviewFinalStagingPath)
+                        ? request.OutputFiles : new[] { request.PreviewFinalStagingPath });
                 if (!cancelRequested && exitCode == 0 && failure == null && request.PostRunValidation != null)
                 {
                     RaiseProgress(new BridgeProgressEventArgs(false, 0, false, "", "", "", true,
@@ -453,8 +457,19 @@ namespace FilmGrainStudioPreview
                 }
                 if (!cancelRequested && exitCode == 0 && failure == null && request.PostRunCommit != null)
                 {
-                    request.PostRunCommit();
-                    ValidateOutputFiles(request);
+                    var owner = request.PreviewOwner ?? request;
+                    var liveSample = owner.PreviewSample;
+                    if (liveSample != null) livePreviewSeconds = liveSample.Seconds;
+                    owner.PreviewSample = null;
+                    lock (request.OutputPreviewReadSync)
+                    {
+                        if (!cancelRequested)
+                        {
+                            request.PostRunCommit();
+                            outputCommitted = true;
+                            ValidateOutputFiles(request.OutputFiles);
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -467,20 +482,23 @@ namespace FilmGrainStudioPreview
             {
                 RaiseLog(BridgeLogStream.System,timelineScope.Summary);
                 timelineScope.Dispose();
-                bool failedRun = cancelRequested || exitCode != 0 || failure != null;
-                bool keepFailedOutputs = failedRun && !cancelRequested &&
+                bool cancelled = !outputCommitted && cancelRequested;
+                bool failedRun = cancelled || exitCode != 0 || failure != null;
+                var failedOutputs = string.IsNullOrEmpty(request.PreviewFinalStagingPath)
+                    ? request.OutputFiles : new[] { request.PreviewFinalStagingPath };
+                bool keepFailedOutputs = failedRun && !cancelled &&
                     string.Equals(Environment.GetEnvironmentVariable("FGS_KEEP_FAILED_OUTPUTS"), "1", StringComparison.OrdinalIgnoreCase);
-                if (failedRun && request.OutputFiles != null)
+                if (failedRun && !outputCommitted && failedOutputs != null)
                 {
                     if (keepFailedOutputs)
                     {
-                        foreach (string outputFile in request.OutputFiles)
+                        foreach (string outputFile in failedOutputs)
                         {
                             if (!string.IsNullOrWhiteSpace(outputFile) && File.Exists(outputFile))
                                 RaiseLog(BridgeLogStream.System, "diagnostic output retention enabled; preserved failed output: " + outputFile);
                         }
                     }
-                    else foreach (string outputFile in request.OutputFiles)
+                    else foreach (string outputFile in failedOutputs)
                     {
                         if (string.IsNullOrWhiteSpace(outputFile)) continue;
                         for (int attempt = 0; attempt < 20 && File.Exists(outputFile); attempt++)
@@ -497,7 +515,7 @@ namespace FilmGrainStudioPreview
                 string previewOutput=request.OutputFiles==null?null:request.OutputFiles.FirstOrDefault();
                 if(!failedRun && !string.IsNullOrEmpty(previewOutput))
                 {
-                    double seconds=request.PreviewSample==null?0:request.PreviewSample.Seconds;
+                    double seconds=request.PreviewSample==null?livePreviewSeconds:request.PreviewSample.Seconds;
                     if(seconds<=0 && request.ProgressDurationSeconds>0)seconds=Math.Min(10,request.ProgressDurationSeconds/2);
                     previewOwner.PreviewSample=new OutputPreviewSample(request,previewOutput,seconds,true);
                 }
@@ -512,7 +530,7 @@ namespace FilmGrainStudioPreview
                     workerThread = null;
                 }
                 totalTimer.Stop();
-                var result=new BridgeExecutionResult(exitCode, cancelRequested, failure) { TotalElapsed=preparationElapsed+totalTimer.Elapsed };
+                var result=new BridgeExecutionResult(exitCode, cancelled, failure) { TotalElapsed=preparationElapsed+totalTimer.Elapsed };
                 previewOwner.PreviewResult=result;
                 RaiseCompleted(result);
             }
@@ -923,9 +941,9 @@ namespace FilmGrainStudioPreview
             return hours.ToString("00", CultureInfo.InvariantCulture) + ":" + minutes.ToString("00", CultureInfo.InvariantCulture) + ":" + seconds.ToString("00", CultureInfo.InvariantCulture);
         }
 
-        private static void ValidateOutputFiles(BridgeExecutionRequest request)
+        private static void ValidateOutputFiles(IList<string> outputs)
         {
-            foreach (string output in request.OutputFiles ?? new string[0])
+            foreach (string output in outputs ?? new string[0])
                 if (string.IsNullOrWhiteSpace(output) || !File.Exists(output) || new FileInfo(output).Length == 0)
                     throw new InvalidDataException("Native output is missing or empty: " + output);
         }

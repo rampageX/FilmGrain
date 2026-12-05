@@ -95,7 +95,6 @@ jobs:
           "sha_name=$([IO.Path]::GetFileName($shaFile))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Verify packaged UI
-        if: env.FGS_RELEASE_TAG == 'v5.1.20' || env.FGS_RELEASE_TAG == 'v5.2.01' || env.FGS_RELEASE_TAG == 'v5.2.02' || env.FGS_RELEASE_TAG == 'v5.2.03' || env.FGS_RELEASE_TAG == 'v5.2.04' || env.FGS_RELEASE_TAG == 'v5.2.05'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -104,7 +103,6 @@ jobs:
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
 
       - name: Verify AV1 Plate production contracts before publication
-        if: env.FGS_RELEASE_TAG == 'v5.2.04' || env.FGS_RELEASE_TAG == 'v5.2.05'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'

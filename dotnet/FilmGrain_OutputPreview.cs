@@ -15,12 +15,14 @@ namespace FilmGrainStudioPreview
 
     internal sealed class OutputPreviewSample
     {
+        internal readonly BridgeExecutionRequest Request;
         internal readonly string Input, Output;
         internal readonly double Seconds, Offset;
         internal readonly bool Finished;
 
         internal OutputPreviewSample(BridgeExecutionRequest request,string output,double seconds,bool finished)
         {
+            Request=request;
             Input=request.PreviewOriginal ?? request.InputFiles[0];
             Output=output;
             Seconds=seconds;
@@ -146,16 +148,19 @@ namespace FilmGrainStudioPreview
             Directory.CreateDirectory(dir);
             try
             {
-                var output=Probe(sample.Output,dir,cancel);
                 var input=Probe(sample.Input,dir,cancel);
                 string final=Path.Combine(dir,"final.png"), original=Path.Combine(dir,"original.png");
                 double seconds=sample.Seconds;
-                try {seconds=ReadFrame(sample.Output,output,seconds,final,dir,cancel);}
-                catch(IOException)
+                // Release Windows read handles before the execution worker renames a staged output.
+                lock (sample.Request.OutputPreviewReadSync)
                 {
-                    if(seconds<=0 || (!sample.Finished && canvasHasPair))throw;
-                    seconds=0;
-                    seconds=ReadFrame(sample.Output,output,seconds,final,dir,cancel);
+                    var output=Probe(sample.Output,dir,cancel);
+                    try {seconds=ReadFrame(sample.Output,output,seconds,final,dir,cancel);}
+                    catch(IOException)
+                    {
+                        if(seconds<=0 || (!sample.Finished && canvasHasPair))throw;
+                        seconds=ReadFrame(sample.Output,output,0,final,dir,cancel);
+                    }
                 }
                 ReadFrame(sample.Input,input,seconds+sample.Offset,original,dir,cancel);
                 var before=LoadBitmap(original);

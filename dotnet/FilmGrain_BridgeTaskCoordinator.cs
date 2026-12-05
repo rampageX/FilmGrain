@@ -200,8 +200,6 @@ namespace FilmGrainStudioPreview
                     OnExecutionLogLine(this, new BridgeLogLineEventArgs(BridgeLogStream.System,
                         "[Queue] item " + task.QueueIndex + "/" + task.QueueTotal +
                         " exit=" + result.ExitCode + " cancelled=" + result.Cancelled));
-                if (state == BridgeTaskState.Cancelling && !result.Cancelled)
-                    result = new BridgeExecutionResult(-1, true, result.Exception);
                 while(true) {
                     RaiseItemCompleted(task,result);
                     bool failed=!result.Cancelled&&(result.Exception!=null||result.ExitCode!=0);
@@ -222,7 +220,8 @@ namespace FilmGrainStudioPreview
                 }
                 if(task!=null&&task.QueueTotal>1)
                     OnExecutionLogLine(this,new BridgeLogLineEventArgs(BridgeLogStream.System,"[Queue] terminal: not_run="+pending.Count+" failed="+queueFailed+" total="+task.QueueTotal));
-                if(state==BridgeTaskState.Cancelling&&!result.Cancelled)result=new BridgeExecutionResult(-1,true,result.Exception);
+                if(state==BridgeTaskState.Cancelling && pending.Count>0 && !result.Cancelled)
+                    result=new BridgeExecutionResult(-1,true,result.Exception);
                 if(!result.Cancelled&&queueFailure!=null)result=queueFailure;
                 CleanupPending();
                 activeTask = null;
