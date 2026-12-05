@@ -208,11 +208,35 @@ namespace FilmGrainStudioPreview
 
     internal sealed partial class MainForm : Form
     {
-        // Compose the first client frame, then restore normal independent child painting.
+        // Compose first startup and the first frame after minimizing. Leave
+        // steady-state encoding and animated resource monitors uncomposited.
         private bool composeStartupFrame=true;
+        private bool composeRestoreFrame, restoreFrameQueued;
         protected override CreateParams CreateParams
         {
-            get {var cp=base.CreateParams;if(composeStartupFrame)cp.ExStyle|=0x02000000;return cp;}
+            get {var cp=base.CreateParams;if(composeStartupFrame||composeRestoreFrame)cp.ExStyle|=0x02000000;return cp;}
+        }
+        private void ArmRestoreComposition()
+        {
+            if(composeRestoreFrame||IsDisposed||Disposing||!IsHandleCreated)return;
+            composeRestoreFrame=true;
+            UpdateStyles();
+        }
+        private void QueueRestoreCompositionEnd()
+        {
+            if(!composeRestoreFrame||restoreFrameQueued||!IsHandleCreated||IsDisposed||Disposing)return;
+            restoreFrameQueued=true;
+            try {
+                BeginInvoke(new Action(delegate {
+                    restoreFrameQueued=false;
+                    if(IsDisposed||Disposing||!IsHandleCreated||WindowState==FormWindowState.Minimized)return;
+                    // All resize/layout and queued child repairs precede this
+                    // composed paint. Do not recreate any child or main HWND.
+                    ScrollLogToEnd();
+                    try { Refresh(); }
+                    finally {composeRestoreFrame=false;UpdateStyles();}
+                }));
+            } catch(InvalidOperationException) {restoreFrameQueued=false;}
         }
 
 
@@ -250,7 +274,16 @@ namespace FilmGrainStudioPreview
                 using(var brush=new SolidBrush(BackColor))graphics.FillRectangle(brush,ClientRectangle);
                 m.Result=new IntPtr(1);return;
             }
+            // WM_SIZE/SIZE_MINIMIZED arrives before the next restore, including
+            // programmatic ShowWindow and taskbar restore to a maximized window.
+            int sizeKind=m.Msg==0x0005?m.WParam.ToInt32():-1;
+            if(sizeKind==1)ArmRestoreComposition();
+            if(m.Msg==0x0112&&WindowState==FormWindowState.Minimized) {
+                long command=m.WParam.ToInt64()&0xfff0;
+                if(command==0xf120||command==0xf030)ArmRestoreComposition();
+            }
             base.WndProc(ref m);
+            if(sizeKind==0||sizeKind==2)QueueRestoreCompositionEnd();
             if(taskbarCreatedMessage!=0&&(uint)m.Msg==taskbarCreatedMessage) {
                 ReleaseTaskbarProgress();
                 taskbarReady=true;
@@ -260,6 +293,7 @@ namespace FilmGrainStudioPreview
         protected override void OnHandleDestroyed(EventArgs e)
         {
             taskbarReady=false;
+            composeRestoreFrame=false;restoreFrameQueued=false;
             ReleaseTaskbarProgress();
             base.OnHandleDestroyed(e);
         }
@@ -2245,9 +2279,9 @@ namespace FilmGrainStudioPreview
             layout.Controls.Add(toolbar, 0, 0);
 
             log = new ThemeListView { Dock=DockStyle.Fill, View=View.Details, HeaderStyle=ColumnHeaderStyle.None,
-                FullRowSelect=true, MultiSelect=false, HideSelection=false, BorderStyle=BorderStyle.FixedSingle,
-                BackColor=SystemColors.Window, ForeColor=SystemColors.WindowText,
-                Font=new Font(LanguagePack.LogFontName(lang.Code), 9f), UseItemColors=true, SuppressItemGrid=true, GridLines=false };
+                FullRowSelect=true, MultiSelect=false, HideSelection=false, BorderStyle=BorderStyle.None,
+                BackColor=SystemColors.Control, ForeColor=SystemColors.ControlText,
+                Font=new Font(LanguagePack.LogFontName(lang.Code), 9f), UseItemColors=true, SuppressItemGrid=true, ImmersiveTimeline=true, GridLines=false };
             log.Columns.Add("",70);log.Columns.Add("",300);
             log.SizeChanged+=delegate { ResizeTimelineColumns(); };
             fullLog = new FullLogFileCore(appRoot, "Session", GetLogEntryLimit());
@@ -2259,8 +2293,8 @@ namespace FilmGrainStudioPreview
             AddTimelineRow(UiText("等待任务 · 完整日志可通过上方按钮查看","Waiting for task · Full log is available above"),ColorMuted);
             CheckTimelineLogError();
             TableLayoutPanel monitorSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 37.5f));
+            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62.5f));
             monitorSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             encodingMonitor = new EncodingMonitorPanel(lang.Code == "zh" || lang.Code.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
             encodingMonitor.Dock = DockStyle.Fill;
@@ -2329,9 +2363,11 @@ namespace FilmGrainStudioPreview
                 btnOutputPreview.Top = top; btnOutputPreview.Height=h;
                 btnStart.Left = btnOutputPreview.Left - btnStart.Width - gap; btnStart.Top = top; btnStart.Height=h;
                 btnCancelTask.Left = btnStart.Left - btnCancelTask.Width - gap; btnCancelTask.Top = top; btnCancelTask.Height=h;
-                encodePreviewPanel.Left = edge; encodePreviewPanel.Top = top+Math.Max(0,(h-encodePreviewPanel.Height)/2);
-                progressRun.Width=Math.Max(0,Math.Min(px(220),btnCancelTask.Left-gap-encodePreviewPanel.Right-gap));
+                encodePreviewPanel.Width=Math.Max(1,secondsLabel.Right);
+                encodePreviewPanel.Top = top+Math.Max(0,(h-encodePreviewPanel.Height)/2);
+                progressRun.Width=Math.Max(0,Math.Min(px(220),btnCancelTask.Left-gap-encodePreviewPanel.Width-gap-edge));
                 progressRun.Left = btnCancelTask.Left-gap-progressRun.Width;
+                encodePreviewPanel.Left=progressRun.Left-gap-encodePreviewPanel.Width;
                 progressRun.Top = top+Math.Max(0,(h-progressRun.Height)/2);
                 lblStatus.Location = new Point(edge, px(1));
                 lblStatus.Size = new Size(Math.Max(0, footer.ClientSize.Width-edge*2), Math.Max(0,top-px(2)));
@@ -4330,7 +4366,8 @@ namespace FilmGrainStudioPreview
         private void ResizeTimelineColumns()
         {
             if(log==null||log.Columns.Count!=2)return;
-            log.Columns[1].Width=Math.Max(60,log.ClientSize.Width-log.Columns[0].Width-SystemInformation.VerticalScrollBarWidth-4);
+            int width=Math.Max(1,log.ClientSize.Width-log.Columns[0].Width-2);
+            if(log.Columns[1].Width!=width)log.Columns[1].Width=width;
         }
         private ListViewItem AddTimelineRow(string text,Color color)
         {

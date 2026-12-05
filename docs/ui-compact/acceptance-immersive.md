@@ -1,0 +1,3 @@
+# Compact UI second acceptance feedback
+
+Based on 5350a0d physical screenshot: group preview controls immediately before progress with the same footer gap, reduce timeline width from 50% to 37.5%, use surface color/no border/no native scrollbars, and preserve timeline rows, copy/full log and automatic tail visibility. Re-arm the existing startup composition style during minimization, then release after the first restored frame. No steady-state composition change. CI checks actual normal/maximized restore and unchanged handles, but real-time visible redraw behavior must be confirmed on the physical display.

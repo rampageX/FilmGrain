@@ -293,6 +293,8 @@ namespace FilmGrainStudioPreview
             try {
                 bool field = c is TextBoxBase || c is ComboBox || c is NumericUpDown || c is ListView || c is ListBox;
                 bool promptBody = c is TextBoxBase && object.Equals(c.Tag, "FgsPromptBody");
+                var timeline=c as ThemeListView;
+                if(timeline!=null&&timeline.ImmersiveTimeline)field=false;
                 bool selectedCard = c is ThemeSelectionPanel && s.Back.ToArgb() == Color.LightSteelBlue.ToArgb();
                 c.BackColor = dark ? (selectedCard ? Color.FromArgb(35,78,66) : !promptBody && (field || c is Button) ? Input : Surface) : s.Back;
                 c.ForeColor = dark ? Foreground(s.Fore) : s.Fore;
@@ -393,11 +395,11 @@ namespace FilmGrainStudioPreview
             ListView list = (ListView)sender;
             bool middle=MiddleFilename(list);
             if (!dark && !middle) { e.DrawDefault = true; return; }
-            Color back = dark ? (e.Item.Selected ? Color.FromArgb(35,78,66) : Input) :
+            var themed=list as ThemeListView;
+            Color back = dark ? (e.Item.Selected ? Color.FromArgb(35,78,66) : themed!=null&&themed.ImmersiveTimeline?Surface:Input) :
                 e.Item.Selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : list.BackColor;
             Color ink = !list.Enabled ? (dark ? Muted : SystemColors.GrayText) : dark ? TextColor :
                 e.Item.Selected && list.Focused ? SystemColors.HighlightText : list.ForeColor;
-            var themed=list as ThemeListView;
             if(dark&&list.Enabled&&!e.Item.Selected&&themed!=null&&themed.UseItemColors)
                 ink=e.Item.ForeColor.ToArgb()==Color.FromArgb(30,100,175).ToArgb()?Color.FromArgb(116,183,255):Foreground(e.Item.ForeColor);
             using (Brush b = new SolidBrush(back)) e.Graphics.FillRectangle(b,e.Bounds);
@@ -608,7 +610,7 @@ namespace FilmGrainStudioPreview
         {
             uiTheme = new UiTheme();
             uiTheme.EnableNativeScrollbars(listFiles);
-            uiTheme.EnableNativeScrollbars(log);
+            // Timeline has no visible scrollbars; file list and other views keep theirs.
             Control[] compactViewports=Controls.Find("COMPACT_MAIN_VIEWPORT",true);
             if(compactViewports.Length>0)uiTheme.EnableNativeScrollbars(compactViewports[0]);
             selectedThemeMode = NormalizeThemeMode(config.Get("UI_THEME"));
@@ -1145,7 +1147,21 @@ namespace FilmGrainStudioPreview
         internal bool MiddleEllipsisFirstColumn;
         internal bool UseItemColors;
         internal bool SuppressItemGrid;
+        internal bool ImmersiveTimeline;
+        private bool hidingTimelineBars;
         internal ThemeListView() { DoubleBuffered=true; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowScrollBar(IntPtr hwnd,int bar,bool show);
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
+        private static extern int TimelineWindowStyle(IntPtr hwnd,int index);
+        private void HideTimelineScrollbars()
+        {
+            if(!ImmersiveTimeline||hidingTimelineBars||!IsHandleCreated||IsDisposed||Disposing)return;
+            if((TimelineWindowStyle(Handle,-16)&0x00300000)==0)return;
+            hidingTimelineBars=true;
+            try {ShowScrollBar(Handle,3,false);}
+            finally {hidingTimelineBars=false;}
+        }
         protected override void OnColumnWidthChanged(ColumnWidthChangedEventArgs e)
         { base.OnColumnWidthChanged(e);if(MiddleEllipsisFirstColumn)Invalidate(); }
         private void BindRestoreOwner()
@@ -1219,13 +1235,19 @@ namespace FilmGrainStudioPreview
             if(header!=null){header.ReleaseHandle();header=null;}
             if(handle!=IntPtr.Zero){header=new HeaderTailWindow(this);header.AssignHandle(handle);}
         }
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e);AttachHeader();BindRestoreOwner(); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e);AttachHeader();BindRestoreOwner();HideTimelineScrollbars(); }
         protected override void OnHandleDestroyed(EventArgs e)
         { UnbindRestoreOwner();restorePaintPending=false;if(header!=null){header.ReleaseHandle();header=null;}base.OnHandleDestroyed(e); }
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
             if(m.Msg==0x0005 || m.Msg==0x007D)AttachHeader(); // size / style changes
+            // Native list layout can reinstate bars when rows/columns change.
+            // Retain normal list navigation, wheel, selection and EnsureVisible.
+            if(m.Msg==0x0005||m.Msg==0x007d||m.Msg==0x0085||
+                m.Msg==0x1007||m.Msg==0x104d||m.Msg==0x1008||m.Msg==0x1009||
+                m.Msg==0x1013||m.Msg==0x1014||m.Msg==0x101e||m.Msg==0x020a)
+                HideTimelineScrollbars();
         }
         private sealed class HeaderTailWindow : NativeWindow
         {

@@ -121,6 +121,7 @@ internal static class UIStartupSmoke {
    if(!form.Visible||!form.IsHandleCreated)throw new Exception("Main window did not become visible");
    lines.Add("PASS actual main window show / first paint");
    CheckCompactViewport(form,type,flags,lines);
+   CheckCompactRestore(form,type,flags,lines);
    using(var graphics=form.CreateGraphics())lines.Add("Observed DPI: "+graphics.DpiX+" x "+graphics.DpiY+"; no simulated DPI coverage claimed");
    foreach(string theme in new[]{"LIGHT","DARK"}){
     type.GetField("selectedThemeMode",flags).SetValue(form,theme);
@@ -516,6 +517,47 @@ internal static class UIStartupSmoke {
    }
   }finally{field.SetValue(main,previous);ready.SetValue(main,previousReady);}
  }
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
+ private static extern int CompactWindowStyle(IntPtr hwnd,int index);
+ private static void CheckCompactRestore(Form form,Type type,BindingFlags flags,List<string> lines){
+  var startup=type.GetField("composeStartupFrame",flags);
+  var restore=type.GetField("composeRestoreFrame",flags);
+  // The smoke test deliberately suppresses startup idle/dependency detection.
+  startup.SetValue(form,false);
+  typeof(Control).GetMethod("UpdateStyles",flags).Invoke(form,null);
+  IntPtr mainHandle=form.Handle;
+  var timeline=(ListView)type.GetField("log",flags).GetValue(form);
+  var fileList=(ListView)type.GetField("listFiles",flags).GetValue(form);
+  IntPtr fileHandle=fileList.Handle, timelineHandle=timeline.Handle;
+  var previous=form.WindowState;
+  try{
+   for(int pass=0;pass<2;pass++){
+    form.WindowState=pass==0?FormWindowState.Normal:FormWindowState.Maximized;
+    form.WindowState=FormWindowState.Minimized;Application.DoEvents();
+    if(!(bool)restore.GetValue(form)||(CompactWindowStyle(form.Handle,-20)&0x02000000)==0)
+     throw new Exception("Restore composition was not armed during minimization");
+    form.WindowState=pass==0?FormWindowState.Normal:FormWindowState.Maximized;
+    Application.DoEvents();form.Update();Application.DoEvents();
+    if((bool)restore.GetValue(form)||(CompactWindowStyle(form.Handle,-20)&0x02000000)!=0)
+     throw new Exception("Restore composition was not released after first frame");
+    if(form.Handle!=mainHandle||timeline.Handle!=timelineHandle||fileList.Handle!=fileHandle)
+     throw new Exception("Restore recreated native handles");
+    Capture(form,"COMPACT_restored_"+pass);
+   }
+   int initialCount=timeline.Items.Count;
+   try{
+    for(int i=0;i<30;i++)timeline.Items.Add(new ListViewItem(new[]{"00:00:00","Immersive timeline scroll fixture "+i}));
+    timeline.Items[timeline.Items.Count-1].EnsureVisible();Application.DoEvents();
+    if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
+     throw new Exception("Immersive timeline shows a native scrollbar");
+    Rectangle last=timeline.Items[timeline.Items.Count-1].Bounds;
+    if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)
+     throw new Exception("Immersive timeline cannot reveal latest row");
+    Capture(form,"COMPACT_immersive_timeline");
+   }finally{while(timeline.Items.Count>initialCount)timeline.Items.RemoveAt(timeline.Items.Count-1);}
+   lines.Add("PASS minimize/normal and minimize/maximized composition lifecycle, native handles preserved, immersive timeline latest row visible without bars");
+  }finally{form.WindowState=previous;Application.DoEvents();}
+ }
  private static void CheckCompactViewport(Form form,Type type,BindingFlags flags,List<string> lines){
   var viewport=(Panel)form.Controls.Find("COMPACT_MAIN_VIEWPORT",true)[0];
   var content=viewport.Controls.Find("COMPACT_MAIN_LAYOUT",false)[0];
@@ -543,7 +585,8 @@ internal static class UIStartupSmoke {
    var progress=(Control)type.GetField("progressRun",flags).GetValue(form);
    var start=(Control)type.GetField("btnStart",flags).GetValue(form);
    var output=(Control)type.GetField("btnOutputPreview",flags).GetValue(form);
-   if(preview.Right>progress.Left||progress.Width<=0||progress.Right>cancel.Left||cancel.Right>start.Left||start.Right>output.Left||
+   int footerGap=cancel.Left-progress.Right;
+   if(Math.Abs(progress.Left-preview.Right-footerGap)>1||preview.Left<0||progress.Width<=0||progress.Right>cancel.Left||cancel.Right>start.Left||start.Right>output.Left||
        status.Width<100||status.Bottom>preview.Top||cancel.Top!=start.Top||start.Top!=output.Top||
        cancel.Bottom!=start.Bottom||start.Bottom!=output.Bottom||output.Bottom>=output.Parent.ClientSize.Height||
        progress.Top<start.Top||progress.Bottom>start.Bottom)
@@ -551,7 +594,11 @@ internal static class UIStartupSmoke {
    var timeline=(ListView)type.GetField("log",flags).GetValue(form);
    if(timeline.GridLines||!(bool)timeline.GetType().GetField("SuppressItemGrid",flags).GetValue(timeline))
     throw new Exception("Task timeline grid was not suppressed");
-   lines.Add("PASS Compact footer progress before three aligned buttons, no bottom clipping, timeline grid disabled");
+   if(timeline.BorderStyle!=BorderStyle.None||!(bool)timeline.GetType().GetField("ImmersiveTimeline",flags).GetValue(timeline))
+    throw new Exception("Compact timeline immersive policy missing");
+   if(timeline.Width>timeline.Parent.ClientSize.Width*0.38)
+    throw new Exception("Compact timeline width exceeds 37.5 percent target");
+   lines.Add("PASS Compact footer equal gaps, timeline border/grid disabled and width reduced by 25 percent");
    var monitor=(Control)type.GetField("encodingMonitor",flags).GetValue(form);
    if(monitor.Height<7*(monitor.Font.Height+1)+4)
     throw new Exception("Compact log monitor height cannot display all seven rows");
