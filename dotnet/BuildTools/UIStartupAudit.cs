@@ -121,6 +121,7 @@ internal static class UIStartupSmoke {
    if(!form.Visible||!form.IsHandleCreated)throw new Exception("Main window did not become visible");
    lines.Add("PASS actual main window show / first paint");
    CheckFullLogCopy(form,type,flags,lines);
+   CheckCompactHeaderAndBorder(form,type,flags,lines);
    CheckCompactViewport(form,type,flags,lines);
    CheckCompactTooltip(type.Assembly,lines);
    CheckCompactRestore(form,type,flags,lines);
@@ -558,6 +559,42 @@ internal static class UIStartupSmoke {
    Directory.Delete(fixture,true);
   }
  }
+ private static void CheckCompactHeaderAndBorder(Form form,Type type,BindingFlags flags,List<string> lines){
+  var header=form.Controls.Find("COMPACT_TECH_HEADER",true)[0];
+  var language=(Control)type.GetField("cmbLanguage",flags).GetValue(form);
+  if(header.Parent!=language.Parent||header.Right>language.Left||!header.Text.Contains("EchoFG")||
+     !header.Text.Contains("Art Frame")||header.Parent.Controls.Cast<Control>().OfType<Label>().Count()!=1)
+   throw new Exception("Compact header is not one nonoverlapping technology line");
+  var config=type.GetField("config",flags).GetValue(form);
+  var get=config.GetType().GetMethod("Get",flags,null,new[]{typeof(string)},null);
+  var save=config.GetType().GetMethod("SaveValue",flags);
+  var codec=(ComboBox)type.GetField("cmbCodec",flags).GetValue(form);
+  var update=type.GetMethod("UpdateFilmBorderButton",flags);
+  var picture=(PictureBox)type.GetField("picCompactBorder",flags).GetValue(form);
+  string previous=(string)get.Invoke(config,new object[]{"FILM_BORDER_MODE"});
+  int previousCodec=codec.SelectedIndex;
+  try{
+   codec.SelectedIndex=0;
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_STATIC"});
+   update.Invoke(form,null);
+   if(picture.Image==null||picture.Image.Width!=128||picture.Image.Height!=72)
+    throw new Exception("Compact border did not load the real gallery thumbnail");
+   Image first=picture.Image;
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_WEAVE"});
+   update.Invoke(form,null);
+   if(picture.Image!=first)throw new Exception("Static and weave did not reuse the same thumbnail");
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","CLASSIC_STATIC"});
+   update.Invoke(form,null);
+   if(picture.Image==null||picture.Image==first)throw new Exception("Compact border thumbnail did not change with style");
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","OFF"});
+   update.Invoke(form,null);
+   if(picture.Image!=null)throw new Exception("Compact border thumbnail did not clear");
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_STATIC"});
+   update.Invoke(form,null);
+   if(picture.Image==null)throw new Exception("Compact border thumbnail failed to reload");
+   lines.Add("PASS single Compact technology header; real border thumbnail, style changes, weave reuse and clear");
+  }finally{save.Invoke(config,new object[]{"FILM_BORDER_MODE",previous});codec.SelectedIndex=previousCodec;update.Invoke(form,null);}
+ }
  private static void CheckCompactTooltip(Assembly asm,List<string> lines){
   var renderer=asm.GetType("FilmGrainStudioPreview.ThemeToolTip",true);
   var render=renderer.GetMethod("Render",BindingFlags.Static|BindingFlags.NonPublic);
@@ -725,6 +762,12 @@ internal static class UIStartupSmoke {
      if(group.Width<=0||group.Height<=0||group.Right>layout.ClientSize.Width||group.Bottom>layout.ClientSize.Height)
       throw new Exception("Compact wide group lies outside its logical layout");
     var resource=layout.Controls.Find("COMPACT_RESOURCE_MONITOR",true)[0];
+    var border=(PictureBox)type.GetField("picCompactBorder",flags).GetValue(form);
+    var borderButton=(Control)type.GetField("btnFilmBorder",flags).GetValue(form);
+    if(border.Height<=0||border.Width<=0||border.PointToScreen(Point.Empty).Y<borderButton.PointToScreen(new Point(0,borderButton.Height)).Y||
+       border.PointToScreen(new Point(0,border.Height)).Y>resource.PointToScreen(Point.Empty).Y||
+       Math.Abs(border.Width*9-border.Height*16)>16)
+     throw new Exception("Compact border preview does not fit the reserved space");
     var advanced=(Control)type.GetField("btnGpuAdvancedPreview",flags).GetValue(form);
     int resourceBottom=resource.PointToScreen(new Point(0,resource.ClientSize.Height)).Y;
     int advancedBottom=advanced.PointToScreen(new Point(0,advanced.ClientSize.Height)).Y;

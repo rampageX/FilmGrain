@@ -535,7 +535,7 @@ namespace FilmGrainStudioPreview
                 File.Delete(path);
         }
 
-        private static string EnsurePreviewThumbnail(string appRoot,FilmBorderChoice choice)
+        internal static string EnsurePreviewThumbnail(string appRoot,FilmBorderChoice choice)
         {
             string folder=ThumbnailRoot(appRoot);
             string thumb=Path.Combine(folder,choice.StyleId+".bmp");

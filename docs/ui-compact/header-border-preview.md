@@ -1,0 +1,3 @@
+# Compact header and border thumbnail
+
+Replace both old header descriptions and the duplicate Compact title with one technology line. Reserve existing flexible space above the 88-logical-pixel resource monitor for a responsive 16:9 preview of the applied film border stock. Reuse the existing FilmBorderCatalogCore BMP cache, timestamp checking and static/weave sharing. No video rendering, command building, encoder changes, or Classic layout changes. The thumbnail opens the existing border settings and clears when no border is selected or the route is unavailable. CI verifies header geometry, actual bundled style images, style switch, clear/reload and wide layout bounds. Physical visual quality remains an acceptance item.

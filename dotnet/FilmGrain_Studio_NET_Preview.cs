@@ -516,6 +516,9 @@ namespace FilmGrainStudioPreview
         private Button btnColorCorrection;
         private Button btnGpuAdvancedPreview;
         private Button btnFilmBorder;
+        private PictureBox picCompactBorder;
+        private Label lblCompactBorder;
+        private string compactBorderThumbnailKey;
         private readonly ToolTip lutToolTip = new ThemeToolTip();
         private readonly ToolTip sfeToolTip = new ThemeToolTip();
         private ComboBox cmbLanguage;
@@ -754,7 +757,7 @@ namespace FilmGrainStudioPreview
             root.ColumnCount = 1;
             root.RowCount = 5;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 204));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
@@ -774,22 +777,14 @@ namespace FilmGrainStudioPreview
             header.Dock = DockStyle.Fill;
             header.BackColor = ColorHeader;
 
-            Label title = new ThemeLabel();
-            title.Text = "FGS Compact";
-            title.ForeColor = Color.White;
-            title.Font = UiFont(14f, FontStyle.Bold);
-            title.AutoSize = true;
-            title.Location = new Point(12, 4);
-            header.Controls.Add(title);
-
             Label subtitle = new ThemeLabel();
-            subtitle.Text = lang.T("app.subtitle");
+            subtitle.Name = "COMPACT_TECH_HEADER";
+            subtitle.Text = "AV1 / HEVC / H.264 NVENC Grain · EchoFG / OpenSVPFlow / FRUC / AI Frame Generation · LUT · Art Frame";
             subtitle.ForeColor = Color.FromArgb(205, 214, 224);
             subtitle.Font = UiFont(9f, FontStyle.Regular);
             subtitle.AutoSize = false;
             subtitle.AutoEllipsis = true;
-            subtitle.Height = subtitle.Font.Height + 2;
-            subtitle.Location = new Point(13, 28);
+            subtitle.TextAlign=ContentAlignment.MiddleLeft;
             header.Controls.Add(subtitle);
 
             Button btnConfig = HeaderButton(lang.T("button.config"), 92);
@@ -836,29 +831,21 @@ namespace FilmGrainStudioPreview
             };
             header.Controls.Add(cmbLanguage);
 
-            Label baseline = new ThemeLabel();
-            baseline.Text = lang.T("app.core") + "  ·  .NET";
-            baseline.ForeColor = Color.FromArgb(205, 214, 224);
-            baseline.AutoSize = true;
-            baseline.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            header.Controls.Add(baseline);
-            tip.SetToolTip(title, subtitle.Text + Environment.NewLine + baseline.Text);
-            tip.SetToolTip(subtitle, subtitle.Text + Environment.NewLine + baseline.Text);
+            tip.SetToolTip(subtitle,subtitle.Text);
 
             EventHandler place = delegate
             {
-                btnConfig.Left = header.ClientSize.Width - btnConfig.Width - 20;
-                btnConfig.Top = 11;
-                btnAdvanced.Left = btnConfig.Left - btnAdvanced.Width - 8;
-                btnAdvanced.Top = 11;
-                btnProxy.Left = btnAdvanced.Left - btnProxy.Width - 8;
-                btnProxy.Top = 11;
-                cmbLanguage.Left = btnProxy.Left - cmbLanguage.Width - 8;
-                cmbLanguage.Top = 12;
-                baseline.Left = cmbLanguage.Left - baseline.Width - 18;
-                baseline.Top = 9;
-                baseline.Visible = baseline.Left >= title.Right + 8;
-                subtitle.Width = Math.Max(1, cmbLanguage.Left - subtitle.Left - 8);
+                Func<int,int> px = value => (int)Math.Round(value * header.DeviceDpi / 96.0);
+                int gap=px(8);
+                btnConfig.Left = header.ClientSize.Width - btnConfig.Width - px(20);
+                btnConfig.Top = Math.Max(0,(header.ClientSize.Height-btnConfig.Height)/2);
+                btnAdvanced.Left = btnConfig.Left - btnAdvanced.Width - gap;
+                btnAdvanced.Top = btnConfig.Top;
+                btnProxy.Left = btnAdvanced.Left - btnProxy.Width - gap;
+                btnProxy.Top = btnConfig.Top;
+                cmbLanguage.Left = btnProxy.Left - cmbLanguage.Width - gap;
+                cmbLanguage.Top = Math.Max(0,(header.ClientSize.Height-cmbLanguage.Height)/2);
+                subtitle.Bounds=new Rectangle(px(12),0,Math.Max(1,cmbLanguage.Left-px(12)-gap),header.ClientSize.Height);
             };
             header.Resize += place;
             place(null, EventArgs.Empty);
@@ -1439,6 +1426,42 @@ namespace FilmGrainStudioPreview
                 "左键：打开独立 GPU 边框预览和设置；右键：清空边框。",
                 "Left-click: GPU border preview and settings; right-click: clear border."));
             t.Controls.Add(btnFilmBorder, 0, 12); t.SetColumnSpan(btnFilmBorder, 2);
+            // Use only the flexible space above the existing compact monitor.
+            // Its reserved bottom row remains independent of thumbnail size.
+            var borderAndMonitor = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=Padding.Empty,
+                ColumnCount=1, RowCount=2, Name="COMPACT_BORDER_MONITOR" };
+            borderAndMonitor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            borderAndMonitor.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            borderAndMonitor.RowStyles.Add(new RowStyle(SizeType.Absolute,88));
+            var borderPreview = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=new Padding(3,2,3,2),
+                ColumnCount=1, RowCount=2, Name="COMPACT_BORDER_PREVIEW" };
+            borderPreview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            borderPreview.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            borderPreview.RowStyles.Add(new RowStyle(SizeType.Absolute,18));
+            picCompactBorder = new PictureBox { Name="COMPACT_BORDER_THUMB", Size=new Size(128,72),
+                Anchor=AnchorStyles.None, Margin=Padding.Empty, BackColor=Color.Black,
+                BorderStyle=BorderStyle.None, SizeMode=PictureBoxSizeMode.Zoom, Cursor=Cursors.Hand };
+            picCompactBorder.Paint+=delegate(object sender,PaintEventArgs e){
+                using(var pen=new Pen(Color.FromArgb(125,125,125),1))
+                    e.Graphics.DrawRectangle(pen,0,0,Math.Max(0,picCompactBorder.Width-1),Math.Max(0,picCompactBorder.Height-1));
+            };
+            picCompactBorder.Click+=delegate {if(btnFilmBorder.Enabled)OpenFilmBorderSettings();};
+            picCompactBorder.Disposed+=delegate {var old=picCompactBorder.Image;picCompactBorder.Image=null;if(old!=null)old.Dispose();};
+            lblCompactBorder = new ThemeLabel { Name="COMPACT_BORDER_CAPTION", Dock=DockStyle.Fill,
+                AutoEllipsis=true, TextAlign=ContentAlignment.MiddleCenter, ForeColor=ColorMuted, Margin=Padding.Empty };
+            borderPreview.Controls.Add(picCompactBorder,0,0);
+            borderPreview.Controls.Add(lblCompactBorder,0,1);
+            borderPreview.Layout+=delegate {
+                int[] rows=borderPreview.GetRowHeights();
+                if(rows.Length==0)return;
+                int maxWidth=(int)Math.Round(240.0*borderPreview.DeviceDpi/96.0);
+                int width=Math.Max(1,Math.Min(maxWidth,Math.Min(borderPreview.ClientSize.Width,rows[0]*16/9)));
+                Size size=new Size(width,Math.Max(1,width*9/16));
+                if(picCompactBorder.Size!=size)picCompactBorder.Size=size;
+                bool show=rows[0]>=Math.Max(1,(int)Math.Round(24.0*borderPreview.DeviceDpi/96.0));
+                if(picCompactBorder.Visible!=show)picCompactBorder.Visible=show;
+            };
+            borderAndMonitor.Controls.Add(borderPreview,0,0);
             UpdateFilmBorderButton();
             var resourceMonitor = new ResourceMonitorPanel(UiText("内存", "RAM"), UiText("显存", "VRAM"));
             resourceMonitor.Name="COMPACT_RESOURCE_MONITOR";
@@ -1447,7 +1470,8 @@ namespace FilmGrainStudioPreview
             resourceMonitor.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
             resourceMonitor.Margin=new Padding(3,0,3,0);
             resourceMonitor.Height=88;
-            t.Controls.Add(resourceMonitor, 0, 13); t.SetColumnSpan(resourceMonitor, 2);
+            borderAndMonitor.Controls.Add(resourceMonitor,0,1);
+            t.Controls.Add(borderAndMonitor, 0, 13); t.SetColumnSpan(borderAndMonitor, 2);
 
             cmbCodec.SelectedIndexChanged += delegate
             { if(restoringFileEditor)return;

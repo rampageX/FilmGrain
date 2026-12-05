@@ -782,6 +782,7 @@ namespace FilmGrainStudioPreview
                 btnFilmBorder.Text=UiText("边框（AV1 暂时未开放）","Film Border (unavailable on AV1)");
                 lutToolTip.SetToolTip(btnFilmBorder,btnFilmBorder.Text);
                 btnFilmBorder.Enabled=false;
+                UpdateCompactBorderThumbnail(null,false);
                 return;
             }
             string mode=config.Get("FILM_BORDER_MODE");
@@ -805,7 +806,44 @@ namespace FilmGrainStudioPreview
             if(nvencAv1)lutToolTip.SetToolTip(btnFilmBorder,lutToolTip.GetToolTip(btnFilmBorder)+Environment.NewLine+UiText("AV1 元数据颗粒在解码时覆盖整帧（含边框）。","AV1 metadata grain covers the entire decoded canvas, including the border."));
             SetEffectButtonState(btnFilmBorder,active);
             btnFilmBorder.Enabled=!(gpuAdvancedPreviewBusy||filmBorderSettingsBusy);
+            UpdateCompactBorderThumbnail(active?choice:null,true);
         }
+
+        // Use the existing catalog thumbnail, not the production picture graph.
+        // No video decoding, FFmpeg subprocess or changes to saved settings.
+        private void UpdateCompactBorderThumbnail(FilmBorderChoice choice,bool available)
+        {
+            if(picCompactBorder==null||picCompactBorder.IsDisposed||lblCompactBorder==null)return;
+            string key="",thumb="";
+            if(choice!=null&&available) {
+                try {
+                    key=choice.PngPath+"|"+File.GetLastWriteTimeUtc(choice.PngPath).Ticks.ToString(CultureInfo.InvariantCulture);
+                    if(!string.Equals(key,compactBorderThumbnailKey,StringComparison.OrdinalIgnoreCase)||picCompactBorder.Image==null)
+                        thumb=FilmBorderCatalogCore.EnsurePreviewThumbnail(appRoot,choice);
+                } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {}
+            }
+            if(!string.Equals(key,compactBorderThumbnailKey,StringComparison.OrdinalIgnoreCase)||(key.Length>0&&picCompactBorder.Image==null)) {
+                Image next=null;
+                if(!string.IsNullOrEmpty(thumb)) {
+                    try {
+                        // Clone the cache image, so native gallery refresh/import
+                        // can replace its BMP without a held file lock.
+                        using(var source=new Bitmap(thumb))next=new Bitmap(source);
+                    } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {} catch(OutOfMemoryException) {}
+                }
+                Image old=picCompactBorder.Image;picCompactBorder.Image=next;
+                if(old!=null)old.Dispose();
+                compactBorderThumbnailKey=key;
+            }
+            lblCompactBorder.Text=!available?UiText("当前编码不支持边框","Border unavailable for current codec"):
+                choice==null?UiText("未选择边框","No border selected"):
+                picCompactBorder.Image==null?UiText("边框预览不可用","Border preview unavailable"):
+                UiText("边框素材预览","Border stock preview");
+            lutToolTip.SetToolTip(picCompactBorder,available?
+                UiText("点击打开边框设置。此图仅预览边框素材，不代表最终输出。","Click to open border settings. Stock preview only, not final output."):
+                lblCompactBorder.Text);
+        }
+
         private static FilmBorderExpandGeometry TryNaturalBorderGeometry(int width,int height,FilmBorderChoice choice)
         {
             if(choice==null || choice.Mode==FilmBorderCatalogCore.Off)return null;
