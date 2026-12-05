@@ -255,15 +255,7 @@ function Build-DotNetPreview {
     if (Test-Path -LiteralPath $rootExecutable) { Remove-Item -LiteralPath $rootExecutable -Force }
     Assert-File -Root $StageRoot -RelativePath 'dotnet\build_NET_Preview.bat'
     Write-Host '[FGS] Building .NET Preview from staged source...'
-    $previousEdition = $env:FGS_BUILD_COMPACT
-    try {
-        $env:FGS_BUILD_COMPACT = $null
-        & $script
-        if ($LASTEXITCODE -ne 0) { throw 'Classic build failed.' }
-        $env:FGS_BUILD_COMPACT = '1'
-        & $script
-        if ($LASTEXITCODE -ne 0) { throw 'Compact build failed.' }
-    } finally { $env:FGS_BUILD_COMPACT = $previousEdition }
+    & $script both
     if ($LASTEXITCODE -ne 0) {
         throw ".NET Preview build failed with exit code $LASTEXITCODE"
     }

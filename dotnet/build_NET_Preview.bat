@@ -1,6 +1,19 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 
+set "BUILD_MODE=both"
+if defined FGS_BUILD_COMPACT set "BUILD_MODE=compact"
+if /i "%~1"=="classic" set "BUILD_MODE=classic"
+if /i "%~1"=="compact" set "BUILD_MODE=compact"
+if /i "%~1"=="both" set "BUILD_MODE=both"
+if "%~1"=="" goto :mode_ready
+if /i "%~1"=="classic" goto :mode_ready
+if /i "%~1"=="compact" goto :mode_ready
+if /i "%~1"=="both" goto :mode_ready
+echo Usage: build_NET_Preview.bat [both^|classic^|compact]
+exit /b 2
+
+:mode_ready
 set "SCRIPT_DIR=%~dp0"
 set "ROOT_DIR=%~dp0.."
 set "SRC=%SCRIPT_DIR%FilmGrain_Studio_NET_Preview.cs"
@@ -38,14 +51,6 @@ set "SETTINGSDIALOGS=%SCRIPT_DIR%FilmGrain_SettingsDialogs.cs"
 set "NETWORKPROXY=%SCRIPT_DIR%FilmGrain_NetworkProxyCore.cs"
 set "FGSIMTEXTURE=%SCRIPT_DIR%FilmGrain_FgsimTextureCore.cs"
 set "OUT_DIR=%SCRIPT_DIR%build"
-set "OUT_EXE=%OUT_DIR%\FilmGrain_Studio_NET_Preview.exe"
-set "ROOT_EXE=%ROOT_DIR%\FilmGrain_Studio.exe"
-set "UI_DEFINE="
-if defined FGS_BUILD_COMPACT (
-    set "OUT_EXE=%OUT_DIR%\FilmGrain_Studio_Compact.exe"
-    set "ROOT_EXE=%ROOT_DIR%\FilmGrain_Studio_Compact.exe"
-    set "UI_DEFINE=/define:FGS_COMPACT"
-)
 set "ICON=%ROOT_DIR%\Utils\FGS.ico"
 
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -109,8 +114,28 @@ if not exist "%~dp0FilmGrain_QueueHistory.cs" exit /b 1
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 if errorlevel 1 goto :mkdir_failed
 
+if /i "%BUILD_MODE%"=="compact" goto :compact_only
+call :build_edition classic
+if errorlevel 1 exit /b 1
+if /i "%BUILD_MODE%"=="classic" exit /b 0
+
+:compact_only
+call :build_edition compact
+if errorlevel 1 exit /b 1
+exit /b 0
+
+:build_edition
+set "OUT_EXE=%OUT_DIR%\FilmGrain_Studio_NET_Preview.exe"
+set "ROOT_EXE=%ROOT_DIR%\FilmGrain_Studio.exe"
+set "UI_DEFINE="
+if /i "%~1"=="compact" (
+    set "OUT_EXE=%OUT_DIR%\FilmGrain_Studio_Compact.exe"
+    set "ROOT_EXE=%ROOT_DIR%\FilmGrain_Studio_Compact.exe"
+    set "UI_DEFINE=/define:FGS_COMPACT"
+)
+
 echo ============================================================
-echo Film Grain Studio .NET Preview Build
+echo Film Grain Studio .NET Preview Build (%~1)
 echo ============================================================
 echo Compiler: "%CSC%"
 echo Source  : "%SRC%"
