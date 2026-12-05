@@ -127,6 +127,13 @@ jobs:
           if (-not $?) { throw 'AV1 Plate production contract failed.' }
           & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe (Join-Path $env:FGS_MERGE_RUNTIME 'FilmGrain_Studio.exe') -SelfTest
 
+      - name: Verify actual UI startup and complete log copy
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:FGS_MERGE_RUNTIME 'FilmGrain_Studio.exe')
+          if (-not $?) { throw 'UI startup and full log copy regression failed.' }
+
       - name: Verify null log callback never crashes FGS
         shell: powershell
         run: |

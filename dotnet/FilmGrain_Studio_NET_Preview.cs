@@ -99,6 +99,21 @@ namespace FilmGrainStudioPreview
                 catch (Exception ex) { Error = ex.Message; try { writer.Dispose(); } catch { } writer = null; }
             }
         }
+        public string ReadText()
+        {
+            lock (sync)
+            {
+                if (string.IsNullOrEmpty(FilePath))
+                    throw new IOException(string.IsNullOrEmpty(Error) ? "Log file unavailable." : Error);
+                if (writer != null) writer.Flush();
+                // The active writer has FileShare.Read. The reader must also
+                // permit that existing write handle, including during encoding.
+                using (var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var reader = new StreamReader(stream, Encoding.UTF8, true))
+                    return reader.ReadToEnd();
+            }
+        }
+
         public void Dispose()
         {
             lock (sync) { if (writer != null) { try { writer.Dispose(); } catch { } writer = null; } }
@@ -2091,7 +2106,7 @@ namespace FilmGrainStudioPreview
             lblRunMetric = new ThemeLabel(); lblRunMetric.Text = "FPS: —   Speed: —"; lblRunMetric.AutoSize = true; lblRunMetric.MinimumSize = new Size(360, 0); lblRunMetric.Anchor = AnchorStyles.Left; lblRunMetric.TextAlign = ContentAlignment.MiddleLeft; lblRunMetric.ForeColor = ColorMuted; lblRunMetric.AutoEllipsis = false;
             Button copy = new ThemeButton(); copy.Text = lang.T("button.copy_log"); copy.Size = new Size(78, 24); copy.Anchor = AnchorStyles.Right;
             Button clear = new ThemeButton(); clear.Text = lang.T("button.clear_log"); clear.Size = new Size(78, 24); clear.Anchor = AnchorStyles.Right;
-            copy.Click += delegate { string text=TimelineText();if(text.Length>0)Clipboard.SetText(text); };
+            copy.Click += delegate { CopyFullLog(); };
             clear.Click += delegate { ClearTimelineRows(); };
             toolbar.ColumnStyles[1].SizeType = SizeType.Absolute; toolbar.ColumnStyles[1].Width = 280;
             lblQueueElapsed = new ThemeLabel { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = ColorMuted, AutoEllipsis = true };
@@ -4203,11 +4218,19 @@ namespace FilmGrainStudioPreview
             if(log.Items.Count>2000)log.Items.RemoveAt(0);
             ScrollLogToEnd();return row;
         }
-        private string TimelineText()
+        private string ReadFullLogText()
         {
-            var text=new StringBuilder();
-            if(log!=null)foreach(ListViewItem row in log.Items)text.AppendLine(row.Text+"  "+row.SubItems[1].Text);
-            return text.ToString();
+            FullLogFileCore selected = taskLog ?? fullLog;
+            return selected == null ? "" : selected.ReadText();
+        }
+        private void CopyFullLog()
+        {
+            try
+            {
+                string text = ReadFullLogText();
+                if (text.Length > 0) Clipboard.SetText(text, TextDataFormat.UnicodeText);
+            }
+            catch (Exception ex) { FgsMessageBox.Show(this, ex.Message, UiText("日志", "Log"), MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
         private void ClearTimelineRows()
         {

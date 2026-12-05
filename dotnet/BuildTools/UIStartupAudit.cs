@@ -120,6 +120,7 @@ internal static class UIStartupSmoke {
    form.Show();form.Refresh();
    if(!form.Visible||!form.IsHandleCreated)throw new Exception("Main window did not become visible");
    lines.Add("PASS actual main window show / first paint");
+   CheckFullLogCopy(form,type,flags,lines);
    using(var graphics=form.CreateGraphics())lines.Add("Observed DPI: "+graphics.DpiX+" x "+graphics.DpiY+"; no simulated DPI coverage claimed");
    foreach(string theme in new[]{"LIGHT","DARK"}){
     type.GetField("selectedThemeMode",flags).SetValue(form,theme);
@@ -167,6 +168,43 @@ internal static class UIStartupSmoke {
   }finally{if(form!=null){form.Close();form.Dispose();}}
  }
 
+ private static void CheckFullLogCopy(Form form,Type type,BindingFlags flags,List<string> lines){
+  var sessionField=type.GetField("fullLog",flags);
+  var taskField=type.GetField("taskLog",flags);
+  object oldSession=sessionField.GetValue(form),oldTask=taskField.GetValue(form);
+  var logType=sessionField.FieldType;
+  string fixture=Path.Combine(Path.GetDirectoryName(visualDirectory),"CopyLog 中文 & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(fixture);
+  IDisposable session=null,task=null;
+  try{
+   session=(IDisposable)Activator.CreateInstance(logType,flags,null,new object[]{fixture,"Session",0},null);
+   task=(IDisposable)Activator.CreateInstance(logType,flags,null,new object[]{fixture,"Task",0},null);
+   var write=logType.GetMethod("Write",flags);
+   var read=type.GetMethod("ReadFullLogText",flags);
+   string sessionText="[session] 启动\r\n";
+   string taskText="ffmpeg -i \"H:\\Tester & ( ) ^ % ! -=\\中文.mkv\"\r\nframe=123 fps=59.94\r\n[raw stderr] 完整日志\n";
+   write.Invoke(session,new object[]{sessionText});
+   sessionField.SetValue(form,session);taskField.SetValue(form,null);
+   if((string)read.Invoke(form,null)!=sessionText)throw new Exception("Full log copy did not read the live session file");
+   write.Invoke(task,new object[]{taskText});
+   taskField.SetValue(form,task);
+   var timeline=(ListView)type.GetField("log",flags).GetValue(form);
+   timeline.Items.Add(new ListViewItem(new[]{"00:00","summary-only fixture"}));
+   if((string)read.Invoke(form,null)!=taskText)throw new Exception("Full log copy did not read the live task file verbatim");
+   type.GetMethod("ClearTimelineRows",flags).Invoke(form,null);
+   if((string)read.Invoke(form,null)!=taskText)throw new Exception("Clearing visible timeline changed complete log copy");
+   string extra="[runner] exit_code=0\r\n";
+   write.Invoke(task,new object[]{extra});
+   if((string)read.Invoke(form,null)!=taskText+extra)throw new Exception("Full log copy omitted newly written raw content");
+   task.Dispose();
+   if((string)read.Invoke(form,null)!=taskText+extra)throw new Exception("Full log copy failed after task writer closed");
+   lines.Add("PASS complete log copy source: live session, live task, Unicode and raw lines, timeline cleared, appended and closed task");
+  }finally{
+   sessionField.SetValue(form,oldSession);taskField.SetValue(form,oldTask);
+   if(task!=null)task.Dispose();if(session!=null)session.Dispose();
+   Directory.Delete(fixture,true);
+  }
+ }
  private static void CheckEchoQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   Exception failure=null;bool inspected=false;
   using(var timer=new Timer{Interval=150}){
