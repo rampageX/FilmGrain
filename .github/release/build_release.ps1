@@ -255,7 +255,15 @@ function Build-DotNetPreview {
     if (Test-Path -LiteralPath $rootExecutable) { Remove-Item -LiteralPath $rootExecutable -Force }
     Assert-File -Root $StageRoot -RelativePath 'dotnet\build_NET_Preview.bat'
     Write-Host '[FGS] Building .NET Preview from staged source...'
-    & $script
+    $previousEdition = $env:FGS_BUILD_COMPACT
+    try {
+        $env:FGS_BUILD_COMPACT = $null
+        & $script
+        if ($LASTEXITCODE -ne 0) { throw 'Classic build failed.' }
+        $env:FGS_BUILD_COMPACT = '1'
+        & $script
+        if ($LASTEXITCODE -ne 0) { throw 'Compact build failed.' }
+    } finally { $env:FGS_BUILD_COMPACT = $previousEdition }
     if ($LASTEXITCODE -ne 0) {
         throw ".NET Preview build failed with exit code $LASTEXITCODE"
     }
@@ -268,6 +276,10 @@ function Build-DotNetPreview {
         throw '.NET Preview executable is empty.'
     }
     Test-NativeExecutableMetadata -Executable $rootExecutable -ReleaseVersion $ReleaseVersion
+    $compactExecutable = Join-Path $StageRoot 'FilmGrain_Studio_Compact.exe'
+    Assert-File -Root $StageRoot -RelativePath 'FilmGrain_Studio_Compact.exe'
+    if ((Get-FileHash -LiteralPath $compactExecutable -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $buildDirectory 'FilmGrain_Studio_Compact.exe') -Algorithm SHA256).Hash) { throw 'Compact root/build executable mismatch.' }
+    Test-NativeExecutableMetadata -Executable $compactExecutable -ReleaseVersion $ReleaseVersion -ExpectedLabel 'Compact'
 }
 
 function Get-Ucrt64ImportNames {
@@ -375,15 +387,15 @@ function Build-GpuAdvancedPreview {
 }
 
 function Test-NativeExecutableMetadata {
-    param([string]$Executable, [string]$ReleaseVersion)
+    param([string]$Executable, [string]$ReleaseVersion, [string]$ExpectedLabel = 'Stable')
     & (Join-Path ([IO.Path]::GetDirectoryName($Executable)) 'dotnet\BuildTools\Test_Framework_Api.ps1') -Executable $Executable
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($Executable))
     $program = $assembly.GetType('FilmGrainStudioPreview.Program', $true)
     $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
     $version = $program.GetField('ReleaseVersion', $flags)
     $label = $program.GetField('BuildLabel', $flags)
-    if ($null -eq $version -or $null -eq $label -or $version.GetRawConstantValue() -ne $ReleaseVersion -or $label.GetRawConstantValue() -ne 'Stable') {
-        throw 'Built .NET EXE release version / Stable label does not match staged source.'
+    if ($null -eq $version -or $null -eq $label -or $version.GetRawConstantValue() -ne $ReleaseVersion -or $label.GetRawConstantValue() -ne $ExpectedLabel) {
+        throw 'Built .NET EXE release version / edition label does not match staged source.'
     }
 }
 
@@ -424,6 +436,7 @@ function Test-PackageContent {
     $rootExe = Join-Path $StageRoot 'FilmGrain_Studio.exe'
     if ((Get-FileHash -LiteralPath $nativeExe -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $rootExe -Algorithm SHA256).Hash) { throw 'Root and compatible EXEs differ.' }
     Test-NativeExecutableMetadata -Executable $rootExe -ReleaseVersion $ReleaseVersion
+    Test-NativeExecutableMetadata -Executable (Join-Path $StageRoot 'FilmGrain_Studio_Compact.exe') -ReleaseVersion $ReleaseVersion -ExpectedLabel 'Compact'
     foreach ($relative in $RequiredPackageDirectories) {
         Assert-Directory -Root $StageRoot -RelativePath $relative
     }
@@ -498,7 +511,7 @@ function Test-PackageContent {
 
 # Runtime packaging is independent of repository source staging.
 $RuntimeFiles = @(
-    'FilmGrain_Studio.exe', 'FilmGrain_Config.default.ini',
+    'FilmGrain_Studio.exe', 'FilmGrain_Studio_Compact.exe', 'FilmGrain_Config.default.ini',
     'CHANGELOG.md', 'LICENSE', 'README_FilmGrain_Studio.txt',
     'Utils/FGS.ico',
     # Original verified Dark artwork must be checked in before any Stable build.
@@ -622,7 +635,7 @@ function Test-ZipContent {
 }
 
 function New-ReleaseSourceArchive {
-    param([string]$CommittedArchive, [string]$Destination, [string]$Commit, [string]$ReleaseVersion, [string]$RuntimeExeHash)
+    param([string]$CommittedArchive, [string]$Destination, [string]$Commit, [string]$ReleaseVersion, [string]$RuntimeExeHash, [string]$CompactExeHash)
     $inputZip = [IO.Compression.ZipFile]::OpenRead($CommittedArchive)
     $outputZip = $null
     try {
@@ -643,7 +656,7 @@ function New-ReleaseSourceArchive {
         foreach ($relative in @($RequiredPackageFiles) + @('release.bat', '.github/release/build_release.ps1', '.github/release/release_layout.ps1', '.github/workflows/release.yml')) {
             if ($expected -notcontains $relative.Replace('\', '/')) { throw ('Source ZIP required entry missing: ' + $relative) }
         }
-        $info = 'Version=v' + $ReleaseVersion + $CrLf + 'Commit=' + $Commit + $CrLf + 'RuntimeExecutableSHA256=' + $RuntimeExeHash + $CrLf + 'Source=committed HEAD used for the Stable build' + $CrLf
+        $info = 'Version=v' + $ReleaseVersion + $CrLf + 'Commit=' + $Commit + $CrLf + 'RuntimeExecutableSHA256=' + $RuntimeExeHash + $CrLf + 'CompactExecutableSHA256=' + $CompactExeHash + $CrLf + 'Source=committed HEAD used for the Stable build' + $CrLf
         $metadata = $outputZip.CreateEntry('SOURCE_BUILD_INFO.txt')
         $writer = New-Object IO.StreamWriter($metadata.Open(), $Utf8NoBom)
         try { $writer.Write($info) } finally { $writer.Dispose() }
@@ -755,7 +768,7 @@ try {
     )
 
     $runtimeExeHash = (Get-FileHash -LiteralPath (Join-Path $runtimeRoot 'FilmGrain_Studio.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
-    New-ReleaseSourceArchive -CommittedArchive $sourceArchive -Destination $sourceZipPending -Commit $sourceCommit -ReleaseVersion $Version -RuntimeExeHash $runtimeExeHash
+    New-ReleaseSourceArchive -CommittedArchive $sourceArchive -Destination $sourceZipPending -Commit $sourceCommit -ReleaseVersion $Version -RuntimeExeHash $runtimeExeHash -CompactExeHash ((Get-FileHash -LiteralPath (Join-Path $runtimeRoot 'FilmGrain_Studio_Compact.exe') -Algorithm SHA256).Hash.ToLowerInvariant())
     $sourceHash = (Get-FileHash -LiteralPath $sourceZipPending -Algorithm SHA256).Hash.ToLowerInvariant()
     Move-Item -LiteralPath $sourceZipPending -Destination $sourceZipPath -Force
     [IO.File]::WriteAllText($sourceShaPath, ($sourceHash + '  ' + [IO.Path]::GetFileName($sourceZipPath) + $CrLf), $Utf8NoBom)

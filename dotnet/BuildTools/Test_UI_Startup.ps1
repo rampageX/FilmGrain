@@ -1,6 +1,13 @@
 ﻿param([string]$Exe=(Join-Path $PSScriptRoot '..\..\FilmGrain_Studio.exe'))
 $ErrorActionPreference='Stop'
-$tmp=Join-Path $PSScriptRoot 'UiAudit'
+$assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes([IO.Path]::GetFullPath($Exe)))
+$program=$assembly.GetType('FilmGrainStudioPreview.Program',$true)
+$flags=[Reflection.BindingFlags]::Static -bor [Reflection.BindingFlags]::NonPublic
+$edition=$program.GetField('BuildLabel',$flags).GetRawConstantValue()
+if($edition -notin @('Stable','Compact')){throw 'Unknown UI build edition.'}
+$defines=@()
+if($edition -eq 'Compact'){$defines=@('/define:FGS_COMPACT')}
+$tmp=Join-Path (Join-Path $PSScriptRoot 'UiAudit') $edition
 $report=Join-Path $tmp 'UI_Startup_Result.txt'
 [void][IO.Directory]::CreateDirectory($tmp)
 $previousTemp=$env:TEMP;$previousTmp=$env:TMP
@@ -9,7 +16,7 @@ try {
  $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
  if(-not (Test-Path -LiteralPath $csc)){$csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'}
  $runner=Join-Path $tmp 'UIStartupSmoke.exe'
- & $csc /nologo /utf8output /target:exe /reference:System.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ('/out:'+$runner) (Join-Path $PSScriptRoot 'UIStartupAudit.cs')
+ & $csc @defines /nologo /utf8output /target:exe /reference:System.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll ('/out:'+$runner) (Join-Path $PSScriptRoot 'UIStartupAudit.cs')
  if($LASTEXITCODE -ne 0){throw 'UI startup runner compilation failed.'}
  if(-not ('BenchProcess' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'UIAuditProcess.cs')}
  $p=New-Object BenchProcess

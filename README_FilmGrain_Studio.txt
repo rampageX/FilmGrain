@@ -1,7 +1,7 @@
 Film Grain Studio - 使用说明
 ============================
 
-当前产品版本：v5.2.06；构建 Stable。
+当前产品版本：v5.2.07；同包 Classic / Compact 双界面。
 
 颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择不变。SVT 扫描颗粒位于第三；HEVC/H.264 软硬编码的扫描颗粒位于第一；AV1 NVENC 在原五种模式后新增扫描颗粒，支持 SDR/PQ/HLG、HDR→SDR、几何、LUT、调色、字幕、边框及兼容插帧/反交错混合编码，强度 1–100%；需要实际 AV1/Vulkan P010→CUDA 能力及有限时长。AV1 不重编码替换仍不提供扫描颗粒。新增高级 GPU 预览混合组合暂列待办。
 
@@ -12,7 +12,7 @@ NVENC AV1已接入HEVC HDR10源中已有MDCV/CLLI的写入；SVT/x265沿用各�
 像素颗粒直接调整各自原有强度，不再使用额外相对强度混合。
 
 NVEncC AI 插帧的 HDR10(PQ)/HLG 10-bit 直通仅适用逐行 4:2:0 BT.2020 NCL TV 范围；使用包含上游 #811 与 #813 修复的最新 NVEncC64.exe，FGS 不再检测实验构建指纹，不为旧版保留兼容分支。PC HDR 或真正 12-bit/4:4:4 不走本 HDR VFG 路线。
-运行：双击 FilmGrain_Studio.exe，或把视频拖到 EXE；启动只导入，不自动编码。
+运行：双击 FilmGrain_Studio.exe（Classic）或 FilmGrain_Studio_Compact.exe（Compact），或把视频拖到任一 EXE；两者共享配置及资源，主窗口位置及尺寸独立记忆，保留单实例互斥。启动只导入，不自动编码。
 同路径视频被替换或 FFprobe 变化时，请重新选择视频完成探测；执行前检测到变化会停止，原有用户参数保留。
 预览窗口提示输入变化时，请关闭窗口、重新选择视频后再打开。
 颗粒区「高级预览调整」使用随包提供的 GpuAdvancedPreview/fgs_gpu_preview.exe 和运行 DLL；支持 SDR BT.709 的 AV1 预设／Grain Table、扫描 Grain Plate 及 3D LUT 的 GPU 单帧交互调整。点击应用才回传，详情见主 README 的「高级 GPU 实时预览」。

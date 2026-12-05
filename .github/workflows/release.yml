@@ -101,6 +101,7 @@ jobs:
           $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
           Expand-Archive -LiteralPath $env:FGS_RELEASE_ZIP -DestinationPath $runtimeAudit
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
+          & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe')
 
       - name: Verify AV1 Plate production contracts before publication
         shell: powershell
@@ -110,6 +111,11 @@ jobs:
           & .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
           if (-not $?) { throw 'AV1 Plate production contract failed.' }
           & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe') -SelfTest
+          if (-not $?) { throw 'Classic runtime adapter failed.' }
+          & .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe')
+          if (-not $?) { throw 'Compact AV1 contract failed.' }
+          & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe') -SelfTest
+          if (-not $?) { throw 'Compact runtime adapter failed.' }
 
       - name: Create GitHub Release
         if: github.event_name == 'push' || inputs.publish == true

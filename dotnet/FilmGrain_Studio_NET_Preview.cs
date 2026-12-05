@@ -122,9 +122,13 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.2.06";
-        internal const string FileReleaseVersion = "5.2.6.0";
+        internal const string ReleaseVersion = "5.2.07";
+        internal const string FileReleaseVersion = "5.2.7.0";
+#if FGS_COMPACT
+        internal const string BuildLabel = "Compact";
+#else
         internal const string BuildLabel = "Stable";
+#endif
         [STAThread]
         private static void Main(string[] args)
         {
@@ -231,6 +235,69 @@ namespace FilmGrainStudioPreview
         }
 
 
+#if FGS_COMPACT
+        // Keep WinForms' normal window lifecycle. Only the root layout
+        // rejects the native minimized/icon rectangle and retains its bounds.
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr window);
+        private CompactRootPanel compactRoot;
+        private bool compactRootSyncQueued;
+        private bool CompactIconic { get {return IsHandleCreated&&IsIconic(Handle);} }
+        private bool CompactUsableSize(int width,int height)
+        {
+            return width>=Math.Max(1,MinimumSize.Width/2)&&height>=Math.Max(1,MinimumSize.Height/2);
+        }
+        private sealed class CompactRootPanel : TableLayoutPanel
+        {
+            private readonly MainForm owner;
+            internal bool RestorePending;
+            internal CompactRootPanel(MainForm owner){this.owner=owner;}
+            protected override void SetBoundsCore(int x,int y,int width,int height,BoundsSpecified specified)
+            {
+                if(owner!=null&&owner.IsHandleCreated&&owner.CompactUsableSize(Width,Height)&&
+                    (owner.CompactIconic||!owner.CompactUsableSize(width,height))) {
+                    RestorePending=true;return;
+                }
+                base.SetBoundsCore(x,y,width,height,specified);
+            }
+            protected override void OnLayout(LayoutEventArgs e)
+            {
+                if(owner!=null&&owner.CompactIconic){RestorePending=true;return;}
+                base.OnLayout(e);
+            }
+        }
+        private void QueueCompactRootSync()
+        {
+            if(compactRoot==null||!compactRoot.RestorePending||compactRootSyncQueued||
+                !IsHandleCreated||IsDisposed||Disposing||CompactIconic)return;
+            compactRootSyncQueued=true;
+            try {
+                BeginInvoke(new Action(delegate {
+                    compactRootSyncQueued=false;
+                    if(IsDisposed||Disposing||!IsHandleCreated||CompactIconic||
+                        !CompactUsableSize(ClientSize.Width,ClientSize.Height))return;
+                    if(!compactRoot.RestorePending)return;
+                    compactRoot.RestorePending=false;
+                    // Only a genuine client size change requires re-sizing.
+                    // Same-size restore never forces a full-tree repaint.
+                    if(compactRoot.Bounds!=ClientRectangle)compactRoot.Bounds=ClientRectangle;
+                    else compactRoot.PerformLayout();
+                    ScrollLogToEnd();
+                }));
+            } catch(InvalidOperationException){compactRootSyncQueued=false;}
+        }
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            QueueCompactRootSync();
+        }
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            QueueCompactRootSync();
+        }
+
+#endif
         // Shell progress is a UI-only mirror of the existing coordinator progress.
         [System.Runtime.InteropServices.ComImport]
         [System.Runtime.InteropServices.Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF")]
@@ -265,7 +332,14 @@ namespace FilmGrainStudioPreview
                 using(var brush=new SolidBrush(BackColor))graphics.FillRectangle(brush,ClientRectangle);
                 m.Result=new IntPtr(1);return;
             }
+#if FGS_COMPACT
+            if(m.Msg==0x0005&&m.WParam.ToInt32()==1&&compactRoot!=null)
+                compactRoot.RestorePending=true;
             base.WndProc(ref m);
+            if(m.Msg==0x0005||m.Msg==0x0047)QueueCompactRootSync();
+#else
+            base.WndProc(ref m);
+#endif
             if(taskbarCreatedMessage!=0&&(uint)m.Msg==taskbarCreatedMessage) {
                 ReleaseTaskbarProgress();
                 taskbarReady=true;
@@ -275,6 +349,9 @@ namespace FilmGrainStudioPreview
         protected override void OnHandleDestroyed(EventArgs e)
         {
             taskbarReady=false;
+#if FGS_COMPACT
+            compactRootSyncQueued=false;
+#endif
             ReleaseTaskbarProgress();
             base.OnHandleDestroyed(e);
         }
@@ -451,6 +528,11 @@ namespace FilmGrainStudioPreview
         private Button btnColorCorrection;
         private Button btnGpuAdvancedPreview;
         private Button btnFilmBorder;
+#if FGS_COMPACT
+        private PictureBox picCompactBorder;
+        private Label lblCompactBorder;
+        private string compactBorderThumbnailKey,compactBorderSnapshotKey;
+#endif
         private readonly ToolTip lutToolTip = new ThemeToolTip();
         private readonly ToolTip sfeToolTip = new ThemeToolTip();
         private ComboBox cmbLanguage;
@@ -477,6 +559,11 @@ namespace FilmGrainStudioPreview
         private bool colorBlackWhite;
 
         // One atomic config value: x,y,width,height,Normal|Maximized.
+#if FGS_COMPACT
+        private const string WindowMemoryKey = "MAIN_WINDOW_COMPACT";
+#else
+        private const string WindowMemoryKey = "MAIN_WINDOW";
+#endif
         private FormWindowState rememberedWindowState = FormWindowState.Normal;
         private bool windowMemoryReady;
         private bool SuppressWindowMemory {
@@ -502,7 +589,7 @@ namespace FilmGrainStudioPreview
             if (SuppressWindowMemory) return;
             Load += delegate {
                 try {
-                    string[] parts = config.Get("MAIN_WINDOW").Split(',');
+                    string[] parts = config.Get(WindowMemoryKey).Split(',');
                     int x,y,w,h;
                     if (parts.Length == 5 && int.TryParse(parts[0], out x) && int.TryParse(parts[1], out y)
                         && int.TryParse(parts[2], out w) && int.TryParse(parts[3], out h)
@@ -528,7 +615,7 @@ namespace FilmGrainStudioPreview
                 try {
                     Rectangle b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
                     if (b.Width < MinimumSize.Width || b.Height < MinimumSize.Height) return;
-                    config.SaveValue("MAIN_WINDOW", string.Join(",", new string[] {
+                    config.SaveValue(WindowMemoryKey, string.Join(",", new string[] {
                         b.X.ToString(CultureInfo.InvariantCulture), b.Y.ToString(CultureInfo.InvariantCulture),
                         b.Width.ToString(CultureInfo.InvariantCulture), b.Height.ToString(CultureInfo.InvariantCulture),
                         rememberedWindowState == FormWindowState.Maximized ? "Maximized" : "Normal" }));
@@ -668,11 +755,20 @@ namespace FilmGrainStudioPreview
         private void BuildUi()
         {
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+#if FGS_COMPACT
+            Text = "Film Grain Studio - Compact";
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(1320, 974);
+            // Keep the footer and header reachable on small displays. The central
+            // viewport scrolls rather than squeezing existing parameter editors.
+            MinimumSize = new Size(900, 680);
+#else
             Text = "Film Grain Studio";
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(1320, 994);
             // The default layout is the smallest supported layout (includes window borders).
             MinimumSize = Size;
+#endif
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = UiFont(9f, FontStyle.Regular);
             AllowDrop = true;
@@ -681,17 +777,28 @@ namespace FilmGrainStudioPreview
 
             TryLoadIcon();
 
+#if FGS_COMPACT
+            TableLayoutPanel root = compactRoot = new CompactRootPanel(this);
+#else
             TableLayoutPanel root = new TableLayoutPanel();
+#endif
             root.Dock = DockStyle.Fill;
             root.Margin = Padding.Empty;
             root.Padding = Padding.Empty;
             root.ColumnCount = 1;
             root.RowCount = 5;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+#if FGS_COMPACT
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 204));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
+#else
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 225));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+#endif
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
             Controls.Add(root);
 
@@ -708,6 +815,16 @@ namespace FilmGrainStudioPreview
             header.Dock = DockStyle.Fill;
             header.BackColor = ColorHeader;
 
+#if FGS_COMPACT
+            Label subtitle = new ThemeLabel();
+            subtitle.Name = "COMPACT_TECH_HEADER";
+            subtitle.Text = "AV1 / HEVC / H.264 NVENC Grain · EchoFG / OpenSVPFlow / FRUC / AI Frame Generation · LUT · Art Frame";
+            subtitle.ForeColor = Color.FromArgb(205, 214, 224);
+            subtitle.Font = UiFont(9f, FontStyle.Regular);
+            subtitle.AutoSize = false;
+            subtitle.AutoEllipsis = true;
+            subtitle.TextAlign=ContentAlignment.MiddleLeft;
+#else
             Label title = new ThemeLabel();
             title.Text = "Film Grain Studio";
             title.ForeColor = Color.White;
@@ -722,6 +839,7 @@ namespace FilmGrainStudioPreview
             subtitle.Font = UiFont(9f, FontStyle.Regular);
             subtitle.AutoSize = true;
             subtitle.Location = new Point(22, 43);
+#endif
             header.Controls.Add(subtitle);
 
             Button btnConfig = HeaderButton(lang.T("button.config"), 92);
@@ -768,6 +886,23 @@ namespace FilmGrainStudioPreview
             };
             header.Controls.Add(cmbLanguage);
 
+#if FGS_COMPACT
+            tip.SetToolTip(subtitle,subtitle.Text);
+
+            EventHandler place = delegate
+            {
+                Func<int,int> px = value => (int)Math.Round(value * header.DeviceDpi / 96.0);
+                int gap=px(8);
+                btnConfig.Left = header.ClientSize.Width - btnConfig.Width - px(20);
+                btnConfig.Top = Math.Max(0,(header.ClientSize.Height-btnConfig.Height)/2);
+                btnAdvanced.Left = btnConfig.Left - btnAdvanced.Width - gap;
+                btnAdvanced.Top = btnConfig.Top;
+                btnProxy.Left = btnAdvanced.Left - btnProxy.Width - gap;
+                btnProxy.Top = btnConfig.Top;
+                cmbLanguage.Left = btnProxy.Left - cmbLanguage.Width - gap;
+                cmbLanguage.Top = Math.Max(0,(header.ClientSize.Height-cmbLanguage.Height)/2);
+                subtitle.Bounds=new Rectangle(px(12),0,Math.Max(1,cmbLanguage.Left-px(12)-gap),header.ClientSize.Height);
+#else
             Label baseline = new ThemeLabel();
             baseline.Text = lang.T("app.core") + "  ·  .NET";
             baseline.ForeColor = Color.FromArgb(205, 214, 224);
@@ -787,6 +922,7 @@ namespace FilmGrainStudioPreview
                 cmbLanguage.Top = 20;
                 baseline.Left = cmbLanguage.Left - baseline.Width - 18;
                 baseline.Top = 27;
+#endif
             };
             header.Resize += place;
             place(null, EventArgs.Empty);
@@ -796,6 +932,9 @@ namespace FilmGrainStudioPreview
         private Button HeaderButton(string text, int width)
         {
             Button b = new ThemeButton();
+#if FGS_COMPACT
+            b.Tag = "CompactHeaderButton";
+#endif
             b.Text = text;
             b.Size = new Size(width, 30);
             b.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -810,7 +949,11 @@ namespace FilmGrainStudioPreview
         {
             TableLayoutPanel main = new TableLayoutPanel();
             main.Dock = DockStyle.Fill;
+#if FGS_COMPACT
+            main.Padding = new Padding(8, 6, 8, 4);
+#else
             main.Padding = new Padding(10, 10, 10, 6);
+#endif
             main.Margin = Padding.Empty;
             main.ColumnCount = 3;
             main.RowCount = 1;
@@ -819,8 +962,89 @@ namespace FilmGrainStudioPreview
             main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
             main.Controls.Add(BuildInputGroup(), 0, 0);
             main.Controls.Add(BuildEncodeGroup(), 1, 0);
+#if FGS_COMPACT
+            var look = (TableLayoutPanel)BuildRightArea();
+            main.Controls.Add(look, 2, 0);
+
+            // Minimum content bounds are scaled by WinForms. At small window
+            // sizes retain every original control, using native scrolling.
+            var viewport = new Panel { Name = "COMPACT_MAIN_VIEWPORT", Dock = DockStyle.Fill,
+                AutoScroll = true, Margin = Padding.Empty, Padding = Padding.Empty };
+            main.Name = "COMPACT_MAIN_LAYOUT";
+            main.Dock = DockStyle.None;
+            main.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            main.Location = Point.Empty;
+            main.MinimumSize = new Size(1280, 620);
+            main.Size = main.MinimumSize;
+            viewport.Controls.Add(main);
+            bool arranging = false;
+            bool? narrowMode = null;
+            int layoutDpi = 0;
+            viewport.Layout += delegate {
+                if (arranging || CompactIconic || !CompactUsableSize(ClientSize.Width,ClientSize.Height) ||
+                    !CompactUsableSize(viewport.Width,Math.Max(viewport.Height,MinimumSize.Height/2))) return;
+                arranging = true;
+                try {
+                    int dpi = viewport.DeviceDpi;
+                    Func<int,int> px = value => (int)Math.Round(value * dpi / 96.0);
+                    bool narrow = viewport.Width < px(1300);
+                    if (narrowMode != narrow || layoutDpi != dpi) {
+                        main.SuspendLayout(); look.SuspendLayout();
+                        try {
+                            main.SetColumnSpan(look,1);
+                            look.SetColumnSpan(btnGpuAdvancedPreview,1);
+                            main.ColumnStyles.Clear(); main.RowStyles.Clear();
+                            look.ColumnStyles.Clear(); look.RowStyles.Clear();
+                            if (narrow) {
+                                main.RowCount=2;
+                                main.SetCellPosition(look,new TableLayoutPanelCellPosition(0,1));
+                                main.ColumnCount=2; main.SetColumnSpan(look,2);
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,46));
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,54));
+                                main.RowStyles.Add(new RowStyle(SizeType.Absolute,px(560)));
+                                main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                                look.Margin=Padding.Empty;
+                                look.ColumnCount=2;
+                                look.SetCellPosition(grpGrain,new TableLayoutPanelCellPosition(1,0));
+                                look.SetCellPosition(btnGpuAdvancedPreview,new TableLayoutPanelCellPosition(0,1));
+                                look.RowCount=2; look.SetColumnSpan(btnGpuAdvancedPreview,2);
+                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+                                look.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                                look.RowStyles.Add(new RowStyle(SizeType.Absolute,px(42)));
+                            } else {
+                                main.ColumnCount=3;
+                                main.SetCellPosition(look,new TableLayoutPanelCellPosition(2,0)); main.RowCount=1;
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,32));
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,35));
+                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,33));
+                                main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                                look.Margin=new Padding(px(6),0,0,0);
+                                look.RowCount=3;
+                                look.SetCellPosition(grpGrain,new TableLayoutPanelCellPosition(0,1));
+                                look.SetCellPosition(btnGpuAdvancedPreview,new TableLayoutPanelCellPosition(0,2));
+                                look.ColumnCount=1;
+                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                                look.RowStyles.Add(new RowStyle(SizeType.Percent,53));
+                                look.RowStyles.Add(new RowStyle(SizeType.Percent,47));
+                                look.RowStyles.Add(new RowStyle(SizeType.Absolute,px(42)));
+                            }
+                            narrowMode=narrow; layoutDpi=dpi;
+                            viewport.AutoScrollPosition=Point.Empty;
+                        } finally { look.ResumeLayout(true); main.ResumeLayout(true); }
+                    }
+                    Size minimum = new Size(px(narrow ? 850 : 1280),px(narrow ? 960 : 620));
+                    if (main.MinimumSize != minimum) main.MinimumSize = minimum;
+                    int width = viewport.Width - (viewport.Height < minimum.Height ? SystemInformation.VerticalScrollBarWidth : 0);
+                    Size desired = new Size(Math.Max(minimum.Width,width),Math.Max(minimum.Height,viewport.ClientSize.Height));
+                    if (main.Size != desired) main.Size=desired;
+                } finally { arranging=false; }
+            };
+            return viewport;
+#else
             main.Controls.Add(BuildRightArea(), 2, 0);
             return main;
+#endif
         }
 
         private Control BuildInputGroup()
@@ -846,6 +1070,16 @@ namespace FilmGrainStudioPreview
             buttons.Dock = DockStyle.Fill;
             buttons.FlowDirection = FlowDirection.LeftToRight;
             buttons.WrapContents = false;
+#if FGS_COMPACT
+            Button add = new ThemeButton(); add.Text = lang.T("button.add"); add.Size = new Size(86, 29);
+            Button remove = new ThemeButton(); remove.Text = lang.T("button.remove"); remove.Size = new Size(76, 29);
+            Button clear = new ThemeButton(); clear.Text = lang.T("button.clear"); clear.Size = new Size(56, 29);
+            add.Click += delegate { ClearExistingOutputNotice(); AddFilesWithDialog(); };
+            remove.Click += delegate { ClearExistingOutputNotice(); RemoveSelected(); };
+            clear.Click += delegate { ClearExistingOutputNotice(); ClearInputFiles(); };
+            buttons.Controls.Add(add); buttons.Controls.Add(remove); buttons.Controls.Add(clear);
+            btnAv1Bake = new ThemeButton { Text = UiText("AV1 烘焙...", "AV1 Bake..."), Size = new Size(100,29), Enabled = false };
+#else
             Button add = new ThemeButton(); add.Text = lang.T("button.add"); add.Size = new Size(92, 29);
             Button remove = new ThemeButton(); remove.Text = lang.T("button.remove"); remove.Size = new Size(82, 29);
             Button clear = new ThemeButton(); clear.Text = lang.T("button.clear"); clear.Size = new Size(62, 29);
@@ -854,6 +1088,7 @@ namespace FilmGrainStudioPreview
             clear.Click += delegate { ClearExistingOutputNotice(); ClearInputFiles(); };
             buttons.Controls.Add(add); buttons.Controls.Add(remove); buttons.Controls.Add(clear);
             btnAv1Bake = new ThemeButton { Text = UiText("AV1 烘焙...", "AV1 Bake..."), Size = new Size(106,29), Enabled = false };
+#endif
             btnAv1Bake.Click += delegate { ShowAv1BakeDialog(); }; buttons.Controls.Add(btnAv1Bake);
             var inputBars=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=new Padding(0) };
             inputBars.RowStyles.Add(new RowStyle(SizeType.Absolute,36));inputBars.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
@@ -884,7 +1119,12 @@ namespace FilmGrainStudioPreview
             FitFileColumns();
             listFiles.DragEnter += OnDragEnter;
             listFiles.DragDrop += OnDragDrop;
+#if FGS_COMPACT
+            listFiles.SelectedIndexChanged += delegate { ClearExistingOutputNotice(); SelectFileEditor(); UpdateSelectedInfo(); UpdateNoReencodeAvailability();
+                if(compactBorderSnapshotKey!=null)UpdateFilmBorderButton(); };
+#else
             listFiles.SelectedIndexChanged += delegate { ClearExistingOutputNotice(); SelectFileEditor(); UpdateSelectedInfo(); UpdateNoReencodeAvailability(); };
+#endif
             listFiles.MouseDoubleClick += delegate(object sender,MouseEventArgs e) {
                 if(e.Button==MouseButtons.Left && listFiles.GetItemAt(e.X,e.Y)!=null)ResetSelectedQueueStatus();
             };
@@ -1010,6 +1250,25 @@ namespace FilmGrainStudioPreview
             lutToolTip.SetToolTip(lblExistingOutput, path);
         }
 
+#if FGS_COMPACT
+        // A native ComboBox has a fixed editor height even in a taller table
+        // row. Match its actual top and height, not the row's midpoint.
+        private static void AlignCompactComboButton(ComboBox combo, Button button, TableLayoutPanel row)
+        {
+            button.Dock=DockStyle.None;
+            button.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
+            EventHandler align=delegate {
+                Padding margin=button.Margin;
+                margin.Top=combo.Margin.Top; margin.Bottom=0;
+                if(button.Margin!=margin)button.Margin=margin;
+                if(button.Height!=combo.Height)button.Height=combo.Height;
+            };
+            row.Layout+=delegate {align(null,EventArgs.Empty);};
+            combo.SizeChanged+=align;
+            align(null,EventArgs.Empty);
+        }
+
+#endif
         private Control WithAdvancedShortcut(Control content, int tabIndex, string page, out Button shortcut)
         {
             TableLayoutPanel row = new TableLayoutPanel();
@@ -1020,8 +1279,19 @@ namespace FilmGrainStudioPreview
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 28));
             content.Dock = DockStyle.Fill;
             shortcut = new ThemeButton();
+#if FGS_COMPACT
+            shortcut.Text = "..."; shortcut.TextAlign = ContentAlignment.MiddleCenter;
+            shortcut.Dock = DockStyle.None; shortcut.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+            shortcut.Margin = new Padding(0,0,3,0);
+            var shortcutButton=shortcut;
+            row.Layout+=delegate {
+                int h=cmbSpeed!=null?cmbSpeed.PreferredHeight:Math.Max(1,row.Font.Height+6);
+                if(shortcutButton.Height!=h)shortcutButton.Height=h;
+            };
+#else
             shortcut.Text = "..."; shortcut.TextAlign = ContentAlignment.MiddleCenter; shortcut.Dock = DockStyle.Fill;
             shortcut.Margin = Padding.Empty;
+#endif
             shortcut.Padding = Padding.Empty;
             shortcut.FlatStyle = FlatStyle.Flat; shortcut.FlatAppearance.BorderSize = 0;
             shortcut.FlatAppearance.MouseOverBackColor = Color.FromArgb(220, 235, 250);
@@ -1036,7 +1306,12 @@ namespace FilmGrainStudioPreview
             if(tabIndex==2)
             {
                 // An enabled, non-interactive label owns the hover area over the disabled shortcut.
+#if FGS_COMPACT
+                shortcut.Dock=DockStyle.Fill;
+                var hitArea=new Panel {Dock=DockStyle.Fill,Margin=new Padding(0,2,3,2)};
+#else
                 var hitArea=new Panel {Dock=DockStyle.Fill,Margin=Padding.Empty};
+#endif
                 hdrUnavailableLabel=new ThemeLabel {
                     Dock=DockStyle.Fill,Margin=Padding.Empty,TextAlign=ContentAlignment.MiddleCenter,
                     ForeColor=ColorMuted,Visible=false,TabStop=false
@@ -1061,12 +1336,22 @@ namespace FilmGrainStudioPreview
             t.SuspendLayout();
             try {
             t.Dock = DockStyle.Fill;
+#if FGS_COMPACT
+            t.Padding = new Padding(5, 7, 5, 0);
+            box.Padding=new Padding(3,3,3,2);
+            t.ColumnCount = 2;
+            t.RowCount = 14;
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (int i = 0; i < 13; i++) t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+#else
             t.Padding = new Padding(5, 7, 5, 5);
             t.ColumnCount = 2;
             t.RowCount = 14;
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             for (int i = 0; i < 13; i++) t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+#endif
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             box.Controls.Add(t);
 
@@ -1104,7 +1389,11 @@ namespace FilmGrainStudioPreview
                 e.DrawBackground();
                 int stored = NvencInterpolationCore.StoredIndex(e.Index);
                 bool disabled = stored == 2 && ((hardwareDetectionInProgress && !hardwareCapsReady) || hardwareCaps == null || !hardwareCaps.FrucReady || !hardwareCaps.FrucAvailable);
+#if FGS_COMPACT
+                ThemeDrawing.DrawText(e.Graphics, Convert.ToString(cmbInterpolationMode.Items[e.Index]), e.Font,
+#else
                 TextRenderer.DrawText(e.Graphics, Convert.ToString(cmbInterpolationMode.Items[e.Index]), e.Font,
+#endif
                     e.Bounds, (disabled || (stored>=3 && NvencOptionReason(stored).Length>0)) ? SystemColors.GrayText : e.ForeColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
                 e.DrawFocusRectangle();
             };
@@ -1179,7 +1468,11 @@ namespace FilmGrainStudioPreview
             chkGpuDecode.CheckedChanged+=delegate {if(restoringFileEditor)return;try{config.SaveValue("GPU_DECODE",chkGpuDecode.Checked?"true":"false");}catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}};
             foreach(CheckBox option in new[]{chkSfe,chkCq,chkGpuDecode}) {
                 option.Dock=DockStyle.None;option.AutoSize=true;option.Anchor=AnchorStyles.Left;
+#if FGS_COMPACT
+                option.Margin=new Padding(4,4,3,2);
+#else
                 option.Margin=new Padding(4,7,3,3);
+#endif
                 rateModes.Controls.Add(option);
             }
             t.Controls.Add(rateModes,0,4);t.SetColumnSpan(rateModes,2);
@@ -1221,16 +1514,29 @@ namespace FilmGrainStudioPreview
                 RefreshPreprocessUi();
             };
             t.Controls.Add(cinematicRow,0,10);t.SetColumnSpan(cinematicRow,2);
+#if FGS_COMPACT
+            btnSubtitle.Margin=new Padding(3,0,3,0);
+            btnSubtitle.Dock=DockStyle.None;btnSubtitle.Anchor=AnchorStyles.Left|AnchorStyles.Right;btnSubtitle.Height=cmbFrameMode.PreferredHeight;
+#else
             btnSubtitle.Margin=new Padding(3,4,3,4);
+#endif
             var framingAndSubtitle = new TableLayoutPanel {Dock=DockStyle.Fill,Margin=Padding.Empty,ColumnCount=2,RowCount=1};
             framingAndSubtitle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             framingAndSubtitle.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));
             framingAndSubtitle.Controls.Add(cmbFrameMode,0,0);
             framingAndSubtitle.Controls.Add(btnSubtitle,1,0);
+#if FGS_COMPACT
+            AlignCompactComboButton(cmbFrameMode,btnSubtitle,framingAndSubtitle);
+            t.Controls.Add(framingAndSubtitle,0,11);
+            t.SetColumnSpan(framingAndSubtitle,2);
+            lutToolTip.SetToolTip(cmbFrameMode,lang.T("encode.framing"));
+            btnPreprocess=new ThemeButton {Dock=DockStyle.Fill,Margin=new Padding(3,3,3,3)};
+#else
             t.Controls.Add(framingAndSubtitle,0,11);
             t.SetColumnSpan(framingAndSubtitle,2);
             lutToolTip.SetToolTip(cmbFrameMode,lang.T("encode.framing"));
             btnPreprocess=new ThemeButton {Dock=DockStyle.Fill,Margin=new Padding(3,4,8,4)};
+#endif
             btnPreprocess.Click+=delegate {ShowPreprocessDialog();};
             btnPreprocess.ContextMenuStrip=BuildPreprocessMenu();
             lutToolTip.SetToolTip(btnPreprocess, UiText("右键：关闭滤镜、缩放或剪裁。", "Right-click: turn off filters, resize or crop."));
@@ -1239,7 +1545,11 @@ namespace FilmGrainStudioPreview
             // Reuse ThemeButton; the existing four-bar painter now occupies one tighter row.
             btnFilmBorder = new ThemeButton { Name = "FILM_BORDER_BUTTON",
                 Text = UiText("添加边框", "Film Border"), Dock = DockStyle.Fill,
+#if FGS_COMPACT
+                Margin = new Padding(3,3,3,3) };
+#else
                 Margin = new Padding(3,4,8,4) };
+#endif
             btnFilmBorder.Click += delegate { OpenFilmBorderSettings(); };
             var borderMenu = new ContextMenuStrip();
             var compositionBorder=borderMenu.Items.Add(UiText("合成模式…","Composition..."),null,delegate {OpenFilmBorderCompositionSettings();});
@@ -1263,10 +1573,59 @@ namespace FilmGrainStudioPreview
                 "左键：打开独立 GPU 边框预览和设置；右键：清空边框。",
                 "Left-click: GPU border preview and settings; right-click: clear border."));
             t.Controls.Add(btnFilmBorder, 0, 12); t.SetColumnSpan(btnFilmBorder, 2);
+#if FGS_COMPACT
+            // Use only the flexible space above the existing compact monitor.
+            // Its reserved bottom row remains independent of thumbnail size.
+            var borderAndMonitor = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=Padding.Empty,
+                ColumnCount=1, RowCount=2, Name="COMPACT_BORDER_MONITOR" };
+            borderAndMonitor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            borderAndMonitor.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            borderAndMonitor.RowStyles.Add(new RowStyle(SizeType.Absolute,88));
+            var borderPreview = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=new Padding(3,2,3,2),
+                ColumnCount=1, RowCount=2, Name="COMPACT_BORDER_PREVIEW" };
+            borderPreview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            borderPreview.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            borderPreview.RowStyles.Add(new RowStyle(SizeType.Absolute,18));
+            picCompactBorder = new PictureBox { Name="COMPACT_BORDER_THUMB", Size=new Size(128,72),
+                Anchor=AnchorStyles.None, Margin=Padding.Empty, BackColor=Color.Black,
+                BorderStyle=BorderStyle.None, SizeMode=PictureBoxSizeMode.Zoom, Cursor=Cursors.Hand };
+            picCompactBorder.Paint+=delegate(object sender,PaintEventArgs e){
+                using(var pen=new Pen(Color.FromArgb(125,125,125),1))
+                    e.Graphics.DrawRectangle(pen,0,0,Math.Max(0,picCompactBorder.Width-1),Math.Max(0,picCompactBorder.Height-1));
+            };
+            picCompactBorder.Click+=delegate {if(btnFilmBorder.Enabled)OpenFilmBorderSettings();};
+            picCompactBorder.Disposed+=delegate {var old=picCompactBorder.Image;picCompactBorder.Image=null;if(old!=null)old.Dispose();};
+            lblCompactBorder = new ThemeLabel { Name="COMPACT_BORDER_CAPTION", Dock=DockStyle.Fill,
+                AutoEllipsis=true, TextAlign=ContentAlignment.MiddleCenter, ForeColor=ColorMuted, Margin=Padding.Empty };
+            borderPreview.Controls.Add(picCompactBorder,0,0);
+            borderPreview.Controls.Add(lblCompactBorder,0,1);
+            borderPreview.Layout+=delegate {
+                int[] rows=borderPreview.GetRowHeights();
+                if(rows.Length==0)return;
+                int maxWidth=(int)Math.Round(240.0*borderPreview.DeviceDpi/96.0);
+                int width=Math.Max(1,Math.Min(maxWidth,Math.Min(borderPreview.ClientSize.Width,rows[0]*16/9)));
+                Size size=new Size(width,Math.Max(1,width*9/16));
+                if(picCompactBorder.Size!=size)picCompactBorder.Size=size;
+                bool show=rows[0]>=Math.Max(1,(int)Math.Round(24.0*borderPreview.DeviceDpi/96.0));
+                if(picCompactBorder.Visible!=show)picCompactBorder.Visible=show;
+            };
+            borderAndMonitor.Controls.Add(borderPreview,0,0);
+            UpdateFilmBorderButton();
+            var resourceMonitor = new ResourceMonitorPanel(UiText("内存", "RAM"), UiText("显存", "VRAM"));
+            resourceMonitor.Name="COMPACT_RESOURCE_MONITOR";
+            resourceMonitor.Font = UiFont(8f, FontStyle.Regular);
+            resourceMonitor.Dock=DockStyle.None;
+            resourceMonitor.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
+            resourceMonitor.Margin=new Padding(3,0,3,0);
+            resourceMonitor.Height=88;
+            borderAndMonitor.Controls.Add(resourceMonitor,0,1);
+            t.Controls.Add(borderAndMonitor, 0, 13); t.SetColumnSpan(borderAndMonitor, 2);
+#else
             UpdateFilmBorderButton();
             var resourceMonitor = new ResourceMonitorPanel(UiText("内存", "RAM"), UiText("显存", "VRAM"));
             resourceMonitor.Font = UiFont(8f, FontStyle.Regular);
             t.Controls.Add(resourceMonitor, 0, 13); t.SetColumnSpan(resourceMonitor, 2);
+#endif
 
             cmbCodec.SelectedIndexChanged += delegate
             { if(restoringFileEditor)return;
@@ -1329,15 +1688,24 @@ namespace FilmGrainStudioPreview
             right.Margin = new Padding(6, 0, 0, 0);
             right.ColumnCount = 1;
             right.RowCount = 3;
+#if FGS_COMPACT
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 53));
+            right.RowStyles.Add(new RowStyle(SizeType.Percent, 47));
+#else
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
+#endif
             right.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             right.Controls.Add(BuildLutGroup(), 0, 0);
             right.Controls.Add(BuildGrainGroup(), 0, 1);
             btnGpuAdvancedPreview = new ThemeButton();
             btnGpuAdvancedPreview.Text = UiText("高级预览调整…", "Advanced GPU Preview...");
             btnGpuAdvancedPreview.Dock = DockStyle.Fill;
+#if FGS_COMPACT
+            btnGpuAdvancedPreview.Margin = new Padding(11, 2, 11, 2);
+#else
             btnGpuAdvancedPreview.Margin = new Padding(0, 2, 0, 2);
+#endif
             btnGpuAdvancedPreview.Click += delegate { OpenGpuAdvancedPreview(); };
             lutToolTip.SetToolTip(btnGpuAdvancedPreview, UiText("实验性 GPU 源帧实时预览，不渲染插帧生成帧；查看 EchoFG 实际效果请用预览编码。独立窗口，应用后才更新参数。", "Experimental GPU source-frame preview; does not render interpolated frames. Use preview encoding to inspect actual EchoFG output. Changes apply only after confirmation."));
             right.Controls.Add(btnGpuAdvancedPreview, 0, 2);
@@ -1352,10 +1720,17 @@ namespace FilmGrainStudioPreview
             grpGrain.Margin = new Padding(0, 0, 0, 5);
 
             TableLayoutPanel shell = new GrainLayoutPanel();
+#if FGS_COMPACT
+            shell.Dock = DockStyle.Fill; shell.Padding = new Padding(5,5,5,5); shell.ColumnCount = 1; shell.RowCount = 3;
+            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            cmbGrainMode = Combo(new string[] { lang.T("grain.mode.film"), lang.T("grain.mode.iso"), lang.T("grain.mode.table"), lang.T("grain.mode.digital"), lang.T("grain.mode.fgsim") }, 0);
+            grainContent = new Panel(); grainContent.Dock = DockStyle.Fill; grainContent.Margin=Padding.Empty;
+#else
             shell.Dock = DockStyle.Fill; shell.Padding = new Padding(5); shell.ColumnCount = 1; shell.RowCount = 3;
             shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 32)); shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 34)); shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             cmbGrainMode = Combo(new string[] { lang.T("grain.mode.film"), lang.T("grain.mode.iso"), lang.T("grain.mode.table"), lang.T("grain.mode.digital"), lang.T("grain.mode.fgsim") }, 0);
             grainContent = new Panel(); grainContent.Dock = DockStyle.Fill;
+#endif
             chkGrainEnabled = Check(UiText("启用颗粒", "Enable grain"), ordinaryGrainEnabled);
             chkGrainEnabled.CheckedChanged += delegate
             { if(restoringFileEditor)return;
@@ -1373,7 +1748,11 @@ namespace FilmGrainStudioPreview
             grainHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); grainHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             grainHeader.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkGrainEnabled.Margin = new Padding(4, 0, 3, 0);
+#if FGS_COMPACT
+            var previewButton = new ThemeButton { Text = UiText("预览(右键切换模式)", "Preview (right-click for modes)"), AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0,3,3,3), Padding = new Padding(6, 0, 6, 0) };
+#else
             var previewButton = new ThemeButton { Text = UiText("预览(右键切换模式)", "Preview (right-click for modes)"), AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(6, 0, 6, 0) };
+#endif
             previewButton.Click += delegate { OpenGrainPreview(); };
             var grainMenu = new ContextMenuStrip();
             var fastCopy = fileCopyFastMenu = new ToolStripMenuItem(UiText("不重编码：自动快速路径", "No-reencode: automatic fast path")) { CheckOnClick = true, Checked = config.Get("AV1_COPY_FAST") != "false" };
@@ -1676,7 +2055,11 @@ namespace FilmGrainStudioPreview
                 tablePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 42));
                 tablePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 30));
 
+#if FGS_COMPACT
+                cmbGrainTable = new ThemeComboBox(); cmbGrainTable.DropDownStyle = ComboBoxStyle.DropDownList; cmbGrainTable.Dock = DockStyle.Fill; cmbGrainTable.Margin = new Padding(4, 3, 3, 3); cmbGrainTable.DropDownWidth = 560;
+#else
                 cmbGrainTable = new ThemeComboBox(); cmbGrainTable.DropDownStyle = ComboBoxStyle.DropDownList; cmbGrainTable.Dock = DockStyle.Fill; cmbGrainTable.Margin = new Padding(4, 5, 3, 5); cmbGrainTable.DropDownWidth = 560;
+#endif
                 cmbGrainTable.DropDown += delegate { if(restoringFileEditor)return; EnsureCurrentGrainCatalog(false); };
                 int selectedIndex = -1;
                 for (int i = 0; i < displayedAv1GrainTableFiles.Count; i++)
@@ -1710,7 +2093,11 @@ namespace FilmGrainStudioPreview
                     };
                 }
 
+#if FGS_COMPACT
+                Button refreshTable = new ThemeButton(); refreshTable.Text = "↻"; refreshTable.Anchor=AnchorStyles.Left|AnchorStyles.Right; refreshTable.Height=cmbGrainTable.PreferredHeight; refreshTable.Margin = new Padding(0,0,3,0);
+#else
                 Button refreshTable = new ThemeButton(); refreshTable.Text = "↻"; refreshTable.Dock = DockStyle.Fill; refreshTable.Margin = new Padding(0, 4, 0, 4);
+#endif
                 refreshTable.Click += delegate { bool ready = tableCatalog.Ready; RefreshGrainFileCaches(); if (!ready) BuildGrainContent(); };
                 chkMatchAv1TableResolution = new ThemeCheckBox(); chkMatchAv1TableResolution.Text = ""; chkMatchAv1TableResolution.Checked = filterAv1TablesByResolution; chkMatchAv1TableResolution.Dock = DockStyle.Fill; chkMatchAv1TableResolution.Margin = new Padding(6, 4, 0, 4);
                 string tableTip = string.IsNullOrEmpty(preferredTier)
@@ -1720,7 +2107,13 @@ namespace FilmGrainStudioPreview
                 lutToolTip.SetToolTip(refreshTable, UiText("重新扫描颗粒表", "Rescan grain tables"));
                 chkMatchAv1TableResolution.CheckedChanged += delegate { filterAv1TablesByResolution = chkMatchAv1TableResolution.Checked; BuildGrainContent(); };
 
+#if FGS_COMPACT
+                refreshTable.Name="COMPACT_GRAIN_TABLE_REFRESH";
                 tablePanel.Controls.Add(cmbGrainTable, 0, 0); tablePanel.Controls.Add(refreshTable, 1, 0); tablePanel.Controls.Add(chkMatchAv1TableResolution, 2, 0);
+                AlignCompactComboButton(cmbGrainTable,refreshTable,tablePanel);
+#else
+                tablePanel.Controls.Add(cmbGrainTable, 0, 0); tablePanel.Controls.Add(refreshTable, 1, 0); tablePanel.Controls.Add(chkMatchAv1TableResolution, 2, 0);
+#endif
                 AddLabeledRow(t, 0, "Grain Table", tablePanel);
                 Label note = MutedLabel(!filterAv1TablesByResolution
                     ? UiText("显示全部分辨率；最接近当前视频的颗粒表优先。", "Showing all resolutions; tables closest to the current video are listed first.")
@@ -1731,7 +2124,11 @@ namespace FilmGrainStudioPreview
             }
             else if (PlateGrainSelected())
             {
+#if FGS_COMPACT
+                cmbGrainPlate = new ThemeComboBox(); cmbGrainPlate.DropDownStyle = ComboBoxStyle.DropDownList; cmbGrainPlate.Dock = DockStyle.Fill; cmbGrainPlate.Margin = new Padding(4, 3, 3, 3); cmbGrainPlate.DropDownWidth = 520;
+#else
                 cmbGrainPlate = new ThemeComboBox(); cmbGrainPlate.DropDownStyle = ComboBoxStyle.DropDownList; cmbGrainPlate.Dock = DockStyle.Fill; cmbGrainPlate.Margin = new Padding(4, 5, 6, 5); cmbGrainPlate.DropDownWidth = 520;
+#endif
                 cmbGrainPlate.DropDown += delegate { if(restoringFileEditor)return; EnsureCurrentGrainCatalog(false); };
                 string grainRoot = config.Get("GRAIN_ROOT");
                 int selectedIndex = -1;
@@ -1760,9 +2157,17 @@ namespace FilmGrainStudioPreview
                 var platePanel = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2, RowCount = 1 };
                 platePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                 platePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 42));
+#if FGS_COMPACT
+                var refreshPlate = new ThemeButton { Text = "↻", Anchor=AnchorStyles.Left|AnchorStyles.Right, Height=cmbGrainPlate.PreferredHeight, Margin = new Padding(0,0,3,0) };
+                refreshPlate.Click += delegate { bool ready = plateCatalog.Ready; EnsureCurrentGrainCatalog(true); if (!ready) BuildGrainContent(); };
+                refreshPlate.Name="COMPACT_GRAIN_PLATE_REFRESH";
+                platePanel.Controls.Add(cmbGrainPlate, 0, 0); platePanel.Controls.Add(refreshPlate, 1, 0);
+                AlignCompactComboButton(cmbGrainPlate,refreshPlate,platePanel);
+#else
                 var refreshPlate = new ThemeButton { Text = "↻", Dock = DockStyle.Fill, Margin = new Padding(0, 4, 3, 4) };
                 refreshPlate.Click += delegate { bool ready = plateCatalog.Ready; EnsureCurrentGrainCatalog(true); if (!ready) BuildGrainContent(); };
                 platePanel.Controls.Add(cmbGrainPlate, 0, 0); platePanel.Controls.Add(refreshPlate, 1, 0);
+#endif
                 AddLabeledRow(t, 0, UiText("颗粒文件", "Grain Plate"), platePanel);
                 BuildUnifiedGrainSlider(t, 1, "PLATE");
                 const string generatorName = "Film Grain Generator";
@@ -1798,7 +2203,11 @@ namespace FilmGrainStudioPreview
                 btnFgsimTextureUpdate = new ThemeButton();
                 btnFgsimTextureUpdate.Text = UiText("在线更新纹理", "Update texture online");
                 btnFgsimTextureUpdate.Dock = DockStyle.Fill;
+#if FGS_COMPACT
+                btnFgsimTextureUpdate.Margin = new Padding(4, 2, 3, 2);
+#else
                 btnFgsimTextureUpdate.Margin = new Padding(4, 2, 6, 2);
+#endif
                 btnFgsimTextureUpdate.Click += delegate { StartFgsimTextureUpdate(); };
                 t.Controls.Add(btnFgsimTextureUpdate, 0, 2); t.SetColumnSpan(btnFgsimTextureUpdate, 2);
                 lblFgsimTextureStatus = MutedLabel(UiText("默认使用本地纹理", "Using local texture by default"));
@@ -1959,6 +2368,16 @@ namespace FilmGrainStudioPreview
             box.Margin = new Padding(0, 0, 0, 5);
 
             TableLayoutPanel t = new TableLayoutPanel();
+#if FGS_COMPACT
+            t.Dock = DockStyle.Fill; t.Padding = new Padding(5, 5, 5, 5); t.ColumnCount = 4; t.RowCount = 6;
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 106));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+#else
             t.Dock = DockStyle.Fill; t.Padding = new Padding(6, 5, 6, 5); t.ColumnCount = 4; t.RowCount = 6;
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -1967,6 +2386,7 @@ namespace FilmGrainStudioPreview
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+#endif
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             lutCompoundHintRow=new RowStyle(SizeType.Absolute,0);t.RowStyles.Add(lutCompoundHintRow);
@@ -2027,13 +2447,21 @@ namespace FilmGrainStudioPreview
             t.SetColumnSpan(btnColorCorrection,2);
 
             Label recentLabel = MidLabel(lang.T("lut.recent"));
+#if FGS_COMPACT
+            cmbRecentLut = new ThemeComboBox(); cmbRecentLut.DropDownStyle = ComboBoxStyle.DropDownList; cmbRecentLut.Dock = DockStyle.Fill; cmbRecentLut.Margin = new Padding(4, 3, 3, 3); cmbRecentLut.DropDownWidth = 440; cmbRecentLut.MaxDropDownItems = 25;
+#else
             cmbRecentLut = new ThemeComboBox(); cmbRecentLut.DropDownStyle = ComboBoxStyle.DropDownList; cmbRecentLut.Dock = DockStyle.Fill; cmbRecentLut.Margin = new Padding(4, 5, 6, 5); cmbRecentLut.DropDownWidth = 440; cmbRecentLut.MaxDropDownItems = 25;
+#endif
             cmbRecentLut.DropDown += delegate { EnsureLutRecords(false); };
             cmbRecentLut.SelectedIndexChanged += delegate { SelectLutFromCombo(cmbRecentLut, "Recent"); };
             t.Controls.Add(recentLabel, 0, 1); t.Controls.Add(cmbRecentLut, 1, 1); t.SetColumnSpan(cmbRecentLut, 3);
 
             Label favoriteLabel = MidLabel(lang.T("lut.favorite"));
+#if FGS_COMPACT
+            cmbFavoriteLut = new ThemeComboBox(); cmbFavoriteLut.DropDownStyle = ComboBoxStyle.DropDownList; cmbFavoriteLut.Dock = DockStyle.Fill; cmbFavoriteLut.Margin = new Padding(4, 3, 3, 3); cmbFavoriteLut.DropDownWidth = 440; cmbFavoriteLut.MaxDropDownItems = 25;
+#else
             cmbFavoriteLut = new ThemeComboBox(); cmbFavoriteLut.DropDownStyle = ComboBoxStyle.DropDownList; cmbFavoriteLut.Dock = DockStyle.Fill; cmbFavoriteLut.Margin = new Padding(4, 5, 6, 5); cmbFavoriteLut.DropDownWidth = 440; cmbFavoriteLut.MaxDropDownItems = 25;
+#endif
             cmbFavoriteLut.DropDown += delegate { EnsureLutRecords(false); };
             cmbFavoriteLut.SelectedIndexChanged += delegate { SelectLutFromCombo(cmbFavoriteLut, "Favorite"); };
             t.Controls.Add(favoriteLabel, 0, 2); t.Controls.Add(cmbFavoriteLut, 1, 2); t.SetColumnSpan(cmbFavoriteLut, 3);
@@ -2054,6 +2482,16 @@ namespace FilmGrainStudioPreview
             picLutPreview.Cursor=Cursors.Hand;picLutPreview.Click+=delegate {OpenLutStrengthPreview();};
             lblSelectedLut = new ThemeLabel(); lblSelectedLut.Text = lang.T("lut.none"); lblSelectedLut.Dock = DockStyle.Fill; lblSelectedLut.AutoEllipsis = true; lblSelectedLut.TextAlign = ContentAlignment.MiddleCenter; lblSelectedLut.ForeColor = ColorMuted; lblSelectedLut.Padding = new Padding(4, 0, 4, 0);
             preview.Controls.Add(picLutPreview, 0, 0); preview.Controls.Add(lblSelectedLut, 0, 1);
+#if FGS_COMPACT
+            preview.Layout += delegate {
+                int[] heights = preview.GetRowHeights();
+                if (heights.Length == 0) return;
+                int maxWidth = (int)Math.Round(240.0 * preview.DeviceDpi / 96.0);
+                int width = Math.Max(1, Math.Min(maxWidth, Math.Min(preview.ClientSize.Width, heights[0] * 16 / 9)));
+                Size desired = new Size(width, Math.Max(1, width * 9 / 16));
+                if (picLutPreview.Size != desired) picLutPreview.Size = desired;
+            };
+#endif
             t.Controls.Add(preview, 0, 3); t.SetColumnSpan(preview, 4);
 
             trackLutStrength = new ThemeTrackBar(); trackLutStrength.Minimum = 0; trackLutStrength.Maximum = 100; trackLutStrength.Value = 75; trackLutStrength.TickFrequency = 10; trackLutStrength.SmallChange = 1; trackLutStrength.LargeChange = 5; trackLutStrength.TickStyle = TickStyle.BottomRight; trackLutStrength.Dock = DockStyle.Fill; trackLutStrength.Margin = Padding.Empty; trackLutStrength.Enabled = false;
@@ -2133,9 +2571,15 @@ namespace FilmGrainStudioPreview
             layout.Controls.Add(toolbar, 0, 0);
 
             log = new ThemeListView { Dock=DockStyle.Fill, View=View.Details, HeaderStyle=ColumnHeaderStyle.None,
+#if FGS_COMPACT
+                FullRowSelect=true, MultiSelect=false, HideSelection=false, BorderStyle=BorderStyle.None,
+                BackColor=SystemColors.Control, ForeColor=SystemColors.ControlText,
+                Font=new Font(LanguagePack.LogFontName(lang.Code), 9f), UseItemColors=true, SuppressItemGrid=true, ImmersiveTimeline=true, GridLines=false };
+#else
                 FullRowSelect=true, MultiSelect=false, HideSelection=false, BorderStyle=BorderStyle.FixedSingle,
                 BackColor=SystemColors.Window, ForeColor=SystemColors.WindowText,
                 Font=new Font(LanguagePack.LogFontName(lang.Code), 9f), UseItemColors=true };
+#endif
             log.Columns.Add("",70);log.Columns.Add("",300);
             log.SizeChanged+=delegate { ResizeTimelineColumns(); };
             fullLog = new FullLogFileCore(appRoot, "Session", GetLogEntryLimit());
@@ -2147,8 +2591,13 @@ namespace FilmGrainStudioPreview
             AddTimelineRow(UiText("等待任务 · 完整日志可通过上方按钮查看","Waiting for task · Full log is available above"),ColorMuted);
             CheckTimelineLogError();
             TableLayoutPanel monitorSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+#if FGS_COMPACT
+            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 37.5f));
+            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62.5f));
+#else
             monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+#endif
             monitorSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             encodingMonitor = new EncodingMonitorPanel(lang.Code == "zh" || lang.Code.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
             encodingMonitor.Dock = DockStyle.Fill;
@@ -2207,6 +2656,30 @@ namespace FilmGrainStudioPreview
             btnStart.Disposed += delegate { startMenu.Dispose(); };
             btnStart.Click += delegate { StartBridgeExecution(); };
             btnCancelTask.Click += delegate { CancelBridgeExecution(); };
+#if FGS_COMPACT
+            EventHandler placeFooter = delegate
+            {
+                Func<int,int> px = value => (int)Math.Round(value * footer.DeviceDpi / 96.0);
+                int edge = px(8), gap = px(8);
+                // Keep the full action row inside the footer, above the status strip.
+                int h=px(30), top=Math.Max(0,footer.ClientSize.Height-px(5)-h);
+                btnOutputPreview.Left = footer.ClientSize.Width - btnOutputPreview.Width - edge;
+                btnOutputPreview.Top = top; btnOutputPreview.Height=h;
+                btnStart.Left = btnOutputPreview.Left - btnStart.Width - gap; btnStart.Top = top; btnStart.Height=h;
+                btnCancelTask.Left = btnStart.Left - btnCancelTask.Width - gap; btnCancelTask.Top = top; btnCancelTask.Height=h;
+                encodePreviewPanel.Width=Math.Max(1,secondsLabel.Right);
+                encodePreviewPanel.Top = top+Math.Max(0,(h-encodePreviewPanel.Height)/2);
+                progressRun.Width=Math.Max(0,Math.Min(px(220),btnCancelTask.Left-gap-encodePreviewPanel.Width-gap-edge));
+                progressRun.Left = btnCancelTask.Left-gap-progressRun.Width;
+                encodePreviewPanel.Left=progressRun.Left-gap-encodePreviewPanel.Width;
+                progressRun.Top = top+Math.Max(0,(h-progressRun.Height)/2);
+                lblStatus.Location = new Point(edge, px(1));
+                lblStatus.Size = new Size(Math.Max(0, footer.ClientSize.Width-edge*2), Math.Max(0,top-px(2)));
+                lblStatus.AutoEllipsis = true;
+            };
+            footer.Resize += placeFooter;
+            placeFooter(null, EventArgs.Empty);
+#else
             footer.Resize += delegate
             {
                 btnOutputPreview.Left=footer.ClientSize.Width-btnOutputPreview.Width-14; btnOutputPreview.Top=10;
@@ -2216,6 +2689,7 @@ namespace FilmGrainStudioPreview
                 encodePreviewPanel.Left = progressRun.Left - encodePreviewPanel.Width - 10; encodePreviewPanel.Top = 14;
                 lblStatus.Width = Math.Max(0, encodePreviewPanel.Left - lblStatus.Left - 8);
             };
+#endif
             footer.PerformLayout();
             return footer;
         }
@@ -2319,7 +2793,11 @@ namespace FilmGrainStudioPreview
 
         private ComboBox Combo(string[] items, int index)
         {
+#if FGS_COMPACT
+            ComboBox c = new ThemeComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 3, 3, 3);
+#else
             ComboBox c = new ThemeComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 5, 6, 5);
+#endif
             foreach (string item in items) c.Items.Add(item);
             if (c.Items.Count > 0) c.SelectedIndex = Math.Max(0, Math.Min(index, c.Items.Count - 1));
             return c;
@@ -2327,13 +2805,21 @@ namespace FilmGrainStudioPreview
 
         private ComboBox ComboEditable(string[] items, string text)
         {
+#if FGS_COMPACT
+            ComboBox c = new ThemeComboBox(); c.DropDownStyle = ComboBoxStyle.DropDown; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 3, 3, 3);
+#else
             ComboBox c = new ThemeComboBox(); c.DropDownStyle = ComboBoxStyle.DropDown; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 5, 3, 5);
+#endif
             foreach (string item in items) c.Items.Add(item); c.Text = text; return c;
         }
 
         private CheckBox Check(string text, bool value)
         {
+#if FGS_COMPACT
+            CheckBox c = new ThemeCheckBox(); c.Text = text; c.Checked = value; c.AutoSize = true; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 4, 3, 2); return c;
+#else
             CheckBox c = new ThemeCheckBox(); c.Text = text; c.Checked = value; c.AutoSize = true; c.Dock = DockStyle.Fill; c.Margin = new Padding(4, 7, 3, 3); return c;
+#endif
         }
 
         private Label MidLabel(string text)
@@ -4207,7 +4693,12 @@ namespace FilmGrainStudioPreview
         private void ResizeTimelineColumns()
         {
             if(log==null||log.Columns.Count!=2)return;
+#if FGS_COMPACT
+            int width=Math.Max(1,log.ClientSize.Width-log.Columns[0].Width-2);
+            if(log.Columns[1].Width!=width)log.Columns[1].Width=width;
+#else
             log.Columns[1].Width=Math.Max(60,log.ClientSize.Width-log.Columns[0].Width-SystemInformation.VerticalScrollBarWidth-4);
+#endif
         }
         private ListViewItem AddTimelineRow(string text,Color color)
         {
@@ -5712,7 +6203,14 @@ namespace FilmGrainStudioPreview
         {
             base.OnPaint(e);
             lock(gate) {
+#if FGS_COMPACT
+                Graphics g=e.Graphics; int w=ClientSize.Width, h=ClientSize.Height;
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                Func<int,int> px=value=>(int)Math.Round(value*g.DpiX/96.0);
+                int half=w/2+px(24), textHeight=Math.Max(Font.Height+1,(int)Math.Ceiling(Font.GetHeight(g))+1);
+#else
                 Graphics g=e.Graphics; int w=ClientSize.Width, h=ClientSize.Height; int half=w/2+35;
+#endif
                 using(Brush muted=new SolidBrush(Color.FromArgb(151,159,168)))
                 using(Brush accent=new SolidBrush(Color.FromArgb(91,200,132)))
                 using(Brush text=new SolidBrush(ForeColor))
@@ -5720,10 +6218,17 @@ namespace FilmGrainStudioPreview
                 using(Pen curve=new Pen(Color.FromArgb(91,200,132),1.5f)) {
                     Action<string,int,Brush> line=delegate(string t,int y,Brush b) {
                         using(StringFormat f=new StringFormat {Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
+#if FGS_COMPACT
+                            g.DrawString(t,Font,b,new RectangleF(px(8),y,Math.Max(1,half-px(16)),textHeight),f);
+                    };
+                    int gap = Math.Max(textHeight, Math.Min(px(21), (h - px(8) - textHeight) / 6));
+                    int top = Math.Max(px(2), (h - (6 * gap + textHeight)) / 2);
+#else
                             g.DrawString(t,Font,b,new RectangleF(10,y,Math.Max(1,half-18),19),f);
                     };
                     int gap = Math.Max(19, Math.Min(23, (h - 18) / 7));
                     int top = Math.Max(5, (h - (6 * gap + Font.Height)) / 2);
+#endif
                     line(config+"   "+T("反馈 Q ", "Reported Q ")+q,top,accent);
                     line(stage,top+1*gap,muted);
                     string[] metricParts=metrics.Split(new string[]{"   ETA: "},StringSplitOptions.None);
@@ -5732,6 +6237,16 @@ namespace FilmGrainStudioPreview
                     line(T("区间 ", "Interval ")+Rate(current)+"   "+T("平均 ", "Average ")+Rate(average),top+4*gap,accent);
                     line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+T("编码输出 ", "Encoded ")+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
                     line(T("位置 ", "Position ")+position,top+6*gap,muted);
+#if FGS_COMPACT
+                    Rectangle plot=new Rectangle(half+px(8),textHeight+px(6),Math.Max(1,w-half-px(18)),Math.Max(px(12),h-textHeight-px(16)));
+                    if(h>px(70) && w>px(180)) {
+                        g.DrawString(T("区间码率", "Interval bitrate"),Font,accent,half+px(8),px(2));
+                        g.DrawRectangle(border,plot);
+                        for(int i=1;i<4;i++)g.DrawLine(border,plot.Left,plot.Top+plot.Height*i/4,plot.Right,plot.Top+plot.Height*i/4);
+                        double max=1;foreach(double v in history)max=Math.Max(max,v*1.15);
+                        g.DrawString((max/1000).ToString("0.#",CultureInfo.InvariantCulture),Font,muted,plot.Left+px(4),plot.Top+px(3));
+                        g.DrawString("Mbps",Font,muted,plot.Left+px(4),plot.Bottom-Font.Height-px(3));
+#else
                     Rectangle plot=new Rectangle(half+8,25,Math.Max(1,w-half-18),Math.Max(12,h-36));
                     if(h>70 && w>180) {
                         g.DrawString(T("区间码率", "Interval bitrate"),Font,accent,half+8,4);
@@ -5740,13 +6255,18 @@ namespace FilmGrainStudioPreview
                         double max=1;foreach(double v in history)max=Math.Max(max,v*1.15);
                         g.DrawString((max/1000).ToString("0.#",CultureInfo.InvariantCulture),Font,muted,plot.Left+4,plot.Top+3);
                         g.DrawString("Mbps",Font,muted,plot.Left+4,plot.Bottom-Font.Height-3);
+#endif
                         if(history.Count>1) {
                             PointF[] points=new PointF[history.Count];
                             for(int i=0;i<points.Length;i++)points[i]=new PointF(plot.Left+(float)i/(points.Length-1)*plot.Width,plot.Bottom-(float)(history[i]/max)*plot.Height);
                             g.DrawLines(curve,points);
                         } else {
                             using(StringFormat f=new StringFormat {Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
+#if FGS_COMPACT
+                                g.DrawString(T("等待码率采样…", "Waiting for bitrate samples…"),Font,muted,new RectangleF(plot.Left+px(4),plot.Top+px(4),Math.Max(1,plot.Width-px(8)),textHeight),f);
+#else
                                 g.DrawString(T("等待码率采样…", "Waiting for bitrate samples…"),Font,muted,new RectangleF(plot.Left+4,plot.Top+4,Math.Max(1,plot.Width-8),22),f);
+#endif
                         }
                     }
                 }

@@ -1577,7 +1577,11 @@ namespace FilmGrainStudioPreview
                     editor.AddChoice("X264_PRESET","x264 Preset",new[]{"faster","medium","slow"},new[]{lang.T("advanced.preset_faster"),"Medium","Slow"},110,config,tips,UiText("FGS 默认 faster；Grain 调优可独立选择。","FGS default faster; grain tuning is independently selectable."));
                     AddGrainTuneChoice(editor,"X264_GRAIN_TUNE",144,config,tips);editor.Surface.Height=192;
                 }
+#if FGS_COMPACT
+                return CompactEncoderLayout(editor);
+#else
                 return editor;
+#endif
             }
             var mp=new[]{"FGS","DISABLED","QRES","FULLRES"};
             editor.AddChoice(family+"_MULTIPASS","Multipass",mp,new[]{UiText("FGS 推荐","FGS recommended"),UiText("关闭","Disabled"),UiText("两遍 · 四分之一分辨率","2-pass: Quarter res"),UiText("两遍 · 完整分辨率","2-pass: Full res")},42,config,tips,NvencRecommendationTip(family+"_MULTIPASS"));
@@ -1601,8 +1605,31 @@ namespace FilmGrainStudioPreview
                 bool full=family=="AV1"?hardwareCaps.Av1MultipassFullres:family=="HEVC"?hardwareCaps.HevcMultipassFullres:hardwareCaps.H264MultipassFullres;
                 if(value=="QRES"&&!qres||value=="FULLRES"&&!full)throw new InvalidDataException(family+UiText(" 不支持所选 Multipass；请选择 FGS 推荐或支持项。"," does not support the selected Multipass; choose FGS or a supported option."));
             };
+#if FGS_COMPACT
+            editor.Surface.Height=family=="AV1"?90:212;return CompactEncoderLayout(editor);
+        }
+
+        // Only move existing editors and labels. The shared quick/advanced
+        // surfaces keep their field instances, bindings, validation and tab order.
+        private static EncoderOptionsEditor CompactEncoderLayout(EncoderOptionsEditor editor)
+        {
+            editor.Surface.SuspendLayout();
+            try {
+                int bottom=0;
+                foreach(Control child in editor.Surface.Controls) {
+                    int y=child.Top;
+                    if(y>=42)child.Top=y-8-4*((y-42)/34);
+                    bottom=Math.Max(bottom,child.Bottom);
+                }
+                editor.Surface.Height=bottom+8;
+            } finally {editor.Surface.ResumeLayout(false);}
+            return editor;
+        }
+
+#else
             editor.Surface.Height=family=="AV1"?90:212;return editor;
         }
+#endif
         private Label EncoderHelp(string text,int top,int height)
         {return new ThemeLabel{Text=text,Location=new Point(28,top),Size=new Size(668,height),ForeColor=ColorMuted,Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right};}
 
