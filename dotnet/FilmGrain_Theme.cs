@@ -1336,12 +1336,22 @@ namespace FilmGrainStudioPreview
         { UnbindRestoreOwner();restorePaintPending=false;if(header!=null){header.ReleaseHandle();header=null;}base.OnHandleDestroyed(e); }
         protected override void WndProc(ref Message m)
         {
+#if FGS_COMPACT
+            if (ImmersiveTimeline && m.Msg == 0x0085) // WM_NCPAINT
+            {
+                // The borderless timeline has no visible non-client chrome.
+                // Native layout can briefly restore a scrollbar during a row update.
+                HideTimelineScrollbars();
+                m.Result = IntPtr.Zero;
+                return;
+            }
+#endif
             base.WndProc(ref m);
             if(m.Msg==0x0005 || m.Msg==0x007D)AttachHeader(); // size / style changes
 #if FGS_COMPACT
             // Native list layout can reinstate bars when rows/columns change.
             // Retain normal list navigation, wheel, selection and EnsureVisible.
-            if(m.Msg==0x0005||m.Msg==0x007d||m.Msg==0x0085||
+            if(m.Msg==0x0005||m.Msg==0x007d||
                 m.Msg==0x1007||m.Msg==0x104d||m.Msg==0x1008||m.Msg==0x1009||
                 m.Msg==0x1013||m.Msg==0x1014||m.Msg==0x101e||m.Msg==0x020a)
                 HideTimelineScrollbars();
