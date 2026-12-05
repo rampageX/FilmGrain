@@ -6127,6 +6127,10 @@ namespace FilmGrainStudioPreview
         public EncodingMonitorPanel(bool zh)
         {
             chinese = zh; DoubleBuffered = true; BackColor = Color.FromArgb(28,30,34);
+#if FGS_COMPACT
+            // Both the plot origin and its border move when the monitor changes size.
+            SetStyle(ControlStyles.ResizeRedraw, true);
+#endif
             ForeColor = Color.Gainsboro; Font = new Font("Segoe UI", 9f);
             Margin = new Padding(6,0,0,0); stage = T("等待任务", "Waiting for task");
         }
