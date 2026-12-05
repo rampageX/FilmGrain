@@ -1,0 +1,87 @@
+name: FGS Compact UI Windows Candidate
+
+on:
+  push:
+    branches: [ui/compact]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fgs-compact-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/ui/compact'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up UCRT64 GPU preview toolchain
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libplacebo
+      - name: Build isolated Compact candidate
+        shell: powershell
+        env:
+          FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
+          $out = Join-Path $env:RUNNER_TEMP 'FGS_Compact_Build'
+          [void](New-Item -ItemType Directory -Path $out -Force)
+          & '.\.github\release\build_release.ps1' -RepositoryRoot $env:GITHUB_WORKSPACE -Version $version -OutputDirectory $out
+          if (-not $?) { throw 'Compact Windows build failed.' }
+          $zip = Join-Path $out ('FilmGrain_Studio_v' + $version + '_Stable.zip')
+          if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) { throw 'Candidate runtime ZIP missing.' }
+          $runtime = Join-Path $env:RUNNER_TEMP 'FGS_Compact_Runtime'
+          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+          $exe = Join-Path $runtime 'FilmGrain_Studio.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Candidate EXE missing.' }
+          $deliver = Join-Path $env:RUNNER_TEMP 'FGS_Compact_Delivery'
+          [void](New-Item -ItemType Directory -Path $deliver -Force)
+          $suffix = $env:GITHUB_SHA.Substring(0,12)
+          $candidate = Join-Path $deliver ('FilmGrain_Studio_v' + $version + '_Compact_Test_' + $suffix + '.zip')
+          Copy-Item -LiteralPath $zip -Destination $candidate
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $deliver ('FilmGrain_Studio_Compact_' + $suffix + '.exe'))
+          $manifest = @('Edition=Compact candidate','BaseVersion=' + $version,'Commit=' + $env:GITHUB_SHA,'PackageSHA256=' + (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash,'ExecutableSHA256=' + (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)
+          $manifest | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding utf8
+          'FGS_COMPACT_RUNTIME=' + $runtime | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          'FGS_COMPACT_DELIVERY=' + $deliver | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Existing UI startup and production contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:FGS_COMPACT_RUNTIME 'FilmGrain_Studio.exe'
+          & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+          if (-not $?) { throw 'UI startup audit failed.' }
+          & .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe $exe
+          if (-not $?) { throw 'AV1 production contract failed.' }
+          & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe $exe -SelfTest
+          if (-not $?) { throw 'Runtime adapter self-test failed.' }
+      - name: Upload UI audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Compact_UI_Audit_${{ github.sha }}
+          path: dotnet/BuildTools/UiAudit/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload verified Compact candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Compact_Candidate_${{ github.sha }}
+          path: ${{ env.FGS_COMPACT_DELIVERY }}
+          if-no-files-found: error
+          retention-days: 14
