@@ -121,8 +121,8 @@ internal static class UIStartupSmoke {
    if(!form.Visible||!form.IsHandleCreated)throw new Exception("Main window did not become visible");
    lines.Add("PASS actual main window show / first paint");
    CheckCompactViewport(form,type,flags,lines);
-   CheckCompactRestore(form,type,flags,lines);
    CheckCompactTooltip(type.Assembly,lines);
+   CheckCompactRestore(form,type,flags,lines);
    using(var graphics=form.CreateGraphics())lines.Add("Observed DPI: "+graphics.DpiX+" x "+graphics.DpiY+"; no simulated DPI coverage claimed");
    foreach(string theme in new[]{"LIGHT","DARK"}){
     type.GetField("selectedThemeMode",flags).SetValue(form,theme);
@@ -548,65 +548,65 @@ internal static class UIStartupSmoke {
    }
   }
  }
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="ShowWindow")]
+ private static extern bool CompactShowWindow(IntPtr hwnd,int command);
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="IsIconic")]
+ private static extern bool CompactIsIconic(IntPtr hwnd);
  private static void CheckCompactRestore(Form form,Type type,BindingFlags flags,List<string> lines){
-  var startup=type.GetField("composeStartupFrame",flags);
-  var restore=type.GetField("composeRestoreFrame",flags);
-  // The smoke test deliberately suppresses startup idle/dependency detection.
-  startup.SetValue(form,false);
+  type.GetField("composeStartupFrame",flags).SetValue(form,false);
   typeof(Control).GetMethod("UpdateStyles",flags).Invoke(form,null);
   IntPtr mainHandle=form.Handle;
   var timeline=(ListView)type.GetField("log",flags).GetValue(form);
   var fileList=(ListView)type.GetField("listFiles",flags).GetValue(form);
-  IntPtr fileHandle=fileList.Handle, timelineHandle=timeline.Handle;
+  IntPtr fileHandle=fileList.Handle,timelineHandle=timeline.Handle;
   var previous=form.WindowState;
   Size previousSize=form.Size;
   var layout=(TableLayoutPanel)form.Controls.Find("COMPACT_MAIN_LAYOUT",true)[0];
   Control root=form.Controls.Cast<Control>().First(c=>c is TableLayoutPanel);
-  var frozen=type.GetField("compactLayoutFrozen",flags);
+  var pending=root.GetType().GetField("RestorePending",flags);
   try{
    for(int pass=0;pass<3;pass++){
-    form.WindowState=pass==1?FormWindowState.Maximized:FormWindowState.Normal;
-    if(pass==0)form.Size=new Size(Math.Max(form.MinimumSize.Width,1000*form.DeviceDpi/96),Math.Max(form.MinimumSize.Height,740*form.DeviceDpi/96));
-    if(pass==2)form.Size=new Size(Math.Max(form.MinimumSize.Width,1420*form.DeviceDpi/96),Math.Max(form.MinimumSize.Height,900*form.DeviceDpi/96));
-    Application.DoEvents();
-    Rectangle layoutBefore=layout.Bounds,rootBefore=root.Bounds;
+    CompactShowWindow(mainHandle,pass==1?3:1);
+    if(pass!=1)form.Size=new Size(Math.Max(form.MinimumSize.Width,(pass==0?1000:1420)*form.DeviceDpi/96),Math.Max(form.MinimumSize.Height,(pass==0?740:900)*form.DeviceDpi/96));
+    Application.DoEvents();form.Update();Application.DoEvents();
+    Rectangle rootBefore=root.Bounds,layoutBefore=layout.Bounds;
     Size clientBefore=form.ClientSize;
     int columns=layout.ColumnCount;
-    if(pass==2)lines.Add(columns==3?"Observed wide three-column restore fixture":"Runner limited window width; wide physical restore not covered");
-    int changed=0;
+    if(pass==2)lines.Add(columns==3?"Observed wide three-column native restore fixture":"Runner limited actual width; wide physical restore not covered");
+    // Directly exercise the same root bounds gate with an icon-sized request.
+    root.SetBounds(0,0,160,30);Application.DoEvents();
+    if(root.Bounds!=rootBefore||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns)
+     throw new Exception("Icon-size request changed retained root or responsive layout");
+    int minChanges=0,restoreChanges=0;
     var transitions=new List<string>();
     EventHandler watch=delegate{
      if(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns){
-      changed++;
-      if(transitions.Count<12)transitions.Add(layout.Bounds+" columns="+layout.ColumnCount+" client="+form.ClientSize);
+      if(CompactIsIconic(mainHandle))minChanges++;else restoreChanges++;
+      if(transitions.Count<12)transitions.Add(layout.Bounds+" columns="+layout.ColumnCount+" client="+form.ClientSize+" iconic="+CompactIsIconic(mainHandle));
      }
     };
     layout.SizeChanged+=watch;layout.LocationChanged+=watch;
     try{
-    form.WindowState=FormWindowState.Minimized;Application.DoEvents();
-    if(!(bool)frozen.GetValue(form)||root.Bounds!=rootBefore||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||changed!=0)
-     throw new Exception("Minimization resized the retained layout or changed column mode");
-    if(!(bool)restore.GetValue(form)||(CompactWindowStyle(form.Handle,-20)&0x02000000)==0)
-     throw new Exception("Restore composition was not armed during minimization");
-    form.WindowState=pass==1?FormWindowState.Maximized:FormWindowState.Normal;
-    Application.DoEvents();form.Update();Application.DoEvents();
-    bool sameClient=clientBefore==form.ClientSize;
-    var viewport=(Panel)layout.Parent;
-    int finalColumns=viewport.Width<1300*viewport.DeviceDpi/96?2:3;
-    if((bool)frozen.GetValue(form)||root.Bounds!=form.ClientRectangle||
-       layout.ColumnCount!=finalColumns||(sameClient&&(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||changed!=0)))
-     throw new Exception("Restore did not settle at the final client geometry: pass="+pass+
-      " frozen="+frozen.GetValue(form)+" queued="+type.GetField("restoreFrameQueued",flags).GetValue(form)+
-      " managedState="+form.WindowState+" client="+clientBefore+" -> "+form.ClientSize+
-      " root="+rootBefore+" -> "+root.Bounds+" layout="+layoutBefore+" -> "+layout.Bounds+
-      " columns="+columns+" -> "+layout.ColumnCount+" transitions="+string.Join(" | ",transitions));
-    if(!sameClient)lines.Add("Native restore changed client size; final layout verified: "+clientBefore+" -> "+form.ClientSize);
-    else lines.Add("Same-size restore retained layout: "+layout.Bounds+" columns="+columns);
-    if((bool)restore.GetValue(form)||(CompactWindowStyle(form.Handle,-20)&0x02000000)!=0)
-     throw new Exception("Restore composition was not released after first frame");
-    if(form.Handle!=mainHandle||timeline.Handle!=timelineHandle||fileList.Handle!=fileHandle)
-     throw new Exception("Restore recreated native handles");
-    Capture(form,"COMPACT_restored_"+pass);
+     CompactShowWindow(mainHandle,6);Application.DoEvents();
+     if(!CompactIsIconic(mainHandle)||root.Bounds!=rootBefore||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||minChanges!=0)
+      throw new Exception("Native minimize did not retain root/layout: pass="+pass+" iconic="+CompactIsIconic(mainHandle)+
+       " root="+rootBefore+" -> "+root.Bounds+" layout="+layoutBefore+" -> "+layout.Bounds+" columns="+columns+" -> "+layout.ColumnCount+
+       " transitions="+string.Join(" | ",transitions));
+     CompactShowWindow(mainHandle,9);Application.DoEvents();form.Update();Application.DoEvents();
+     bool sameClient=clientBefore==form.ClientSize;
+     var viewport=(Panel)layout.Parent;
+     int finalColumns=viewport.Width<1300*viewport.DeviceDpi/96?2:3;
+     if(CompactIsIconic(mainHandle)||(bool)pending.GetValue(root)||root.Bounds!=form.ClientRectangle||
+       layout.ColumnCount!=finalColumns||(sameClient&&(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||restoreChanges!=0)))
+      throw new Exception("Native restore did not settle at final geometry: pass="+pass+" pending="+pending.GetValue(root)+
+       " client="+clientBefore+" -> "+form.ClientSize+" root="+rootBefore+" -> "+root.Bounds+" layout="+layoutBefore+" -> "+layout.Bounds+
+       " columns="+columns+" -> "+layout.ColumnCount+" transitions="+string.Join(" | ",transitions));
+     if((CompactWindowStyle(mainHandle,-20)&0x02000000)!=0)
+      throw new Exception("Classic steady-state composition style changed");
+     if(form.Handle!=mainHandle||timeline.Handle!=timelineHandle||fileList.Handle!=fileHandle)
+      throw new Exception("Restore recreated native handles");
+     lines.Add((sameClient?"Same-size native restore retained layout: ":"Native restore changed client size, final layout verified: ")+clientBefore+" -> "+form.ClientSize+" columns="+columns+" -> "+layout.ColumnCount);
+     Capture(form,"COMPACT_restored_"+pass);
     }finally{layout.SizeChanged-=watch;layout.LocationChanged-=watch;}
    }
    int initialCount=timeline.Items.Count;
@@ -620,8 +620,8 @@ internal static class UIStartupSmoke {
      throw new Exception("Immersive timeline cannot reveal latest row");
     Capture(form,"COMPACT_immersive_timeline");
    }finally{while(timeline.Items.Count>initialCount)timeline.Items.RemoveAt(timeline.Items.Count-1);}
-   lines.Add("PASS minimize/normal and minimize/maximized restore preserve root/layout bounds, observed column mode and native handles; immersive timeline latest row visible without bars");
-  }finally{form.WindowState=FormWindowState.Normal;form.Size=previousSize;form.WindowState=previous;Application.DoEvents();}
+   lines.Add("PASS native minimize/restore retains root bounds, restores final geometry and preserves HWNDs; immersive timeline remains functional");
+  }finally{CompactShowWindow(mainHandle,1);form.Size=previousSize;form.WindowState=previous;Application.DoEvents();}
  }
  private static void CheckCompactViewport(Form form,Type type,BindingFlags flags,List<string> lines){
   var viewport=(Panel)form.Controls.Find("COMPACT_MAIN_VIEWPORT",true)[0];

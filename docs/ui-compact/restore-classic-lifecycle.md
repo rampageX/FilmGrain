@@ -1,0 +1,3 @@
+# Compact restore: reuse Classic lifecycle
+
+The experimental SuspendLayout/ResumeLayout and temporary restore composition changes caused CI failures and were removed. The accepted Classic first-frame composition, WndProc and taskbar lifecycle are retained; Compact adds only a root TableLayoutPanel bounds/layout gate for icon-sized/minimized windows and a queued size reconciliation when native restore completes. The original adaptive viewport is kept, guarded against invalid client sizes. UI tests now use native ShowWindow and IsIconic, check root and layout geometry during minimize and after restore, verify handle continuity and keep the existing tooltip pixel check independent. No physical animation acceptance is claimed.

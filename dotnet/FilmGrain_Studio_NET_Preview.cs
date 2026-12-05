@@ -208,94 +208,74 @@ namespace FilmGrainStudioPreview
 
     internal sealed partial class MainForm : Form
     {
-        // Compose first startup and the first frame after minimizing. Leave
-        // steady-state encoding and animated resource monitors uncomposited.
+        // Compose the first client frame, then restore normal independent child painting.
         private bool composeStartupFrame=true;
-        private bool composeRestoreFrame, restoreFrameQueued, compactLayoutFrozen;
-        private TableLayoutPanel compactRoot;
+        protected override CreateParams CreateParams
+        {
+            get {var cp=base.CreateParams;if(composeStartupFrame)cp.ExStyle|=0x02000000;return cp;}
+        }
+
+
+        // Keep WinForms' normal window lifecycle. Only the root layout
+        // rejects the native minimized/icon rectangle and retains its bounds.
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool IsIconic(IntPtr window);
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-        private struct CompactWindowPosition
+        private CompactRootPanel compactRoot;
+        private bool compactRootSyncQueued;
+        private bool CompactIconic { get {return IsHandleCreated&&IsIconic(Handle);} }
+        private bool CompactUsableSize(int width,int height)
         {
-            internal IntPtr Window, InsertAfter;
-            internal int X,Y,Width,Height;
-            internal uint Flags;
+            return width>=Math.Max(1,MinimumSize.Width/2)&&height>=Math.Max(1,MinimumSize.Height/2);
         }
-        private bool CompactUsableClientSize
+        private sealed class CompactRootPanel : TableLayoutPanel
         {
-            get {return ClientSize.Width>=Math.Max(1,MinimumSize.Width/2)&&ClientSize.Height>=Math.Max(1,MinimumSize.Height/2);}
+            private readonly MainForm owner;
+            internal bool RestorePending;
+            internal CompactRootPanel(MainForm owner){this.owner=owner;}
+            protected override void SetBoundsCore(int x,int y,int width,int height,BoundsSpecified specified)
+            {
+                if(owner!=null&&owner.IsHandleCreated&&owner.CompactUsableSize(Width,Height)&&
+                    (owner.CompactIconic||!owner.CompactUsableSize(width,height))) {
+                    RestorePending=true;return;
+                }
+                base.SetBoundsCore(x,y,width,height,specified);
+            }
+            protected override void OnLayout(LayoutEventArgs e)
+            {
+                if(owner!=null&&owner.CompactIconic){RestorePending=true;return;}
+                base.OnLayout(e);
+            }
         }
-        private void FreezeCompactLayout()
+        private void QueueCompactRootSync()
         {
-            if(compactLayoutFrozen||IsDisposed||Disposing||!IsHandleCreated)return;
-            compactLayoutFrozen=true;
-            // The root is the only docked child. Keep its last useful size,
-            // rather than letting a minimized icon resize the whole hierarchy.
-            SuspendLayout();
-        }
-        private void ThawCompactLayout()
-        {
-            if(!compactLayoutFrozen)return;
-            compactLayoutFrozen=false;
-            // Resume without forcing a redundant dock-layout pass when the
-            // retained root already matches the final restored client size.
-            // A genuine size/DPI change still gets normal WinForms layout.
-            bool needsLayout=compactRoot==null||compactRoot.Bounds!=ClientRectangle;
-            ResumeLayout(false);
-            if(needsLayout)PerformLayout();
+            if(compactRoot==null||!compactRoot.RestorePending||compactRootSyncQueued||
+                !IsHandleCreated||IsDisposed||Disposing||CompactIconic)return;
+            compactRootSyncQueued=true;
+            try {
+                BeginInvoke(new Action(delegate {
+                    compactRootSyncQueued=false;
+                    if(IsDisposed||Disposing||!IsHandleCreated||CompactIconic||
+                        !CompactUsableSize(ClientSize.Width,ClientSize.Height))return;
+                    if(!compactRoot.RestorePending)return;
+                    compactRoot.RestorePending=false;
+                    // Only a genuine client size change requires re-sizing.
+                    // Same-size restore never forces a full-tree repaint.
+                    if(compactRoot.Bounds!=ClientRectangle)compactRoot.Bounds=ClientRectangle;
+                    else compactRoot.PerformLayout();
+                    ScrollLogToEnd();
+                }));
+            } catch(InvalidOperationException){compactRootSyncQueued=false;}
         }
         protected override void OnResize(EventArgs e)
         {
-            // WinForms may raise Resize from WM_WINDOWPOSCHANGED before WM_SIZE.
-            if(IsHandleCreated&&(IsIconic(Handle)||!CompactUsableClientSize))
-                FreezeCompactLayout();
             base.OnResize(e);
-            if(IsHandleCreated&&!IsIconic(Handle)&&CompactUsableClientSize)
-                QueueRestoreCompositionEnd();
+            QueueCompactRootSync();
         }
         protected override void OnActivated(EventArgs e)
         {
             base.OnActivated(e);
-            if(IsHandleCreated&&!IsIconic(Handle)&&CompactUsableClientSize)
-                QueueRestoreCompositionEnd();
+            QueueCompactRootSync();
         }
-        protected override CreateParams CreateParams
-        {
-            get {var cp=base.CreateParams;if(composeStartupFrame||composeRestoreFrame)cp.ExStyle|=0x02000000;return cp;}
-        }
-        private void ArmRestoreComposition()
-        {
-            if(IsDisposed||Disposing||!IsHandleCreated)return;
-            FreezeCompactLayout();
-            if(composeRestoreFrame)return;
-            composeRestoreFrame=true;
-            UpdateStyles();
-        }
-        private void QueueRestoreCompositionEnd()
-        {
-            if((!composeRestoreFrame&&!compactLayoutFrozen)||restoreFrameQueued||!IsHandleCreated||IsDisposed||Disposing)return;
-            restoreFrameQueued=true;
-            try {
-                BeginInvoke(new Action(delegate {
-                    restoreFrameQueued=false;
-                    // Managed Form.WindowState can lag native ShowWindow/WM_SIZE
-                    // during programmatic and taskbar restoration.
-                    if(IsDisposed||Disposing||!IsHandleCreated||IsIconic(Handle)||!CompactUsableClientSize)return;
-                    // Finish the native restore transaction first. The root
-                    // gets the final client size once, never the icon size.
-                    try {
-                        ThawCompactLayout();
-                        ScrollLogToEnd();
-                        Invalidate(true);
-                        Update();
-                    } finally {
-                        if(composeRestoreFrame){composeRestoreFrame=false;UpdateStyles();}
-                    }
-                }));
-            } catch(InvalidOperationException) {restoreFrameQueued=false;}
-        }
-
 
         // Shell progress is a UI-only mirror of the existing coordinator progress.
         [System.Runtime.InteropServices.ComImport]
@@ -331,27 +311,10 @@ namespace FilmGrainStudioPreview
                 using(var brush=new SolidBrush(BackColor))graphics.FillRectangle(brush,ClientRectangle);
                 m.Result=new IntPtr(1);return;
             }
-            // Freeze before native WINDOWPOS processing, which can resize
-            // WinForms controls before the later WM_SIZE notification.
-            int sizeKind=m.Msg==0x0005?m.WParam.ToInt32():-1;
-            if(m.Msg==0x0046||m.Msg==0x0047) {
-                bool iconic=IsIconic(m.HWnd);
-                bool iconSize=false;
-                if(m.LParam!=IntPtr.Zero) {
-                    var p=(CompactWindowPosition)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam,typeof(CompactWindowPosition));
-                    iconSize=(p.Flags&1)==0&&(p.Width<Math.Max(1,MinimumSize.Width/2)||p.Height<Math.Max(1,MinimumSize.Height/2));
-                }
-                if(iconic||iconSize)ArmRestoreComposition();
-            }
-            if(sizeKind==1)ArmRestoreComposition();
-            if(m.Msg==0x0112) {
-                long command=m.WParam.ToInt64()&0xfff0;
-                if(command==0xf020||((command==0xf120||command==0xf030)&&WindowState==FormWindowState.Minimized))ArmRestoreComposition();
-            }
+            if(m.Msg==0x0005&&m.WParam.ToInt32()==1&&compactRoot!=null)
+                compactRoot.RestorePending=true;
             base.WndProc(ref m);
-            if(sizeKind==0||sizeKind==2||m.Msg==0x0047) {
-                if(!IsIconic(m.HWnd)&&CompactUsableClientSize)QueueRestoreCompositionEnd();
-            }
+            if(m.Msg==0x0005||m.Msg==0x0047)QueueCompactRootSync();
             if(taskbarCreatedMessage!=0&&(uint)m.Msg==taskbarCreatedMessage) {
                 ReleaseTaskbarProgress();
                 taskbarReady=true;
@@ -361,8 +324,7 @@ namespace FilmGrainStudioPreview
         protected override void OnHandleDestroyed(EventArgs e)
         {
             taskbarReady=false;
-            composeRestoreFrame=false;restoreFrameQueued=false;
-            if(compactLayoutFrozen){compactLayoutFrozen=false;ResumeLayout(false);}
+            compactRootSyncQueued=false;
             ReleaseTaskbarProgress();
             base.OnHandleDestroyed(e);
         }
@@ -770,7 +732,7 @@ namespace FilmGrainStudioPreview
 
             TryLoadIcon();
 
-            TableLayoutPanel root = compactRoot = new TableLayoutPanel();
+            TableLayoutPanel root = compactRoot = new CompactRootPanel(this);
             root.Dock = DockStyle.Fill;
             root.Margin = Padding.Empty;
             root.Padding = Padding.Empty;
@@ -933,8 +895,8 @@ namespace FilmGrainStudioPreview
             bool? narrowMode = null;
             int layoutDpi = 0;
             viewport.Layout += delegate {
-                if (arranging || compactLayoutFrozen || (IsHandleCreated&&IsIconic(Handle)) ||
-                    viewport.Width<Math.Max(1,MinimumSize.Width/2) || viewport.Height<=0) return;
+                if (arranging || CompactIconic || !CompactUsableSize(ClientSize.Width,ClientSize.Height) ||
+                    !CompactUsableSize(viewport.Width,Math.Max(viewport.Height,MinimumSize.Height/2))) return;
                 arranging = true;
                 try {
                     int dpi = viewport.DeviceDpi;
