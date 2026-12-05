@@ -600,7 +600,7 @@ internal static class UIStartupSmoke {
      var positions=group.Select(name=>(Control)type.GetField(name,flags).GetValue(form))
        .Select(control=>control.PointToScreen(new Point(control.Width,0)).X).ToArray();
      if(positions.Max()-positions.Min()>Math.Max(2,viewport.DeviceDpi/48))
-      throw new Exception("Compact right edge mismatch: "+string.Join(", ",group.Zip(positions,(name,x)=>name+"="+x)));
+      throw new Exception("Compact right edge mismatch: "+string.Join(", ",group.Zip(positions,(name,edgeX)=>name+"="+edgeX)));
     }
     lines.Add("PASS Compact shortcut, subtitle, grain refresh geometry and common right edges");
     using(var bitmap=new Bitmap(viewport.Width,viewport.Height)){
