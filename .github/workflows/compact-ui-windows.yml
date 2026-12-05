@@ -3,6 +3,7 @@ name: FGS Compact UI Windows Candidate
 on:
   push:
     branches: [ui/compact]
+    tags: ['v*-compact.*']
   workflow_dispatch:
 
 permissions:
@@ -14,12 +15,23 @@ concurrency:
 
 jobs:
   candidate:
-    if: github.ref == 'refs/heads/ui/compact'
+    if: github.ref == 'refs/heads/ui/compact' || (github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && contains(github.ref_name, '-compact.'))
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Verify Compact release ref
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $pattern = '^v' + [regex]::Escape($version) + '-compact\.[1-9][0-9]*$'
+            if ($env:GITHUB_REF_NAME -notmatch $pattern) { throw 'Invalid Compact tag or base version mismatch.' }
+            & git merge-base --is-ancestor HEAD refs/remotes/origin/ui/compact
+            if ($LASTEXITCODE -ne 0) { throw 'Compact release tag does not belong to the Compact branch.' }
+          } elseif ($env:GITHUB_REF -ne 'refs/heads/ui/compact') { throw 'Unexpected Compact build ref.' }
       - name: Set up UCRT64 GPU preview toolchain
         id: msys2
         uses: msys2/setup-msys2@v2
@@ -41,9 +53,9 @@ jobs:
           $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
           $out = Join-Path $env:RUNNER_TEMP 'FGS_Compact_Build'
           [void](New-Item -ItemType Directory -Path $out -Force)
-          & '.\.github\release\build_release.ps1' -RepositoryRoot $env:GITHUB_WORKSPACE -Version $version -OutputDirectory $out
+          & '.\.github\release\build_release.ps1' -RepositoryRoot $env:GITHUB_WORKSPACE -Version $version -Edition Compact -OutputDirectory $out
           if (-not $?) { throw 'Compact Windows build failed.' }
-          $zip = Join-Path $out ('FilmGrain_Studio_v' + $version + '_Stable.zip')
+          $zip = Join-Path $out ('FilmGrain_Studio_v' + $version + '_Compact.zip')
           if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) { throw 'Candidate runtime ZIP missing.' }
           $runtime = Join-Path $env:RUNNER_TEMP 'FGS_Compact_Runtime'
           Expand-Archive -LiteralPath $zip -DestinationPath $runtime
@@ -52,11 +64,16 @@ jobs:
           $deliver = Join-Path $env:RUNNER_TEMP 'FGS_Compact_Delivery'
           [void](New-Item -ItemType Directory -Path $deliver -Force)
           $suffix = $env:GITHUB_SHA.Substring(0,12)
-          $candidate = Join-Path $deliver ('FilmGrain_Studio_v' + $version + '_Compact_Test_' + $suffix + '.zip')
+          $editionName = if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            'FilmGrain_Studio_' + $env:GITHUB_REF_NAME
+          } else {
+            'FilmGrain_Studio_v' + $version + '_Compact_Test_' + $suffix
+          }
+          $candidate = Join-Path $deliver ($editionName + '.zip')
           Copy-Item -LiteralPath $zip -Destination $candidate
           Copy-Item -LiteralPath $exe -Destination (Join-Path $deliver ('FilmGrain_Studio_Compact_' + $suffix + '.exe'))
           $manifest = @(
-            'Edition=Compact candidate'
+            'Edition=Compact'
             ('BaseVersion=' + $version)
             ('Commit=' + $env:GITHUB_SHA)
             ('PackageSHA256=' + (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash)
@@ -91,3 +108,30 @@ jobs:
           path: ${{ env.FGS_COMPACT_DELIVERY }}
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: candidate
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FGS_Compact_Candidate_${{ github.sha }}
+          path: compact-delivery
+      - name: Publish only the explicitly tagged Compact release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $manifest = Get-Content -LiteralPath 'compact-delivery\BUILD_INFO.txt'
+          if ($manifest -notcontains ('Commit=' + $env:GITHUB_SHA)) { throw 'Candidate commit mismatch.' }
+          $zip = Join-Path 'compact-delivery' ('FilmGrain_Studio_' + $tag + '.zip')
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          if ($manifest -notcontains ('PackageSHA256=' + $hash)) { throw 'Candidate digest mismatch.' }
+          & gh release create $tag $zip --verify-tag --latest=false --title ('Film Grain Studio Compact ' + $tag) --notes-file 'docs/ui-compact/RELEASE_NOTES.md'
+          if ($LASTEXITCODE -ne 0) { throw 'Compact release publication failed.' }

@@ -11,6 +11,10 @@ param(
     [string]$OutputDirectory = '',
 
     [Parameter()]
+    [ValidateSet('Stable','Compact')]
+    [string]$Edition = 'Stable',
+
+    [Parameter()]
     [switch]$ValidateOnly
 )
 
@@ -142,8 +146,9 @@ function Test-ReleaseMetadata {
     if (-not $nativeVersion.Success -or $nativeVersion.Groups[1].Value -ne $ReleaseVersion) {
         throw '.NET release version does not match release metadata.'
     }
-    if ($native -notmatch 'internal const string BuildLabel\s*=\s*"Stable"' -or $native -notmatch 'private const string TestBuild\s*=\s*Program\.BuildLabel\s*;') {
-        throw '.NET formal source still contains a test-build label.'
+    $editionPattern = 'internal const string BuildLabel\s*=\s*"' + [regex]::Escape($Edition) + '"'
+    if ($native -notmatch $editionPattern -or $native -notmatch 'private const string TestBuild\s*=\s*Program\.BuildLabel\s*;') {
+        throw '.NET source build label does not match the requested edition.'
     }
 
 
@@ -382,8 +387,8 @@ function Test-NativeExecutableMetadata {
     $flags = [Reflection.BindingFlags]::NonPublic -bor [Reflection.BindingFlags]::Static
     $version = $program.GetField('ReleaseVersion', $flags)
     $label = $program.GetField('BuildLabel', $flags)
-    if ($null -eq $version -or $null -eq $label -or $version.GetRawConstantValue() -ne $ReleaseVersion -or $label.GetRawConstantValue() -ne 'Stable') {
-        throw 'Built .NET EXE release version / Stable label does not match staged source.'
+    if ($null -eq $version -or $null -eq $label -or $version.GetRawConstantValue() -ne $ReleaseVersion -or $label.GetRawConstantValue() -ne $Edition) {
+        throw 'Built .NET EXE release version / edition label does not match staged source.'
     }
 }
 
@@ -643,7 +648,7 @@ function New-ReleaseSourceArchive {
         foreach ($relative in @($RequiredPackageFiles) + @('release.bat', '.github/release/build_release.ps1', '.github/release/release_layout.ps1', '.github/workflows/release.yml')) {
             if ($expected -notcontains $relative.Replace('\', '/')) { throw ('Source ZIP required entry missing: ' + $relative) }
         }
-        $info = 'Version=v' + $ReleaseVersion + $CrLf + 'Commit=' + $Commit + $CrLf + 'RuntimeExecutableSHA256=' + $RuntimeExeHash + $CrLf + 'Source=committed HEAD used for the Stable build' + $CrLf
+        $info = 'Version=v' + $ReleaseVersion + $CrLf + 'Commit=' + $Commit + $CrLf + 'RuntimeExecutableSHA256=' + $RuntimeExeHash + $CrLf + ('Source=committed HEAD used for the ' + $Edition + ' build') + $CrLf
         $metadata = $outputZip.CreateEntry('SOURCE_BUILD_INFO.txt')
         $writer = New-Object IO.StreamWriter($metadata.Open(), $Utf8NoBom)
         try { $writer.Write($info) } finally { $writer.Dispose() }
@@ -693,10 +698,11 @@ if (-not (Test-Path -LiteralPath $OutputDirectory -PathType Container)) {
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 }
 
-$name = "FilmGrain_Studio_v${Version}_Stable"
+$name = "FilmGrain_Studio_v${Version}_${Edition}"
 $zipPath = Join-Path $OutputDirectory ($name + '.zip')
 $shaPath = $zipPath + '.sha256'
-$sourceZipPath = Join-Path $OutputDirectory ("FilmGrain_Studio_v${Version}_Source.zip")
+$sourceName = if ($Edition -eq 'Stable') { "FilmGrain_Studio_v${Version}_Source.zip" } else { "FilmGrain_Studio_v${Version}_${Edition}_Source.zip" }
+$sourceZipPath = Join-Path $OutputDirectory $sourceName
 $sourceShaPath = $sourceZipPath + '.sha256'
 $sourceZipPending = Join-Path $env:TEMP ('FGS_SourceOutput_' + [guid]::NewGuid().ToString('N') + '.zip')
 $sourceCommit = (& git -C $RepositoryRoot rev-parse HEAD).Trim()
