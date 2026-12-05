@@ -120,6 +120,7 @@ internal static class UIStartupSmoke {
    form.Show();form.Refresh();
    if(!form.Visible||!form.IsHandleCreated)throw new Exception("Main window did not become visible");
    lines.Add("PASS actual main window show / first paint");
+   CheckCompactViewport(form,type,flags,lines);
    using(var graphics=form.CreateGraphics())lines.Add("Observed DPI: "+graphics.DpiX+" x "+graphics.DpiY+"; no simulated DPI coverage claimed");
    foreach(string theme in new[]{"LIGHT","DARK"}){
     type.GetField("selectedThemeMode",flags).SetValue(form,theme);
@@ -514,6 +515,31 @@ internal static class UIStartupSmoke {
     lines.Add("PASS synthetic capability case "+i+": "+string.Join(",",cases[i])+" -> Spatial="+spatial[i]+" Temporal="+temporal[i]);
    }
   }finally{field.SetValue(main,previous);ready.SetValue(main,previousReady);}
+ }
+ private static void CheckCompactViewport(Form form,Type type,BindingFlags flags,List<string> lines){
+  var viewport=(Panel)form.Controls.Find("COMPACT_MAIN_VIEWPORT",true)[0];
+  var content=viewport.Controls.Find("COMPACT_MAIN_LAYOUT",false)[0];
+  Size previous=form.Size;
+  try{
+   form.Size=form.MinimumSize;form.PerformLayout();Application.DoEvents();
+   if(!viewport.AutoScroll||content.Width<content.MinimumSize.Width||content.Height<content.MinimumSize.Height)
+    throw new Exception("Compact viewport squeezed its content");
+   int x=Math.Max(0,content.Width-viewport.ClientSize.Width),y=Math.Max(0,content.Height-viewport.ClientSize.Height);
+   if((x>2&&!viewport.HorizontalScroll.Visible)||(y>2&&!viewport.VerticalScroll.Visible))
+    throw new Exception("Compact viewport cannot reach overflow content");
+   viewport.AutoScrollPosition=new Point(x,y);Application.DoEvents();
+   if(-viewport.AutoScrollPosition.X<x-2||-viewport.AutoScrollPosition.Y<y-2)
+    throw new Exception("Compact viewport did not reach far edge");
+   Capture(form,"COMPACT_minimum_scrolled");
+   viewport.AutoScrollPosition=Point.Empty;Application.DoEvents();
+   Capture(form,"COMPACT_minimum_origin");
+   var preview=(Control)type.GetField("encodePreviewPanel",flags).GetValue(form);
+   var cancel=(Control)type.GetField("btnCancelTask",flags).GetValue(form);
+   var status=(Control)type.GetField("lblStatus",flags).GetValue(form);
+   if(preview.Right>cancel.Left||status.Width<100||status.Bottom>preview.Top)
+    throw new Exception("Compact footer controls overlap or status is clipped");
+   lines.Add("PASS Compact minimum viewport scroll reach and footer geometry at actual DPI");
+  }finally{viewport.AutoScrollPosition=Point.Empty;form.Size=previous;form.PerformLayout();Application.DoEvents();}
  }
  private static void Capture(Form form,string name){
   form.Refresh();Application.DoEvents();
