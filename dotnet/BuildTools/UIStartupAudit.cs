@@ -774,6 +774,15 @@ internal static class UIStartupSmoke {
     Rectangle last=timeline.Items[timeline.Items.Count-1].Bounds;
     if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)
      throw new Exception("Immersive timeline cannot reveal latest row");
+    form.Width += 160*form.DeviceDpi/96;
+    form.Height += 80*form.DeviceDpi/96;
+    Application.DoEvents();form.Update();Application.DoEvents();
+    if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
+     throw new Exception("Resized immersive timeline shows a native scrollbar");
+    timeline.Items[timeline.Items.Count-1].EnsureVisible();Application.DoEvents();
+    last=timeline.Items[timeline.Items.Count-1].Bounds;
+    if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)
+     throw new Exception("Resized immersive timeline cannot reveal latest row");
     Capture(form,"COMPACT_immersive_timeline");
    }finally{while(timeline.Items.Count>initialCount)timeline.Items.RemoveAt(timeline.Items.Count-1);}
    lines.Add("PASS native minimize/restore retains root bounds, restores final geometry and preserves HWNDs; immersive timeline remains functional");

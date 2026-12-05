@@ -1238,15 +1238,28 @@ namespace FilmGrainStudioPreview
         internal bool SuppressItemGrid;
         internal bool ImmersiveTimeline;
         private bool hidingTimelineBars;
+        private bool timelineResizePending;
         internal ThemeListView() { DoubleBuffered=true; }
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool ShowScrollBar(IntPtr hwnd,int bar,bool show);
         [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
         private static extern int TimelineWindowStyle(IntPtr hwnd,int index);
-        private void HideTimelineScrollbars()
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (!ImmersiveTimeline || hidingTimelineBars || timelineResizePending ||
+                !IsHandleCreated || IsDisposed || Disposing) return;
+            timelineResizePending = true;
+            BeginInvoke((MethodInvoker)delegate {
+                timelineResizePending = false;
+                // Column sizing and the native resize must finish before hiding both bars.
+                HideTimelineScrollbars(afterLayout: true);
+            });
+        }
+        private void HideTimelineScrollbars(bool afterLayout = false)
         {
             if(!ImmersiveTimeline||hidingTimelineBars||!IsHandleCreated||IsDisposed||Disposing)return;
-            if((TimelineWindowStyle(Handle,-16)&0x00300000)==0)return;
+            if(!afterLayout&&(TimelineWindowStyle(Handle,-16)&0x00300000)==0)return;
             hidingTimelineBars=true;
             try {ShowScrollBar(Handle,3,false);}
             finally {hidingTimelineBars=false;}
