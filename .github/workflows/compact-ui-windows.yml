@@ -55,7 +55,13 @@ jobs:
           $candidate = Join-Path $deliver ('FilmGrain_Studio_v' + $version + '_Compact_Test_' + $suffix + '.zip')
           Copy-Item -LiteralPath $zip -Destination $candidate
           Copy-Item -LiteralPath $exe -Destination (Join-Path $deliver ('FilmGrain_Studio_Compact_' + $suffix + '.exe'))
-          $manifest = @('Edition=Compact candidate','BaseVersion=' + $version,'Commit=' + $env:GITHUB_SHA,'PackageSHA256=' + (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash,'ExecutableSHA256=' + (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)
+          $manifest = @(
+            'Edition=Compact candidate'
+            ('BaseVersion=' + $version)
+            ('Commit=' + $env:GITHUB_SHA)
+            ('PackageSHA256=' + (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash)
+            ('ExecutableSHA256=' + (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)
+          )
           $manifest | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding utf8
           'FGS_COMPACT_RUNTIME=' + $runtime | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           'FGS_COMPACT_DELIVERY=' + $deliver | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
