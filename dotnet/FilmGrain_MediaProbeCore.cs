@@ -209,6 +209,7 @@ namespace FilmGrainStudioPreview
         internal MediaProbeIdentity Identity;
         public string PathValue = "";
         public string FormatName = "";
+        public string FormatStartTime = "";
         public string Duration = "";
         public string TotalBitRate = "";
 
@@ -260,7 +261,7 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        internal const string ProbeEntries = "format=format_name,duration,bit_rate:stream_tags=BPS,BPS-eng:stream=index,codec_type,codec_name,profile,width,height,sample_aspect_ratio,avg_frame_rate,start_time,field_order,bit_rate,channels,channel_layout,sample_rate,pix_fmt,bits_per_raw_sample,color_range,color_space,color_transfer,color_primaries";
+        internal const string ProbeEntries = "format=format_name,duration,bit_rate,start_time:stream_tags=BPS,BPS-eng:stream=index,codec_type,codec_name,profile,width,height,sample_aspect_ratio,avg_frame_rate,start_time,field_order,bit_rate,channels,channel_layout,sample_rate,pix_fmt,bits_per_raw_sample,color_range,color_space,color_transfer,color_primaries";
 
         public static MediaProbeInfo Parse(string path, string json)
         {
@@ -278,6 +279,7 @@ namespace FilmGrainStudioPreview
                 info.FormatName = GetString(format, "format_name");
                 info.Duration = GetString(format, "duration");
                 info.TotalBitRate = GetString(format, "bit_rate");
+                info.FormatStartTime = GetString(format, "start_time");
             }
 
             object streamValue;

@@ -74,10 +74,17 @@ namespace FilmGrainStudioPreview
     // One engine per registered form; images are never transformed.
     internal sealed class UiTheme : IDisposable
     {
+#if FGS_COMPACT
+        internal static readonly Color Surface = Color.FromArgb(28, 28, 28);
+        internal static readonly Color Input = Color.FromArgb(44, 44, 44);
+        internal static readonly Color TextColor = Color.FromArgb(221, 221, 221);
+        internal static readonly Color Muted = Color.FromArgb(160, 160, 160);
+#else
         internal static readonly Color Surface = Color.FromArgb(37, 38, 40);
         internal static readonly Color Input = Color.FromArgb(27, 28, 30);
         internal static readonly Color TextColor = Color.FromArgb(235, 237, 240);
         internal static readonly Color Muted = Color.FromArgb(162, 167, 174);
+#endif
         internal static readonly Color Accent = Color.FromArgb(0, 151, 111);
         internal static readonly Color Border = Color.FromArgb(64, 66, 71);
         internal static readonly Color FieldHoverBorder = Color.FromArgb(88, 94, 101);
@@ -293,6 +300,10 @@ namespace FilmGrainStudioPreview
             try {
                 bool field = c is TextBoxBase || c is ComboBox || c is NumericUpDown || c is ListView || c is ListBox;
                 bool promptBody = c is TextBoxBase && object.Equals(c.Tag, "FgsPromptBody");
+#if FGS_COMPACT
+                var timeline=c as ThemeListView;
+                if(timeline!=null&&timeline.ImmersiveTimeline)field=false;
+#endif
                 bool selectedCard = c is ThemeSelectionPanel && s.Back.ToArgb() == Color.LightSteelBlue.ToArgb();
                 c.BackColor = dark ? (selectedCard ? Color.FromArgb(35,78,66) : !promptBody && (field || c is Button) ? Input : Surface) : s.Back;
                 c.ForeColor = dark ? Foreground(s.Fore) : s.Fore;
@@ -322,6 +333,14 @@ namespace FilmGrainStudioPreview
                     b.FlatAppearance.MouseDownBackColor = dark ? Color.FromArgb(35, 78, 66) : s.Down;
                     if (dark && b.UseVisualStyleBackColor==false && s.Back.G>s.Back.R*1.5 && s.Back.G>s.Back.B*1.25) {b.BackColor=s.Back;b.ForeColor=Color.White;}
                     if (dark && (s.Back.R > s.Back.G * 1.5 || s.Back.B > s.Back.R * 1.5 || s.Back.ToArgb() == Color.LightSteelBlue.ToArgb())) { b.BackColor = s.Back.R > s.Back.G * 1.5 ? s.Back : Accent; b.ForeColor = Color.White; if (s.Back.B > s.Back.R * 1.5 || s.Back.ToArgb() == Color.LightSteelBlue.ToArgb()) { b.FlatAppearance.MouseOverBackColor = Color.FromArgb(0,170,126); b.FlatAppearance.MouseDownBackColor = Color.FromArgb(0,123,90); } }
+#if FGS_COMPACT
+                    // Ordinary toolbar actions are neutral; reserve green for selection and Start.
+                    if(dark && object.Equals(b.Tag,"CompactHeaderButton")) {
+                        b.BackColor=Input; b.ForeColor=TextColor;
+                        b.FlatAppearance.MouseOverBackColor=Color.FromArgb(53,53,53);
+                        b.FlatAppearance.MouseDownBackColor=Color.FromArgb(63,63,63);
+                    }
+#endif
                 }
                 ComboBox combo = c as ComboBox;
                 if (combo != null && s.Draw == DrawMode.Normal && combo.DropDownStyle == ComboBoxStyle.DropDownList) combo.DrawMode = dark ? DrawMode.OwnerDrawFixed : s.Draw;
@@ -387,6 +406,18 @@ namespace FilmGrainStudioPreview
             ListView list = (ListView)sender;
             bool middle=MiddleFilename(list);
             if (!dark && !middle) { e.DrawDefault = true; return; }
+#if FGS_COMPACT
+            var themed=list as ThemeListView;
+            Color back = dark ? (e.Item.Selected ? Color.FromArgb(35,78,66) : themed!=null&&themed.ImmersiveTimeline?Surface:Input) :
+                e.Item.Selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : list.BackColor;
+            Color ink = !list.Enabled ? (dark ? Muted : SystemColors.GrayText) : dark ? TextColor :
+                e.Item.Selected && list.Focused ? SystemColors.HighlightText : list.ForeColor;
+            if(dark&&list.Enabled&&!e.Item.Selected&&themed!=null&&themed.UseItemColors)
+                ink=e.Item.ForeColor.ToArgb()==Color.FromArgb(30,100,175).ToArgb()?Color.FromArgb(116,183,255):Foreground(e.Item.ForeColor);
+            using (Brush b = new SolidBrush(back)) e.Graphics.FillRectangle(b,e.Bounds);
+            if(themed==null || !themed.SuppressItemGrid)
+                using (Pen p = new Pen(dark ? Border : SystemColors.ControlLight)) { e.Graphics.DrawLine(p,e.Bounds.Left,e.Bounds.Bottom-1,e.Bounds.Right,e.Bounds.Bottom-1); e.Graphics.DrawLine(p,e.Bounds.Right-1,e.Bounds.Top,e.Bounds.Right-1,e.Bounds.Bottom); }
+#else
             Color back = dark ? (e.Item.Selected ? Color.FromArgb(35,78,66) : Input) :
                 e.Item.Selected ? (list.Focused ? SystemColors.Highlight : SystemColors.Control) : list.BackColor;
             Color ink = !list.Enabled ? (dark ? Muted : SystemColors.GrayText) : dark ? TextColor :
@@ -396,6 +427,7 @@ namespace FilmGrainStudioPreview
                 ink=e.Item.ForeColor.ToArgb()==Color.FromArgb(30,100,175).ToArgb()?Color.FromArgb(116,183,255):Foreground(e.Item.ForeColor);
             using (Brush b = new SolidBrush(back)) e.Graphics.FillRectangle(b,e.Bounds);
             using (Pen p = new Pen(dark ? Border : SystemColors.ControlLight)) { e.Graphics.DrawLine(p,e.Bounds.Left,e.Bounds.Bottom-1,e.Bounds.Right,e.Bounds.Bottom-1); e.Graphics.DrawLine(p,e.Bounds.Right-1,e.Bounds.Top,e.Bounds.Right-1,e.Bounds.Bottom); }
+#endif
             TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
             flags |= e.Header.TextAlign == HorizontalAlignment.Right ? TextFormatFlags.Right : e.Header.TextAlign == HorizontalAlignment.Center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left;
             Rectangle bounds=Rectangle.Inflate(e.Bounds,-4,0);string text=e.SubItem.Text;
@@ -601,7 +633,13 @@ namespace FilmGrainStudioPreview
         {
             uiTheme = new UiTheme();
             uiTheme.EnableNativeScrollbars(listFiles);
+#if FGS_COMPACT
+            // Timeline has no visible scrollbars; file list and other views keep theirs.
+            Control[] compactViewports=Controls.Find("COMPACT_MAIN_VIEWPORT",true);
+            if(compactViewports.Length>0)uiTheme.EnableNativeScrollbars(compactViewports[0]);
+#else
             uiTheme.EnableNativeScrollbars(log);
+#endif
             selectedThemeMode = NormalizeThemeMode(config.Get("UI_THEME"));
             ApplySelectedTheme();
             try {
@@ -702,15 +740,33 @@ namespace FilmGrainStudioPreview
         internal static Size Measure(Graphics graphics,string text,Font font,int screenWidth)
         {
             int width=Math.Max(120,Math.Min((int)(520*graphics.DpiX/96f),screenWidth-32));
+#if FGS_COMPACT
+            var state=graphics.Save();
+            try {
+                graphics.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                SizeF size=graphics.MeasureString(text??"",font,width-24,StringFormat.GenericDefault);
+                return new Size(size.Height>font.Height*1.5?width:Math.Min(width,(int)Math.Ceiling(size.Width)+26),(int)Math.Ceiling(size.Height)+20);
+            } finally {graphics.Restore(state);}
+#else
             SizeF size=graphics.MeasureString(text??"",font,width-24,StringFormat.GenericDefault);
             return new Size(size.Height>font.Height*1.5?width:Math.Min(width,(int)Math.Ceiling(size.Width)+26),(int)Math.Ceiling(size.Height)+20);
+#endif
         }
         internal static void Render(Graphics graphics,Rectangle bounds,string text,Font font,bool dark)
         {
             using(var brush=new SolidBrush(dark?UiTheme.Surface:SystemColors.Info))graphics.FillRectangle(brush,bounds);
             using(var pen=new Pen(dark?UiTheme.Border:SystemColors.InfoText))graphics.DrawRectangle(pen,bounds.X,bounds.Y,Math.Max(0,bounds.Width-1),Math.Max(0,bounds.Height-1));
+#if FGS_COMPACT
+            // The popup DC can default to unsmoothed text. Use the same opaque
+            // antialiased text path as the dark labels, buttons and combos.
+            ThemeDrawing.DrawNativeText(graphics,text??"",font,
+                new Rectangle(bounds.X+12,bounds.Y+9,Math.Max(1,bounds.Width-24),Math.Max(1,bounds.Height-18)),
+                dark?UiTheme.TextColor:SystemColors.InfoText,dark?UiTheme.Surface:SystemColors.Info,
+                TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
+#else
             using(var brush=new SolidBrush(dark?UiTheme.TextColor:SystemColors.InfoText))
                 graphics.DrawString(text??"",font,brush,new RectangleF(bounds.X+12,bounds.Y+9,Math.Max(1,bounds.Width-24),Math.Max(1,bounds.Height-18)),StringFormat.GenericDefault);
+#endif
         }
         internal ThemeToolTip()
         {
@@ -747,6 +803,23 @@ namespace FilmGrainStudioPreview
                 System.Drawing.Drawing2D.GraphicsState saved = graphics.Save();
                 try {
                     graphics.SetClip(bounds, System.Drawing.Drawing2D.CombineMode.Intersect);
+#if FGS_COMPACT
+                    graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                    graphics.DrawString(text, font, brush, bounds, format);
+                } finally { graphics.Restore(saved); }
+            }
+        }
+        // Render on an opaque RGB bitmap, with explicit text smoothing, then
+        // copy unscaled to the buffered surface. Do not change OS font settings.
+        internal static void DrawNativeText(Graphics graphics,string text,Font font,Rectangle bounds,Color color,Color background,TextFormatFlags flags)
+        {
+            if(string.IsNullOrEmpty(text)||bounds.Width<=0||bounds.Height<=0)return;
+            using(var bitmap=new Bitmap(bounds.Width,bounds.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb)) {
+                bitmap.SetResolution(graphics.DpiX,graphics.DpiY);
+                using(var buffer=Graphics.FromImage(bitmap)) {
+                    buffer.Clear(background);
+                    DrawText(buffer,text,font,new Rectangle(Point.Empty,bounds.Size),color,flags);
+#else
                     graphics.DrawString(text, font, brush, bounds, format);
                 } finally { graphics.Restore(saved); }
             }
@@ -762,6 +835,7 @@ namespace FilmGrainStudioPreview
                 using(var buffer=Graphics.FromImage(bitmap)) {
                     buffer.Clear(background);
                     TextRenderer.DrawText(buffer,text,font,new Rectangle(Point.Empty,bounds.Size),color,background,flags);
+#endif
                 }
                 graphics.DrawImageUnscaled(bitmap,bounds.Location);
             }
@@ -820,6 +894,17 @@ namespace FilmGrainStudioPreview
         {
             if (IsDisposed || Disposing || index < 0 || index >= TabPages.Count || bounds.Width <= 0 || bounds.Height <= 0) return;
             bool selected = index == SelectedIndex;
+#if FGS_COMPACT
+            Color background=selected?Color.FromArgb(20,115,69):UiTheme.Input;
+            using (Brush brush = new SolidBrush(background)) graphics.FillRectangle(brush,bounds);
+            using (Pen pen = new Pen(selected ? Color.FromArgb(31,137,84) : UiTheme.Border))
+                graphics.DrawRectangle(pen,bounds.X,bounds.Y,Math.Max(0,bounds.Width-1),Math.Max(0,bounds.Height-1));
+            ThemeDrawing.DrawText(graphics,TabPages[index].Text,Font,Rectangle.Inflate(bounds,-3,-2),
+                Enabled && TabPages[index].Enabled ? (selected?Color.White:UiTheme.TextColor) : UiTheme.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            if (selected && Focused && ShowFocusCues)
+                ControlPaint.DrawFocusRectangle(graphics,Rectangle.Inflate(bounds,-3,-3),Color.White,background);
+#else
             using (Brush brush = new SolidBrush(selected ? UiTheme.Input : UiTheme.Surface)) graphics.FillRectangle(brush,bounds);
             using (Pen pen = new Pen(selected ? UiTheme.FieldFocusBorder : UiTheme.Border))
                 graphics.DrawRectangle(pen,bounds.X,bounds.Y,Math.Max(0,bounds.Width-1),Math.Max(0,bounds.Height-1));
@@ -828,6 +913,7 @@ namespace FilmGrainStudioPreview
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (selected && Focused && ShowFocusCues)
                 ControlPaint.DrawFocusRectangle(graphics,Rectangle.Inflate(bounds,-3,-3),UiTheme.TextColor,UiTheme.Input);
+#endif
         }
         protected override void OnDrawItem(DrawItemEventArgs e)
         {
@@ -984,9 +1070,15 @@ namespace FilmGrainStudioPreview
         public bool DarkTheme { get; set; }
         protected override void OnPaint(PaintEventArgs e)
         {
+#if FGS_COMPACT
+            if (!DarkTheme || Image != null || ImageList != null) { base.OnPaint(e); return; }
+            Rectangle r = new Rectangle(Padding.Left, Padding.Top, Math.Max(0,ClientSize.Width-Padding.Horizontal),Math.Max(0,ClientSize.Height-Padding.Vertical));
+            ThemeDrawing.DrawNativeText(e.Graphics,Text,Font,r,Enabled?ForeColor:UiTheme.Muted,BackColor,ThemeDrawing.TextFlags(TextAlign,AutoEllipsis) | (UseMnemonic ? (ShowKeyboardCues ? 0 : TextFormatFlags.HidePrefix) : TextFormatFlags.NoPrefix));
+#else
             if (!DarkTheme || Enabled || Image != null) { base.OnPaint(e); return; }
             Rectangle r = new Rectangle(Padding.Left, Padding.Top, Math.Max(0,ClientSize.Width-Padding.Horizontal),Math.Max(0,ClientSize.Height-Padding.Vertical));
             ThemeDrawing.DrawNativeText(e.Graphics,Text,Font,r,UiTheme.Muted,BackColor,ThemeDrawing.TextFlags(TextAlign,AutoEllipsis) | (UseMnemonic ? (ShowKeyboardCues ? 0 : TextFormatFlags.HidePrefix) : TextFormatFlags.NoPrefix));
+#endif
         }
     }
     // Confine descendant-window composition to the small grain surface, never the main Form.
@@ -1019,7 +1111,11 @@ namespace FilmGrainStudioPreview
             if (!DarkTheme) { base.OnPaint(e); return; }
             int gap = TextRenderer.MeasureText(" ",Font).Width;
             int y = Font.Height/2;
+#if FGS_COMPACT
+            using (Pen p = new Pen(Color.FromArgb(52,52,52))) e.Graphics.DrawLine(p,0,y,Math.Max(0,Width-1),y);
+#else
             using (Pen p = new Pen(UiTheme.Border)) e.Graphics.DrawRectangle(p,0,y,Math.Max(0,Width-1),Math.Max(0,Height-y-1));
+#endif
             Size size = TextRenderer.MeasureText(Text,Font);
             Rectangle r = new Rectangle(gap,0,Math.Min(size.Width,Math.Max(0,Width-2*gap)),Font.Height+2);
             using (Brush b = new SolidBrush(BackColor)) e.Graphics.FillRectangle(b,r);
@@ -1078,7 +1174,12 @@ namespace FilmGrainStudioPreview
             // draw the mark explicitly so Checked and Indeterminate remain legible.
             int box = Math.Max(9, (int)Math.Round(13.0 * e.Graphics.DpiX / 96.0));
             Rectangle bounds = new Rectangle(Padding.Left, Padding.Top + Math.Max(0, (Height-Padding.Vertical-box)/2), box, box);
+#if FGS_COMPACT
+            Color glyphFill = Enabled && CheckState != CheckState.Unchecked ? Color.FromArgb(25,135,84) : UiTheme.Input;
+            using (Brush fill = new SolidBrush(glyphFill)) e.Graphics.FillRectangle(fill,bounds);
+#else
             using (Brush fill = new SolidBrush(UiTheme.Input)) e.Graphics.FillRectangle(fill,bounds);
+#endif
             using (Pen border = new Pen(Enabled ? Color.FromArgb(160,165,172) : Color.FromArgb(105,110,118)))
                 e.Graphics.DrawRectangle(border,bounds.X,bounds.Y,bounds.Width-1,bounds.Height-1);
             if (CheckState != CheckState.Unchecked) {
@@ -1133,7 +1234,39 @@ namespace FilmGrainStudioPreview
         private bool restorePaintPending;
         internal bool MiddleEllipsisFirstColumn;
         internal bool UseItemColors;
+#if FGS_COMPACT
+        internal bool SuppressItemGrid;
+        internal bool ImmersiveTimeline;
+        private bool hidingTimelineBars;
+        private bool timelineResizePending;
         internal ThemeListView() { DoubleBuffered=true; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowScrollBar(IntPtr hwnd,int bar,bool show);
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
+        private static extern int TimelineWindowStyle(IntPtr hwnd,int index);
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (!ImmersiveTimeline || hidingTimelineBars || timelineResizePending ||
+                !IsHandleCreated || IsDisposed || Disposing) return;
+            timelineResizePending = true;
+            BeginInvoke((MethodInvoker)delegate {
+                timelineResizePending = false;
+                // Column sizing and the native resize must finish before hiding both bars.
+                HideTimelineScrollbars(afterLayout: true);
+            });
+        }
+        private void HideTimelineScrollbars(bool afterLayout = false)
+        {
+            if(!ImmersiveTimeline||hidingTimelineBars||!IsHandleCreated||IsDisposed||Disposing)return;
+            if(!afterLayout&&(TimelineWindowStyle(Handle,-16)&0x00300000)==0)return;
+            hidingTimelineBars=true;
+            try {ShowScrollBar(Handle,3,false);}
+            finally {hidingTimelineBars=false;}
+        }
+#else
+        internal ThemeListView() { DoubleBuffered=true; }
+#endif
         protected override void OnColumnWidthChanged(ColumnWidthChangedEventArgs e)
         { base.OnColumnWidthChanged(e);if(MiddleEllipsisFirstColumn)Invalidate(); }
         private void BindRestoreOwner()
@@ -1207,13 +1340,35 @@ namespace FilmGrainStudioPreview
             if(header!=null){header.ReleaseHandle();header=null;}
             if(handle!=IntPtr.Zero){header=new HeaderTailWindow(this);header.AssignHandle(handle);}
         }
+#if FGS_COMPACT
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e);AttachHeader();BindRestoreOwner();HideTimelineScrollbars(); }
+#else
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e);AttachHeader();BindRestoreOwner(); }
+#endif
         protected override void OnHandleDestroyed(EventArgs e)
         { UnbindRestoreOwner();restorePaintPending=false;if(header!=null){header.ReleaseHandle();header=null;}base.OnHandleDestroyed(e); }
         protected override void WndProc(ref Message m)
         {
+#if FGS_COMPACT
+            if (ImmersiveTimeline && m.Msg == 0x0085) // WM_NCPAINT
+            {
+                // The borderless timeline has no visible non-client chrome.
+                // Native layout can briefly restore a scrollbar during a row update.
+                HideTimelineScrollbars();
+                m.Result = IntPtr.Zero;
+                return;
+            }
+#endif
             base.WndProc(ref m);
             if(m.Msg==0x0005 || m.Msg==0x007D)AttachHeader(); // size / style changes
+#if FGS_COMPACT
+            // Native list layout can reinstate bars when rows/columns change.
+            // Retain normal list navigation, wheel, selection and EnsureVisible.
+            if(m.Msg==0x0005||m.Msg==0x007d||
+                m.Msg==0x1007||m.Msg==0x104d||m.Msg==0x1008||m.Msg==0x1009||
+                m.Msg==0x1013||m.Msg==0x1014||m.Msg==0x101e||m.Msg==0x020a)
+                HideTimelineScrollbars();
+#endif
         }
         private sealed class HeaderTailWindow : NativeWindow
         {

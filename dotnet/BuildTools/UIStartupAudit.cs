@@ -120,7 +120,14 @@ internal static class UIStartupSmoke {
    form.Show();form.Refresh();
    if(!form.Visible||!form.IsHandleCreated)throw new Exception("Main window did not become visible");
    lines.Add("PASS actual main window show / first paint");
+   CheckIndependentWindowMemory(type,flags,isolatedConfig,lines);
    CheckFullLogCopy(form,type,flags,lines);
+#if FGS_COMPACT
+   CheckCompactHeaderAndBorder(form,type,flags,lines);
+   CheckCompactViewport(form,type,flags,lines);
+   CheckCompactTooltip(type.Assembly,lines);
+   CheckCompactRestore(form,type,flags,lines);
+#endif
    using(var graphics=form.CreateGraphics())lines.Add("Observed DPI: "+graphics.DpiX+" x "+graphics.DpiY+"; no simulated DPI coverage claimed");
    foreach(string theme in new[]{"LIGHT","DARK"}){
     type.GetField("selectedThemeMode",flags).SetValue(form,theme);
@@ -168,6 +175,7 @@ internal static class UIStartupSmoke {
   }finally{if(form!=null){form.Close();form.Dispose();}}
  }
 
+#if !FGS_COMPACT
  private static void CheckFullLogCopy(Form form,Type type,BindingFlags flags,List<string> lines){
   var sessionField=type.GetField("fullLog",flags);
   var taskField=type.GetField("taskLog",flags);
@@ -203,6 +211,29 @@ internal static class UIStartupSmoke {
    sessionField.SetValue(form,oldSession);taskField.SetValue(form,oldTask);
    if(task!=null)task.Dispose();if(session!=null)session.Dispose();
    Directory.Delete(fixture,true);
+  }
+ }
+#endif
+ private static void CheckIndependentWindowMemory(Type type,BindingFlags flags,object config,List<string> lines){
+  var key=type.GetField("WindowMemoryKey",BindingFlags.Static|BindingFlags.NonPublic);
+#if FGS_COMPACT
+  string expected="MAIN_WINDOW_COMPACT";
+#else
+  string expected="MAIN_WINDOW";
+#endif
+  if(key==null||(string)key.GetRawConstantValue()!=expected)throw new Exception("Wrong UI window memory key");
+  var t=config.GetType();var get=t.GetMethod("Get",flags,null,new[]{typeof(string)},null);var save=t.GetMethod("SaveValue",flags);
+  string oldClassic=(string)get.Invoke(config,new object[]{"MAIN_WINDOW"}),oldCompact=(string)get.Invoke(config,new object[]{"MAIN_WINDOW_COMPACT"});
+  try{
+   save.Invoke(config,new object[]{"MAIN_WINDOW","20,30,1200,800,Normal"});
+   save.Invoke(config,new object[]{"MAIN_WINDOW_COMPACT","40,50,900,700,Maximized"});
+   t.GetMethod("Load",flags).Invoke(config,null);
+   if((string)get.Invoke(config,new object[]{"MAIN_WINDOW"})!="20,30,1200,800,Normal"||
+      (string)get.Invoke(config,new object[]{"MAIN_WINDOW_COMPACT"})!="40,50,900,700,Maximized")
+    throw new Exception("UI window memory keys did not persist independently");
+   lines.Add("PASS independent Classic / Compact window memory keys in shared INI");
+  }finally{
+   save.Invoke(config,new object[]{"MAIN_WINDOW",oldClassic});save.Invoke(config,new object[]{"MAIN_WINDOW_COMPACT",oldCompact});
   }
  }
  private static void CheckEchoQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
@@ -553,6 +584,321 @@ internal static class UIStartupSmoke {
    }
   }finally{field.SetValue(main,previous);ready.SetValue(main,previousReady);}
  }
+#if FGS_COMPACT
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
+ private static extern int CompactWindowStyle(IntPtr hwnd,int index);
+ private static void CheckFullLogCopy(Form form,Type type,BindingFlags flags,List<string> lines){
+  var sessionField=type.GetField("fullLog",flags);
+  var taskField=type.GetField("taskLog",flags);
+  object oldSession=sessionField.GetValue(form),oldTask=taskField.GetValue(form);
+  var logType=sessionField.FieldType;
+  string fixture=Path.Combine(Path.GetDirectoryName(visualDirectory),"CopyLog 中文 & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(fixture);
+  IDisposable session=null,task=null;
+  try{
+   session=(IDisposable)Activator.CreateInstance(logType,flags,null,new object[]{fixture,"Session",0},null);
+   task=(IDisposable)Activator.CreateInstance(logType,flags,null,new object[]{fixture,"Task",0},null);
+   var write=logType.GetMethod("Write",flags);
+   var read=type.GetMethod("ReadFullLogText",flags);
+   string sessionText="[session] 启动\r\n";
+   string taskText="ffmpeg -i \"H:\\Tester & ( ) ^ % ! -=\\中文.mkv\"\r\nframe=123 fps=59.94\r\n[raw stderr] 完整日志\n";
+   write.Invoke(session,new object[]{sessionText});
+   sessionField.SetValue(form,session);taskField.SetValue(form,null);
+   if((string)read.Invoke(form,null)!=sessionText)throw new Exception("Full log copy did not read the live session file");
+   write.Invoke(task,new object[]{taskText});
+   taskField.SetValue(form,task);
+   var timeline=(ListView)type.GetField("log",flags).GetValue(form);
+   timeline.Items.Add(new ListViewItem(new[]{"00:00","summary-only fixture"}));
+   if((string)read.Invoke(form,null)!=taskText)throw new Exception("Full log copy did not read the live task file verbatim");
+   type.GetMethod("ClearTimelineRows",flags).Invoke(form,null);
+   if((string)read.Invoke(form,null)!=taskText)throw new Exception("Clearing visible timeline changed complete log copy");
+   string extra="[runner] exit_code=0\r\n";
+   write.Invoke(task,new object[]{extra});
+   if((string)read.Invoke(form,null)!=taskText+extra)throw new Exception("Full log copy omitted newly written raw content");
+   task.Dispose();
+   if((string)read.Invoke(form,null)!=taskText+extra)throw new Exception("Full log copy failed after task writer closed");
+   lines.Add("PASS complete log copy source: live session, live task, Unicode and raw lines, timeline cleared, appended and closed task");
+  }finally{
+   sessionField.SetValue(form,oldSession);taskField.SetValue(form,oldTask);
+   if(task!=null)task.Dispose();if(session!=null)session.Dispose();
+   Directory.Delete(fixture,true);
+  }
+ }
+ private static void CheckCompactHeaderAndBorder(Form form,Type type,BindingFlags flags,List<string> lines){
+  var header=form.Controls.Find("COMPACT_TECH_HEADER",true)[0];
+  var language=(Control)type.GetField("cmbLanguage",flags).GetValue(form);
+  if(header.Parent!=language.Parent||header.Right>language.Left||!header.Text.Contains("EchoFG")||
+     !header.Text.Contains("Art Frame")||header.Parent.Controls.Cast<Control>().OfType<Label>().Count()!=1)
+   throw new Exception("Compact header is not one nonoverlapping technology line");
+  var config=type.GetField("config",flags).GetValue(form);
+  var get=config.GetType().GetMethod("Get",flags,null,new[]{typeof(string)},null);
+  var save=config.GetType().GetMethod("SaveValue",flags);
+  var codec=(ComboBox)type.GetField("cmbCodec",flags).GetValue(form);
+  var update=type.GetMethod("UpdateFilmBorderButton",flags);
+  var picture=(PictureBox)type.GetField("picCompactBorder",flags).GetValue(form);
+  string previous=(string)get.Invoke(config,new object[]{"FILM_BORDER_MODE"});
+  int previousCodec=codec.SelectedIndex;
+  try{
+   codec.SelectedIndex=0;
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_STATIC"});
+   update.Invoke(form,null);
+   if(picture.Image==null||picture.Image.Width!=128||picture.Image.Height!=72)
+    throw new Exception("Compact border did not load the real gallery thumbnail");
+   Image first=picture.Image;
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_WEAVE"});
+   update.Invoke(form,null);
+   if(picture.Image!=first)throw new Exception("Static and weave did not reuse the same thumbnail");
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","CLASSIC_STATIC"});
+   update.Invoke(form,null);
+   if(picture.Image==null||picture.Image==first)throw new Exception("Compact border thumbnail did not change with style");
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","OFF"});
+   update.Invoke(form,null);
+   if(picture.Image!=null)throw new Exception("Compact border thumbnail did not clear");
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_STATIC"});
+   update.Invoke(form,null);
+   if(picture.Image==null)throw new Exception("Compact border thumbnail failed to reload");
+   var install=type.GetMethod("InstallCompactBorderSnapshot",flags);
+   var snapshotKey=type.GetField("compactBorderSnapshotKey",flags);
+   string video=(string)type.GetMethod("GetPreviewVideoPath",flags).Invoke(form,null);
+   using(var fixture=new Bitmap(320,180))
+   using(var stream=new MemoryStream()){
+    using(var paint=Graphics.FromImage(fixture))paint.Clear(Color.CornflowerBlue);
+    fixture.Save(stream,ImageFormat.Bmp);
+    install.Invoke(form,new object[]{stream.ToArray(),video,"DARK_STATIC"});
+   }
+   if(snapshotKey.GetValue(form)==null||picture.Image.Width!=320||picture.Image.Height!=180)
+    throw new Exception("Applied video snapshot was not installed");
+   Image applied=picture.Image;update.Invoke(form,null);
+   if(picture.Image!=applied)throw new Exception("Routine refresh replaced applied snapshot");
+   save.Invoke(config,new object[]{"FILM_BORDER_MODE","DARK_WEAVE"});update.Invoke(form,null);
+   if(snapshotKey.GetValue(form)!=null||picture.Image==null||picture.Image.Width!=128)
+    throw new Exception("Changed mode retained a stale video snapshot");
+   lines.Add("PASS single Compact technology header; stock thumbnail, applied video snapshot, refresh retention, mode invalidation and clear");
+  }finally{save.Invoke(config,new object[]{"FILM_BORDER_MODE",previous});codec.SelectedIndex=previousCodec;update.Invoke(form,null);}
+ }
+ private static void CheckCompactTooltip(Assembly asm,List<string> lines){
+  var renderer=asm.GetType("FilmGrainStudioPreview.ThemeToolTip",true);
+  var render=renderer.GetMethod("Render",BindingFlags.Static|BindingFlags.NonPublic);
+  var measure=renderer.GetMethod("Measure",BindingFlags.Static|BindingFlags.NonPublic);
+  foreach(bool dark in new[]{false,true}){
+   using(var bitmap=new Bitmap(600,140,PixelFormat.Format24bppRgb))
+   using(var graphics=Graphics.FromImage(bitmap))
+   using(var font=new Font("Segoe UI",9f)){
+    graphics.TextRenderingHint=System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
+    const string sample="Tooltip antialias / AV1 HDR 59.94 fps\nSecond line";
+    Size size=(Size)measure.Invoke(null,new object[]{graphics,sample,font,800});
+    Rectangle bounds=new Rectangle(Point.Empty,size);
+    if(bounds.Width>bitmap.Width||bounds.Height>bitmap.Height)throw new Exception("Tooltip fixture bounds exceed bitmap");
+    render.Invoke(null,new object[]{graphics,bounds,sample,font,dark});
+    int bg=bitmap.GetPixel(5,5).ToArgb();
+    int ink=(dark?Color.FromArgb(221,221,221):SystemColors.InfoText).ToArgb();
+    int antialiased=0;
+    for(int yy=9;yy<bounds.Bottom-9;yy++)for(int xx=12;xx<bounds.Right-12;xx++){
+     int value=bitmap.GetPixel(xx,yy).ToArgb();if(value!=bg&&value!=ink)antialiased++;
+    }
+    if(antialiased<20)throw new Exception("Tooltip has no antialiased glyph edge pixels");
+    if(graphics.TextRenderingHint!=System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit)
+     throw new Exception("Tooltip renderer changed caller graphics state");
+    bitmap.Save(Path.Combine(visualDirectory,"COMPACT_tooltip_"+(dark?"dark":"light")+".png"),ImageFormat.Png);
+    lines.Add("PASS "+(dark?"dark":"light")+" tooltip antialiased text pixels="+antialiased);
+   }
+  }
+ }
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="ShowWindow")]
+ private static extern bool CompactShowWindow(IntPtr hwnd,int command);
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="IsIconic")]
+ private static extern bool CompactIsIconic(IntPtr hwnd);
+ private static void CheckCompactRestore(Form form,Type type,BindingFlags flags,List<string> lines){
+  type.GetField("composeStartupFrame",flags).SetValue(form,false);
+  typeof(Control).GetMethod("UpdateStyles",flags).Invoke(form,null);
+  IntPtr mainHandle=form.Handle;
+  var timeline=(ListView)type.GetField("log",flags).GetValue(form);
+  var fileList=(ListView)type.GetField("listFiles",flags).GetValue(form);
+  IntPtr fileHandle=fileList.Handle,timelineHandle=timeline.Handle;
+  var previous=form.WindowState;
+  Size previousSize=form.Size;
+  var layout=(TableLayoutPanel)form.Controls.Find("COMPACT_MAIN_LAYOUT",true)[0];
+  Control root=form.Controls.Cast<Control>().First(c=>c is TableLayoutPanel);
+  var pending=root.GetType().GetField("RestorePending",flags);
+  try{
+   for(int pass=0;pass<3;pass++){
+    CompactShowWindow(mainHandle,pass==1?3:1);
+    if(pass!=1)form.Size=new Size(Math.Max(form.MinimumSize.Width,(pass==0?1000:1420)*form.DeviceDpi/96),Math.Max(form.MinimumSize.Height,(pass==0?740:900)*form.DeviceDpi/96));
+    Application.DoEvents();form.Update();Application.DoEvents();
+    Rectangle rootBefore=root.Bounds,layoutBefore=layout.Bounds;
+    Size clientBefore=form.ClientSize;
+    int columns=layout.ColumnCount;
+    if(pass==2)lines.Add(columns==3?"Observed wide three-column native restore fixture":"Runner limited actual width; wide physical restore not covered");
+    // Directly exercise the same root bounds gate with an icon-sized request.
+    root.SetBounds(0,0,160,30);Application.DoEvents();
+    if(root.Bounds!=rootBefore||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns)
+     throw new Exception("Icon-size request changed retained root or responsive layout");
+    int minChanges=0,restoreChanges=0;
+    var transitions=new List<string>();
+    EventHandler watch=delegate{
+     if(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns){
+      if(CompactIsIconic(mainHandle))minChanges++;else restoreChanges++;
+      if(transitions.Count<12)transitions.Add(layout.Bounds+" columns="+layout.ColumnCount+" client="+form.ClientSize+" iconic="+CompactIsIconic(mainHandle));
+     }
+    };
+    layout.SizeChanged+=watch;layout.LocationChanged+=watch;
+    try{
+     CompactShowWindow(mainHandle,6);Application.DoEvents();
+     if(!CompactIsIconic(mainHandle)||root.Bounds!=rootBefore||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||minChanges!=0)
+      throw new Exception("Native minimize did not retain root/layout: pass="+pass+" iconic="+CompactIsIconic(mainHandle)+
+       " root="+rootBefore+" -> "+root.Bounds+" layout="+layoutBefore+" -> "+layout.Bounds+" columns="+columns+" -> "+layout.ColumnCount+
+       " transitions="+string.Join(" | ",transitions));
+     CompactShowWindow(mainHandle,9);Application.DoEvents();form.Update();Application.DoEvents();
+     bool sameClient=clientBefore==form.ClientSize;
+     var viewport=(Panel)layout.Parent;
+     int finalColumns=viewport.Width<1300*viewport.DeviceDpi/96?2:3;
+     if(CompactIsIconic(mainHandle)||(bool)pending.GetValue(root)||root.Bounds!=form.ClientRectangle||
+       layout.ColumnCount!=finalColumns||(sameClient&&(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||restoreChanges!=0)))
+      throw new Exception("Native restore did not settle at final geometry: pass="+pass+" pending="+pending.GetValue(root)+
+       " client="+clientBefore+" -> "+form.ClientSize+" root="+rootBefore+" -> "+root.Bounds+" layout="+layoutBefore+" -> "+layout.Bounds+
+       " columns="+columns+" -> "+layout.ColumnCount+" transitions="+string.Join(" | ",transitions));
+     if((CompactWindowStyle(mainHandle,-20)&0x02000000)!=0)
+      throw new Exception("Classic steady-state composition style changed");
+     if(form.Handle!=mainHandle||timeline.Handle!=timelineHandle||fileList.Handle!=fileHandle)
+      throw new Exception("Restore recreated native handles");
+     lines.Add((sameClient?"Same-size native restore retained layout: ":"Native restore changed client size, final layout verified: ")+clientBefore+" -> "+form.ClientSize+" columns="+columns+" -> "+layout.ColumnCount);
+     Capture(form,"COMPACT_restored_"+pass);
+    }finally{layout.SizeChanged-=watch;layout.LocationChanged-=watch;}
+   }
+   int initialCount=timeline.Items.Count;
+   try{
+    for(int i=0;i<30;i++)timeline.Items.Add(new ListViewItem(new[]{"00:00:00","Immersive timeline scroll fixture "+i}));
+    timeline.Items[timeline.Items.Count-1].EnsureVisible();Application.DoEvents();
+    if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
+     throw new Exception("Immersive timeline shows a native scrollbar");
+    Rectangle last=timeline.Items[timeline.Items.Count-1].Bounds;
+    if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)
+     throw new Exception("Immersive timeline cannot reveal latest row");
+    form.Width += 160*form.DeviceDpi/96;
+    form.Height += 80*form.DeviceDpi/96;
+    Application.DoEvents();form.Update();Application.DoEvents();
+    if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
+     throw new Exception("Resized immersive timeline shows a native scrollbar");
+    timeline.Items[timeline.Items.Count-1].EnsureVisible();Application.DoEvents();
+    last=timeline.Items[timeline.Items.Count-1].Bounds;
+    if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)
+     throw new Exception("Resized immersive timeline cannot reveal latest row");
+    Capture(form,"COMPACT_immersive_timeline");
+   }finally{while(timeline.Items.Count>initialCount)timeline.Items.RemoveAt(timeline.Items.Count-1);}
+   lines.Add("PASS native minimize/restore retains root bounds, restores final geometry and preserves HWNDs; immersive timeline remains functional");
+  }finally{CompactShowWindow(mainHandle,1);form.Size=previousSize;form.WindowState=previous;Application.DoEvents();}
+ }
+ private static void CheckCompactViewport(Form form,Type type,BindingFlags flags,List<string> lines){
+  var viewport=(Panel)form.Controls.Find("COMPACT_MAIN_VIEWPORT",true)[0];
+  var content=viewport.Controls.Find("COMPACT_MAIN_LAYOUT",false)[0];
+  Size previous=form.Size;
+  try{
+   form.Size=form.MinimumSize;form.PerformLayout();Application.DoEvents();
+   if(!viewport.AutoScroll||content.Width<content.MinimumSize.Width||content.Height<content.MinimumSize.Height)
+    throw new Exception("Compact viewport squeezed its content");
+   if(((TableLayoutPanel)content).ColumnCount!=2)
+    throw new Exception("Compact minimum window did not reflow to two columns");
+   int x=Math.Max(0,content.Width-viewport.ClientSize.Width),y=Math.Max(0,content.Height-viewport.ClientSize.Height);
+   if(x>2&&viewport.ClientSize.Width>=content.MinimumSize.Width)
+    throw new Exception("Compact narrow layout introduced unnecessary horizontal scrolling");
+   if((x>2&&!viewport.HorizontalScroll.Visible)||(y>2&&!viewport.VerticalScroll.Visible))
+    throw new Exception("Compact viewport cannot reach overflow content");
+   viewport.AutoScrollPosition=new Point(x,y);Application.DoEvents();
+   if(-viewport.AutoScrollPosition.X<x-2||-viewport.AutoScrollPosition.Y<y-2)
+    throw new Exception("Compact viewport did not reach far edge");
+   Capture(form,"COMPACT_minimum_scrolled");
+   viewport.AutoScrollPosition=Point.Empty;Application.DoEvents();
+   Capture(form,"COMPACT_minimum_origin");
+   var preview=(Control)type.GetField("encodePreviewPanel",flags).GetValue(form);
+   var cancel=(Control)type.GetField("btnCancelTask",flags).GetValue(form);
+   var status=(Control)type.GetField("lblStatus",flags).GetValue(form);
+   var progress=(Control)type.GetField("progressRun",flags).GetValue(form);
+   var start=(Control)type.GetField("btnStart",flags).GetValue(form);
+   var output=(Control)type.GetField("btnOutputPreview",flags).GetValue(form);
+   int footerGap=cancel.Left-progress.Right;
+   if(Math.Abs(progress.Left-preview.Right-footerGap)>1||preview.Left<0||progress.Width<=0||progress.Right>cancel.Left||cancel.Right>start.Left||start.Right>output.Left||
+       status.Width<100||status.Bottom>preview.Top||cancel.Top!=start.Top||start.Top!=output.Top||
+       cancel.Bottom!=start.Bottom||start.Bottom!=output.Bottom||output.Bottom>=output.Parent.ClientSize.Height||
+       progress.Top<start.Top||progress.Bottom>start.Bottom)
+    throw new Exception("Compact footer alignment, progress order or bounds invalid");
+   var timeline=(ListView)type.GetField("log",flags).GetValue(form);
+   if(timeline.GridLines||!(bool)timeline.GetType().GetField("SuppressItemGrid",flags).GetValue(timeline))
+    throw new Exception("Task timeline grid was not suppressed");
+   if(timeline.BorderStyle!=BorderStyle.None||!(bool)timeline.GetType().GetField("ImmersiveTimeline",flags).GetValue(timeline))
+    throw new Exception("Compact timeline immersive policy missing");
+   if(timeline.Width>timeline.Parent.ClientSize.Width*0.38)
+    throw new Exception("Compact timeline width exceeds 37.5 percent target");
+   lines.Add("PASS Compact footer equal gaps, timeline border/grid disabled and width reduced by 25 percent");
+   var monitor=(Control)type.GetField("encodingMonitor",flags).GetValue(form);
+   if(monitor.Height<7*(monitor.Font.Height+1)+4)
+    throw new Exception("Compact log monitor height cannot display all seven rows");
+   lines.Add("PASS Compact two-column viewport, scroll reach, footer and monitor geometry at actual DPI");
+
+   // CI may have only a 1024x768 desktop. Exercise the wide geometry in
+   // the same live viewport without claiming a real wide-screen display test.
+   var layout=(TableLayoutPanel)content;
+   var originalControls=layout.Controls.Cast<Control>().ToArray();
+   Control host=viewport.Parent;
+   Size oldSize=viewport.Size; DockStyle oldDock=viewport.Dock; AnchorStyles oldAnchor=viewport.Anchor;
+   host.SuspendLayout();
+   try{
+    viewport.AutoScrollPosition=Point.Empty;
+    viewport.Dock=DockStyle.None;viewport.Anchor=AnchorStyles.Top|AnchorStyles.Left;
+    int width=(int)Math.Ceiling(1400.0*viewport.DeviceDpi/96.0),height=(int)Math.Ceiling(680.0*viewport.DeviceDpi/96.0);
+    viewport.Size=new Size(width,height);viewport.PerformLayout();Application.DoEvents();
+    if(layout.ColumnCount!=3||layout.RowCount!=1||layout.Controls.Count!=originalControls.Length||originalControls.Any(c=>c.Parent!=layout))
+     throw new Exception("Compact wide logical viewport did not preserve its three original groups");
+    foreach(Control group in originalControls)
+     if(group.Width<=0||group.Height<=0||group.Right>layout.ClientSize.Width||group.Bottom>layout.ClientSize.Height)
+      throw new Exception("Compact wide group lies outside its logical layout");
+    var resource=layout.Controls.Find("COMPACT_RESOURCE_MONITOR",true)[0];
+    var border=(PictureBox)type.GetField("picCompactBorder",flags).GetValue(form);
+    var borderButton=(Control)type.GetField("btnFilmBorder",flags).GetValue(form);
+    if(border.Height<=0||border.Width<=0||border.PointToScreen(Point.Empty).Y<borderButton.PointToScreen(new Point(0,borderButton.Height)).Y||
+       border.PointToScreen(new Point(0,border.Height)).Y>resource.PointToScreen(Point.Empty).Y||
+       Math.Abs(border.Width*9-border.Height*16)>16)
+     throw new Exception("Compact border preview does not fit the reserved space");
+    var advanced=(Control)type.GetField("btnGpuAdvancedPreview",flags).GetValue(form);
+    int resourceBottom=resource.PointToScreen(new Point(0,resource.ClientSize.Height)).Y;
+    int advancedBottom=advanced.PointToScreen(new Point(0,advanced.ClientSize.Height)).Y;
+    if(Math.Abs(resourceBottom-advancedBottom)>Math.Max(2,viewport.DeviceDpi/48)||resource.Height>Math.Ceiling(90.0*viewport.DeviceDpi/96.0))
+     throw new Exception("Compact resource monitor is not compact and bottom aligned");
+    var speed=(Control)type.GetField("cmbSpeed",flags).GetValue(form);
+    var shortcut=layout.Controls.Find("ENCODER_SPEED_SHORTCUT",true)[0];
+    if(Math.Abs(speed.Height-shortcut.Height)>1||Math.Abs(speed.PointToScreen(Point.Empty).Y-shortcut.PointToScreen(Point.Empty).Y)>2)
+     throw new Exception("Compact shortcut and combo vertical alignment differs");
+    var frame=(Control)type.GetField("cmbFrameMode",flags).GetValue(form);
+    var subtitle=(Control)type.GetField("btnSubtitle",flags).GetValue(form);
+    if(frame.Height!=subtitle.Height||frame.PointToScreen(Point.Empty).Y!=subtitle.PointToScreen(Point.Empty).Y)
+     throw new Exception("Subtitle button is not aligned with its editor");
+    var plate=(Control)type.GetField("cmbGrainPlate",flags).GetValue(form);
+    var refresh=layout.Controls.Find("COMPACT_GRAIN_PLATE_REFRESH",true);
+    if(plate==null||refresh.Length!=1||plate.Height!=refresh[0].Height||plate.PointToScreen(Point.Empty).Y!=refresh[0].PointToScreen(Point.Empty).Y)
+     throw new Exception("Grain Plate refresh button is not aligned with its editor");
+    string[][] edges={
+     new[]{"cmbContainer","cmbFps","cmbDeint","cmbDeintMethod","btnPreprocess","btnFilmBorder","btnSubtitle"},
+     new[]{"cmbRecentLut","cmbFavoriteLut","btnColorCorrection","cmbGrainMode","btnGpuAdvancedPreview"}
+    };
+    foreach(var group in edges){
+     var positions=group.Select(name=>(Control)type.GetField(name,flags).GetValue(form))
+       .Select(control=>control.PointToScreen(new Point(control.Width,0)).X).ToArray();
+     if(positions.Max()-positions.Min()>Math.Max(2,viewport.DeviceDpi/48))
+      throw new Exception("Compact right edge mismatch: "+string.Join(", ",group.Zip(positions,(name,edgeX)=>name+"="+edgeX)));
+    }
+    lines.Add("PASS Compact shortcut, subtitle, grain refresh geometry and common right edges");
+    using(var bitmap=new Bitmap(viewport.Width,viewport.Height)){
+     viewport.DrawToBitmap(bitmap,new Rectangle(Point.Empty,viewport.Size));
+     bitmap.Save(Path.Combine(visualDirectory,"COMPACT_wide_logical_viewport.png"),ImageFormat.Png);
+    }
+    Record(viewport,"COMPACT_wide_logical_viewport");
+    lines.Add("PASS logical wide viewport reflow preserves all existing groups; physical wide-screen and high DPI remain unverified");
+   }finally{
+    viewport.AutoScrollPosition=Point.Empty;viewport.Size=oldSize;viewport.Anchor=oldAnchor;viewport.Dock=oldDock;
+    host.ResumeLayout(true);viewport.PerformLayout();Application.DoEvents();
+   }
+  }finally{viewport.AutoScrollPosition=Point.Empty;form.Size=previous;form.PerformLayout();Application.DoEvents();}
+ }
+#endif
  private static void Capture(Form form,string name){
   form.Refresh();Application.DoEvents();
   using(var bitmap=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(bitmap,new Rectangle(Point.Empty,form.Size));bitmap.Save(Path.Combine(visualDirectory,name+".png"),ImageFormat.Png);}

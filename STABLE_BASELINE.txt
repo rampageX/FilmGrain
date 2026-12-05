@@ -1,7 +1,7 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.06
+v5.2.07
 Supersedes:
 v5.2.05
 

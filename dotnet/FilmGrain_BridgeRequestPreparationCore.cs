@@ -440,7 +440,10 @@ namespace FilmGrainStudioPreview
             // Resolve a real video key packet on the worker thread; no UI blocking and no exact-frame trimming.
             cut.PrepareWithCancellation = delegate(Func<bool> cancelled) {
                 Directory.CreateDirectory(directory);
-                string json = RunTool(ffprobe, KeyframeProbeArguments(input,start), cancelled, 30000);
+                // FFprobe intervals use the source timestamps. FFmpeg input -ss is relative to the format start.
+                double formatStart = ParseNumber(info.FormatStartTime);
+                double seekTimestamp = formatStart + start;
+                string json = RunTool(ffprobe, KeyframeProbeArguments(input,seekTimestamp), cancelled, 30000);
                 var parser = new System.Web.Script.Serialization.JavaScriptSerializer(); parser.MaxJsonLength = 16777216;
                 var root = parser.DeserializeObject(json) as Dictionary<string,object>;
                 object raw; var packets = root != null && root.TryGetValue("packets",out raw) ? raw as object[] : null;
@@ -452,7 +455,7 @@ namespace FilmGrainStudioPreview
                 // Some TS files have no index and seeking near EOF lands after the last keyframe.
                 // Search the preceding window in that case; never fall back to a non-key packet.
                 if (packet == null && start > 0) {
-                    string previous = RunTool(ffprobe, "-v error -select_streams v:0 -read_intervals " + Quote(Number(Math.Max(0,start-30)) + "%" + Number(start+1)) +
+                    string previous = RunTool(ffprobe, "-v error -select_streams v:0 -read_intervals " + Quote(Number(Math.Max(formatStart,seekTimestamp-30)) + "%" + Number(seekTimestamp+1)) +
                         " -show_packets -show_entries packet=pts_time,flags -of json " + Quote(input), cancelled, 30000);
                     var earlier = parser.DeserializeObject(previous) as Dictionary<string,object>;
                     var previousPackets = earlier != null && earlier.TryGetValue("packets",out raw) ? raw as object[] : null;

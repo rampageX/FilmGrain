@@ -101,6 +101,7 @@ jobs:
           $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
           Expand-Archive -LiteralPath $env:FGS_RELEASE_ZIP -DestinationPath $runtimeAudit
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
+          & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe')
 
       - name: Verify AV1 Plate production contracts before publication
         shell: powershell
@@ -110,6 +111,11 @@ jobs:
           & .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
           if (-not $?) { throw 'AV1 Plate production contract failed.' }
           & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe') -SelfTest
+          if (-not $?) { throw 'Classic runtime adapter failed.' }
+          & .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe')
+          if (-not $?) { throw 'Compact AV1 contract failed.' }
+          & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe') -SelfTest
+          if (-not $?) { throw 'Compact runtime adapter failed.' }
 
       - name: Create GitHub Release
         if: github.event_name == 'push' || inputs.publish == true
@@ -299,6 +305,12 @@ jobs:
             $expected = '9913a8fb81bb0b7c5ce90df5bf1ec4aac6086fd8'
             git merge-base --is-ancestor ff250dba7a5591d01e0db37a957130e86aa9cb61 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted M4T8 production commit missing; refusing deletion.' }
+          } elseif ($version -eq '5.2.07') {
+            $ref = 'heads/test/dual-ui'
+            $expected = (git rev-parse "$env:GITHUB_SHA^2").Trim()
+            if ($LASTEXITCODE -ne 0 -or $expected.Length -ne 40) { throw 'Release merge parent unavailable; refusing deletion.' }
+            git merge-base --is-ancestor 5d6b84259f55be4f7dcfca11aa8e946fa34a2161 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted dual UI candidate missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

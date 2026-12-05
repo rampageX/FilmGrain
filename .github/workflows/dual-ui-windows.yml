@@ -1,0 +1,90 @@
+name: FGS Dual UI Windows Candidate
+
+on:
+  push:
+    branches: [test/dual-ui]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up UCRT64 GPU preview toolchain
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libplacebo
+      - name: Build unified runtime
+        shell: powershell
+        env:
+          FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
+          $out = Join-Path $env:RUNNER_TEMP 'FGS_Dual_UI'
+          & '.\.github\release\build_release.ps1' -RepositoryRoot $env:GITHUB_WORKSPACE -Version $version -OutputDirectory $out
+          $zip = Join-Path $out ('FilmGrain_Studio_v' + $version + '_Stable.zip')
+          $runtime = Join-Path $env:RUNNER_TEMP 'FGS_Dual_Runtime'
+          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
+          $deliver = Join-Path $env:RUNNER_TEMP 'FGS_Dual_Delivery'
+          [void](New-Item -ItemType Directory -Path $deliver -Force)
+          $candidate = Join-Path $deliver ('FilmGrain_Studio_v' + $version + '_Dual_UI_Test_' + $env:GITHUB_SHA.Substring(0,12) + '.zip')
+          Copy-Item -LiteralPath $zip -Destination $candidate
+          @(('Commit=' + $env:GITHUB_SHA), ('PackageSHA256=' + (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash)) | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding utf8
+          'FGS_DUAL_RUNTIME=' + $runtime | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          'FGS_DUAL_DELIVERY=' + $deliver | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Verify both packaged production entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $exe = Join-Path $env:FGS_DUAL_RUNTIME $name
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+            & .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe $exe
+            if (-not $?) { throw ('AV1 contract failed: ' + $name) }
+            & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe $exe -SelfTest
+            if (-not $?) { throw ('Runtime adapter failed: ' + $name) }
+          }
+      - name: Verify shared native border renderer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $preview = Join-Path $env:FGS_DUAL_RUNTIME 'GpuAdvancedPreview\fgs_gpu_preview.exe'
+          $snapshot = Join-Path $env:RUNNER_TEMP 'FGS_Border_Snapshot_Audit.bmp'
+          & $preview --audit-border-snapshot $snapshot
+          if ($LASTEXITCODE -ne 0) { throw 'Native border snapshot failed.' }
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap($snapshot)
+          try {
+            if ($bmp.Width -ne 270 -or $bmp.Height -ne 270) { throw 'Wrong snapshot aspect ratio.' }
+            $edge = $bmp.GetPixel(0,0)
+            $center = $bmp.GetPixel(135,135)
+            if ($edge.R -gt 24 -or $edge.G -gt 24 -or $edge.B -gt 24 -or $center.R -lt 120 -or $center.G -lt 120 -or $center.B -lt 120) { throw 'Wrong snapshot pixels.' }
+          } finally { $bmp.Dispose() }
+      - name: Upload UI audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Dual_UI_Audit_${{ github.sha }}
+          path: dotnet/BuildTools/UiAudit/
+          if-no-files-found: warn
+      - name: Upload verified dual UI runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Dual_UI_Candidate_${{ github.sha }}
+          path: ${{ env.FGS_DUAL_DELIVERY }}
+          if-no-files-found: error

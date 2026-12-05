@@ -98,7 +98,8 @@ static const wchar_t *s_fgsim_noise_path, *s_fgsim_shader_path, *s_digital_path,
 static char *s_fgsim_shader;
 static pl_tex s_pixel_noise;
 static const wchar_t *const s_fgsim_names[] = {L"Light",L"Normal",L"Medium",L"Heavy"};
-static const wchar_t *s_result_path;
+static const wchar_t *s_result_path, *s_border_snapshot_path;
+static bool write_border_snapshot(const wchar_t *path);
 static struct pl_custom_lut *s_lut_source;
 static struct pl_custom_lut s_lut_variants[3];
 static float *s_lut_storage[3];
@@ -220,6 +221,15 @@ static void restore_window_bounds(HWND window)
 static bool write_result(void)
 {
     if (!s_result_path) return true;
+    // Optional UI evidence; an export failure must not reject a valid Apply.
+    if (s_border_settings && s_border_snapshot_path) {
+        DeleteFileW(s_border_snapshot_path);
+        bool active=s_border_list && s_border_choices_count>0 ?
+            strcmp(s_border_choices[s_border_selection].mode,"OFF")!=0 : s_border_mode!=0;
+        if (active && !strcmp(s_border_action,"APPLY") &&
+            !write_border_snapshot(s_border_snapshot_path))
+            fprintf(stderr,"Film border snapshot export unavailable\n");
+    }
     size_t length = wcslen(s_result_path);
     wchar_t *temp = calloc(length + 6, sizeof(wchar_t));
     if (!temp) return false;
@@ -1844,6 +1854,65 @@ static bool render_film_border(struct pl_frame source, const struct pl_frame *ta
     return pl_render_image(s_renderer,&intermediate,target,&pl_render_default_params);
 }
 
+/* Export the current composited frame, independent of HWND/pan/zoom.
+ * Reuse the existing compositor, uploaded source, focus and motion clock. */
+static bool write_border_snapshot(const wchar_t *path)
+{
+    if(!path||!s_device||!s_renderer||!s_border_texture||
+       !s_border_content||!s_border_composite)return false;
+    int vw=s_width+(s_expand_px?s_expand_left+s_expand_right:0);
+    int vh=s_height+(s_expand_px?s_expand_top+s_expand_bottom:0);
+    if(vw<1||vh<1)return false;
+    double aspect=(double)vw/vh*(s_expand_px?s_expand_sar:1.0);
+    if(!isfinite(aspect)||aspect<=0)return false;
+    int w=480,h=270;
+    if(aspect>480.0/270.0)h=(int)llround(w/aspect);
+    else w=(int)llround(h*aspect);
+    if(w<1)w=1;
+    if(h<1)h=1;
+    pl_gpu gpu=s_device->gpu;
+    pl_fmt fmt=pl_find_fmt(gpu,PL_FMT_UNORM,4,8,8,
+        PL_FMT_CAP_RENDERABLE|PL_FMT_CAP_HOST_READABLE);
+    pl_tex target=fmt?pl_tex_create(gpu,&(struct pl_tex_params){
+        .w=w,.h=h,.format=fmt,.renderable=true,.host_readable=true}):NULL;
+    size_t count=(size_t)w*h;
+    unsigned char *pixels=target?malloc(count*4):NULL;
+    bool okay=false;
+    if(pixels){
+        struct pl_frame source=s_image;
+        source.crop=(pl_rect2df){0,0,vw,vh};
+        struct pl_frame output={
+            .num_planes=1,.planes={{.texture=target,.components=4,.component_mapping={0,1,2,3}}},
+            .repr=pl_color_repr_rgb,.color=pl_color_space_srgb,.crop={0,0,w,h}};
+        okay=render_film_border(source,&output,&pl_render_default_params) &&
+             pl_tex_download(gpu,&(struct pl_tex_transfer_params){.tex=target,.ptr=pixels});
+        if(okay){
+            // BI_RGB top-down BMP: B,G,R,X instead of RGBA.
+            for(size_t i=0;i<count;i++){
+                unsigned char *p=pixels+i*4,tmp=p[0];p[0]=p[2];p[2]=tmp;p[3]=255;
+            }
+            BITMAPFILEHEADER fh={0};
+            BITMAPINFOHEADER ih={0};
+            fh.bfType=0x4d42;fh.bfOffBits=sizeof(fh)+sizeof(ih);
+            fh.bfSize=fh.bfOffBits+(DWORD)(count*4);
+            ih.biSize=sizeof(ih);ih.biWidth=w;ih.biHeight=-h;
+            ih.biPlanes=1;ih.biBitCount=32;ih.biCompression=BI_RGB;
+            ih.biSizeImage=(DWORD)(count*4);
+            FILE *f=_wfopen(path,L"wb");
+            okay=false;
+            if(f){
+                bool written=fwrite(&fh,1,sizeof(fh),f)==sizeof(fh)&&
+                    fwrite(&ih,1,sizeof(ih),f)==sizeof(ih)&&
+                    fwrite(pixels,4,count,f)==count;
+                okay=fclose(f)==0&&written;
+            }
+            if(!okay)DeleteFileW(path);
+        }
+    }
+    free(pixels);pl_tex_destroy(gpu,&target);
+    return okay;
+}
+
 static double render_once(bool report)
 {
     if (!s_renderer || !s_view) return -1;
@@ -2500,7 +2569,7 @@ static int compare_latency(const void *left, const void *right)
 }
 
 /* Offscreen audit uses D3D11 WARP on a runner without a physical GPU. */
-static int audit_film_border(void)
+static int audit_film_border(const wchar_t *snapshot)
 {
     enum { width = 64, height = 64 };
     s_width=width;
@@ -2543,7 +2612,8 @@ static int audit_film_border(void)
                           rgba[middle]>160 && rgba[middle+1]>160 && rgba[middle+2]>160;
             s_initial_border_mode=NULL;
         }
-        if (!okay) fprintf(stderr,"Film border pixel audit failed: dark/classic geometry or source aperture\n");
+        if(okay && snapshot)okay=write_border_snapshot(snapshot);
+        if (!okay) fprintf(stderr,"Film border pixel audit failed: dark/classic geometry, source aperture or snapshot\n");
     }
     pl_tex_destroy(gpu,&target);
     destroy_gpu();
@@ -2652,7 +2722,8 @@ int wmain(int argc, wchar_t **argv)
     }
     if (argc == 2 && !wcscmp(argv[1], L"--audit-border-thumbnails")) return audit_border_thumbnails();
     if (argc == 2 && !wcscmp(argv[1], L"--audit-border-framing")) return audit_border_framing();
-    if (argc == 2 && !wcscmp(argv[1], L"--audit-film-border")) return audit_film_border();
+    if (argc == 2 && !wcscmp(argv[1], L"--audit-film-border")) return audit_film_border(NULL);
+    if (argc == 3 && !wcscmp(argv[1], L"--audit-border-snapshot")) return audit_film_border(argv[2]);
     if (argc == 2 && !wcscmp(argv[1], L"--audit-border-modes")) {
         const wchar_t *valid[]={L"OFF",L"DARK_STATIC",L"DARK_WEAVE",L"CLASSIC_STATIC",
             L"CLASSIC_WEAVE",L"USER_0123456789ABCDEF0123456789ABCDEF_STATIC",
@@ -2686,6 +2757,7 @@ int wmain(int argc, wchar_t **argv)
         if (next + 1 >= argc) return 2;
         const wchar_t *key = argv[next], *value = argv[next+1];
         if (!wcscmp(key, L"--result")) s_result_path = value;
+        else if (!wcscmp(key,L"--border-snapshot")) s_border_snapshot_path=value;
         else if (!wcscmp(key, L"--source-normalized-lut")) {if (!int_arg(value, 0, 1, &flag)) return 2;s_source_normalized_lut = flag != 0;}
         else if (!wcscmp(key, L"--combined-grade")) {if (!int_arg(value, 0, 1, &flag)) return 2;s_combined_grade = flag != 0;}
         else if (!wcscmp(key, L"--hint-en")) {if (!int_arg(value, 0, 1, &flag)) return 2;s_hint_en = flag != 0;}
