@@ -111,6 +111,7 @@ namespace FilmGrainStudioPreview
 
     internal sealed class BridgeExecutionStage
     {
+        internal bool RejectMatroskaTimestampJump { get; set; }
         public Func<string> BeforeRunPreparation { get; set; }
         internal Action PreparedObserver { get; set; }
         internal Func<Func<bool>, string> PrepareWithCancellation { get; set; }
@@ -419,7 +420,7 @@ namespace FilmGrainStudioPreview
                         RaiseLog(BridgeLogStream.System, stagePrefix + stage.StageCurrent.ToString(CultureInfo.InvariantCulture) + "/" + stage.StageTotal.ToString(CultureInfo.InvariantCulture) + " - " + (stage.StageText ?? ""));
                         request.ValidateSource();
                         exitCode = string.IsNullOrEmpty(stage.PipeProducerPath)
-                            ? RunProcess(BuildStartInfo(request, stage), stage.ToolPath, out failure)
+                            ? RunProcess(BuildStartInfo(request, stage), stage.ToolPath, out failure, stage.RejectMatroskaTimestampJump)
                             : RunPipedProcess(request, stage, out failure);
                         if (stageTimer != null) RaiseLog(BridgeLogStream.System, (request.Environment != null && request.Environment.ContainsKey("FG_MODE") && request.Environment["FG_MODE"] == "AV1BAKE" ? "[AV1 Bake]" : "[AV1 Copy]") + " stage_seconds=" + stageTimer.Elapsed.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " stage=" + stage.StageText);
                         if (failure != null || exitCode != 0 || cancelRequested) break;
@@ -536,12 +537,15 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        private int RunProcess(ProcessStartInfo psi, string toolPath, out Exception failure)
+        private const string MatroskaTimestampJump = "Starting new cluster due to backward timestamp jump";
+
+        private int RunProcess(ProcessStartInfo psi, string toolPath, out Exception failure, bool rejectMatroskaTimestampJump = false)
         {
             failure = null;
             Process process = null;
             int exitCode = -1;
             int outputClosed=0, errorClosed=0;
+            string timestampJump = null;
             try
             {
                 process = new Process();
@@ -562,6 +566,9 @@ namespace FilmGrainStudioPreview
                     else
                     {
                         RaiseLog(BridgeLogStream.StandardError, e.Data);
+                        if (rejectMatroskaTimestampJump &&
+                            e.Data.IndexOf(MatroskaTimestampJump, StringComparison.OrdinalIgnoreCase) >= 0)
+                            Interlocked.CompareExchange(ref timestampJump, e.Data, null);
                         HandleProcessLine(e.Data);
                     }
                 };
@@ -585,6 +592,11 @@ namespace FilmGrainStudioPreview
                 DrainProcessOutput(delegate { return Thread.VolatileRead(ref outputClosed)!=0 && Thread.VolatileRead(ref errorClosed)!=0; });
                 exitCode = process.ExitCode;
                 RaiseLog(BridgeLogStream.System, "[Process] exit=" + exitCode.ToString(CultureInfo.InvariantCulture));
+                if (exitCode == 0 && !cancelRequested && timestampJump != null)
+                {
+                    exitCode = -1;
+                    throw new InvalidDataException("AV1 MKV remux rejected: " + timestampJump);
+                }
             }
             catch (Exception ex)
             {
@@ -618,6 +630,7 @@ namespace FilmGrainStudioPreview
             Thread copyThread = null, inputThread = null;
             Exception inputFailure = null;
             int producerErrorClosed=0,encoderOutputClosed=0,encoderErrorClosed=0;
+            string timestampJump = null;
             try
             {
                 NativeProcessPolicy.ValidateTool(stage.PipeProducerPath);
@@ -641,7 +654,17 @@ namespace FilmGrainStudioPreview
                 encoder.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
                 { if (e.Data == null) Interlocked.Exchange(ref encoderOutputClosed,1); else { RaiseLog(BridgeLogStream.StandardOutput, e.Data); HandleProcessLine(e.Data); } };
                 encoder.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
-                { if (e.Data == null) Interlocked.Exchange(ref encoderErrorClosed,1); else { RaiseLog(BridgeLogStream.StandardError, e.Data); HandleProcessLine(e.Data); } };
+                {
+                    if (e.Data == null) Interlocked.Exchange(ref encoderErrorClosed,1);
+                    else
+                    {
+                        RaiseLog(BridgeLogStream.StandardError, e.Data);
+                        if (stage.RejectMatroskaTimestampJump &&
+                            e.Data.IndexOf(MatroskaTimestampJump, StringComparison.OrdinalIgnoreCase) >= 0)
+                            Interlocked.CompareExchange(ref timestampJump, e.Data, null);
+                        HandleProcessLine(e.Data);
+                    }
+                };
                 lock (sync) { activePipeProducer = producer; activeProcess = encoder; }
                 RaiseLog(BridgeLogStream.System, "[Process] producer_cwd=" + sourceInfo.WorkingDirectory + " args=" + sourceInfo.Arguments);
                 RaiseLog(BridgeLogStream.System, "[Process] encoder_cwd=" + encoder.StartInfo.WorkingDirectory + " args=" + encoder.StartInfo.Arguments);
@@ -701,6 +724,8 @@ namespace FilmGrainStudioPreview
                 if (!cancelRequested && encoder.ExitCode == 0 && copyFailure != null)
                     throw new IOException("Native pipe stream failed", copyFailure);
                 RaiseLog(BridgeLogStream.System, "[Process] encoder_exit=" + encoder.ExitCode + " producer_exit=" + producer.ExitCode);
+                if (!cancelRequested && encoder.ExitCode == 0 && timestampJump != null)
+                    throw new InvalidDataException("AV1 MKV remux rejected: " + timestampJump);
                 return encoder.ExitCode;
             }
             catch (Exception ex)

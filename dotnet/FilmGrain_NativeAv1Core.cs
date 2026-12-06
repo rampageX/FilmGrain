@@ -581,10 +581,14 @@ namespace FilmGrainStudioPreview
             else if (caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
             else if (caps.Av1MultipassQres) Add(encode, "-multipass", "qres");
             if (caps.Av1SpatialAq && aqStrength != "0") Add(encode, "-spatial-aq", "1", "-aq-strength", aqStrength);
+            bool ivfMatroska = !directOutput && container == "MKV";
+            // IVF has no separate decode timestamps. Avoid frame reordering on the
+            // NVENC route that later interleaves the IVF with source audio in Matroska.
+            if (ivfMatroska && caps.Av1BFrames) Add(encode, "-bf", "0");
             if (!Eq(state, "FG_SPEED", "UHQ"))
             {
-                if (caps.Av1BFrames) Add(encode, "-bf", "4");
-                if (caps.Av1BFrames && caps.Av1BReference) Add(encode, "-b_ref_mode", "middle");
+                if (!ivfMatroska && caps.Av1BFrames) Add(encode, "-bf", "4");
+                if (!ivfMatroska && caps.Av1BFrames && caps.Av1BReference) Add(encode, "-b_ref_mode", "middle");
                 if (caps.Av1TemporalAq && Get(state, "FG_HEVC_TEMPORAL_AQ") == "1") Add(encode, "-temporal-aq", "1");
                 if (caps.Av1Lookahead) Add(encode, "-rc-lookahead", highMotionEncoderProfile ? "32" : Eq(state, "FG_SPEED", "FAST") ? "16" : "27");
                 if (highMotionEncoderProfile && caps.Av1AdaptiveB) Add(encode, "-b_adapt", "1");
@@ -635,7 +639,10 @@ namespace FilmGrainStudioPreview
                 Add(remux,"-aspect:v",((long)filmBorder.ExpandGeometry.CanvasWidth*filmBorder.ExpandSarNum).ToString(CultureInfo.InvariantCulture)+":"+((long)filmBorder.ExpandGeometry.CanvasHeight*filmBorder.ExpandSarDen).ToString(CultureInfo.InvariantCulture));
             if (container == "MP4") { Add(remux, "-c:a", "aac", "-b:a", "256k"); Mp4FaststartCore.Add(remux,state); }
             else Add(remux, "-c", "copy");
-            Add(remux, output);
+            string remuxOutput = ivfMatroska
+                ? Path.Combine(Path.GetDirectoryName(output) ?? "", "__FGS_AV1_" + Guid.NewGuid().ToString("N") + ".mkv")
+                : output;
+            Add(remux, remuxOutput);
             AudioOutputCore.Apply(remux,state,info,container=="MKV",false,false);
 
             if(digitalDirect){
@@ -659,6 +666,11 @@ namespace FilmGrainStudioPreview
                 request.Environment["APPDATA"] = Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig");
             request.DirectProcess = true;
             request.OutputFiles = new List<string> { output };
+            if (ivfMatroska)
+            {
+                request.PreviewFinalStagingPath = remuxOutput;
+                request.PostRunCommit = delegate { File.Move(remuxOutput, output); };
+            }
             
             request.TemporaryFiles = metadataGrain ? new List<string> { cleanIvf, grainIvf } : new List<string> { cleanIvf };
             foreach(string path in borderTemporary)request.TemporaryFiles.Add(path);
@@ -666,7 +678,7 @@ namespace FilmGrainStudioPreview
             if(digitalCubePath.Length>0)request.TemporaryFiles.Add(digitalCubePath);
             if (needsHdrWorkfile || separateDeint) request.TemporaryFiles.Add(hdrWorkfile);
             if (interpolate && !directFruc && !directSvp && !directNvencAi && !directNvencFruc) request.TemporaryFiles.Add(frucWorkfile);
-            if (hdrPreserve) request.PostRunValidation = delegate { return VerifyHdrOutput(ffprobe, output, info); };
+            if (hdrPreserve) request.PostRunValidation = delegate { return VerifyHdrOutput(ffprobe, ivfMatroska ? remuxOutput : output, info); };
             if (!string.IsNullOrEmpty(lutCompatPath)) request.TemporaryFiles.Add(lutCompatPath);
             if (!string.IsNullOrEmpty(subtitleAss)) request.TemporaryFiles.Add(subtitleAss);
             if (!string.IsNullOrEmpty(subtitleFilterPath)&&subtitleFilterPath!=subtitleAss) request.TemporaryFiles.Add(subtitleFilterPath);
@@ -800,7 +812,10 @@ namespace FilmGrainStudioPreview
             // IVF and grain synthesis own a local video clock; always restore the original A/V clock once.
             foreach (BridgeExecutionStage stage in directStages)
                     if (stage.StageText.StartsWith("AV1 container remux", StringComparison.Ordinal))
+                    {
+                        stage.RejectMatroskaTimestampJump = ivfMatroska;
                         SharedFrucCore.AttachAv1RemuxTimeline(stage, ffprobe, remuxVideo, input, remux, !interpolate ? "ordinary" : fruc ? "FRUC" : EchoBackendCore.ProducerLabel(state));
+                    }
             if (postScale) Av1GrainStrengthCore.NumberStages(directStages);
             request.DirectStages = directStages;
             if(info.IsHdr && info.IsInterlaced && !deinterlace)request.ExecutionNotice="[Native .NET] 反交错 OFF：沿用不反交错的逐帧处理，不启用 bob/光流或双倍场率；不保证隔行编码标记。 / Deinterlace OFF: frame processing without bob/interpolation; no interlaced-encoding flags are added.";
@@ -2020,7 +2035,8 @@ namespace FilmGrainStudioPreview
             var previous=request.PostRunValidation;
             request.PostRunValidation=delegate {
                 string error=previous==null?null:previous();if(!string.IsNullOrEmpty(error))return error;
-                VerifyAvailable(request.ToolPath,request.OutputFiles[0],expected,range);return null;
+                string output = request.PreviewFinalStagingPath ?? request.OutputFiles[0];
+                VerifyAvailable(request.ToolPath,output,expected,range);return null;
             };
             if(sourceMp4)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[NVENC HDR10 MP4] preserve packet PTS/DTS; stream-copy sample durations use next PTS and a bounded real-source tail packet duration. Missing/unreliable tail proof stops before encoding; no nominal-FPS duration substitution.";
             request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[NVENC HDR10] 静态信息保留已接入：读取源值 -> 原编码/颗粒流程 -> 最终封装写入并核验实际 AV1 OBU。硬解、遮黑边、缩放、插帧及颗粒选择不再绕过此步骤；不改变帧率路线。";
