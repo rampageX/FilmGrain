@@ -420,7 +420,8 @@ internal static class UIStartupSmoke {
   const string sameKey="FRUC_FFMPEG_SAME_AS_MAIN", pathKey="FRUC_FFMPEG_PATH";
   string oldSame=(string)get.Invoke(cfg,new object[]{sameKey});
   string oldPath=(string)get.Invoke(cfg,new object[]{pathKey});
-  string other=Path.Combine(Path.GetTempPath(),"fgs-special-fixture.exe");
+  string other=Path.Combine(Path.GetTempPath(),
+   string.Join(" ",Enumerable.Repeat("long FFmpeg folder",12)),"fgs-special-fixture.exe");
   try
   {
    save.Invoke(cfg,new object[]{sameKey,"true"});
@@ -439,6 +440,11 @@ internal static class UIStartupSmoke {
    save.Invoke(cfg,new object[]{sameKey,"false"});
    ((Action)window.Tag)();
    if(specialPath.Text!=other)throw new Exception("Separate special FFmpeg must display its own path");
+   var nextRow=grid.GetControlFromPosition(1,3);
+   if(((Label)specialPath).AutoEllipsis||specialPath.Height<=nextRow.Height||
+      specialPath.Height<specialPath.GetPreferredSize(new Size(specialPath.Width,0)).Height||
+      specialPath.Bottom>nextRow.Top)
+    throw new Exception("Long FFmpeg details must wrap in their own row");
    window.Close();
   }
   finally

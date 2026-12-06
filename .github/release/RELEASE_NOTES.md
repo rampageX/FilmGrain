@@ -1,5 +1,5 @@
-# Film Grain Studio v5.2.08
+# Film Grain Studio v5.2.09
 
-- Compact 任务日志加宽，编码状态和区间码率图重新对齐，反馈 Q 移到状态首行。
-- 全队列耗时和完成状态在编码状态区末行单行显示。
-- Stable ZIP 继续同时提供 Classic 和 Compact。
+- 修复 Classic 和 Compact 在亮色主题下的编码状态区黑底，码率图同步调整配色。
+- 两版 FFmpeg 详情窗口按文本长度自动换行和增高，完整显示路径及版本。
+- Classic 顶部改用单行技术说明，编码状态区顶部对齐，反馈 Q 放在编码设置前，全队列耗时移到末行。

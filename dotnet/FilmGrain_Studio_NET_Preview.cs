@@ -122,7 +122,7 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.2.08";
+        internal const string ReleaseVersion = "5.2.09";
         internal const string FileReleaseVersion = "5.2.8.0";
 #if FGS_COMPACT
         internal const string BuildLabel = "Compact";
@@ -410,9 +410,6 @@ namespace FilmGrainStudioPreview
         private Button btnAv1Bake;
         private Label lblStatus;
         private Label lblRunStage;
-#if !FGS_COMPACT
-        private Label lblQueueElapsed;
-#endif
         private readonly object queueClockSync = new object();
         private readonly Stopwatch queueClock = new Stopwatch();
         private string queueClockStatus = "";
@@ -790,14 +787,12 @@ namespace FilmGrainStudioPreview
             root.ColumnCount = 1;
             root.RowCount = 5;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-#if FGS_COMPACT
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+#if FGS_COMPACT
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 204));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
 #else
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 225));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
 #endif
@@ -817,7 +812,6 @@ namespace FilmGrainStudioPreview
             header.Dock = DockStyle.Fill;
             header.BackColor = ColorHeader;
 
-#if FGS_COMPACT
             Label subtitle = new ThemeLabel();
             subtitle.Name = "COMPACT_TECH_HEADER";
             subtitle.Text = "AV1 / HEVC / H.264 NVENC Grain · EchoFG / OpenSVPFlow / FRUC / AI Frame Generation · LUT · Art Frame";
@@ -826,22 +820,6 @@ namespace FilmGrainStudioPreview
             subtitle.AutoSize = false;
             subtitle.AutoEllipsis = true;
             subtitle.TextAlign=ContentAlignment.MiddleLeft;
-#else
-            Label title = new ThemeLabel();
-            title.Text = "Film Grain Studio";
-            title.ForeColor = Color.White;
-            title.Font = UiFont(18f, FontStyle.Bold);
-            title.AutoSize = true;
-            title.Location = new Point(20, 10);
-            header.Controls.Add(title);
-
-            Label subtitle = new ThemeLabel();
-            subtitle.Text = lang.T("app.subtitle");
-            subtitle.ForeColor = Color.FromArgb(205, 214, 224);
-            subtitle.Font = UiFont(9f, FontStyle.Regular);
-            subtitle.AutoSize = true;
-            subtitle.Location = new Point(22, 43);
-#endif
             header.Controls.Add(subtitle);
 
             Button btnConfig = HeaderButton(lang.T("button.config"), 92);
@@ -888,7 +866,6 @@ namespace FilmGrainStudioPreview
             };
             header.Controls.Add(cmbLanguage);
 
-#if FGS_COMPACT
             tip.SetToolTip(subtitle,subtitle.Text);
 
             EventHandler place = delegate
@@ -904,27 +881,6 @@ namespace FilmGrainStudioPreview
                 cmbLanguage.Left = btnProxy.Left - cmbLanguage.Width - gap;
                 cmbLanguage.Top = Math.Max(0,(header.ClientSize.Height-cmbLanguage.Height)/2);
                 subtitle.Bounds=new Rectangle(px(12),0,Math.Max(1,cmbLanguage.Left-px(12)-gap),header.ClientSize.Height);
-#else
-            Label baseline = new ThemeLabel();
-            baseline.Text = lang.T("app.core") + "  ·  .NET";
-            baseline.ForeColor = Color.FromArgb(205, 214, 224);
-            baseline.AutoSize = true;
-            baseline.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            header.Controls.Add(baseline);
-
-            EventHandler place = delegate
-            {
-                btnConfig.Left = header.ClientSize.Width - btnConfig.Width - 20;
-                btnConfig.Top = 19;
-                btnAdvanced.Left = btnConfig.Left - btnAdvanced.Width - 8;
-                btnAdvanced.Top = 19;
-                btnProxy.Left = btnAdvanced.Left - btnProxy.Width - 8;
-                btnProxy.Top = 19;
-                cmbLanguage.Left = btnProxy.Left - cmbLanguage.Width - 8;
-                cmbLanguage.Top = 20;
-                baseline.Left = cmbLanguage.Left - baseline.Width - 18;
-                baseline.Top = 27;
-#endif
             };
             header.Resize += place;
             place(null, EventArgs.Empty);
@@ -2534,13 +2490,16 @@ namespace FilmGrainStudioPreview
             box.Dock = DockStyle.Fill;
             box.Margin = new Padding(10, 2, 10, 4);
 
-            TableLayoutPanel layout = new TableLayoutPanel(); layout.Dock = DockStyle.Fill; layout.RowCount = 2; layout.ColumnCount = 1;
+            TableLayoutPanel layout = new TableLayoutPanel(); layout.Dock = DockStyle.Fill; layout.RowCount = 2; layout.ColumnCount = 3;
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 #if FGS_COMPACT
-            layout.ColumnCount = 3;
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 480));
+#else
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 2));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 1));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 356));
 #endif
             box.Controls.Add(layout);
 
@@ -2554,13 +2513,6 @@ namespace FilmGrainStudioPreview
             Button clear = new ThemeButton(); clear.Text = lang.T("button.clear_log"); clear.Size = new Size(78, 24); clear.Anchor = AnchorStyles.Right;
             copy.Click += delegate { CopyFullLog(); };
             clear.Click += delegate { ClearTimelineRows(); };
-#if !FGS_COMPACT
-            toolbar.ColumnStyles[1].SizeType = SizeType.Absolute; toolbar.ColumnStyles[1].Width = 280;
-            lblQueueElapsed = new ThemeLabel { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, ForeColor = ColorMuted, AutoEllipsis = true };
-            toolbar.Controls.Add(lblQueueElapsed, 1, 0);
-            UpdateQueueElapsedLabel();
-            toolbar.Controls.Add(lblRunStage, 0, 0);
-#endif
             toolbar.Controls.Add(copy, 2, 0); toolbar.Controls.Add(clear, 3, 0);
             Button openLog = new ThemeButton(); openLog.Text = UiText("完整日志", "Full log"); openLog.Size = new Size(88, 24);
             Button openFolder = new ThemeButton(); openFolder.Text = UiText("日志目录", "Log folder"); openFolder.Size = new Size(88, 24);
@@ -2579,7 +2531,6 @@ namespace FilmGrainStudioPreview
             openFolder.ContextMenuStrip = logFolderMenu;
             lutToolTip.SetToolTip(openFolder, UiText("右键：清空日志目录。", "Right-click: clear the log folder."));
             toolbar.Controls.Add(openLog, 4, 0); toolbar.Controls.Add(openFolder, 5, 0);
-#if FGS_COMPACT
             toolbar.ColumnStyles[1].SizeType = SizeType.Percent;
             toolbar.ColumnStyles[1].Width = 100;
             toolbar.ColumnStyles[0].SizeType = SizeType.Absolute;
@@ -2587,9 +2538,6 @@ namespace FilmGrainStudioPreview
             toolbar.Padding = Padding.Empty;
             layout.Controls.Add(lblRunStage, 0, 0);
             layout.Controls.Add(toolbar, 2, 0);
-#else
-            layout.Controls.Add(toolbar, 0, 0);
-#endif
 
             log = new ThemeListView { Dock=DockStyle.Fill, View=View.Details, HeaderStyle=ColumnHeaderStyle.None,
 #if FGS_COMPACT
@@ -2613,20 +2561,11 @@ namespace FilmGrainStudioPreview
             CheckTimelineLogError();
             encodingMonitor = new EncodingMonitorPanel(lang.Code == "zh" || lang.Code.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
             encodingMonitor.Dock = DockStyle.Fill;
-#if FGS_COMPACT
             layout.Controls.Add(log, 0, 1);
             layout.Controls.Add(encodingMonitor, 1, 0);
             layout.SetRowSpan(encodingMonitor, 2);
             layout.Controls.Add(encodingMonitor.BitrateChart, 2, 1);
             UpdateQueueElapsedLabel();
-#else
-            TableLayoutPanel monitorSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            monitorSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            monitorSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            monitorSplit.Controls.Add(log, 0, 0); monitorSplit.Controls.Add(encodingMonitor, 1, 0);
-            layout.Controls.Add(monitorSplit, 0, 1);
-#endif
             return box;
         }
 
@@ -4194,20 +4133,12 @@ namespace FilmGrainStudioPreview
 
         private void UpdateQueueElapsedLabel()
         {
-#if FGS_COMPACT
             if (encodingMonitor == null) return;
-#else
-            if (lblQueueElapsed == null) return;
-#endif
             TimeSpan elapsed; string status;
             lock (queueClockSync) { elapsed = queueClock.Elapsed; status = queueClockStatus; }
             string text = UiText("全队列耗时 ", "Queue elapsed ") + FormatTaskElapsed(elapsed).Split('.')[0];
             if (!string.IsNullOrEmpty(status)) text += " · " + status;
-#if FGS_COMPACT
             encodingMonitor.SetQueueElapsed(text);
-#else
-            if (lblQueueElapsed.Text != text) lblQueueElapsed.Text = text;
-#endif
         }
 
         private void StartBridgeExecution()
@@ -6145,8 +6076,12 @@ namespace FilmGrainStudioPreview
     }
 
     // Read-only telemetry: no encoder arguments or execution behavior are changed.
-    internal sealed class EncodingMonitorPanel : Control
+    internal sealed class EncodingMonitorPanel : Control, IThemeSurface
     {
+        public bool DarkTheme { get; set; }
+        private Color MonitorMuted { get { return DarkTheme ? Color.FromArgb(151,159,168) : Color.FromArgb(100,107,116); } }
+        private Color MonitorAccent { get { return DarkTheme ? Color.FromArgb(91,200,132) : Color.FromArgb(0,108,72); } }
+        private Color PlotBorder { get { return DarkTheme ? Color.FromArgb(57,62,68) : SystemColors.ControlDark; } }
         private readonly object gate = new object();
         private readonly List<double> history = new List<double>();
         private readonly bool chinese;
@@ -6155,7 +6090,6 @@ namespace FilmGrainStudioPreview
         private bool running, tracking, copyOnly, dirty = true;
         private readonly Stopwatch clock = new Stopwatch();
         private DateTime lastRefresh = DateTime.MinValue;
-#if FGS_COMPACT
         private string queueElapsedText = "";
         internal Control BitrateChart { get; private set; }
 
@@ -6174,16 +6108,13 @@ namespace FilmGrainStudioPreview
                 SetStyle(ControlStyles.ResizeRedraw, true);
             }
         }
-#endif
         public EncodingMonitorPanel(bool zh)
         {
-            chinese = zh; DoubleBuffered = true; BackColor = Color.FromArgb(28,30,34);
-#if FGS_COMPACT
+            chinese = zh; DoubleBuffered = true; BackColor = SystemColors.Control;
             SetStyle(ControlStyles.ResizeRedraw, true);
             BitrateChart = new BitrateChartSurface { Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 0) };
-            BitrateChart.Paint += PaintCompactBitrateChart;
-#endif
-            ForeColor = Color.Gainsboro; Font = new Font("Segoe UI", 9f);
+            BitrateChart.Paint += PaintBitrateChart;
+            ForeColor = SystemColors.ControlText; Font = new Font("Segoe UI", 9f);
             Margin = new Padding(6,0,0,0); stage = T("等待任务", "Waiting for task");
         }
         private string T(string zh,string en) { return chinese ? zh : en; }
@@ -6253,47 +6184,29 @@ namespace FilmGrainStudioPreview
             if((DateTime.UtcNow-lastRefresh).TotalMilliseconds<500)return;
             lock(gate) {if(!dirty && !running)return;dirty=false;}
             lastRefresh=DateTime.UtcNow;Invalidate();
-#if FGS_COMPACT
             BitrateChart.Invalidate();
-#endif
         }
         private static string Rate(double value) {return value<0 ? "—" : (value/1000).ToString("0.00",CultureInfo.InvariantCulture)+" Mbps";}
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             lock(gate) {
-#if FGS_COMPACT
                 Graphics g=e.Graphics; int w=ClientSize.Width, h=ClientSize.Height;
                 g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 Func<int,int> px=value=>(int)Math.Round(value*g.DpiX/96.0);
                 int textHeight=Math.Max(Font.Height+1,(int)Math.Ceiling(Font.GetHeight(g))+1);
-#else
-                Graphics g=e.Graphics; int w=ClientSize.Width, h=ClientSize.Height; int half=w/2+35;
-#endif
-                using(Brush muted=new SolidBrush(Color.FromArgb(151,159,168)))
-                using(Brush accent=new SolidBrush(Color.FromArgb(91,200,132)))
+                using(Brush muted=new SolidBrush(MonitorMuted))
+                using(SolidBrush accent=new SolidBrush(MonitorAccent))
                 using(Brush text=new SolidBrush(ForeColor))
-#if !FGS_COMPACT
-                using(Pen border=new Pen(Color.FromArgb(57,62,68)))
-                using(Pen curve=new Pen(Color.FromArgb(91,200,132),1.5f))
-#endif
                 {
                     Action<string,int,Brush> line=delegate(string t,int y,Brush b) {
                         using(StringFormat f=new StringFormat {Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
-#if FGS_COMPACT
                             g.DrawString(t,Font,b,new RectangleF(px(8),y,Math.Max(1,w-px(16)),textHeight),f);
                     };
                     int top = Math.Max(0, (px(32) - textHeight) / 2);
                     int gap = Math.Max(textHeight, Math.Min(px(21), (h - top - textHeight - px(4)) / 7));
                     string reportedQ = T("反馈 Q ", "Reported Q ") + q;
                     line(config.Length == 0 ? reportedQ : reportedQ + "   " + config, top, accent);
-#else
-                            g.DrawString(t,Font,b,new RectangleF(10,y,Math.Max(1,half-18),19),f);
-                    };
-                    int gap = Math.Max(19, Math.Min(23, (h - 18) / 7));
-                    int top = Math.Max(5, (h - (6 * gap + Font.Height)) / 2);
-                    line(config+"   "+T("反馈 Q ", "Reported Q ")+q,top,accent);
-#endif
                     line(stage,top+1*gap,muted);
                     string[] metricParts=metrics.Split(new string[]{"   ETA: "},StringSplitOptions.None);
                     line(metrics=="" ? "FPS: —   Speed: —" : metricParts[0],top+2*gap,text);
@@ -6301,21 +6214,11 @@ namespace FilmGrainStudioPreview
                     line(T("区间 ", "Interval ")+Rate(current)+"   "+T("平均 ", "Average ")+Rate(average),top+4*gap,accent);
                     line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+T("编码输出 ", "Encoded ")+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
                     line(T("位置 ", "Position ")+position,top+6*gap,muted);
-#if FGS_COMPACT
                     line(queueElapsedText, top + 7 * gap, muted);
-#endif
-#if !FGS_COMPACT
-                    Rectangle plot=new Rectangle(half+8,25,Math.Max(1,w-half-18),Math.Max(12,h-36));
-                    if(h>70 && w>180) {
-                        g.DrawString(T("区间码率", "Interval bitrate"),Font,accent,half+8,4);
-                        DrawBitratePlot(g, plot, muted, border, curve, 4, 3, 3, 22);
-                    }
-#endif
                 }
             }
         }
-#if FGS_COMPACT
-        private void PaintCompactBitrateChart(object sender, PaintEventArgs e)
+        private void PaintBitrateChart(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -6324,9 +6227,9 @@ namespace FilmGrainStudioPreview
             Size size = BitrateChart.ClientSize;
             if (size.Width <= px(16) || size.Height <= titleHeight + px(12)) return;
             var plot = Rectangle.FromLTRB(0, titleHeight + px(4), size.Width - px(6), size.Height - px(6));
-            using (var muted = new SolidBrush(Color.FromArgb(151,159,168)))
-            using (var accent = new SolidBrush(Color.FromArgb(91,200,132)))
-            using (var border = new Pen(Color.FromArgb(57,62,68)))
+            using (var muted = new SolidBrush(MonitorMuted))
+            using (var accent = new SolidBrush(MonitorAccent))
+            using (var border = new Pen(PlotBorder))
             using (var curve = new Pen(accent.Color, 1.5f))
             lock (gate)
             {
@@ -6334,7 +6237,6 @@ namespace FilmGrainStudioPreview
                 DrawBitratePlot(g, plot, muted, border, curve, px(4), px(3), px(4), titleHeight);
             }
         }
-#endif
 
         private void DrawBitratePlot(Graphics g, Rectangle plot, Brush muted, Pen border, Pen curve,
             int inset, int labelTop, int emptyTop, int emptyHeight)
@@ -6475,13 +6377,11 @@ namespace FilmGrainStudioPreview {
             };
             Rectangle anchorArea=Screen.FromPoint(anchor).WorkingArea;
             window.Location=ToolDetailsLocation(anchor,window.Size,anchorArea);
-            // Position again after WinForms has scaled the form for the selected monitor.
-            window.Load+=delegate {window.Location=ToolDetailsLocation(anchor,window.Size,anchorArea);};
             var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=2,Padding=new Padding(14,8,14,8)};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,98));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             window.Controls.Add(grid);
-            var rows=new List<ThemeLabel>();
+            var rows=new List<Label>();
             string[] labels=ffmpeg?new[]{UiText("稳定版路径","Stable path"),UiText("稳定版版本","Stable version"),
                 UiText("特殊版路径","Special path"),UiText("特殊版版本","Special version"),
                 UiText("显卡型号","Graphics card"),UiText("驱动版本","Driver version")}:
@@ -6491,8 +6391,14 @@ namespace FilmGrainStudioPreview {
                 grid.RowStyles.Add(new RowStyle(SizeType.Absolute,22));
                 grid.Controls.Add(new ThemeLabel {Text=labels[i],Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,
                     ForeColor=ColorMuted,Margin=Padding.Empty},0,i);
-                var value=new ThemeLabel {Dock=DockStyle.Fill,Margin=Padding.Empty,AutoEllipsis=true,
-                    TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false,AccessibleName=labels[i]};
+                // Use WinForms' wrapping label for FFmpeg in both UI builds.
+                Label value=ffmpeg?new Label():new ThemeLabel();
+                value.Dock=DockStyle.Fill;
+                value.Margin=Padding.Empty;
+                value.AutoEllipsis=!ffmpeg;
+                value.TextAlign=ContentAlignment.MiddleLeft;
+                value.UseMnemonic=false;
+                value.AccessibleName=labels[i];
                 value.TextChanged+=delegate {lutToolTip.SetToolTip(value,value.Text);};
                 grid.Controls.Add(value,1,i);rows.Add(value);
             }
@@ -6500,6 +6406,28 @@ namespace FilmGrainStudioPreview {
             close.Click+=delegate {window.Close();};
             grid.Controls.Add(close,1,labels.Length);
             window.CancelButton=close;
+            Action fitDetails=delegate {
+                if(ffmpeg)
+                {
+                    int[] columns=grid.GetColumnWidths();
+                    if(columns.Length<2 || columns[1]<=0)return;
+                    int height=grid.Padding.Vertical+close.Height+close.Margin.Vertical;
+                    int rowMinimum=(int)Math.Round(22*window.DeviceDpi/96.0);
+                    grid.SuspendLayout();
+                    try {
+                        for(int i=0;i<rows.Count;i++)
+                        {
+                            int rowHeight=Math.Max(rowMinimum,rows[i].GetPreferredSize(new Size(columns[1],0)).Height+4);
+                            grid.RowStyles[i].Height=rowHeight;
+                            height+=rowHeight;
+                        }
+                        window.ClientSize=new Size(window.ClientSize.Width,height);
+                    } finally {grid.ResumeLayout(true);}
+                }
+                window.Location=ToolDetailsLocation(anchor,window.Size,anchorArea);
+            };
+            // Measure again after WinForms scales the form on its target monitor.
+            window.Load+=delegate {fitDetails();};
             window.Tag=(Action)delegate {
                 string unknown=UiText("未检测","Not checked");
                 string missing=UiText("未配置","Not configured");
@@ -6514,6 +6442,7 @@ namespace FilmGrainStudioPreview {
                     rows[3].Text=shared?rows[1].Text:special==ffmpegDetailsSpecialPath?(ffmpegDetailsSpecialVersion??unknown):unknown;
                     rows[4].Text=hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.GpuName);
                     rows[5].Text=hardwareCaps==null?unknown:SafeHardwareText(hardwareCaps.DriverVersion);
+                    fitDetails();
                 }
                 else
                 {

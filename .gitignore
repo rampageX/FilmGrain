@@ -29,6 +29,7 @@
 /_OpenSVPFlow/.venv/
 /_OpenSVPFlow/_UserConfig/
 /FilmGrain_Studio.exe
+/FilmGrain_Studio_Compact.exe
 /dotnet/build/
 /experiments/GpuSingleFrame/*.exe
 /experiments/GpuSingleFrame/*.o
