@@ -555,6 +555,7 @@ namespace FilmGrainStudioPreview
             internal double VideoOrigin;
             internal double CommonOrigin;
             internal string AudioOrigins = "";
+            internal bool HasSubtitles;
             internal bool VideoOriginFromFrame;
             internal double VideoDelay { get { return VideoOrigin - CommonOrigin; } }
         }
@@ -574,11 +575,16 @@ namespace FilmGrainStudioPreview
                 15000, out output, out reason)) throw new InvalidOperationException("Interpolation timestamp probe failed: " + reason);
             double videoOrigin = double.NaN, commonOrigin = double.PositiveInfinity;
             var audioOrigins = new List<string>();
+            bool hasSubtitles = false;
             string type = "";
             foreach (string raw in output.Split(new char[]{'\r','\n'}, StringSplitOptions.RemoveEmptyEntries))
             {
                 string line = raw.Trim();
-                if (line.StartsWith("codec_type=", StringComparison.Ordinal)) type = line.Substring(11);
+                if (line.StartsWith("codec_type=", StringComparison.Ordinal))
+                {
+                    type = line.Substring(11);
+                    if (type == "subtitle") hasSubtitles = true;
+                }
                 else if (line.StartsWith("start_time=", StringComparison.Ordinal))
                 {
                     double time;
@@ -603,7 +609,7 @@ namespace FilmGrainStudioPreview
             }
             if (double.IsInfinity(commonOrigin))
                 throw new InvalidOperationException("Interpolation requires a known video start_time: " + source);
-            return new FrucTimeline { VideoOrigin = videoOrigin, CommonOrigin = commonOrigin, AudioOrigins = string.Join(",",audioOrigins.ToArray()), VideoOriginFromFrame = fromFrame };
+            return new FrucTimeline { VideoOrigin = videoOrigin, CommonOrigin = commonOrigin, AudioOrigins = string.Join(",",audioOrigins.ToArray()), VideoOriginFromFrame = fromFrame, HasSubtitles = hasSubtitles };
         }
 
         internal static bool TryFirstFrameOrigin(string output, out double origin)
@@ -712,13 +718,25 @@ namespace FilmGrainStudioPreview
                 int first = args.IndexOf("-i"), second = -1;
                 for (int i = first + 2; i < args.Count; i++) if (args[i] == "-i") { second = i; break; }
                 if (first < 0 || second < 0) throw new InvalidOperationException("AV1 FRUC mux inputs are missing.");
-                args.InsertRange(second, new string[]{"-itsoffset", (-source.CommonOrigin).ToString("0.#########", CultureInfo.InvariantCulture)});
+                string sourceShift = (-source.CommonOrigin).ToString("0.#########", CultureInfo.InvariantCulture);
+                int subtitles = args.IndexOf("1:s?");
+                bool separateSubtitles = source.HasSubtitles && subtitles > second && args[subtitles - 1] == "-map";
+                if (separateSubtitles)
+                {
+                    // Sparse subtitles must have their own demux clock. Sharing the
+                    // audio input can stall FFmpeg's interleaver and write MKV clusters backwards.
+                    args[subtitles] = "2:s?";
+                    args.InsertRange(second + 2, new[] { "-vn", "-an", "-dn", "-itsoffset", sourceShift, "-i", original });
+                    args.Insert(second, "-sn");
+                }
+                args.InsertRange(second, new string[]{"-itsoffset", sourceShift});
                 args.InsertRange(first, new string[]{"-itsoffset", (source.VideoDelay - coded.VideoOrigin).ToString("0.#########", CultureInfo.InvariantCulture)});
                 args.Insert(0, "-copyts");
                 stage.DirectArguments = JoinArguments(args);
                 return "[AV1 " + engine + " remux timeline] source_common=" + source.CommonOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
                     " source_video_delay=" + source.VideoDelay.ToString("0.#########", CultureInfo.InvariantCulture) +
-                    " source_audio_origins=" + source.AudioOrigins + " audio_shift=" + (-source.CommonOrigin).ToString("0.#########",CultureInfo.InvariantCulture) + " coded_video_origin=" + coded.VideoOrigin.ToString("0.#########", CultureInfo.InvariantCulture);
+                    " source_audio_origins=" + source.AudioOrigins + " audio_shift=" + sourceShift + " coded_video_origin=" + coded.VideoOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
+                    (separateSubtitles ? " subtitles=independent_demux" : "");
             };
         }
 

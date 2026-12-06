@@ -593,13 +593,10 @@ namespace FilmGrainStudioPreview
             else if (caps.Av1MultipassQres) Add(encode, "-multipass", "qres");
             if (caps.Av1SpatialAq && aqStrength != "0") Add(encode, "-spatial-aq", "1", "-aq-strength", aqStrength);
             bool ivfMatroska = !directOutput && container == "MKV";
-            // IVF has no separate decode timestamps. Avoid frame reordering on the
-            // NVENC route that later interleaves the IVF with source audio in Matroska.
-            if (ivfMatroska && caps.Av1BFrames) Add(encode, "-bf", "0");
             if (!Eq(state, "FG_SPEED", "UHQ"))
             {
-                if (!ivfMatroska && caps.Av1BFrames) Add(encode, "-bf", "4");
-                if (!ivfMatroska && caps.Av1BFrames && caps.Av1BReference) Add(encode, "-b_ref_mode", "middle");
+                if (caps.Av1BFrames) Add(encode, "-bf", "4");
+                if (caps.Av1BFrames && caps.Av1BReference) Add(encode, "-b_ref_mode", "middle");
                 if (caps.Av1TemporalAq && Get(state, "FG_HEVC_TEMPORAL_AQ") == "1") Add(encode, "-temporal-aq", "1");
                 if (caps.Av1Lookahead) Add(encode, "-rc-lookahead", highMotionEncoderProfile ? "32" : Eq(state, "FG_SPEED", "FAST") ? "16" : "27");
                 if (highMotionEncoderProfile && caps.Av1AdaptiveB) Add(encode, "-b_adapt", "1");
@@ -826,16 +823,7 @@ namespace FilmGrainStudioPreview
                     if (stage.StageText.StartsWith("AV1 container remux", StringComparison.Ordinal))
                     {
                         stage.RejectMatroskaTimestampJump = ivfMatroska;
-                        var stageArguments = new List<string>(remux);
-                        if (ivfMatroska)
-                            stage.PrepareWithCancellation = delegate(Func<bool> cancelled)
-                            {
-                                if (!HasOrderedIvfTimestamps(remuxVideo, cancelled))
-                                    return "[AV1 MKV] IVF packet order does not permit DTS=PTS.";
-                                stageArguments.InsertRange(stageArguments.Count - 1, new[] { "-bsf:v:0", "setts=dts=PTS" });
-                                return "[AV1 MKV] Verified increasing IVF packet timestamps; supplying video DTS to the muxer.";
-                            };
-                        SharedFrucCore.AttachAv1RemuxTimeline(stage, ffprobe, remuxVideo, input, stageArguments, !interpolate ? "ordinary" : fruc ? "FRUC" : EchoBackendCore.ProducerLabel(state));
+                        SharedFrucCore.AttachAv1RemuxTimeline(stage, ffprobe, remuxVideo, input, remux, !interpolate ? "ordinary" : fruc ? "FRUC" : EchoBackendCore.ProducerLabel(state));
                     }
             if (postScale) Av1GrainStrengthCore.NumberStages(directStages);
             request.DirectStages = directStages;
@@ -1489,35 +1477,6 @@ namespace FilmGrainStudioPreview
         private static string BuildHdrFrameFilter(MediaProbeInfo info)
         {
             return ",setparams=range=" + HdrRange(info) + ":color_primaries=" + HdrPrimaries(info) + ":color_trc=" + info.ColorTransfer + ":colorspace=" + HdrSpace(info);
-        }
-
-        private static bool HasOrderedIvfTimestamps(string path, Func<bool> cancelled)
-        {
-            using (var reader = new BinaryReader(File.OpenRead(path)))
-            {
-                byte[] header = reader.ReadBytes(32);
-                if (header.Length != 32 || Encoding.ASCII.GetString(header, 0, 4) != "DKIF" ||
-                    header[4] != 0 || header[5] != 0 || Encoding.ASCII.GetString(header, 8, 4) != "AV01")
-                    throw new InvalidDataException("Invalid AV1 IVF header before MKV remux.");
-                int headerSize = header[6] | (header[7] << 8);
-                Stream input = reader.BaseStream;
-                if (headerSize < 32 || headerSize >= input.Length)
-                    throw new InvalidDataException("AV1 IVF has no complete packets before MKV remux.");
-                input.Position = headerSize;
-                long previous = -1;
-                while (input.Position < input.Length)
-                {
-                    if (cancelled()) return false;
-                    uint size = reader.ReadUInt32();
-                    long timestamp = reader.ReadInt64();
-                    if (size == 0 || size > input.Length - input.Position)
-                        throw new InvalidDataException("Invalid AV1 IVF packet size before MKV remux.");
-                    if (timestamp <= previous) return false;
-                    previous = timestamp;
-                    input.Seek(size, SeekOrigin.Current);
-                }
-                return previous >= 0;
-            }
         }
 
         private static string VerifyHdrOutput(string ffprobe, string output, MediaProbeInfo info)
