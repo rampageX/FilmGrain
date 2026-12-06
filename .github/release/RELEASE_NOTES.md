@@ -1,5 +1,5 @@
-# Film Grain Studio v5.2.09
+# Film Grain Studio v5.2.10
 
-- 修复 Classic 和 Compact 在亮色主题下的编码状态区黑底，码率图同步调整配色。
-- 两版 FFmpeg 详情窗口按文本长度自动换行和增高，完整显示路径及版本。
-- Classic 顶部改用单行技术说明，编码状态区顶部对齐，反馈 Q 放在编码设置前，全队列耗时移到末行。
+- Compact 的现成 Grain Table 行对齐标题、下拉框、刷新按钮及分辨率筛选框。
+- 展开列表按行宽收窄，滚动条跟随暗色主题。刷新按钮为与下拉框等高、上下边缘对齐的正方形。
+- Stable ZIP 同时提供 Classic 和 Compact。
