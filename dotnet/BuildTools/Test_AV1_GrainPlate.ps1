@@ -37,6 +37,11 @@ public static class Av1PlateAudit {
                 fitted!=(string)fit.Invoke(null,new object[]{root,stem+"2",".mkv"}),"long output naming is stable and distinguishes tails");
             Must((string)fit.Invoke(null,new object[]{root,"short",".mkv"})==Path.Combine(root,"short.mkv"),"short output name stays intact");
             File.WriteAllText(fitted,"fixture");Must(File.Exists(fitted),"fitted path can be created by .NET");
+            var fitWithSuffix=T("MediaOutputPath").GetMethod("FitWithSuffix",S);
+            const string svtSuffix="_SVT_CRF30_LUT_Fujiflex_46_CC_564c30787ba5_C_HWD_GS_TABLE_Dune_GS86";
+            string svtName=(string)fitWithSuffix.Invoke(null,new object[]{root,stem,svtSuffix,".mkv"});
+            Must(svtName.Length<=259&&svtName.EndsWith(svtSuffix+".mkv",StringComparison.Ordinal),"SVT output keeps encoding, LUT, grade and grain labels");
+            Must(svtName!=(string)fitWithSuffix.Invoke(null,new object[]{root,stem+"2",svtSuffix,".mkv"}),"SVT output hash includes original source name");
 
             var split=T("SharedFrucCore").GetMethod("SeparateMatroskaSubtitleInput",S);
             var mux=new List<string>{"-copyts","-i","video.ivf","-itsoffset","-0.125","-i","source.mkv",

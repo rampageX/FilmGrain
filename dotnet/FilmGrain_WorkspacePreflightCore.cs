@@ -10,6 +10,12 @@ namespace FilmGrainStudioPreview
     {
         internal static string Fit(string directory, string stem, string extension)
         {
+            return FitWithSuffix(directory, stem, "", extension);
+        }
+
+        internal static string FitWithSuffix(string directory, string sourceStem, string processingSuffix, string extension)
+        {
+            string stem = sourceStem + processingSuffix;
             directory = Path.GetFullPath(directory);
             int budget = 260 - Path.Combine(directory, "_").Length - extension.Length;
             if (stem.Length <= budget) return Path.Combine(directory, stem + extension);
@@ -19,9 +25,10 @@ namespace FilmGrainStudioPreview
             string suffix;
             using (var hash = SHA256.Create())
                 suffix = "_" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(stem)), 0, 6).Replace("-", "").ToLowerInvariant();
-            int prefixLength = budget - suffix.Length;
+            string retained = processingSuffix.Length + suffix.Length <= budget ? processingSuffix : "";
+            int prefixLength = budget - suffix.Length - retained.Length;
             if (prefixLength > 0 && char.IsHighSurrogate(stem[prefixLength - 1])) prefixLength--;
-            return Path.Combine(directory, stem.Substring(0, prefixLength) + suffix + extension);
+            return Path.Combine(directory, stem.Substring(0, prefixLength) + suffix + retained + extension);
         }
 
         internal static string FromFileName(string directory, string fileName)
