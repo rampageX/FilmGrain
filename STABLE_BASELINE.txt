@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.10
+v5.2.11
 Supersedes:
-v5.2.09
+v5.2.10
 
 GitHub Release asset:
-FilmGrain_Studio_v5.2.10_Stable.zip
+FilmGrain_Studio_v5.2.11_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.2.10_Source.zip
+FilmGrain_Studio_v5.2.11_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -54,3 +54,5 @@ v5.2.06 accepted production: user approved FilmGrain_Studio_OutputFix_K7M4.exe (
 v5.2.08 accepted Compact UI candidate: N8R2, 6eae641ff54853aceef857653adc8b94cd1c0008; Windows CI 47525615550 and user visual acceptance.
 
 v5.2.10 Compact Grain Table layout visually accepted by user at 4dedd087db991b6597966082f45469fc01a9e264.
+
+v5.2.11 acceptance: user confirmed playback of the original multi-audio, subtitle-bearing AV1 MKV preview after 7213d6b and passed supplemental testing on 322687e. Windows verification run 47620865912 passed. Final SVT output naming fix 147e1ff passed Windows build and filename regression in run 47622873093.
