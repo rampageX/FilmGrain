@@ -1,9 +1,41 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace FilmGrainStudioPreview
 {
+    internal static class MediaOutputPath
+    {
+        internal static string Fit(string directory, string stem, string extension)
+        {
+            directory = Path.GetFullPath(directory);
+            int budget = 260 - Path.Combine(directory, "_").Length - extension.Length;
+            if (stem.Length <= budget) return Path.Combine(directory, stem + extension);
+            if (budget < 13)
+                throw new PathTooLongException("输出或暂存目录太长，请选择较短的目录。 / Choose a shorter output or temporary directory: " + directory);
+
+            string suffix;
+            using (var hash = SHA256.Create())
+                suffix = "_" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(stem)), 0, 6).Replace("-", "").ToLowerInvariant();
+            int prefixLength = budget - suffix.Length;
+            if (prefixLength > 0 && char.IsHighSurrogate(stem[prefixLength - 1])) prefixLength--;
+            return Path.Combine(directory, stem.Substring(0, prefixLength) + suffix + extension);
+        }
+
+        internal static string FromFileName(string directory, string fileName)
+        {
+            string extension = Path.GetExtension(fileName);
+            return Fit(directory, fileName.Substring(0, fileName.Length - extension.Length), extension);
+        }
+
+        internal static string Temporary(string directory, string prefix, string extension)
+        {
+            return Fit(directory, prefix + Guid.NewGuid().ToString("N"), extension);
+        }
+    }
+
     internal sealed class WorkspacePreflightIssue
     {
         internal string Key;

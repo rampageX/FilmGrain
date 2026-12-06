@@ -45,7 +45,7 @@ namespace FilmGrainStudioPreview
 
             string sourceAction = Get(state, "FG_AV1_SOURCE_GRAIN_ACTION").ToUpperInvariant();
             string outputName = BuildOutputName(Path.GetFileNameWithoutExtension(input), grainTag, sourceAction, extension);
-            string output = Path.Combine(outputDirectory, outputName);
+            string output = MediaOutputPath.FromFileName(outputDirectory, outputName);
             if (File.Exists(output)) { reason = "native AV1 no-reencode output already exists: " + output; return false; }
 
             string ffmpeg = Path.Combine(ReadConfigValue(appRoot, "FFMPEG_DIR"), "ffmpeg.exe");

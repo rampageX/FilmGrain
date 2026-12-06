@@ -719,25 +719,67 @@ namespace FilmGrainStudioPreview
                 for (int i = first + 2; i < args.Count; i++) if (args[i] == "-i") { second = i; break; }
                 if (first < 0 || second < 0) throw new InvalidOperationException("AV1 FRUC mux inputs are missing.");
                 string sourceShift = (-source.CommonOrigin).ToString("0.#########", CultureInfo.InvariantCulture);
-                int subtitles = args.IndexOf("1:s?");
-                bool separateSubtitles = source.HasSubtitles && subtitles > second && args[subtitles - 1] == "-map";
-                if (separateSubtitles)
-                {
-                    // Sparse subtitles must have their own demux clock. Sharing the
-                    // audio input can stall FFmpeg's interleaver and write MKV clusters backwards.
-                    args[subtitles] = "2:s?";
-                    args.InsertRange(second + 2, new[] { "-vn", "-an", "-dn", "-itsoffset", sourceShift, "-i", original });
-                    args.Insert(second, "-sn");
-                }
                 args.InsertRange(second, new string[]{"-itsoffset", sourceShift});
                 args.InsertRange(first, new string[]{"-itsoffset", (source.VideoDelay - coded.VideoOrigin).ToString("0.#########", CultureInfo.InvariantCulture)});
                 args.Insert(0, "-copyts");
                 stage.DirectArguments = JoinArguments(args);
                 return "[AV1 " + engine + " remux timeline] source_common=" + source.CommonOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
                     " source_video_delay=" + source.VideoDelay.ToString("0.#########", CultureInfo.InvariantCulture) +
-                    " source_audio_origins=" + source.AudioOrigins + " audio_shift=" + sourceShift + " coded_video_origin=" + coded.VideoOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
-                    (separateSubtitles ? " subtitles=independent_demux" : "");
+                    " source_audio_origins=" + source.AudioOrigins + " audio_shift=" + sourceShift + " coded_video_origin=" + coded.VideoOrigin.ToString("0.#########", CultureInfo.InvariantCulture);
             };
+        }
+
+        // Appending an input leaves all existing audio, attachment and filter indices intact.
+        // A separate demuxer prevents sparse copied subtitles from pacing the audio input.
+        internal static bool SeparateMatroskaSubtitleInput(List<string> args, Func<string, bool> hasSubtitles)
+        {
+            if (args.Count == 0 || !args[args.Count - 1].EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var inputs = new List<int>();
+            int subtitleMap = -1, sourceIndex = -1;
+            for (int i = 0; i < args.Count - 1; i++)
+            {
+                if (args[i] == "-i") inputs.Add(i++);
+                else if (args[i] == "-map")
+                {
+                    string spec = args[++i];
+                    if (spec.EndsWith(":s?", StringComparison.Ordinal) &&
+                        int.TryParse(spec.Substring(0, spec.Length - 3), NumberStyles.None, CultureInfo.InvariantCulture, out sourceIndex))
+                    {
+                        subtitleMap = i;
+                        break;
+                    }
+                }
+            }
+            if (subtitleMap < 0 || sourceIndex >= inputs.Count) return false;
+            int source = inputs[sourceIndex];
+            string path = args[source + 1];
+            if (!hasSubtitles(path)) return false;
+
+            var subtitleInput = new List<string> { "-vn", "-an", "-dn" };
+            int sourceOptionsStart = sourceIndex == 0 ? 0 : inputs[sourceIndex - 1] + 2;
+            for (int i = sourceOptionsStart; i < source; i++)
+            {
+                string option = args[i];
+                switch (option)
+                {
+                    case "-ss": case "-sseof": case "-t": case "-to": case "-itsoffset": case "-seek_timestamp":
+                        if (i + 1 >= source) throw new InvalidOperationException("Incomplete FFmpeg input timing option: " + option);
+                        subtitleInput.Add(option);
+                        subtitleInput.Add(args[++i]);
+                        break;
+                    case "-accurate_seek": case "-noaccurate_seek":
+                        subtitleInput.Add(option);
+                        break;
+                }
+            }
+            subtitleInput.Add("-i");
+            subtitleInput.Add(path);
+            args[subtitleMap] = inputs.Count.ToString(CultureInfo.InvariantCulture) + ":s?";
+            args.InsertRange(inputs[inputs.Count - 1] + 2, subtitleInput);
+            args.Insert(source, "-sn");
+            return true;
         }
 
         internal static string Quote(string value)

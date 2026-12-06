@@ -361,11 +361,17 @@ namespace FilmGrainStudioPreview
                 var buttons=new SettingsFlowPanel {Dock=DockStyle.Fill,WrapContents=true};var slot=new ThemeComboBox {Width=105,DropDownStyle=ComboBoxStyle.DropDownList};for(int i=1;i<=5;i++)slot.Items.Add("快捷位置 "+i);slot.SelectedIndex=0;
                 var bindings=new ThemeLabel {AutoSize=true};Action updateBindings=delegate{var names=new List<string>();for(int i=0;i<5;i++){var p=Presets().Find(Presets().Quick[i]);names.Add((i+1)+": "+(p==null?"未绑定":p.Name));}bindings.Text=string.Join(" | ",names.ToArray());};
                 Func<FgsPreset> selected=delegate{if(list.SelectedItems.Count!=1)throw new InvalidOperationException("请先选择一份预设");return (FgsPreset)list.SelectedItems[0].Tag;};
-                Action<string> refresh=delegate(string id){list.Items.Clear();foreach(var p in Presets().Items){var item=new ListViewItem(p.Name){Tag=p,ToolTipText=""};item.SubItems.Add(p.Kind=="Full"?"完整":"简单");item.SubItems.Add(PresetCore.Summary(p));list.Items.Add(item);if(p.Id==id)item.Selected=true;}detail.Text="目标: "+target+Environment.NewLine+"浏览列表不会应用。选择预设后点击应用。";RefreshPresetSelector();updateBindings();};
+                Action<string> refresh=delegate(string id){list.Items.Clear();foreach(var p in Presets().Items){var item=new ListViewItem(p.Name){Tag=p,ToolTipText=""};item.SubItems.Add(p.Kind=="Full"?"完整":"简单");item.SubItems.Add(PresetCore.Summary(p));list.Items.Add(item);if(p.Id==id)item.Selected=true;}detail.Text="目标: "+target+Environment.NewLine+"双击预设即可应用，也可选中后点击应用。";RefreshPresetSelector();updateBindings();};
                 list.SelectedIndexChanged+=delegate{if(list.SelectedItems.Count==1)detail.Text="目标: "+target+Environment.NewLine+PresetDetails(selected());};
                 Action<string,Action> add=delegate(string text,Action action){var b=new ThemeButton {Text=text,AutoSize=true,Height=28};b.Click+=delegate{PresetAction(action);};if(multiple&&(text=="新建（从当前设置）"||text=="更新保存"||text=="另存为"))b.Enabled=false;buttons.Controls.Add(b);};
                 add("新建（从当前设置）",delegate{var p=new FgsPreset {Name="新预设",Description="",Kind="Simple"};if(EditPresetMetadata(dialog,p,"从当前目标保存预设")){var saved=CapturePreset(p.Kind,p.Name,p.Description);Presets().Save(saved);refresh(saved.Id);}});
-                add("应用",delegate{var p=selected();ApplyPreset(p);dialog.Close();});
+                Action apply = delegate { ApplyPreset(selected()); dialog.Close(); };
+                add("应用", apply);
+                list.MouseDoubleClick += delegate(object sender, MouseEventArgs e) {
+                    var item = list.GetItemAt(e.X, e.Y);
+                    if (e.Button == MouseButtons.Left && item != null && item.Selected)
+                        PresetAction(apply);
+                };
                 add("名称 / 说明",delegate{var p=PresetCore.Copy(selected());string original=p.Kind;if(EditPresetMetadata(dialog,p,"编辑名称和说明（不捕获当前配置）")){if(p.Kind!=original)throw new InvalidOperationException("更改保存范围请使用更新保存或另存为。");Presets().Save(p);refresh(p.Id);}});
                 add("更新保存",delegate{var old=selected();var metadata=PresetCore.Copy(old);if(EditPresetMetadata(dialog,metadata,"用当前目标配置更新预设")){var p=CapturePreset(metadata.Kind,metadata.Name,metadata.Description);p.Id=old.Id;Presets().Save(p);refresh(p.Id);}});
                 add("另存为",delegate{var p=PresetCore.Copy(selected());if(EditPresetMetadata(dialog,p,"当前目标配置另存为新预设")){p=CapturePreset(p.Kind,p.Name,p.Description);Presets().Save(p);refresh(p.Id);}});

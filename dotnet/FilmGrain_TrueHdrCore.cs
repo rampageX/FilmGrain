@@ -402,12 +402,12 @@ namespace FilmGrainStudioPreview
                 { "FG_AUDIO_MODE", config.Get("AUDIO_MODE") }, { "FG_AUDIO_BITRATE", config.Get("AUDIO_BITRATE") }
             };
             string ext = options.Mp4 ? ".mp4" : ".mkv";
-            string output = Path.Combine(directory, Path.GetFileNameWithoutExtension(input) + "_TrueHDR_" + options.Codec + "_" +
+            string output = MediaOutputPath.FromFileName(directory, Path.GetFileNameWithoutExtension(input) + "_TrueHDR_" + options.Codec + "_" +
                 NvencRateControlCore.FileToken(RateState(options), Bitrate(options, source)) + (options.PreviewSeconds > 0 ? "_Preview_" + (options.PreviewStart ?? "").Replace(":", "") +
                     "_" + Number(options.PreviewSeconds) + "s" : "") + ext);
             finalOutput = output;
             if (File.Exists(output)) throw new IOException("Output already exists: " + output);
-            string staging = Path.Combine(directory, ".fgs-truehdr-" + Guid.NewGuid().ToString("N") + ext);
+            string staging = MediaOutputPath.Temporary(directory, ".fgs-truehdr-", ext);
             var args = Arguments(input, staging, options, source, audio);
             bool faststart = options.Mp4 && config.GetBool("MP4_FASTSTART");
             double duration;
@@ -704,12 +704,12 @@ namespace FilmGrainStudioPreview
             var rate = TrueHdrCore.RateState(options);
             int bitrate = TrueHdrCore.Bitrate(options, source);
             string curveSuffix = HdrToneSettings.RequiresVulkan(algorithm) ? algorithm + "_" : "";
-            string output = Path.Combine(directory, Path.GetFileNameWithoutExtension(input) + "_HDRtoSDR_" + curveSuffix + codec + "_" +
+            string output = MediaOutputPath.FromFileName(directory, Path.GetFileNameWithoutExtension(input) + "_HDRtoSDR_" + curveSuffix + codec + "_" +
                 NvencRateControlCore.FileToken(rate, bitrate) + (seconds > 0 ? "_Preview_" + (resetStart ? "000000" : options.PreviewStart.Replace(":", "")) +
                 "_" + TrueHdrCore.Number(seconds) + "s" : "") + ext);
             finalOutput = output;
             if (File.Exists(output)) throw new IOException("Output already exists: " + output);
-            string staging = Path.Combine(directory, ".fgs-hdr-sdr-" + Guid.NewGuid().ToString("N") + ext);
+            string staging = MediaOutputPath.Temporary(directory, ".fgs-hdr-sdr-", ext);
             var conversion = Conversion(source, staging, algorithm, settings);
             conversion[conversion.IndexOf("-i") + 1] = input;
             var stage = new BridgeExecutionStage {

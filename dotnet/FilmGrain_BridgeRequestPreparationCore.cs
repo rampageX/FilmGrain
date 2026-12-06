@@ -414,7 +414,7 @@ namespace FilmGrainStudioPreview
             { reason = "Custom temporary directory is empty"; return false; }
             string directory = Path.Combine(tempRoot, "__FGPREVIEW_" + Guid.NewGuid().ToString("N"));
             string stem = Path.GetFileNameWithoutExtension(input) + "_PREVIEW_" + Get(state,"FG_PREVIEW_START").Replace(":", "") + "_" + length + "s";
-            string clip = Path.Combine(directory, stem + Path.GetExtension(input));
+            string clip = MediaOutputPath.Fit(directory, stem, Path.GetExtension(input));
             string outputDirectory = Get(state,"FG_OUTPUT_MODE") == "CUSTOM" ? Get(state,"FG_OUTPUT_CUSTOM_DIR") : Path.GetDirectoryName(input);
             captured["FG_OUTPUT_MODE"] = "CUSTOM"; captured["FG_OUTPUT_CUSTOM_DIR"] = outputDirectory;
             // Resolve sidecars against the original source before its temporary name changes.

@@ -595,7 +595,7 @@ namespace FilmGrainStudioPreview
                 if (exitCode == 0 && !cancelRequested && timestampJump != null)
                 {
                     exitCode = -1;
-                    throw new InvalidDataException("AV1 MKV remux rejected: " + timestampJump);
+                    throw new InvalidDataException("MKV mux rejected: " + timestampJump);
                 }
             }
             catch (Exception ex)
@@ -675,8 +675,7 @@ namespace FilmGrainStudioPreview
                 producer.BeginErrorReadLine();
                 if (sourceInfo.RedirectStandardInput)
                 {
-                    var inputInfo = BuildStartInfo(request, stage);
-                    inputInfo.Arguments = stage.PipeInputArguments;
+                    var inputInfo = BuildStartInfo(request, stage, stage.PipeInputArguments);
                     input = new Process { StartInfo = inputInfo };
                     input.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                     { if (e.Data != null) RaiseLog(BridgeLogStream.StandardError, "[HDR pipe input] " + e.Data); };
@@ -725,7 +724,7 @@ namespace FilmGrainStudioPreview
                     throw new IOException("Native pipe stream failed", copyFailure);
                 RaiseLog(BridgeLogStream.System, "[Process] encoder_exit=" + encoder.ExitCode + " producer_exit=" + producer.ExitCode);
                 if (!cancelRequested && encoder.ExitCode == 0 && timestampJump != null)
-                    throw new InvalidDataException("AV1 MKV remux rejected: " + timestampJump);
+                    throw new InvalidDataException("MKV mux rejected: " + timestampJump);
                 return encoder.ExitCode;
             }
             catch (Exception ex)
@@ -988,7 +987,7 @@ namespace FilmGrainStudioPreview
                 try { if (Directory.Exists(directory)) Directory.Delete(directory, false); } catch { }
         }
 
-        private ProcessStartInfo BuildStartInfo(BridgeExecutionRequest request, BridgeExecutionStage stage)
+        private ProcessStartInfo BuildStartInfo(BridgeExecutionRequest request, BridgeExecutionStage stage, string pipeInputArguments = null)
         {
             // Recheck late-prepared stages immediately before Process.Start.
             NativeProcessPolicy.ValidateRequest(request);
@@ -998,8 +997,26 @@ namespace FilmGrainStudioPreview
             NativeProcessPolicy.ValidateTool(toolPath);
             ProcessStartInfo direct = new ProcessStartInfo();
             direct.FileName = toolPath;
-            arguments=PreparePreviewOutput(request,toolPath,arguments);
-            direct.Arguments = HardwareDecodeCore.ApplyArguments(toolPath,arguments ?? "",request.Environment);
+            if (pipeInputArguments == null)
+            {
+                if (stage != null && !string.IsNullOrEmpty(arguments) &&
+                    Path.GetFileName(toolPath).Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    var args = HardwareDecodeCore.SplitArguments(arguments);
+                    string probe = Path.Combine(Path.GetDirectoryName(toolPath), "ffprobe.exe");
+                    if (SharedFrucCore.SeparateMatroskaSubtitleInput(args, delegate(string source) {
+                        return File.Exists(source) && SharedFrucCore.ProbeTimeline(probe, source).HasSubtitles;
+                    }))
+                    {
+                        stage.RejectMatroskaTimestampJump = true;
+                        arguments = SharedFrucCore.JoinArguments(args);
+                        RaiseLog(BridgeLogStream.System, "[MKV] subtitles=independent_demux");
+                    }
+                }
+                arguments=PreparePreviewOutput(request,toolPath,arguments);
+                direct.Arguments = HardwareDecodeCore.ApplyArguments(toolPath,arguments ?? "",request.Environment);
+            }
+            else direct.Arguments = pipeInputArguments;
             direct.UseShellExecute = false;
             direct.CreateNoWindow = true;
             direct.RedirectStandardOutput = true;

@@ -127,7 +127,7 @@ namespace FilmGrainStudioPreview
                 if(string.Equals(info.VideoCodec,"av1",StringComparison.OrdinalIgnoreCase))
                     AttachAv1SourceDecode(request,input);
                 string old=request.OutputFiles[0];
-                string output=Path.Combine(ResolveOutputDirectory(input,state),Path.GetFileNameWithoutExtension(old)+"_GS_"+tag+(percent==100?"":"_GS"+percent.ToString(CultureInfo.InvariantCulture))+Path.GetExtension(old));
+                string output=MediaOutputPath.FromFileName(ResolveOutputDirectory(input,state),Path.GetFileNameWithoutExtension(old)+"_GS_"+tag+(percent==100?"":"_GS"+percent.ToString(CultureInfo.InvariantCulture))+Path.GetExtension(old));
                 if(File.Exists(output))throw new IOException("Output already exists: "+output);
                 // Job directory already isolates tasks; source names must not inflate internal paths.
                 string clean=Path.Combine(job,"video.clean.mkv"),grain=Path.Combine(job,"video.grain.mkv"),strength=Path.Combine(job,"video.strength.mkv");
@@ -371,7 +371,7 @@ namespace FilmGrainStudioPreview
             int pixelPercent = grainEnabled ? PixelGrainStrengthCore.Read(state) : 100;
             string grainFileName = !grainEnabled ? "" : plateMode ? "_FG_" + grainTag + "_STR" + plateStrengthPercent.ToString(CultureInfo.InvariantCulture) : fgsimMode ? "_FG_FGSIM_" + fgsimTag : "_FG_DG" + procStrength.ToString(CultureInfo.InvariantCulture);
             if (grainEnabled && pixelPercent != 100) grainFileName += "_GS" + pixelPercent.ToString(CultureInfo.InvariantCulture);
-            string output = Path.Combine(outDir, Path.GetFileNameWithoutExtension(input) + "_" + (newCpu?Get(state,"FG_MODE"):"X264") + x264Suffix + "_" + (newCpu&&CpuEncoderCore.IsCrf(state)?"CRF"+Get(state,"FG_NVENC_CQ"):bitrate.ToString(CultureInfo.InvariantCulture)+"k") + (high10 ? "_HIGH10" : "") + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + grainFileName + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subSuffix + (filmBorder == null ? "" : filmBorder.FileSuffix) + HardwareDecodeCore.FileSuffix(state) + (mkv ? ".mkv" : ".mp4"));
+            string output = MediaOutputPath.FromFileName(outDir, Path.GetFileNameWithoutExtension(input) + "_" + (newCpu?Get(state,"FG_MODE"):"X264") + x264Suffix + "_" + (newCpu&&CpuEncoderCore.IsCrf(state)?"CRF"+Get(state,"FG_NVENC_CQ"):bitrate.ToString(CultureInfo.InvariantCulture)+"k") + (high10 ? "_HIGH10" : "") + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + grainFileName + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subSuffix + (filmBorder == null ? "" : filmBorder.FileSuffix) + HardwareDecodeCore.FileSuffix(state) + (mkv ? ".mkv" : ".mp4"));
             if (File.Exists(output)) { reason = "native output already exists: " + output; return false; }
 
             string lutCompatPath = "", lutCompatName = "", lutOpacity = "";

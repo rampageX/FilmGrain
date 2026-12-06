@@ -29,6 +29,30 @@ public static class Av1PlateAudit {
         string root=Path.Combine(Path.GetTempPath(),"FGS_AV1Plate & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try {
+            var fit=T("MediaOutputPath").GetMethod("Fit",S);
+            string stem="Source & ( ) ^ % ! \u591a\u8f68 "+new string('x',300);
+            string fitted=(string)fit.Invoke(null,new object[]{root,stem,".mkv"});
+            Must(fitted.Length<=259&&Path.GetDirectoryName(fitted)==root&&fitted.EndsWith(".mkv"),"shared output fits legacy Windows paths");
+            Must(fitted==(string)fit.Invoke(null,new object[]{root,stem,".mkv"})&&
+                fitted!=(string)fit.Invoke(null,new object[]{root,stem+"2",".mkv"}),"long output naming is stable and distinguishes tails");
+            Must((string)fit.Invoke(null,new object[]{root,"short",".mkv"})==Path.Combine(root,"short.mkv"),"short output name stays intact");
+            File.WriteAllText(fitted,"fixture");Must(File.Exists(fitted),"fitted path can be created by .NET");
+
+            var split=T("SharedFrucCore").GetMethod("SeparateMatroskaSubtitleInput",S);
+            var mux=new List<string>{"-copyts","-i","video.ivf","-itsoffset","-0.125","-i","source.mkv",
+                "-map","0:v:0","-map","1:a?","-map","1:s?","-map","1:t?","-map_chapters","1","-c","copy",fitted};
+            Func<string,bool> hasSubtitles=delegate(string path){return path=="source.mkv";};
+            var noSubs=new List<string>(mux);
+            Must(!(bool)split.Invoke(null,new object[]{noSubs,new Func<string,bool>(delegate{return false;})})&&
+                string.Join("|",noSubs.ToArray())==string.Join("|",mux.ToArray()),"no-subtitle mux unchanged");
+            Must((bool)split.Invoke(null,new object[]{mux,hasSubtitles}),"AV1 separates sparse subtitle input");
+            Must(string.Join("|",mux.ToArray()).Contains("-itsoffset|-0.125|-sn|-i|source.mkv|-vn|-an|-dn|-itsoffset|-0.125|-i|source.mkv|")&&
+                mux.Contains("1:a?")&&mux.Contains("1:t?")&&mux.Contains("2:s?")&&mux[mux.IndexOf("-map_chapters")+1]=="1",
+                "subtitle copy retains source timing and other stream indices");
+            var encodeMux=new List<string>{"-i","source.mkv","-i","plate.mov","-filter_complex","[0:v][1:v]overlay[vout]",
+                "-map","[vout]","-map","0:a?","-map","0:s?",fitted};
+            Must((bool)split.Invoke(null,new object[]{encodeMux,hasSubtitles})&&encodeMux.Contains("2:s?")&&
+                encodeMux.Contains("0:a?")&&encodeMux.Contains("[0:v][1:v]overlay[vout]"),"multi-input encode keeps video and plate indices");
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
             using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
                 var cp=new System.CodeDom.Compiler.CompilerParameters();cp.GenerateExecutable=true;cp.GenerateInMemory=false;cp.OutputAssembly=Path.Combine(root,"ffmpeg.exe");

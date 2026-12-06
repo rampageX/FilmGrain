@@ -717,7 +717,7 @@ namespace FilmGrainStudioPreview
                 if ((!h264||g05dGpuLut) && !string.IsNullOrEmpty(lutCompatPath) && !string.IsNullOrEmpty(lutNamingSuffix))
                     lutNamingSuffix += g04cGpu ? "_G" : "_C";
 
-                string output = Path.Combine(outDir, Path.GetFileNameWithoutExtension(input) + (h264?"_H264_NVENC_":"_HEVC_") + speedSuffix + "_" + NvencRateControlCore.FileToken(state,bitrate) + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + grainFileName + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subSuffix + borderSuffix + HardwareDecodeCore.FileSuffix(state) + (mkv ? ".mkv" : ".mp4"));
+                string output = MediaOutputPath.FromFileName(outDir, Path.GetFileNameWithoutExtension(input) + (h264?"_H264_NVENC_":"_HEVC_") + speedSuffix + "_" + NvencRateControlCore.FileToken(state,bitrate) + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + grainFileName + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subSuffix + borderSuffix + HardwareDecodeCore.FileSuffix(state) + (mkv ? ".mkv" : ".mp4"));
                 if (File.Exists(output)) { reason = "native output already exists: " + output; return false; }
 
                 if(g04cGpu){
@@ -1035,7 +1035,7 @@ namespace FilmGrainStudioPreview
 
                 request.ProgressDurationSeconds = durationSeconds > 0.0 ? durationSeconds : 0.0;
 
-                string staging = Path.Combine(outDir, "__FGS_NVENC_" + Guid.NewGuid().ToString("N") + Path.GetExtension(output));
+                string staging = MediaOutputPath.Temporary(outDir, "__FGS_NVENC_", Path.GetExtension(output));
                 request.PreviewFinalStagingPath = staging;
                 request.PostRunCommit = delegate { File.Move(staging, output); };
                 if (hdrPreserve) request.PostRunValidation = delegate { return VerifyHdrOutput(ffprobe, staging, info); };

@@ -219,18 +219,7 @@ namespace FilmGrainStudioPreview
             }
             if (interpolate) fpsSuffix = (NvencInterpolationCore.Enabled(state) ? (Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI")?"_NVAI":"_NVFRUC") : fruc ? "_FRUC" : EchoBackendCore.FilePrefix(state)) + frucRate.Label + (svp && !fruc && !NvencInterpolationCore.Enabled(state) ? SharedSvpCore.BackendFileSuffix(state) : "");
             string outputStem = Path.GetFileNameWithoutExtension(input) + "_AV1_" + speed + "_" + NvencRateControlCore.FileToken(state,bitrate) + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + (grainEnabled ? (plateGrain?"_FG_":"_GS_") + grainTag : "") + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subtitleSuffix + (filmBorder==null?"":filmBorder.FileSuffix) + HardwareDecodeCore.FileSuffix(state);
-            int stemBudget = 259 - Path.Combine(outputDirectory, extension).Length;
-            if (stemBudget < 13) { reason = "AV1 output directory is too long: " + outputDirectory; return false; }
-            if (outputStem.Length > stemBudget)
-            {
-                string suffix;
-                using (var hash = System.Security.Cryptography.SHA256.Create())
-                    suffix = "_" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(outputStem)), 0, 6).Replace("-", "").ToLowerInvariant();
-                int prefixLength = stemBudget - suffix.Length;
-                if (prefixLength > 0 && char.IsHighSurrogate(outputStem[prefixLength - 1])) prefixLength--;
-                outputStem = outputStem.Substring(0, prefixLength) + suffix;
-            }
-            string output = Path.Combine(outputDirectory, outputStem + extension);
+            string output = MediaOutputPath.Fit(outputDirectory, outputStem, extension);
             if (File.Exists(output)) { reason = "native output already exists: " + output; return false; }
 
             string ffmpeg = Path.Combine(ReadConfigValue(appRoot, "FFMPEG_DIR"), "ffmpeg.exe");
@@ -633,7 +622,6 @@ namespace FilmGrainStudioPreview
             bool postScale=grainPercent!=100 && !directTableScale && !directPresetScale;
             string strengthIvf = grainIvf + ".strength.ivf";
             string remuxVideo = metadataGrain ? (postScale ? strengthIvf : grainIvf) : cleanIvf;
-            const string stagingPrefix = "~";
             List<string> remux = new List<string>();
             Add(remux, "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", ivfMatroska ? "-n" : "-y", "-i", remuxVideo, "-i", input,
                 "-map", "0:v:0", "-map", "1:a?");
@@ -649,7 +637,7 @@ namespace FilmGrainStudioPreview
             if (container == "MP4") { Add(remux, "-c:a", "aac", "-b:a", "256k"); Mp4FaststartCore.Add(remux,state); }
             else Add(remux, "-c", "copy");
             string remuxOutput = ivfMatroska
-                ? Path.Combine(outputDirectory, stagingPrefix + Guid.NewGuid().ToString("N").Substring(0, Math.Min(32, stemBudget - stagingPrefix.Length)) + extension)
+                ? MediaOutputPath.Temporary(outputDirectory, "__FGS_AV1_", extension)
                 : output;
             Add(remux, remuxOutput);
             AudioOutputCore.Apply(remux,state,info,container=="MKV",false,false);
@@ -1808,7 +1796,7 @@ namespace FilmGrainStudioPreview
             string selected=NormalizeEncoder(Get(state,"FG_BAKE_ENCODER"));
             string family=IsHevc(selected)?"HEVC_MAIN10":"H264";
             string quality=IsCq(state)?"CQ"+Quality(state,selected):bitrate.ToString(CultureInfo.InvariantCulture)+"k";
-            return Path.Combine(dir,Path.GetFileNameWithoutExtension(input)+"_BAKED_"+selected+(family=="HEVC_MAIN10"?"_Main10":"")+"_"+quality+(Get(state,"FG_BAKE_GPU_DECODE")=="1"?"_NVDEC":"")+".mp4");
+            return MediaOutputPath.FromFileName(dir,Path.GetFileNameWithoutExtension(input)+"_BAKED_"+selected+(family=="HEVC_MAIN10"?"_Main10":"")+"_"+quality+(Get(state,"FG_BAKE_GPU_DECODE")=="1"?"_NVDEC":"")+".mp4");
         }
         internal static bool TryPrepare(string appRoot,string input,MediaProbeInfo info,IDictionary<string,string> state,HardwareCapabilitySnapshot caps,
             out BridgePreparedExecution prepared,out string reason)
@@ -1853,7 +1841,7 @@ namespace FilmGrainStudioPreview
                 if(File.Exists(output))throw new IOException("烘焙输出已存在，不覆盖："+output);
                 string dir=Path.GetDirectoryName(output);Directory.CreateDirectory(dir);
                 // Encode to our own unique file; final rename refuses collisions. Cleanup never owns pre-existing output.
-                string staging=Path.Combine(dir,"__FGS_BAKE_"+Guid.NewGuid().ToString("N")+".mp4");
+                string staging=MediaOutputPath.Temporary(dir,"__FGS_BAKE_",".mp4");
                 var args=BuildArguments(input,staging,encoder,bitrate,state,info,caps,hevcBFrames);
                 int overwrite=args.IndexOf("-y");if(overwrite>=0)args[overwrite]="-n";
                 Stamp(args,"-color_range",info.ColorRange);Stamp(args,"-colorspace",info.ColorSpace);
