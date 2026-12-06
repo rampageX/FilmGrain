@@ -183,7 +183,7 @@ namespace FilmGrainStudioPreview
             if (container != "MP4" && container != "MKV") { reason = "unsupported AV1 container"; return false; }
             string extension = container == "MKV" ? ".mkv" : ".mp4";
             string outputDirectory = ResolveOutputDirectory(input, state);
-            try { Directory.CreateDirectory(outputDirectory); }
+            try { outputDirectory = Path.GetFullPath(outputDirectory); Directory.CreateDirectory(outputDirectory); }
             catch (Exception ex) { reason = "cannot create output directory: " + ex.Message; return false; }
 
             IDictionary<string,string> pictureState=state;
@@ -218,8 +218,19 @@ namespace FilmGrainStudioPreview
                 else if (Math.Abs(outputFps - 24.0) <= 0.03) fpsSuffix = "_24p";
             }
             if (interpolate) fpsSuffix = (NvencInterpolationCore.Enabled(state) ? (Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI")?"_NVAI":"_NVFRUC") : fruc ? "_FRUC" : EchoBackendCore.FilePrefix(state)) + frucRate.Label + (svp && !fruc && !NvencInterpolationCore.Enabled(state) ? SharedSvpCore.BackendFileSuffix(state) : "");
-            string output = Path.Combine(outputDirectory,
-                Path.GetFileNameWithoutExtension(input) + "_AV1_" + speed + "_" + NvencRateControlCore.FileToken(state,bitrate) + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + (grainEnabled ? (plateGrain?"_FG_":"_GS_") + grainTag : "") + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subtitleSuffix + (filmBorder==null?"":filmBorder.FileSuffix) + HardwareDecodeCore.FileSuffix(state) + extension);
+            string outputStem = Path.GetFileNameWithoutExtension(input) + "_AV1_" + speed + "_" + NvencRateControlCore.FileToken(state,bitrate) + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + (grainEnabled ? (plateGrain?"_FG_":"_GS_") + grainTag : "") + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subtitleSuffix + (filmBorder==null?"":filmBorder.FileSuffix) + HardwareDecodeCore.FileSuffix(state);
+            int stemBudget = 259 - Path.Combine(outputDirectory, extension).Length;
+            if (stemBudget < 13) { reason = "AV1 output directory is too long: " + outputDirectory; return false; }
+            if (outputStem.Length > stemBudget)
+            {
+                string suffix;
+                using (var hash = System.Security.Cryptography.SHA256.Create())
+                    suffix = "_" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(outputStem)), 0, 6).Replace("-", "").ToLowerInvariant();
+                int prefixLength = stemBudget - suffix.Length;
+                if (prefixLength > 0 && char.IsHighSurrogate(outputStem[prefixLength - 1])) prefixLength--;
+                outputStem = outputStem.Substring(0, prefixLength) + suffix;
+            }
+            string output = Path.Combine(outputDirectory, outputStem + extension);
             if (File.Exists(output)) { reason = "native output already exists: " + output; return false; }
 
             string ffmpeg = Path.Combine(ReadConfigValue(appRoot, "FFMPEG_DIR"), "ffmpeg.exe");
@@ -625,8 +636,9 @@ namespace FilmGrainStudioPreview
             bool postScale=grainPercent!=100 && !directTableScale && !directPresetScale;
             string strengthIvf = grainIvf + ".strength.ivf";
             string remuxVideo = metadataGrain ? (postScale ? strengthIvf : grainIvf) : cleanIvf;
+            const string stagingPrefix = "~";
             List<string> remux = new List<string>();
-            Add(remux, "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y", "-i", remuxVideo, "-i", input,
+            Add(remux, "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", ivfMatroska ? "-n" : "-y", "-i", remuxVideo, "-i", input,
                 "-map", "0:v:0", "-map", "1:a?");
             if (container == "MKV") Add(remux, "-map", "1:s?", "-map", "1:t?", "-map", "1:d?");
             Add(remux, "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy");
@@ -640,7 +652,7 @@ namespace FilmGrainStudioPreview
             if (container == "MP4") { Add(remux, "-c:a", "aac", "-b:a", "256k"); Mp4FaststartCore.Add(remux,state); }
             else Add(remux, "-c", "copy");
             string remuxOutput = ivfMatroska
-                ? Path.Combine(Path.GetDirectoryName(output) ?? "", "__FGS_AV1_" + Guid.NewGuid().ToString("N") + ".mkv")
+                ? Path.Combine(outputDirectory, stagingPrefix + Guid.NewGuid().ToString("N").Substring(0, Math.Min(32, stemBudget - stagingPrefix.Length)) + extension)
                 : output;
             Add(remux, remuxOutput);
             AudioOutputCore.Apply(remux,state,info,container=="MKV",false,false);
