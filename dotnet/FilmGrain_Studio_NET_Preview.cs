@@ -2014,7 +2014,13 @@ namespace FilmGrainStudioPreview
                 tablePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 30));
 
 #if FGS_COMPACT
-                cmbGrainTable = new ThemeComboBox(); cmbGrainTable.DropDownStyle = ComboBoxStyle.DropDownList; cmbGrainTable.Dock = DockStyle.Fill; cmbGrainTable.Margin = new Padding(4, 3, 3, 3); cmbGrainTable.DropDownWidth = 560;
+                tablePanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                cmbGrainTable = new ThemeComboBox {
+                    DropDownStyle = ComboBoxStyle.DropDownList,
+                    Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                    Margin = new Padding(4, 0, 3, 0),
+                    ThemePopupScrollbars = true
+                };
 #else
                 cmbGrainTable = new ThemeComboBox(); cmbGrainTable.DropDownStyle = ComboBoxStyle.DropDownList; cmbGrainTable.Dock = DockStyle.Fill; cmbGrainTable.Margin = new Padding(4, 5, 3, 5); cmbGrainTable.DropDownWidth = 560;
 #endif
@@ -2067,11 +2073,12 @@ namespace FilmGrainStudioPreview
 
 #if FGS_COMPACT
                 refreshTable.Name="COMPACT_GRAIN_TABLE_REFRESH";
-                tablePanel.Controls.Add(cmbGrainTable, 0, 0); tablePanel.Controls.Add(refreshTable, 1, 0); tablePanel.Controls.Add(chkMatchAv1TableResolution, 2, 0);
-                AlignCompactComboButton(cmbGrainTable,refreshTable,tablePanel);
-#else
-                tablePanel.Controls.Add(cmbGrainTable, 0, 0); tablePanel.Controls.Add(refreshTable, 1, 0); tablePanel.Controls.Add(chkMatchAv1TableResolution, 2, 0);
+                var picker = cmbGrainTable;
+                picker.DropDown += delegate {
+                    picker.DropDownWidth = Math.Max(picker.Width, tablePanel.ClientSize.Width - picker.Left);
+                };
 #endif
+                tablePanel.Controls.Add(cmbGrainTable, 0, 0); tablePanel.Controls.Add(refreshTable, 1, 0); tablePanel.Controls.Add(chkMatchAv1TableResolution, 2, 0);
                 AddLabeledRow(t, 0, "Grain Table", tablePanel);
                 Label note = MutedLabel(!filterAv1TablesByResolution
                     ? UiText("显示全部分辨率；最接近当前视频的颗粒表优先。", "Showing all resolutions; tables closest to the current video are listed first.")
