@@ -2058,7 +2058,9 @@ namespace FilmGrainStudioPreview
                 }
 
 #if FGS_COMPACT
-                Button refreshTable = new ThemeButton(); refreshTable.Text = "↻"; refreshTable.Anchor=AnchorStyles.Left|AnchorStyles.Right; refreshTable.Height=cmbGrainTable.PreferredHeight; refreshTable.Margin = new Padding(0,0,3,0);
+                Button refreshTable = new ThemeButton {
+                    Text = "↻", Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 3, 0)
+                };
 #else
                 Button refreshTable = new ThemeButton(); refreshTable.Text = "↻"; refreshTable.Dock = DockStyle.Fill; refreshTable.Margin = new Padding(0, 4, 0, 4);
 #endif
@@ -2074,6 +2076,17 @@ namespace FilmGrainStudioPreview
 #if FGS_COMPACT
                 refreshTable.Name="COMPACT_GRAIN_TABLE_REFRESH";
                 var picker = cmbGrainTable;
+                EventHandler sizeRefresh = delegate {
+                    int side = picker.Height;
+                    Size square = new Size(side, side);
+                    if (refreshTable.Size != square) refreshTable.Size = square;
+                    int columnWidth = side + refreshTable.Margin.Horizontal;
+                    if (tablePanel.ColumnStyles[1].Width != columnWidth)
+                        tablePanel.ColumnStyles[1].Width = columnWidth;
+                };
+                picker.SizeChanged += sizeRefresh;
+                tablePanel.Layout += delegate { sizeRefresh(null, EventArgs.Empty); };
+                sizeRefresh(null, EventArgs.Empty);
                 picker.DropDown += delegate {
                     picker.DropDownWidth = Math.Max(picker.Width, tablePanel.ClientSize.Width - picker.Left);
                 };
