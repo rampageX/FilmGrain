@@ -86,7 +86,8 @@ for mode in ("cfr","vfr"):
     n,d,pts,packets=probe(clean,mode+"-before")
     assert len(pts)==12 and pts[0]==0 and all(a<b for a,b in zip(pts,pts[1:])),pts
     if mode=="vfr":
-        assert len(set(b-a for a,b in zip(pts,pts[1:])))>2,pts
+        assert pts==[50*i+17*(i%3) for i in range(12)],pts
+        assert len(set(b-a for a,b in zip(pts,pts[1:])))==2,pts
         # Fixture-defined terminal timestamp, not an inferred media duration.
         assert (n,d)==(1,1000)
         end=600
