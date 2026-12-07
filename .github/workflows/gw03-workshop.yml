@@ -9,6 +9,7 @@ on:
       - 'dotnet/build_NET_Preview.bat'
       - 'tests/grain_workshop/GW03*'
       - 'tests/grain_workshop/gw03*'
+      - 'tests/grain_workshop/gw04_svt_route_check.py'
       - '.github/workflows/gw03-workshop.yml'
   workflow_dispatch:
 permissions:
@@ -59,6 +60,19 @@ jobs:
           $script=Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\gw03_core_check.py'
           python $script (Join-Path $out 'core') (Join-Path $out 'GW03Audit.exe') (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe') (Join-Path $env:RUNNER_TEMP 'GW01')
           if($LASTEXITCODE -ne 0){throw 'GW03 actual analysis/preview gate failed'}
+      - uses: actions/download-artifact@v4
+        with:
+          name: GW04_NativeWriter_8c2bcbf9af481736512e148cc2ccc18d4109e710
+          run-id: 47809537305
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/GW04NativeWriter
+      - name: Execute actual shared SVT Workshop route (normal GOP CFR and VFR)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          python tests/grain_workshop/gw04_svt_route_check.py (Join-Path $out 'svt') (Join-Path $out 'GW03Audit.exe') (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe') (Join-Path $env:RUNNER_TEMP 'GW04NativeWriter')
+          if($LASTEXITCODE -ne 0){throw 'Actual SVT Workshop route failed'}
       - name: Verify actual shared UI in both editions
         shell: powershell
         run: |
@@ -92,10 +106,11 @@ jobs:
           foreach($name in @('SvtFgEssential.exe','SvtScdEssential.exe','SHA256SUMS.txt','source-commit.txt','toolchain.txt','options.txt','license-inventory.txt','licenses')){
             Copy-Item -LiteralPath (Join-Path $gw01 $name) -Destination $tools -Recurse
           }
-          Copy-Item -LiteralPath 'tests/grain_workshop/GW03_Test_README.txt' -Destination (Join-Path $overlay 'GW04-A_TEST_README.txt')
-          Copy-Item -LiteralPath (Join-Path $out 'GW04Manual') -Destination (Join-Path $overlay 'GW04_TestMedia') -Recurse
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'GW04NativeWriter') -Destination (Join-Path $tools 'ReferenceWriter') -Recurse
+          Copy-Item -LiteralPath (Join-Path $out 'GW04SvtManual') -Destination (Join-Path $overlay 'GW04_SVT_TestMedia') -Recurse
+          Copy-Item -LiteralPath 'tests/grain_workshop/GW03_Test_README.txt' -Destination (Join-Path $overlay 'GW04-A2_TEST_README.txt')
           $suffix=$env:GITHUB_SHA.Substring(0,12)+'_'+$env:GITHUB_RUN_ID
-          $zip=Join-Path $deliver ('FGS_GW04-A_Test_'+$suffix+'.zip')
+          $zip=Join-Path $deliver ('FGS_GW04-A2_Test_'+$suffix+'.zip')
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [IO.Compression.ZipFile]::CreateFromDirectory($overlay,$zip)
           $source=Join-Path $deliver ('FGS_GW03_Source_'+$suffix+'.zip')

@@ -161,6 +161,79 @@ internal static class WorkshopAudit
         File.WriteAllText(Path.Combine(root,"output-path.txt"),output,new System.Text.UTF8Encoding(false));
         Console.WriteLine("PASS actual Native AV1 direct replacement, staged final verification, target/hash isolation, 50% strength");
     }
+    private static void SvtRoute(string[] args)
+    {
+        string ff=args[2],grav=args[3],source=args[4],table=args[5],root=args[6],mode=args[7];
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+Path.GetDirectoryName(ff)+"\nGRAV1SYNTH="+grav+"\n");
+        var bound=app.GetType("FilmGrainStudioPreview.WorkshopTaskTable",true);
+        var info=Call(core,"Probe",null,ff,source,root,CancellationToken.None);
+        var identity=Field(info,"Identity");
+        var model=Call(core,"Read",null,table);
+        string resource=Path.Combine(root,"SVT & ( ) ^ % ! 中文.fgsw.tbl");
+        Call(bound,"Create",null,resource,mode,model,identity,mode=="restore"?identity:null,CancellationToken.None);
+        string originalHash=(string)Call(core,"Hash",null,resource);
+        var s=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+            {"FG_MODE","SVT"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","AV1_METADATA"},{"FG_AV1_GRAIN_MODE","TABLE"},{"FG_AV1_GRAIN_TABLE",resource},
+            {"FG_AV1_GRAIN_STRENGTH","50"},{"FG_CONTAINER","MKV"},{"FG_GPU_DECODE","0"},{"FG_FPS_MODE","SOURCE"},
+            {"FG_OUTPUT_MODE","CUSTOM"},{"FG_OUTPUT_CUSTOM_DIR",root},{"FG_TEMP_MODE","CUSTOM"},{"FG_TEMP_CUSTOM_DIR",root},
+            {"FG_NVENC_RATE_CONTROL","CQ"},{"FG_NVENC_CQ","40"},{"FG_BITRATE_MODE","MANUAL"},{"FG_BITRATE","1000"},
+            {"FG_CPU_SVT_PRESET","6"},{"FG_CPU_SVT_TUNING","FGS"},{"FG_CPU_SVT_GRAIN_TUNE","OFF"},
+            {"FG_AUDIO_MODE","COPY"},{"FG_AUDIO_BITRATE","256"},{"FG_SVP_INTERPOLATE","0"},{"FG_DEINTERLACE","OFF"},
+            {"FG_FILM_BORDER_MODE","OFF"},{"FG_NO_CROP","1"},{"FG_CINEMATIC_FRAME","0"},{"FG_RESIZE_MODE","OFF"},
+            {"FG_HDR_POLICY","KEEP"},{"FG_FRUC_USE_MAIN_FFMPEG","1"},{"FG_SUBTITLE","0"},{"FG_COLOR_ENABLED","0"}};
+        var prep=app.GetType("FilmGrainStudioPreview.NativeExecutionPreparationCore",true);
+        Func<Dictionary<string,string>,object[]> parameters=state=>new object[]{root,source,info,state,null,false,null,null};
+        foreach(var pair in new[]{new[]{"FG_CONTAINER","MP4"},new[]{"FG_SVP_INTERPOLATE","1"},new[]{"FG_FPS_MODE","AUTO"},
+            new[]{"FG_MODE","AV1"},new[]{"FG_ENCODE_PREVIEW","1"}}){
+            var wrong=new Dictionary<string,string>(s);wrong[pair[0]]=pair[1];
+            var p=parameters(wrong);Check(!(bool)Call(prep,"TryPrepare",null,p),"unsupported SVT route admitted "+pair[0]);
+        }
+        var good=parameters(s);
+        Check((bool)Call(prep,"TryPrepare",null,good),"actual shared SVT prepare failed: "+good[7]);
+        var request=Prop(good[6],"ExecutionRequest");
+        var stages=(IEnumerable)Prop(request,"DirectStages");object apply=null;int encodes=0;
+        foreach(object stage in stages){
+            var list=(IList<string>)Prop(stage,"OriginalArguments");
+            if(list.Contains("libsvtav1")){
+                encodes++;
+                Check(list.Contains("demux")&&list.Contains("passthrough"),"clean encoder lacks exact source clock");
+                Check(!list.Any(x=>x.Contains("pred-struct=1"))&&!list.Contains("-g"),"GOP changed");
+            }
+            if(list.Contains("--reference-clock"))apply=stage;
+        }
+        Check(encodes==1&&apply!=null,"expected one SVT encode and one reference apply");
+        string output=((IList<string>)Prop(request,"OutputFiles"))[0];
+        Check(!File.Exists(output),"unexpected output");
+        var commit=request.GetType().GetProperty("PostRunCommit",Instance);
+        var original=(Action)commit.GetValue(request,null);
+        Check(original!=null,"missing staged publication");
+        // Retain real production clean/mapped artifacts only for CI's independent oracle.
+        commit.SetValue(request,new Action(delegate{
+            var list=(IList<string>)Prop(apply,"OriginalArguments");
+            File.Copy(list[1],Path.Combine(root,"CI_clean.mkv"));
+            File.Copy(list[list.IndexOf("--grain")+1],Path.Combine(root,"CI_mapped.tbl"));
+            original();
+        }),null);
+        var executor=app.GetType("FilmGrainStudioPreview.BridgeExecutionCore",true);
+        using(var owner=(IDisposable)Activator.CreateInstance(executor,true)){
+            Call(executor,"Start",owner,request);
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while((bool)Prop(owner,"IsRunning")||Field(request,"PreviewResult")==null){
+                if(watch.Elapsed.TotalSeconds>240)throw new TimeoutException("actual SVT execution timeout");
+                Thread.Sleep(100);
+            }
+            object result=Field(request,"PreviewResult");
+            Check((int)Prop(result,"ExitCode")==0&&!(bool)Prop(result,"Cancelled")&&Prop(result,"Exception")==null,
+                "actual SVT execution failed: "+Prop(result,"Exception"));
+        }
+        Check(File.Exists(output)&&originalHash==(string)Call(core,"Hash",null,resource),"SVT publication/resource integrity");
+        string outputHash=(string)Call(core,"Hash",null,output);
+        var duplicate=parameters(s);
+        Check(!(bool)Call(prep,"TryPrepare",null,duplicate)&&outputHash==(string)Call(core,"Hash",null,output),"existing SVT output not protected");
+        File.WriteAllText(Path.Combine(root,"output-path.txt"),output,new System.Text.UTF8Encoding(false));
+        Console.WriteLine("PASS actual shared SVT metadata execution, native reference-clock, staged proof and no-overwrite");
+    }
     // Obtain the unmodified production encoder arguments; the discovery
     // fixture must not force all-intra or silently change the user's GOP.
     private static void SvtArgs(string[] args)
@@ -329,7 +402,7 @@ internal static class WorkshopAudit
             core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
             formType=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
             mainType=app.GetType("FilmGrainStudioPreview.MainForm",true);
-            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="visible")Visible(args);else UI(args);
+            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else UI(args);
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}

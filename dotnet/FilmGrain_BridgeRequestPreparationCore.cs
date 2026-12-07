@@ -163,6 +163,9 @@ namespace FilmGrainStudioPreview
             state=EchoBackendCore.NormalizeState(state);
             var timer=System.Diagnostics.Stopwatch.StartNew();
             string previewFlag;state.TryGetValue("FG_ENCODE_PREVIEW",out previewFlag);
+            if(!noReencode&&WorkshopTaskTable.Selected(state)&&previewFlag=="1"){
+                prepared=null;reason="Workshop SVT full-source encoding only; preview encoding is not admitted.";return false;
+            }
             string previewSeconds, previewStart;
             int seconds;
             double start;
