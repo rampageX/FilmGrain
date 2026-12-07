@@ -98,6 +98,69 @@ internal static class WorkshopAudit
         Call(core,"SaveNew",null,mapped,dest,CancellationToken.None);
         Console.WriteLine("PASS actual verified source slice "+first+" -> "+output);
     }
+    private static object Prop(object o,string n){return o.GetType().GetProperty(n,Instance).GetValue(o,null);}
+    private static void CopyRoute(string[] args)
+    {
+        string ff=args[2],grav=args[3],source=args[4],table=args[5],root=args[6],mode=args[7],other=args[8];
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+Path.GetDirectoryName(ff)+"\nGRAV1SYNTH="+grav+"\n");
+        var bound=app.GetType("FilmGrainStudioPreview.WorkshopTaskTable",true);
+        var info=Call(core,"Probe",null,ff,source,root,CancellationToken.None);
+        var identity=Field(info,"Identity");
+        var otherInfo=Call(core,"Probe",null,ff,other,root,CancellationToken.None);
+        var model=Call(core,"Read",null,table);
+        string resource=Path.Combine(root,"workshop & ( ) ^ % ! 中文.fgsw.tbl");
+        bool rejected=false;
+        try{Call(bound,"Create",null,resource,"restore",model,identity,Field(otherInfo,"Identity"),CancellationToken.None);}catch(InvalidDataException){rejected=true;}
+        Check(rejected&&!File.Exists(resource),"restoration accepted unrelated source");
+        // Restore fixture is synthetic source-clock provenance, not a visual restoration claim.
+        Call(bound,"Create",null,resource,mode,model,identity,mode=="restore"?identity:null,CancellationToken.None);
+        string originalHash=(string)Call(core,"Hash",null,resource);
+        rejected=false;try{Call(bound,"Load",null,resource,Field(otherInfo,"Identity"));}catch(InvalidDataException){rejected=true;}
+        Check(rejected,"cross-target task resource accepted");
+        string meta=resource+".meta",hold=meta+".hold";
+        File.Move(meta,hold);
+        rejected=false;try{Call(bound,"Load",null,resource,identity);}catch(InvalidDataException){rejected=true;}
+        File.Move(hold,meta);Check(rejected,"missing metadata fell through");
+        File.AppendAllText(resource,"\n");
+        rejected=false;try{Call(bound,"Load",null,resource,identity);}catch(InvalidDataException){rejected=true;}
+        Check(rejected,"modified resource accepted");
+        File.Delete(resource);File.Delete(meta);
+        Call(bound,"Create",null,resource,mode,model,identity,mode=="restore"?identity:null,CancellationToken.None);
+        Check(originalHash==(string)Call(core,"Hash",null,resource),"resource not stable");
+        var s=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+            {"FG_MODE","AV1"},{"FG_GRAIN_ENABLED","1"},{"FG_AV1_GRAIN_MODE","TABLE"},{"FG_AV1_GRAIN_TABLE",resource},
+            {"FG_AV1_SOURCE_GRAIN_ACTION","ADDED"},{"FG_AV1_GRAIN_STRENGTH","50"},{"FG_CONTAINER","MKV"},
+            {"FG_OUTPUT_MODE","CUSTOM"},{"FG_OUTPUT_CUSTOM_DIR",root},{"FG_TEMP_MODE","CUSTOM"},{"FG_TEMP_CUSTOM_DIR",root},
+            {"FG_AV1_COPY_FAST","true"},{"FG_AV1_COPY_FULL_VERIFY","false"},{"FG_AUDIO_MODE","COPY"}};
+        var prep=app.GetType("FilmGrainStudioPreview.NativeAv1GrainReplaceCore",true);
+        var parameters=new object[]{root,source,info,s,null,null};
+        s["FG_AV1_COPY_FAST"]="false";
+        Check(!(bool)Call(prep,"TryPrepare",null,parameters),"Workshop fell back to IVF");
+        s["FG_AV1_COPY_FAST"]="true";
+        Check((bool)Call(prep,"TryPrepare",null,parameters),"actual copy plan rejected: "+parameters[5]);
+        var request=Prop(parameters[4],"ExecutionRequest");
+        var stages=(IEnumerable)Prop(request,"DirectStages");
+        int count=0;foreach(object stage in stages){count++;string cmd=(string)Prop(stage,"DirectArguments");Check(!cmd.Contains(".ivf"),"workshop direct plan contains IVF");}
+        Check(count==3,"expected apply, mux and verification stages");
+        string output=((IList<string>)Prop(request,"OutputFiles"))[0];
+        Check(!File.Exists(output),"unexpected preexisting output");
+        var executor=app.GetType("FilmGrainStudioPreview.BridgeExecutionCore",true);
+        using(var owner=(IDisposable)Activator.CreateInstance(executor,true)){
+            Call(executor,"Start",owner,request);
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while((bool)Prop(owner,"IsRunning")||Field(request,"PreviewResult")==null){
+                if(watch.Elapsed.TotalSeconds>240)throw new TimeoutException("actual Bridge execution timeout");
+                Thread.Sleep(100);
+            }
+            object result=Field(request,"PreviewResult");
+            Check((int)Prop(result,"ExitCode")==0&&!(bool)Prop(result,"Cancelled")&&Prop(result,"Exception")==null,
+                "actual copy execution failed: "+Prop(result,"Exception"));
+        }
+        Check(File.Exists(output)&&originalHash==(string)Call(core,"Hash",null,resource),"copy output or resource integrity");
+        File.WriteAllText(Path.Combine(root,"output-path.txt"),output,new System.Text.UTF8Encoding(false));
+        Console.WriteLine("PASS actual Native AV1 direct replacement, staged final verification, target/hash isolation, 50% strength");
+    }
     private static void UI(string[] args)
     {
         string root=args[2];Directory.CreateDirectory(root);
@@ -179,7 +242,7 @@ internal static class WorkshopAudit
             core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
             formType=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
             mainType=app.GetType("FilmGrainStudioPreview.MainForm",true);
-            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else UI(args);
+            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else UI(args);
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}

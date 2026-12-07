@@ -14,7 +14,7 @@ using Fgs.GrainWorkshop;
 
 namespace FilmGrainStudioPreview
 {
-    // GW03 candidate only: independent analyzer stream, no production route changes.
+    // Streamed analysis and experimental task-bound parameter-grain resource.
     internal sealed class WorkshopResult
     {
         internal GrainTable Table;
@@ -22,6 +22,186 @@ namespace FilmGrainStudioPreview
         internal string Source;
         internal ulong Start, End;
     }
+    // Task resources use a reserved suffix. Missing/corrupt metadata is a hard
+    // error, never a reason to run the ordinary TABLE/IVF compatibility path.
+    // The table is unscaled; the task strength is applied exactly once.
+    internal sealed class WorkshopTaskTable
+    {
+        internal const string Suffix=".fgsw.tbl";
+        private static readonly Encoding Utf8=new UTF8Encoding(false,true);
+        internal readonly string Mode;
+        internal readonly GrainTable Table;
+        private WorkshopTaskTable(string mode,GrainTable table){Mode=mode;Table=table;}
+        internal static bool IsBound(string path){return !string.IsNullOrEmpty(path)&&path.EndsWith(Suffix,StringComparison.OrdinalIgnoreCase);}
+        private static string Get(IDictionary<string,string> s,string k){string v;return s!=null&&s.TryGetValue(k,out v)?v??"":"";}
+        internal static bool Selected(IDictionary<string,string> s)
+        {return SharedGrainCore.IsEnabled(s)&&Get(s,"FG_AV1_GRAIN_MODE")=="TABLE"&&IsBound(Get(s,"FG_AV1_GRAIN_TABLE"));}
+        private static string Encode(string s){return Convert.ToBase64String(Utf8.GetBytes(s));}
+        private static string Decode(string s){return Utf8.GetString(Convert.FromBase64String(s));}
+        private static bool Same(MediaProbeIdentity a,MediaProbeIdentity b)
+        {return a!=null&&b!=null&&string.Equals(a.Input,b.Input,StringComparison.OrdinalIgnoreCase)&&a.Value==b.Value;}
+        internal static void Create(string path,string mode,GrainTable table,MediaProbeIdentity target,MediaProbeIdentity analysis,CancellationToken token)
+        {
+            if(!IsBound(path)||target==null||(mode!="restore"&&mode!="style"))throw new ArgumentException("Invalid Workshop task resource.");
+            target.RequireCurrent();
+            if(mode=="restore"&&!Same(target,analysis))throw new InvalidDataException("Workshop restoration requires the actual analyzed target; imported tables have no verified source identity.");
+            if(File.Exists(path)||File.Exists(path+".meta"))throw new IOException("Existing Workshop resource is protected.");
+            string meta=path+".meta",temp=meta+".tmp_"+Guid.NewGuid().ToString("N");
+            bool ownsTable=false;
+            try {
+                WorkshopCore.SaveNew(table,path,token);ownsTable=true;
+                string digest=WorkshopCore.Hash(path);
+                using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using(var writer=new StreamWriter(stream,Utf8))
+                    writer.Write("FGS-WORKSHOP-1\n"+mode+"\n"+Encode(target.Input)+"\n"+Encode(target.Value)+"\n"+digest+"\n");
+                token.ThrowIfCancellationRequested();target.RequireCurrent();
+                File.Move(temp,meta);
+            }catch{if(ownsTable)NativeLibraryTools.DeleteTemp(path);throw;}
+            finally{NativeLibraryTools.DeleteTemp(temp);}
+        }
+        internal static WorkshopTaskTable Load(string path,MediaProbeIdentity target)
+        {
+            if(!IsBound(path)||target==null)throw new InvalidDataException("Missing Workshop target identity.");
+            target.RequireCurrent();
+            if(!File.Exists(path+".meta")||new FileInfo(path+".meta").Length>65536)throw new InvalidDataException("Workshop resource metadata missing or invalid.");
+            string[] lines=File.ReadAllLines(path+".meta",Utf8);
+            if(lines.Length!=5||lines[0]!="FGS-WORKSHOP-1"||(lines[1]!="restore"&&lines[1]!="style")||
+                !string.Equals(Decode(lines[2]),target.Input,StringComparison.OrdinalIgnoreCase)||Decode(lines[3])!=target.Value)
+                throw new InvalidDataException("Workshop task resource belongs to a different or changed target.");
+            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            {
+                string digest;
+                using(var sha=SHA256.Create())digest=BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
+                if(digest!=lines[4])throw new InvalidDataException("Workshop task resource hash mismatch.");
+                stream.Position=0;
+                using(var reader=new StreamReader(stream,Utf8,true,65536))return new WorkshopTaskTable(lines[1],GrainTable.Read(reader));
+            }
+        }
+        internal static void RequireCopyAdmission(MediaProbeInfo info,IDictionary<string,string> s)
+        {
+            if(info==null||info.Identity==null||info.IsHdr||info.IsInterlaced||info.VideoStreamCount!=1||
+                info.VideoCodec!="av1"||!string.Equals(Path.GetExtension(info.PathValue),".mkv",StringComparison.OrdinalIgnoreCase)||
+                (info.FormatName??"").IndexOf("matroska",StringComparison.OrdinalIgnoreCase)<0||
+                (info.PixelFormat!="yuv420p"&&info.PixelFormat!="yuv420p10le")||Get(s,"FG_CONTAINER")!="MKV"||
+                Get(s,"FG_ENCODE_PREVIEW")=="1"||Get(s,"FG_AV1_COPY_FAST")=="false")
+                throw new InvalidDataException("Workshop experimental copy requires a full SDR progressive single-video AV1 MKV -> MKV direct route; other routes are not admitted.");
+            decimal start;
+            if(!decimal.TryParse(info.VideoStartTime,NumberStyles.Float,CultureInfo.InvariantCulture,out start)||start!=0)
+                throw new InvalidDataException("Workshop requires a proved zero video origin.");
+            Load(Get(s,"FG_AV1_GRAIN_TABLE"),info.Identity);
+        }
+        internal static bool Admit(MediaProbeInfo info,IDictionary<string,string> s,bool copy,out string reason)
+        {
+            reason="";if(!Selected(s))return true;
+            try {
+                if(!copy)throw new InvalidDataException("Workshop task tables: only the experimental direct AV1 replacement route is wired in this increment; SVT/NVENC are not admitted yet.");
+                RequireCopyAdmission(info,s);return true;
+            }catch(Exception ex){reason=ex.Message;return false;}
+        }
+        private static string Cancellable(Func<bool> cancelled,Func<CancellationToken,string> action)
+        {
+            using(var cts=new CancellationTokenSource())
+            using(var timer=new Timer(delegate(object unused){try{if(cancelled())cts.Cancel();}catch(ObjectDisposedException){}},null,0,100))
+            {
+                if(cancelled())cts.Cancel();
+                string result=action(cts.Token);
+                if(cancelled())throw new OperationCanceledException();
+                return result;
+            }
+        }
+        // Count actual frame headers per packet, not just decoded PTS. Hidden
+        // frames and show_existing_frame are not covered by the current writer
+        // proof and are explicitly rejected, including when packet counts agree.
+        internal static void TraceVisible(string ffmpeg,string path,GrainFrameClock clock,GrainTable expected,string cwd,CancellationToken token)
+        {
+            var boundaries=clock.Boundaries();
+            int count=0,headers=0,show=-1,existing=-1,grain=-1,seed=-1;
+            Exception failure=null;var sync=new object();
+            Action finish=delegate {
+                if(count==0)return;
+                if(count>clock.Pts.Count||headers!=1||show!=1||existing!=0)
+                    throw new InvalidDataException("Workshop hidden/reused/multiple AV1 frame headers at packet "+(count-1));
+                if(expected!=null)
+                {
+                    GrainEvent e=expected.At(boundaries[count-1]);bool enabled=e!=null&&e.Enabled;
+                    if((enabled&&grain!=1)||(!enabled&&grain==1)||(enabled&&seed!=((e.Seed+10956)&65535)))
+                        throw new InvalidDataException("Workshop grain enable/seed mismatch at packet "+(count-1));
+                }
+            };
+            int code=NativeLibraryTools.RunProcess(ffmpeg,new[]{"-hide_banner","-nostdin","-nostats","-loglevel","info","-copyts","-i",path,"-map","0:v:0","-c","copy","-bsf:v","trace_headers","-f","null","-"},cwd,token,line=>{
+                lock(sync)
+                {
+                    if(failure!=null)return;
+                    int tag=line.IndexOf("[trace_headers @",StringComparison.Ordinal);
+                    if(tag<0)return;
+                    try{
+                        string body=line.Substring(line.IndexOf(']',tag)+1).Trim();
+                        if(body.StartsWith("Packet:",StringComparison.Ordinal)){finish();count++;headers=0;show=existing=grain=seed=-1;return;}
+                        if(count==0)return;
+                        if(body=="Frame Header"){headers++;return;}
+                        if(body.IndexOf("show_frame",StringComparison.Ordinal)<0&&body.IndexOf("show_existing_frame",StringComparison.Ordinal)<0&&
+                           body.IndexOf("apply_grain",StringComparison.Ordinal)<0&&body.IndexOf("grain_seed",StringComparison.Ordinal)<0)return;
+                        var m=Regex.Match(body,@"^\d+\s+(show_frame|show_existing_frame|apply_grain|grain_seed)\s+[01]+\s+=\s+(\d+)\s*$");
+                        if(!m.Success)return;
+                        int value=int.Parse(m.Groups[2].Value,CultureInfo.InvariantCulture);
+                        switch(m.Groups[1].Value){
+                            case "show_frame":show=value;break;
+                            case "show_existing_frame":existing=value;break;
+                            case "apply_grain":grain=value;break;
+                            case "grain_seed":seed=value;break;
+                        }
+                    }catch(Exception ex){failure=ex;}
+                }
+            });
+            if(failure!=null)throw failure;
+            if(code!=0)throw new IOException("Workshop trace_headers failed: "+code);
+            finish();
+            if(count!=clock.Pts.Count)throw new InvalidDataException("Workshop trace packet/frame count mismatch.");
+        }
+        private static void EqualFullClock(GrainFrameClock source,GrainFrameClock output)
+        {
+            if(source.Pts.Count!=output.Pts.Count)throw new InvalidDataException("Workshop full frame count mismatch.");
+            source.ProveSlice(output,0);
+        }
+        internal static void AttachCopy(BridgeExecutionRequest request,BridgeExecutionStage apply,BridgeExecutionStage verify,
+            IList<string> args,string input,string stageOutput,MediaProbeInfo info,IDictionary<string,string> s)
+        {
+            string resource=Get(s,"FG_AV1_GRAIN_TABLE"),mappedPath=Path.Combine(request.WorkingDirectory,"__FGS_GW_MAP_"+Guid.NewGuid().ToString("N")+".tbl");
+            request.TemporaryFiles.Add(mappedPath);
+            GrainFrameClock clock=null;GrainTable mapped=null;
+            int percent=Av1GrainStrengthCore.Read(s);
+            var previous=apply.PrepareWithCancellation;
+            apply.PrepareWithCancellation=delegate(Func<bool> cancelled){
+                string notice=previous==null?"":previous(cancelled);
+                return notice+Cancellable(cancelled,token=>{
+                    var bound=Load(resource,info.Identity);
+                    clock=WorkshopCore.ProbeFrameClock(request.ToolPath,input,true,request.WorkingDirectory,token);
+                    TraceVisible(request.ToolPath,input,clock,null,request.WorkingDirectory,token);
+                    mapped=(bound.Mode=="restore"?bound.Table.MapVerifiedSourceSlice(clock,clock,0):bound.Table.MapStyleClock(clock,0)).Scale(percent);
+                    bool active=false;foreach(GrainEvent e in mapped.Events)if(e.Enabled){active=true;break;}
+                    if(!active)throw new InvalidDataException("Workshop mapped table has no active model in the target.");
+                    WorkshopCore.SaveNew(mapped,mappedPath,token);
+                    int index=args.IndexOf("--grain");if(index<0||args[index+1]!=resource)throw new InvalidDataException("Workshop grain argument boundary changed.");
+                    args[index+1]=mappedPath;
+                    apply.OriginalArguments=new List<string>(args);apply.DirectArguments=SharedFrucCore.JoinArguments(args);
+                    return "[Workshop] "+bound.Mode+"; actual packet/frame clock and visible headers proved; "+clock.Pts.Count+" frames; strength "+percent+"% applied once.";
+                });
+            };
+            verify.PrepareWithCancellation=delegate(Func<bool> cancelled){return Cancellable(cancelled,token=>{
+                if(clock==null||mapped==null)throw new InvalidDataException("Workshop mapped table is not prepared.");
+                var actual=WorkshopCore.ProbeFrameClock(request.ToolPath,stageOutput,true,request.WorkingDirectory,token);
+                EqualFullClock(clock,actual);
+                TraceVisible(request.ToolPath,stageOutput,actual,mapped,request.WorkingDirectory,token);
+                var output=WorkshopCore.Probe(request.ToolPath,stageOutput,request.WorkingDirectory,token);
+                if(output.Width!=info.Width||output.Height!=info.Height||output.PixelFormat!=info.PixelFormat||
+                   output.ColorRange!=info.ColorRange||output.ColorSpace!=info.ColorSpace||output.ColorPrimaries!=info.ColorPrimaries||output.ColorTransfer!=info.ColorTransfer)
+                    throw new InvalidDataException("Workshop output format or color signal changed.");
+                info.Identity.RequireCurrent();
+                return "[Workshop] final staged MKV exact PTS, terminal duration, visible headers, grain enable/seed and format verified before publication.";
+            });};
+        }
+    }
+
     internal static class WorkshopCore
     {
         internal const string FgHash="56df534a0be76994e31322dc7f20389b369245418f237064b155f36500f032bc";

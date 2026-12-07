@@ -30,10 +30,12 @@ namespace FilmGrainStudioPreview
             List<string> grainArgs = new List<string>();
             string grainTag;
             if (!TryBuildGrainArgs(mode, state, grainArgs, out grainTag, out reason)) return false;
+            bool workshop=WorkshopTaskTable.Selected(state);
+            if(workshop)try{WorkshopTaskTable.RequireCopyAdmission(info,state);}catch(Exception ex){reason=ex.Message;return false;}
             int grainPercent = Av1GrainStrengthCore.Read(state);
-            bool directTableScale=mode=="TABLE" && grainPercent!=100;
+            bool directTableScale=mode=="TABLE" && grainPercent!=100 && !workshop;
             bool directPresetScale=mode=="PRESET" && grainPercent!=100;
-            bool postScale=grainPercent!=100 && !directTableScale && !directPresetScale;
+            bool postScale=grainPercent!=100 && !directTableScale && !directPresetScale && !workshop;
             if (grainPercent != 100) grainTag += "_GS" + grainPercent.ToString(CultureInfo.InvariantCulture);
             bool mkv = Eq(state, "FG_CONTAINER", "MKV");
             if (!mkv && !Eq(state, "FG_CONTAINER", "MP4")) { reason = "unsupported AV1 no-reencode container"; return false; }
@@ -61,7 +63,8 @@ namespace FilmGrainStudioPreview
             if(!state.TryGetValue("FG_AV1_COPY_FAST",out fastOption))fastOption=ReadConfigValue(appRoot,"AV1_COPY_FAST");
             if(!state.TryGetValue("FG_AV1_COPY_FULL_VERIFY",out verifyOption))verifyOption=ReadConfigValue(appRoot,"AV1_COPY_FULL_VERIFY");
             bool fastEnabled = !string.Equals(fastOption, "false", StringComparison.OrdinalIgnoreCase);
-            bool fast = fastEnabled && eligible;
+            if(workshop&&!fastEnabled){reason="Workshop requires the direct container path; compatibility/IVF is not permitted.";return false;}
+            bool fast = workshop || (fastEnabled && eligible);
             if (!fastEnabled) directReason = "你已关闭快速处理，按原来的方式运行 / automatic fast path disabled";
             string ffprobe = Path.Combine(Path.GetDirectoryName(ffmpeg), "ffprobe.exe");
             string isoCacheKey = mode == "ISO" ? BuildIsoCacheKey(input, ffmpeg, ffprobe, info) : "";
@@ -74,6 +77,7 @@ namespace FilmGrainStudioPreview
             string grainIvf = Path.Combine(tempRoot, job + (fast ? ((info.FormatName ?? "").IndexOf("mov", StringComparison.OrdinalIgnoreCase) >= 0 ? "_grain.mp4" : "_grain.mkv") : "_grain.ivf"));
             string verifyTable = Path.Combine(tempRoot, job + "_verify.txt");
             string strengthOutput = Path.Combine(tempRoot,job + "_strength" + Path.GetExtension(grainIvf));
+            string muxOutput=workshop?Path.Combine(outputDirectory,job+".pending.mkv"):output;
 
             List<string> extract = new List<string> { "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y", "-i", input, "-map", "0:v:0", "-c:v", "copy", "-f", "ivf", baseIvf };
             List<string> apply = new List<string> { "apply", fast ? input : baseIvf, "-o", grainIvf };
@@ -85,10 +89,11 @@ namespace FilmGrainStudioPreview
             remux.AddRange(new string[] { "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy" });
             if (mkv) remux.AddRange(new string[] { "-c", "copy" });
             else { remux.AddRange(new string[] { "-c:a", "aac", "-b:a", "256k" }); Mp4FaststartCore.Add(remux,state); }
-            remux.Add(output);
+            if(workshop)remux.InsertRange(1,new[]{"-copyts","-avoid_negative_ts","disabled"});
+            remux.Add(muxOutput);
             AudioOutputCore.Apply(remux,state,info,mkv,false,false);
 
-            List<string> inspect = new List<string> { "inspect", output, "-o", verifyTable, "-y" };
+            List<string> inspect = new List<string> { "inspect", muxOutput, "-o", verifyTable, "-y" };
             double duration = ParseDuration(info.Duration);
             BridgeExecutionRequest request = new BridgeExecutionRequest();
             request.ToolPath = ffmpeg;
@@ -98,10 +103,15 @@ namespace FilmGrainStudioPreview
             request.DirectProcess = true;
             request.OutputFiles = new List<string> { output };
             request.TemporaryFiles = new List<string> { baseIvf, grainIvf, verifyTable };
+            if(workshop){
+                request.PreviewFinalStagingPath=muxOutput;
+                request.TemporaryFiles.Add(muxOutput);
+                request.PostRunCommit=delegate{File.Move(muxOutput,output);};
+            }
             if (isoGuard) request.TemporaryFiles.Add(Path.Combine(tempRoot, job + "_grain.ivf"));
             request.LogStageTimings = true;
             request.ProgressDurationSeconds = duration;
-            bool fullVerify = mode == "TABLE" && !IsStaticTable(info, state) || string.Equals(verifyOption, "true", StringComparison.OrdinalIgnoreCase);
+            bool fullVerify = workshop || mode == "TABLE" && !IsStaticTable(info, state) || string.Equals(verifyOption, "true", StringComparison.OrdinalIgnoreCase);
             request.ExecutionNotice = isoGuard ? "[AV1 Copy] ISO: 核对原 IVF 色彩条件后选择处理路径 / verifying original IVF color context"
                 : fast ? (cachedIso ? "[AV1 Copy] fast: ISO 已核对的色彩条件仍有效，省略重复核对 / cached ISO context valid; direct input" : "[AV1 Copy] fast: direct container input; identical grain arguments; original stream mapping retained.")
                 : "[AV1 Copy] compatibility: " + directReason + ". 保留原处理流程 / using original processing route.";
@@ -125,7 +135,11 @@ namespace FilmGrainStudioPreview
             request.DirectStages.Add(applyStage);
             if (postScale) foreach (var stage in Av1GrainStrengthCore.Stages(grav1synth,tempRoot,delegate { return grainIvf; },strengthOutput,grainPercent,request.TemporaryFiles)) request.DirectStages.Add(stage);
             request.DirectStages.Add(remuxStage);
-            if (fullVerify) request.DirectStages.Add(Stage(grav1synth, tempRoot, inspect, duration, ++step, total, "完整检查输出 AV1 颗粒元数据"));
+            if (fullVerify) {
+                var verify=Stage(grav1synth, tempRoot, inspect, duration, ++step, total, "完整检查输出 AV1 颗粒元数据");
+                if(workshop)WorkshopTaskTable.AttachCopy(request,applyStage,verify,apply,input,muxOutput,info,state);
+                request.DirectStages.Add(verify);
+            }
             if (isoGuard)
             {
                 fullExtract.ShouldRun = delegate { return !fast; };
@@ -154,7 +168,7 @@ namespace FilmGrainStudioPreview
             }
             request.PostRunValidation = delegate
             {
-                if (!File.Exists(output) || new FileInfo(output).Length == 0) return "AV1 output is missing or empty.";
+                if (!File.Exists(muxOutput) || new FileInfo(muxOutput).Length == 0) return "AV1 output is missing or empty.";
                 if (fullVerify)
                 {
                     if (!File.Exists(verifyTable) || new FileInfo(verifyTable).Length == 0) return "Output grain table is missing.";

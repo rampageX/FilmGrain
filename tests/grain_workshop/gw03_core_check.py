@@ -144,6 +144,52 @@ for mode in ("cfr","vfr"):
         matches=[i for i in range(len(base)-len(actual)+1) if base[i:i+len(actual)]==actual]
         assert len(actual)==16 and len(matches)==1 and matches[0]>0,"actual nonzero keyframe slice packet identity"
         clock_case(coded,clip,static,"cfr-slice",matches[0])
+    # Exercise the actual NativeAv1GrainReplaceCore + BridgeExecutionCore,
+    # not a standalone grav1synth command. The bound table is unscaled.
+    task=special/(mode+"-production")
+    run([driver,"copy",app,ff,grav,coded,table,task,"style",src],mode+"-production.log")
+    final=pathlib.Path((task/"output-path.txt").read_text(encoding="utf-8"))
+    op,oe=clock_probe(final,mode+"-production-final")
+    cp,ce=clock_probe(coded,mode+"-production-base")
+    assert (op,oe)==(cp,ce),mode
+    run([ff,"-v","error","-i",final,"-map","0:v:0","-f","null","-"],mode+"-production-decode.log")
+    # Independent bitstream luma check against source table, with one and only
+    # one integer 50% scale. Disabled and uncovered times remain distinct in
+    # the resource and both must be disabled in the output stream.
+    import re
+    entries=[]
+    for line in table.read_text(encoding="ascii").splitlines():
+        if line.startswith("E "):
+            a,b,en,seed,update=map(int,line.split()[1:])
+            entries.append({"a":a,"b":b,"enabled":bool(en),"seed":seed,"curve":[]})
+        elif line.strip().startswith("sY "):
+            entries[-1]["curve"]=list(map(int,line.split()[2:]))
+    trace=run([ff,"-hide_banner","-nostats","-i",final,"-map","0:v:0","-c","copy","-bsf:v","trace_headers","-f","null","-"],mode+"-production.trace.log").decode(errors="replace")
+    frames=[]
+    for line in trace.splitlines():
+        if "[trace_headers @" not in line:continue
+        if "Packet:" in line:frames.append({})
+        elif frames:
+            m=re.search(r"\]\s+\d+\s+(\w+(?:\[\d+\])?)\s+[01]+\s+=\s+(-?\d+)\s*$",line)
+            if m:frames[-1][m.group(1)]=int(m.group(2))
+    assert len(frames)==len(cp),mode
+    active=0
+    for pts,fields in zip(cp,frames):
+        tick=-(-pts.numerator*10000000//pts.denominator)
+        ev=next((e for e in entries if e["a"]<=tick<e["b"]),None)
+        en=bool(ev and ev["enabled"])
+        assert fields.get("apply_grain",0)==int(en),(mode,tick,fields,ev)
+        if en:
+            active+=1
+            assert fields["grain_seed"]==(ev["seed"]+10956)&65535,(mode,tick)
+            curve=ev["curve"]
+            assert fields["num_y_points"]==len(curve)//2
+            for i in range(len(curve)//2):
+                assert fields["point_y_value["+str(i)+"]"]==curve[2*i]
+                assert fields["point_y_scaling["+str(i)+"]"]==(curve[2*i+1]*50+50)//100
+    assert active>0,(mode,"no active output")
+    print("PASS actual production copy",mode,"active",active,"of",len(frames),"exact PTS and one strength scale")
+    final.unlink()
     for file in (coded,grained,ivf,src):file.unlink()
     if mode=="cfr":clip.unlink()
 (root/"clock-report.json").write_text(json.dumps(clock_report,indent=2),encoding="utf-8")
