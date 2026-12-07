@@ -1,0 +1,23 @@
+use av1_grain::parse_grain_table;
+use std::{fs, path::Path};
+
+fn check(root: &Path, name: &str, expected: &[(u64,u64,u16)], scaled: bool) {
+    let text = fs::read_to_string(root.join(name)).expect("read exported table");
+    let segments = parse_grain_table(&text).expect("parse exported table");
+    assert_eq!(segments.len(),expected.len(),"segment count: {name}");
+    for (s,e) in segments.iter().zip(expected) {
+        assert_eq!((s.start_time,s.end_time,s.random_seed),*e,"interval or seed: {name}");
+        assert_eq!(s.scaling_points_y.as_slice(),if scaled { &[[0,6],[255,128]] } else { &[[0,11],[255,255]] });
+        assert_eq!(s.ar_coeff_lag,0);
+        assert_eq!(s.scaling_shift,8);
+    }
+    println!("PASS consumer {name}: {} active segments",segments.len());
+}
+
+fn main() {
+    let root=std::env::args_os().nth(1).expect("fixture directory");
+    let root=Path::new(&root);
+    check(root,"consumer.tbl",&[(0,10,11),(20,30,12)],true);
+    check(root,"consumer-loop.tbl",&[(0,10,11),(20,30,12),(30,40,11),(50,60,12),(60,65,11)],false);
+    check(root,"consumer-static.tbl",&[(0,u64::MAX,1)],false);
+}

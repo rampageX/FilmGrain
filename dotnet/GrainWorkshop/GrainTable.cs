@@ -161,6 +161,24 @@ namespace Fgs.GrainWorkshop
                 if (e.Update) e.Model.Write(writer);
             }
         }
+        // av1-grain 0.4.2 (grav1synth dependency) requires a full parameter
+        // body for every active interval, irrespective of the update flag.
+        // Its parser drops disabled events. Emit them explicitly, without a body,
+        // and never widen a range or manufacture coverage to work around that.
+        internal void WriteForGrav1synth(TextWriter writer)
+        {
+            writer.Write("filmgrn1\n");
+            bool nonempty = false;
+            foreach (GrainEvent e in events)
+            {
+                if (e.Start == e.End) continue;
+                nonempty = true;
+                writer.Write(string.Format(CultureInfo.InvariantCulture, "E {0} {1} {2} {3} {4}\n",
+                    e.Start,e.End,e.Enabled ? 1 : 0,e.Seed,e.Enabled ? 1 : 0));
+                if (e.Enabled) e.Model.Write(writer);
+            }
+            if (!nonempty) throw new InvalidDataException("No nonempty intervals for export.");
+        }
         internal GrainEvent At(ulong tick)
         {
             int low = 0, high = events.Count - 1;

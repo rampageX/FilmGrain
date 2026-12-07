@@ -23,9 +23,18 @@ jobs:
           ('Commit=' + $env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
           & $csc /nologo /target:exe /platform:x64 /optimize+ "/out:$exe" $core $test 2>&1 | Tee-Object -FilePath (Join-Path $out 'compile.log')
           if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
-          & $exe (Join-Path $env:GITHUB_WORKSPACE '_AV1_Grain_Tables') | Tee-Object -FilePath (Join-Path $out 'contract.log')
+          & $exe (Join-Path $env:GITHUB_WORKSPACE '_AV1_Grain_Tables') $out | Tee-Object -FilePath (Join-Path $out 'contract.log')
           if ($LASTEXITCODE -ne 0) { throw 'Contract failed' }
           (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash | Add-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
+      - name: Verify exported tables with av1-grain 0.4.2
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'GW02'
+          $manifest = Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\consumer\Cargo.toml'
+          cargo run --manifest-path $manifest --release -- $out | Tee-Object -FilePath (Join-Path $out 'consumer.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Consumer parser gate failed' }
+          Copy-Item -LiteralPath (Join-Path (Split-Path $manifest) 'Cargo.lock') -Destination $out
       - uses: actions/upload-artifact@v4
         if: always()
         with:

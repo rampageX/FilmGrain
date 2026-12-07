@@ -41,6 +41,13 @@ internal static class Contract
         Reject(()=>Parse("filmgrn1\nE 0 1 1 1 1\n"+Model.Replace("cCr 0\n","")));
         var forever=Parse("filmgrn1\nE 0 18446744073709551615 1 1 1\n"+Model);
         Check(forever.At(ulong.MaxValue-1)!=null && forever.At(ulong.MaxValue)==null,"unsigned sentinel");
+        // Independently verify the exact consumer parser in the Rust CI step.
+        using (var writer = new StreamWriter(Path.Combine(args[1],"consumer.tbl"),false,new System.Text.UTF8Encoding(false)))
+            t.Scale(50).WriteForGrav1synth(writer);
+        using (var writer = new StreamWriter(Path.Combine(args[1],"consumer-loop.tbl"),false,new System.Text.UTF8Encoding(false)))
+            loop.WriteForGrav1synth(writer);
+        using (var writer = new StreamWriter(Path.Combine(args[1],"consumer-static.tbl"),false,new System.Text.UTF8Encoding(false)))
+            forever.WriteForGrav1synth(writer);
         Console.WriteLine("PASS synthetic contracts");
         int count=0;
         foreach(string path in Directory.GetFiles(args[0],"*.txt",SearchOption.AllDirectories))
