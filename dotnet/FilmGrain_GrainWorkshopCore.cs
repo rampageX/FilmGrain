@@ -102,7 +102,7 @@ namespace FilmGrainStudioPreview
             internal int Num,Den,FpsNum,FpsDen,Frames;
             internal readonly List<long> Pts=new List<long>();
             internal long LastDuration;
-            internal Exception Error;
+            internal volatile Exception Error;
             internal void Line(string line)
             {
                 if(Error!=null)return;
@@ -310,6 +310,7 @@ namespace FilmGrainStudioPreview
         {
             foreach(var pair in new[]{new[]{"-color_primaries",media.ColorPrimaries},new[]{"-color_trc",media.ColorTransfer},new[]{"-colorspace",media.ColorSpace}})
                 if(!Unknown(pair[1]))args.AddRange(pair);
+                else if(!media.IsHdr)args.AddRange(new[]{pair[0],"bt709"});
             args.AddRange(new[]{"-color_range",Range(media)});
         }
         // Render a clean AV1 base exactly once; compare identical frame with decoder grain off/on.
@@ -335,14 +336,19 @@ namespace FilmGrainStudioPreview
             else
             {
                 media=Probe(ffmpeg,target,work,token);Check420(media);
-                args.AddRange(new[]{"-ss",Seconds(targetTick),"-noautorotate","-i",target});
+                args.AddRange(new[]{"-ss",Seconds(targetTick),"-noautorotate"});
+                if(string.Equals(media.VideoCodec,"av1",StringComparison.OrdinalIgnoreCase))
+                    args.AddRange(new[]{"-c:v","libdav1d","-filmgrain","0"});
+                args.AddRange(new[]{"-i",target});
             }
             if(media.IsHdr&&(!string.Equals(media.ColorPrimaries,"bt2020",StringComparison.Ordinal)||!string.Equals(media.ColorSpace,"bt2020nc",StringComparison.Ordinal)))
                 throw new InvalidDataException("HDR preview requires an explicit BT.2020 nonconstant-luminance signal; no guessed HDR transform.");
             string baseIvf=Path.Combine(work,"base.ivf"),grain=Path.Combine(work,"grain.ivf");
-            args.AddRange(new[]{"-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf","setpts=PTS-STARTPTS",
-                "-c:v","libaom-av1","-cpu-used","8","-g","1","-lag-in-frames","0","-crf","0","-b:v","0",
-                "-pix_fmt",media.PixelFormat.IndexOf("10",StringComparison.Ordinal)>=0?"yuv420p10le":"yuv420p"});
+            string pixel=media.PixelFormat.IndexOf("10",StringComparison.Ordinal)>=0?"yuv420p10le":"yuv420p";
+            string range=Range(media)=="pc"?"full":"limited";
+            args.AddRange(new[]{"-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",
+                "scale=in_range="+range+":out_range="+range+",format="+pixel+",setpts=PTS-STARTPTS",
+                "-c:v","libaom-av1","-cpu-used","8","-g","1","-lag-in-frames","0","-crf","0","-b:v","0","-pix_fmt",pixel});
             ColorArgs(args,media);args.AddRange(new[]{"-f","ivf",baseIvf});
             log("[GW] Render one shared AV1 preview frame (CPU)");
             Run(ffmpeg,args,work,token,log);

@@ -1,0 +1,113 @@
+name: FGS GW03 Workshop Windows candidate
+on:
+  push:
+    branches: [test/grain-workshop-gw02]
+    paths:
+      - 'dotnet/FilmGrain_GrainWorkshop*.cs'
+      - 'dotnet/GrainWorkshop/**'
+      - 'dotnet/FilmGrain_Studio_NET_Preview.cs'
+      - 'dotnet/build_NET_Preview.bat'
+      - 'tests/grain_workshop/GW03*'
+      - 'tests/grain_workshop/gw03*'
+      - '.github/workflows/gw03-workshop.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  workshop:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GW01-minimal-47656077711-1
+          run-id: 47656077711
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/GW01
+      - name: Verify fixed prototype analyzer artifacts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $tools=Join-Path $env:RUNNER_TEMP 'GW01'
+          $expected=@{'SvtFgEssential.exe'='56df534a0be76994e31322dc7f20389b369245418f237064b155f36500f032bc';'SvtScdEssential.exe'='11135ef5a34bc0f3d30f9f87b2a85e2d72bccc3c2201f588992afc886f726806'}
+          foreach($name in $expected.Keys){if((Get-FileHash -LiteralPath (Join-Path $tools $name) -Algorithm SHA256).Hash -ne $expected[$name]){throw ('Analyzer mismatch: '+$name)}}
+      - name: Build actual Classic and Compact Framework entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          [void](New-Item -ItemType Directory -Path $out -Force)
+          & .\dotnet\build_NET_Preview.bat both 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log')
+          if($LASTEXITCODE -ne 0){throw 'Dual UI build failed'}
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path $env:GITHUB_WORKSPACE $name
+            if(-not (Test-Path -LiteralPath $exe -PathType Leaf)){throw ('Missing '+$name)}
+            (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash+'  '+$name | Add-Content -LiteralPath (Join-Path $out 'EXECUTABLES_SHA256.txt') -Encoding ascii
+          }
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $audit=Join-Path $out 'GW03Audit.exe'
+          $src=Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\GW03Audit.cs'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$audit" $src
+          if($LASTEXITCODE -ne 0){throw 'GW03 audit build failed'}
+      - name: Verify actual stream core and decoded PTS
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          $script=Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\gw03_core_check.py'
+          python $script (Join-Path $out 'core') (Join-Path $out 'GW03Audit.exe') (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe') (Join-Path $env:RUNNER_TEMP 'GW01')
+          if($LASTEXITCODE -ne 0){throw 'GW03 actual analysis/preview gate failed'}
+      - name: Verify actual shared UI in both editions
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $edition=[IO.Path]::GetFileNameWithoutExtension($name)
+            $exe=Join-Path $env:GITHUB_WORKSPACE $name
+            $dir=Join-Path $out $edition
+            [void](New-Item -ItemType Directory -Path $dir -Force)
+            & (Join-Path $out 'GW03Audit.exe') ui $exe $dir 2>&1 | Tee-Object -FilePath (Join-Path $dir 'ui.log')
+            if($LASTEXITCODE -ne 0){throw ('GW03 UI failed: '+$name)}
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if($LASTEXITCODE -ne 0){throw ('Existing UI regression failed: '+$name)}
+          }
+      - name: Assemble experimental overlay and source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          $deliver=Join-Path $env:RUNNER_TEMP 'GW03Delivery'
+          $overlay=Join-Path $env:RUNNER_TEMP 'GW03Overlay'
+          $tools=Join-Path $overlay 'GrainWorkshop_TestTools'
+          [void](New-Item -ItemType Directory -Path $deliver,$overlay,$tools -Force)
+          Copy-Item -LiteralPath 'FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe' -Destination $overlay
+          $gw01=Join-Path $env:RUNNER_TEMP 'GW01'
+          foreach($name in @('SvtFgEssential.exe','SvtScdEssential.exe','SHA256SUMS.txt','source-commit.txt','toolchain.txt','options.txt','license-inventory.txt','licenses')){
+            Copy-Item -LiteralPath (Join-Path $gw01 $name) -Destination $tools -Recurse
+          }
+          Copy-Item -LiteralPath 'tests/grain_workshop/GW03_Test_README.txt' -Destination (Join-Path $overlay 'GW03_TEST_README.txt')
+          $suffix=$env:GITHUB_SHA.Substring(0,12)+'_'+$env:GITHUB_RUN_ID
+          $zip=Join-Path $deliver ('FGS_GW03_Test_'+$suffix+'.zip')
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory($overlay,$zip)
+          $source=Join-Path $deliver ('FGS_GW03_Source_'+$suffix+'.zip')
+          git archive --format=zip "--output=$source" HEAD
+          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
+          @('Commit='+$env:GITHUB_SHA,'OverlaySHA256='+(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash,'SourceSHA256='+(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding ascii
+          Copy-Item -LiteralPath (Join-Path $out 'EXECUTABLES_SHA256.txt') -Destination $deliver
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_GW03_Candidate_${{ github.sha }}
+          path: ${{ runner.temp }}/GW03Delivery/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_GW03_Evidence_${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/GW03Evidence/
+            dotnet/BuildTools/UiAudit/
+          if-no-files-found: warn

@@ -115,6 +115,8 @@ namespace FilmGrainStudioPreview
             Name="GRAIN_WORKSHOP";AutoScaleMode=AutoScaleMode.Dpi;
             Size=new Size(1200,780);MinimumSize=new Size(1000,700);StartPosition=FormStartPosition.CenterParent;
             RestoreSize();
+            Rectangle screen=Screen.FromPoint(Cursor.Position).WorkingArea;
+            Size=new Size(Math.Max(MinimumSize.Width,Math.Min(Size.Width,screen.Width)),Math.Max(MinimumSize.Height,Math.Min(Size.Height,screen.Height)));
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(10),ColumnCount=2,RowCount=3};
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,37));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,63));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
@@ -192,7 +194,7 @@ namespace FilmGrainStudioPreview
             targetTime.TextChanged+=delegate{ClearPictures();};strength.ValueChanged+=delegate{strengthValue.Text=strength.Value+"%";ClearPictures();};
             actualSize.CheckedChanged+=delegate{clean.SizeMode=grain.SizeMode=actualSize.Checked?PictureBoxSizeMode.CenterImage:PictureBoxSizeMode.Zoom;};
             preview.Click+=delegate{Render();};save.Click+=delegate{Save();};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
-            timer.Interval=150;timer.Tick+=delegate{lock(logText){if(busy&&!string.IsNullOrEmpty(newest))status.Text=newest;}};
+            timer.Interval=150;timer.Tick+=delegate{lock(logText){if(busy&&cancellation!=null&&!cancellation.IsCancellationRequested&&!string.IsNullOrEmpty(newest))status.Text=newest;}};
             timer.Start();
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy){e.Cancel=true;closing=true;RequestCancel();}};
             FormClosed+=delegate{timer.Stop();timer.Dispose();ClearPictures();SaveSize();};
@@ -317,7 +319,7 @@ namespace FilmGrainStudioPreview
             status.Text=phase;UpdateState();
             var worker=new Thread(delegate(){
                 Action success=null;Exception failure=null;bool wasCancelled=false;
-                try{success=run(own.Token,AddLog);own.Token.ThrowIfCancellationRequested();}
+                try{success=run(own.Token,AddLog);}
                 catch(OperationCanceledException){wasCancelled=true;}
                 catch(Exception ex){if(own.IsCancellationRequested)wasCancelled=true;else{failure=ex;AddLog(ex.ToString());}}
                 try{BeginInvoke(new Action(delegate{
