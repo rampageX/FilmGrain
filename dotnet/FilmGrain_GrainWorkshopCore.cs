@@ -87,6 +87,61 @@ namespace FilmGrainStudioPreview
             if(!info.HasVideo || info.Width<=0 || info.Height<=0)throw new InvalidDataException("No video stream.");
             identity.RequireCurrent();return info;
         }
+        // Read actual integer timestamps and the last decoded duration. For a
+        // consumer AV1 stream also prove one strictly ordered packet per decoded
+        // frame. This is a clock gate, not a hidden-OBU or pixel-identity proof.
+        internal static GrainFrameClock ProbeFrameClock(string ffmpeg,string path,bool consumer,string cwd,CancellationToken token)
+        {
+            string probe=Path.Combine(Path.GetDirectoryName(ffmpeg),"ffprobe.exe");
+            var identity=MediaProbeIdentity.Capture(path,probe);
+            var frames=new List<long>();var packets=new List<long>();
+            long frameDuration=0,packetDuration=0;int num=0,den=0;
+            Exception error=null;var sync=new object();
+            var args=new List<string>{"-v","error","-select_streams","v:0","-show_frames"};
+            if(consumer)args.Add("-show_packets");
+            args.AddRange(new[]{"-show_entries",consumer?"stream=time_base:frame=pts,duration:packet=pts,duration":"stream=time_base:frame=pts,duration","-of","compact=p=1:nk=0",path});
+            int code=NativeLibraryTools.RunProcess(probe,args,cwd,token,delegate(string line){
+                lock(sync)
+                {
+                    if(error!=null||string.IsNullOrWhiteSpace(line))return;
+                    try
+                    {
+                        var fields=line.Split('|');var values=new Dictionary<string,string>(StringComparer.Ordinal);
+                        for(int i=1;i<fields.Length;i++){int k=fields[i].IndexOf('=');if(k>0)values[fields[i].Substring(0,k)]=fields[i].Substring(k+1);}
+                        if(fields[0]=="stream")
+                        {
+                            var tb=values["time_base"].Split('/');
+                            if(num!=0||tb.Length!=2)throw new InvalidDataException("Unexpected clock stream.");
+                            num=int.Parse(tb[0],Inv);den=int.Parse(tb[1],Inv);
+                        }
+                        else if(fields[0]=="frame"||fields[0]=="packet")
+                        {
+                            long pts=long.Parse(values["pts"],Inv),duration=long.Parse(values["duration"],Inv);
+                            var list=fields[0]=="frame"?frames:packets;
+                            if(pts<0||duration<0||(list.Count>0&&pts<=list[list.Count-1]))
+                                throw new InvalidDataException("Missing, negative, repeated or reordered media timestamp.");
+                            list.Add(pts);
+                            if(fields[0]=="frame")frameDuration=duration;else packetDuration=duration;
+                        }
+                        else if(fields[0]!="side_data")
+                            throw new InvalidDataException("Unexpected FFprobe clock output: "+line);
+                    }
+                    catch(Exception ex){error=ex;}
+                }
+            });
+            if(code!=0)throw new IOException("FFprobe clock exit "+code,error);
+            if(error!=null)throw new InvalidDataException("Workshop clock probe failed: "+error.Message,error);
+            if(frames.Count==0||frameDuration<=0)throw new InvalidDataException("Missing actual terminal decoded frame duration.");
+            if(consumer)
+            {
+                if(packets.Count!=frames.Count||packetDuration<=0||packetDuration!=frameDuration)
+                    throw new InvalidDataException("Workshop consumer packet/frame counts or terminal duration differ.");
+                for(int i=0;i<frames.Count;i++)if(frames[i]!=packets[i])
+                    throw new InvalidDataException("Workshop consumer packet/frame PTS differ at "+i);
+            }
+            identity.RequireCurrent();token.ThrowIfCancellationRequested();
+            return new GrainFrameClock(frames,checked(frames[frames.Count-1]+frameDuration),num,den);
+        }
         private static bool Unknown(string s){return string.IsNullOrEmpty(s)||s=="unknown"||s=="reserved"||s=="unspecified";}
         private static string Range(MediaProbeInfo m){return m.ColorRange=="pc"||m.PixelFormat.StartsWith("yuvj",StringComparison.Ordinal)?"pc":"tv";}
         private static void Check420(MediaProbeInfo m)

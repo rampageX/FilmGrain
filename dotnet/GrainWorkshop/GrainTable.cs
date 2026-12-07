@@ -93,6 +93,48 @@ namespace Fgs.GrainWorkshop
         }
     }
 
+    // Exact observed presentation clocks. Equal cadence is a necessary condition,
+    // not proof of frame identity. The caller must independently establish a
+    // contiguous source slice and a route without dropped/inserted/reordered frames.
+    internal sealed class GrainFrameClock
+    {
+        internal readonly IList<long> Pts;
+        internal readonly long End;
+        internal readonly int Num, Den;
+        internal GrainFrameClock(IList<long> pts,long end,int num,int den)
+        {
+            if(pts==null||pts.Count==0||pts[0]!=0||num<=0||den<=0)
+                throw new InvalidDataException("Workshop clock requires a proved zero origin and a valid time base.");
+            // Also rejects missing/collapsed terminal intervals and non-increasing PTS.
+            GrainClock.OutputBoundaries(pts,end,num,den);
+            Pts=new List<long>(pts).AsReadOnly();End=end;Num=num;Den=den;
+        }
+        internal IList<ulong> Boundaries()
+        {return GrainClock.OutputBoundaries(Pts,End,Num,Den);}
+        private bool EqualsElapsed(long sourceUnits,GrainFrameClock output,long outputUnits)
+        {
+            return (BigInteger)sourceUnits*Num*output.Den==(BigInteger)outputUnits*output.Num*Den;
+        }
+        internal IList<ulong> ProveSlice(GrainFrameClock output,int first)
+        {
+            if(output==null||first<0||first>=Pts.Count||output.Pts.Count>Pts.Count-first)
+                throw new InvalidDataException("Workshop source slice frame count is not proved.");
+            long origin=Pts[first];
+            var ticks=new List<ulong>(output.Pts.Count);
+            for(int i=0;i<output.Pts.Count;i++)
+            {
+                if(!EqualsElapsed(Pts[first+i]-origin,output,output.Pts[i]))
+                    throw new InvalidDataException("Workshop source/output PTS mismatch at frame "+i);
+                ticks.Add(GrainClock.RationalTicks((ulong)Pts[first+i],Num,Den,true));
+            }
+            int next=first+output.Pts.Count;
+            long end=next==Pts.Count?End:Pts[next];
+            if(!EqualsElapsed(end-origin,output,output.End))
+                throw new InvalidDataException("Workshop source/output terminal PTS mismatch.");
+            return ticks.AsReadOnly();
+        }
+    }
+
     internal sealed class GrainTable
     {
         internal const ulong TicksPerSecond = 10000000;
@@ -342,6 +384,26 @@ namespace Fgs.GrainWorkshop
             if (outputDuration == 0 || e == null || !e.Enabled) throw new InvalidDataException("Representative model requires an active covered sample.");
             return new GrainTable(new List<GrainEvent> { e.Move(0,outputDuration) });
         }
+        // Original restoration samples the established source clock. Style mode
+        // samples the exported style clock with an explicit phase; never reset
+        // preview clips to phase zero unless their proved start really is zero.
+        internal GrainTable MapVerifiedSourceSlice(GrainFrameClock source,GrainFrameClock output,int first)
+        {
+            if(source==null)throw new ArgumentNullException("source");
+            var samples=source.ProveSlice(output,first);
+            var indices=new List<int>(samples.Count);
+            for(int i=0;i<samples.Count;i++)indices.Add(i);
+            return MapFrames(samples,output.Boundaries(),indices);
+        }
+        internal GrainTable MapStyleClock(GrainFrameClock output,ulong phase)
+        {
+            if(output==null)throw new ArgumentNullException("output");
+            var bounds=output.Boundaries();
+            var samples=new List<ulong>(output.Pts.Count);var indices=new List<int>(output.Pts.Count);
+            for(int i=0;i<output.Pts.Count;i++){samples.Add(checked(phase+bounds[i]));indices.Add(i);}
+            return MapFrames(samples,bounds,indices);
+        }
+
         // Caller must supply actual decoded analysis-frame times, actual output boundaries,
         // and an explicit output-to-analysis frame mapping (including inserted frames).
         // No inferred VFR, frame-rate rounding or interpolation policy.

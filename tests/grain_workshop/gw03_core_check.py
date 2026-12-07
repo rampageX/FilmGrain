@@ -66,7 +66,80 @@ for mode in ("cfr","vfr"):
     assert any(x[2] for x in data),(mode,"no active grain")
     report[mode]={"events":len(data),"active":sum(x[2] for x in data),"first":data[0][0],"last":data[-1][1],"source_sha256":sha(src),"table_sha256":sha(special/(mode+".tbl"))}
     print("PASS independent",mode,"decoded PTS",report[mode])
-    src.unlink()
+# GW04-A clock route discovery: fixed Stable FFmpeg, actual SVT all-intra
+# stream, direct container writer and IVF extraction. Do not confuse a rejected
+# precision/cadence route with a working production gate.
+clock_report={}
+def clock_probe(file,label):
+    j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_entries",
+        "stream=time_base:frame=pts,duration","-show_frames","-of","json",file],label+".json"))
+    from fractions import Fraction
+    n,d=map(int,j["streams"][0]["time_base"].split("/"))
+    fs=j["frames"]
+    return [Fraction(int(f["pts"])*n,d) for f in fs],Fraction((int(fs[-1]["pts"])+int(fs[-1]["duration"]))*n,d)
+def clock_case(src,coded,table,name,first=0,required=False):
+    dest=special/(name+".tbl")
+    sp,se=clock_probe(src,name+"-source")
+    op,oe=clock_probe(coded,name+"-coded")
+    next_idx=first+len(op)
+    expected=bool(op and op[0]==0 and sp[0]==0 and next_idx<=len(sp) and
+        [v-sp[first] for v in sp[first:next_idx]]==op and
+        (sp[next_idx] if next_idx<len(sp) else se)-sp[first]==oe)
+    p=subprocess.run([str(driver),"clock",str(app),str(ff),str(src),str(coded),str(table),str(dest),str(first)],
+        stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
+    (root/(name+"-clock.log")).write_bytes(p.stdout)
+    accepted=p.returncode==0
+    if accepted:
+        assert expected,(name,"accepted changed timeline")
+        assert dest.exists()
+    else:
+        assert not dest.exists(),(name,"failed route published table")
+        assert b"Workshop" in p.stdout or b"Output PTS" in p.stdout,(name,p.stdout[-3000:])
+    if required:assert accepted,(name,p.stdout[-3000:])
+    clock_report[name]={"exact_frame_clock":expected,"accepted":accepted,"frames":len(op),
+        "first":first,"end":str(oe),"reason":p.stdout.decode(errors="replace")[-800:]}
+    print("GW04 clock",name,clock_report[name])
+    return accepted,dest
+# First use an actual all-intra SVT stream as both source and target: exact
+# presentation identity is known. This must pass, not merely be reported.
+for mode in ("cfr","vfr"):
+    src=special/(mode+".mkv")
+    coded=special/(mode+"-svt.mkv")
+    table=special/(mode+".tbl")
+    run([ff,"-v","error","-i",src,"-map","0:v:0","-an","-c:v","libsvtav1",
+         "-preset","12","-crf","40","-g","1","-svtav1-params","film-grain=0",
+         "-pix_fmt","yuv420p10le","-fps_mode","passthrough","-enc_time_base","1/1000","-y",coded],mode+"-svt.log")
+    # Restoration table is generated on the original FFV1 source clock. If
+    # the SVT encoder changed timestamps, this must not be accepted.
+    accepted,mapped=clock_case(src,coded,table,mode+"-svt-map")
+    # Self clock case uses a synthetic broad table with coverage across both files.
+    static=special/(mode+"-clock-model.tbl")
+    static.write_text("filmgrn1\nE 0 18446744073709551615 1 100 1\np 0 6 0 8 0 1 0 0 0 0 0 0\nsY 2 0 12 255 24\nsCb 0\nsCr 0\ncY\ncCb 0\ncCr 0\n",encoding="ascii")
+    _,direct=clock_case(coded,coded,static,mode+"-direct-clock",required=True)
+    grained=special/(mode+"-direct-grain.mkv")
+    run([grav,"apply",coded,"-o",grained,"-g",direct,"--replace","-y"],mode+"-direct-apply.log")
+    clock_case(coded,grained,static,mode+"-direct-output",required=True)
+    run([ff,"-v","error","-i",grained,"-map","0:v:0","-f","null","-"],mode+"-direct-decode.log")
+    ivf=special/(mode+"-extract.ivf")
+    run([ff,"-v","error","-i",coded,"-map","0:v:0","-c:v","copy","-f","ivf","-y",ivf],mode+"-ivf.log")
+    clock_case(coded,ivf,static,mode+"-ivf-clock")
+    # Use a known all-intra keyframe start and the copied packet identity, not requested seconds.
+    if mode=="cfr":
+        from fractions import Fraction
+        begin,_=clock_probe(coded,"slice-start")
+        first=24
+        clip=special/"clock-clip.mkv"
+        run([ff,"-v","error","-ss",str(float(begin[first])),"-i",coded,"-map","0:v:0","-c","copy",
+             "-frames:v","24","-avoid_negative_ts","make_zero","-y",clip],"slice-extract.log")
+        def hashes(file,label):
+            j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_packets","-show_data_hash","sha256","-show_entries","packet=data_hash","-of","json",file],label+".json"))
+            return [x["data_hash"] for x in j["packets"]]
+        base=hashes(coded,"slice-source-hash");actual=hashes(clip,"slice-clip-hash")
+        assert len(actual)==24 and base[first:first+24]==actual,"actual keyframe slice packet identity"
+        clock_case(coded,clip,static,"cfr-slice",first)
+    for file in (coded,grained,ivf,src):file.unlink()
+    if mode=="cfr":clip.unlink()
+(root/"clock-report.json").write_text(json.dumps(clock_report,indent=2),encoding="utf-8")
 for name in ("clean","long"):(special/(name+".mkv")).unlink()
 (root/"report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 shutil.rmtree(tools)

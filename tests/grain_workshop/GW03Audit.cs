@@ -85,6 +85,19 @@ internal static class WorkshopAudit
         Check(before.SequenceEqual(WorkDirs()),"temporary analysis directories leaked");
         Console.WriteLine("PASS cancel and temporary cleanup");
     }
+    private static void Clock(string[] args)
+    {
+        // Source index is supplied by the fixture, not inferred from a nominal fps.
+        string ff=args[2],source=args[3],output=args[4],tablePath=args[5],dest=args[6];
+        int first=int.Parse(args[7],System.Globalization.CultureInfo.InvariantCulture);
+        string cwd=Path.GetDirectoryName(output);
+        var s=Call(core,"ProbeFrameClock",null,ff,source,false,cwd,CancellationToken.None);
+        var o=Call(core,"ProbeFrameClock",null,ff,output,true,cwd,CancellationToken.None);
+        var table=Call(core,"Read",null,tablePath);
+        object mapped=Call(table.GetType(),"MapVerifiedSourceSlice",table,s,o,first);
+        Call(core,"SaveNew",null,mapped,dest,CancellationToken.None);
+        Console.WriteLine("PASS actual verified source slice "+first+" -> "+output);
+    }
     private static void UI(string[] args)
     {
         string root=args[2];Directory.CreateDirectory(root);
@@ -166,7 +179,7 @@ internal static class WorkshopAudit
             core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
             formType=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
             mainType=app.GetType("FilmGrainStudioPreview.MainForm",true);
-            if(args[0]=="core")Core(args);else UI(args);
+            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else UI(args);
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
