@@ -1,0 +1,34 @@
+name: GW04 independent grain model syntax oracle
+on:
+  push:
+    branches: [test/grain-workshop-gw02]
+    paths:
+      - 'tests/grain_workshop/gw04_model_oracle.py'
+      - '.github/workflows/gw04-model-oracle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  model-oracle:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GW04_ReferenceWriter_Evidence_7ce8304abe28fb7e4e170a2112395ba3dc015824
+          run-id: 47759742626
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/GW04ReferenceEvidence
+      - name: Audit archived real CFR and VFR bitstreams and synthetic syntax mutations
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python tests/grain_workshop/gw04_model_oracle.py (Join-Path $env:RUNNER_TEMP 'GW04ReferenceEvidence') (Join-Path $env:RUNNER_TEMP 'GW04ModelOracle.json')
+          if($LASTEXITCODE -ne 0){throw 'Grain model oracle failed'}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GW04_ModelOracle_${{ github.sha }}
+          path: ${{ runner.temp }}/GW04ModelOracle.json
+          if-no-files-found: error
