@@ -106,6 +106,141 @@ def clock_case(src,coded,table,name,first=0,required=False):
         "first":first,"end":str(oe),"reason":p.stdout.decode(errors="replace")[-800:]}
     print("GW04 clock",name,json.dumps(clock_report[name],ensure_ascii=True))
     return accepted,dest
+# Independent reference-slot diagnostic for ordinary random-access GOPs.
+# AV1 show_existing_frame displays the grain of the previously refreshed
+# slot; it does not have a new film-grain model in its own header.
+def trace_packets(path,label):
+    import re
+    trace=run([ff,"-hide_banner","-nostats","-i",path,"-map","0:v:0","-c","copy",
+        "-bsf:v","trace_headers","-f","null","-"],label+".trace.log").decode(errors="replace")
+    packets=[]
+    header=None
+    for line in trace.splitlines():
+        if "[trace_headers @" not in line:continue
+        body=line.split("]",1)[1].strip()
+        if body.startswith("Packet:"):
+            packets.append([])
+            header=None
+        elif body=="Frame Header" and packets:
+            header={}
+            packets[-1].append(header)
+        elif header is not None:
+            m=re.match(r"^\d+\s+(\w+(?:\[\d+\])?)\s+[01]+\s+=\s+(-?\d+)\s*$",body)
+            if m:header[m.group(1)]=int(m.group(2))
+    j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_packets",
+        "-show_entries","packet=pts:stream=time_base","-of","json",path],label+"-packets.json"))
+    from fractions import Fraction
+    n,d=map(int,j["streams"][0]["time_base"].split("/"))
+    assert len(packets)==len(j["packets"]),(label,len(packets),len(j["packets"]))
+    return [(Fraction(int(p["pts"])*n,d),headers) for p,headers in zip(j["packets"],packets)]
+def displayed_models(packets):
+    slots=[None]*8
+    displayed={}
+    hidden=existing=0
+    for pts,headers in packets:
+        for h in headers:
+            if h.get("show_existing_frame")==1:
+                existing+=1
+                model=slots[h["frame_to_show_map_idx"]]
+                assert model is not None,("unproved show-existing slot",pts,h)
+                if model["type"]==0:slots=[model]*8
+                assert pts not in displayed,("multiple visible frames in packet",pts)
+                displayed[pts]=model
+                continue
+            show=h["show_frame"]
+            typ=h["frame_type"]
+            if not show:hidden+=1
+            enabled=h.get("apply_grain",0)==1
+            if enabled:
+                # Fixed grav1synth writes explicit updates for inter frames.
+                if typ==1:assert h["update_grain"]==1,("unexpected inherited update",pts)
+                curve=[(h["point_y_value["+str(i)+"]"],h["point_y_scaling["+str(i)+"]"]) for i in range(h["num_y_points"])]
+            else:curve=[]
+            model={"enabled":enabled,"seed":h.get("grain_seed"),"curve":curve,"type":typ}
+            flags=255 if typ==0 and show or typ==3 else h["refresh_frame_flags"]
+            for i in range(8):
+                if flags&(1<<i):slots[i]=model
+            if show:
+                assert pts not in displayed,("multiple visible frames in packet",pts)
+                displayed[pts]=model
+    return displayed,hidden,existing
+def svt_normal_discovery(src):
+    from fractions import Fraction
+    argsfile=root/"svt-production-args.txt"
+    run([driver,"svtargs",app,argsfile,"6"],"svt-production-args.log")
+    enc=argsfile.read_text(encoding="utf-8").splitlines()
+    assert "-g" not in enc and "libsvtav1" in enc
+    report={}
+    for name,lowdelay in [("random-access",False),("low-delay-candidate",True)]:
+        args=enc.copy()
+        if lowdelay:
+            i=args.index("-svtav1-params")+1
+            args[i]+=":pred-struct=1"
+        base=special/(name+".mkv")
+        cmd=[ff,"-v","error","-i",src,"-map","0:v:0","-an",*args,
+            "-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",
+            "-fps_mode","passthrough","-enc_time_base","1/1000","-y",base]
+        p=subprocess.run([str(x) for x in cmd],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
+        (root/(name+"-encode.log")).write_bytes(p.stdout)
+        if p.returncode:
+            assert lowdelay,("ordinary SVT encode failed",p.stdout[-3000:])
+            report[name]={"encoded":False,"exit":p.returncode,"reason":p.stdout.decode(errors="replace")[-1000:]}
+            if base.exists():base.unlink()
+            continue
+        pts,end=clock_probe(base,name+"-source-clock")
+        assert pts and end is not None and len(set(pts))==len(pts)
+        source_packets=trace_packets(base,name+"-source")
+        base_models,hidden,existing=displayed_models(source_packets)
+        assert sorted(base_models)==pts,(name,"reference trace did not explain decoded frames")
+        gate=subprocess.run([str(driver),"visible",str(app),str(ff),str(base)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
+        (root/(name+"-gate.log")).write_bytes(gate.stdout)
+        if hidden or existing:
+            assert gate.returncode!=0 and b"Workshop" in gate.stdout,(name,"unsupported frames accepted")
+        # Every visible frame has a deliberately distinct expected grain model,
+        # including disabled frames. The table timestamps are actual PTS.
+        ticks=[-(-v.numerator*10000000//v.denominator) for v in pts+[end]]
+        table=special/(name+".tbl")
+        expected={}
+        lines=["filmgrn1"]
+        for i,(a,b) in enumerate(zip(ticks,ticks[1:])):
+            enable=i%3!=0;seed=100+i;curve=[(0,10+i%30),(255,50+i%40)] if enable else []
+            expected[pts[i]]={"enabled":enable,"seed":(seed+10956)&65535 if enable else None,"curve":curve}
+            lines.append(f"E {a} {b} {int(enable)} {seed} {int(enable)}")
+            if enable:
+                lines.extend(["p 0 6 0 8 0 1 0 0 0 0 0 0",f"sY 2 0 {curve[0][1]} 255 {curve[1][1]}","sCb 0","sCr 0","cY","cCb 0","cCr 0"])
+        table.write_text("\n".join(lines)+"\n",encoding="ascii")
+        grained=special/(name+"-grain.mkv")
+        q=subprocess.run([str(x) for x in [grav,"apply",base,"-o",grained,"-g",table,"--replace","-y"]],
+            stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
+        (root/(name+"-apply.log")).write_bytes(q.stdout)
+        result={"encoded":True,"hidden":hidden,"show_existing":existing,"frames":len(pts),
+            "visible_gate":gate.returncode==0,"writer_exit":q.returncode,"parameters":args}
+        if q.returncode==0:
+            actual_pts,actual_end=clock_probe(grained,name+"-output-clock")
+            result["exact_clock"]=(pts,end)==(actual_pts,actual_end)
+            actual,hh,ee=displayed_models(trace_packets(grained,name+"-output"))
+            assert sorted(actual)==actual_pts,(name,"output reference trace not explained")
+            model_errors=[];seed_errors=[]
+            for pt,exp in expected.items():
+                a=actual.get(pt)
+                if a is None or a["enabled"]!=exp["enabled"] or a["curve"]!=exp["curve"]:
+                    model_errors.append(str(pt))
+                if exp["enabled"] and (a is None or a["seed"]!=exp["seed"]):seed_errors.append(str(pt))
+            result.update({"output_hidden":hh,"output_show_existing":ee,"model_mismatches":len(model_errors),
+                "seed_mismatches":len(seed_errors),"first_model_errors":model_errors[:8],"first_seed_errors":seed_errors[:8]})
+            # Base pixels must not be changed by parameter metadata writing.
+            def pixels(file,label):
+                raw=run([ff,"-v","error","-c:v","libdav1d","-filmgrain","0","-i",file,"-map","0:v:0",
+                    "-an","-f","framemd5","-"],label+".framemd5").decode()
+                return [x.split(",")[-1].strip() for x in raw.splitlines() if x and not x.startswith("#")]
+            result["base_pixels_unchanged"]=pixels(base,name+"-base")==pixels(grained,name+"-grained")
+            if not hidden and not existing and result["visible_gate"]:
+                assert result["exact_clock"] and result["base_pixels_unchanged"] and not model_errors and not seed_errors,(name,result)
+        report[name]=result
+        print("GW04 SVT GOP discovery",name,json.dumps(result,ensure_ascii=True))
+        for file in (base,grained):
+            if file.exists():file.unlink()
+    (root/"svt-gop-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 # First use an actual all-intra SVT stream as both source and target: exact
 # presentation identity is known. This must pass, not merely be reported.
 for mode in ("cfr","vfr"):
@@ -190,6 +325,7 @@ for mode in ("cfr","vfr"):
     assert active>0,(mode,"no active output")
     print("PASS actual production copy",mode,"active",active,"of",len(frames),"exact PTS and one strength scale")
     final.unlink()
+    if mode=="cfr":svt_normal_discovery(src)
     for file in (coded,grained,ivf,src):file.unlink()
     if mode=="cfr":clip.unlink()
 (root/"clock-report.json").write_text(json.dumps(clock_report,indent=2),encoding="utf-8")

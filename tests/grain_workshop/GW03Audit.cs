@@ -161,6 +161,25 @@ internal static class WorkshopAudit
         File.WriteAllText(Path.Combine(root,"output-path.txt"),output,new System.Text.UTF8Encoding(false));
         Console.WriteLine("PASS actual Native AV1 direct replacement, staged final verification, target/hash isolation, 50% strength");
     }
+    // Obtain the unmodified production encoder arguments; the discovery
+    // fixture must not force all-intra or silently change the user's GOP.
+    private static void SvtArgs(string[] args)
+    {
+        var state=new Dictionary<string,string>{{"FG_MODE","SVT"},{"FG_NVENC_RATE_CONTROL","CQ"},
+            {"FG_NVENC_CQ","40"},{"FG_CPU_SVT_PRESET",args[3]},{"FG_CPU_SVT_TUNING","FGS"}};
+        var encoder=app.GetType("FilmGrainStudioPreview.CpuEncoderCore",true);
+        var list=new List<string>();
+        Call(encoder,"AddEncoderArgs",null,list,state,false,1L,0L,0L,true,"24/1");
+        File.WriteAllLines(args[2],list,new System.Text.UTF8Encoding(false));
+    }
+    private static void Visible(string[] args)
+    {
+        string ff=args[2],source=args[3],cwd=Path.GetDirectoryName(source);
+        object clock=Call(core,"ProbeFrameClock",null,ff,source,true,cwd,CancellationToken.None);
+        var bound=app.GetType("FilmGrainStudioPreview.WorkshopTaskTable",true);
+        Call(bound,"TraceVisible",null,ff,source,clock,null,cwd,CancellationToken.None);
+        Console.WriteLine("PASS actual packet clock and visible-header gate");
+    }
     private static void SetField(object owner,string name,object value){owner.GetType().GetField(name,Instance).SetValue(owner,value);}
     private static void UiApply(Form main,string root,object config)
     {
@@ -310,7 +329,7 @@ internal static class WorkshopAudit
             core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
             formType=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
             mainType=app.GetType("FilmGrainStudioPreview.MainForm",true);
-            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else UI(args);
+            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="visible")Visible(args);else UI(args);
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
