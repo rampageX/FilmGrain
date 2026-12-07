@@ -1,0 +1,32 @@
+name: FGS GW02 grain table contracts
+on:
+  push:
+    branches: [test/grain-workshop-gw02]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and test isolated Framework core
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'GW02'
+          [void](New-Item -ItemType Directory -Path $out -Force)
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $exe = Join-Path $out 'GW02.Contract.exe'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ "/out:$exe" 'dotnet/GrainWorkshop/GrainTable.cs' 'tests/grain_workshop/GW02Contract.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
+          & $exe (Join-Path $env:GITHUB_WORKSPACE '_AV1_Grain_Tables') | Tee-Object -FilePath (Join-Path $out 'contract.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Contract failed' }
+          ('Commit=' + $env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
+          (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash | Add-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GW02_Contract_${{ github.sha }}
+          path: ${{ runner.temp }}/GW02/
+          if-no-files-found: error

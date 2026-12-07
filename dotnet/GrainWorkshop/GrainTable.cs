@@ -1,0 +1,255 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace Fgs.GrainWorkshop
+{
+    // Experimental GW02 core. No dependency on production encoders or UI.
+    internal sealed class GrainModel
+    {
+        private readonly int[][] fields;
+        internal GrainModel(int[][] values) { fields = values; }
+        internal GrainModel Scale(int percent)
+        {
+            if (percent < 1 || percent > 100) throw new ArgumentOutOfRangeException("percent");
+            if (percent == 100) return this;
+            int[][] copy = (int[][])fields.Clone();
+            for (int row = 1; row <= 3; row++)
+            {
+                copy[row] = (int[])fields[row].Clone();
+                for (int i = 2; i < copy[row].Length; i += 2)
+                    copy[row][i] = (copy[row][i] * percent + 50) / 100;
+            }
+            return new GrainModel(copy);
+        }
+        internal void Write(TextWriter writer)
+        {
+            string[] names = { "p", "sY", "sCb", "sCr", "cY", "cCb", "cCr" };
+            for (int i = 0; i < names.Length; i++)
+            {
+                writer.Write(names[i]);
+                foreach (int v in fields[i]) { writer.Write(' '); writer.Write(v.ToString(CultureInfo.InvariantCulture)); }
+                writer.Write('\n');
+            }
+        }
+    }
+
+    internal sealed class GrainEvent
+    {
+        internal readonly ulong Start, End;
+        internal readonly ushort Seed;
+        internal readonly bool Enabled, Update;
+        internal readonly GrainModel Model;
+        internal GrainEvent(ulong start, ulong end, bool enabled, ushort seed, bool update, GrainModel model)
+        { Start = start; End = end; Enabled = enabled; Seed = seed; Update = update; Model = model; }
+        // Transformations are self-contained: no dependency on discarded earlier events.
+        internal GrainEvent Move(ulong start, ulong end)
+        { return new GrainEvent(start, end, Enabled, Seed, Enabled, Enabled ? Model : null); }
+    }
+
+    internal sealed class GrainTable
+    {
+        internal const ulong TicksPerSecond = 10000000;
+        private readonly List<GrainEvent> events;
+        private GrainTable(List<GrainEvent> values) { events = values; }
+        internal IList<GrainEvent> Events { get { return events.AsReadOnly(); } }
+
+        private static string[] Tokens(string line)
+        { return line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries); }
+        private static InvalidDataException Bad(int line, string detail)
+        { return new InvalidDataException("Grain table line " + line + ": " + detail); }
+        private static int Integer(string s, int lo, int hi, int line)
+        {
+            int v;
+            if (!int.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v) || v < lo || v > hi)
+                throw Bad(line, "Integer out of range: " + s);
+            return v;
+        }
+        private static ulong Time(string s, int line)
+        {
+            ulong v;
+            if (!ulong.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out v)) throw Bad(line, "Invalid timestamp.");
+            return v;
+        }
+        private static string[] Next(TextReader reader, ref int line)
+        {
+            string s;
+            while ((s = reader.ReadLine()) != null)
+            {
+                line++;
+                if (s.Length > 8192) throw Bad(line, "Line too long.");
+                string[] t = Tokens(s);
+                if (t.Length != 0) return t;
+            }
+            return null;
+        }
+        private static int[] Row(TextReader reader, ref int line, string tag, int lo, int hi)
+        {
+            string[] t = Next(reader, ref line);
+            if (t == null || t[0] != tag) throw Bad(line, "Expected " + tag);
+            int[] result = new int[t.Length - 1];
+            for (int i = 0; i < result.Length; i++) result[i] = Integer(t[i+1], lo, hi, line);
+            return result;
+        }
+        private static GrainModel ReadModel(TextReader reader, ref int line)
+        {
+            int[][] f = new int[7][];
+            f[0] = Row(reader, ref line, "p", 0, 511);
+            int[] p = f[0];
+            if (p.Length != 12 || p[0] > 3 || p[1] < 6 || p[1] > 9 || p[2] > 3 ||
+                p[3] < 8 || p[3] > 11 || p[4] > 1 || p[5] > 1 ||
+                p[6] > 255 || p[7] > 255 || p[9] > 255 || p[10] > 255)
+                throw Bad(line, "Invalid model parameters.");
+            string[] curves = { "sY", "sCb", "sCr" };
+            for (int i = 1; i <= 3; i++)
+            {
+                int[] c = f[i] = Row(reader, ref line, curves[i-1], 0, 255);
+                if (c.Length == 0 || c[0] > (i == 1 ? 14 : 10) || c.Length != 1 + 2*c[0])
+                    throw Bad(line, "Invalid scaling point count.");
+                for (int j = 3; j < c.Length; j += 2)
+                    if (c[j] <= c[j-2]) throw Bad(line, "Non-increasing scaling points.");
+                if (i > 1 && p[4] == 1 && c[0] != 0) throw Bad(line, "Chroma-from-luma with explicit chroma points.");
+            }
+            int n = 2*p[0]*(p[0]+1);
+            string[] coeffs = { "cY", "cCb", "cCr" };
+            for (int i = 4; i <= 6; i++)
+            {
+                int[] a = f[i] = Row(reader, ref line, coeffs[i-4], -128, 127);
+                int expected = n + (i == 4 ? 0 : 1);
+                // Compatibility with inspect's single zero for inactive chroma.
+                if (i > 4 && a.Length == 1 && a[0] == 0 && p[4] == 0 && f[i-3][0] == 0)
+                    f[i] = new int[expected];
+                else if (a.Length != expected) throw Bad(line, "Invalid AR coefficient count.");
+            }
+            return new GrainModel(f);
+        }
+        internal static GrainTable Read(TextReader reader)
+        {
+            if (reader == null) throw new ArgumentNullException("reader");
+            string header = reader.ReadLine();
+            if (header == null || header.TrimStart('\ufeff').Trim() != "filmgrn1") throw Bad(1, "Unsupported header.");
+            int line = 1;
+            var result = new List<GrainEvent>();
+            GrainModel model = null;
+            ulong previousEnd = 0;
+            string[] t;
+            while ((t = Next(reader, ref line)) != null)
+            {
+                if (t.Length != 6 || t[0] != "E") throw Bad(line, "Expected event.");
+                ulong start = Time(t[1], line), end = Time(t[2], line);
+                if (end < start || start < previousEnd) throw Bad(line, "Reversed, overlapping or unordered interval.");
+                bool enabled = Integer(t[3], 0, 1, line) == 1;
+                ushort seed = (ushort)Integer(t[4], 0, 65535, line);
+                bool update = Integer(t[5], 0, 1, line) == 1;
+                if (update) model = ReadModel(reader, ref line);
+                if (enabled && model == null) throw Bad(line, "Missing inherited model.");
+                result.Add(new GrainEvent(start, end, enabled, seed, update, model));
+                previousEnd = end;
+            }
+            if (result.Count == 0) throw Bad(line, "Empty table.");
+            return new GrainTable(result);
+        }
+        internal void Write(TextWriter writer)
+        {
+            writer.Write("filmgrn1\n");
+            foreach (GrainEvent e in events)
+            {
+                writer.Write(string.Format(CultureInfo.InvariantCulture, "E {0} {1} {2} {3} {4}\n",
+                    e.Start, e.End, e.Enabled ? 1 : 0, e.Seed, e.Update ? 1 : 0));
+                if (e.Update) e.Model.Write(writer);
+            }
+        }
+        internal GrainEvent At(ulong tick)
+        {
+            int low = 0, high = events.Count - 1;
+            while (low <= high)
+            {
+                int mid = low + (high - low)/2;
+                GrainEvent e = events[mid];
+                if (tick < e.Start) high = mid - 1;
+                else if (tick >= e.End) low = mid + 1;
+                else return e;
+            }
+            return null;
+        }
+        internal GrainTable Crop(ulong start, ulong end)
+        {
+            if (end <= start) throw new ArgumentOutOfRangeException("end");
+            var result = new List<GrainEvent>();
+            foreach (GrainEvent e in events)
+            {
+                if (e.Start >= end) break;
+                ulong a = Math.Max(start,e.Start), b = Math.Min(end,e.End);
+                if (a < b) result.Add(e.Move(a-start,b-start));
+            }
+            if (result.Count == 0) throw new InvalidDataException("No covered interval in crop.");
+            return new GrainTable(result);
+        }
+        internal GrainTable Scale(int percent)
+        {
+            if (percent < 1 || percent > 100) throw new ArgumentOutOfRangeException("percent");
+            if (percent == 100) return this;
+            var result = new List<GrainEvent>(events.Count);
+            var models = new Dictionary<GrainModel,GrainModel>();
+            foreach (GrainEvent e in events)
+            {
+                GrainModel m = null;
+                if (e.Model != null && !models.TryGetValue(e.Model,out m))
+                { m = e.Model.Scale(percent); models.Add(e.Model,m); }
+                result.Add(new GrainEvent(e.Start,e.End,e.Enabled,e.Seed,e.Update,m));
+            }
+            return new GrainTable(result);
+        }
+        internal GrainTable Repeat(ulong windowStart, ulong windowEnd, ulong outputDuration, int maxEvents)
+        {
+            if (outputDuration == 0 || maxEvents <= 0) throw new ArgumentOutOfRangeException();
+            GrainTable clip = Crop(windowStart,windowEnd);
+            ulong period = windowEnd-windowStart;
+            ulong cycles = (outputDuration-1)/period+1;
+            // Conservative preflight to avoid unbounded allocations.
+            if (cycles > (ulong)(maxEvents/clip.events.Count)) throw new InvalidDataException("Loop exceeds event budget.");
+            var result = new List<GrainEvent>();
+            for (ulong offset = 0; offset < outputDuration;)
+            {
+                ulong span = Math.Min(period,outputDuration-offset);
+                foreach (GrainEvent e in clip.events)
+                {
+                    if (e.Start >= span) break;
+                    result.Add(e.Move(offset+e.Start,offset+Math.Min(span,e.End)));
+                }
+                offset += span;
+            }
+            return new GrainTable(result);
+        }
+        internal GrainTable HoldModelAt(ulong sourceTick, ulong outputDuration)
+        {
+            GrainEvent e = At(sourceTick);
+            if (outputDuration == 0 || e == null || !e.Enabled) throw new InvalidDataException("Representative model requires an active covered sample.");
+            return new GrainTable(new List<GrainEvent> { e.Move(0,outputDuration) });
+        }
+        // Caller must supply actual decoded analysis-frame times, actual output boundaries,
+        // and an explicit output-to-analysis frame mapping (including inserted frames).
+        // No inferred VFR, frame-rate rounding or interpolation policy.
+        internal GrainTable MapFrames(IList<ulong> analysisTicks, IList<ulong> outputBoundaries, IList<int> sourceIndex)
+        {
+            if (analysisTicks == null || outputBoundaries == null || sourceIndex == null ||
+                sourceIndex.Count == 0 || outputBoundaries.Count-1 != sourceIndex.Count || outputBoundaries[0] != 0)
+                throw new ArgumentException("Invalid frame map.");
+            for (int i=1;i<analysisTicks.Count;i++)
+                if (analysisTicks[i] <= analysisTicks[i-1]) throw new ArgumentException("Analysis timestamps must increase.");
+            var result = new List<GrainEvent>();
+            for (int i=0;i<sourceIndex.Count;i++)
+            {
+                int index = sourceIndex[i];
+                if (index<0 || index>=analysisTicks.Count || outputBoundaries[i+1]<=outputBoundaries[i])
+                    throw new ArgumentException("Invalid source index or output interval.");
+                GrainEvent e = At(analysisTicks[index]);
+                if (e != null) result.Add(e.Move(outputBoundaries[i],outputBoundaries[i+1]));
+            }
+            if (result.Count == 0) throw new InvalidDataException("Mapped output has no covered interval.");
+            return new GrainTable(result);
+        }
+    }
+}
