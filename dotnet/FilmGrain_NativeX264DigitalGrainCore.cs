@@ -193,6 +193,13 @@ namespace FilmGrainStudioPreview
                     string a,b,why;
                     if(!SharedFrucCore.Run(probe,fields+Quote(clean),8000,out a,out why)||!SharedFrucCore.Run(probe,fields+Quote(coded),8000,out b,out why)||a.Trim()!=b.Trim())
                         throw new InvalidDataException("SVT grain processing changed or failed format/color verification: "+why);
+                    if(workshop){
+                        var signal=WorkshopSdrColorArgs(info);
+                        var observed=new HashSet<string>(a.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries),StringComparer.Ordinal);
+                        if(!observed.Contains("color_range="+signal[1])||!observed.Contains("color_primaries="+signal[3])||
+                            !observed.Contains("color_transfer="+signal[5])||!observed.Contains("color_space="+signal[7]))
+                            throw new InvalidDataException("Workshop SVT clean encode did not retain the resolved SDR color signal: "+a);
+                    }
                     long bytes=0;int files=0;var inventory=new List<string>();
                     foreach(string file in temps)if(File.Exists(file)){long length=new FileInfo(file).Length;bytes+=length;files++;inventory.Add(Path.GetFileName(file)+"="+length.ToString(CultureInfo.InvariantCulture));}
                     return "[SVT container] video origin and probed format/color match clean encode; copy mux retains clean audio clock. Temporary files generated before final mux: "+files+"; logical bytes="+bytes.ToString(CultureInfo.InvariantCulture)+"; "+string.Join("; ",inventory.ToArray())+". Full frame cadence and grain validation remain acceptance-test checks.";
@@ -705,6 +712,22 @@ namespace FilmGrainStudioPreview
             return SharedHdrPreprocessCore.BuildToSdr(input,output,info,tonemap,true);
         }
 
+        // The LUT signal helper normalizes its own picture domain. Workshop's
+        // crop/no-effect route instead retains each known source CICP field.
+        private static string WorkshopSdrTag(string value)
+        {
+            if(string.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified"||value=="reserved")return "bt709";
+            if(!System.Text.RegularExpressions.Regex.IsMatch(value,@"\A[a-z0-9-]+\z"))
+                throw new InvalidDataException("Workshop SDR color tag is not a supported token: "+value);
+            return value;
+        }
+
+        private static string[] WorkshopSdrColorArgs(MediaProbeInfo info)
+        {
+            return new[]{"-color_range",G04cLutCore.RangeCode(info),"-color_primaries",WorkshopSdrTag(info.ColorPrimaries),
+                "-color_trc",WorkshopSdrTag(info.ColorTransfer),"-colorspace",WorkshopSdrTag(info.ColorSpace)};
+        }
+
         private static List<string> BuildEncodeArgs(string input, string grainInput, string filter, string output, string preset, bool highMotion, long bitrate, long max, long buf, string fps, string duration, bool plateMode, bool autoFps, bool high10, bool mkv, bool deinterlace, int passNumber, string passlog, bool finalOutput, bool svp, bool grainEnabled, IDictionary<string,string> audioState, MediaProbeInfo audioInfo, FilmBorderEncodingCore.Plan filmBorder=null)
         {
             List<string> a = new List<string>{"-hide_banner","-stats","-progress","pipe:2","-stats_period","0.5","-y"};
@@ -720,6 +743,21 @@ namespace FilmGrainStudioPreview
             bool expand=filmBorder!=null && filmBorder.ExpandGeometry!=null;
             if(expand) {a.Add("-framerate");a.Add(fps);a.Add("-i");a.Add(filmBorder.ExpandTexture);}
             else if(filmBorder!=null) {a.Add("-loop");a.Add("1");a.Add("-i");a.Add(filmBorder.Path);}
+            bool workshopClock=Eq(audioState,"FG_MODE","SVT")&&!grainEnabled&&
+                Get(audioState,"FG_WORKSHOP_SOURCE_CLOCK")=="1"&&WorkshopTaskTable.IsBound(Get(audioState,"FG_AV1_GRAIN_TABLE"));
+            string[] workshopColor=null;
+            if(workshopClock&&audioInfo!=null&&!audioInfo.IsHdr){
+                workshopColor=WorkshopSdrColorArgs(audioInfo);
+                // SVT may derive CICP from filtered AVFrames instead of the CLI
+                // output options. Label the final frames too; setparams does not
+                // transform pixels or timestamps.
+                const string tail="[vout]";
+                if(!filter.EndsWith(tail,StringComparison.Ordinal))
+                    throw new InvalidDataException("Workshop SDR output filter boundary changed");
+                filter=filter.Substring(0,filter.Length-tail.Length)+
+                    ",setparams=range="+(workshopColor[1]=="pc"?"full":"limited")+
+                    ":color_primaries="+workshopColor[3]+":color_trc="+workshopColor[5]+":colorspace="+workshopColor[7]+tail;
+            }
             a.Add("-filter_complex"); a.Add(filter);
             a.Add("-map"); a.Add("[vout]");
             if (finalOutput)
@@ -745,16 +783,12 @@ namespace FilmGrainStudioPreview
             }
             if (!expand && !filter.Contains("fruc_vulkan=") && (autoFps || deinterlace || plateMode || passNumber > 0)) { a.Add("-r"); a.Add(fps); }
             bool svtHdr=(Eq(audioState,"FG_MODE","SVT")||Eq(audioState,"FG_MODE","X265"))&&audioInfo!=null&&audioInfo.IsHdr&&!SharedGrainCore.CpuHdrToSdr(audioInfo,audioState);
-            bool workshopClock=Eq(audioState,"FG_MODE","SVT")&&!grainEnabled&&
-                Get(audioState,"FG_WORKSHOP_SOURCE_CLOCK")=="1"&&WorkshopTaskTable.IsBound(Get(audioState,"FG_AV1_GRAIN_TABLE"));
             bool sourceClock=(svtHdr||workshopClock)&&!autoFps&&!deinterlace&&!filter.Contains("fruc_vulkan=");
             a.Add("-fps_mode:v"); a.Add(expand||sourceClock||filter.Contains("fruc_vulkan=") ? "passthrough" : "cfr");
             if(expand)a.AddRange(new[]{"-enc_time_base:v","filter"});
             else if(sourceClock)a.AddRange(new[]{"-enc_time_base:v","demux"});
             if(svtHdr)SvtHdr10Core.AddColorArguments(a,audioInfo);
-            // Reuse the shared SDR output policy: known tags retained, missing
-            // range/matrix/primaries/transfer interpreted independently.
-            else if(workshopClock&&audioInfo!=null)a.AddRange(G04cLutCore.OutputColorArgs(audioInfo));
+            else if(workshopColor!=null)a.AddRange(workshopColor);
             if(expand && filmBorder.ExpandSdrSignal.Length>0)a.AddRange(G04cLutCore.OutputColorArgs(audioInfo));
             if ((plateMode || filmBorder!=null || passNumber>0) && !string.IsNullOrEmpty(duration)) { a.Add("-t"); a.Add(duration); }
             if (finalOutput)
