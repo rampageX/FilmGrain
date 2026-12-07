@@ -4,6 +4,7 @@ on:
     branches: [test/grain-workshop-gw02]
     paths:
       - 'tests/grain_workshop/gw04_reference_*.py'
+      - 'tests/grain_workshop/gw04_reference_native.rs'
       - '.github/workflows/gw04-reference-writer.yml'
   workflow_dispatch:
 permissions:
@@ -31,6 +32,8 @@ jobs:
           [void](New-Item -ItemType Directory -Force -Path $e)
           python tests/grain_workshop/gw04_reference_writer_patch.py _gw04_grav 2>&1 | Tee-Object -FilePath (Join-Path $e 'patch.log')
           if($LASTEXITCODE -ne 0){throw 'Pinned patch failed'}
+          python tests/grain_workshop/gw04_reference_native_patch.py _gw04_grav 2>&1 | Tee-Object -FilePath (Join-Path $e 'native-patch.log')
+          if($LASTEXITCODE -ne 0){throw 'Native planner patch failed'}
           git -C _gw04_grav diff --stat
       - name: Prepare LLVM and vcpkg
         shell: pwsh
@@ -67,6 +70,8 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Dependency update failed'}
           cargo build --release
           if($LASTEXITCODE -ne 0){throw 'Candidate build failed'}
+          cargo test --release reference_plan::tests
+          if($LASTEXITCODE -ne 0){throw 'Native reference planner unit tests failed'}
           $e=Join-Path $env:RUNNER_TEMP 'GW04RefEvidence'
           rustc --version | Out-File -FilePath (Join-Path $e 'rustc.txt') -Encoding utf8
           Copy-Item -LiteralPath Cargo.lock -Destination $e
@@ -77,6 +82,25 @@ jobs:
           $ErrorActionPreference='Stop'
           python tests/grain_workshop/gw04_reference_writer_test.py (Join-Path $env:RUNNER_TEMP 'GW04RefEvidence') (Join-Path $env:GITHUB_WORKSPACE '_gw04_grav\target\release\grav1synth.exe')
           if($LASTEXITCODE -ne 0){throw 'Reference-clock candidate did not pass'}
+      - name: Retain validated experimental writer and runtime (not a release)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dist=Join-Path $env:RUNNER_TEMP 'GW04NativeWriter'
+          [void](New-Item -ItemType Directory -Path $dist -Force)
+          Copy-Item -LiteralPath '_gw04_grav\target\release\grav1synth.exe','_gw04_grav\LICENSE','_gw04_grav\Cargo.lock' -Destination $dist
+          Copy-Item -Path (Join-Path $env:VCPKG_ROOT 'installed\x64-windows\bin\*.dll') -Destination $dist
+          $e=Join-Path $env:RUNNER_TEMP 'GW04RefEvidence'
+          Copy-Item -LiteralPath (Join-Path $e 'report.json'),(Join-Path $e 'native-patch.log'),(Join-Path $e 'vcpkg.txt'),(Join-Path $e 'rustc.txt') -Destination $dist
+          @('FGS experiment only','Base=95b1717d09181f456a0939f3f5a7b736d60d7634','PatchCommit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID) | Set-Content -LiteralPath (Join-Path $dist 'BUILD_INFO.txt') -Encoding ascii
+          Get-ChildItem -LiteralPath $dist -File | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+' *'+$_.Name } | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii
+          & (Join-Path $dist 'grav1synth.exe') apply --help
+          if($LASTEXITCODE -ne 0){throw 'Packaged writer smoke test failed'}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GW04_NativeWriter_${{ github.sha }}
+          path: ${{ runner.temp }}/GW04NativeWriter/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

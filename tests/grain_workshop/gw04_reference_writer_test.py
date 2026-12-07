@@ -168,6 +168,31 @@ with tempfile.TemporaryDirectory(prefix="GW04_ref_") as tmp:
         stock_file, fixed = work / "stock.mkv", work / "fixed.mkv"
         apply(stock, stock_file, plain, "stock")
         apply(candidate, fixed, mapped, "fixed")
+        # Production candidate must discover the map inside the native reader,
+        # not consume the external Python/trace plan. The latter is an oracle.
+        native = work / "native.mkv"
+        log = run([candidate,"apply",base,"-o",native,"-g",table,"--replace","--reference-clock","-y"],
+                  name+"-native.log",plain)
+        assert b"[ReferenceClock]" in log, "native discovery did not run"
+        assert video_packet_hashes(probe,native,name+"-native")==video_packet_hashes(probe,fixed,name+"-external-plan")
+        assert clock(probe,native,name+"-native")== (pts,end)
+        native_rows,_,native_headers=trace(ff,probe,native,name+"-native",pts)
+        assert native_rows==rows and mismatches(native_rows,native_headers,expected)==(0,0)
+        assert pixel_hashes(ff,base,name+"-native-base")==pixel_hashes(ff,native,name+"-native-output")
+        if not vfr:
+            # Coalesced broad intervals are deliberately not admitted in native
+            # mode yet; FGS must materialize the exact per-display-frame table.
+            broad=work/"broad.tbl"
+            broad.write_text("filmgrn1\nE 0 18446744073709551615 1 100 1\np 0 6 0 8 0 1 0 0 0 0 0 0\nsY 2 0 12 255 24\nsCb 0\nsCr 0\ncY\ncCb 0\ncCr 0\n",encoding="ascii")
+            refused=work/"refused.mkv"
+            run([candidate,"apply",base,"-o",refused,"-g",broad,"--replace","--reference-clock","-y"],
+                name+"-native-unmaterialized.log",plain,True)
+            assert not refused.exists(),"preflight failure created output"
+            existing=work/"protected.mkv"
+            existing.write_bytes(b"do not overwrite")
+            run([candidate,"apply",base,"-o",existing,"-g",table,"--replace","--reference-clock","-y"],
+                name+"-native-existing.log",plain,True)
+            assert existing.read_bytes()==b"do not overwrite"
         for file, label in [(stock_file, "stock"), (fixed, "fixed")]:
             assert clock(probe, file, name + "-" + label) == (pts, end), (name, label, "clock")
         a, _, ah = trace(ff, probe, stock_file, name + "-stock", pts)
@@ -192,6 +217,7 @@ with tempfile.TemporaryDirectory(prefix="GW04_ref_") as tmp:
             apply(candidate, work / "extra.mkv", dict(plain, FGS_GW04_REFERENCE_PLAN=str(extra)), "extra-plan", True)
         report[name] = dict(topology, stock_model_errors=stock_errors[0], stock_seed_errors=stock_errors[1],
                             candidate_model_errors=fixed_errors[0], candidate_seed_errors=fixed_errors[1],
+                            native_matches_external_packet_hashes=True, native_model_errors=0, native_seed_errors=0,
                             exact_clock=True, topology_unchanged=True, base_pixels_unchanged=True)
         print("PASS experimental reference writer", name, json.dumps(report[name]), flush=True)
 (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
