@@ -87,8 +87,8 @@ def model_at(i):
     cb = ((0,12),(128,22+i%20),(255,35)) if explicit else ()
     cr = ((0,17),(128,29+i%20),(255,43)) if explicit else ()
     coeff = tuple((j+i)%15-7 for j in range(n))
-    cb_coeff = tuple((j+2*i)%17-8 for j in range(n+1)) if explicit or from_luma else (0,)
-    cr_coeff = tuple((j+3*i)%19-9 for j in range(n+1)) if explicit or from_luma else (0,)
+    cb_coeff = tuple((j+2*i)%17-8 for j in range(n+1)) if explicit or from_luma else (0,)*(n+1)
+    cr_coeff = tuple((j+3*i)%19-9 for j in range(n+1)) if explicit or from_luma else (0,)*(n+1)
     p = (lag,6+i%4,i%4,8+(i+1)%4,from_luma,i%2,31,73,260,41,83,380)
     return Model(p,(luma,cb,cr),(coeff,cb_coeff,cr_coeff))
 
@@ -99,7 +99,7 @@ def table(path,pts,end):
     boundaries = [ticks(t) for t in pts+[end]]
     for i,(start,stop) in enumerate(zip(boundaries,boundaries[1:])):
         model = model_at(i)
-        seed = (65530+i*37)&65535
+        seed = (65000+i*37)&65535
         if model is None:
             # Distinct explicit disable and uncovered gap.
             if i%5==0:
