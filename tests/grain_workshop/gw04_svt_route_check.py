@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
                 cp,ce=clock(probe,clean,name+"-failed-clean")
                 print("SOURCE",pts[-3:],end,"CLEAN",cp[-3:],ce,flush=True)
                 for file,tag in [(source,"source"),(clean,"clean")]:
-                    print(tag,run([probe,"-v","error","-show_streams","-show_format","-of","json",file],name+"-failed-"+tag+"-streams.json").decode(),flush=True)
+                    print(tag,json.dumps(json.loads(run([probe,"-v","error","-show_streams","-show_format","-of","json",file],name+"-failed-"+tag+"-streams.json")),ensure_ascii=True),flush=True)
             raise
         final=pathlib.Path((app_root/"output-path.txt").read_text(encoding="utf-8"))
         assert clock(probe,clean,name+"-clean")==clock(probe,final,name+"-final")== (pts,end)

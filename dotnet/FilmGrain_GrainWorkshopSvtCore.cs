@@ -81,7 +81,7 @@ namespace FilmGrainStudioPreview
         {Need(a.Pts.Count==b.Pts.Count,"frame count changed");try{a.ProveSlice(b,0);}catch(InvalidDataException ex){throw new InvalidDataException(ex.Message+" Source end="+a.End+" * "+a.Num+"/"+a.Den+"; output end="+b.End+" * "+b.Num+"/"+b.Den,ex);}}
         private static string VerifyTrace(string ff,string file,GrainFrameClock clock,GrainTable expected,string cwd,CancellationToken token)
         {
-            Need(clock.Num==1&&clock.Den==1000,"consumer must have exact MKV 1/1000 time base");
+            Need(clock.Num>0&&clock.Den>0,"invalid consumer time base");
             using(var verifier=new GrainReferenceVerifier(clock,expected)){
                 Exception failure=null;var sync=new object();
                 int code=NativeLibraryTools.RunProcess(ff,new[]{"-hide_banner","-nostdin","-nostats","-loglevel","info","-copyts","-i",file,
@@ -97,7 +97,26 @@ namespace FilmGrainStudioPreview
                 return verifier.Finish();
             }
         }
-        internal static void Attach(BridgeExecutionRequest request,BridgeExecutionStage encode,BridgeExecutionStage apply,BridgeExecutionStage verify,
+        // FFmpeg's Matroska muxer may choose a finer clock when audio is present,
+        // and substitute nominal frame duration at EOF. Preserve the actual source
+        // terminal duration explicitly, without touching any packet PTS or DTS.
+        private static void BindTerminalDuration(BridgeExecutionStage stage,GrainFrameClock source)
+        {
+            Need(source!=null&&source.Pts.Count>0,"source terminal clock missing");
+            long ns=checked(1000000000L*source.Num);
+            Need(ns%source.Den==0,"MKV source tick not representable in whole nanoseconds");
+            long scale=ns/source.Den,last=source.Pts[source.Pts.Count-1],duration=source.End-last;
+            Need(scale>0&&scale<=1000000000L&&duration>0&&source.End<=9007199254740991L,
+                "unrepresentable source terminal clock");
+            var args=HardwareDecodeCore.SplitArguments(stage.DirectArguments);
+            Need(args.Count>0&&!args.Contains("-bsf:v")&&!args.Contains("-timestamp_scale"),"unexpected terminal duration argument owner");
+            string tb=source.Num.ToString(CultureInfo.InvariantCulture)+"/"+source.Den.ToString(CultureInfo.InvariantCulture);
+            string expression="setts=pts=PTS:dts=DTS:time_base="+tb+":prescale=1:duration='if(eq(PTS,"+
+                last.ToString(CultureInfo.InvariantCulture)+"),"+duration.ToString(CultureInfo.InvariantCulture)+",DURATION)'";
+            args.InsertRange(args.Count-1,new[]{"-bsf:v",expression,"-timestamp_scale",scale.ToString(CultureInfo.InvariantCulture)});
+            stage.DirectArguments=SharedFrucCore.JoinArguments(args);
+        }
+        internal static void Attach(BridgeExecutionRequest request,BridgeExecutionStage encode,BridgeExecutionStage apply,BridgeExecutionStage finalize,BridgeExecutionStage verify,
             IList<string> args,string input,string clean,string staged,string output,MediaProbeInfo info,IDictionary<string,string> state,string root)
         {
             Need(encode!=null&&request.PostRunCommit==null&&string.IsNullOrEmpty(request.PreviewFinalStagingPath),"unexpected output owner");
@@ -117,6 +136,16 @@ namespace FilmGrainStudioPreview
                     sourceClock=WorkshopCore.ProbeFrameClock(request.ToolPath,input,false,encode.WorkingDirectory,token);
                     return "[Workshop SVT] full actual source clock, "+sourceClock.Pts.Count+" frames; normal GOP unchanged.";
                 });
+            };
+            var encodeObserver=encode.PreparedObserver;
+            encode.PreparedObserver=delegate{
+                if(encodeObserver!=null)encodeObserver();
+                BindTerminalDuration(encode,sourceClock);
+            };
+            var finalizeObserver=finalize.PreparedObserver;
+            finalize.PreparedObserver=delegate{
+                if(finalizeObserver!=null)finalizeObserver();
+                BindTerminalDuration(finalize,sourceClock);
             };
             var beforeApply=apply.PrepareWithCancellation;
             apply.PrepareWithCancellation=cancelled=>{

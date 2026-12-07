@@ -200,7 +200,7 @@ namespace FilmGrainStudioPreview
                 stages.Add(finalize);
                 if(workshop){
                     var verify=MakeStage(request.ToolPath,job,new[]{"-version"},request.ProgressDurationSeconds,0,0,"Workshop final AV1 reference proof");
-                    WorkshopSvtCore.Attach(request,cleanEncode,apply,verify,applyArgs,input,clean,staged,output,info,state,appRoot);
+                    WorkshopSvtCore.Attach(request,cleanEncode,apply,finalize,verify,applyArgs,input,clean,staged,output,info,state,appRoot);
                     stages.Add(verify);
                 }
                 Av1GrainStrengthCore.NumberStages(stages);
