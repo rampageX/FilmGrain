@@ -44,19 +44,19 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $writer=Join-Path $env:RUNNER_TEMP 'GW04NativeWriter'
-          foreach($line in (Get-Content -LiteralPath (Join-Path $writer 'SHA256SUMS.txt'))){
-            if($line -notmatch '^([0-9A-Fa-f]{64}) \*([^\\/]+)        if: always()
-        with:
-          name: GW04_ModelOracle_${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/GW04ModelOracle.json
-            ${{ runner.temp }}/GW04ModelMedia/
-            ${{ runner.temp }}/GW04NativeModelMedia/
-          if-no-files-found: error
-){throw 'Invalid writer manifest'}
-            $expected=$Matches[1]
-            $name=$Matches[2]
-            if((Get-FileHash -LiteralPath (Join-Path $writer $name) -Algorithm SHA256).Hash -ne $expected){throw ('Writer artifact hash mismatch: '+$name)}
+          $expected=@{
+            'grav1synth.exe'='8e4f7504a45256bd190f6c2ff084a917a05d81d465092cc739b2651f0be8e0f5'
+            'avcodec-63.dll'='5b360b2dcf22d4370fda6fd8f3b9552ff8ea8e70846ecc7d106245c089f7a9d2'
+            'avdevice-63.dll'='cb53e00b4225a8c489f015f8c8ad68d6be587115763b7407e87a67a0b6aec4b3'
+            'avfilter-12.dll'='e58937fc8c269d1581ac01fc9638225facea4fc4ee3ba444b2ab252a71536328'
+            'avformat-63.dll'='d08a33553b504149cc16a9969f1bedd9173cd57e253d13c0ad51c46f3bb70df1'
+            'avutil-61.dll'='d87f31a4e5ae28a4187e25450c8f20cf84af6144e493f133b7ee3ff89fcf91bb'
+            'pkgconf-8.dll'='0590908be814c07a7fa2ed6011c701650812c21d271a6d6f9e03408d4cec28fe'
+            'swresample-7.dll'='a16ee559756373c4363bbd885f7da5debf6331bc53d217b9418794953878ef04'
+            'swscale-10.dll'='5d3f632927077f5426f945f6f613e9af55bb091a3e8b6c68a2003da2f9d9fff5'
+          }
+          foreach($name in $expected.Keys){
+            if((Get-FileHash -LiteralPath (Join-Path $writer $name) -Algorithm SHA256).Hash -ne $expected[$name]){throw ('Writer artifact hash mismatch: '+$name)}
           }
           python tests/grain_workshop/gw04_model_oracle_media.py (Join-Path $env:RUNNER_TEMP 'GW04NativeModelMedia') --candidate (Join-Path $writer 'grav1synth.exe')
           if($LASTEXITCODE -ne 0){throw 'Actual native Random Access full-model test failed'}
@@ -67,4 +67,5 @@ jobs:
           path: |
             ${{ runner.temp }}/GW04ModelOracle.json
             ${{ runner.temp }}/GW04ModelMedia/
+            ${{ runner.temp }}/GW04NativeModelMedia/
           if-no-files-found: error
