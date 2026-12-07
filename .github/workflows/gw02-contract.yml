@@ -73,6 +73,21 @@ jobs:
           Copy-Item -LiteralPath $core,$driver -Destination $deliver
           Copy-Item -LiteralPath 'tests/grain_workshop/GW02_Test_README.txt' -Destination (Join-Path $deliver 'README.txt')
           @('Commit=' + $env:GITHUB_SHA, 'UtilitySHA256=' + (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash) | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding ascii
+      - name: Verify actual CFR and VFR AV1 bitstream headers (CPU fixture)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'GW02'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $core = Join-Path $env:GITHUB_WORKSPACE 'dotnet\GrainWorkshop\GrainTable.cs'
+          $src = Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\GW02PacketFixture.cs'
+          $exe = Join-Path $out 'GW02.PacketFixture.exe'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Numerics.dll "/out:$exe" $core $src
+          if ($LASTEXITCODE -ne 0) { throw 'Packet fixture compilation failed' }
+          $packet = Join-Path $out 'packet-evidence'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\gw02_packet_check.py'
+          python $script $packet $exe
+          if ($LASTEXITCODE -ne 0) { throw 'AV1 packet gate failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: GW02_TableCheck_${{ github.sha }}
