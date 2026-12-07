@@ -7,7 +7,7 @@ Film Grain Studio - 使用说明
 
 SVT Film Preset / ISO / Grain Table 使用 grav1synth 0.2.2 的外部参数颗粒，内部 film-grain=0。支持AV1源；此路线关闭旧颗粒合成，使用软件解码，GPU滤镜仍按能力运行。颗粒OFF不主动移除源颗粒。
 「自动」或「保持 HDR」下，AV1/HEVC NVENC、SVT 和 x265 支持 LUT 与高位深色彩纠正；逐行 10-bit 4:2:0 BT.2020/PQ HDR10 和 HLG 在「自动」下可使用 OpenSVPFlow GPU16 或 CPU10。隔行输入按 2x 场率反交错并跳过插帧器。请选择匹配源HDR输入/输出颜色域的LUT。调色窗口及LUT四档转换为SDR显示，不作HDR亮度校准。
-NVENC AV1已接入HEVC HDR10源中已有MDCV/CLLI的写入；SVT/x265沿用各自既有静态信息传递。源缺失值不编造，调色后的峰值不重新测量。具体格式能力及限制见README.md。
+NVENC AV1已接入HEVC HDR10源中已有MDCV/CLLI的写入；SVT/x265沿用各自既有静态信息传递。源缺失值不编造，调色后的峰值不重新测量。具体格式能力及限制见画面处理文档：https://github.com/rampageX/FilmGrain/blob/master/docs/FGS_Video_Processing.md
 切换编码/软硬后端时颗粒区使用缓冲刷新；保存Resize立即更新Grain Table筛选和HDR提示。
 像素颗粒直接调整各自原有强度，不再使用额外相对强度混合。
 
@@ -15,11 +15,11 @@ NVEncC AI 插帧的 HDR10(PQ)/HLG 10-bit 直通仅适用逐行 4:2:0 BT.2020 NCL
 运行：双击 FilmGrain_Studio.exe（Classic）或 FilmGrain_Studio_Compact.exe（Compact），或把视频拖到任一 EXE；两者共享配置及资源，主窗口位置及尺寸独立记忆，保留单实例互斥。启动只导入，不自动编码。
 同路径视频被替换或 FFprobe 变化时，请重新选择视频完成探测；执行前检测到变化会停止，原有用户参数保留。
 预览窗口提示输入变化时，请关闭窗口、重新选择视频后再打开。
-颗粒区「高级预览调整」使用随包提供的 GpuAdvancedPreview/fgs_gpu_preview.exe 和运行 DLL；支持 SDR BT.709 的 AV1 预设／Grain Table、扫描 Grain Plate 及 3D LUT 的 GPU 单帧交互调整。点击应用才回传，详情见主 README 的「高级 GPU 实时预览」。
+颗粒区「高级预览调整」使用随包提供的 GpuAdvancedPreview/fgs_gpu_preview.exe 和运行 DLL；支持 SDR BT.709 的 AV1 预设／Grain Table、扫描 Grain Plate 及 3D LUT 的 GPU 单帧交互调整。点击应用才回传，「高级 GPU 实时预览」说明：https://github.com/rampageX/FilmGrain/blob/master/docs/FGS_Video_Processing.md#高级-gpu-实时预览独立窗口
 Stable 为便携运行包；Source 为开发源码包，二者用途不同。
 请保持运行包内程序、语言文件及资源的相对位置。首次运行按提示指定或安装 FFmpeg/FFprobe 与需要的依赖。
 前处理提供滤波与缩放两页；Resize 使用 Vulkan/libplacebo Lanczos，支持常用分辨率、自定义宽高与保持显示比例，默认关闭。
-EchoFG · HDR 位于 OpenSVPFlow · HDR 下方，是独立的 D3D11 GPU 插帧引擎，不依赖 VapourSynth/OpenSVPFlow。独立快捷及高级设置支持切镜阈值（默认 10）与分析缩放（默认 2）；实际生成帧通过预览编码查看，高级 GPU 预览仍显示源帧。输出文件名包含 _EchoFG<fps>。具体准入限制见 README.md。
+EchoFG · HDR 位于 OpenSVPFlow · HDR 下方，是独立的 D3D11 GPU 插帧引擎，不依赖 VapourSynth/OpenSVPFlow。独立快捷及高级设置支持切镜阈值（默认 10）与分析缩放（默认 2）；实际生成帧通过预览编码查看，高级 GPU 预览仍显示源帧。输出文件名包含 _EchoFG<fps>。具体准入限制：https://github.com/rampageX/FilmGrain/blob/master/docs/FGS_Video_Processing.md#echofg--hdr
 默认保持原帧率；无硬件 AV1 时主动选择 AV1 自动启用 CPU·SVT。
 主编码家族选择 AV1、HEVC、H264；CPU 开关切换 SVT-AV1-HDR、x265、x264；启用颗粒默认开启，可关闭后只做插帧、调色等处理。
 
@@ -79,7 +79,7 @@ NVENC CQ：主界面勾选 CQ 模式，复用“自动”复选框显示推荐�
 预设：在独立配置所在行打开“预设管理”，右键选择五个快捷位置。统一模式保存/应用统一设置，独立模式只作用于选中文件。简单预设不覆盖未包含的高级参数；完整预设包含适用的高级处理配置。
 个人预设与快捷绑定保存在 Presets\User；请保留并备份此目录。升级不覆盖用户修改。分享使用管理器导入/导出，资源缺失时按提示重新定位。
 
-CPU：SVT/x265支持VBR与CRF，x264保留VBR及整片多遍。三者Grain调优可独立选择自动/开启/关闭。SVT调校方案主动切换填参考值，preset与RF仍可修改，底层参数只读。SVT与x265默认保留源HDR；已知不兼容处理按实际能力说明。具体静态信息支持范围见README.md。
+CPU：SVT/x265支持VBR与CRF，x264保留VBR及整片多遍。三者Grain调优可独立选择自动/开启/关闭。SVT调校方案主动切换填参考值，preset与RF仍可修改，底层参数只读。SVT与x265默认保留源HDR；已知不兼容处理按实际能力说明。具体静态信息支持范围：https://github.com/rampageX/FilmGrain/blob/master/docs/FGS_Video_Processing.md#nvenc-av1-静态-hdr-信息保留
 
 旧版根目录 UserPresets 在首次使用预设时自动迁移到 Presets\User，预设ID与五个快捷绑定一起保留。新目录已有用户数据且旧目录非空时停止预设操作并列出两处路径，不自动覆盖或合并；旧目录损坏也会停止迁移并保留原件。
 
