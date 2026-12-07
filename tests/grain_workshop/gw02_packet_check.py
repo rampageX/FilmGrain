@@ -11,9 +11,8 @@ import urllib.request
 root = pathlib.Path(sys.argv[1]).resolve()
 root.mkdir(parents=True, exist_ok=True)
 driver = pathlib.Path(sys.argv[2]).resolve()
-ffmpeg = pathlib.Path(shutil.which("ffmpeg") or "").resolve()
-ffprobe = ffmpeg.with_name("ffprobe.exe")
-assert ffmpeg.is_file() and ffprobe.is_file(), "Runner FFmpeg/ffprobe missing"
+tools = root.parent/"packet-tools"
+tools.mkdir(parents=True, exist_ok=True)
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 def run(args, log):
@@ -23,16 +22,27 @@ def run(args, log):
     if result.returncode:
         raise RuntimeError(f"{args[0]} exit {result.returncode}: {result.stdout[-3000:]!r}")
     return result.stdout
+import zipfile
+ffzip = tools/"ffmpeg.zip"
+urllib.request.urlretrieve("https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",ffzip)
+assert sha(ffzip)=="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd","FFmpeg asset hash"
+with zipfile.ZipFile(ffzip) as z:
+    z.extractall(tools/"ffmpeg")
+matches=list((tools/"ffmpeg").rglob("ffmpeg.exe"))
+assert len(matches)==1
+ffmpeg=matches[0]
+ffprobe=ffmpeg.with_name("ffprobe.exe")
+assert ffprobe.is_file()
 run([ffmpeg, "-version"], "ffmpeg-version.log")
 run([ffprobe, "-version"], "ffprobe-version.log")
-archive = root/"grav1synth.zip"
+archive = tools/"grav1synth.zip"
 url = "https://github.com/rampageX/grav1synth/releases/download/v0.2.3/grav1synth-v0.2.3-windows-x64.zip"
 urllib.request.urlretrieve(url, archive)
 assert sha(archive) == "ac137d6ef47dbfdb3fa870354a294e7b1f53f054884aa14fd2aff983f0c8fc91", "grav1synth asset hash"
 import zipfile
 with zipfile.ZipFile(archive) as z:
-    z.extractall(root/"grav")
-matches = list((root/"grav").rglob("grav1synth.exe"))
+    z.extractall(tools/"grav")
+matches = list((tools/"grav").rglob("grav1synth.exe"))
 assert len(matches)==1
 grav = matches[0]
 run([grav, "--version"], "grav-version.log")
@@ -63,7 +73,7 @@ def trace(file, label):
                     assert key not in current["fields"],(key,current)
                     current["fields"][key]=value
     return frames
-report={"ffmpeg_sha256":sha(ffmpeg),"ffprobe_sha256":sha(ffprobe),"grav_exe_sha256":sha(grav),"grav_archive_sha256":sha(archive),"cases":{}}
+report={"ffmpeg_archive_sha256":sha(ffzip),"ffmpeg_sha256":sha(ffmpeg),"ffprobe_sha256":sha(ffprobe),"grav_exe_sha256":sha(grav),"grav_archive_sha256":sha(archive),"cases":{}}
 for mode in ("cfr","vfr"):
     clean=root/(mode+"-clean.mkv")
     grain=root/(mode+"-grain.mkv")
@@ -113,5 +123,4 @@ for mode in ("cfr","vfr"):
     print(f"PASS {mode}: 12 packet PTS, 8 active / 2 disabled / 2 gaps, scaling and writer seed increment")
 (root/"packet-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 # Keep the test evidence, not third-party executable distribution.
-shutil.rmtree(root/"grav")
-archive.unlink()
+shutil.rmtree(tools)
