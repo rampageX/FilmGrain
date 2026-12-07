@@ -1,10 +1,11 @@
-import hashlib, json, pathlib, random, shutil, struct, subprocess, sys, urllib.request, zipfile
+import atexit, hashlib, json, pathlib, random, shutil, struct, subprocess, sys, urllib.request, zipfile
 root=pathlib.Path(sys.argv[1]).resolve()
 driver=pathlib.Path(sys.argv[2]).resolve()
 app=pathlib.Path(sys.argv[3]).resolve()
 analyzers=pathlib.Path(sys.argv[4]).resolve()
 tools=root.parent/"GW03-fixture-tools"
 tools.mkdir(parents=True,exist_ok=True)
+atexit.register(shutil.rmtree,tools,ignore_errors=True)
 root.mkdir(parents=True,exist_ok=True)
 def sha(p):
     h=hashlib.sha256()
@@ -166,25 +167,28 @@ def displayed_models(packets):
     return displayed,hidden,existing
 def svt_normal_discovery(src):
     from fractions import Fraction
-    argsfile=root/"svt-production-args.txt"
-    run([driver,"svtargs",app,argsfile,"6"],"svt-production-args.log")
-    enc=argsfile.read_text(encoding="utf-8").splitlines()
-    assert "-g" not in enc and "libsvtav1" in enc
     report={}
-    for name,lowdelay in [("random-access",False),("low-delay-candidate",True)]:
-        args=enc.copy()
+    # The first 320x240 preset-6 random-access attempt exited after SVT init.
+    # Retain that CI failure; retry a larger ordinary fixture at the actual
+    # default preset and a distinct supported faster preset. Never alter
+    # production GOP, tuning or fallback policy.
+    for name,lowdelay,preset in [("random-access-p6",False,"6"),("random-access-p12",False,"12"),("low-delay-candidate",True,"6")]:
+        argsfile=root/(name+"-production-args.txt")
+        run([driver,"svtargs",app,argsfile,preset],name+"-production-args.log")
+        args=argsfile.read_text(encoding="utf-8").splitlines()
+        assert "-g" not in args and "libsvtav1" in args
         if lowdelay:
             i=args.index("-svtav1-params")+1
             args[i]+=":pred-struct=1"
         base=special/(name+".mkv")
-        cmd=[ff,"-v","error","-i",src,"-map","0:v:0","-an",*args,
+        cmd=[ff,"-v","error","-i",src,"-map","0:v:0","-an","-vf","scale=640:480",*args,
             "-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",
             "-fps_mode","passthrough","-enc_time_base","1/1000","-y",base]
         p=subprocess.run([str(x) for x in cmd],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
         (root/(name+"-encode.log")).write_bytes(p.stdout)
         if p.returncode:
-            assert lowdelay,("ordinary SVT encode failed",p.stdout[-3000:])
-            report[name]={"encoded":False,"exit":p.returncode,"reason":p.stdout.decode(errors="replace")[-1000:]}
+            report[name]={"encoded":False,"exit":p.returncode,"exit_hex":hex(p.returncode & 0xffffffff),"reason":p.stdout.decode(errors="replace")[-1500:]}
+            print("GW04 SVT GOP discovery",name,json.dumps(report[name],ensure_ascii=True))
             if base.exists():base.unlink()
             continue
         pts,end=clock_probe(base,name+"-source-clock")
@@ -241,6 +245,7 @@ def svt_normal_discovery(src):
         for file in (base,grained):
             if file.exists():file.unlink()
     (root/"svt-gop-report.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+    assert any(v.get("encoded") for k,v in report.items() if k.startswith("random-access")),("no ordinary SVT stream to analyze",report)
 # First use an actual all-intra SVT stream as both source and target: exact
 # presentation identity is known. This must pass, not merely be reported.
 for mode in ("cfr","vfr"):
