@@ -22,7 +22,7 @@ namespace FilmGrainStudioPreview
                         string ext = Path.GetExtension(path);
                         string name = Path.GetFileName(path);
                         if (!string.Equals(ext, ".tbl", StringComparison.OrdinalIgnoreCase) && !string.Equals(ext, ".txt", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (name.StartsWith("README", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (name.StartsWith("README", StringComparison.OrdinalIgnoreCase) || WorkshopTaskTable.IsBound(path)) continue;
                         found.Add(path);
                     }
                 }

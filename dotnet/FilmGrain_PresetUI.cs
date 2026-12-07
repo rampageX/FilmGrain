@@ -57,6 +57,10 @@ namespace FilmGrainStudioPreview
         {
             if(reference=="")return "";PresetCore.ValidateResource(reference);int split=reference.IndexOf(':');string kind=reference.Substring(0,split),relative=reference.Substring(split+1);
             string path=kind=="external"?relative:Path.Combine(ResourceRoot(kind),relative.Replace('/',Path.DirectorySeparatorChar));
+            if(WorkshopTaskTable.IsBound(path)){
+                if(!File.Exists(path)||!File.Exists(path+".meta"))throw new FileNotFoundException("Workshop task resource and companion metadata are required: "+reference,path);
+                return Path.GetFullPath(path);
+            }
             if(File.Exists(path))return Path.GetFullPath(path);
             if(!relocate)throw new FileNotFoundException("缺少资源: "+reference+Environment.NewLine+"解析位置: "+path);
             using(var dialog=new OpenFileDialog {Title="重新定位缺少的资源: "+reference,FileName=Path.GetFileName(relative),Filter="对应类型资源 (*"+Path.GetExtension(relative)+")|*"+Path.GetExtension(relative)}) {
@@ -149,9 +153,18 @@ namespace FilmGrainStudioPreview
                 }
             }
         }
+        private void ValidateWorkshopEditor(FileEditorSettings next,string path)
+        {
+            string resource=(string)next.Fields["selectedAv1GrainTable"];
+            if(!WorkshopTaskTable.IsBound(resource))return;
+            if(!independentFiles||string.IsNullOrEmpty(path))throw new InvalidOperationException("Workshop task resource requires its own per-file editor.");
+            MediaProbeInfo info;
+            if(!mediaProbeCache.TryGetValue(path,out info))throw new InvalidOperationException("Workshop target must be probed before applying its resource.");
+            WorkshopTaskTable.Load(resource,info.Identity);
+        }
         private void CommitPresetEditor(FileEditorSettings next)
         {
-            PresetEditable();var before=CaptureFileEditor();
+            PresetEditable();ValidateWorkshopEditor(next,editingFile);var before=CaptureFileEditor();
             try {
                 // An overlay prevents change events from persisting partial state.
                 ApplyFileEditor(next,true);
@@ -179,7 +192,7 @@ namespace FilmGrainStudioPreview
             // Prepare every target before touching any stored editor. Each merge starts
             // from that file, retaining its omitted advanced values and subtitle binding.
             var staged=new Dictionary<string,FileEditorSettings>(StringComparer.OrdinalIgnoreCase);
-            foreach(string path in paths){try{staged[path]=prepare(TargetEditor(path)).Copy();}catch(Exception ex){throw new InvalidOperationException(Path.GetFileName(path)+": "+ex.Message,ex);}}
+            foreach(string path in paths){try{var next=prepare(TargetEditor(path)).Copy();ValidateWorkshopEditor(next,path);staged[path]=next;}catch(Exception ex){throw new InvalidOperationException(Path.GetFileName(path)+": "+ex.Message,ex);}}
             var previous=new Dictionary<string,FileEditorSettings>(StringComparer.OrdinalIgnoreCase);
             foreach(string path in paths){FileEditorSettings old;previous[path]=fileSettings.TryGetValue(path,out old)?old:null;}
             var before=CaptureFileEditor().Copy();bool refresh=editingFile!=null&&staged.ContainsKey(editingFile);

@@ -71,7 +71,7 @@ namespace FilmGrainStudioPreview
             tick=new ThemeTextBox(),target=new ThemeTextBox(),targetTime=new ThemeTextBox(),length=new ThemeTextBox(),
             loopStart=new ThemeTextBox(),loopEnd=new ThemeTextBox();
         private readonly ThemeButton browse=new ThemeButton(),analyze=new ThemeButton(),import=new ThemeButton(),random=new ThemeButton(),
-            chooseTarget=new ThemeButton(),currentTarget=new ThemeButton(),clearTarget=new ThemeButton(),preview=new ThemeButton(),save=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
+            chooseTarget=new ThemeButton(),currentTarget=new ThemeButton(),clearTarget=new ThemeButton(),preview=new ThemeButton(),save=new ThemeButton(),apply=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
         private readonly ThemeCheckBox scenes=new ThemeCheckBox(),optimized=new ThemeCheckBox(),actualSize=new ThemeCheckBox();
         private readonly ThemeComboBox mode=new ThemeComboBox();
         private readonly ThemeTrackBar strength=new ThemeTrackBar();
@@ -90,6 +90,14 @@ namespace FilmGrainStudioPreview
         private bool busy,closing;
         private readonly Random rng=new Random();
         internal bool SavedAny{get;private set;}
+        internal string AppliedTable{get;private set;}
+        internal int AppliedStrength{get;private set;}
+        private MediaProbeInfo applyMedia;
+        private string applyReason="";
+        internal void ConfigureApply(MediaProbeInfo info,string reason)
+        {
+            applyMedia=info;applyReason=reason??"";UpdateState();
+        }
         private string T(string cn,string en){return zh?cn:en;}
         private static void Stretch(Control c){c.Dock=DockStyle.Fill;c.Margin=new Padding(4);}
         private ThemeLabel LabelText(string text)
@@ -189,14 +197,15 @@ namespace FilmGrainStudioPreview
             progress.Dock=DockStyle.Fill;progress.Margin=new Padding(5,8,5,8);progress.Style=ProgressBarStyle.Marquee;progress.MarqueeAnimationSpeed=0;progress.Visible=false;
             stat.Controls.Add(status,0,0);stat.Controls.Add(progress,1,0);layout.Controls.Add(stat,0,1);layout.SetColumnSpan(stat,2);
             save.Text=T("保存至颗粒图库…","Save grain table...");cancel.Text=T("取消任务","Cancel task");close.Text=T("关闭","Close");logs.Text=T("任务日志","Task log");
-            var bottom=Buttons(save,cancel,logs,close);layout.Controls.Add(bottom,0,2);layout.SetColumnSpan(bottom,2);
+            apply.Text=T("应用到当前任务","Apply to current task");
+            var bottom=Buttons(save,apply,cancel,logs,close);layout.Controls.Add(bottom,0,2);layout.SetColumnSpan(bottom,2);
             browse.Click+=delegate{ChooseSource();};import.Click+=delegate{Import();};analyze.Click+=delegate{Extract();};
             random.Click+=delegate{TryUi(RandomPosition);};coverage.Seeked+=delegate(ulong value){tick.Text=WorkshopCore.Seconds(value);};
             tick.TextChanged+=delegate{UpdatePosition();ClearPictures();};mode.SelectedIndexChanged+=delegate{UpdateState();};
             chooseTarget.Click+=delegate{ChooseTarget();};currentTarget.Click+=delegate{SelectTarget(currentInput,currentTargetStart);};clearTarget.Click+=delegate{SelectTarget("",0);};
             targetTime.TextChanged+=delegate{ClearPictures();};strength.ValueChanged+=delegate{strengthValue.Text=strength.Value+"%";ClearPictures();};
             actualSize.CheckedChanged+=delegate{clean.SizeMode=grain.SizeMode=actualSize.Checked?PictureBoxSizeMode.CenterImage:PictureBoxSizeMode.Zoom;};
-            preview.Click+=delegate{Render();};save.Click+=delegate{Save();};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
+            preview.Click+=delegate{Render();};save.Click+=delegate{Save(false);};apply.Click+=delegate{Save(true);};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
             timer.Interval=150;timer.Tick+=delegate{lock(logText){if(busy&&cancellation!=null&&!cancellation.IsCancellationRequested&&!string.IsNullOrEmpty(newest))status.Text=newest;}};
             timer.Start();
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy){e.Cancel=true;closing=true;RequestCancel();}};
@@ -306,6 +315,8 @@ namespace FilmGrainStudioPreview
                 c.Enabled=ready;
             analyze.Enabled=ready&&source.Text.Length>0;
             random.Enabled=preview.Enabled=save.Enabled=ready&&has;
+            bool restoreReady=mode.SelectedIndex!=0||(media!=null&&applyMedia!=null&&WorkshopTaskTable.CanRestore(media.Identity,applyMedia.Identity));
+            apply.Enabled=ready&&has&&applyMedia!=null&&restoreReady;
             strength.Enabled=tick.Enabled=coverage.Enabled=ready&&has;
             loopStart.Enabled=loopEnd.Enabled=ready&&has&&mode.SelectedIndex==1;
             length.Enabled=ready&&has&&mode.SelectedIndex!=0;
@@ -315,6 +326,8 @@ namespace FilmGrainStudioPreview
             modeInfo.Text=mode.SelectedIndex==0?T("保留原始时间轴，不填补空洞。","Preserve source clock; do not fill gaps."):
                 mode.SelectedIndex==1?T("循环指定范围，保留内部空洞。","Repeat the explicit window, preserving gaps."):
                 T("采用当前有效模型；不自动选代表帧。","Hold the selected active model.");
+            if(applyMedia==null&&applyReason.Length>0)modeInfo.Text+=" "+applyReason;
+            else if(mode.SelectedIndex==0&&!restoreReady)modeInfo.Text+=" "+T("应用还原需要分析当前输入。","Apply restoration requires analysis of the current input.");
         }
         private void RequestCancel()
         {
@@ -389,10 +402,13 @@ namespace FilmGrainStudioPreview
                 });
             });
         }
-        private void Save()
+        private void Save(bool forTask)
         {
             TryUi(delegate{
                 if(table==null)return;
+                if(forTask&&!apply.Enabled)throw new InvalidOperationException("Workshop current task is not eligible.");
+                MediaProbeInfo boundTarget=applyMedia;
+                MediaProbeIdentity analyzed=media==null?null:media.Identity;
                 int kind=mode.SelectedIndex,percent=strength.Value;GrainTable input=table;
                 ulong a=0,b=0,d=0,p=0;
                 if(kind==1){a=WorkshopCore.ParseSeconds(loopStart.Text);b=WorkshopCore.ParseSeconds(loopEnd.Text);d=WorkshopCore.ParseSeconds(length.Text);}
@@ -400,15 +416,32 @@ namespace FilmGrainStudioPreview
                 if(kind!=0&&d==0)throw new ArgumentException(T("目标时长必须大于零。","Duration must be positive."));
                 string library=Path.Combine(root,"_AV1_Grain_Tables");
                 if(media!=null){string tier=Av1GrainTableSelectionCore.GetAv1GrainTierFromDimensions(media.Width,media.Height);if(tier.Length>0)library=Path.Combine(library,tier);}
+                if(forTask)
+                {
+                    // Use the actual processing target's tier, not the analysis/preview target.
+                    library=Path.Combine(root,"_AV1_Grain_Tables",Av1GrainTableSelectionCore.GetAv1GrainTierFromDimensions(boundTarget.Width,boundTarget.Height));
+                }
                 Directory.CreateDirectory(library);
                 string name="Workshop_"+(media==null?"":media.Width+"x"+media.Height+"_")+(kind==0?"Restore":kind==1?"Loop":"Model")+"_S"+percent+".tbl";
                 string destination;
-                using(var dialog=new SaveFileDialog{Title=T("保存颗粒表（不覆盖既有文件）","Save grain table (no overwrite)"),Filter="AV1 grain table (*.tbl)|*.tbl",DefaultExt="tbl",AddExtension=true,OverwritePrompt=false,InitialDirectory=library,FileName=name})
+                if(forTask)destination=Path.Combine(library,"Workshop_"+boundTarget.Width+"x"+boundTarget.Height+"_"+(kind==0?"Restore":kind==1?"Loop":"Model")+"_"+Guid.NewGuid().ToString("N").Substring(0,12)+WorkshopTaskTable.Suffix);
+                else using(var dialog=new SaveFileDialog{Title=T("保存颗粒表（不覆盖既有文件）","Save grain table (no overwrite)"),Filter="AV1 grain table (*.tbl)|*.tbl",DefaultExt="tbl",AddExtension=true,OverwritePrompt=false,InitialDirectory=library,FileName=name})
                 {if(dialog.ShowDialog(this)!=DialogResult.OK)return;destination=dialog.FileName;}
+                if(!forTask&&WorkshopTaskTable.IsBound(destination))throw new InvalidDataException("Reserved Workshop task filename; save an ordinary .tbl instead.");
                 Job(T("正在保存颗粒表…","Saving grain table..."),delegate(CancellationToken token,Action<string> log){
                     GrainTable output=kind==0?input:kind==1?input.Repeat(a,b,d,2000000):input.HoldModelAt(p,d);
-                    WorkshopCore.SaveNew(output.Scale(percent),destination,token);
-                    return delegate{SavedAny=true;status.Text=T("已保存：","Saved: ")+destination;};
+                    if(!forTask)
+                    {
+                        WorkshopCore.SaveNew(output.Scale(percent),destination,token);
+                        return delegate{SavedAny=true;status.Text=T("已保存：","Saved: ")+destination;};
+                    }
+                    WorkshopTaskTable.Create(destination,kind==0?"restore":kind==1?"style-loop":"style-model",output,boundTarget.Identity,analyzed,token);
+                    return delegate{
+                        // A late cancel/close must not change the owner or retain the newly created task resource.
+                        if(closing||token.IsCancellationRequested){NativeLibraryTools.DeleteTemp(destination);NativeLibraryTools.DeleteTemp(destination+".meta");return;}
+                        AppliedTable=destination;AppliedStrength=percent;SavedAny=true;
+                        DialogResult=DialogResult.OK;Close();
+                    };
                 });
             });
         }

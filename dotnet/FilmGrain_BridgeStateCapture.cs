@@ -433,7 +433,16 @@ namespace FilmGrainStudioPreview
             FileEditorSettings current=inherit?CaptureFileEditor():null;
             SaveEditingFile();editingFile=path;
             FileEditorSettings value;if(!fileSettings.TryGetValue(path,out value))fileSettings[path]=value=sharedEditor.Copy();
-            if(inherit){current.Subtitle=value.Subtitle.Copy();fileSettings[path]=value=current;}
+            if(inherit){
+                current.Subtitle=value.Subtitle.Copy();
+                // Preserve the ordinary inheritance policy, but never inherit a
+                // target-bound Workshop table, its mode or its strength.
+                if(WorkshopTaskTable.IsBound((string)current.Fields["selectedAv1GrainTable"])){
+                    foreach(string key in new[]{"selectedAv1GrainTable","av1GrainModeIndex","pixelGrainModeIndex"})current.Fields[key]=value.Fields[key];
+                    current.Config["AV1_GRAIN_STRENGTH"]=value.Config["AV1_GRAIN_STRENGTH"];
+                }
+                fileSettings[path]=value=current;
+            }
             initializedFileSettings.Add(path);
             ApplyFileEditor(value,true);UpdateFileSettingsLabels();
         }

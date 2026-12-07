@@ -38,13 +38,14 @@ namespace FilmGrainStudioPreview
         {return SharedGrainCore.IsEnabled(s)&&Get(s,"FG_AV1_GRAIN_MODE")=="TABLE"&&IsBound(Get(s,"FG_AV1_GRAIN_TABLE"));}
         private static string Encode(string s){return Convert.ToBase64String(Utf8.GetBytes(s));}
         private static string Decode(string s){return Utf8.GetString(Convert.FromBase64String(s));}
-        private static bool Same(MediaProbeIdentity a,MediaProbeIdentity b)
+        internal static bool CanRestore(MediaProbeIdentity a,MediaProbeIdentity b)
         {return a!=null&&b!=null&&string.Equals(a.Input,b.Input,StringComparison.OrdinalIgnoreCase)&&a.Value==b.Value;}
+        private static bool ValidMode(string mode){return mode=="restore"||mode=="style"||mode=="style-loop"||mode=="style-model";}
         internal static void Create(string path,string mode,GrainTable table,MediaProbeIdentity target,MediaProbeIdentity analysis,CancellationToken token)
         {
-            if(!IsBound(path)||target==null||(mode!="restore"&&mode!="style"))throw new ArgumentException("Invalid Workshop task resource.");
+            if(!IsBound(path)||target==null||!ValidMode(mode))throw new ArgumentException("Invalid Workshop task resource.");
             target.RequireCurrent();
-            if(mode=="restore"&&!Same(target,analysis))throw new InvalidDataException("Workshop restoration requires the actual analyzed target; imported tables have no verified source identity.");
+            if(mode=="restore"&&!CanRestore(target,analysis))throw new InvalidDataException("Workshop restoration requires the actual analyzed target; imported tables have no verified source identity.");
             if(File.Exists(path)||File.Exists(path+".meta"))throw new IOException("Existing Workshop resource is protected.");
             string meta=path+".meta",temp=meta+".tmp_"+Guid.NewGuid().ToString("N");
             bool ownsTable=false;
@@ -65,7 +66,7 @@ namespace FilmGrainStudioPreview
             target.RequireCurrent();
             if(!File.Exists(path+".meta")||new FileInfo(path+".meta").Length>65536)throw new InvalidDataException("Workshop resource metadata missing or invalid.");
             string[] lines=File.ReadAllLines(path+".meta",Utf8);
-            if(lines.Length!=5||lines[0]!="FGS-WORKSHOP-1"||(lines[1]!="restore"&&lines[1]!="style")||
+            if(lines.Length!=5||lines[0]!="FGS-WORKSHOP-1"||!ValidMode(lines[1])||
                 !string.Equals(Decode(lines[2]),target.Input,StringComparison.OrdinalIgnoreCase)||Decode(lines[3])!=target.Value)
                 throw new InvalidDataException("Workshop task resource belongs to a different or changed target.");
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
@@ -77,7 +78,7 @@ namespace FilmGrainStudioPreview
                 using(var reader=new StreamReader(stream,Utf8,true,65536))return new WorkshopTaskTable(lines[1],GrainTable.Read(reader));
             }
         }
-        internal static void RequireCopyAdmission(MediaProbeInfo info,IDictionary<string,string> s)
+        internal static void RequireCopyTarget(MediaProbeInfo info,IDictionary<string,string> s)
         {
             if(info==null||info.Identity==null||info.IsHdr||info.IsInterlaced||info.VideoStreamCount!=1||
                 info.VideoCodec!="av1"||!string.Equals(Path.GetExtension(info.PathValue),".mkv",StringComparison.OrdinalIgnoreCase)||
@@ -88,6 +89,11 @@ namespace FilmGrainStudioPreview
             decimal start;
             if(!decimal.TryParse(info.VideoStartTime,NumberStyles.Float,CultureInfo.InvariantCulture,out start)||start!=0)
                 throw new InvalidDataException("Workshop requires a proved zero video origin.");
+            info.Identity.RequireCurrent();
+        }
+        internal static void RequireCopyAdmission(MediaProbeInfo info,IDictionary<string,string> s)
+        {
+            RequireCopyTarget(info,s);
             Load(Get(s,"FG_AV1_GRAIN_TABLE"),info.Identity);
         }
         internal static bool Admit(MediaProbeInfo info,IDictionary<string,string> s,bool copy,out string reason)

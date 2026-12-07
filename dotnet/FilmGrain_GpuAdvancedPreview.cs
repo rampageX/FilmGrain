@@ -99,6 +99,7 @@ namespace FilmGrainStudioPreview
         private void OpenGpuAdvancedPreview()
         {
             if (gpuAdvancedPreviewBusy) return;
+            if(WorkshopTaskSelected()){FgsMessageBox.Show(this,UiText("工坊任务表的 GPU 实时预览尚未验证，请使用颗粒工坊技术预览。","Workshop task table GPU preview is not verified; use the Workshop technical preview."));return;}
             if (bridgeTaskCoordinator != null && bridgeTaskCoordinator.IsActive) {
                 FgsMessageBox.Show(this,UiText("请等待当前编码任务结束。","Wait for the encoding task to finish."));return;
             }

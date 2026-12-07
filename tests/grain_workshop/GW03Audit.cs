@@ -161,6 +161,73 @@ internal static class WorkshopAudit
         File.WriteAllText(Path.Combine(root,"output-path.txt"),output,new System.Text.UTF8Encoding(false));
         Console.WriteLine("PASS actual Native AV1 direct replacement, staged final verification, target/hash isolation, 50% strength");
     }
+    private static void SetField(object owner,string name,object value){owner.GetType().GetField(name,Instance).SetValue(owner,value);}
+    private static void UiApply(Form main,string root,object config)
+    {
+        // UI-only identity fixtures: actual media/bitstream gates run separately.
+        string probe=Path.Combine(root,"ffprobe.exe");File.WriteAllText(probe,"UI fixture only");
+        Call(config.GetType(),"SaveValue",config,"FFMPEG_DIR",root);
+        Call(config.GetType(),"SaveValue",config,"AV1_GRAIN_STRENGTH","87");
+        Call(config.GetType(),"SaveValue",config,"AV1_COPY_FAST","true");
+        string first=Path.Combine(root,"target & ( ) ^ % ! 中文.mkv"),second=Path.Combine(root,"other.mkv");
+        File.WriteAllText(first,"first");File.WriteAllText(second,"second");
+        var mediaType=app.GetType("FilmGrainStudioPreview.MediaProbeInfo",true);
+        var identityType=app.GetType("FilmGrainStudioPreview.MediaProbeIdentity",true);
+        object cache=Field(main,"mediaProbeCache");object info=null,other=null;
+        foreach(string path in new[]{first,second}){
+            object item=Activator.CreateInstance(mediaType,true);
+            SetField(item,"Identity",Call(identityType,"Capture",null,path,probe));
+            SetField(item,"PathValue",path);SetField(item,"HasVideo",true);SetField(item,"VideoCodec","av1");
+            SetField(item,"FormatName","matroska,webm");SetField(item,"VideoStartTime","0");
+            SetField(item,"FieldOrder","progressive");SetField(item,"VideoStreamCount",1);
+            SetField(item,"PixelFormat","yuv420p10le");SetField(item,"Width",320);SetField(item,"Height",240);
+            SetField(item,"Duration","4");SetField(item,"AvgFrameRate","24/1");
+            cache.GetType().GetProperty("Item",Instance).SetValue(cache,item,new object[]{path});
+            if(path==first)info=item;else other=item;
+        }
+        Call(mainType,"AddFiles",main,(object)new string[]{first});Application.DoEvents();
+        var list=(ListView)Field(main,"listFiles");list.Items[0].Selected=true;Application.DoEvents();
+        Call(mainType,"UpdateNoReencodeAvailability",main);
+        var codec=(ComboBox)Field(main,"cmbCodec");Check(codec.Items.Count>=5,"AV1 copy not available for UI fixture");
+        codec.SelectedIndex=4;((ComboBox)Field(main,"cmbContainer")).SelectedIndex=1;Application.DoEvents();
+        string table=Path.Combine(root,"ui-table.tbl");
+        File.WriteAllText(table,"filmgrn1\nE 0 40000000 1 100 1\np 0 6 0 8 0 1 0 0 0 0 0 0\nsY 2 0 12 255 24\nsCb 0\nsCr 0\ncY\ncCb 0\ncCr 0\n");
+        object model=Call(core,"Read",null,table);
+        string resource=null;
+        using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",first,"zh-CN"},null)){
+            Call(formType,"ConfigureApply",form,info,"");
+            Call(formType,"SetModel",form,model,null,table);
+            Check(!((Button)Field(form,"apply")).Enabled,"imported unbound restoration enabled");
+            ((ComboBox)Field(form,"mode")).SelectedIndex=2;
+            ((TrackBar)Field(form,"strength")).Value=50;
+            Check(((Button)Field(form,"apply")).Enabled,"style apply unavailable");
+            form.Shown+=delegate{((Button)Field(form,"apply")).PerformClick();};
+            Check(form.ShowDialog(main)==DialogResult.OK,"actual workshop apply did not return OK");
+            resource=(string)Prop(form,"AppliedTable");
+            Check(File.Exists(resource)&&File.Exists(resource+".meta")&&(int)Prop(form,"AppliedStrength")==50,"task resource missing");
+        }
+        Call(mainType,"ApplyWorkshopResource",main,first,resource,50);
+        Check((bool)Field(main,"independentFiles")&&(string)Field(main,"selectedAv1GrainTable")==resource,"applied editor not isolated");
+        Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="50","task strength not applied");
+        var fresh=Activator.CreateInstance(config.GetType(),Instance,null,new object[]{root,Path.Combine(root,"FilmGrain_Config.ini")},null);
+        Call(config.GetType(),"Load",fresh);
+        Check((string)Call(config.GetType(),"Get",fresh,"AV1_GRAIN_STRENGTH")=="87","global strength changed");
+        var catalog=app.GetType("FilmGrainStudioPreview.GrainFileCatalogCore",true);
+        var scan=(IEnumerable)catalog.GetMethod("ScanAv1Tables",Static,null,new[]{typeof(string),typeof(bool)},null).Invoke(null,new object[]{Path.Combine(root,"_AV1_Grain_Tables"),true});
+        foreach(string path in scan)Check(path!=resource,"task resource leaked into ordinary gallery");
+        Call(mainType,"AddFiles",main,(object)new string[]{second});
+        list.Items[0].Selected=false;list.Items[1].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
+        Check((string)Field(main,"selectedAv1GrainTable")!=resource,"task resource inherited by another queue item");
+        Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","task strength inherited by another queue item");
+        list.Items[1].Selected=false;list.Items[0].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
+        Check((string)Field(main,"selectedAv1GrainTable")==resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="50","per-file resource not restored");
+        object captured=Call(mainType,"CaptureFileEditor",main);
+        bool rejected=false;try{Call(mainType,"ValidateWorkshopEditor",main,captured,second);}catch(InvalidDataException){rejected=true;}
+        Check(rejected,"cross-target preset accepted");
+        ((CheckBox)Field(main,"fileSettingsMode")).Checked=false;Application.DoEvents();
+        Check((string)Field(main,"selectedAv1GrainTable")!=resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","shared editor polluted");
+        Console.WriteLine("PASS actual Apply button, target-bound resource, global defaults, gallery isolation, queue switching and preset rejection");
+    }
     private static void UI(string[] args)
     {
         string root=args[2];Directory.CreateDirectory(root);
@@ -217,7 +284,7 @@ internal static class WorkshopAudit
                     Check(target.Text==""&&targetTime.Text=="0"&&source.Text==initialTarget,"ramp changed analysis source");
                     ((Button)Field(form,"currentTarget")).PerformClick();
                     Check(target.Text==initialTarget&&targetTime.Text=="1.25"&&modelTime.Text=="0","return to current target failed");
-                    foreach(string name in new[]{"analyze","import","preview","save","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime"})
+                    foreach(string name in new[]{"analyze","import","preview","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime"})
                     {
                         var ctrl=(Control)Field(form,name);
                         Check(ctrl.Width>0&&ctrl.Height>0&&ctrl.Visible,"missing control "+name);
@@ -230,6 +297,7 @@ internal static class WorkshopAudit
                     Console.WriteLine("PASS actual workshop window "+theme+" at minimum size; default target, independent clock, ramp and return");
                 }
             }
+            UiApply(main,root,config);
             main.Close();
         }
     }

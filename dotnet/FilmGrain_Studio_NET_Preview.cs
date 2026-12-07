@@ -2040,7 +2040,7 @@ namespace FilmGrainStudioPreview
                     cmbGrainTable.Items.Add(GrainFileCatalogCore.RelativeDisplayPath(Path.Combine(appRoot, "_AV1_Grain_Tables"), path));
                     if (string.Equals(path, selectedAv1GrainTable, StringComparison.OrdinalIgnoreCase)) selectedIndex = i;
                 }
-                if(independentFiles && selectedIndex<0 && !string.IsNullOrEmpty(selectedAv1GrainTable)) {selectedIndex=cmbGrainTable.Items.Count;cmbGrainTable.Items.Add(UiText("已保存：","Saved: ")+selectedAv1GrainTable);}
+                if(independentFiles && selectedIndex<0 && !string.IsNullOrEmpty(selectedAv1GrainTable)) {selectedIndex=cmbGrainTable.Items.Count;cmbGrainTable.Items.Add((WorkshopTaskTable.IsBound(selectedAv1GrainTable)?UiText("工坊任务：","Workshop task: "):UiText("已保存：","Saved: "))+selectedAv1GrainTable);}
                 if (cmbGrainTable.Items.Count == 0)
                 {
                     string emptyText;
@@ -5720,20 +5720,69 @@ namespace FilmGrainStudioPreview
             return "";
         }
 
+        private bool WorkshopTaskSelected()
+        {
+            return IsGrainEnabled()&&ParameterGrainSelected()&&(SvtSelected()?CurrentGrainMode()-3:CurrentGrainMode())==2&&WorkshopTaskTable.IsBound(selectedAv1GrainTable);
+        }
+        private MediaProbeInfo WorkshopApplyTarget(string input,out string reason)
+        {
+            reason="";
+            try {
+                if(string.IsNullOrEmpty(input)||cmbCodec.SelectedIndex!=4)
+                    throw new InvalidOperationException(UiText("应用：请选中 AV1 不重编码任务。","Apply: select an AV1 no-reencode task."));
+                MediaProbeInfo info;
+                if(!mediaProbeCache.TryGetValue(input,out info))throw new InvalidOperationException(UiText("请先完成目标视频探测。","Probe the target video first."));
+                var s=new Dictionary<string,string>{
+                    {"FG_CONTAINER",cmbContainer.SelectedIndex==1?"MKV":"MP4"},
+                    {"FG_ENCODE_PREVIEW",chkEncodePreview.Checked?"1":"0"},
+                    {"FG_AV1_COPY_FAST",config.Get("AV1_COPY_FAST")}};
+                WorkshopTaskTable.RequireCopyTarget(info,s);return info;
+            }catch(Exception ex){reason=ex.Message;return null;}
+        }
+        private void ApplyWorkshopResource(string input,string resource,int percent)
+        {
+            string reason;var info=WorkshopApplyTarget(input,out reason);
+            if(info==null||!string.Equals(input,GetPreviewVideoPath(),StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Workshop current task changed: "+reason);
+            if(percent<1||percent>100)throw new ArgumentOutOfRangeException("percent");
+            WorkshopTaskTable.Load(resource,info.Identity);
+            bool enabledHere=!independentFiles;
+            try{
+                // A task-bound selection must never enter the shared/global editor.
+                if(enabledHere)fileSettingsMode.Checked=true;
+                if(!independentFiles||!string.Equals(editingFile,input,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Workshop requires the exact selected per-file editor.");
+                var next=CaptureFileEditor();
+                next.Fields["selectedAv1GrainTable"]=resource;
+                next.Fields["av1GrainModeIndex"]=2;
+                next.Controls["chkGrainEnabled"]="1";
+                next.Config["AV1_GRAIN_STRENGTH"]=percent.ToString(CultureInfo.InvariantCulture);
+                CommitPresetEditor(next);
+                RefreshGrainFileCaches();
+            }catch{
+                if(enabledHere&&independentFiles)fileSettingsMode.Checked=false;
+                throw;
+            }
+        }
         private void OpenGrainWorkshop()
         {
             if(bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)
             {FgsMessageBox.Show(this,UiText("请等待编码任务结束。","Wait for the active encoding task to finish."));return;}
             try
             {
-                using(var form=new NativeGrainWorkshopForm(appRoot,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),config.Get("GRAV1SYNTH"),GetPreviewVideoPath(),lang.Code))
+                string input=GetPreviewVideoPath(),reason;
+                MediaProbeInfo applyTarget=WorkshopApplyTarget(input,out reason);
+                using(var form=new NativeGrainWorkshopForm(appRoot,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),config.Get("GRAV1SYNTH"),input,lang.Code))
                 {
                     double targetStart;
                     if(chkEncodePreview!=null&&chkEncodePreview.Checked&&txtPreviewStart!=null&&SharedEncodePreviewCore.TryParseStart(txtPreviewStart.Text,out targetStart))
                         form.SetCurrentTargetStart(checked((ulong)targetStart*Fgs.GrainWorkshop.GrainTable.TicksPerSecond));
+                    form.ConfigureApply(applyTarget,reason);
                     AttachOwnedTheme(form,this);
-                    form.ShowDialog(this);
-                    if(form.SavedAny)RefreshGrainFileCaches();
+                    DialogResult result=form.ShowDialog(this);
+                    if(result==DialogResult.OK&&!string.IsNullOrEmpty(form.AppliedTable))
+                        ApplyWorkshopResource(input,form.AppliedTable,form.AppliedStrength);
+                    else if(form.SavedAny)RefreshGrainFileCaches();
                 }
             }
             catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}
@@ -5741,6 +5790,7 @@ namespace FilmGrainStudioPreview
 
         private void OpenGrainPreview()
         {
+            if(WorkshopTaskSelected()){FgsMessageBox.Show(this,UiText("工坊任务表的普通预览路线尚未验证，请使用颗粒工坊技术预览。","Workshop task table preview route is not verified; use the Workshop technical preview."));return;}
             if (!RequiredGrainCatalogReady()) {
                 EnsureCurrentGrainCatalog(false);
                 FgsMessageBox.Show(this, UiText("颗粒列表正在加载；完成后请重试。", "Loading the grain catalog; retry when ready."));
