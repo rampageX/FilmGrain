@@ -33,6 +33,33 @@ jobs:
           $ErrorActionPreference='Stop'
           python tests/grain_workshop/gw04_model_oracle_media.py (Join-Path $env:RUNNER_TEMP 'GW04ModelMedia')
           if($LASTEXITCODE -ne 0){throw 'Actual complete-model syntax test failed'}
+      - uses: actions/download-artifact@v4
+        with:
+          name: GW04_NativeWriter_8c2bcbf9af481736512e148cc2ccc18d4109e710
+          run-id: 47809537305
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/GW04NativeWriter
+      - name: Verify fixed native writer artifact and actual Random Access full-model syntax
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $writer=Join-Path $env:RUNNER_TEMP 'GW04NativeWriter'
+          foreach($line in (Get-Content -LiteralPath (Join-Path $writer 'SHA256SUMS.txt'))){
+            if($line -notmatch '^([0-9A-Fa-f]{64}) \*([^\\/]+)        if: always()
+        with:
+          name: GW04_ModelOracle_${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/GW04ModelOracle.json
+            ${{ runner.temp }}/GW04ModelMedia/
+            ${{ runner.temp }}/GW04NativeModelMedia/
+          if-no-files-found: error
+){throw 'Invalid writer manifest'}
+            $expected=$Matches[1]
+            $name=$Matches[2]
+            if((Get-FileHash -LiteralPath (Join-Path $writer $name) -Algorithm SHA256).Hash -ne $expected){throw ('Writer artifact hash mismatch: '+$name)}
+          }
+          python tests/grain_workshop/gw04_model_oracle_media.py (Join-Path $env:RUNNER_TEMP 'GW04NativeModelMedia') --candidate (Join-Path $writer 'grav1synth.exe')
+          if($LASTEXITCODE -ne 0){throw 'Actual native Random Access full-model test failed'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
