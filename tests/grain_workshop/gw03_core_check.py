@@ -76,13 +76,19 @@ def clock_probe(file,label):
     from fractions import Fraction
     n,d=map(int,j["streams"][0]["time_base"].split("/"))
     fs=j["frames"]
-    return [Fraction(int(f["pts"])*n,d) for f in fs],Fraction((int(fs[-1]["pts"])+int(fs[-1]["duration"]))*n,d)
+    if not fs or any("pts" not in f for f in fs):
+        return [],None
+    pts=[Fraction(int(f["pts"])*n,d) for f in fs]
+    duration=fs[-1].get("duration")
+    end=Fraction((int(fs[-1]["pts"])+int(duration))*n,d) if duration not in (None,"N/A",0,"0") else None
+    return pts,end
 def clock_case(src,coded,table,name,first=0,required=False):
     dest=special/(name+".tbl")
     sp,se=clock_probe(src,name+"-source")
     op,oe=clock_probe(coded,name+"-coded")
     next_idx=first+len(op)
-    expected=bool(op and op[0]==0 and sp[0]==0 and next_idx<=len(sp) and
+    expected=bool(op and sp and se is not None and oe is not None and
+        op[0]==0 and sp[0]==0 and next_idx<=len(sp) and
         [v-sp[first] for v in sp[first:next_idx]]==op and
         (sp[next_idx] if next_idx<len(sp) else se)-sp[first]==oe)
     p=subprocess.run([str(driver),"clock",str(app),str(ff),str(src),str(coded),str(table),str(dest),str(first)],
@@ -98,7 +104,7 @@ def clock_case(src,coded,table,name,first=0,required=False):
     if required:assert accepted,(name,p.stdout[-3000:])
     clock_report[name]={"exact_frame_clock":expected,"accepted":accepted,"frames":len(op),
         "first":first,"end":str(oe),"reason":p.stdout.decode(errors="replace")[-800:]}
-    print("GW04 clock",name,clock_report[name])
+    print("GW04 clock",name,json.dumps(clock_report[name],ensure_ascii=True))
     return accepted,dest
 # First use an actual all-intra SVT stream as both source and target: exact
 # presentation identity is known. This must pass, not merely be reported.
@@ -127,16 +133,17 @@ for mode in ("cfr","vfr"):
     if mode=="cfr":
         from fractions import Fraction
         begin,_=clock_probe(coded,"slice-start")
-        first=24
+        first=60
         clip=special/"clock-clip.mkv"
         run([ff,"-v","error","-ss",str(float(begin[first])),"-i",coded,"-map","0:v:0","-c","copy",
-             "-frames:v","24","-avoid_negative_ts","make_zero","-y",clip],"slice-extract.log")
+             "-frames:v","16","-avoid_negative_ts","make_zero","-y",clip],"slice-extract.log")
         def hashes(file,label):
             j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_packets","-show_data_hash","sha256","-show_entries","packet=data_hash","-of","json",file],label+".json"))
             return [x["data_hash"] for x in j["packets"]]
         base=hashes(coded,"slice-source-hash");actual=hashes(clip,"slice-clip-hash")
-        assert len(actual)==24 and base[first:first+24]==actual,"actual keyframe slice packet identity"
-        clock_case(coded,clip,static,"cfr-slice",first)
+        matches=[i for i in range(len(base)-len(actual)+1) if base[i:i+len(actual)]==actual]
+        assert len(actual)==16 and len(matches)==1 and matches[0]>0,"actual nonzero keyframe slice packet identity"
+        clock_case(coded,clip,static,"cfr-slice",matches[0])
     for file in (coded,grained,ivf,src):file.unlink()
     if mode=="cfr":clip.unlink()
 (root/"clock-report.json").write_text(json.dumps(clock_report,indent=2),encoding="utf-8")

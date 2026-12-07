@@ -70,8 +70,8 @@ internal static class Contract
         Reject(()=>sourceClock.ProveSlice(clipClock,3));
         Reject(()=>new GrainFrameClock(new long[]{1,2},3,1,1000));
         // Even if two different times round to the same 100ns tick, exact proof must fail.
-        var precise=new GrainFrameClock(new long[]{0,100,200},300,1,100000000);
-        Reject(()=>precise.ProveSlice(new GrainFrameClock(new long[]{0,101,200},300,1,100000000),0));
+        var precise=new GrainFrameClock(new long[]{0,101,200},300,1,100000000);
+        Reject(()=>precise.ProveSlice(new GrainFrameClock(new long[]{0,102,200},300,1,100000000),0));
         Console.WriteLine("PASS synthetic contracts and exact source/style clock proof");
         // Archived GW01 producer outputs, not a rerun or recompile of GW01.
         foreach (int depth in new[]{8,10})

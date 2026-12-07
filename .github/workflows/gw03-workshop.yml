@@ -133,4 +133,5 @@ jobs:
             !**/*.mkv
             !**/*.ivf
             !**/*.y4m
+            !**/GW03-fixture-tools/**
           if-no-files-found: warn
