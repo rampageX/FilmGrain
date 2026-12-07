@@ -1,32 +1,19 @@
-FGS GW04-A — 已验证集成路线的定向测试
+FGS GW04-A2 — SVT 正常 Random Access GOP
 =====================================
 
 本包是 v5.2.11 的实验覆盖包，不是正式发行版。
-复制一份 v5.2.11 完整目录，将本 ZIP 解压覆盖到副本根目录。
-保留已有共享文件、配置、Stable FFmpeg 和 grav1synth v0.2.3。
-GrainWorkshop_TestTools 为固定 GW01 分析工具及许可材料。
-GW04_TestMedia 为本次 Windows CI 实际通过生产替换的输入、分析表和参考输出。
+复制一份 v5.2.11 完整目录，将 ZIP 解压覆盖到副本根目录。
+保留共享配置、Stable FFmpeg 和普通 grav1synth。
+本路线使用已验证的 Master FFmpeg 特殊版，不替换 Stable 默认配置。
+GrainWorkshop_TestTools/ReferenceWriter 是固定实验参考时钟写入器，不替换普通 grav1synth。
 
-仅需一次人工测试（任选 Classic 或 Compact）：
+定向测试（任选 Classic 或 Compact；已验收用户无需重复）：
+1. 加载 GW04_SVT_TestMedia/GW04_SVT_Input.mkv，选择 SVT-AV1、AV1 颗粒 metadata、MKV。
+2. 关闭预览编码、影院剪裁、缩放、插帧、LUT、色彩纠正及其它效果，保持原帧率。
+3. 工坊导入 GW04_SVT_Model.tbl，选风格移植动态循环，0–4 秒，目标时长 4 秒，强度 50%。
+4. 应用到当前任务，执行完整编码。输出时长 4 秒、可播放、有颗粒、声音正常。
+   GW04_SVT_CI_Reference_50pct.mkv 是参考文件，不要求逐文件哈希一致。
+   日志应显示 [Workshop SVT]、正常 GOP、精确时钟、参考拓扑与完整 signalled model 校验。
 
-1. 加载 GW04_TestMedia/GW04_CFR_Input.mkv。
-   选择 AV1 不重编码、MKV；关闭预览编码，启用 AV1 直接处理（Fast）。
-2. 打开颗粒工坊，确认目标默认是当前 FGS 输入。
-   导入 GW04_CFR_Model.tbl；选「风格移植 · 动态循环」。
-   循环范围 0–4 秒，目标时长 4 秒，强度 50%。
-3. 模型时间 3 秒、目标时间 1 秒，生成工坊预览。
-   确认目标画面确实来自当前输入，两个时间互不影响。
-4. 点击「应用到当前任务」，返回主界面，确认工坊任务表与 50% 强度已选中。
-   运行完整编码任务；不使用普通或高级预览编码。
-   检查输出可播放、时长 4 秒，无错误。日志应出现 [Workshop] 的校验记录。
-   CI 参考文件 GW04_CFR_CI_Reference_50pct.mkv 用于对照，不是逐文件哈希要求。
-5. 另开普通视频队列项，确认没有继承该工坊任务表。
-   返回第一个文件，应恢复该任务表。退出或取消不得修改源文件。
-
-这次只需要报告界面、预览和实际输出是否正常。
-不需要重复 GW01/GW02/GW03 基础分析器测试。
-当前任务表仅支持已验证的完整 SDR、逐行、单视频流 AV1 MKV 直接替换。
-SVT 常规 GOP、AV1 NVENC、HDR、隐藏帧/复用帧和预览编码仍未开放。
-不要为了测试改动原有编码器 GOP 或替换正式 grav1synth。
-实验参考时钟写入器单独构建，不在本包。
-本测试不声称已烘焙颗粒被移除，也不验证原始种子精确还原。
+当前限完整 SDR、逐行、8/10-bit 4:2:0、单视频流 MKV、零视频起点、源帧率、无空间/颜色/字幕效果。
+HDR、AV1 NVENC、插帧和预览编码未开放；不改变 GOP 或静默降级。

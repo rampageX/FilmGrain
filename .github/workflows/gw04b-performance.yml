@@ -1,0 +1,53 @@
+name: GW04-B long-stream baseline
+on:
+  push:
+    branches: [test/grain-workshop-gw02]
+    paths:
+      - 'tests/grain_workshop/GW04BPerfAudit.cs'
+      - 'tests/grain_workshop/gw04b_perf.py'
+      - '.github/workflows/gw04b-performance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  baseline:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GW04_NativeWriter_8c2bcbf9af481736512e148cc2ccc18d4109e710
+          run-id: 47809537305
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/GW04NativeWriter
+      - name: Compile actual Framework table and verifier and run performance baseline
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $writer=Join-Path $env:RUNNER_TEMP 'GW04NativeWriter'
+          # Verify the exact pinned production runtime inventory.
+          $source=Get-Content -Raw -LiteralPath 'dotnet/FilmGrain_GrainWorkshopSvtCore.cs'
+          $matches=[regex]::Matches($source,'\{"([^"]+\.(?:dll|exe))","([a-f0-9]{64})"\}')
+          if($matches.Count -ne 9){throw 'Pinned runtime inventory mismatch'}
+          foreach($m in $matches){
+            $name=$m.Groups[1].Value
+            if((Get-FileHash -LiteralPath (Join-Path $writer $name) -Algorithm SHA256).Hash -ne $m.Groups[2].Value){throw ('Pinned runtime mismatch: '+$name)}
+          }
+          $out=Join-Path $env:RUNNER_TEMP 'GW04BPerf'
+          [void](New-Item -ItemType Directory -Path $out -Force)
+          $exe=Join-Path $out 'GW04BPerfAudit.exe'
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Numerics.dll "/out:$exe" 'dotnet\GrainWorkshop\GrainTable.cs' 'dotnet\GrainWorkshop\GrainReferenceVerifier.cs' 'tests\grain_workshop\GW04BPerfAudit.cs'
+          if($LASTEXITCODE -ne 0){throw 'Audit build failed'}
+          python tests/grain_workshop/gw04b_perf.py $exe (Join-Path $writer 'grav1synth.exe') $out
+          if($LASTEXITCODE -ne 0){throw 'GW04-B benchmark failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GW04B_Performance_${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/GW04BPerf/*.json
+            ${{ runner.temp }}/GW04BPerf/*.log
+          if-no-files-found: warn
