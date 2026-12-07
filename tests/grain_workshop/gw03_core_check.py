@@ -168,10 +168,12 @@ def displayed_models(packets):
 def svt_normal_discovery(src):
     from fractions import Fraction
     report={}
-    # The first 320x240 preset-6 random-access attempt exited after SVT init.
-    # Retain that CI failure; retry a larger ordinary fixture at the actual
-    # default preset and a distinct supported faster preset. Never alter
-    # production GOP, tuning or fallback policy.
+    # Stable's ordinary SVT build is NOT the FGS production SVT-AV1-HDR route.
+    # The preceding Stable random-access failures (0xc0000005) remain diagnostic
+    # evidence only. Pin the matching special build and check its fingerprint.
+    svtff=download("svt-hdr","https://github.com/rampageX/FFmpeg/releases/download/fgs-2026.11.22-hdr/FGS-FFmpeg-Master-Windows-x64-Static.zip","6dd17ee5f84251bb41550bc139c8221431c622519ee672c685ba8960d32ae9ac","ffmpeg.exe")
+    run([svtff,"-version"],"svt-hdr-version.log")
+    # Never alter production GOP, tuning or fallback policy.
     for name,lowdelay,preset in [("random-access-p6",False,"6"),("random-access-p12",False,"12"),("low-delay-candidate",True,"6")]:
         argsfile=root/(name+"-production-args.txt")
         run([driver,"svtargs",app,argsfile,preset],name+"-production-args.log")
@@ -181,7 +183,7 @@ def svt_normal_discovery(src):
             i=args.index("-svtav1-params")+1
             args[i]+=":pred-struct=1"
         base=special/(name+".mkv")
-        cmd=[ff,"-v","error","-i",src,"-map","0:v:0","-an","-vf","scale=640:480",*args,
+        cmd=[svtff,"-v","error","-i",src,"-map","0:v:0","-an","-vf","scale=640:480",*args,
             "-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",
             "-fps_mode","passthrough","-enc_time_base","1/1000","-y",base]
         p=subprocess.run([str(x) for x in cmd],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=300)
@@ -191,6 +193,7 @@ def svt_normal_discovery(src):
             print("GW04 SVT GOP discovery",name,json.dumps(report[name],ensure_ascii=True))
             if base.exists():base.unlink()
             continue
+        assert b"SVT-AV1-HDR" in p.stdout,(name,"production SVT fingerprint missing",p.stdout[-3000:])
         pts,end=clock_probe(base,name+"-source-clock")
         assert pts and end is not None and len(set(pts))==len(pts)
         source_packets=trace_packets(base,name+"-source")
