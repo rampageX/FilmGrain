@@ -48,6 +48,36 @@ jobs:
           cargo run --manifest-path $manifest --release -- $out | Tee-Object -FilePath (Join-Path $out 'consumer.log')
           if ($LASTEXITCODE -ne 0) { throw 'Consumer parser gate failed' }
           Copy-Item -LiteralPath (Join-Path (Split-Path $manifest) 'Cargo.lock') -Destination $out
+      - name: Build and smoke test authentic-table utility
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'GW02'
+          $deliver = Join-Path $env:RUNNER_TEMP 'GW02Delivery'
+          [void](New-Item -ItemType Directory -Path $deliver -Force)
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $core = Join-Path $env:GITHUB_WORKSPACE 'dotnet\GrainWorkshop\GrainTable.cs'
+          $driver = Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\GW02TableCheck.cs'
+          $exe = Join-Path $deliver 'GW02_TableCheck.exe'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Numerics.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/out:$exe" $core $driver
+          if ($LASTEXITCODE -ne 0) { throw 'Utility compilation failed' }
+          $special = Join-Path $out ('Table & ( ) ^ % ! ' + [char]0x4e2d + [char]0x6587)
+          [void](New-Item -ItemType Directory -Path $special -Force)
+          $fixture = Join-Path $special 'test.tbl'
+          Copy-Item -LiteralPath (Join-Path $out 'GW01-original-10.tbl') -Destination $fixture
+          & $exe $fixture $special | Tee-Object -FilePath (Join-Path $out 'utility.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Utility smoke failed' }
+          $results = @(Get-ChildItem -LiteralPath $special -Filter 'Results_GW02_*.zip' -File)
+          if ($results.Count -ne 1) { throw 'Utility result count mismatch' }
+          Copy-Item -LiteralPath $results[0].FullName -Destination (Join-Path $out 'utility-smoke.zip')
+          Copy-Item -LiteralPath $core,$driver -Destination $deliver
+          Copy-Item -LiteralPath 'tests/grain_workshop/GW02_Test_README.txt' -Destination (Join-Path $deliver 'README.txt')
+          @('Commit=' + $env:GITHUB_SHA, 'UtilitySHA256=' + (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash) | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GW02_TableCheck_${{ github.sha }}
+          path: ${{ runner.temp }}/GW02Delivery/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -25,6 +25,18 @@ namespace Fgs.GrainWorkshop
             }
             return new GrainModel(copy);
         }
+        internal bool SameParameters(GrainModel other)
+        {
+            if (object.ReferenceEquals(this,other)) return true;
+            if (other==null) return false;
+            for (int row=0;row<fields.Length;row++)
+            {
+                if (fields[row].Length!=other.fields[row].Length) return false;
+                for (int i=0;i<fields[row].Length;i++)
+                    if (fields[row][i]!=other.fields[row][i]) return false;
+            }
+            return true;
+        }
         internal void Write(TextWriter writer)
         {
             string[] names = { "p", "sY", "sCb", "sCr", "cY", "cCb", "cCr" };
