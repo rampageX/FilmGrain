@@ -100,8 +100,9 @@ namespace FilmGrainStudioPreview
         {
             reason="";if(!Selected(s))return true;
             try {
-                if(!copy)throw new InvalidDataException("Workshop task tables: only the experimental direct AV1 replacement route is wired in this increment; SVT/NVENC are not admitted yet.");
-                RequireCopyAdmission(info,s);return true;
+                if(copy)RequireCopyAdmission(info,s);
+                else WorkshopSvtCore.RequireAdmission(info,s);
+                return true;
             }catch(Exception ex){reason=ex.Message;return false;}
         }
         private static string Cancellable(Func<bool> cancelled,Func<CancellationToken,string> action)

@@ -5728,15 +5728,22 @@ namespace FilmGrainStudioPreview
         {
             reason="";
             try {
-                if(string.IsNullOrEmpty(input)||cmbCodec.SelectedIndex!=4)
-                    throw new InvalidOperationException(UiText("应用：请选中 AV1 不重编码任务。","Apply: select an AV1 no-reencode task."));
+                bool svt=SvtSelected();
+                if(string.IsNullOrEmpty(input)||(cmbCodec.SelectedIndex!=4&&!svt))
+                    throw new InvalidOperationException(UiText("应用：请选择 AV1 不重编码或 SVT-AV1 任务。","Apply: select an AV1 no-reencode or SVT-AV1 task."));
                 MediaProbeInfo info;
                 if(!mediaProbeCache.TryGetValue(input,out info))throw new InvalidOperationException(UiText("请先完成目标视频探测。","Probe the target video first."));
                 var s=new Dictionary<string,string>{
                     {"FG_CONTAINER",cmbContainer.SelectedIndex==1?"MKV":"MP4"},
                     {"FG_ENCODE_PREVIEW",chkEncodePreview.Checked?"1":"0"},
                     {"FG_AV1_COPY_FAST",config.Get("AV1_COPY_FAST")}};
-                WorkshopTaskTable.RequireCopyTarget(info,s);return info;
+                if(svt){
+                    s["FG_SVP_INTERPOLATE"]=chkInterpolation.Checked?"1":"0";
+                    s["FG_FPS_MODE"]=FrameRateChoiceCore.ExecutionMode(ordinaryFpsIndex,chkInterpolation.Checked);
+                    WorkshopSvtCore.RequireTarget(info,s);
+                    if(!File.Exists(WorkshopSvtCore.WriterPath(appRoot)))throw new FileNotFoundException("Workshop experimental reference writer is missing.");
+                }else WorkshopTaskTable.RequireCopyTarget(info,s);
+                return info;
             }catch(Exception ex){reason=ex.Message;return null;}
         }
         private void ApplyWorkshopResource(string input,string resource,int percent)
@@ -5755,6 +5762,7 @@ namespace FilmGrainStudioPreview
                 var next=CaptureFileEditor();
                 next.Fields["selectedAv1GrainTable"]=resource;
                 next.Fields["av1GrainModeIndex"]=2;
+                if(SvtSelected())next.Fields["pixelGrainModeIndex"]=5;
                 next.Controls["chkGrainEnabled"]="1";
                 next.Config["AV1_GRAIN_STRENGTH"]=percent.ToString(CultureInfo.InvariantCulture);
                 CommitPresetEditor(next);

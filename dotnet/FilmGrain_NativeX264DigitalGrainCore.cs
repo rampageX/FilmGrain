@@ -100,7 +100,12 @@ namespace FilmGrainStudioPreview
         {
             prepared=null;reason="";
             var config=new FgsConfig(appRoot,null);config.Load();
+            bool workshop=WorkshopTaskTable.Selected(state);
             string grav=config.Get("GRAV1SYNTH");
+            if(workshop)try{
+                WorkshopSvtCore.RequireAdmission(info,state);
+                grav=WorkshopSvtCore.VerifiedWriter(appRoot);
+            }catch(Exception ex){reason=ex.Message;return false;}
             if(!File.Exists(grav)){reason="grav1synth not found: "+grav;return false;}
             string version,error;
             bool versionRead = SharedFrucCore.Run(grav,"--version",5000,out version,out error);
@@ -117,6 +122,7 @@ namespace FilmGrainStudioPreview
             string job=Path.Combine(root,"__FGS_SVT_MODEL_"+Guid.NewGuid().ToString("N"));
             var cleanState=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
             cleanState["FG_GRAIN_ENABLED"]="0";
+            if(workshop)cleanState["FG_WORKSHOP_SOURCE_CLOCK"]="1";
             cleanState["FG_OUTPUT_MODE"]="CUSTOM";cleanState["FG_OUTPUT_CUSTOM_DIR"]=job;
             string output = null;
             string modelSuffix = "_GS_" + tag + (percent == 100 ? "" : "_GS" + percent.ToString(CultureInfo.InvariantCulture));
@@ -142,10 +148,11 @@ namespace FilmGrainStudioPreview
                 request.TemporaryFiles=temps;
                 request.TemporaryDirectories=new List<string>{job};
                 int encodeCount=0;
+                BridgeExecutionStage cleanEncode=null;
                 foreach(var stage in request.DirectStages) {
                     if(stage.OriginalArguments==null || stage.OriginalArguments.Count==0 || stage.OriginalArguments[stage.OriginalArguments.Count-1]!=old)continue;
                     encodeCount++;
-                    var encode=stage;
+                    var encode=stage;cleanEncode=encode;
                     Action observer=encode.PreparedObserver;
                     encode.PreparedObserver=delegate {
                         if(observer!=null)observer();
@@ -156,9 +163,10 @@ namespace FilmGrainStudioPreview
                 if(encodeCount!=1)throw new InvalidOperationException("SVT metadata plan requires exactly one final encode");
                 var stages=new List<BridgeExecutionStage>(request.DirectStages);
                 var applyArgs=new List<string>{"apply",clean,"-o",grain};applyArgs.AddRange(model);applyArgs.AddRange(new[]{"--replace","-y"});
+                if(workshop)applyArgs.Add("--reference-clock");
                 var apply=MakeStage(grav,job,applyArgs,request.ProgressDurationSeconds,0,0,"SVT AV1 parameter grain / "+mode);
                 if(percent!=100 && mode=="PRESET")Av1GrainStrengthCore.AttachPresetScale(apply,applyArgs,grain+".preset.tbl",percent,temps);
-                if(percent!=100 && mode=="TABLE")Av1GrainStrengthCore.AttachTableScale(apply,applyArgs,Get(state,"FG_AV1_GRAIN_TABLE"),grain+".scaled.tbl",percent,temps);
+                if(!workshop && percent!=100 && mode=="TABLE")Av1GrainStrengthCore.AttachTableScale(apply,applyArgs,Get(state,"FG_AV1_GRAIN_TABLE"),grain+".scaled.tbl",percent,temps);
                 if(request.Hdr10Proof!=null)SvtHdr10Core.Before(apply,delegate {
                     request.Hdr10Proof.Verify(request.ToolPath,clean);
                     return "[SVT HDR10] clean encode: HDR color signaling checked before grain apply; static OBU completeness is not a veto";
@@ -172,7 +180,8 @@ namespace FilmGrainStudioPreview
                 if(Eq(state,"FG_CONTAINER","MKV"))mux.AddRange(new[]{"-map","1:s?","-map","1:t?"});
                 mux.AddRange(new[]{"-map_metadata","1","-map_chapters","1","-c","copy"});
                 if(Eq(state,"FG_CONTAINER","MP4"))Mp4FaststartCore.Add(mux,state);
-                mux.Add(output);
+                string staged=workshop?Path.Combine(Path.GetDirectoryName(output),"__FGS_GW_SVT_"+Guid.NewGuid().ToString("N")+".pending.mkv"):output;
+                mux.Add(staged);
                 var finalize=MakeStage(request.ToolPath,job,mux,request.ProgressDurationSeconds,0,0,"SVT final container / stream copy, audio from clean encode");
                 finalize.BeforeRunPreparation=delegate {
                     string coded=later.Count>0?strength:grain;
@@ -189,6 +198,11 @@ namespace FilmGrainStudioPreview
                     return "[SVT container] video origin and probed format/color match clean encode; copy mux retains clean audio clock. Temporary files generated before final mux: "+files+"; logical bytes="+bytes.ToString(CultureInfo.InvariantCulture)+"; "+string.Join("; ",inventory.ToArray())+". Full frame cadence and grain validation remain acceptance-test checks.";
                 };
                 stages.Add(finalize);
+                if(workshop){
+                    var verify=MakeStage(request.ToolPath,job,new[]{"-version"},request.ProgressDurationSeconds,0,0,"Workshop final AV1 reference proof");
+                    WorkshopSvtCore.Attach(request,cleanEncode,apply,verify,applyArgs,input,clean,staged,output,info,state,appRoot);
+                    stages.Add(verify);
+                }
                 Av1GrainStrengthCore.NumberStages(stages);
                 request.DirectStages=stages;request.OutputFiles=new List<string>{output};
                 request.Environment=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
@@ -731,7 +745,9 @@ namespace FilmGrainStudioPreview
             }
             if (!expand && !filter.Contains("fruc_vulkan=") && (autoFps || deinterlace || plateMode || passNumber > 0)) { a.Add("-r"); a.Add(fps); }
             bool svtHdr=(Eq(audioState,"FG_MODE","SVT")||Eq(audioState,"FG_MODE","X265"))&&audioInfo!=null&&audioInfo.IsHdr&&!SharedGrainCore.CpuHdrToSdr(audioInfo,audioState);
-            bool sourceClock=svtHdr&&!autoFps&&!deinterlace&&!filter.Contains("fruc_vulkan=");
+            bool workshopClock=Eq(audioState,"FG_MODE","SVT")&&!grainEnabled&&
+                Get(audioState,"FG_WORKSHOP_SOURCE_CLOCK")=="1"&&WorkshopTaskTable.IsBound(Get(audioState,"FG_AV1_GRAIN_TABLE"));
+            bool sourceClock=(svtHdr||workshopClock)&&!autoFps&&!deinterlace&&!filter.Contains("fruc_vulkan=");
             a.Add("-fps_mode:v"); a.Add(expand||sourceClock||filter.Contains("fruc_vulkan=") ? "passthrough" : "cfr");
             if(expand)a.AddRange(new[]{"-enc_time_base:v","filter"});
             else if(sourceClock)a.AddRange(new[]{"-enc_time_base:v","demux"});
