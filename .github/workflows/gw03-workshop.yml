@@ -64,12 +64,16 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          $uiAuditDir=Join-Path $env:GITHUB_WORKSPACE 'dotnet\BuildTools\UiAudit'
+          [void](New-Item -ItemType Directory -Path $uiAuditDir -Force)
+          $uiAudit=Join-Path $uiAuditDir 'GW03Audit.exe'
+          Copy-Item -LiteralPath (Join-Path $out 'GW03Audit.exe') -Destination $uiAudit
           foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
             $edition=[IO.Path]::GetFileNameWithoutExtension($name)
             $exe=Join-Path $env:GITHUB_WORKSPACE $name
             $dir=Join-Path $out $edition
             [void](New-Item -ItemType Directory -Path $dir -Force)
-            & (Join-Path $out 'GW03Audit.exe') ui $exe $dir 2>&1 | Tee-Object -FilePath (Join-Path $dir 'ui.log')
+            & $uiAudit ui $exe $dir 2>&1 | Tee-Object -FilePath (Join-Path $dir 'ui.log')
             if($LASTEXITCODE -ne 0){throw ('GW03 UI failed: '+$name)}
             & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
             if($LASTEXITCODE -ne 0){throw ('Existing UI regression failed: '+$name)}
