@@ -101,7 +101,7 @@ internal static class WorkshopAudit
             foreach(string theme in new[]{"LIGHT","DARK"})
             {
                 mainType.GetField("selectedThemeMode",Instance).SetValue(main,theme);
-                Call(mainType,"ApplySelectedTheme",main);
+                mainType.GetMethod("ApplySelectedTheme",Instance,null,Type.EmptyTypes,null).Invoke(main,null);
                 using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",null,"zh-CN"},null))
                 {
                     Call(mainType,"AttachOwnedTheme",null,form,main,null);

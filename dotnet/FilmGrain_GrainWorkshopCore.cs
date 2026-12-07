@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -204,7 +207,21 @@ namespace FilmGrainStudioPreview
                 ",scale=in_range="+range+":out_range="+range+",format=yuv420p10le,showinfo=checksum=0";
             ff.AddRange(new[]{"-vf",filter,"-pix_fmt","yuv420p10le","-color_range",Range(media),"-fps_mode","passthrough","-strict","-1","-f","yuv4mpegpipe","pipe:1"});
             var clock=new Clock();Exception pumpError=null;Thread pump=null;
-            using(var fg=Make(analyzer,args,cwd,true))
+            // Framework Process.Start creates a StreamWriter for redirected stdin
+            // using Console.InputEncoding and AutoFlush, which can emit a BOM
+            // before BaseStream is used. The pinned analyzers natively support
+            // Windows named pipes. Keep the Y4M bytes entirely binary instead.
+            string pipeName="FGS_GW_"+Guid.NewGuid().ToString("N");
+            var binaryArgs=new List<string>(args);
+            int input=binaryArgs.IndexOf("-");
+            if(input<0)throw new InvalidDataException("Missing analyzer input placeholder.");
+            binaryArgs[input]=@"\\.\pipe\"+pipeName;
+            var security=new PipeSecurity();
+            using(var identity=WindowsIdentity.GetCurrent())
+                security.AddAccessRule(new PipeAccessRule(identity.User,PipeAccessRights.FullControl,AccessControlType.Allow));
+            using(var pipe=new NamedPipeServerStream(pipeName,PipeDirection.Out,1,PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous,0,131072,security))
+            using(var fg=Make(analyzer,binaryArgs,cwd,false))
             using(var decode=Make(ffmpeg,ff,cwd,false))
             {
                 bool fgStarted=false,decodeStarted=false;
@@ -215,8 +232,20 @@ namespace FilmGrainStudioPreview
                     token.ThrowIfCancellationRequested();
                     fg.ErrorDataReceived+=delegate(object sender,DataReceivedEventArgs e){if(e.Data!=null){keep(e.Data);log(e.Data);}};
                     fg.OutputDataReceived+=delegate(object sender,DataReceivedEventArgs e){if(e.Data!=null){keep(e.Data);log(e.Data);}};
+                    IAsyncResult connected=pipe.BeginWaitForConnection(null,null);
                     fgStarted=fg.Start();if(!fgStarted)throw new IOException("Analyzer start failed.");
                     fg.BeginErrorReadLine();fg.BeginOutputReadLine();
+                    var connecting=Stopwatch.StartNew();
+                    using(WaitHandle waiting=connected.AsyncWaitHandle)
+                    {
+                        while(!waiting.WaitOne(50))
+                        {
+                            token.ThrowIfCancellationRequested();
+                            if(fg.HasExited) {fg.WaitForExit();lock(tail)throw new IOException("Analyzer failed to open the binary pipe: "+fg.ExitCode+"\n"+string.Join("\n",tail.ToArray()));}
+                            if(connecting.ElapsedMilliseconds>15000)throw new TimeoutException("Analyzer did not connect to binary Y4M pipe.");
+                        }
+                        pipe.EndWaitForConnection(connected);
+                    }
                     decode.ErrorDataReceived+=delegate(object sender,DataReceivedEventArgs e){
                         if(e.Data==null)return;clock.Line(e.Data);
                         if(e.Data.IndexOf("showinfo",StringComparison.Ordinal)<0)keep(e.Data);
@@ -224,8 +253,8 @@ namespace FilmGrainStudioPreview
                     decodeStarted=decode.Start();if(!decodeStarted)throw new IOException("FFmpeg start failed.");
                     decode.BeginErrorReadLine();
                     pump=new Thread(delegate(){
-                        try{using(Stream input=decode.StandardOutput.BaseStream)
-                            using(Stream output=fg.StandardInput.BaseStream)Pump(input,output,clock,media,token,log);}
+                        try{using(Stream sourceStream=decode.StandardOutput.BaseStream)
+                            using(Stream output=pipe)Pump(sourceStream,output,clock,media,token,log);}
                         catch(Exception ex){pumpError=ex;Kill(decode);Kill(fg);}
                     });pump.IsBackground=true;pump.Start();
                     while(pump.IsAlive||!decode.HasExited||!fg.HasExited)
