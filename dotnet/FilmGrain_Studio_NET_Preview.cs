@@ -5728,6 +5728,9 @@ namespace FilmGrainStudioPreview
             {
                 using(var form=new NativeGrainWorkshopForm(appRoot,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),config.Get("GRAV1SYNTH"),GetPreviewVideoPath(),lang.Code))
                 {
+                    double targetStart;
+                    if(chkEncodePreview!=null&&chkEncodePreview.Checked&&txtPreviewStart!=null&&SharedEncodePreviewCore.TryParseStart(txtPreviewStart.Text,out targetStart))
+                        form.SetCurrentTargetStart(checked((ulong)targetStart*Fgs.GrainWorkshop.GrainTable.TicksPerSecond));
                     AttachOwnedTheme(form,this);
                     form.ShowDialog(this);
                     if(form.SavedAny)RefreshGrainFileCaches();

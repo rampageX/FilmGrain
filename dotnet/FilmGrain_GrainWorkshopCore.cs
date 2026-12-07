@@ -342,7 +342,8 @@ namespace FilmGrainStudioPreview
                 else if(!media.IsHdr)args.AddRange(new[]{pair[0],"bt709"});
             args.AddRange(new[]{"-color_range",Range(media)});
         }
-        // Render a clean AV1 base exactly once; compare identical frame with decoder grain off/on.
+        // Render the same target base exactly once; compare identical frame with decoder grain off/on.
+        // Existing synthesized AV1 grain is disabled; baked pixel grain is not removed.
         // This is an explicit CPU preview, not an encoder fallback or production rendering path.
         internal static void Preview(string ffmpeg,string grav,GrainTable table,ulong tick,int strength,
             MediaProbeInfo modelMedia,string target,ulong targetTick,string work,CancellationToken token,Action<string> log)
@@ -367,7 +368,12 @@ namespace FilmGrainStudioPreview
                 media=Probe(ffmpeg,target,work,token);Check420(media);
                 args.AddRange(new[]{"-ss",Seconds(targetTick),"-noautorotate"});
                 if(string.Equals(media.VideoCodec,"av1",StringComparison.OrdinalIgnoreCase))
+                {
                     args.AddRange(new[]{"-c:v","libdav1d","-filmgrain","0"});
+                    log("[GW] Target AV1: original parameter grain synthesis disabled; baked pixel grain retained.");
+                }
+                else log("[GW] Target video: existing pixel grain retained; no denoise.");
+                log("[GW] Target position="+Seconds(targetTick)+" s; independent model position="+Seconds(tick)+" s.");
                 args.AddRange(new[]{"-i",target});
             }
             if(media.IsHdr&&(!string.Equals(media.ColorPrimaries,"bt2020",StringComparison.Ordinal)||!string.Equals(media.ColorSpace,"bt2020nc",StringComparison.Ordinal)))

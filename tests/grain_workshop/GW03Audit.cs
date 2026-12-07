@@ -53,10 +53,11 @@ internal static class WorkshopAudit
         }
         object model=Field(c,"Table"),media=Field(c,"Media");
         ulong selected=(ulong)Call(model.GetType(),"PickActiveTick",model,(ulong)Field(c,"End"),0.7);
-        foreach(string target in new[]{"",clean})
+        foreach(string target in new[]{"",clean,cfr})
         {
-            string work=Path.Combine(root,target.Length==0?"ramp-preview":"target-preview");Directory.CreateDirectory(work);
-            Call(core,"Preview",null,ff,grav,model,selected,100,media,target,0UL,work,CancellationToken.None,Log);
+            string work=Path.Combine(root,target.Length==0?"ramp-preview":target==cfr?"noisy-target-preview":"target-preview");Directory.CreateDirectory(work);
+            ulong targetTick=target==cfr?30000000UL:0UL;
+            Call(core,"Preview",null,ff,grav,model,selected,100,media,target,targetTick,work,CancellationToken.None,Log);
             using(var a=new Bitmap(Path.Combine(work,"clean.png")))
             using(var b=new Bitmap(Path.Combine(work,"grain.png")))
             {
@@ -124,13 +125,23 @@ internal static class WorkshopAudit
                 Check(workshop.Size==preview.Size&&workshop.Top==preview.Top&&workshop.Right<=preview.Left,"themed grain header alignment");
                 using(var header=new Bitmap(workshop.Parent.Width,workshop.Parent.Height))
                 {workshop.Parent.DrawToBitmap(header,new Rectangle(Point.Empty,header.Size));header.Save(Path.Combine(root,theme+"_GrainHeader.png"));}
-                using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",null,"zh-CN"},null))
+                string initialTarget=Path.Combine(root,"current & ( ) ^ % ! 中文.mkv");
+                File.WriteAllText(initialTarget,"UI-only fixture");
+                using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",initialTarget,"zh-CN"},null))
                 {
+                    var source=(TextBox)Field(form,"source");var target=(TextBox)Field(form,"target");var targetTime=(TextBox)Field(form,"targetTime");var modelTime=(TextBox)Field(form,"tick");
+                    Check(source.Text==initialTarget&&target.Text==initialTarget,"current input not default target");
+                    Call(formType,"SetCurrentTargetStart",form,12500000UL);
+                    Check(targetTime.Text=="1.25"&&modelTime.Text=="0","target/model clock independence");
                     Call(mainType,"AttachOwnedTheme",null,form,main,null);
                     form.Size=form.MinimumSize;
                     form.Show(main);form.Refresh();Application.DoEvents();
                     Check(form.Visible&&form.IsHandleCreated,"workshop show");
-                    foreach(string name in new[]{"analyze","import","preview","save","cancel","close","coverage","tick","summary"})
+                    ((Button)Field(form,"clearTarget")).PerformClick();
+                    Check(target.Text==""&&targetTime.Text=="0"&&source.Text==initialTarget,"ramp changed analysis source");
+                    ((Button)Field(form,"currentTarget")).PerformClick();
+                    Check(target.Text==initialTarget&&targetTime.Text=="1.25"&&modelTime.Text=="0","return to current target failed");
+                    foreach(string name in new[]{"analyze","import","preview","save","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime"})
                     {
                         var ctrl=(Control)Field(form,name);
                         Check(ctrl.Width>0&&ctrl.Height>0&&ctrl.Visible,"missing control "+name);
@@ -139,7 +150,8 @@ internal static class WorkshopAudit
                     using(var bmp=new Bitmap(form.Width,form.Height))
                     {form.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));bmp.Save(Path.Combine(root,theme+".png"));}
                     form.Close();Application.DoEvents();
-                    Console.WriteLine("PASS actual workshop window "+theme+" at minimum size");
+                    File.Delete(initialTarget);
+                    Console.WriteLine("PASS actual workshop window "+theme+" at minimum size; default target, independent clock, ramp and return");
                 }
             }
             main.Close();

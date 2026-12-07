@@ -64,13 +64,14 @@ namespace FilmGrainStudioPreview
 
     internal sealed class NativeGrainWorkshopForm : SettingsDialogForm
     {
-        private readonly string root,ffmpeg,grav,tools;
+        private readonly string root,ffmpeg,grav,tools,currentInput;
+        private ulong currentTargetStart;
         private readonly bool zh;
         private readonly ThemeTextBox source=new ThemeTextBox(),start=new ThemeTextBox(),end=new ThemeTextBox(),
             tick=new ThemeTextBox(),target=new ThemeTextBox(),targetTime=new ThemeTextBox(),length=new ThemeTextBox(),
             loopStart=new ThemeTextBox(),loopEnd=new ThemeTextBox();
         private readonly ThemeButton browse=new ThemeButton(),analyze=new ThemeButton(),import=new ThemeButton(),random=new ThemeButton(),
-            chooseTarget=new ThemeButton(),clearTarget=new ThemeButton(),preview=new ThemeButton(),save=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
+            chooseTarget=new ThemeButton(),currentTarget=new ThemeButton(),clearTarget=new ThemeButton(),preview=new ThemeButton(),save=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
         private readonly ThemeCheckBox scenes=new ThemeCheckBox(),optimized=new ThemeCheckBox(),actualSize=new ThemeCheckBox();
         private readonly ThemeComboBox mode=new ThemeComboBox();
         private readonly ThemeTrackBar strength=new ThemeTrackBar();
@@ -111,7 +112,7 @@ namespace FilmGrainStudioPreview
         {
             root=appRoot;ffmpeg=ffmpegPath;grav=gravPath;tools=Path.Combine(root,"GrainWorkshop_TestTools");
             zh=string.Equals(language,"zh-CN",StringComparison.OrdinalIgnoreCase);
-            Text=T("颗粒工坊 · Grain Workshop (GW03 测试)","Grain Workshop (GW03 test)");
+            Text=T("颗粒工坊 · Grain Workshop (GW04-A 测试)","Grain Workshop (GW04-A test)");
             Name="GRAIN_WORKSHOP";AutoScaleMode=AutoScaleMode.Dpi;
             Size=new Size(1200,780);MinimumSize=new Size(1000,700);StartPosition=FormStartPosition.CenterParent;
             RestoreSize();
@@ -125,7 +126,8 @@ namespace FilmGrainStudioPreview
             left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,104));left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,82));
             for(int i=0;i<12;i++)left.RowStyles.Add(new RowStyle(SizeType.Absolute,37));
             left.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.Controls.Add(left,0,0);
-            source.ReadOnly=true;source.Text=File.Exists(initialSource)?initialSource:"";
+            currentInput=File.Exists(initialSource)?initialSource:"";
+            source.ReadOnly=true;source.Text=currentInput;
             browse.Text=T("选择…","Browse");start.Text="0";end.Text="";
             Row(left,0,T("分析素材","Source"),source,browse);
             Row(left,1,T("开始 / 秒","Start / s"),start);
@@ -152,7 +154,7 @@ namespace FilmGrainStudioPreview
             right.RowStyles.Add(new RowStyle(SizeType.Absolute,28));right.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             for(int i=2;i<9;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,i==2?28:35));
             layout.Controls.Add(right,1,0);
-            right.Controls.Add(LabelText(T("无颗粒底图","Clean base")),0,0);right.Controls.Add(LabelText(T("实际 AV1 合成颗粒","Actual AV1 grain")),1,0);
+            right.Controls.Add(LabelText(T("目标底图（保留像素颗粒）","Target base (pixel grain retained)")),0,0);right.Controls.Add(LabelText(T("目标 + 选定颗粒模型","Target + selected grain model")),1,0);
             foreach(var pic in new[]{clean,grain}){pic.Dock=DockStyle.Fill;pic.Margin=new Padding(3);pic.SizeMode=PictureBoxSizeMode.Zoom;pic.BackColor=Color.Black;}
             right.Controls.Add(clean,0,1);right.Controls.Add(grain,1,1);
             right.Controls.Add(coverage,0,2);coverage.Dock=DockStyle.Fill;right.SetColumnSpan(coverage,2);
@@ -162,14 +164,15 @@ namespace FilmGrainStudioPreview
             random.Text=T("随机有效点","Random");Stretch(random);seek.Controls.Add(random,2,0);
             right.Controls.Add(seek,0,3);right.SetColumnSpan(seek,2);
             positionInfo.AutoEllipsis=true;positionInfo.Dock=DockStyle.Fill;positionInfo.TextAlign=ContentAlignment.MiddleLeft;right.Controls.Add(positionInfo,0,4);right.SetColumnSpan(positionInfo,2);
-            var targetRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
-            targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,74));
-            target.ReadOnly=true;Stretch(target);targetRow.Controls.Add(target,0,0);
-            chooseTarget.Text=T("干净底片…","Clean target...");clearTarget.Text=T("中性底图","Ramp");Stretch(chooseTarget);Stretch(clearTarget);targetRow.Controls.Add(chooseTarget,1,0);targetRow.Controls.Add(clearTarget,2,0);
+            var targetRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
+            targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,74));
+            target.ReadOnly=true;target.Text=currentInput;Stretch(target);targetRow.Controls.Add(target,0,0);
+            currentTarget.Text=T("当前输入","Current input");chooseTarget.Text=T("其它视频…","Other video...");clearTarget.Text=T("中性底图","Ramp");
+            Stretch(currentTarget);Stretch(chooseTarget);Stretch(clearTarget);targetRow.Controls.Add(currentTarget,1,0);targetRow.Controls.Add(chooseTarget,2,0);targetRow.Controls.Add(clearTarget,3,0);
             right.Controls.Add(targetRow,0,5);right.SetColumnSpan(targetRow,2);
             var targetSeek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
             targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,114));
-            targetTime.Text="0";targetSeek.Controls.Add(LabelText(T("底片时间 / 秒","Target time / s")),0,0);Stretch(targetTime);targetSeek.Controls.Add(targetTime,1,0);
+            targetTime.Text="0";targetSeek.Controls.Add(LabelText(T("目标时间 / 秒","Target time / s")),0,0);Stretch(targetTime);targetSeek.Controls.Add(targetTime,1,0);
             actualSize.Text=T("1:1 像素","1:1 pixels");Stretch(actualSize);targetSeek.Controls.Add(actualSize,2,0);
             right.Controls.Add(targetSeek,0,6);right.SetColumnSpan(targetSeek,2);
             var slider=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
@@ -182,7 +185,7 @@ namespace FilmGrainStudioPreview
 
             var stat=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             stat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));stat.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,145));
-            status.Text=T("就绪。预览不叠加到分析源素材。","Ready. Preview does not overlay the analysis source.");status.Dock=DockStyle.Fill;status.AutoEllipsis=true;status.TextAlign=ContentAlignment.MiddleLeft;
+            status.Text=T("就绪。预览目标与分析源独立；AV1 原有合成颗粒关闭，像素颗粒保留。","Ready. Target is independent of analysis source; existing AV1 synthesized grain off, pixel grain retained.");status.Dock=DockStyle.Fill;status.AutoEllipsis=true;status.TextAlign=ContentAlignment.MiddleLeft;
             progress.Dock=DockStyle.Fill;progress.Margin=new Padding(5,8,5,8);progress.Style=ProgressBarStyle.Marquee;progress.MarqueeAnimationSpeed=0;progress.Visible=false;
             stat.Controls.Add(status,0,0);stat.Controls.Add(progress,1,0);layout.Controls.Add(stat,0,1);layout.SetColumnSpan(stat,2);
             save.Text=T("保存至颗粒图库…","Save grain table...");cancel.Text=T("取消任务","Cancel task");close.Text=T("关闭","Close");logs.Text=T("任务日志","Task log");
@@ -190,7 +193,7 @@ namespace FilmGrainStudioPreview
             browse.Click+=delegate{ChooseSource();};import.Click+=delegate{Import();};analyze.Click+=delegate{Extract();};
             random.Click+=delegate{TryUi(RandomPosition);};coverage.Seeked+=delegate(ulong value){tick.Text=WorkshopCore.Seconds(value);};
             tick.TextChanged+=delegate{UpdatePosition();ClearPictures();};mode.SelectedIndexChanged+=delegate{UpdateState();};
-            chooseTarget.Click+=delegate{ChooseClean();};clearTarget.Click+=delegate{target.Text="";targetTime.Text="0";ClearPictures();UpdateState();};
+            chooseTarget.Click+=delegate{ChooseTarget();};currentTarget.Click+=delegate{SelectTarget(currentInput,currentTargetStart);};clearTarget.Click+=delegate{SelectTarget("",0);};
             targetTime.TextChanged+=delegate{ClearPictures();};strength.ValueChanged+=delegate{strengthValue.Text=strength.Value+"%";ClearPictures();};
             actualSize.CheckedChanged+=delegate{clean.SizeMode=grain.SizeMode=actualSize.Checked?PictureBoxSizeMode.CenterImage:PictureBoxSizeMode.Zoom;};
             preview.Click+=delegate{Render();};save.Click+=delegate{Save();};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
@@ -237,13 +240,20 @@ namespace FilmGrainStudioPreview
             string p=PickFile(T("选择颗粒分析素材","Choose analysis source"),T("视频文件","Video files")+"|*.mkv;*.mp4;*.mov;*.avi;*.ts;*.m2ts;*.webm;*.y4m;*.ivf;*.vob|"+T("所有文件","All files")+"|*.*");
             if(p.Length==0)return;source.Text=p;start.Text="0";end.Text="";SetModel(null,null,"");
         }
-        private void ChooseClean()
+        internal void SetCurrentTargetStart(ulong value)
         {
-            string p=PickFile(T("选择无颗粒或已降噪的视频","Choose a clean or denoised video"),T("视频文件","Video files")+"|*.mkv;*.mp4;*.mov;*.avi;*.ts;*.m2ts;*.webm;*.y4m;*.ivf|"+T("所有文件","All files")+"|*.*");
+            currentTargetStart=value;
+            if(currentInput.Length>0)SelectTarget(currentInput,currentTargetStart);
+        }
+        private void SelectTarget(string path,ulong value)
+        {
+            target.Text=path;targetTime.Text=WorkshopCore.Seconds(value);ClearPictures();UpdateState();
+        }
+        private void ChooseTarget()
+        {
+            string p=PickFile(T("选择独立的预览目标视频","Choose an independent preview target"),T("视频文件","Video files")+"|*.mkv;*.mp4;*.mov;*.avi;*.ts;*.m2ts;*.webm;*.y4m;*.ivf|"+T("所有文件","All files")+"|*.*");
             if(p.Length==0)return;
-            if(string.Equals(p,source.Text,StringComparison.OrdinalIgnoreCase))
-            {status.Text=T("请使用独立的无颗粒底片，不叠加至分析源。","Choose a separate clean target, not the analysis source.");return;}
-            target.Text=p;targetTime.Text="0";ClearPictures();UpdateState();
+            SelectTarget(p,0);
         }
         private void ClearPictures()
         {
@@ -299,6 +309,7 @@ namespace FilmGrainStudioPreview
             strength.Enabled=tick.Enabled=coverage.Enabled=ready&&has;
             loopStart.Enabled=loopEnd.Enabled=ready&&has&&mode.SelectedIndex==1;
             length.Enabled=ready&&has&&mode.SelectedIndex!=0;
+            currentTarget.Enabled=ready&&File.Exists(currentInput);
             targetTime.Enabled=ready&&target.Text.Length>0;
             cancel.Enabled=busy;progress.Visible=busy;progress.MarqueeAnimationSpeed=busy?30:0;
             modeInfo.Text=mode.SelectedIndex==0?T("保留原始时间轴，不填补空洞。","Preserve source clock; do not fill gaps."):
@@ -372,7 +383,8 @@ namespace FilmGrainStudioPreview
                         WorkshopCore.Preview(ffmpeg,grav,model,value,percent,info,p,targetTick,work,token,log);
                         byte[] a=File.ReadAllBytes(Path.Combine(work,"clean.png")),b=File.ReadAllBytes(Path.Combine(work,"grain.png"));
                         return delegate{ClearPictures();clean.Image=DecodeBitmap(a);grain.Image=DecodeBitmap(b);
-                            status.Text=T("预览完成 · 同底图、同颗粒模型；HDR 仅显示时映射。","Preview complete · same base and model; HDR tone mapped for display only.");};
+                            status.Text=p.Length==0?T("中性底图技术预览 · HDR 仅显示时映射。","Neutral ramp technical preview; HDR tone mapped for display only."):
+                            T("叠加效果预览（不是原片还原）· AV1 原有合成颗粒关闭，像素颗粒保留。","Overlay preview (not source restoration); existing AV1 synthesized grain off, pixel grain retained.");};
                     }finally{WorkshopCore.Clean(work);}
                 });
             });
