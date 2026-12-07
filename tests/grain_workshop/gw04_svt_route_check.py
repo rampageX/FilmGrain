@@ -128,11 +128,11 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
             continue
         final=pathlib.Path((app_root/"output-path.txt").read_text(encoding="utf-8"))
         dims=(592,416) if spatial=="crop" else (640,480)
-        for f,tag in [(clean,"clean"),(final,"final")]:
+        for f,tag,size in [(source,"source",(640,480)),(clean,"clean",dims),(final,"final",dims)]:
             j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_entries",
                 "stream=width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries","-of","json",f],name+"-"+tag+"-format.json"))["streams"][0]
-            assert (j["width"],j["height"])==dims and j["pix_fmt"]=="yuv420p10le",j
-            assert (j["color_range"],j["color_space"],j["color_transfer"],j["color_primaries"])==("tv","bt709","bt709","bt709"),j
+            assert (j["width"],j["height"])==size and j["pix_fmt"]=="yuv420p10le",(name,tag,j)
+            assert tuple(j.get(k) for k in ("color_range","color_space","color_transfer","color_primaries"))==("tv","bt709","bt709","bt709"),(name,tag,j)
         assert clock(probe,clean,name+"-clean")==clock(probe,final,name+"-final")== (pts,end)
         rows,stats,_=trace(ff,probe,clean,name+"-clean",pts)
         assert stats["hidden"]>0 and stats["show_existing"]>0,stats
