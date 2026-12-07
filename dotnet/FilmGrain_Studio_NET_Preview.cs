@@ -2102,7 +2102,12 @@ namespace FilmGrainStudioPreview
                     : (string.IsNullOrEmpty(preferredTier)
                         ? UiText("选择并完成视频探测后自动按分辨率筛选。", "Select a video and complete probing to filter by resolution automatically.")
                         : UiText("当前按 " + preferredTier + " 自动筛选。", "Currently filtered automatically to " + preferredTier + ".")));
-                t.Controls.Add(note, 0, 1); t.SetColumnSpan(note, 2);
+                var workshopRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
+                workshopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));workshopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,120));
+                var workshop=new ThemeButton{Text=UiText("颗粒工坊","Grain Workshop"),Dock=DockStyle.Fill,Margin=new Padding(3,1,3,1),Name="GRAIN_WORKSHOP_OPEN"};
+                workshop.Click+=delegate{OpenGrainWorkshop();};
+                workshopRow.Controls.Add(note,0,0);workshopRow.Controls.Add(workshop,1,0);
+                t.Controls.Add(workshopRow,0,1);t.SetColumnSpan(workshopRow,2);
             }
             else if (PlateGrainSelected())
             {
@@ -5710,6 +5715,22 @@ namespace FilmGrainStudioPreview
             if (listFiles.SelectedItems.Count == 1) return listFiles.SelectedItems[0].Tag as string ?? "";
             if (listFiles.Items.Count == 1) return listFiles.Items[0].Tag as string ?? "";
             return "";
+        }
+
+        private void OpenGrainWorkshop()
+        {
+            if(bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)
+            {FgsMessageBox.Show(this,UiText("请等待编码任务结束。","Wait for the active encoding task to finish."));return;}
+            try
+            {
+                using(var form=new NativeGrainWorkshopForm(appRoot,Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),config.Get("GRAV1SYNTH"),GetPreviewVideoPath(),lang.Code))
+                {
+                    AttachOwnedTheme(form,this);
+                    form.ShowDialog(this);
+                    if(form.SavedAny)RefreshGrainFileCaches();
+                }
+            }
+            catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}
         }
 
         private void OpenGrainPreview()
