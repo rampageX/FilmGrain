@@ -3,7 +3,7 @@ on:
   push:
     branches: [test/grain-workshop-gw02]
     paths:
-      - 'tests/grain_workshop/gw04_model_oracle.py'
+      - 'tests/grain_workshop/gw04_model_oracle*.py'
       - '.github/workflows/gw04-model-oracle.yml'
   workflow_dispatch:
 permissions:
@@ -12,7 +12,7 @@ permissions:
 jobs:
   model-oracle:
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -27,8 +27,17 @@ jobs:
           $ErrorActionPreference='Stop'
           python tests/grain_workshop/gw04_model_oracle.py (Join-Path $env:RUNNER_TEMP 'GW04ReferenceEvidence') (Join-Path $env:RUNNER_TEMP 'GW04ModelOracle.json')
           if($LASTEXITCODE -ne 0){throw 'Grain model oracle failed'}
+      - name: Audit actual chroma, AR and range syntax on visible-frame fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python tests/grain_workshop/gw04_model_oracle_media.py (Join-Path $env:RUNNER_TEMP 'GW04ModelMedia')
+          if($LASTEXITCODE -ne 0){throw 'Actual complete-model syntax test failed'}
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: GW04_ModelOracle_${{ github.sha }}
-          path: ${{ runner.temp }}/GW04ModelOracle.json
+          path: |
+            ${{ runner.temp }}/GW04ModelOracle.json
+            ${{ runner.temp }}/GW04ModelMedia/
           if-no-files-found: error
