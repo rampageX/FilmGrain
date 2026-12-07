@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Numerics;
 using System.Text;
 
 namespace Fgs.GrainWorkshop
@@ -47,6 +48,37 @@ namespace Fgs.GrainWorkshop
         // Transformations are self-contained: no dependency on discarded earlier events.
         internal GrainEvent Move(ulong start, ulong end)
         { return new GrainEvent(start, end, Enabled, Seed, Enabled, Enabled ? Model : null); }
+    }
+
+    // Analyzer table boundaries and actual container packet clocks are distinct.
+    internal static class GrainClock
+    {
+        internal static ulong RationalTicks(ulong units, int num, int den, bool ceiling)
+        {
+            if (num <= 0 || den <= 0) throw new ArgumentOutOfRangeException("timeBase");
+            BigInteger n = (BigInteger)units * num * GrainTable.TicksPerSecond;
+            BigInteger d = den;
+            return (ulong)((n + (ceiling ? d - 1 : BigInteger.Zero)) / d);
+        }
+
+        // Matches the consumer's nonnegative PTS conversion. Do not clamp or
+        // silently rebase nonzero packet origins. Last end PTS is explicit.
+        internal static IList<ulong> OutputBoundaries(IList<long> presentationPts, long endPts, int tbNum, int tbDen)
+        {
+            if (presentationPts == null || presentationPts.Count == 0 || presentationPts[0] != 0)
+                throw new ArgumentException("Output clock must have explicit zero origin.");
+            var result = new List<ulong>(presentationPts.Count+1);
+            for (int i=0;i<=presentationPts.Count;i++)
+            {
+                long pts = i==presentationPts.Count ? endPts : presentationPts[i];
+                if (pts < 0 || (i>0 && pts<=presentationPts[i-1]))
+                    throw new ArgumentException("Output PTS must strictly increase in presentation order.");
+                ulong tick=RationalTicks((ulong)pts,tbNum,tbDen,true);
+                if (i>0 && tick<=result[i-1]) throw new ArgumentException("PTS resolution collapses an interval.");
+                result.Add(tick);
+            }
+            return result.AsReadOnly();
+        }
     }
 
     internal sealed class GrainTable
@@ -192,6 +224,29 @@ namespace Fgs.GrainWorkshop
             }
             return null;
         }
+        // Automatic SvtFgEssential emits one event per decoded frame, even
+        // when grain is disabled. Use its actual boundaries, never recreate
+        // the analyzer's floating point accumulator to perform a lookup.
+        internal IList<ulong> PerFrameAnalysisStarts(int expectedFrames, int fpsNum, int fpsDen, ulong permittedTickError)
+        {
+            if (expectedFrames<=0 || events.Count!=expectedFrames || fpsNum<=0 || fpsDen<=0)
+                throw new InvalidDataException("Unexpected per-frame analysis count or rate.");
+            var result = new List<ulong>(expectedFrames);
+            ulong previousEnd=0;
+            for (int i=0;i<events.Count;i++)
+            {
+                GrainEvent e=events[i];
+                ulong expectedStart=GrainClock.RationalTicks((ulong)i,fpsDen,fpsNum,false);
+                ulong expectedEnd=GrainClock.RationalTicks((ulong)i+1,fpsDen,fpsNum,false);
+                ulong startError=e.Start>expectedStart?e.Start-expectedStart:expectedStart-e.Start;
+                ulong endError=e.End>expectedEnd?e.End-expectedEnd:expectedEnd-e.End;
+                if (e.Start!=previousEnd || e.End<=e.Start || startError>permittedTickError || endError>permittedTickError)
+                    throw new InvalidDataException("Analyzer frame clock mismatch at frame "+i);
+                result.Add(e.Start);
+                previousEnd=e.End;
+            }
+            return result.AsReadOnly();
+        }
         internal GrainTable Crop(ulong start, ulong end)
         {
             if (end <= start) throw new ArgumentOutOfRangeException("end");
@@ -222,7 +277,7 @@ namespace Fgs.GrainWorkshop
         }
         internal GrainTable Repeat(ulong windowStart, ulong windowEnd, ulong outputDuration, int maxEvents)
         {
-            if (outputDuration == 0 || maxEvents <= 0) throw new ArgumentOutOfRangeException();
+            if (outputDuration == 0 || maxEvents <= 0 || windowEnd == ulong.MaxValue) throw new ArgumentOutOfRangeException();
             GrainTable clip = Crop(windowStart,windowEnd);
             ulong period = windowEnd-windowStart;
             ulong cycles = (outputDuration-1)/period+1;
@@ -239,6 +294,7 @@ namespace Fgs.GrainWorkshop
                 }
                 offset += span;
             }
+            if (result.Count == 0) throw new InvalidDataException("Loop output has no covered interval.");
             return new GrainTable(result);
         }
         internal GrainTable HoldModelAt(ulong sourceTick, ulong outputDuration)

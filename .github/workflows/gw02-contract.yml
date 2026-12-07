@@ -5,11 +5,18 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   contracts:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GW01-minimal-47656077711-1
+          run-id: 47656077711
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/GW01
       - name: Compile and test isolated Framework core
         shell: powershell
         run: |
@@ -21,9 +28,15 @@ jobs:
           $core = Join-Path $env:GITHUB_WORKSPACE 'dotnet\GrainWorkshop\GrainTable.cs'
           $test = Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\GW02Contract.cs'
           ('Commit=' + $env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
-          & $csc /nologo /target:exe /platform:x64 /optimize+ "/out:$exe" $core $test 2>&1 | Tee-Object -FilePath (Join-Path $out 'compile.log')
+          $gw01 = Join-Path $env:RUNNER_TEMP 'GW01'
+          foreach ($depth in @(8,10)) {
+            $fixture = Join-Path $gw01 ('grain' + $depth + '.tbl')
+            if ((Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash -ne 'd2c866aeddabbc7ac7317aee25d96682f778c16cb7e78986440591771b33a268') { throw 'GW01 fixture hash mismatch' }
+            Copy-Item -LiteralPath $fixture -Destination (Join-Path $out ('GW01-original-' + $depth + '.tbl'))
+          }
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Numerics.dll "/out:$exe" $core $test 2>&1 | Tee-Object -FilePath (Join-Path $out 'compile.log')
           if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
-          & $exe (Join-Path $env:GITHUB_WORKSPACE '_AV1_Grain_Tables') $out | Tee-Object -FilePath (Join-Path $out 'contract.log')
+          & $exe (Join-Path $env:GITHUB_WORKSPACE '_AV1_Grain_Tables') $out $gw01 | Tee-Object -FilePath (Join-Path $out 'contract.log')
           if ($LASTEXITCODE -ne 0) { throw 'Contract failed' }
           (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash | Add-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
       - name: Verify exported tables with av1-grain 0.4.2

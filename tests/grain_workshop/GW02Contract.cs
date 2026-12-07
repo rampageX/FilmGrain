@@ -48,7 +48,34 @@ internal static class Contract
             loop.WriteForGrav1synth(writer);
         using (var writer = new StreamWriter(Path.Combine(args[1],"consumer-static.tbl"),false,new System.Text.UTF8Encoding(false)))
             forever.WriteForGrav1synth(writer);
+        Check(GrainClock.RationalTicks(1,1001,24000,false)==417083,"24000/1001 floor");
+        Check(GrainClock.RationalTicks(1,1001,24000,true)==417084,"24000/1001 ceil");
+        var packet=GrainClock.OutputBoundaries(new long[]{0,1,3003,7507},12012,1,90000);
+        Check(packet[1]==112 && packet[2]==333667 && packet[4]==1334667,"exact container PTS clock");
+        Reject(()=>GrainClock.OutputBoundaries(new long[]{1,2},3,1,90000));
+        Reject(()=>GrainClock.OutputBoundaries(new long[]{0,2,1},3,1,90000));
+        Reject(()=>GrainClock.OutputBoundaries(new long[]{0,1},2,1,int.MaxValue));
+        Reject(()=>t.Repeat(15,30,1,100));
+        Reject(()=>forever.Repeat(0,ulong.MaxValue,1,100));
         Console.WriteLine("PASS synthetic contracts");
+        // Archived GW01 producer outputs, not a rerun or recompile of GW01.
+        foreach (int depth in new[]{8,10})
+        {
+            GrainTable actual;
+            using(var r=File.OpenText(Path.Combine(args[2],"grain"+depth+".tbl"))) actual=GrainTable.Read(r);
+            var starts=actual.PerFrameAnalysisStarts(96,24,1,2);
+            Reject(()=>actual.PerFrameAnalysisStarts(95,24,1,2));
+            Reject(()=>actual.PerFrameAnalysisStarts(96,25,1,2));
+            Check(!actual.At(starts[0]).Enabled && actual.At(starts[95]).Enabled,"archived active/disabled");
+            var outClock=GrainClock.OutputBoundaries(new long[]{0,1501,3753,9000},12750,1,90000);
+            var mapped=actual.MapFrames(starts,outClock,new int[]{0,48,48,95});
+            Check(!mapped.At(outClock[0]).Enabled && mapped.At(outClock[1]).Enabled && mapped.At(outClock[2]).Seed==actual.At(starts[48]).Seed && mapped.At(outClock[4])==null,"archived retiming");
+            using(var writer=new StreamWriter(Path.Combine(args[1],"archived-"+depth+".tbl"),false,new System.Text.UTF8Encoding(false)))
+                actual.WriteForGrav1synth(writer);
+            using(var writer=new StreamWriter(Path.Combine(args[1],"archived-map-"+depth+".tbl"),false,new System.Text.UTF8Encoding(false)))
+                mapped.WriteForGrav1synth(writer);
+            Console.WriteLine("PASS archived GW01 {0}-bit: {1} events",depth,starts.Count);
+        }
         int count=0;
         foreach(string path in Directory.GetFiles(args[0],"*.txt",SearchOption.AllDirectories))
         {
@@ -59,6 +86,9 @@ internal static class Contract
             count++;
         }
         Check(count>0,"missing library fixtures"); Console.WriteLine("PASS library tables="+count);
+        GrainModel realisticModel;
+        using(var r=File.OpenText(Path.Combine(args[0],"2160p","00_3840x2160_Netflix_FGS_Dune2_MOD_E3.txt")))
+            realisticModel=GrainTable.Read(r).At(0).Model;
         string folder=Path.Combine(Path.GetTempPath(),"GW02 & ( ) ^ % ! "+Guid.NewGuid().ToString("N")+" "+(char)0x4e2d+(char)0x6587);
         Directory.CreateDirectory(folder);
         try
@@ -72,16 +102,18 @@ internal static class Contract
                 for(int i=0;i<n;i++)
                 {
                     w.Write(string.Format(CultureInfo.InvariantCulture,"E {0} {1} 1 {2} 1\n",i*417083L,(i+1)*417083L,i%65535+1));
-                    w.Write(Model);
+                    realisticModel.Write(w);
                 }
             }
+            long writeElapsed=watch.ElapsedMilliseconds;
+            watch.Restart();
             GrainTable large;
             using(var r=File.OpenText(path)) large=GrainTable.Read(r);
             long elapsed=watch.ElapsedMilliseconds;
             Check(large.Events.Count==n && large.At((ulong)(n-1)*417083).Seed==(n-1)%65535+1,"large seek");
             watch.Restart();
             for(int i=0;i<100000;i++) Check(large.At((ulong)((i*7919L)%n)*417083)!=null,"random seek");
-            Console.WriteLine("PASS large events={0}, bytes={1}, write+parse_ms={2}, 100k_seek_ms={3}",n,new FileInfo(path).Length,elapsed,watch.ElapsedMilliseconds);
+            Console.WriteLine("PASS large events={0}, bytes={1}, write_ms={2}, parse_ms={3}, 100k_seek_ms={4}",n,new FileInfo(path).Length,writeElapsed,elapsed,watch.ElapsedMilliseconds);
         }
         finally { Directory.Delete(folder,true); }
         return 0;
