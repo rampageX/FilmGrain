@@ -132,7 +132,17 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
             j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_entries",
                 "stream=width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries","-of","json",f],name+"-"+tag+"-format.json"))["streams"][0]
             assert (j["width"],j["height"])==size and j["pix_fmt"]=="yuv420p10le",(name,tag,j)
-            assert tuple(j.get(k) for k in ("color_range","color_space","color_transfer","color_primaries"))==("tv","bt709","bt709","bt709"),(name,tag,j)
+            fields=("color_range","color_space","color_transfer","color_primaries")
+            expected_color=("tv","bt709","bt709","bt709")
+            observed=tuple(j.get(k) for k in fields)
+            if tag=="source":
+                # FFV1 fixture may omit primaries/transfer despite the CLI options.
+                # Verify its actual known labels; only the output must carry
+                # the fully resolved SDR signal under the FGS default policy.
+                assert all(v in (None,"unknown","unspecified",want) for v,want in zip(observed,expected_color)),(name,tag,j)
+                print("SOURCE SDR tags",name,dict(zip(fields,observed)),flush=True)
+            else:
+                assert observed==expected_color,(name,tag,j)
         assert clock(probe,clean,name+"-clean")==clock(probe,final,name+"-final")== (pts,end)
         rows,stats,_=trace(ff,probe,clean,name+"-clean",pts)
         assert stats["hidden"]>0 and stats["show_existing"]>0,stats

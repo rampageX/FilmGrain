@@ -751,9 +751,10 @@ namespace FilmGrainStudioPreview
             a.Add("-fps_mode:v"); a.Add(expand||sourceClock||filter.Contains("fruc_vulkan=") ? "passthrough" : "cfr");
             if(expand)a.AddRange(new[]{"-enc_time_base:v","filter"});
             else if(sourceClock)a.AddRange(new[]{"-enc_time_base:v","demux"});
-            // Workshop's clean encode must preserve known SDR source signaling too.
-            // This is restricted to the already admitted no-color-effects route.
-            if(svtHdr||(workshopClock&&audioInfo!=null))SvtHdr10Core.AddColorArguments(a,audioInfo);
+            if(svtHdr)SvtHdr10Core.AddColorArguments(a,audioInfo);
+            // Reuse the shared SDR output policy: known tags retained, missing
+            // range/matrix/primaries/transfer interpreted independently.
+            else if(workshopClock&&audioInfo!=null)a.AddRange(G04cLutCore.OutputColorArgs(audioInfo));
             if(expand && filmBorder.ExpandSdrSignal.Length>0)a.AddRange(G04cLutCore.OutputColorArgs(audioInfo));
             if ((plateMode || filmBorder!=null || passNumber>0) && !string.IsNullOrEmpty(duration)) { a.Add("-t"); a.Add(duration); }
             if (finalOutput)
