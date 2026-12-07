@@ -332,8 +332,17 @@ for mode in ("cfr","vfr"):
                 assert fields["point_y_scaling["+str(i)+"]"]==(curve[2*i+1]*50+50)//100
     assert active>0,(mode,"no active output")
     print("PASS actual production copy",mode,"active",active,"of",len(frames),"exact PTS and one strength scale")
+    if mode=="cfr":
+        # Retain the actual independently verified 96-frame fixture, not a
+        # second locally regenerated encoder sample, for one manual UI pass.
+        manual=root.parent/"GW04Manual"
+        manual.mkdir()
+        shutil.copy2(coded,manual/"GW04_CFR_Input.mkv")
+        shutil.copy2(table,manual/"GW04_CFR_Model.tbl")
+        shutil.copy2(final,manual/"GW04_CFR_CI_Reference_50pct.mkv")
+        (manual/"SHA256SUMS.txt").write_text("".join(sha(x)+" *"+x.name+"\n" for x in sorted(manual.iterdir())),encoding="ascii")
+        svt_normal_discovery(src)
     final.unlink()
-    if mode=="cfr":svt_normal_discovery(src)
     for file in (coded,grained,ivf,src):file.unlink()
     if mode=="cfr":clip.unlink()
 (root/"clock-report.json").write_text(json.dumps(clock_report,indent=2),encoding="utf-8")

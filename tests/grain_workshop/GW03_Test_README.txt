@@ -1,23 +1,32 @@
-FGS GW03 Grain Workshop experimental candidate
-================================================
+FGS GW04-A — 已验证集成路线的定向测试
+=====================================
 
-Use a COPY of the FGS v5.2.11 Stable directory.
-Extract FGS_GW03_Test_*.zip into that copy, replacing both entry EXEs.
-Keep all existing shared runtime files and configured FFmpeg/grav1synth.
-The GrainWorkshop_TestTools directory contains the exact prior GW01
-development binaries and collected licensing material. NOT a formal release.
+本包是 v5.2.11 的实验覆盖包，不是正式发行版。
+复制一份 v5.2.11 完整目录，将本 ZIP 解压覆盖到副本根目录。
+保留已有共享文件、配置、Stable FFmpeg 和 grav1synth v0.2.3。
+GrainWorkshop_TestTools 为固定 GW01 分析工具及许可材料。
+GW04_TestMedia 为本次 Windows CI 实际通过生产替换的输入、分析表和参考输出。
 
-1. Open either Classic or Compact, enable AV1 Grain Table mode.
-2. Click Grain Workshop in the Grain Table section.
-3. Import your existing .tbl first. Random points are active intervals only.
-   Generate a neutral ramp preview or select a separate clean target.
-4. Extract from one short 8/10-bit 4:2:0 source (first test: 0 to 10 s).
-   Scene detection is optional; leave off for the first pass.
-5. Check cancel during a later extraction. Save a NEW table to the library;
-   existing files must never be overwritten. Try Restore and one Style mode.
-6. Close and reopen the other UI and verify the same entry and table catalog.
+仅需一次人工测试（任选 Classic 或 Compact）：
 
-Preview is explicitly CPU AV1 (one shared frame), not a production fallback.
-HDR signal preservation, reordered AV1, actual NVENC and formal distribution
-are not certified. The production encoding route is unchanged.
-No automatic source denoising, HDR compensation or reseeding.
+1. 加载 GW04_TestMedia/GW04_CFR_Input.mkv。
+   选择 AV1 不重编码、MKV；关闭预览编码，启用 AV1 直接处理（Fast）。
+2. 打开颗粒工坊，确认目标默认是当前 FGS 输入。
+   导入 GW04_CFR_Model.tbl；选「风格移植 · 动态循环」。
+   循环范围 0–4 秒，目标时长 4 秒，强度 50%。
+3. 模型时间 3 秒、目标时间 1 秒，生成工坊预览。
+   确认目标画面确实来自当前输入，两个时间互不影响。
+4. 点击「应用到当前任务」，返回主界面，确认工坊任务表与 50% 强度已选中。
+   运行完整编码任务；不使用普通或高级预览编码。
+   检查输出可播放、时长 4 秒，无错误。日志应出现 [Workshop] 的校验记录。
+   CI 参考文件 GW04_CFR_CI_Reference_50pct.mkv 用于对照，不是逐文件哈希要求。
+5. 另开普通视频队列项，确认没有继承该工坊任务表。
+   返回第一个文件，应恢复该任务表。退出或取消不得修改源文件。
+
+这次只需要报告界面、预览和实际输出是否正常。
+不需要重复 GW01/GW02/GW03 基础分析器测试。
+当前任务表仅支持已验证的完整 SDR、逐行、单视频流 AV1 MKV 直接替换。
+SVT 常规 GOP、AV1 NVENC、HDR、隐藏帧/复用帧和预览编码仍未开放。
+不要为了测试改动原有编码器 GOP 或替换正式 grav1synth。
+实验参考时钟写入器单独构建，不在本包。
+本测试不声称已烘焙颗粒被移除，也不验证原始种子精确还原。

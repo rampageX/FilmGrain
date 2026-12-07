@@ -92,9 +92,10 @@ jobs:
           foreach($name in @('SvtFgEssential.exe','SvtScdEssential.exe','SHA256SUMS.txt','source-commit.txt','toolchain.txt','options.txt','license-inventory.txt','licenses')){
             Copy-Item -LiteralPath (Join-Path $gw01 $name) -Destination $tools -Recurse
           }
-          Copy-Item -LiteralPath 'tests/grain_workshop/GW03_Test_README.txt' -Destination (Join-Path $overlay 'GW03_TEST_README.txt')
+          Copy-Item -LiteralPath 'tests/grain_workshop/GW03_Test_README.txt' -Destination (Join-Path $overlay 'GW04-A_TEST_README.txt')
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'GW04Manual') -Destination (Join-Path $overlay 'GW04_TestMedia') -Recurse
           $suffix=$env:GITHUB_SHA.Substring(0,12)+'_'+$env:GITHUB_RUN_ID
-          $zip=Join-Path $deliver ('FGS_GW03_Test_'+$suffix+'.zip')
+          $zip=Join-Path $deliver ('FGS_GW04-A_Test_'+$suffix+'.zip')
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [IO.Compression.ZipFile]::CreateFromDirectory($overlay,$zip)
           $source=Join-Path $deliver ('FGS_GW03_Source_'+$suffix+'.zip')
