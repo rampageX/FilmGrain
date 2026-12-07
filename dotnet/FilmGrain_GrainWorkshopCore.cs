@@ -1,0 +1,361 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Fgs.GrainWorkshop;
+
+namespace FilmGrainStudioPreview
+{
+    // GW03 candidate only: independent analyzer stream, no production route changes.
+    internal sealed class WorkshopResult
+    {
+        internal GrainTable Table;
+        internal MediaProbeInfo Media;
+        internal string Source;
+        internal ulong Start, End;
+    }
+    internal static class WorkshopCore
+    {
+        internal const string FgHash="56df534a0be76994e31322dc7f20389b369245418f237064b155f36500f032bc";
+        internal const string ScdHash="11135ef5a34bc0f3d30f9f87b2a85e2d72bccc3c2201f588992afc886f726806";
+        private static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
+        private static readonly Encoding Utf8=new UTF8Encoding(false,true);
+        internal static string Seconds(ulong ticks) {return ((decimal)ticks/GrainTable.TicksPerSecond).ToString("0.#######",Inv);}
+        internal static ulong ParseSeconds(string text)
+        {
+            decimal sec;
+            if(!decimal.TryParse(text,NumberStyles.AllowDecimalPoint,Inv,out sec) || sec<0)
+                throw new ArgumentException("Enter nonnegative seconds using a decimal point.");
+            decimal ticks=sec*GrainTable.TicksPerSecond;
+            if(ticks!=decimal.Truncate(ticks))throw new ArgumentException("Time precision exceeds 100 ns.");
+            return checked((ulong)ticks);
+        }
+        internal static GrainTable Read(string path)
+        {
+            using(var reader=new StreamReader(path,Utf8,true,65536))return GrainTable.Read(reader);
+        }
+        internal static void SaveNew(GrainTable table,string path,CancellationToken token)
+        {
+            path=Path.GetFullPath(path);
+            if(File.Exists(path))throw new IOException("Existing table is protected: "+path);
+            string temp=path+".tmp_"+Guid.NewGuid().ToString("N");
+            try
+            {
+                using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using(var writer=new StreamWriter(stream,Utf8,65536))table.WriteForGrav1synth(writer);
+                token.ThrowIfCancellationRequested();
+                File.Move(temp,path);
+            }
+            finally { NativeLibraryTools.DeleteTemp(temp); }
+        }
+        internal static string Hash(string path)
+        {
+            using(var file=File.OpenRead(path))
+            using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant();
+        }
+        private static void VerifyTool(string path,string hash)
+        {
+            if(!File.Exists(path))throw new FileNotFoundException("GW01 verified test tool missing. Extract the complete GW03 test package.",path);
+            if(Hash(path)!=hash)throw new InvalidDataException("Analyzer SHA-256 mismatch: "+path);
+        }
+        internal static string NewWork()
+        {
+            string path=Path.Combine(Path.GetTempPath(),"FGS_GW_"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(path);return path;
+        }
+        internal static void Clean(string path)
+        {
+            try{Directory.Delete(path,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        internal static MediaProbeInfo Probe(string ffmpeg,string path,string cwd,CancellationToken token)
+        {
+            string probe=Path.Combine(Path.GetDirectoryName(ffmpeg),"ffprobe.exe");
+            var identity=MediaProbeIdentity.Capture(path,probe);
+            var json=new StringBuilder();
+            int code=NativeLibraryTools.RunProcess(probe,new[]{"-v","error","-show_entries",MediaProbeInfo.ProbeEntries,"-of","json",path},cwd,token,
+                line=>{lock(json)json.AppendLine(line);});
+            if(code!=0)throw new IOException("FFprobe exit "+code+": "+json);
+            var info=MediaProbeInfo.Parse(path,json.ToString());info.Identity=identity;
+            if(!info.HasVideo || info.Width<=0 || info.Height<=0)throw new InvalidDataException("No video stream.");
+            identity.RequireCurrent();return info;
+        }
+        private static bool Unknown(string s){return string.IsNullOrEmpty(s)||s=="unknown"||s=="reserved"||s=="unspecified";}
+        private static string Range(MediaProbeInfo m){return m.ColorRange=="pc"||m.PixelFormat.StartsWith("yuvj",StringComparison.Ordinal)?"pc":"tv";}
+        private static void Check420(MediaProbeInfo m)
+        {
+            if(m.IsInterlaced)throw new InvalidDataException("Interlaced input needs an explicitly validated deinterlacing analysis route.");
+            if((m.Width&1)!=0||(m.Height&1)!=0||Array.IndexOf(new[]{"yuv420p","yuvj420p","yuv420p10le","yuv420p10be"},m.PixelFormat)<0)
+                throw new InvalidDataException("GW03 analysis requires even-sized 8/10-bit 4:2:0. No implicit chroma or bit-depth reduction: "+m.PixelFormat);
+        }
+        private static void Run(string exe,IList<string> args,string cwd,CancellationToken token,Action<string> log)
+        {
+            int code=NativeLibraryTools.RunProcess(exe,args,cwd,token,log);
+            if(code!=0)throw new IOException(Path.GetFileName(exe)+" exit "+code);
+        }
+        private sealed class Clock
+        {
+            internal int Num,Den,FpsNum,FpsDen,Frames;
+            internal readonly List<long> Pts=new List<long>();
+            internal long LastDuration;
+            internal Exception Error;
+            internal void Line(string line)
+            {
+                if(Error!=null)return;
+                try
+                {
+                    if(line.IndexOf("showinfo",StringComparison.Ordinal)<0)return;
+                    Match tb=Regex.Match(line,@"config in time_base:\s*(\d+)/(\d+)");
+                    if(tb.Success)
+                    {
+                        int n=int.Parse(tb.Groups[1].Value,Inv),d=int.Parse(tb.Groups[2].Value,Inv);
+                        if(n<=0||d<=0||(Num!=0&&(Num!=n||Den!=d)))throw new InvalidDataException("Changing analysis time base.");
+                        Num=n;Den=d;return;
+                    }
+                    Match m=Regex.Match(line,@"\bn:\s*(\d+)\s+pts:\s*(-?\d+).*?\bduration:\s*(-?\d+).*?\bfmt:(\S+).*?\bi:(\S+)");
+                    if(!m.Success)
+                    {
+                        if(Regex.IsMatch(line,@"\bn:\s*\d+\s+pts:"))throw new InvalidDataException("Missing decoded frame timestamp or duration: "+line);
+                        return;
+                    }
+                    int i=int.Parse(m.Groups[1].Value,Inv);
+                    long p=long.Parse(m.Groups[2].Value,Inv),duration=long.Parse(m.Groups[3].Value,Inv);
+                    if(i!=Pts.Count||p<0||(i>0&&p<=Pts[i-1])||duration<0||m.Groups[4].Value!="yuv420p10le"||m.Groups[5].Value!="P")
+                        throw new InvalidDataException("Unsupported or discontinuous decoded frame: "+line);
+                    Pts.Add(p);LastDuration=duration;
+                }
+                catch(Exception ex){Error=ex;}
+            }
+            internal ulong Tick(long pts){return GrainClock.RationalTicks(checked((ulong)pts),Num,Den,true);}
+        }
+        private static Process Make(string exe,IList<string> args,string cwd,bool stdin)
+        {
+            return new Process{StartInfo=new ProcessStartInfo(exe,SharedFrucCore.JoinArguments(args)){
+                WorkingDirectory=cwd,UseShellExecute=false,CreateNoWindow=true,
+                RedirectStandardInput=stdin,RedirectStandardOutput=true,RedirectStandardError=true,
+                StandardErrorEncoding=new UTF8Encoding(false),StandardOutputEncoding=new UTF8Encoding(false)}};
+        }
+        private static void Kill(Process p)
+        {
+            if(p==null)return;
+            try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+        }
+        private static byte[] ReadLine(Stream stream)
+        {
+            var result=new List<byte>(128);
+            for(int i=0;i<8192;i++)
+            {
+                int b=stream.ReadByte();
+                if(b<0){if(result.Count==0)return null;throw new EndOfStreamException("Truncated Y4M line.");}
+                result.Add((byte)b);
+                if(b==10)return result.ToArray();
+            }
+            throw new InvalidDataException("Y4M header too long.");
+        }
+        private static void Pump(Stream from,Stream to,Clock clock,MediaProbeInfo media,CancellationToken token,Action<string> log)
+        {
+            byte[] header=ReadLine(from);
+            if(header==null)throw new EndOfStreamException("No Y4M header.");
+            string text=Encoding.ASCII.GetString(header);
+            Match size=Regex.Match(text,@"^YUV4MPEG2\b.*?\bW(\d+)\s+H(\d+)\s+F(\d+):(\d+)\b");
+            if(!size.Success || !Regex.IsMatch(text,@"\bC420p10(?:\s|$)") ||
+                int.Parse(size.Groups[1].Value,Inv)!=media.Width||int.Parse(size.Groups[2].Value,Inv)!=media.Height)
+                throw new InvalidDataException("Unexpected Y4M layout: "+text);
+            clock.FpsNum=int.Parse(size.Groups[3].Value,Inv);clock.FpsDen=int.Parse(size.Groups[4].Value,Inv);
+            if(clock.FpsNum<=0||clock.FpsDen<=0)throw new InvalidDataException("Invalid Y4M rate.");
+            to.Write(header,0,header.Length);
+            long bytes=checked((long)media.Width*media.Height*3);
+            byte[] buffer=new byte[131072];
+            var watch=Stopwatch.StartNew();
+            while(true)
+            {
+                token.ThrowIfCancellationRequested();
+                byte[] line=ReadLine(from);
+                if(line==null)break;
+                if(!Regex.IsMatch(Encoding.ASCII.GetString(line),@"^FRAME(?:\s|$)"))
+                    throw new InvalidDataException("Invalid Y4M frame header.");
+                to.Write(line,0,line.Length);
+                long remaining=bytes;
+                while(remaining>0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int n=from.Read(buffer,0,(int)Math.Min(remaining,buffer.Length));
+                    if(n<=0)throw new EndOfStreamException("Truncated Y4M frame.");
+                    to.Write(buffer,0,n);remaining-=n;
+                }
+                clock.Frames++;
+                if(watch.ElapsedMilliseconds>=700){log("[GW] "+clock.Frames+" frames streamed");watch.Restart();}
+            }
+            to.Flush();
+        }
+        private static Clock StreamPass(string ffmpeg,string analyzer,IList<string> args,string source,MediaProbeInfo media,
+            ulong start,ulong? end,string cwd,CancellationToken token,Action<string> log)
+        {
+            var ff=new List<string>{"-hide_banner","-nostats","-loglevel","info","-nostdin","-copyts","-start_at_zero"};
+            if(start>0)ff.AddRange(new[]{"-ss",Seconds(start)});
+            if(end.HasValue)ff.AddRange(new[]{"-t",Seconds(checked(end.Value-start+5*GrainTable.TicksPerSecond))});
+            ff.AddRange(new[]{"-noautorotate","-i",source,"-map","0:v:0","-an","-sn","-dn"});
+            string range=Range(media)=="pc"?"full":"limited";
+            string filter="trim=start="+Seconds(start)+(end.HasValue?":end="+Seconds(end.Value):"")+
+                ",scale=in_range="+range+":out_range="+range+",format=yuv420p10le,showinfo=checksum=0";
+            ff.AddRange(new[]{"-vf",filter,"-pix_fmt","yuv420p10le","-color_range",Range(media),"-fps_mode","passthrough","-strict","-1","-f","yuv4mpegpipe","pipe:1"});
+            var clock=new Clock();Exception pumpError=null;Thread pump=null;
+            using(var fg=Make(analyzer,args,cwd,true))
+            using(var decode=Make(ffmpeg,ff,cwd,false))
+            {
+                bool fgStarted=false,decodeStarted=false;
+                var tail=new Queue<string>();
+                Action<string> keep=delegate(string line){lock(tail){if(tail.Count>=20)tail.Dequeue();tail.Enqueue(line);}};
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    fg.ErrorDataReceived+=delegate(object sender,DataReceivedEventArgs e){if(e.Data!=null){keep(e.Data);log(e.Data);}};
+                    fg.OutputDataReceived+=delegate(object sender,DataReceivedEventArgs e){if(e.Data!=null){keep(e.Data);log(e.Data);}};
+                    fgStarted=fg.Start();if(!fgStarted)throw new IOException("Analyzer start failed.");
+                    fg.BeginErrorReadLine();fg.BeginOutputReadLine();
+                    decode.ErrorDataReceived+=delegate(object sender,DataReceivedEventArgs e){
+                        if(e.Data==null)return;clock.Line(e.Data);
+                        if(e.Data.IndexOf("showinfo",StringComparison.Ordinal)<0)keep(e.Data);
+                    };
+                    decodeStarted=decode.Start();if(!decodeStarted)throw new IOException("FFmpeg start failed.");
+                    decode.BeginErrorReadLine();
+                    pump=new Thread(delegate(){
+                        try{using(Stream input=decode.StandardOutput.BaseStream)
+                            using(Stream output=fg.StandardInput.BaseStream)Pump(input,output,clock,media,token,log);}
+                        catch(Exception ex){pumpError=ex;Kill(decode);Kill(fg);}
+                    });pump.IsBackground=true;pump.Start();
+                    while(pump.IsAlive||!decode.HasExited||!fg.HasExited)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if(fg.HasExited&&fg.ExitCode!=0){Kill(decode);break;}
+                        if(decode.HasExited&&decode.ExitCode!=0){Kill(fg);break;}
+                        if(clock.Error!=null){Kill(decode);Kill(fg);break;}
+                        Thread.Sleep(60);
+                    }
+                    if(pump!=null)pump.Join();
+                    decode.WaitForExit();fg.WaitForExit();
+                    token.ThrowIfCancellationRequested();
+                    if(clock.Error!=null)throw clock.Error;
+                    if(decode.ExitCode!=0||fg.ExitCode!=0)
+                    {
+                        lock(tail)throw new IOException("FFmpeg exit "+decode.ExitCode+"; analyzer exit "+fg.ExitCode+"\n"+string.Join("\n",tail.ToArray()),pumpError);
+                    }
+                    if(pumpError!=null)throw pumpError;
+                    if(clock.Frames==0||clock.Frames!=clock.Pts.Count||clock.Num<=0||clock.Den<=0||clock.LastDuration<=0)
+                        throw new InvalidDataException("Decoded PTS / Y4M frame count / terminal duration mismatch.");
+                    if(clock.Tick(clock.Pts[0])<start||(end.HasValue&&clock.Tick(clock.Pts[clock.Pts.Count-1])>=end.Value))
+                        throw new InvalidDataException("Actual decoded interval is outside the requested range.");
+                    media.Identity.RequireCurrent();
+                    return clock;
+                }
+                finally
+                {
+                    if(decodeStarted)Kill(decode);
+                    if(fgStarted)Kill(fg);
+                    if(pump!=null&&pump.IsAlive)pump.Join();
+                    if(decodeStarted)decode.WaitForExit();
+                    if(fgStarted)fg.WaitForExit();
+                }
+            }
+        }
+        internal static WorkshopResult Analyze(string ffmpeg,string tools,string source,ulong start,ulong? end,
+            bool scenes,bool optimized,CancellationToken token,Action<string> log)
+        {
+            if(end.HasValue&&end.Value<=start)throw new ArgumentException("End must be later than start.");
+            string fg=Path.Combine(tools,"SvtFgEssential.exe"),scd=Path.Combine(tools,"SvtScdEssential.exe");
+            VerifyTool(fg,FgHash);if(scenes)VerifyTool(scd,ScdHash);
+            source=Path.GetFullPath(source);
+            string work=NewWork();
+            try
+            {
+                var media=Probe(ffmpeg,source,work,token);Check420(media);
+                Clock first=null;
+                if(scenes)
+                {
+                    log("[GW] Scene detection (first streaming pass)");
+                    first=StreamPass(ffmpeg,scd,new[]{"-","scenes.cfg","--keyint","0"},source,media,start,end,work,token,log);
+                }
+                log("[GW] Automatic analysis (10-bit 4:2:0 streaming, no intermediate video)");
+                var args=new List<string>{"--source","-","--table","grain.tbl","--strength","-1"};
+                if(optimized)args.AddRange(new[]{"--seed","-1"});
+                if(scenes)args.AddRange(new[]{"--keyframes","scenes.cfg"});
+                Clock clock=StreamPass(ffmpeg,fg,args,source,media,start,end,work,token,log);
+                if(first!=null)
+                {
+                    if(first.Num!=clock.Num||first.Den!=clock.Den||first.FpsNum!=clock.FpsNum||first.FpsDen!=clock.FpsDen||first.Pts.Count!=clock.Pts.Count||first.LastDuration!=clock.LastDuration)
+                        throw new InvalidDataException("Scene and analysis clocks differ.");
+                    for(int i=0;i<clock.Pts.Count;i++)if(first.Pts[i]!=clock.Pts[i])throw new InvalidDataException("Scene and analysis frame timestamps differ.");
+                }
+                var raw=Read(Path.Combine(work,"grain.tbl"));
+                var starts=raw.PerFrameAnalysisStarts(clock.Frames,clock.FpsNum,clock.FpsDen,2);
+                ulong origin=clock.Tick(clock.Pts[0]);
+                ulong finish=clock.Tick(checked(clock.Pts[clock.Pts.Count-1]+clock.LastDuration));
+                if(end.HasValue)finish=Math.Min(finish,end.Value);
+                if(finish<=clock.Tick(clock.Pts[clock.Pts.Count-1]))throw new InvalidDataException("Invalid terminal frame interval.");
+                var bounds=new List<ulong>(clock.Frames+1);var map=new List<int>(clock.Frames);
+                for(int i=0;i<clock.Frames;i++){bounds.Add(clock.Tick(clock.Pts[i])-origin);map.Add(i);}
+                bounds.Add(finish-origin);
+                var result=raw.MapFrames(starts,bounds,map).Translate(origin);
+                media.Identity.RequireCurrent();token.ThrowIfCancellationRequested();
+                log("[GW] PASS "+clock.Frames+" frames; source time "+Seconds(origin)+" - "+Seconds(finish)+" s");
+                return new WorkshopResult{Table=result,Media=media,Source=source,Start=origin,End=finish};
+            }
+            finally{Clean(work);}
+        }
+        private static void ColorArgs(List<string> args,MediaProbeInfo media)
+        {
+            foreach(var pair in new[]{new[]{"-color_primaries",media.ColorPrimaries},new[]{"-color_trc",media.ColorTransfer},new[]{"-colorspace",media.ColorSpace}})
+                if(!Unknown(pair[1]))args.AddRange(pair);
+            args.AddRange(new[]{"-color_range",Range(media)});
+        }
+        // Render a clean AV1 base exactly once; compare identical frame with decoder grain off/on.
+        // This is an explicit CPU preview, not an encoder fallback or production rendering path.
+        internal static void Preview(string ffmpeg,string grav,GrainTable table,ulong tick,int strength,
+            MediaProbeInfo modelMedia,string target,ulong targetTick,string work,CancellationToken token,Action<string> log)
+        {
+            var held=table.HoldModelAt(tick,GrainTable.TicksPerSecond).Scale(strength);
+            string tbl=Path.Combine(work,"preview.tbl");
+            SaveNew(held,tbl,token);
+            var args=new List<string>{"-hide_banner","-v","error","-nostdin","-y"};
+            MediaProbeInfo media;
+            if(string.IsNullOrEmpty(target))
+            {
+                media=new MediaProbeInfo{Width=modelMedia==null?1920:modelMedia.Width,Height=modelMedia==null?1080:modelMedia.Height,
+                    PixelFormat="yuv420p10le",ColorRange=modelMedia==null?"tv":Range(modelMedia),
+                    ColorPrimaries=modelMedia==null?"bt709":modelMedia.ColorPrimaries,ColorTransfer=modelMedia==null?"bt709":modelMedia.ColorTransfer,
+                    ColorSpace=modelMedia==null?"bt709":modelMedia.ColorSpace};
+                int low=Range(media)=="pc"?0:64,span=Range(media)=="pc"?1023:876;
+                string filter="nullsrc=s="+media.Width+"x"+media.Height+":r=24,format=yuv420p10le,geq=lum="+low+"+"+span+"*X/(W-1):cb=512:cr=512";
+                args.AddRange(new[]{"-f","lavfi","-i",filter});
+            }
+            else
+            {
+                media=Probe(ffmpeg,target,work,token);Check420(media);
+                args.AddRange(new[]{"-ss",Seconds(targetTick),"-noautorotate","-i",target});
+            }
+            if(media.IsHdr&&(!string.Equals(media.ColorPrimaries,"bt2020",StringComparison.Ordinal)||!string.Equals(media.ColorSpace,"bt2020nc",StringComparison.Ordinal)))
+                throw new InvalidDataException("HDR preview requires an explicit BT.2020 nonconstant-luminance signal; no guessed HDR transform.");
+            string baseIvf=Path.Combine(work,"base.ivf"),grain=Path.Combine(work,"grain.ivf");
+            args.AddRange(new[]{"-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf","setpts=PTS-STARTPTS",
+                "-c:v","libaom-av1","-cpu-used","8","-g","1","-lag-in-frames","0","-crf","0","-b:v","0",
+                "-pix_fmt",media.PixelFormat.IndexOf("10",StringComparison.Ordinal)>=0?"yuv420p10le":"yuv420p"});
+            ColorArgs(args,media);args.AddRange(new[]{"-f","ivf",baseIvf});
+            log("[GW] Render one shared AV1 preview frame (CPU)");
+            Run(ffmpeg,args,work,token,log);
+            Run(grav,new[]{"apply",baseIvf,"-o",grain,"-g",tbl,"--replace","-y"},work,token,log);
+            foreach(var item in new[]{new[]{"0",baseIvf,"clean.png"},new[]{"1",grain,"grain.png"}})
+            {
+                var render=NativeGrainPreviewForm.BuildFrameRenderArguments(item[1],item[0],Path.Combine(work,item[2]),media);
+                render[render.IndexOf("-frames:v")+1]="1";
+                render.InsertRange(render.Count-1,new[]{"-update","1"});
+                Run(ffmpeg,render,work,token,log);
+                if(!File.Exists(Path.Combine(work,item[2])))throw new IOException("Preview image missing.");
+            }
+            if(media.Identity!=null)media.Identity.RequireCurrent();
+        }
+    }
+}

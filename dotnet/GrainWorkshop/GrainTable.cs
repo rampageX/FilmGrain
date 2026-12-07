@@ -259,6 +259,33 @@ namespace Fgs.GrainWorkshop
             }
             return result.AsReadOnly();
         }
+        internal GrainTable Translate(ulong offset)
+        {
+            var result=new List<GrainEvent>(events.Count);
+            foreach(GrainEvent e in events)
+                result.Add(e.Move(checked(e.Start+offset),checked(e.End+offset)));
+            return new GrainTable(result);
+        }
+        internal ulong PickActiveTick(ulong limit, double fraction)
+        {
+            if(limit==0 || double.IsNaN(fraction) || fraction<0 || fraction>=1)
+                throw new ArgumentOutOfRangeException();
+            decimal total=0;
+            foreach(GrainEvent e in events)
+                if(e.Enabled && e.Start<limit && e.End>e.Start)
+                    total+=(decimal)Math.Min(e.End,limit)-e.Start;
+            if(total==0)throw new InvalidDataException("No active grain interval in preview range.");
+            decimal remaining=decimal.Floor(total*(decimal)fraction);
+            if(remaining>=total)remaining=total-1;
+            foreach(GrainEvent e in events)
+            {
+                if(!e.Enabled || e.Start>=limit || e.End<=e.Start)continue;
+                ulong span=Math.Min(e.End,limit)-e.Start;
+                if(remaining<span)return e.Start+(ulong)remaining;
+                remaining-=span;
+            }
+            throw new InvalidDataException("No active preview interval.");
+        }
         internal GrainTable Crop(ulong start, ulong end)
         {
             if (end <= start) throw new ArgumentOutOfRangeException("end");
