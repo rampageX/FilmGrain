@@ -19,7 +19,7 @@ def download(name,url,digest,exe):
     files=list((tools/name).rglob(exe))
     assert len(files)==1,files
     return files[0]
-ff=download("ffmpeg","https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip","b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd","ffmpeg.exe")
+ff=download("ffmpeg","https://github.com/rampageX/FFmpeg/releases/download/fgs-2026.11.22-hdr/FGS-FFmpeg-Stable-Windows-x64-Static.zip","8af79a2acf9c314eb3ab335721fd8766ff1ed75772a9614f591c549164667c33","ffmpeg.exe")
 grav=download("grav","https://github.com/rampageX/grav1synth/releases/download/v0.2.3/grav1synth-v0.2.3-windows-x64.zip","ac137d6ef47dbfdb3fa870354a294e7b1f53f054884aa14fd2aff983f0c8fc91","grav1synth.exe")
 probe=ff.with_name("ffprobe.exe")
 def run(args,log):

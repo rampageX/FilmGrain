@@ -110,4 +110,7 @@ jobs:
           path: |
             ${{ runner.temp }}/GW03Evidence/
             dotnet/BuildTools/UiAudit/
+            !**/*.mkv
+            !**/*.ivf
+            !**/*.y4m
           if-no-files-found: warn
