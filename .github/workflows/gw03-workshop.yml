@@ -102,6 +102,22 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
           @('Commit='+$env:GITHUB_SHA,'OverlaySHA256='+(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash,'SourceSHA256='+(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding ascii
           Copy-Item -LiteralPath (Join-Path $out 'EXECUTABLES_SHA256.txt') -Destination $deliver
+      - name: Assemble EXE-only UI retest
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP 'GW03UiOnly'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          $suffix=$env:GITHUB_SHA.Substring(0,12)+'_'+$env:GITHUB_RUN_ID
+          $files=@((Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'),(Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio_Compact.exe'))
+          Compress-Archive -LiteralPath $files -DestinationPath (Join-Path $dir ('FGS_GW03_UI_'+$suffix+'.zip'))
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'GW03Evidence\EXECUTABLES_SHA256.txt') -Destination $dir
+          ('Commit='+$env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_GW03_UI_${{ github.sha }}
+          path: ${{ runner.temp }}/GW03UiOnly/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: FGS_GW03_Candidate_${{ github.sha }}

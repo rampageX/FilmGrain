@@ -1702,24 +1702,32 @@ namespace FilmGrainStudioPreview
                 UpdateBitrateDisplays();
                 UpdateSfeUi();
             };
-            var grainHeader = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-            grainHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); grainHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var grainHeader = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+            grainHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            grainHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
+            grainHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
             grainHeader.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkGrainEnabled.Margin = new Padding(4, 0, 3, 0);
 #if FGS_COMPACT
-            var previewButton = new ThemeButton { Text = UiText("预览(右键切换模式)", "Preview (right-click for modes)"), AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0,3,3,3), Padding = new Padding(6, 0, 6, 0) };
+            var grainButtonMargin = new Padding(0,3,3,3);
 #else
-            var previewButton = new ThemeButton { Text = UiText("预览(右键切换模式)", "Preview (right-click for modes)"), AutoSize = true, Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(6, 0, 6, 0) };
+            var grainButtonMargin = new Padding(0,0,3,0);
 #endif
+            var workshopButton = new ThemeButton { Name = "GRAIN_WORKSHOP_OPEN", Text = UiText("颗粒工坊", "Grain Workshop"), Dock = DockStyle.Fill, Margin = grainButtonMargin };
+            var previewButton = new ThemeButton { Name = "GRAIN_PREVIEW_OPEN", Dock = DockStyle.Fill, Margin = grainButtonMargin };
+            workshopButton.Click += delegate { OpenGrainWorkshop(); };
             previewButton.Click += delegate { OpenGrainPreview(); };
             var grainMenu = new ContextMenuStrip();
             var fastCopy = fileCopyFastMenu = new ToolStripMenuItem(UiText("不重编码：自动快速路径", "No-reencode: automatic fast path")) { CheckOnClick = true, Checked = config.Get("AV1_COPY_FAST") != "false" };
             var fullVerify = fileCopyVerifyMenu = new ToolStripMenuItem(UiText("不重编码：完整颗粒检查", "No-reencode: full grain verification")) { CheckOnClick = true, Checked = config.GetBool("AV1_COPY_FULL_VERIFY") };
-            fastCopy.CheckedChanged += delegate { if(restoringFileEditor)return;try { config.SaveValue("AV1_COPY_FAST", fastCopy.Checked ? "true" : "false"); } catch (Exception ex) { FgsMessageBox.Show(this, ex.Message, UiText("保存设置失败", "Could not save settings")); } };
-            fullVerify.CheckedChanged += delegate { if(restoringFileEditor)return;try { config.SaveValue("AV1_COPY_FULL_VERIFY", fullVerify.Checked ? "true" : "false"); } catch (Exception ex) { FgsMessageBox.Show(this, ex.Message, UiText("保存设置失败", "Could not save settings")); } };
+            // Keep both independent no-reencode switches; the caption summarizes their current selection.
+            Action updatePreviewCaption = delegate { previewButton.Text = fastCopy.Checked && !fullVerify.Checked ? UiText("预览(快速)", "Preview (Fast)") : UiText("预览(完整)", "Preview (Full)"); };
+            fastCopy.CheckedChanged += delegate { updatePreviewCaption();if(restoringFileEditor)return;try { config.SaveValue("AV1_COPY_FAST", fastCopy.Checked ? "true" : "false"); } catch (Exception ex) { FgsMessageBox.Show(this, ex.Message, UiText("保存设置失败", "Could not save settings")); } };
+            fullVerify.CheckedChanged += delegate { updatePreviewCaption();if(restoringFileEditor)return;try { config.SaveValue("AV1_COPY_FULL_VERIFY", fullVerify.Checked ? "true" : "false"); } catch (Exception ex) { FgsMessageBox.Show(this, ex.Message, UiText("保存设置失败", "Could not save settings")); } };
+            updatePreviewCaption();
             grainMenu.Items.Add(fastCopy); grainMenu.Items.Add(fullVerify); previewButton.ContextMenuStrip = grainMenu;
             lutToolTip.SetToolTip(previewButton, UiText("右键：设置不重编码的快速路径和完整颗粒检查。", "Right-click: configure the no-reencode fast path and grain verification."));
-            grainHeader.Controls.Add(chkGrainEnabled, 0, 0); grainHeader.Controls.Add(previewButton, 1, 0);
+            grainHeader.Controls.Add(chkGrainEnabled, 0, 0); grainHeader.Controls.Add(workshopButton, 1, 0); grainHeader.Controls.Add(previewButton, 2, 0);
             shell.Controls.Add(grainHeader, 0, 0); shell.Controls.Add(cmbGrainMode, 0, 1); shell.Controls.Add(grainContent, 0, 2);
             grpGrain.Controls.Add(shell);
             cmbGrainMode.SelectedIndexChanged += delegate
@@ -2102,12 +2110,7 @@ namespace FilmGrainStudioPreview
                     : (string.IsNullOrEmpty(preferredTier)
                         ? UiText("选择并完成视频探测后自动按分辨率筛选。", "Select a video and complete probing to filter by resolution automatically.")
                         : UiText("当前按 " + preferredTier + " 自动筛选。", "Currently filtered automatically to " + preferredTier + ".")));
-                var workshopRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
-                workshopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));workshopRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,120));
-                var workshop=new ThemeButton{Text=UiText("颗粒工坊","Grain Workshop"),Dock=DockStyle.Fill,Margin=new Padding(3,1,3,1),Name="GRAIN_WORKSHOP_OPEN"};
-                workshop.Click+=delegate{OpenGrainWorkshop();};
-                workshopRow.Controls.Add(note,0,0);workshopRow.Controls.Add(workshop,1,0);
-                t.Controls.Add(workshopRow,0,1);t.SetColumnSpan(workshopRow,2);
+                t.Controls.Add(note, 0, 1); t.SetColumnSpan(note, 2);
             }
             else if (PlateGrainSelected())
             {

@@ -97,11 +97,33 @@ internal static class WorkshopAudit
             var codec=(ComboBox)Field(main,"cmbCodec");codec.SelectedIndex=0;
             var mode=(ComboBox)Field(main,"cmbGrainMode");mode.SelectedIndex=2;
             main.Refresh();Application.DoEvents();
-            Check(main.Controls.Find("GRAIN_WORKSHOP_OPEN",true).Length==1,"actual table mode entry missing");
+            Check(main.Controls.Find("GRAIN_WORKSHOP_OPEN",true).Length==1,"actual workshop entry missing");
+            var workshop=(Button)main.Controls.Find("GRAIN_WORKSHOP_OPEN",true)[0];
+            var preview=(Button)main.Controls.Find("GRAIN_PREVIEW_OPEN",true)[0];
+            var fast=(ToolStripMenuItem)preview.ContextMenuStrip.Items[0];
+            var full=(ToolStripMenuItem)preview.ContextMenuStrip.Items[1];
+            bool originalFast=fast.Checked,originalFull=full.Checked;
+            mainType.GetField("restoringFileEditor",Instance).SetValue(main,true);
+            try
+            {
+                foreach(bool f in new[]{false,true})foreach(bool v in new[]{false,true})
+                {
+                    fast.Checked=f;full.Checked=v;main.PerformLayout();Application.DoEvents();
+                    string caption=preview.Text;
+                    Check(f&&!v ? caption=="预览(快速)"||caption=="Preview (Fast)" : caption=="预览(完整)"||caption=="Preview (Full)","preview menu caption mismatch");
+                    Check(workshop.Parent==preview.Parent&&workshop.Size==preview.Size&&workshop.Top==preview.Top&&workshop.Right<=preview.Left,"grain header buttons not equal and aligned");
+                }
+                Console.WriteLine("PASS grain header equal size/alignment and all four menu states, including config restoration");
+            }
+            finally{fast.Checked=originalFast;full.Checked=originalFull;mainType.GetField("restoringFileEditor",Instance).SetValue(main,false);}
             foreach(string theme in new[]{"LIGHT","DARK"})
             {
                 mainType.GetField("selectedThemeMode",Instance).SetValue(main,theme);
                 mainType.GetMethod("ApplySelectedTheme",Instance,null,Type.EmptyTypes,null).Invoke(main,null);
+                main.PerformLayout();main.Refresh();Application.DoEvents();
+                Check(workshop.Size==preview.Size&&workshop.Top==preview.Top&&workshop.Right<=preview.Left,"themed grain header alignment");
+                using(var header=new Bitmap(workshop.Parent.Width,workshop.Parent.Height))
+                {workshop.Parent.DrawToBitmap(header,new Rectangle(Point.Empty,header.Size));header.Save(Path.Combine(root,theme+"_GrainHeader.png"));}
                 using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",null,"zh-CN"},null))
                 {
                     Call(mainType,"AttachOwnedTheme",null,form,main,null);
