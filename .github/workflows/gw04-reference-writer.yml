@@ -1,0 +1,85 @@
+name: GW04 experimental AV1 reference-clock writer
+on:
+  push:
+    branches: [test/grain-workshop-gw02]
+    paths:
+      - 'tests/grain_workshop/gw04_reference_*.py'
+      - '.github/workflows/gw04-reference-writer.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference-writer:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: rampageX/grav1synth
+          ref: 95b1717d09181f456a0939f3f5a7b736d60d7634
+          path: _gw04_grav
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify pinned source and apply isolated patch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $e=Join-Path $env:RUNNER_TEMP 'GW04RefEvidence'
+          [void](New-Item -ItemType Directory -Force -Path $e)
+          python tests/grain_workshop/gw04_reference_writer_patch.py _gw04_grav 2>&1 | Tee-Object -FilePath (Join-Path $e 'patch.log')
+          if($LASTEXITCODE -ne 0){throw 'Pinned patch failed'}
+          git -C _gw04_grav diff --stat
+      - name: Prepare LLVM and vcpkg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vcpkg=$env:VCPKG_INSTALLATION_ROOT
+          if(-not $vcpkg){$vcpkg='C:\vcpkg'}
+          if(-not (Test-Path (Join-Path $vcpkg 'vcpkg.exe'))){throw 'vcpkg missing'}
+          "VCPKG_ROOT=$vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          'VCPKG_DEFAULT_TRIPLET=x64-windows' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          'VCPKGRS_DYNAMIC=1' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $llvm='C:\Program Files\LLVM\bin'
+          if(-not (Test-Path (Join-Path $llvm 'libclang.dll'))){choco install llvm -y --no-progress}
+          if(-not (Test-Path (Join-Path $llvm 'libclang.dll'))){throw 'LLVM missing'}
+          "LIBCLANG_PATH=$llvm" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install FFmpeg development libraries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          & "$env:VCPKG_ROOT\vcpkg.exe" install ffmpeg:x64-windows
+          if($LASTEXITCODE -ne 0){throw 'vcpkg FFmpeg installation failed'}
+          (Join-Path $env:VCPKG_ROOT 'installed\x64-windows\bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$env:VCPKG_ROOT\vcpkg.exe" list | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'GW04RefEvidence\vcpkg.txt') -Encoding utf8
+      - name: Build disposable candidate using upstream build compatibility
+        working-directory: _gw04_grav
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $cargo=Get-Content Cargo.toml -Raw
+          $new=$cargo.Replace('ffmpeg = { version = "5.0.0"','ffmpeg = { version = "6.0.0"')
+          if($cargo -eq $new){throw 'Dependency anchor mismatch'}
+          [IO.File]::WriteAllText((Join-Path $PWD 'Cargo.toml'),$new.Replace("`r`n","`n"),[Text.UTF8Encoding]::new($false))
+          cargo update -p ffmpeg-the-third --precise 6.0.0
+          if($LASTEXITCODE -ne 0){throw 'Dependency update failed'}
+          cargo build --release
+          if($LASTEXITCODE -ne 0){throw 'Candidate build failed'}
+          $e=Join-Path $env:RUNNER_TEMP 'GW04RefEvidence'
+          rustc --version | Out-File -FilePath (Join-Path $e 'rustc.txt') -Encoding utf8
+          Copy-Item -LiteralPath Cargo.lock -Destination $e
+          Get-FileHash -LiteralPath 'target\release\grav1synth.exe' -Algorithm SHA256 | Format-List | Out-File -FilePath (Join-Path $e 'candidate-sha256.txt') -Encoding ascii
+      - name: Verify actual Random Access CFR and VFR streams
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          python tests/grain_workshop/gw04_reference_writer_test.py (Join-Path $env:RUNNER_TEMP 'GW04RefEvidence') (Join-Path $env:GITHUB_WORKSPACE '_gw04_grav\target\release\grav1synth.exe')
+          if($LASTEXITCODE -ne 0){throw 'Reference-clock candidate did not pass'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GW04_ReferenceWriter_Evidence_${{ github.sha }}
+          path: ${{ runner.temp }}/GW04RefEvidence/
+          if-no-files-found: warn
