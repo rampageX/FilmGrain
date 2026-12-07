@@ -48,3 +48,9 @@ T600 不支持 AV1 NVENC，不能代替 4080 的最终硬编验收。需要 GPU 
 - 不将 SvtFgEssential 的 ARM 加速数据当作 x86 性能结论，不将 SDR 的颗粒分析结果外推至 HDR。分析速度、色彩保真和颗粒视觉质量分别评估。
 - 每阶段验收前不扩范围；涉及架构、UI 方案、默认行为或有损处理的选择先确认。集中必要实机验收，避免重复测试和返工。
 - 当前下一步：用户择时启动 GW01，优先在 T600 上做独立分析与颗粒表验证。没有启动指令前保持待办状态。
+
+## GW04-B priority update (2026-12-07)
+
+- Product priority: select characteristic donor grain segments, loop them on different targets, preview and adjust strength. Exact original restoration is retained, but deeper restoration-specific research is optional.
+- Performance optimization deferred after successful correctness regressions and mixed performance results; see [GW04-B benchmark and optional TODO](../../tests/grain_workshop/GW04B_PERFORMANCE.md). No further optimization gate before route liberation.
+- First spatial candidate: source-coordinate crop for SVT style transfer only; retain strict full presentation-clock and signalled-model proof, actual planned output dimensions, no temporal effects. Grain synthesis operates on the final pixel grid; no claim of source grain realization restoration. Black bars, resize, combined spatial routes, LUT/color, HDR, NVENC and interpolation remain separate admission gates pending evidence.

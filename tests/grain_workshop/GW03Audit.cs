@@ -182,8 +182,19 @@ internal static class WorkshopAudit
             {"FG_AUDIO_MODE","COPY"},{"FG_AUDIO_BITRATE","256"},{"FG_SVP_INTERPOLATE","0"},{"FG_DEINTERLACE","OFF"},
             {"FG_FILM_BORDER_MODE","OFF"},{"FG_NO_CROP","1"},{"FG_CINEMATIC_FRAME","0"},{"FG_RESIZE_MODE","OFF"},
             {"FG_HDR_POLICY","KEEP"},{"FG_FRUC_USE_MAIN_FFMPEG","1"},{"FG_SUBTITLE","0"},{"FG_COLOR_ENABLED","0"}};
+        string spatial=args.Length>8?args[8]:"";
+        if(spatial=="crop"||spatial=="restore-crop"){
+            s["FG_CINEMATIC_FRAME"]="1";s["FG_FRAME_MODE"]="CROP";s["FG_CROP_MARGINS"]="16,24,32,40";
+            s["FG_NO_CROP"]="0";
+        }else if(spatial!="")throw new ArgumentException("unknown spatial fixture");
         var prep=app.GetType("FilmGrainStudioPreview.NativeExecutionPreparationCore",true);
         Func<Dictionary<string,string>,object[]> parameters=state=>new object[]{root,source,info,state,null,false,null,null};
+        if(spatial=="restore-crop"){
+            Check(mode=="restore","incorrect rejection fixture");
+            var blocked=parameters(s);
+            Check(!(bool)Call(prep,"TryPrepare",null,blocked)&&Convert.ToString(blocked[7]).Contains("restore and bars remain closed"),"restore with crop not specifically rejected: "+blocked[7]);
+            Console.WriteLine("PASS restore crop rejected");return;
+        }
         foreach(var pair in new[]{new[]{"FG_CONTAINER","MP4"},new[]{"FG_SVP_INTERPOLATE","1"},new[]{"FG_FPS_MODE","AUTO"},
             new[]{"FG_MODE","AV1"},new[]{"FG_ENCODE_PREVIEW","1"}}){
             var wrong=new Dictionary<string,string>(s);wrong[pair[0]]=pair[1];
@@ -200,6 +211,7 @@ internal static class WorkshopAudit
                 Console.WriteLine("Actual SVT encode: "+Prop(stage,"DirectArguments"));
                 Check(list.Contains("demux")&&list.Contains("passthrough"),"clean encoder lacks exact source clock");
                 Check(!list.Any(x=>x.Contains("pred-struct=1"))&&!list.Contains("-g"),"GOP changed");
+                if(spatial=="crop")Check(list.Any(x=>x.Contains("crop=w=592:h=416:x=16:y=24:exact=1")),"requested crop absent from actual encode graph");
             }
             if(list.Contains("--reference-clock"))apply=stage;
         }

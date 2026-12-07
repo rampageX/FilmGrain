@@ -94,7 +94,9 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
     probe=ff.with_name("ffprobe.exe")
     stock=download(root,"stock","https://github.com/rampageX/grav1synth/releases/download/v0.2.3/grav1synth-v0.2.3-windows-x64.zip",
         "ac137d6ef47dbfdb3fa870354a294e7b1f53f054884aa14fd2aff983f0c8fc91","grav1synth.exe")
-    for name,vfr,mode in [("cfr",False,"style"),("vfr",True,"restore")]:
+    for name,vfr,mode,spatial in [("cfr",False,"style",""),("vfr",True,"restore",""),
+            ("cfr-crop",False,"style-loop","crop"),("vfr-crop",True,"style-loop","crop"),
+            ("restore-crop-reject",False,"restore","restore-crop")]:
         folder=root/(name+" & ( ) ^ % ! \u4e2d\u6587");folder.mkdir()
         source=folder/"input.mkv"
         params=[ff,"-v","error","-f","lavfi","-i","testsrc2=size=640x480:rate=24:duration=4",
@@ -112,7 +114,7 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
         shutil.copytree(writer,dest)
         clean=app_root/"CI_clean.mkv"
         try:
-            run([driver,"svtroute",app,ff,stock,source,table,app_root,mode],name+"-production.log")
+            run([driver,"svtroute",app,ff,stock,source,table,app_root,mode,spatial],name+"-production.log")
         except RuntimeError:
             if clean.exists():
                 cp,ce=clock(probe,clean,name+"-failed-clean")
@@ -120,7 +122,17 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
                 for file,tag in [(source,"source"),(clean,"clean")]:
                     print(tag,json.dumps(json.loads(run([probe,"-v","error","-show_streams","-show_format","-of","json",file],name+"-failed-"+tag+"-streams.json")),ensure_ascii=True),flush=True)
             raise
+        if spatial=="restore-crop":
+            assert not (app_root/"output-path.txt").exists()
+            report[name]={"rejected":True}
+            continue
         final=pathlib.Path((app_root/"output-path.txt").read_text(encoding="utf-8"))
+        dims=(592,416) if spatial=="crop" else (640,480)
+        for f,tag in [(clean,"clean"),(final,"final")]:
+            j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_entries",
+                "stream=width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries","-of","json",f],name+"-"+tag+"-format.json"))["streams"][0]
+            assert (j["width"],j["height"])==dims and j["pix_fmt"]=="yuv420p10le",j
+            assert (j["color_range"],j["color_space"],j["color_transfer"],j["color_primaries"])==("tv","bt709","bt709","bt709"),j
         assert clock(probe,clean,name+"-clean")==clock(probe,final,name+"-final")== (pts,end)
         rows,stats,_=trace(ff,probe,clean,name+"-clean",pts)
         assert stats["hidden"]>0 and stats["show_existing"]>0,stats
@@ -132,7 +144,7 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
         assert audio_hash(probe,source,name+"-source")==audio_hash(probe,clean,name+"-clean")==audio_hash(probe,final,name+"-final")
         report[name]=dict(counts,topology=stats,exact_clock=True,base_pixels_unchanged=True,audio_packets_unchanged=True,model_mismatches=0)
         print("PASS actual shared SVT route",name,json.dumps(report[name]),flush=True)
-        if not vfr:
+        if name=="cfr":
             media=out.parent/"GW04SvtManual";media.mkdir()
             shutil.copy2(source,media/"GW04_SVT_Input.mkv")
             shutil.copy2(table,media/"GW04_SVT_Model.tbl")

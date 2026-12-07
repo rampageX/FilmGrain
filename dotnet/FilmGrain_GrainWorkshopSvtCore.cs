@@ -59,13 +59,28 @@ namespace FilmGrainStudioPreview
             RequireTarget(info,s);
             Need(!PreprocessingCore.Enabled(s)&&!ResizeCore.Enabled(s)&&Get(s,"FG_COLOR_ENABLED")!="1"&&
                 Get(s,"FG_LUT_PATH").Length==0&&!ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive&&
-                Get(s,"FG_CINEMATIC_FRAME")!="1"&&Get(s,"FG_SUBTITLE")!="1"&&
+                Get(s,"FG_SUBTITLE")!="1"&&
                 (Get(s,"FG_FILM_BORDER_MODE")==""||Get(s,"FG_FILM_BORDER_MODE")=="OFF"),
-                "first SVT route requires no spatial/color/subtitle effects");
+                "SVT route requires no resize/color/subtitle or other unproved effects");
+            var bound=WorkshopTaskTable.Load(Get(s,"FG_AV1_GRAIN_TABLE"),info.Identity);
+            ProveFraming(info,s,bound.Mode);
+        }
+        // Only actual source-coordinate crop is opened in this increment.
+        // A style model describes the output pixel grid, not the source grain
+        // realization. Restoration retains the original framing restriction.
+        private static CinematicFramePlan ProveFraming(MediaProbeInfo info,IDictionary<string,string> s,string mode)
+        {
             CinematicFramePlan frame;string why;
-            Need(CinematicFrameCore.TryBuild(info,s,out frame,out why)&&string.IsNullOrEmpty(frame.Filter),
-                "first SVT route requires unchanged framing: "+why);
-            WorkshopTaskTable.Load(Get(s,"FG_AV1_GRAIN_TABLE"),info.Identity);
+            Need(CinematicFrameCore.TryBuild(info,s,out frame,out why),"invalid framing: "+why);
+            if(Get(s,"FG_CINEMATIC_FRAME")=="1"){
+                Need(mode!="restore"&&Get(s,"FG_FRAME_MODE")=="CROP"&&!ResizeCore.CropAfter(s)&&
+                    Get(s,CinematicFrameCore.CinematicBarsEnvironment)!="1"&&
+                    (string.IsNullOrEmpty(frame.Filter)||frame.Filter.StartsWith(",crop=",StringComparison.Ordinal))&&
+                    (string.IsNullOrEmpty(frame.Filter)||frame.Filter.IndexOf(',',1)<0),
+                    "only source-coordinate crop for style transfer is admitted; restore and bars remain closed");
+            }else Need(string.IsNullOrEmpty(frame.Filter),"unexpected framing");
+            Need(frame.ActiveWidth>0&&frame.ActiveHeight>0,"invalid active dimensions");
+            return frame;
         }
         private static string WithCancellation(Func<bool> cancelled,Func<CancellationToken,string> action)
         {
@@ -155,10 +170,11 @@ namespace FilmGrainStudioPreview
                     cleanClock=WorkshopCore.ProbeFrameClock(request.ToolPath,clean,true,apply.WorkingDirectory,token);
                     EqualClock(sourceClock,cleanClock);
                     cleanInfo=WorkshopCore.Probe(request.ToolPath,clean,apply.WorkingDirectory,token);
-                    Need(cleanInfo.VideoCodec=="av1"&&cleanInfo.Width==info.Width&&cleanInfo.Height==info.Height&&
+                    var bound=WorkshopTaskTable.Load(resource,info.Identity);
+                    var frame=ProveFraming(info,state,bound.Mode);
+                    Need(cleanInfo.VideoCodec=="av1"&&cleanInfo.Width==frame.ActiveWidth&&cleanInfo.Height==frame.ActiveHeight&&
                         cleanInfo.PixelFormat=="yuv420p10le","unexpected clean encode format");
                     topology=VerifyTrace(request.ToolPath,clean,cleanClock,null,apply.WorkingDirectory,token);
-                    var bound=WorkshopTaskTable.Load(resource,info.Identity);
                     mapped=(bound.Mode=="restore"?bound.Table.MapVerifiedSourceSlice(sourceClock,cleanClock,0):bound.Table.MapStyleClock(cleanClock,0)).Scale(percent);
                     bool active=false;foreach(var e in mapped.Events)if(e.Enabled){active=true;break;}
                     Need(active,"no active model in target");
