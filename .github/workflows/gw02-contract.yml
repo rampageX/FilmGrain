@@ -18,11 +18,13 @@ jobs:
           [void](New-Item -ItemType Directory -Path $out -Force)
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $exe = Join-Path $out 'GW02.Contract.exe'
-          & $csc /nologo /target:exe /platform:x64 /optimize+ "/out:$exe" 'dotnet/GrainWorkshop/GrainTable.cs' 'tests/grain_workshop/GW02Contract.cs'
+          $core = Join-Path $env:GITHUB_WORKSPACE 'dotnet\GrainWorkshop\GrainTable.cs'
+          $test = Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\GW02Contract.cs'
+          ('Commit=' + $env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
+          & $csc /nologo /target:exe /platform:x64 /optimize+ "/out:$exe" $core $test 2>&1 | Tee-Object -FilePath (Join-Path $out 'compile.log')
           if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
           & $exe (Join-Path $env:GITHUB_WORKSPACE '_AV1_Grain_Tables') | Tee-Object -FilePath (Join-Path $out 'contract.log')
           if ($LASTEXITCODE -ne 0) { throw 'Contract failed' }
-          ('Commit=' + $env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
           (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash | Add-Content -LiteralPath (Join-Path $out 'BUILD_INFO.txt') -Encoding ascii
       - uses: actions/upload-artifact@v4
         if: always()
