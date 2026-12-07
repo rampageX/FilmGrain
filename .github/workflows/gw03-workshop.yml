@@ -93,7 +93,7 @@ jobs:
             Copy-Item -LiteralPath (Join-Path $gw01 $name) -Destination $tools -Recurse
           }
           Copy-Item -LiteralPath 'tests/grain_workshop/GW03_Test_README.txt' -Destination (Join-Path $overlay 'GW04-A_TEST_README.txt')
-          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'GW04Manual') -Destination (Join-Path $overlay 'GW04_TestMedia') -Recurse
+          Copy-Item -LiteralPath (Join-Path $out 'GW04Manual') -Destination (Join-Path $overlay 'GW04_TestMedia') -Recurse
           $suffix=$env:GITHUB_SHA.Substring(0,12)+'_'+$env:GITHUB_RUN_ID
           $zip=Join-Path $deliver ('FGS_GW04-A_Test_'+$suffix+'.zip')
           Add-Type -AssemblyName System.IO.Compression.FileSystem
