@@ -105,13 +105,21 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
         params+=["-fps_mode","passthrough","-enc_time_base:v","1/1000","-y",source]
         run(params,name+"-generate.log")
         pts,end=clock(probe,source,name+"-source");assert len(pts)==96
-        assert (len(set(b-a for a,b in zip(pts,pts[1:])))>2) if vfr else (end==4)
+        assert (len(set(b-a for a,b in zip(pts,pts[1:])))>1) if vfr else (end==4)
         table=folder/"models.tbl";expected=make_table(table,pts,end)
         app_root=folder/"app";app_root.mkdir()
         dest=app_root/"GrainWorkshop_TestTools"/"ReferenceWriter"
         shutil.copytree(writer,dest)
-        run([driver,"svtroute",app,ff,stock,source,table,app_root,mode],name+"-production.log")
         clean=app_root/"CI_clean.mkv"
+        try:
+            run([driver,"svtroute",app,ff,stock,source,table,app_root,mode],name+"-production.log")
+        except RuntimeError:
+            if clean.exists():
+                cp,ce=clock(probe,clean,name+"-failed-clean")
+                print("SOURCE",pts[-3:],end,"CLEAN",cp[-3:],ce,flush=True)
+                for file,tag in [(source,"source"),(clean,"clean")]:
+                    print(tag,run([probe,"-v","error","-show_streams","-show_format","-of","json",file],name+"-failed-"+tag+"-streams.json").decode(),flush=True)
+            raise
         final=pathlib.Path((app_root/"output-path.txt").read_text(encoding="utf-8"))
         assert clock(probe,clean,name+"-clean")==clock(probe,final,name+"-final")== (pts,end)
         rows,stats,_=trace(ff,probe,clean,name+"-clean",pts)

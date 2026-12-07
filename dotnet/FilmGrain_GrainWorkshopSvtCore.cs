@@ -78,7 +78,7 @@ namespace FilmGrainStudioPreview
             }
         }
         private static void EqualClock(GrainFrameClock a,GrainFrameClock b)
-        {Need(a.Pts.Count==b.Pts.Count,"frame count changed");a.ProveSlice(b,0);}
+        {Need(a.Pts.Count==b.Pts.Count,"frame count changed");try{a.ProveSlice(b,0);}catch(InvalidDataException ex){throw new InvalidDataException(ex.Message+" Source end="+a.End+" * "+a.Num+"/"+a.Den+"; output end="+b.End+" * "+b.Num+"/"+b.Den,ex);}}
         private static string VerifyTrace(string ff,string file,GrainFrameClock clock,GrainTable expected,string cwd,CancellationToken token)
         {
             Need(clock.Num==1&&clock.Den==1000,"consumer must have exact MKV 1/1000 time base");

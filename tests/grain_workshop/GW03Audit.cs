@@ -197,6 +197,7 @@ internal static class WorkshopAudit
             var list=(IList<string>)Prop(stage,"OriginalArguments");
             if(list.Contains("libsvtav1")){
                 encodes++;
+                Console.WriteLine("Actual SVT encode: "+Prop(stage,"DirectArguments"));
                 Check(list.Contains("demux")&&list.Contains("passthrough"),"clean encoder lacks exact source clock");
                 Check(!list.Any(x=>x.Contains("pred-struct=1"))&&!list.Contains("-g"),"GOP changed");
             }
@@ -208,10 +209,16 @@ internal static class WorkshopAudit
         var commit=request.GetType().GetProperty("PostRunCommit",Instance);
         var original=(Action)commit.GetValue(request,null);
         Check(original!=null,"missing staged publication");
+        var prepare=apply.GetType().GetProperty("PrepareWithCancellation",Instance);
+        var before=(Func<Func<bool>,string>)prepare.GetValue(apply,null);
+        prepare.SetValue(apply,new Func<Func<bool>,string>(cancelled=>{
+            var list=(IList<string>)Prop(apply,"OriginalArguments");
+            File.Copy(list[1],Path.Combine(root,"CI_clean.mkv"));
+            return before(cancelled);
+        }),null);
         // Retain real production clean/mapped artifacts only for CI's independent oracle.
         commit.SetValue(request,new Action(delegate{
             var list=(IList<string>)Prop(apply,"OriginalArguments");
-            File.Copy(list[1],Path.Combine(root,"CI_clean.mkv"));
             File.Copy(list[list.IndexOf("--grain")+1],Path.Combine(root,"CI_mapped.tbl"));
             original();
         }),null);
