@@ -158,47 +158,35 @@ namespace Fgs.GrainWorkshop
             SyntaxFields+=expected.Count;
             foreach(var kv in expected){
                 int actual;bool found=f.Fields.TryGetValue(kv.Key,out actual);
-                Need(found&&actual==kv.Value,"frame "+packet+" "+kv.Key+" expected "+kv.Value+" got "+(found?actual.ToString(Inv):"missing"));
+                if(!found||actual!=kv.Value)
+                    Need(false,"frame "+packet+" "+kv.Key+" expected "+kv.Value+" got "+(found?actual.ToString(Inv):"missing"));
             }
             Need(f.Fields.Count==expected.Count,"extra grain syntax at "+packet);
-        }
-        private static int[][] ModelRows(GrainModel model)
-        {
-            // Use actual immutable FGS model serialization in this isolated proof.
-            string raw;using(var w=new StringWriter(Inv)){model.Write(w);raw=w.ToString();}
-            var lines=raw.Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries);
-            Need(lines.Length==7,"invalid model rows");var rows=new int[7][];
-            for(int i=0;i<7;i++){
-                var values=lines[i].Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
-                rows[i]=new int[values.Length-1];
-                for(int j=1;j<values.Length;j++)rows[i][j-1]=int.Parse(values[j],Inv);
-            }
-            return rows;
         }
         private static Dictionary<string,int> Expected(GrainEvent e,int typ,bool limited)
         {
             var d=new Dictionary<string,int>(StringComparer.Ordinal);
             if(e==null||!e.Enabled){d.Add("apply_grain",0);return d;}
-            int[][] f=ModelRows(e.Model);int[] p=f[0];int y=f[1][0],cb=f[2][0],cr=f[3][0];
-            Need(y>0&&((cb>0)==(cr>0))&&(p[4]==0||(cb==0&&cr==0)),"unsupported 4:2:0 model");
+            GrainModel m=e.Model;int y=m.Field(1,0),cb=m.Field(2,0),cr=m.Field(3,0);
+            Need(y>0&&((cb>0)==(cr>0))&&(m.Field(0,4)==0||(cb==0&&cr==0)),"unsupported 4:2:0 model");
             d.Add("apply_grain",1);d.Add("grain_seed",(e.Seed+10956)&65535);
             if(typ==1)d.Add("update_grain",1);
-            d.Add("num_y_points",y);d.Add("chroma_scaling_from_luma",p[4]);
-            if(p[4]==0){d.Add("num_cb_points",cb);d.Add("num_cr_points",cr);}
-            d.Add("grain_scaling_minus_8",p[3]-8);d.Add("ar_coeff_lag",p[0]);
-            d.Add("ar_coeff_shift_minus_6",p[1]-6);d.Add("grain_scale_shift",p[2]);
-            d.Add("overlap_flag",p[5]);d.Add("clip_to_restricted_range",limited?1:0);
-            string[] planes={"y","cb","cr"};int n=2*p[0]*(p[0]+1);
+            d.Add("num_y_points",y);d.Add("chroma_scaling_from_luma",m.Field(0,4));
+            if(m.Field(0,4)==0){d.Add("num_cb_points",cb);d.Add("num_cr_points",cr);}
+            d.Add("grain_scaling_minus_8",m.Field(0,3)-8);d.Add("ar_coeff_lag",m.Field(0,0));
+            d.Add("ar_coeff_shift_minus_6",m.Field(0,1)-6);d.Add("grain_scale_shift",m.Field(0,2));
+            d.Add("overlap_flag",m.Field(0,5));d.Add("clip_to_restricted_range",limited?1:0);
+            string[] planes={"y","cb","cr"};int n=2*m.Field(0,0)*(m.Field(0,0)+1);
             for(int i=0;i<3;i++){
-                int[] curve=f[i+1],coeff=f[i+4];string plane=planes[i];
-                for(int j=0;j<curve[0];j++){
-                    d.Add("point_"+plane+"_value["+j+"]",curve[1+2*j]);
-                    d.Add("point_"+plane+"_scaling["+j+"]",curve[2+2*j]);
+                int curve=i+1,coeff=i+4,count=m.Field(curve,0);string plane=planes[i];
+                for(int j=0;j<count;j++){
+                    d.Add("point_"+plane+"_value["+j+"]",m.Field(curve,1+2*j));
+                    d.Add("point_"+plane+"_scaling["+j+"]",m.Field(curve,2+2*j));
                 }
-                if(i==0||p[4]==1||curve[0]>0)
-                    for(int j=0;j<n+(i==0?0:1);j++)d.Add("ar_coeffs_"+plane+"_plus_128["+j+"]",coeff[j]+128);
-                if(i>0&&curve[0]>0){
-                    int b=6+3*(i-1);d.Add(plane+"_mult",p[b]);d.Add(plane+"_luma_mult",p[b+1]);d.Add(plane+"_offset",p[b+2]);
+                if(i==0||m.Field(0,4)==1||count>0)
+                    for(int j=0;j<n+(i==0?0:1);j++)d.Add("ar_coeffs_"+plane+"_plus_128["+j+"]",m.Field(coeff,j)+128);
+                if(i>0&&count>0){
+                    int b=6+3*(i-1);d.Add(plane+"_mult",m.Field(0,b));d.Add(plane+"_luma_mult",m.Field(0,b+1));d.Add(plane+"_offset",m.Field(0,b+2));
                 }
             }
             return d;

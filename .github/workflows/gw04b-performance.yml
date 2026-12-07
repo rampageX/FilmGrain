@@ -3,6 +3,8 @@ on:
   push:
     branches: [test/grain-workshop-gw02]
     paths:
+      - 'dotnet/GrainWorkshop/GrainTable.cs'
+      - 'dotnet/GrainWorkshop/GrainReferenceVerifier.cs'
       - 'tests/grain_workshop/GW04BPerfAudit.cs'
       - 'tests/grain_workshop/gw04b_perf.py'
       - '.github/workflows/gw04b-performance.yml'

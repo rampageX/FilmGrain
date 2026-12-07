@@ -12,6 +12,8 @@ namespace Fgs.GrainWorkshop
     {
         private readonly int[][] fields;
         internal GrainModel(int[][] values) { fields = values; }
+        // Read-only numeric access for the reference verifier; never expose mutable rows.
+        internal int Field(int row,int index) { return fields[row][index]; }
         internal GrainModel Scale(int percent)
         {
             if (percent < 1 || percent > 100) throw new ArgumentOutOfRangeException("percent");
