@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - master
-      - test/grain-workshop-gw02
     paths:
       - '.github/release/version.txt'
   workflow_dispatch:
@@ -55,8 +54,9 @@ jobs:
           $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
           $base = Join-Path $env:RUNNER_TEMP 'FGS_GrainBaseline'
           $tag = 'v5.2.12'
-          gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName
-          if ($LASTEXITCODE -eq 0) {
+          if ($version -eq '5.2.12') {
+            'bootstrap=true' | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
             [IO.Directory]::CreateDirectory($base) | Out-Null
             $zipName = 'FilmGrain_Studio_v5.2.12_Stable.zip'
             gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $zipName --dir $base
@@ -64,9 +64,6 @@ jobs:
             Expand-Archive -LiteralPath (Join-Path $base $zipName) -DestinationPath (Join-Path $base 'runtime')
             ('FGS_GRAIN_ANALYZER_DIR=' + (Join-Path $base 'runtime\_GrainWorkshop')) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
             'bootstrap=false' | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          } else {
-            if ($version -ne '5.2.12') { throw 'Published fixed analyzer baseline v5.2.12 is unavailable.' }
-            'bootstrap=true' | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
           }
 
       - name: Retrieve original accepted analyzer binaries
