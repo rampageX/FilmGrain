@@ -407,6 +407,9 @@ internal static class WorkshopAudit
         using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",first,"zh-CN"},null)){
             Call(formType,"ConfigureApply",form,info,"");
             Call(formType,"SetModel",form,model,null,table);
+            var tip=(ToolTip)Field(form,"detailTip");
+            Check(tip.GetToolTip((Control)Field(form,"summary")).Contains(table),"missing full grain model path tooltip");
+            Check(tip.GetToolTip((Control)Field(form,"source"))==first&&tip.GetToolTip((Control)Field(form,"target"))==first,"missing source or target tooltip");
             Check(((ComboBox)Field(form,"mode")).SelectedIndex==1,"default is not creative loop");
             Check(((TextBox)Field(form,"length")).Text=="00:00:04","target duration not populated");
             ((TextBox)Field(form,"loopStart")).Text="00:00:01";
@@ -438,6 +441,9 @@ internal static class WorkshopAudit
         }
         Call(mainType,"ApplyWorkshopResource",main,first,resource,100);
         Check((bool)Field(main,"independentFiles")&&(string)Field(main,"selectedAv1GrainTable")==resource,"applied editor not isolated");
+        var picker=(Control)Field(main,"cmbGrainTable");
+        typeof(Control).GetMethod("OnMouseEnter",Instance).Invoke(picker,new object[]{EventArgs.Empty});
+        Check(((ToolTip)Field(main,"lutToolTip")).GetToolTip(picker)==resource,"main table path tooltip missing");
         Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","baked strength must not be applied twice");
         using(var reopened=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",first,"zh-CN"},null)){
             Call(formType,"ConfigureApply",reopened,info,"");
