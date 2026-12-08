@@ -2081,11 +2081,14 @@ namespace FilmGrainStudioPreview
                 lutToolTip.SetToolTip(refreshTable, UiText("重新扫描颗粒表", "Rescan grain tables"));
                 // Use the actual path even if the display text is truncated.
                 var tablePickerForTip=cmbGrainTable;
+                Func<int,string> tableHint=delegate(int index){
+                    if(index<0||index>=tablePickerForTip.Items.Count)return "";
+                    if(index<displayedAv1GrainTableFiles.Count)return displayedAv1GrainTableFiles[index];
+                    return !string.IsNullOrEmpty(selectedAv1GrainTable)?selectedAv1GrainTable:Convert.ToString(tablePickerForTip.Items[index]);
+                };
+                ((ThemeComboBox)tablePickerForTip).SetPopupItemHint(tableHint);
                 Action updateTableTip=delegate {
-                    int index=tablePickerForTip.SelectedIndex;
-                    string fullPath=index>=0&&index<displayedAv1GrainTableFiles.Count
-                        ?displayedAv1GrainTableFiles[index]:selectedAv1GrainTable;
-                    string caption=string.IsNullOrEmpty(fullPath)?tablePickerForTip.Text:fullPath;
+                    string caption=tableHint(tablePickerForTip.SelectedIndex);
                     if(lutToolTip.GetToolTip(tablePickerForTip)!=caption)
                         lutToolTip.SetToolTip(tablePickerForTip,caption);
                 };
