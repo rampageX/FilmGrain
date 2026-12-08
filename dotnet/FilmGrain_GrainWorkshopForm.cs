@@ -284,17 +284,23 @@ namespace FilmGrainStudioPreview
             pictureHost.Resize+=delegate{LayoutPictures();};
             right.Controls.Add(pictureHost,0,0);
             right.Controls.Add(coverage,0,1);coverage.Dock=DockStyle.Fill;
-            var views=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
-            views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            for(int i=0;i<4;i++)views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,135));
-            views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            var viewHost=new Panel{Dock=DockStyle.Fill,Margin=Padding.Empty};
+            var views=new TableLayoutPanel{ColumnCount=4,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
+            for(int i=0;i<4;i++)views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+            views.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            viewHost.Controls.Add(views);
+            Action sizeViews=delegate{
+                int w=Math.Min(564,viewHost.ClientSize.Width);
+                views.Bounds=new Rectangle((viewHost.ClientSize.Width-w)/2,0,w,viewHost.ClientSize.Height);
+            };
+            viewHost.Resize+=delegate{sizeViews();};
             compareView.Text=T("并排对比","Compare");grainView.Text=T("仅颗粒","Grain");originalView.Text=T("仅原图","Original");slideView.Text=T("滑动对比","Slide");
             ThemeButton[] buttons={compareView,grainView,originalView,slideView};
             for(int i=0;i<buttons.Length;i++){
                 int index=i;var button=buttons[i];Stretch(button);button.Margin=new Padding(3,2,3,2);
-                button.Click+=delegate{viewMode=index;SetViewMode();};views.Controls.Add(button,i+1,0);
+                button.Click+=delegate{viewMode=index;SetViewMode();};views.Controls.Add(button,i,0);
             }
-            right.Controls.Add(views,0,2);
+            right.Controls.Add(viewHost,0,2);sizeViews();
             var seek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
             seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,84));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,146));
             seek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
