@@ -57,17 +57,17 @@ namespace FilmGrainStudioPreview
         {
             Need(Get(s,"FG_MODE")=="SVT"&&SharedGrainCore.Engine(s)=="AV1_METADATA","only bound SVT metadata is admitted (NVENC remains closed)");
             RequireTarget(info,s);
-            Need(!PreprocessingCore.Enabled(s)&&!ResizeCore.Enabled(s)&&Get(s,"FG_COLOR_ENABLED")!="1"&&
+            Need(!PreprocessingCore.Enabled(s)&&Get(s,"FG_COLOR_ENABLED")!="1"&&
                 Get(s,"FG_LUT_PATH").Length==0&&!ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive&&
                 Get(s,"FG_SUBTITLE")!="1"&&
                 (Get(s,"FG_FILM_BORDER_MODE")==""||Get(s,"FG_FILM_BORDER_MODE")=="OFF"),
-                "SVT route requires no resize/color/subtitle or other unproved effects");
+                "SVT route requires no color/subtitle or other unproved effects");
             var bound=WorkshopTaskTable.Load(Get(s,"FG_AV1_GRAIN_TABLE"),info.Identity);
             ProveFraming(info,s,bound.Mode);
         }
-        // Only actual source-coordinate crop is opened in this increment.
         // A style model describes the output pixel grid, not the source grain
-        // realization. Restoration retains the original framing restriction.
+        // realization. Source-coordinate crop and standalone Resize are admitted
+        // separately; restoration and combined spatial routes remain closed.
         private static CinematicFramePlan ProveFraming(MediaProbeInfo info,IDictionary<string,string> s,string mode)
         {
             CinematicFramePlan frame;string why;
@@ -79,6 +79,15 @@ namespace FilmGrainStudioPreview
                     (string.IsNullOrEmpty(frame.Filter)||frame.Filter.IndexOf(',',1)<0),
                     "only source-coordinate crop for style transfer is admitted; restore and bars remain closed");
             }else Need(string.IsNullOrEmpty(frame.Filter),"unexpected framing");
+            if(ResizeCore.Enabled(s)){
+                Need(mode!="restore"&&Get(s,"FG_CINEMATIC_FRAME")!="1"&&!ResizeCore.CropAfter(s)&&
+                    Get(s,CinematicFrameCore.CinematicBarsEnvironment)!="1"&&string.IsNullOrEmpty(frame.Filter),
+                    "only standalone Resize for style transfer is admitted; restore and combined framing remain closed");
+                ResizePlan resize;
+                Need(ResizeCore.TryBuild(info,s,frame,out resize,out why,false),"invalid Resize: "+why);
+                Need(resize.Enabled&&resize.Width==frame.ActiveWidth&&resize.Height==frame.ActiveHeight&&
+                    string.IsNullOrEmpty(frame.Filter)&&resize.Prefix.Contains("libplacebo="),"unexpected Resize geometry or graph");
+            }
             Need(frame.ActiveWidth>0&&frame.ActiveHeight>0,"invalid active dimensions");
             return frame;
         }
