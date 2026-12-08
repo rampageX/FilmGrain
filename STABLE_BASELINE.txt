@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.13
+v5.2.14
 Supersedes:
-v5.2.12
+v5.2.13
 
 GitHub Release asset:
-FilmGrain_Studio_v5.2.13_Stable.zip
+FilmGrain_Studio_v5.2.14_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.2.13_Source.zip
+FilmGrain_Studio_v5.2.14_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -63,3 +63,5 @@ v5.2.13 accepted R4M8 on 2026-12-08. The accepted source was rebuilt determinist
 Classic R4M8 SHA256: d4bb121c7ba215ccb4667d7c947420db8f556838bec1ba92a1684994adc78b6f.
 Compact R4M8 SHA256: 9d1ec534515f2ad63f090a357207f7dd6010acab392c371aece8ef0f871267f9.
 Windows CI builds the Stable editions from the accepted code with synchronized release metadata.
+
+v5.2.14 accepted Workshop cold-start UI candidate: c528bd5fab64e7735096d241c5d9300631a23e08, Windows CI 48037841931 PASS; user confirmed both white flash and transparent client-area flash eliminated. Formal rebuild uses the accepted code plus release metadata. No encoding or GPU preview changes.
