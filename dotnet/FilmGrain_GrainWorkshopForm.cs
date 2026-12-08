@@ -240,7 +240,9 @@ namespace FilmGrainStudioPreview
         internal NativeGrainWorkshopForm(string appRoot,string ffmpegPath,string gravPath,string initialSource,string language)
             :base(false)
         {
-            root=appRoot;ffmpeg=ffmpegPath;grav=gravPath;tools=Path.Combine(root,"GrainWorkshop_TestTools");
+            root=appRoot;ffmpeg=ffmpegPath;grav=gravPath;
+            // Stable uses a dedicated runtime directory. Keep existing accepted test overlays usable.
+            tools=WorkshopCore.ResolveAnalyzerDirectory(root);
             zh=string.Equals(language,"zh-CN",StringComparison.OrdinalIgnoreCase);
             Text=T("颗粒工坊 · Grain Workshop","Grain Workshop");
             Name="GRAIN_WORKSHOP";AutoScaleMode=AutoScaleMode.None;
