@@ -15,6 +15,8 @@ from gw04_reference_plan import make_plan, read_trace, ticks
 p=argparse.ArgumentParser()
 for k in ("evidence","driver","app","writer"):
     p.add_argument(k,type=pathlib.Path)
+p.add_argument("--gpu-resize",action="store_true",help="Run only actual GPU Resize cases on a Vulkan-capable machine")
+p.add_argument("--ffmpeg",type=pathlib.Path,help="Use an existing Master ffmpeg.exe instead of downloading the pinned release")
 a=p.parse_args()
 out=a.evidence.resolve();out.mkdir(parents=True,exist_ok=True)
 driver=a.driver.resolve();app=a.app.resolve();writer=a.writer.resolve()
@@ -87,23 +89,37 @@ def make_table(path,pts,end):
     return expected
 
 report={}
+cases=[("cfr",False,"style",""),("vfr",True,"restore",""),
+       ("cfr-crop",False,"style-loop","crop"),("vfr-crop",True,"style-loop","crop"),
+       ("restore-crop-reject",False,"restore","restore-crop")]
+if a.gpu_resize:
+    cases=[("cfr-lanczos",False,"style-loop","resize-lanczos"),
+           ("vfr-ewa",True,"style-loop","resize-ewa"),
+           ("vfr-ewahq-full",True,"style-loop","resize-ewahq")]
 with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
     root=pathlib.Path(tmp)
-    ff=download(root,"ff","https://github.com/rampageX/FFmpeg/releases/download/fgs-2026.11.22-hdr/FGS-FFmpeg-Master-Windows-x64-Static.zip",
+    ff=a.ffmpeg.resolve() if a.ffmpeg else download(root,"ff","https://github.com/rampageX/FFmpeg/releases/download/fgs-2026.11.22-hdr/FGS-FFmpeg-Master-Windows-x64-Static.zip",
         "6dd17ee5f84251bb41550bc139c8221431c622519ee672c685ba8960d32ae9ac","ffmpeg.exe")
     probe=ff.with_name("ffprobe.exe")
-    stock=download(root,"stock","https://github.com/rampageX/grav1synth/releases/download/v0.2.3/grav1synth-v0.2.3-windows-x64.zip",
+    assert ff.is_file() and probe.is_file(), "FFmpeg and ffprobe must be together"
+    run([ff,"-version"],"ffmpeg-version.log")
+    with ff.open("rb") as stream:
+        (out/"ffmpeg-sha256.txt").write_text(hashlib.file_digest(stream,"sha256").hexdigest()+"\n",encoding="ascii")
+    stock=writer/"grav1synth.exe" if a.gpu_resize else download(root,"stock","https://github.com/rampageX/grav1synth/releases/download/v0.2.3/grav1synth-v0.2.3-windows-x64.zip",
         "ac137d6ef47dbfdb3fa870354a294e7b1f53f054884aa14fd2aff983f0c8fc91","grav1synth.exe")
-    for name,vfr,mode,spatial in [("cfr",False,"style",""),("vfr",True,"restore",""),
-            ("cfr-crop",False,"style-loop","crop"),("vfr-crop",True,"style-loop","crop"),
-            ("restore-crop-reject",False,"restore","restore-crop")]:
+    assert stock.is_file()
+    for name,vfr,mode,spatial in cases:
         folder=root/(name+" & ( ) ^ % ! \u4e2d\u6587");folder.mkdir()
         source=folder/"input.mkv"
+        source_range="pc" if name=="vfr-ewahq-full" else "tv"
         params=[ff,"-v","error","-f","lavfi","-i","testsrc2=size=640x480:rate=24:duration=4",
                 "-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=4",
                 "-map","0:v:0","-map","1:a:0","-c:v","ffv1","-pix_fmt","yuv420p10le","-c:a","pcm_s16le",
-                "-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709"]
-        if vfr:params+=["-vf",r"settb=1/1000,setpts=50*N+17*mod(N\,3)"]
+                "-color_range",source_range,"-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709"]
+        vf=[]
+        if source_range=="pc":vf+=["scale=in_range=tv:out_range=pc","setparams=range=full:color_primaries=bt709:color_trc=bt709:colorspace=bt709"]
+        if vfr:vf+=[r"settb=1/1000,setpts=50*N+17*mod(N\,3)"]
+        if vf:params+=["-vf",",".join(vf)]
         params+=["-fps_mode","passthrough","-enc_time_base:v","1/1000","-y",source]
         run(params,name+"-generate.log")
         pts,end=clock(probe,source,name+"-source");assert len(pts)==96
@@ -127,19 +143,20 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
             report[name]={"rejected":True}
             continue
         final=pathlib.Path((app_root/"output-path.txt").read_text(encoding="utf-8"))
-        dims=(592,416) if spatial=="crop" else (640,480)
+        dims={"crop":(592,416),"resize-lanczos":(320,240),"resize-ewa":(1280,960),"resize-ewahq":(320,240)}.get(spatial,(640,480))
         for f,tag,size in [(source,"source",(640,480)),(clean,"clean",dims),(final,"final",dims)]:
             j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_entries",
                 "stream=width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries","-of","json",f],name+"-"+tag+"-format.json"))["streams"][0]
             assert (j["width"],j["height"])==size and j["pix_fmt"]=="yuv420p10le",(name,tag,j)
             fields=("color_range","color_space","color_transfer","color_primaries")
-            expected_color=("tv","bt709","bt709","bt709")
+            expected_color=(source_range,"bt709","bt709","bt709")
             observed=tuple(j.get(k) for k in fields)
             if tag=="source":
                 # FFV1 fixture may omit primaries/transfer despite the CLI options.
                 # Verify its actual known labels; only the output must carry
                 # the fully resolved SDR signal under the FGS default policy.
                 assert all(v in (None,"unknown","unspecified",want) for v,want in zip(observed,expected_color)),(name,tag,j)
+                if source_range=="pc":assert observed[0]=="pc",(name,"full-range fixture not signalled",j)
                 print("SOURCE SDR tags",name,dict(zip(fields,observed)),flush=True)
             else:
                 assert observed==expected_color,(name,tag,j)
@@ -154,7 +171,16 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
         assert audio_hash(probe,source,name+"-source")==audio_hash(probe,clean,name+"-clean")==audio_hash(probe,final,name+"-final")
         report[name]=dict(counts,topology=stats,exact_clock=True,base_pixels_unchanged=True,audio_packets_unchanged=True,model_mismatches=0)
         print("PASS actual shared SVT route",name,json.dumps(report[name]),flush=True)
+        if a.gpu_resize:
+            media=out/"samples";media.mkdir(exist_ok=True)
+            shutil.copy2(source,media/(name+"-input.mkv"))
+            shutil.copy2(final,media/(name+"-output.mkv"))
+            shutil.copy2(table,media/(name+"-model.tbl"))
         if name=="cfr":
+            planroot=folder/"plan-audit";planroot.mkdir()
+            run([driver,"svtroute",app,ff,stock,source,table,planroot,"style-loop","resize-plan"],"resize-plan.log")
+            report["resize-plan"]={"passed":True,"gpu_executed":False}
+            print("PASS Resize admission/geometry contracts (no GPU execution)",flush=True)
             media=out.parent/"GW04SvtManual";media.mkdir()
             shutil.copy2(source,media/"GW04_SVT_Input.mkv")
             shutil.copy2(table,media/"GW04_SVT_Model.tbl")
