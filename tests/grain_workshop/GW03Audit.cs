@@ -394,7 +394,7 @@ internal static class WorkshopAudit
             Call(formType,"ConfigureApply",form,info,"");
             Call(formType,"SetModel",form,model,null,table);
             Check(((ComboBox)Field(form,"mode")).SelectedIndex==1,"default is not creative loop");
-            Check(((TextBox)Field(form,"length")).Text=="4","target duration not populated");
+            Check(((TextBox)Field(form,"length")).Text=="00:00:04","target duration not populated");
             ((TextBox)Field(form,"loopStart")).Text="00:00:01";
             ((TextBox)Field(form,"loopEnd")).Text="00:00:02.5";
             ((TrackBar)Field(form,"strength")).Value=50;
@@ -551,21 +551,32 @@ internal static class WorkshopAudit
                     var source=(TextBox)Field(form,"source");var target=(TextBox)Field(form,"target");var targetTime=(TextBox)Field(form,"targetTime");var modelTime=(TextBox)Field(form,"tick");
                     Check(source.Text==initialTarget&&target.Text==initialTarget,"current input not default target");
                     Call(formType,"SetCurrentTargetStart",form,12500000UL);
-                    Check(targetTime.Text=="1.25"&&modelTime.Text=="0","target/model clock independence");
+                    Check(targetTime.Text=="00:00:01.25"&&modelTime.Text=="0","target/model clock independence");
                     Call(mainType,"AttachOwnedTheme",null,form,main,null);
                     form.Size=form.MinimumSize;
                     form.Show(main);form.Refresh();Application.DoEvents();
                     Check(form.Visible&&form.IsHandleCreated,"workshop show");
                     ((Button)Field(form,"clearTarget")).PerformClick();
-                    Check(target.Text==""&&targetTime.Text=="0"&&source.Text==initialTarget,"ramp changed analysis source");
+                    Check(target.Text==""&&targetTime.Text=="00:00:00"&&source.Text==initialTarget,"ramp changed analysis source");
                     ((Button)Field(form,"currentTarget")).PerformClick();
-                    Check(target.Text==initialTarget&&targetTime.Text=="1.25"&&modelTime.Text=="0","return to current target failed");
-                    foreach(string name in new[]{"analyze","import","preview","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime"})
+                    Check(target.Text==initialTarget&&targetTime.Text=="00:00:01.25"&&modelTime.Text=="0","return to current target failed");
+                    foreach(string name in new[]{"analyze","import","preview","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","viewMode","actualSize","targetRandom"})
                     {
                         var ctrl=(Control)Field(form,name);
                         Check(ctrl.Width>0&&ctrl.Height>0&&ctrl.Visible,"missing control "+name);
                         Check(ctrl.Left>=-2&&ctrl.Top>=-2&&ctrl.Right<=ctrl.Parent.ClientSize.Width+3&&ctrl.Bottom<=ctrl.Parent.ClientSize.Height+3,"clipped "+name+" "+ctrl.Bounds);
                     }
+                    var viewMode=(ComboBox)Field(form,"viewMode");
+                    var clean=(PictureBox)Field(form,"clean");var grain=(PictureBox)Field(form,"grain");
+                    viewMode.SelectedIndex=1;form.PerformLayout();Application.DoEvents();
+                    Check(!clean.Visible&&grain.Visible&&grain.Width>0,"grain-only view");
+                    viewMode.SelectedIndex=2;form.PerformLayout();Application.DoEvents();
+                    Check(clean.Visible&&!grain.Visible&&clean.Width>0,"original-only view");
+                    viewMode.SelectedIndex=0;form.PerformLayout();Application.DoEvents();
+                    Check(clean.Visible&&grain.Visible&&clean.Width==grain.Width&&clean.Right<=grain.Left,"side-by-side view");
+                    ((CheckBox)Field(form,"actualSize")).Checked=true;
+                    Check(clean.SizeMode==PictureBoxSizeMode.CenterImage&&grain.SizeMode==PictureBoxSizeMode.CenterImage,"native pixel view");
+                    ((CheckBox)Field(form,"actualSize")).Checked=false;
                     using(var bmp=new Bitmap(form.Width,form.Height))
                     {form.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));bmp.Save(Path.Combine(root,theme+".png"));}
                     form.Close();Application.DoEvents();
