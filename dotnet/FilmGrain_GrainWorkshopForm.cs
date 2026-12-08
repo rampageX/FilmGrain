@@ -223,7 +223,11 @@ namespace FilmGrainStudioPreview
         {
             // No WS_EX_COMPOSITED on the resizing Workshop button surfaces.
             var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,Margin=Padding.Empty};
-            foreach(Control c in items){c.AutoSize=true;c.Margin=new Padding(3,2,3,2);flow.Controls.Add(c);}
+            foreach(Control c in items){
+                c.AutoSize=!(c is Button);
+                if(c is Button)c.Size=new Size(135,29);
+                c.Margin=new Padding(3,2,3,2);flow.Controls.Add(c);
+            }
             return flow;
         }
         internal NativeGrainWorkshopForm(string appRoot,string ffmpegPath,string gravPath,string initialSource,string language)
@@ -250,7 +254,7 @@ namespace FilmGrainStudioPreview
             Controls.Add(layout);
             var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=9,Margin=Padding.Empty};
             left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
-            for(int i=0;i<8;i++)left.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
+            for(int i=0;i<8;i++)left.RowStyles.Add(new RowStyle(SizeType.Absolute,(i==2||i==3)?44:34));
             left.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.Controls.Add(left,1,0);
             currentInput=File.Exists(initialSource)?initialSource:"";
             source.ReadOnly=true;source.Text=currentInput;
