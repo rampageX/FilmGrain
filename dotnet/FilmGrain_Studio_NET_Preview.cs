@@ -5728,21 +5728,11 @@ namespace FilmGrainStudioPreview
         {
             reason="";
             try {
-                bool svt=SvtSelected();
-                if(string.IsNullOrEmpty(input)||(cmbCodec.SelectedIndex!=4&&!svt))
-                    throw new InvalidOperationException(UiText("应用：请选择 AV1 不重编码或 SVT-AV1 任务。","Apply: select an AV1 no-reencode or SVT-AV1 task."));
+                if(string.IsNullOrEmpty(input)||(cmbCodec.SelectedIndex!=0&&cmbCodec.SelectedIndex!=4&&!SvtSelected()))
+                    throw new InvalidOperationException(UiText("应用：请选择 AV1、AV1 不重编码或 SVT-AV1 任务。","Apply: select AV1, AV1 no-reencode or SVT-AV1."));
                 MediaProbeInfo info;
-                if(!mediaProbeCache.TryGetValue(input,out info))throw new InvalidOperationException(UiText("请先完成目标视频探测。","Probe the target video first."));
-                var s=new Dictionary<string,string>{
-                    {"FG_CONTAINER",cmbContainer.SelectedIndex==1?"MKV":"MP4"},
-                    {"FG_ENCODE_PREVIEW",chkEncodePreview.Checked?"1":"0"},
-                    {"FG_AV1_COPY_FAST",config.Get("AV1_COPY_FAST")}};
-                if(svt){
-                    s["FG_SVP_INTERPOLATE"]=chkInterpolation.Checked?"1":"0";
-                    s["FG_FPS_MODE"]=FrameRateChoiceCore.ExecutionMode(ordinaryFpsIndex,chkInterpolation.Checked);
-                    WorkshopSvtCore.RequireTarget(info,s);
-                    if(!File.Exists(WorkshopSvtCore.WriterPath(appRoot)))throw new FileNotFoundException("Workshop experimental reference writer is missing.");
-                }else WorkshopTaskTable.RequireCopyTarget(info,s);
+                if(!mediaProbeCache.TryGetValue(input,out info)||info==null||!info.HasVideo)
+                    throw new InvalidOperationException(UiText("请先完成目标视频探测。","Probe the target video first."));
                 return info;
             }catch(Exception ex){reason=ex.Message;return null;}
         }
@@ -5752,10 +5742,11 @@ namespace FilmGrainStudioPreview
             if(info==null||!string.Equals(input,GetPreviewVideoPath(),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Workshop current task changed: "+reason);
             if(percent<1||percent>100)throw new ArgumentOutOfRangeException("percent");
-            WorkshopTaskTable.Load(resource,info.Identity);
+            if(!File.Exists(resource)||WorkshopTaskTable.IsBound(resource))
+                throw new InvalidDataException("Expected a reusable standard grain table.");
             bool enabledHere=!independentFiles;
             try{
-                // A task-bound selection must never enter the shared/global editor.
+                // Apply only to the selected task; the standard TBL remains reusable in the gallery.
                 if(enabledHere)fileSettingsMode.Checked=true;
                 if(!independentFiles||!string.Equals(editingFile,input,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Workshop requires the exact selected per-file editor.");
