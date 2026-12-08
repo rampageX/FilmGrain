@@ -408,8 +408,9 @@ internal static class WorkshopAudit
             Call(formType,"ConfigureApply",form,info,"");
             Call(formType,"SetModel",form,model,null,table);
             var tip=(ToolTip)Field(form,"detailTip");
-            Check(tip.GetToolTip((Control)Field(form,"summary")).Contains(table),"missing full grain model path tooltip");
-            Check(tip.GetToolTip((Control)Field(form,"source"))==first&&tip.GetToolTip((Control)Field(form,"target"))==first,"missing source or target tooltip");
+            foreach(string name in new[]{"summary","source","target"})
+                Check(string.IsNullOrEmpty(tip.GetToolTip((Control)Field(form,name))),"redundant Workshop file tooltip "+name);
+            Check(tip.OwnerDraw&&tip.GetType().Name=="ThemeToolTip","Workshop status tooltip must follow theme");
             Check(((ComboBox)Field(form,"mode")).SelectedIndex==1,"default is not creative loop");
             Check(((TextBox)Field(form,"length")).Text=="00:00:04","target duration not populated");
             ((TextBox)Field(form,"loopStart")).Text="00:00:01";
@@ -443,7 +444,9 @@ internal static class WorkshopAudit
         Check((bool)Field(main,"independentFiles")&&(string)Field(main,"selectedAv1GrainTable")==resource,"applied editor not isolated");
         var picker=(Control)Field(main,"cmbGrainTable");
         typeof(Control).GetMethod("OnMouseEnter",Instance).Invoke(picker,new object[]{EventArgs.Empty});
-        Check(((ToolTip)Field(main,"lutToolTip")).GetToolTip(picker)==resource,"main table path tooltip missing");
+        var mainTip=(ToolTip)Field(main,"lutToolTip");
+        Check(mainTip.GetToolTip(picker)==resource,"main table path tooltip missing");
+        Check(mainTip.OwnerDraw&&mainTip.GetType().Name=="ThemeToolTip"&&(bool)Call(mainTip.GetType(),"UsesDark",null,picker),"main table path tooltip does not use the dark theme");
         Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","baked strength must not be applied twice");
         using(var reopened=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",first,"zh-CN"},null)){
             Call(formType,"ConfigureApply",reopened,info,"");
@@ -623,6 +626,23 @@ internal static class WorkshopAudit
                     var coverage=(Control)Field(form,"coverage");var targetStrip=(Control)Field(form,"targetTimeline");
                     Check(tick.Parent==position.Parent&&tick.Parent==coverage.Parent&&coverage.Right<=tick.Left,"grain timeline and time/status not on same row");
                     Check(targetStrip.Parent==targetTime.Parent&&targetStrip.Right<=targetTime.Left,"frame timeline and time not on same row");
+                    foreach(string name in new[]{"start","loopStart"}){
+                        var range=(Control)Field(form,name);
+                        Check(range.Parent.Controls.OfType<Label>().Any(l=>l.Text=="-"),"range separator must be ASCII hyphen");
+                    }
+                    var targetButtons=new[]{(Control)Field(form,"currentTarget"),(Control)Field(form,"chooseTarget"),(Control)Field(form,"clearTarget")};
+                    Action checkTargetRow=delegate{
+                        Check(targetButtons.All(x=>x.Size==targetButtons[0].Size&&x.Top==targetButtons[0].Top),"target buttons differ in size or alignment");
+                        Check(target.Height==targetButtons[0].Height&&target.Bottom==targetButtons[0].Bottom,"target path box not aligned with buttons: "+target.Bounds+" vs "+targetButtons[0].Bounds);
+                    };
+                    checkTargetRow();
+                    Size previousSize=form.Size;
+                    form.Size=new Size(1600,900);form.PerformLayout();form.Refresh();Application.DoEvents();
+                    position.Text="有效颗粒 · 01:08:24.6666666 – 01:08:24.7083333";
+                    Check(position.Width>=TextRenderer.MeasureText(position.Text,position.Font).Width,"grain interval does not fit in one line: "+position.Width);
+                    Check(position.Height<position.Font.Height*2,"grain interval has room for a second line");
+                    checkTargetRow();
+                    form.Size=previousSize;form.PerformLayout();Application.DoEvents();
                     foreach(var pair in new[]{new object[]{coverage.Parent,"颗粒时间"},new object[]{targetStrip.Parent,"画面时间"},new object[]{((Control)Field(form,"strength")).Parent,"颗粒强度"}}){
                         Control row=(Control)pair[0];
                         Check(row.Controls.OfType<Label>().Any(l=>l.Text==(string)pair[1]),"missing slider caption");
