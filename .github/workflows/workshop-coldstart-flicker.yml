@@ -1,0 +1,67 @@
+name: FGS Workshop cold-start UI candidate
+on:
+  push:
+    branches: [test/workshop-coldstart-flicker]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both production entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Dual UI build failed'}
+      - name: Verify Workshop startup and existing UI
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP 'WorkshopUiAudit'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          $auditDir=Join-Path $env:GITHUB_WORKSPACE 'dotnet\BuildTools\UiAudit'
+          [void](New-Item -ItemType Directory -Path $auditDir -Force)
+          $audit=Join-Path $auditDir 'GW03Audit.exe'
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$audit" 'tests\grain_workshop\GW03Audit.cs'
+          if($LASTEXITCODE -ne 0){throw 'Workshop UI audit build failed'}
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path $env:GITHUB_WORKSPACE $name
+            $evidence=Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($name))
+            [void](New-Item -ItemType Directory -Path $evidence -Force)
+            & $audit ui $exe $evidence 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'ui.log')
+            if($LASTEXITCODE -ne 0){throw ('Workshop UI regression: '+$name)}
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if($LASTEXITCODE -ne 0 -or -not $?){throw ('UI startup regression: '+$name)}
+          }
+      - name: Package only the two main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP 'WorkshopUiDelivery'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          $files=@((Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'),(Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio_Compact.exe'))
+          $suffix=$env:GITHUB_SHA.Substring(0,12)+'_'+$env:GITHUB_RUN_ID
+          $zip=Join-Path $dir ('FGS_Workshop_ColdStart_'+$suffix+'.zip')
+          Compress-Archive -LiteralPath $files -DestinationPath $zip
+          @('Commit='+$env:GITHUB_SHA,'PackageSHA256='+(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+          foreach($f in $files){((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash+'  '+[IO.Path]::GetFileName($f)) | Add-Content -LiteralPath (Join-Path $dir 'EXECUTABLES_SHA256.txt') -Encoding ascii}
+      - name: Upload candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Workshop_ColdStart_${{ github.sha }}
+          path: ${{ runner.temp }}/WorkshopUiDelivery/
+          if-no-files-found: error
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Workshop_ColdStart_Audit_${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/WorkshopUiAudit/
+            dotnet/BuildTools/UiAudit/
+          if-no-files-found: warn
