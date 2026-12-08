@@ -610,10 +610,10 @@ internal static class WorkshopAudit
                     slide.PerformClick();form.PerformLayout();Application.DoEvents();
                     // Drag the divider and inspect both sides of the actual drawn image.
                     Rectangle visible=(Rectangle)Call(grain.GetType(),"VisibleImage",grain);
-                    int y=visible.Top+visible.Height/2, x=visible.Left+visible.Width/2, dest=visible.Left+visible.Width/4;
+                    int y=visible.Top+visible.Height/2, splitX=visible.Left+visible.Width/2, dest=visible.Left+visible.Width/4;
                     var flags=BindingFlags.Instance|BindingFlags.NonPublic;
                     Action<Control,string,MouseButtons,int,int> mouse=(c,n,mb,mx,my)=>typeof(Control).GetMethod(n,flags).Invoke(c,new object[]{new MouseEventArgs(mb,1,mx,my,0)});
-                    mouse(grain,"OnMouseDown",MouseButtons.Left,x,y);
+                    mouse(grain,"OnMouseDown",MouseButtons.Left,splitX,y);
                     mouse(grain,"OnMouseMove",MouseButtons.Left,dest,y);
                     mouse(grain,"OnMouseUp",MouseButtons.Left,dest,y);
                     Check(Math.Abs((double)Field(form,"wipe")-0.25)<0.02,"wipe drag did not move");
