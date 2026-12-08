@@ -397,6 +397,70 @@ internal static class WorkshopAudit
         Check((string)Field(main,"selectedAv1GrainTable")!=resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","shared editor polluted");
         Console.WriteLine("PASS actual Apply button, reusable standard TBL, timecode loop/truncated tail, baked strength, gallery and per-file isolation");
     }
+    // Representative 100 MiB table, using valid full models and densely spaced
+    // intervals. No GPU or long movie needed; measure only the creative editor.
+    private static void CreativeLarge(string[] args)
+    {
+        string root=args[2];Directory.CreateDirectory(root);
+        string src=Path.Combine(root,"large & ( ) ^ % ! 中文.tbl"),dst=Path.Combine(root,"edited.tbl");
+        var inv=System.Globalization.CultureInfo.InvariantCulture;
+        const ulong step=400000UL;
+        int count=0;
+        string body="p 3 7 1 9 0 1 31 73 260 41 83 380\n"+
+            "sY 14 "+string.Join(" ",Enumerable.Range(0,14).Select(i=>(i*19)+" "+(12+i)).ToArray())+"\n"+
+            "sCb 10 "+string.Join(" ",Enumerable.Range(0,10).Select(i=>(i*28)+" "+(18+i)).ToArray())+"\n"+
+            "sCr 10 "+string.Join(" ",Enumerable.Range(0,10).Select(i=>(i*28)+" "+(20+i)).ToArray())+"\n"+
+            "cY "+string.Join(" ",Enumerable.Repeat("-12",24).ToArray())+"\n"+
+            "cCb "+string.Join(" ",Enumerable.Repeat("11",25).ToArray())+"\n"+
+            "cCr "+string.Join(" ",Enumerable.Repeat("-9",25).ToArray())+"\n";
+        try{
+            using(var fs=File.Create(src))
+            using(var w=new StreamWriter(fs,new System.Text.UTF8Encoding(false),65536)){
+                w.Write("filmgrn1\n");
+                do{
+                    for(int j=0;j<1024;j++,count++){
+                        ulong t=(ulong)count*step;
+                        w.Write(string.Format(inv,"E {0} {1} 1 {2} 1\n",t,t+step-1,count&65535));
+                        w.Write(body);
+                    }
+                    w.Flush();
+                }while(fs.Length<100L*1024*1024);
+            }
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            var model=Call(core,"ReadCancellable",null,src,CancellationToken.None);
+            double parse=timer.Elapsed.TotalSeconds;
+            Check((int)Prop(Prop(model,"Events"),"Count")==count,"large import event count");
+            using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","","zh-CN"},null)){
+                timer.Restart();
+                Call(formType,"SetModel",form,model,null,src);
+                form.Show();Application.DoEvents();
+                var coverage=(Control)Field(form,"coverage");
+                using(var bmp=new Bitmap(coverage.Width,coverage.Height)){
+                    coverage.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));
+                    double initial=timer.Elapsed.TotalSeconds;
+                    timer.Restart();
+                    for(int i=0;i<40;i++){
+                        Call(coverage.GetType(),"Mark",coverage,(ulong)i*10000000UL);
+                        coverage.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));
+                    }
+                    Console.WriteLine("METRIC editor initial="+initial.ToString("F3",inv)+"s; 40 cursor paints="+timer.Elapsed.TotalSeconds.ToString("F3",inv)+"s");
+                }
+                form.Close();
+            }
+            timer.Restart();
+            ulong start=300UL*10000000UL,end=360UL*10000000UL,duration=125UL*10000000UL;
+            Call(core,"SaveCreative",null,model,dst,1,start,end,duration,0UL,80,CancellationToken.None);
+            var result=Call(core,"Read",null,dst);
+            var last=Call(result.GetType(),"At",result,duration-2);
+            Check(last!=null&&(ulong)Field(last,"End")<=duration,"loop tail");
+            var first=Call(result.GetType(),"At",result,0UL);
+            var next=Call(result.GetType(),"At",result,600000000UL);
+            Check(first!=null&&next!=null&&(ushort)Field(first,"Seed")== (ushort)Field(next,"Seed"),"loop phase");
+            Console.WriteLine("PASS 100 MiB standard TBL import/edit/export; bytes="+new FileInfo(src).Length+" events="+count+
+                " parse="+parse.ToString("F3",inv)+"s export/reload="+timer.Elapsed.TotalSeconds.ToString("F3",inv)+
+                "s peak="+System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64);
+        }finally{if(File.Exists(src))File.Delete(src);if(File.Exists(dst))File.Delete(dst);}
+    }
     private static void UI(string[] args)
     {
         string root=args[2];Directory.CreateDirectory(root);
@@ -479,7 +543,7 @@ internal static class WorkshopAudit
             core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
             formType=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
             mainType=app.GetType("FilmGrainStudioPreview.MainForm",true);
-            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else UI(args);
+            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else if(args[0]=="creative-large")CreativeLarge(args);else UI(args);
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
