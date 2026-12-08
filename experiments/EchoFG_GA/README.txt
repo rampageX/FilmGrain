@@ -3,7 +3,7 @@ For research developer; no user GPU testing requested until native build passes.
 
 1. Stage from a local checkout containing the pinned commit, using Python:
    python Stage_EGM02.py --repo "E:/EnCoder/FilmGrain_Studio" --out "E:/EGM02_stage_A1"
-   The script uses git archive, not working-tree files. It requires a new directory outside the repo. It verifies pinned Git blobs, keeps upstream snapshots identical and changes only the staging copies of the two preparation scripts.
+   The script reads pinned Git blob objects directly, not working-tree files or EOL-converted archives. It requires a new directory outside the repo. It verifies pinned Git blobs, keeps upstream snapshots identical and changes only the staging copies of the two preparation scripts.
 2. Build separately using existing build_ucrt64.sh inside each staged variant (UCRT64 shell):
    bash /e/EGM02_stage_A1/Raw/build_ucrt64.sh /e/EGM02_runtime_A1/Raw
    bash /e/EGM02_stage_A1/Fixed5/build_ucrt64.sh /e/EGM02_runtime_A1/Fixed5

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Run on a local Git checkout. No branch, commit, or worktree changes.
-import argparse, hashlib, io, json, subprocess, zipfile
+import argparse, hashlib, json, subprocess
 from pathlib import Path
 BASE='0ab8e8da5afa002060e0b01be5afaa85b798f24e'
 ROOT='experiments/EchoFG/'
@@ -39,12 +39,19 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('--repo',type=Path,required=True);p.add_argument('--out',type=Path,required=True);a=p.parse_args();repo=a.repo.resolve();out=a.out.resolve()
     if out.exists():raise FileExistsError(out)
     if out==repo or repo in out.parents:raise ValueError('Use a staging directory outside the repository')
-    z=subprocess.check_output(['git','-C',str(repo),'archive','--format=zip',BASE,ROOT.rstrip('/')]);files={}
-    with zipfile.ZipFile(io.BytesIO(z)) as f:
-        for info in f.infolist():
-            if info.is_dir():continue
-            if not info.filename.startswith(ROOT) or '..' in Path(info.filename).parts or '\\' in info.filename:raise ValueError(info.filename)
-            files[info.filename[len(ROOT):]]=f.read(info)
+    # git archive applies checkout EOL conversions (core.autocrlf / attributes).
+    # Read the pinned Git objects directly, preserving exact blob bytes.
+    tree=subprocess.check_output(['git','-C',str(repo),'ls-tree','-r','-z',BASE,'--',ROOT.rstrip('/')])
+    files={}
+    for entry in tree.split(b'\0'):
+        if not entry:continue
+        meta,rawpath=entry.split(b'\t',1)
+        mode,kind,sha=meta.decode('ascii').split()
+        path=rawpath.decode('utf-8')
+        if kind!='blob' or mode not in ('100644','100755') or not path.startswith(ROOT) or '..' in Path(path).parts or '\\' in path:raise ValueError('Unsafe tree entry: '+path)
+        data=subprocess.check_output(['git','-C',str(repo),'cat-file','blob',sha])
+        if blob(data)!=sha:raise ValueError('Git object mismatch: '+path)
+        files[path[len(ROOT):]]=data
     for n,h in HASHES.items():
         if blob(files[n])!=h:raise ValueError('Baseline blob mismatch: '+n)
     ga=Path(__file__).with_name('GA_Filter.hlsli').read_text(encoding='utf-8')
