@@ -385,17 +385,27 @@ internal static class WorkshopAudit
         var catalog=app.GetType("FilmGrainStudioPreview.GrainFileCatalogCore",true);
         var scan=(IEnumerable)catalog.GetMethod("ScanAv1Tables",Static,null,new[]{typeof(string),typeof(bool)},null).Invoke(null,new object[]{Path.Combine(root,"_AV1_Grain_Tables"),true});
         Check(scan.Cast<string>().Contains(resource),"standard table missing from gallery");
+        Check(Path.GetFileName(Path.GetDirectoryName(resource))=="Workshop","Workshop table not in common gallery");
+        var selection=app.GetType("FilmGrainStudioPreview.Av1GrainTableSelectionCore",true);
+        string old720=Path.Combine(root,"_AV1_Grain_Tables","720p","old.tbl");
+        string old4k=Path.Combine(root,"_AV1_Grain_Tables","2160p","old.tbl");
+        foreach(int width in new[]{0,1280,1920,2560,3840}){
+            var filtered=((IEnumerable)Call(selection,"GetFilteredAv1GrainTables",null,new[]{resource,old720,old4k},width,720,false)).Cast<string>().ToArray();
+            Check(filtered.Contains(resource),"Workshop table lost by resolution filter "+width);
+            Check(filtered.Contains(old720)==(width==1280)&&filtered.Contains(old4k)==(width==3840),"legacy filter changed "+width);
+        }
         Call(mainType,"AddFiles",main,(object)new string[]{second});
         list.Items[0].Selected=false;list.Items[1].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
-        // With an empty prior gallery selection, the normal picker may select the first available ordinary table. The per-file strength must remain isolated.
-        Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","task strength inherited by another queue item");
+        // Ordinary reusable resources follow the existing untouched-file inheritance policy.
+        Check((string)Field(main,"selectedAv1GrainTable")==resource&&
+            (string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","ordinary settings not inherited by untouched item");
         list.Items[1].Selected=false;list.Items[0].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
         Check((string)Field(main,"selectedAv1GrainTable")==resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","per-file resource not restored");
         object captured=Call(mainType,"CaptureFileEditor",main);
         Call(mainType,"ValidateWorkshopEditor",main,captured,second);
         ((CheckBox)Field(main,"fileSettingsMode")).Checked=false;Application.DoEvents();
         Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","shared strength polluted");
-        Console.WriteLine("PASS actual Apply button, reusable standard TBL, timecode loop/truncated tail, baked strength, gallery and per-file isolation");
+        Console.WriteLine("PASS actual Apply button, reusable standard TBL, timecode loop/truncated tail, baked strength, gallery, ordinary inheritance and global default isolation");
     }
     // Representative 100 MiB table, using valid full models and densely spaced
     // intervals. No GPU or long movie needed; measure only the creative editor.
