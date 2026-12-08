@@ -446,6 +446,29 @@ internal static class WorkshopAudit
         typeof(Control).GetMethod("OnMouseEnter",Instance).Invoke(picker,new object[]{EventArgs.Empty});
         var mainTip=(ToolTip)Field(main,"lutToolTip");
         Check(mainTip.GetToolTip(picker)==resource,"main table path tooltip missing");
+        var popupHint=(ToolTip)Field(picker,"popupHint");
+        var popupText=(Func<int,string>)Field(picker,"popupItemHint");
+        var combo=(ComboBox)picker;
+        Check(popupHint.OwnerDraw&&popupText(combo.SelectedIndex)==resource,"expanded table hint not registered");
+        var displayed=(IEnumerable)Field(main,"displayedAv1GrainTableFiles");
+        int itemIndex=0;
+        foreach(string itemPath in displayed)Check(popupText(itemIndex++)==itemPath,"expanded table hint mapped to selected instead of hovered item");
+        // The native dropdown owns its own HWND; exercise hit testing on the
+        // live list when shown, without changing the selected item.
+        if(combo.Visible&&combo.Enabled){
+            int selected=combo.SelectedIndex;
+            combo.DroppedDown=true;Application.DoEvents();
+            if(combo.DroppedDown){
+                Point origin=combo.PointToScreen(Point.Empty);
+                int found=-1;
+                for(int dy=combo.Height;dy<combo.Height+combo.ItemHeight*2+8&&found<0;dy++)
+                    found=(int)Call(combo.GetType(),"PopupItemAt",combo,new Point(origin.X+12,origin.Y+dy));
+                if(found<0)for(int dy=-1;dy>-combo.ItemHeight*2-8&&found<0;dy--)
+                    found=(int)Call(combo.GetType(),"PopupItemAt",combo,new Point(origin.X+12,origin.Y+dy));
+                combo.DroppedDown=false;Application.DoEvents();
+                Check(found>=0&&selected==combo.SelectedIndex,"native dropdown hover hit test failed or changed selection");
+            }
+        }
         Check(mainTip.OwnerDraw&&mainTip.GetType().Name=="ThemeToolTip"&&(bool)Call(mainTip.GetType(),"UsesDark",null,picker),"main table path tooltip does not use the dark theme");
         Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","baked strength must not be applied twice");
         using(var reopened=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",first,"zh-CN"},null)){
@@ -628,12 +651,21 @@ internal static class WorkshopAudit
                     Check(targetStrip.Parent==targetTime.Parent&&targetStrip.Right<=targetTime.Left,"frame timeline and time not on same row");
                     foreach(string name in new[]{"start","loopStart"}){
                         var range=(Control)Field(form,name);
-                        Check(range.Parent.Controls.OfType<Label>().Any(l=>l.Text=="-"),"range separator must be ASCII hyphen");
+                        Check(range.Parent.Controls.OfType<Label>().Any(l=>l.Text=="—"),"range separator must be em dash");
                     }
                     var targetButtons=new[]{(Control)Field(form,"currentTarget"),(Control)Field(form,"chooseTarget"),(Control)Field(form,"clearTarget")};
                     Action checkTargetRow=delegate{
                         Check(targetButtons.All(x=>x.Size==targetButtons[0].Size&&x.Top==targetButtons[0].Top),"target buttons differ in size or alignment");
                         Check(target.Height==targetButtons[0].Height&&target.Bottom==targetButtons[0].Bottom,"target path box not aligned with buttons: "+target.Bounds+" vs "+targetButtons[0].Bounds);
+                        var randomFrame=(Control)Field(form,"targetRandom");
+                        Check(randomFrame.Size==targetButtons[2].Size&&randomFrame.Left==targetButtons[2].Left,"random frame must match ramp");
+                        Check(targetTime.Size==targetButtons[1].Size&&targetTime.Left==targetButtons[1].Left&&targetTime.Bottom==randomFrame.Bottom,"frame time must match other video and align with random");
+                        var footer=new[]{"logs","save","apply","cancel","close"}.Select(n=>(Control)Field(form,n)).ToArray();
+                        string[] labels={"任务日志","保存颗粒...","应用","取消","关闭"};
+                        for(int i=0;i<footer.Length;i++){
+                            Check(footer[i].Text==labels[i]&&footer[i].Parent==footer[0].Parent&&footer[i].Top==footer[0].Top&&footer[i].Size==footer[0].Size,"footer button mismatch "+labels[i]);
+                            if(i>0)Check(footer[i-1].Right<=footer[i].Left,"footer buttons overlap");
+                        }
                     };
                     checkTargetRow();
                     Size previousSize=form.Size;
