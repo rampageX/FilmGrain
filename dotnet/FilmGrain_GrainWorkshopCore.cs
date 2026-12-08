@@ -219,8 +219,20 @@ namespace FilmGrainStudioPreview
         internal static ulong ParseSeconds(string text)
         {
             decimal sec;
-            if(!decimal.TryParse(text,NumberStyles.AllowDecimalPoint,Inv,out sec) || sec<0)
-                throw new ArgumentException("Enter nonnegative seconds using a decimal point.");
+            string[] parts=(text??"").Trim().Split(':');
+            if(parts.Length==1){
+                if(!decimal.TryParse(parts[0],NumberStyles.AllowDecimalPoint,Inv,out sec)||sec<0)
+                    throw new ArgumentException("Enter seconds or HH:MM:SS.");
+            }else{
+                ulong hours=0,minutes;
+                if((parts.Length!=2&&parts.Length!=3)||
+                    (parts.Length==3&&!ulong.TryParse(parts[0],NumberStyles.None,Inv,out hours))||
+                    !ulong.TryParse(parts[parts.Length-2],NumberStyles.None,Inv,out minutes)||
+                    (parts.Length==3&&minutes>=60)||
+                    !decimal.TryParse(parts[parts.Length-1],NumberStyles.AllowDecimalPoint,Inv,out sec)||sec<0||sec>=60)
+                    throw new ArgumentException("Enter seconds or HH:MM:SS.");
+                sec=hours*3600m+minutes*60m+sec;
+            }
             decimal ticks=sec*GrainTable.TicksPerSecond;
             if(ticks!=decimal.Truncate(ticks))throw new ArgumentException("Time precision exceeds 100 ns.");
             return checked((ulong)ticks);
@@ -228,6 +240,22 @@ namespace FilmGrainStudioPreview
         internal static GrainTable Read(string path)
         {
             using(var reader=new StreamReader(path,Utf8,true,65536))return GrainTable.Read(reader);
+        }
+        internal static GrainTable ReadCancellable(string path,CancellationToken token)
+        {
+            using(var reader=new StreamReader(path,Utf8,true,65536))return GrainTable.ReadCancellable(reader,token);
+        }
+        internal static void SaveCreative(GrainTable table,string path,int kind,ulong start,ulong end,ulong duration,ulong sample,int percent,CancellationToken token)
+        {
+            path=Path.GetFullPath(path);
+            if(File.Exists(path))throw new IOException("Existing table is protected: "+path);
+            string temp=path+".tmp_"+Guid.NewGuid().ToString("N");
+            try{
+                using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using(var writer=new StreamWriter(stream,Utf8,65536))table.WriteCreative(writer,kind,start,end,duration,sample,percent,token);
+                token.ThrowIfCancellationRequested();
+                File.Move(temp,path);
+            }finally{NativeLibraryTools.DeleteTemp(temp);}
         }
         internal static void SaveNew(GrainTable table,string path,CancellationToken token)
         {
