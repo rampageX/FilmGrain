@@ -1413,6 +1413,68 @@ namespace FilmGrainStudioPreview
         private static extern bool GetComboBoxInfo(IntPtr hwnd, ref ComboInfo info);
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Auto)]
         private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wparam, IntPtr lparam);
+        // Optional, only used by the Grain Table picker. Native popup rows are
+        // not child Controls; hit-test the actual list without changing selection.
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ScreenToClient(IntPtr window,ref Point point);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetClientRect(IntPtr window,out ComboRect rect);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr window);
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+        private static extern IntPtr SendListRect(IntPtr window,int message,IntPtr index,ref ComboRect rect);
+        private Func<int,string> popupItemHint;
+        private Timer popupHintTimer;
+        private ThemeToolTip popupHint;
+        private int popupHintIndex=-1,popupHintSince;
+        private bool popupHintShown;
+        internal void SetPopupItemHint(Func<int,string> getText)
+        {
+            popupItemHint=getText;
+            if(popupHintTimer!=null)return;
+            popupHint=new ThemeToolTip{ShowAlways=true};
+            popupHintTimer=new Timer{Interval=100};
+            popupHintTimer.Tick+=delegate{UpdatePopupItemHint();};
+        }
+        internal int PopupItemAt(Point screenPoint)
+        {
+            if(!IsHandleCreated||!DroppedDown)return -1;
+            var info=new ComboInfo{Size=System.Runtime.InteropServices.Marshal.SizeOf(typeof(ComboInfo))};
+            if(!GetComboBoxInfo(Handle,ref info)||info.List==IntPtr.Zero||!IsWindowVisible(info.List))return -1;
+            Point p=screenPoint;ComboRect client;
+            if(!ScreenToClient(info.List,ref p)||!GetClientRect(info.List,out client)||
+                p.X<client.Left||p.X>=client.Right||p.Y<client.Top||p.Y>=client.Bottom)return -1;
+            int hit=unchecked((int)SendMessage(info.List,0x01A9,IntPtr.Zero,new IntPtr((p.Y<<16)|(p.X&0xffff))).ToInt64());
+            int index=hit&0xffff;
+            if((hit>>16)!=0||index>=Items.Count)return -1;
+            var item=new ComboRect();
+            if(SendListRect(info.List,0x0198,new IntPtr(index),ref item).ToInt64()==-1||
+                p.X<item.Left||p.X>=item.Right||p.Y<item.Top||p.Y>=item.Bottom)return -1;
+            return index;
+        }
+        private void ClearPopupItemHint()
+        {
+            if(popupHint!=null&&popupHintShown){popupHint.Hide(this);popupHint.SetToolTip(this,null);}
+            popupHintIndex=-1;popupHintShown=false;
+        }
+        private void UpdatePopupItemHint()
+        {
+            if(!DroppedDown||popupItemHint==null||IsDisposed||Disposing){StopPopupItemHint();return;}
+            int index=Control.MouseButtons==MouseButtons.None?PopupItemAt(Cursor.Position):-1;
+            if(index!=popupHintIndex){ClearPopupItemHint();popupHintIndex=index;popupHintSince=Environment.TickCount;return;}
+            if(index<0||popupHintShown||unchecked(Environment.TickCount-popupHintSince)<500)return;
+            string text=popupItemHint(index);
+            if(string.IsNullOrEmpty(text))return;
+            Point p=PointToClient(Cursor.Position);
+            popupHint.SetToolTip(this,text);
+            popupHint.Show(text,this,p.X+16,p.Y+22,20000);
+            popupHintShown=true;
+        }
+        private void StopPopupItemHint()
+        {
+            if(popupHintTimer!=null)popupHintTimer.Stop();
+            ClearPopupItemHint();
+        }
         private InactiveEditWindow editWindow;
         private bool clearingInactiveSelection;
         private void ClearInactiveSelection()
@@ -1469,6 +1531,7 @@ namespace FilmGrainStudioPreview
         }
         protected override void OnHandleDestroyed(EventArgs e) {
             repairQueued=false;
+            StopPopupItemHint();
             if(editWindow!=null) {editWindow.ReleaseHandle();editWindow=null;}
             base.OnHandleDestroyed(e);
         }
@@ -1483,7 +1546,7 @@ namespace FilmGrainStudioPreview
             if(GetComboBoxInfo(Handle,ref info)&&info.List!=IntPtr.Zero)
                 try{SetWindowTheme(info.List,DarkTheme?"DarkMode_Explorer":null,null);}catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
         }
-        protected override void OnDropDown(EventArgs e){ApplyPopupTheme();base.OnDropDown(e);}
+        protected override void OnDropDown(EventArgs e){ApplyPopupTheme();base.OnDropDown(e);if(popupHintTimer!=null){ClearPopupItemHint();popupHintTimer.Start();}}
         private void ApplyComboTheme()
         {
             if(!IsHandleCreated || IsDisposed || Disposing)return;
@@ -1496,7 +1559,7 @@ namespace FilmGrainStudioPreview
         protected override void OnMouseLeave(EventArgs e) { pointerOver=false; base.OnMouseLeave(e); PaintDarkChrome(); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); PaintDarkChrome(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); ClearInactiveSelection(); PaintDarkChrome(); }
-        protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); PaintDarkChrome(); }
+        protected override void OnDropDownClosed(EventArgs e) { StopPopupItemHint();base.OnDropDownClosed(e); PaintDarkChrome(); }
         [System.Runtime.InteropServices.DllImport("gdi32.dll")]
         private static extern IntPtr CreateSolidBrush(int color);
         [System.Runtime.InteropServices.DllImport("gdi32.dll")]
@@ -1525,6 +1588,7 @@ namespace FilmGrainStudioPreview
         }
         protected override void Dispose(bool disposing)
         {
+            if(disposing){StopPopupItemHint();if(popupHintTimer!=null){popupHintTimer.Dispose();popupHintTimer=null;}if(popupHint!=null){popupHint.Dispose();popupHint=null;}}
             if (disabledBrush != IntPtr.Zero) { DeleteObject(disabledBrush); disabledBrush = IntPtr.Zero; }
             base.Dispose(disposing);
         }
