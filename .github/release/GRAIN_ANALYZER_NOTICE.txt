@@ -1,0 +1,77 @@
+Grain Workshop: separately executed third-party analyzer tools
+===============================================================
+
+SvtFgEssential.exe and SvtScdEssential.exe are standalone tools from
+SVT-AV1-Essential, copyright Alliance for Open Media and the
+contributors identified in the upstream source files. These tools are
+not FGS code and their upstream licensing is unchanged.
+
+Exact upstream source: nekotrix/SVT-AV1-Essential
+Commit: 2a341eb3ac218bfabbf20dc8e5a80ce20370c76c
+https://github.com/nekotrix/SVT-AV1-Essential/tree/2a341eb3ac218bfabbf20dc8e5a80ce20370c76c
+The complete corresponding upstream git archive is included as
+SVT-AV1-Essential-2a341eb3-source.tar.gz, including per-file notices.
+See licenses/upstream/LICENSE.md (BSD 3-Clause Clear),
+LICENSE-BSD2.md, PATENTS.md (Alliance for Open Media Patent License 1.0)
+and third_party notices. FFMS2 and WebM I/O are disabled. FGS invokes
+the tools as separate processes; no upstream library is linked into FGS.
+
+Build provenance
+----------------
+Original binaries: FGS Windows CI 47656077711, artifact 15990696259.
+Reproduction and static-member audit: Windows CI 47994934879,
+artifact 16138208198, commit 19f248a2f2d52df7ad7892d0883107bcae1e0d9b.
+https://github.com/rampageX/FilmGrain/actions/runs/47656077711
+https://github.com/rampageX/FilmGrain/actions/runs/47994934879
+Build recipe:
+https://github.com/rampageX/FilmGrain/blob/cb4b626a8da2daea77065b5e2ddd1a3f635c9625/.github/workflows/gw01-minimal.yml
+Unmodified upstream source; UCRT64 GCC 16.2.0-7, binutils 2.47-5,
+MinGW-w64 CRT 14.0.0.r777.g38da246f8-2. See packages.txt,
+options.txt, runtime-package-info.txt and toolchain.txt for exact inputs.
+CMake Release, BUILD_TOOLS=ON, BUILD_APPS=OFF, BUILD_SHARED_LIBS=OFF,
+BUILD_TESTING=OFF, USE_FFMS2=OFF, USE_WEBM_IO=OFF, NATIVE=OFF,
+COMPILE_C_ONLY=OFF, SVT_AV1_LTO=OFF; static GNU link.
+The audit repeats the build using -Wl,-t,-t to identify pulled archive
+members. Package inventories matched exactly. Each rebuilt EXE differs
+from its original in only five bytes in the PE timestamp/checksum.
+All sections and both 8/10-bit smoke tables and scene configs match.
+The package retains the original, already accepted EXEs.
+
+Runtime components
+------------------
+MinGW-w64: actual libmingw32.a members gccmain, wildcard, dllargv,
+_newmode, xncommod, cinitexe, merr, xthdloc, pseudo-reloc, xtxtmode,
+pseudo-reloc-list; libmingwex.a members __mingw_setusermatherr and
+CRT_fp10; crt2.o startup and kernel32/UCRT import stubs.
+Source at https://github.com/mingw-w64/mingw-w64/tree/38da246f8
+See mingw-w64-crt/crt, mingw-w64-crt/misc and Makefile.am.
+The reviewed CRT source files are marked public domain (except
+unmarked cinitexe.c, covered by the project default ZPL-2.1).
+Retain complete MinGW-w64 binary-distribution notices under
+licenses/runtime/.../crt, including the runtime-specific notices.
+Public-domain disclaimer: The mingw-w64 runtime package and its code
+is distributed in the hope that it will be useful but WITHOUT ANY
+WARRANTY. ALL WARRANTIES, EXPRESSED OR IMPLIED ARE HEREBY DISCLAIMED.
+This includes but is not limited to warranties of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE.
+
+GCC: libgcc.a _chkstk_ms.o and _ctors.o, crtbegin.o/crtend.o.
+Source: https://github.com/gcc-mirror/gcc/tree/releases/gcc-16.2.0
+libgcc/config/i386/cygwin.S, libgcc/libgcc2.c, libgcc/crtstuff.c;
+Copyright (C) Free Software Foundation, Inc. GPLv3 or later with
+GCC Runtime Library Exception 3.1. The target code was built using
+GCC, GNU binutils, NASM and the upstream build system, with no
+proprietary intermediate-code optimizer. Retain COPYING3 and
+COPYING.RUNTIME under licenses/runtime/.../gcc. This is the combined
+target-code case described by that exception, not distribution of GCC.
+Exact package sources/build information: https://github.com/msys2/MINGW-packages
+MSYS2 build records: https://github.com/msys2/msys2-autobuild/actions/runs/43451381757
+https://github.com/msys2/msys2-autobuild/actions/runs/47788408512
+No winpthreads archive member was pulled; its complete notice is
+included conservatively. See linked-archive-members.txt, archive-owners.txt,
+runtime-package-info.txt and rebuild-comparison.json for evidence.
+Windows system DLLs are not bundled. No FFMS2 or FFmpeg library was linked.
+No experimental ReferenceWriter or test media is included.
+
+SHA256SUMS.txt pins the binaries, notices, exact analyzer source and
+audit evidence. Preserve this directory intact when copying FGS.
