@@ -640,10 +640,12 @@ internal static class WorkshopAudit
                     form.Load+=delegate{
                         Check(((Button)Field(form,"slideView")).AccessibleDescription=="已选择","default preview mode must be prepared before Shown");
                         Check((form.BackColor.GetBrightness()<0.35f)==(theme=="DARK"),"initial background must match owner theme");
+                        Check(form.Opacity==0,"Workshop must remain hidden through initial layout");
                         firstLoad=true;
                     };
                     form.Show(main);form.Refresh();Application.DoEvents();
                     Check(firstLoad,"initial Workshop load did not execute");
+                    Check(form.Opacity==1,"Workshop did not reveal after first paint");
                     Check(form.Visible&&form.IsHandleCreated,"workshop show");
                     ((Button)Field(form,"clearTarget")).PerformClick();
                     Check(target.Text==""&&targetTime.Text=="00:00:00"&&source.Text==initialTarget,"ramp changed analysis source");

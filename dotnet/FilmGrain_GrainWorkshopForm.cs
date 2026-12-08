@@ -164,6 +164,14 @@ namespace FilmGrainStudioPreview
             SetViewMode();
             base.OnLoad(e);
         }
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            // Same first-paint gate as LUT Studio: show native children while
+            // fully transparent, then reveal the completed window together.
+            Refresh();
+            Opacity=1;
+        }
         protected override void WndProc(ref Message m)
         {
             if(m.Msg==0x0014&&m.WParam!=IntPtr.Zero){
@@ -276,6 +284,7 @@ namespace FilmGrainStudioPreview
         internal NativeGrainWorkshopForm(string appRoot,string ffmpegPath,string gravPath,string initialSource,string language)
             :base(false)
         {
+            Opacity=0;
             root=appRoot;ffmpeg=ffmpegPath;grav=gravPath;
             zh=string.Equals(language,"zh-CN",StringComparison.OrdinalIgnoreCase);
             Text=T("颗粒工坊 · Grain Workshop","Grain Workshop");
