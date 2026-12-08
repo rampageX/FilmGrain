@@ -58,6 +58,13 @@ jobs:
           $src=Join-Path $env:GITHUB_WORKSPACE 'tests\grain_workshop\GW03Audit.cs'
           & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$audit" $src
           if($LASTEXITCODE -ne 0){throw 'GW03 audit build failed'}
+      - name: Verify creative editor with 100 MiB standard TBL
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          & (Join-Path $out 'GW03Audit.exe') creative-large (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe') (Join-Path $env:RUNNER_TEMP 'GWCreativeLarge') 2>&1 | Tee-Object -FilePath (Join-Path $out 'creative-large.log')
+          if($LASTEXITCODE -ne 0){throw 'Creative editor large table gate failed'}
       - name: Verify actual stream core and decoded PTS
         shell: powershell
         run: |
