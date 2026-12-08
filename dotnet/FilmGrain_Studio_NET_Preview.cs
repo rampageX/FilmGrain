@@ -5763,6 +5763,12 @@ namespace FilmGrainStudioPreview
                 throw;
             }
         }
+        private void ConfigureWorkshopInitialTable(NativeGrainWorkshopForm form)
+        {
+            if(ParameterGrainSelected()&&(SvtSelected()?CurrentGrainMode()-3:CurrentGrainMode())==2&&
+                !string.IsNullOrEmpty(selectedAv1GrainTable)&&File.Exists(selectedAv1GrainTable)&&!WorkshopTaskTable.IsBound(selectedAv1GrainTable))
+                form.ConfigureInitialTable(selectedAv1GrainTable,Av1GrainStrengthPercent);
+        }
         private void OpenGrainWorkshop()
         {
             if(bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)
@@ -5777,6 +5783,7 @@ namespace FilmGrainStudioPreview
                     if(chkEncodePreview!=null&&chkEncodePreview.Checked&&txtPreviewStart!=null&&SharedEncodePreviewCore.TryParseStart(txtPreviewStart.Text,out targetStart))
                         form.SetCurrentTargetStart(checked((ulong)targetStart*Fgs.GrainWorkshop.GrainTable.TicksPerSecond));
                     form.ConfigureApply(applyTarget,reason);
+                    ConfigureWorkshopInitialTable(form);
                     AttachOwnedTheme(form,this);
                     DialogResult result=form.ShowDialog(this);
                     if(result==DialogResult.OK&&!string.IsNullOrEmpty(form.AppliedTable))
