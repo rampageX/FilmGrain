@@ -2910,7 +2910,8 @@ int wmain(int argc, wchar_t **argv)
     char reason[256];
     bool okay = true;
     if (s_has_grain && !s_plate_mode && !pixel_mode) {
-        if (!read_file(argv[4], 0, 4*1024*1024, &table, NULL)) return 3;
+        /* Full-film dynamic TBLs: retain a bounded buffer for repeated seeks. */
+        if (!read_file(argv[4], 0, 128u*1024*1024, &table, NULL)) return 3;
         okay = fgs_parse_table_at_event((const char *)table, timeline_ticks,
                                         &s_original,&s_grain_event_start,reason,sizeof(reason));
     }
