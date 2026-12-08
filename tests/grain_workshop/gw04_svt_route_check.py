@@ -177,6 +177,19 @@ with tempfile.TemporaryDirectory(prefix="GW04_SVT_") as tmp:
             shutil.copy2(final,media/(name+"-output.mkv"))
             shutil.copy2(table,media/(name+"-model.tbl"))
         if name=="cfr":
+            creative=folder/"creative";creative.mkdir()
+            run([driver,"svtroute",app,ff,stock,source,table,creative,"creative",""],"creative-production.log")
+            product=pathlib.Path((creative/"output-path.txt").read_text(encoding="utf-8"))
+            cp,ce=clock(probe,product,"creative-output")
+            assert len(cp)==len(pts) and abs(ce-end)<=Fraction(1,24),(cp[-1],ce,end)
+            run([ff,"-v","error","-i",product,"-map","0:v:0","-f","null","-"],"creative-decode.log")
+            inspected=creative/"actual.tbl"
+            run([stock,"inspect",product,"-o",inspected,"-y"],"creative-inspect.log")
+            active=sum(line.split()[3]=="1" for line in inspected.read_text(encoding="utf-8").splitlines() if line.startswith("E "))
+            assert active>0,"no active AV1 grain in ordinary creative output"
+            assert [x["data_hash"] for x in audio_hash(probe,source,"creative-source")]==[x["data_hash"] for x in audio_hash(probe,product,"creative-output")]
+            report["creative"]={"decoded_frames":len(cp),"active_events":active,"audio_payload_unchanged":True,"stock_writer":True}
+            print("PASS ordinary creative SVT",json.dumps(report["creative"]),flush=True)
             planroot=folder/"plan-audit";planroot.mkdir()
             run([driver,"svtroute",app,ff,stock,source,table,planroot,"style-loop","resize-plan"],"resize-plan.log")
             report["resize-plan"]={"passed":True,"gpu_executed":False}
