@@ -2085,10 +2085,23 @@ namespace FilmGrainStudioPreview
                     int index=tablePickerForTip.SelectedIndex;
                     string fullPath=index>=0&&index<displayedAv1GrainTableFiles.Count
                         ?displayedAv1GrainTableFiles[index]:selectedAv1GrainTable;
-                    lutToolTip.SetToolTip(tablePickerForTip,string.IsNullOrEmpty(fullPath)?tablePickerForTip.Text:fullPath);
+                    string caption=string.IsNullOrEmpty(fullPath)?tablePickerForTip.Text:fullPath;
+                    if(lutToolTip.GetToolTip(tablePickerForTip)!=caption)
+                        lutToolTip.SetToolTip(tablePickerForTip,caption);
                 };
-                tablePickerForTip.SelectedIndexChanged+=delegate{updateTableTip();};
+                tablePickerForTip.SelectedIndexChanged+=delegate{lutToolTip.Hide(tablePickerForTip);updateTableTip();};
                 tablePickerForTip.MouseEnter+=delegate{updateTableTip();};
+                tablePickerForTip.MouseHover+=delegate{
+                    if(tablePickerForTip.DroppedDown)return;
+                    updateTableTip();
+                    string caption=lutToolTip.GetToolTip(tablePickerForTip);
+                    if(string.IsNullOrEmpty(caption))return;
+                    Point point=tablePickerForTip.PointToClient(Cursor.Position);
+                    if(tablePickerForTip.ClientRectangle.Contains(point))
+                        lutToolTip.Show(caption,tablePickerForTip,point.X+16,point.Y+22,20000);
+                };
+                tablePickerForTip.MouseLeave+=delegate{lutToolTip.Hide(tablePickerForTip);};
+                tablePickerForTip.DropDown+=delegate{lutToolTip.Hide(tablePickerForTip);};
                 updateTableTip();
                 chkMatchAv1TableResolution.CheckedChanged += delegate { filterAv1TablesByResolution = chkMatchAv1TableResolution.Checked; BuildGrainContent(); };
 
