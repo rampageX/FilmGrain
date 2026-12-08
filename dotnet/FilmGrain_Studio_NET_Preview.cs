@@ -122,8 +122,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.2.12";
-        internal const string FileReleaseVersion = "5.2.12.0";
+        internal const string ReleaseVersion = "5.2.13";
+        internal const string FileReleaseVersion = "5.2.13.0";
 #if FGS_COMPACT
         internal const string BuildLabel = "Compact";
 #else
@@ -397,7 +397,7 @@ namespace FilmGrainStudioPreview
         private readonly List<LanguageChoice> languages;
         private readonly MediaProbeCache mediaProbeCache = new MediaProbeCache();
         private MediaProbeCore mediaProbeCore;
-        private readonly Dictionary<string, string> av1GrainInspectCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Av1GrainInspectResult> av1GrainInspectCache = new Dictionary<string, Av1GrainInspectResult>(StringComparer.OrdinalIgnoreCase);
         private Av1GrainInspectCore av1GrainInspectCore;
 
         private ListView listFiles;
@@ -720,6 +720,7 @@ namespace FilmGrainStudioPreview
                     av1GrainInspectCore.Dispose();
                     av1GrainInspectCore = null;
                 }
+                bool queueActive = bridgeTaskCoordinator != null && bridgeTaskCoordinator.IsActive;
                 if (bridgeTaskCoordinator != null)
                 {
                     bridgeTaskCoordinator.StateChanged -= OnBridgeTaskStateChanged;
@@ -730,6 +731,7 @@ namespace FilmGrainStudioPreview
                     bridgeTaskCoordinator.Dispose();
                     bridgeTaskCoordinator = null;
                 }
+                if (!queueActive) WorkshopTemporaryTables.CloseSession();
                 if (hardwareCapabilityCore != null)
                 {
                     hardwareCapabilityCore.Completed -= OnHardwareCapabilityCompleted;
@@ -1772,6 +1774,7 @@ namespace FilmGrainStudioPreview
             startupIdleStarted = true;
             Application.Idle -= OnStartupIdle;
             StartupTiming.Mark("deferred.begin");
+            ThreadPool.QueueUserWorkItem(delegate { WorkshopTemporaryTables.RecoverAbandoned(); });
             CheckStartupDependencies();
         }
 
@@ -2040,7 +2043,7 @@ namespace FilmGrainStudioPreview
                     cmbGrainTable.Items.Add(GrainFileCatalogCore.RelativeDisplayPath(Path.Combine(appRoot, "_AV1_Grain_Tables"), path));
                     if (string.Equals(path, selectedAv1GrainTable, StringComparison.OrdinalIgnoreCase)) selectedIndex = i;
                 }
-                if(independentFiles && selectedIndex<0 && !string.IsNullOrEmpty(selectedAv1GrainTable)) {selectedIndex=cmbGrainTable.Items.Count;cmbGrainTable.Items.Add((WorkshopTaskTable.IsBound(selectedAv1GrainTable)?UiText("工坊任务：","Workshop task: "):UiText("已保存：","Saved: "))+selectedAv1GrainTable);}
+                if(independentFiles && selectedIndex<0 && !string.IsNullOrEmpty(selectedAv1GrainTable)) {selectedIndex=cmbGrainTable.Items.Count;cmbGrainTable.Items.Add(((WorkshopTaskTable.IsBound(selectedAv1GrainTable)||WorkshopTemporaryTables.IsTemporary(selectedAv1GrainTable))?UiText("工坊任务：","Workshop task: "):UiText("已保存：","Saved: "))+selectedAv1GrainTable);}
                 if (cmbGrainTable.Items.Count == 0)
                 {
                     string emptyText;
@@ -2061,7 +2064,11 @@ namespace FilmGrainStudioPreview
                     cmbGrainTable.SelectedIndexChanged += delegate
                     { if(restoringFileEditor)return;
                         if (cmbGrainTable.SelectedIndex >= 0 && cmbGrainTable.SelectedIndex < displayedAv1GrainTableFiles.Count)
+                        {
+                            string previousTable = selectedAv1GrainTable;
                             selectedAv1GrainTable = displayedAv1GrainTableFiles[cmbGrainTable.SelectedIndex];
+                            if (WorkshopTemporaryTables.IsTemporary(previousTable)) SaveEditingFile();
+                        }
                     };
                 }
 
@@ -3079,16 +3086,22 @@ namespace FilmGrainStudioPreview
         private void ClearInputFiles()
         {
             editingFile=null;fileSettings.Clear();initializedFileSettings.Clear();completedQueueFiles.Clear();hdrToSdrCompletedQueueFiles.Clear();submittedQueueFiles.Clear();
+            if (WorkshopTemporaryTables.IsTemporary(selectedAv1GrainTable)) selectedAv1GrainTable = "";
             listFiles.Items.Clear();UpdateSelectedInfo();UpdateStatusCount();
+            PruneWorkshopTables();
         }
 
         private void RemoveSelected()
         {
             changingFileSelection=true;
-            try {while(listFiles.SelectedItems.Count>0) {var item=listFiles.SelectedItems[0];string path=item.Tag as string;if(path!=null){fileSettings.Remove(path);initializedFileSettings.Remove(path);completedQueueFiles.Remove(path);hdrToSdrCompletedQueueFiles.Remove(path);submittedQueueFiles.Remove(path);mediaProbeFailures.Remove(path);}if(path==editingFile)editingFile=null;listFiles.Items.Remove(item);}}
+            try {while(listFiles.SelectedItems.Count>0) {var item=listFiles.SelectedItems[0];string path=item.Tag as string;if(path!=null){fileSettings.Remove(path);initializedFileSettings.Remove(path);completedQueueFiles.Remove(path);hdrToSdrCompletedQueueFiles.Remove(path);submittedQueueFiles.Remove(path);mediaProbeFailures.Remove(path);}if(path==editingFile){
+                editingFile=null;
+                if (WorkshopTemporaryTables.IsTemporary(selectedAv1GrainTable)) selectedAv1GrainTable = "";
+            }listFiles.Items.Remove(item);}}
             finally {changingFileSelection=false;}
             UpdateSelectedInfo();
             UpdateStatusCount();
+            PruneWorkshopTables();
         }
 
         private void UpdateSelectedInfo()
@@ -3492,13 +3505,12 @@ namespace FilmGrainStudioPreview
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
 
             string cached;
-            if (av1GrainInspectCache.TryGetValue(path, out cached))
+            if (TryGetAv1GrainState(path, out cached))
             {
-                SetMediaInfoText(baseSummary + Environment.NewLine + GetAv1GrainDisplayText(cached), false);
+                SetMediaInfoText(baseSummary + Environment.NewLine + FormatAv1GrainState(cached), false);
                 return;
             }
 
-            string grav = config.Get("GRAV1SYNTH");
             string ffmpeg = Path.Combine(config.Get("FFMPEG_DIR"), "ffmpeg.exe");
             if (!File.Exists(ffmpeg))
             {
@@ -3507,7 +3519,7 @@ namespace FilmGrainStudioPreview
             }
 
             SetMediaInfoText(baseSummary + Environment.NewLine + lang.T("av1grain.detecting"), false);
-            if (av1GrainInspectCore != null) av1GrainInspectCore.Start(path, grav, ffmpeg);
+            if (av1GrainInspectCore != null) av1GrainInspectCore.Start(path, ffmpeg);
         }
 
         private void OnAv1GrainInspectCompleted(Av1GrainInspectResult result)
@@ -3517,18 +3529,21 @@ namespace FilmGrainStudioPreview
             {
                 BeginInvoke((MethodInvoker)delegate
                 {
-                    if (result == null || IsDisposed || Disposing) return;
+                    if (IsDisposed || Disposing || av1GrainInspectCore == null || !av1GrainInspectCore.IsCurrent(result.Serial)) return;
                     if (listFiles.SelectedItems.Count != 1) return;
                     string current = listFiles.SelectedItems[0].Tag as string;
                     if (!string.Equals(current, result.PathValue, StringComparison.OrdinalIgnoreCase)) return;
 
-                    string state = result.State;
-                    if (string.IsNullOrEmpty(state))
+                    string ffmpeg = Path.Combine(config.Get("FFMPEG_DIR"), "ffmpeg.exe");
+                    if (result.Identity != null && !result.Identity.IsCurrent(result.PathValue, ffmpeg)) return;
+
+                    string display;
+                    if (result.State == null)
                     {
                         string detail = result.FailureMessage;
                         if (string.IsNullOrEmpty(detail)) detail = Av1GrainInspectCore.GetFailureDetail(result.StandardError);
                         if (string.IsNullOrEmpty(detail)) detail = LF("media.return_code", result.ExitCode);
-                        state = "AV1 胶片颗粒：检测失败 · " + detail;
+                        display = LF("av1grain.detect_failed_detail", detail);
                         if (log != null)
                         {
                             AppendLog("[AV1 Inspect] path=" + result.PathValue + Environment.NewLine);
@@ -3538,29 +3553,54 @@ namespace FilmGrainStudioPreview
                             ScrollLogToEnd();
                         }
                     }
-
-                    av1GrainInspectCache[result.PathValue] = state;
+                    else
+                    {
+                        if (result.State != Av1GrainInspectCore.TimedOut) av1GrainInspectCache[result.PathValue] = result;
+                        display = FormatAv1GrainState(result.State);
+                    }
                     MediaProbeInfo info;
                     string summary = mediaProbeCache.TryGetValue(result.PathValue, out info)
                         ? new MediaSummaryCore(lang).FormatMediaSummary(info)
                         : Path.GetFileName(result.PathValue);
-                    SetMediaInfoText(summary + Environment.NewLine + GetAv1GrainDisplayText(state), false);
+                    SetMediaInfoText(summary + Environment.NewLine + display, false);
                 });
             }
             catch { }
         }
 
-        private string GetAv1GrainDisplayText(string state)
+        private string FormatAv1GrainState(string state)
         {
-            if (state == "AV1 胶片颗粒：无") return lang.T("av1grain.none");
-            if (state == "AV1 胶片颗粒：无法识别参数表") return lang.T("av1grain.table_invalid");
-            if (state == "AV1 胶片颗粒：亮度") return lang.T("av1grain.luma");
-            if (state == "AV1 胶片颗粒：亮度 + 色度") return lang.T("av1grain.luma_chroma");
-            if (state == "AV1 胶片颗粒：参数表读取失败") return lang.T("av1grain.table_read_failed");
-            const string prefix = "AV1 胶片颗粒：检测失败 · ";
-            if (!string.IsNullOrEmpty(state) && state.StartsWith(prefix, StringComparison.Ordinal))
-                return LF("av1grain.detect_failed_detail", state.Substring(prefix.Length));
-            return state ?? lang.T("av1grain.detect_failed");
+            string text = lang.T(state);
+            if (text != state) return text;
+
+            // Standalone test executables also run with the installed v5.2.12 language files.
+            switch (state)
+            {
+                case Av1GrainInspectCore.Luma:
+                    return UiText("AV1 胶片颗粒：抽查发现亮度颗粒", "AV1 Film Grain: Luma detected in sample");
+                case Av1GrainInspectCore.Present:
+                    return UiText("AV1 胶片颗粒：抽查确认存在", "AV1 Film Grain: Present in sample");
+                case Av1GrainInspectCore.NotFound:
+                    return UiText("AV1 胶片颗粒：片头抽查未检出", "AV1 Film Grain: Not detected in opening sample");
+                case Av1GrainInspectCore.TimedOut:
+                    return UiText("AV1 胶片颗粒：抽查超时", "AV1 Film Grain: Sample timed out");
+                default:
+                    return text;
+            }
+        }
+
+        private bool TryGetAv1GrainState(string path, out string state)
+        {
+            state = null;
+            Av1GrainInspectResult cached;
+            if (!av1GrainInspectCache.TryGetValue(path, out cached)) return false;
+            if (cached.Identity != null && cached.Identity.IsCurrent(path, Path.Combine(config.Get("FFMPEG_DIR"), "ffmpeg.exe")))
+            {
+                state = cached.State;
+                return true;
+            }
+            av1GrainInspectCache.Remove(path);
+            return false;
         }
 
         private MediaProbeInfo GetSelectedMediaInfo()
@@ -4466,6 +4506,7 @@ namespace FilmGrainStudioPreview
                     // The worker can publish its first stage before this UI callback runs.
                     if(e.State != BridgeTaskState.Running)ClearPendingRunProgress();
                     UpdateQueueFileState(e);
+                    if (idle) PruneWorkshopTables();
                     if (e.State == BridgeTaskState.Running)
                     {
                         BridgeTaskRequest task = e.Task;
@@ -5769,11 +5810,11 @@ namespace FilmGrainStudioPreview
             if(info==null||!string.Equals(input,GetPreviewVideoPath(),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Workshop current task changed: "+reason);
             if(percent<1||percent>100)throw new ArgumentOutOfRangeException("percent");
-            if(!File.Exists(resource)||WorkshopTaskTable.IsBound(resource))
-                throw new InvalidDataException("Expected a reusable standard grain table.");
+            if(!File.Exists(resource)||!WorkshopTemporaryTables.IsReserved(resource))
+                throw new InvalidDataException("Expected a temporary Workshop table.");
             bool enabledHere=!independentFiles;
             try{
-                // Apply only to the selected task; the standard TBL remains reusable in the gallery.
+                // An applied table belongs exclusively to the selected per-file editor.
                 if(enabledHere)fileSettingsMode.Checked=true;
                 if(!independentFiles||!string.Equals(editingFile,input,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Workshop requires the exact selected per-file editor.");
@@ -5784,12 +5825,42 @@ namespace FilmGrainStudioPreview
                 next.Controls["chkGrainEnabled"]="1";
                 next.Config["AV1_GRAIN_STRENGTH"]=percent.ToString(CultureInfo.InvariantCulture);
                 CommitPresetEditor(next);
-                RefreshGrainFileCaches();
             }catch{
                 if(enabledHere&&independentFiles)fileSettingsMode.Checked=false;
                 throw;
             }
+            WorkshopTemporaryTables.FinishCreation(resource);
         }
+
+        private void PruneWorkshopTables()
+        {
+            if (preparingQueue || (bridgeTaskCoordinator != null && bridgeTaskCoordinator.IsActive)) return;
+            var retained = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var editor in fileSettings.Values)
+            {
+                string table = (string)editor.Fields["selectedAv1GrainTable"];
+                if (WorkshopTemporaryTables.IsTemporary(table)) retained.Add(table);
+            }
+            if (editingFile != null && WorkshopTemporaryTables.IsTemporary(selectedAv1GrainTable))
+                retained.Add(selectedAv1GrainTable);
+            WorkshopTemporaryTables.RemoveUnreferenced(retained);
+        }
+
+        private void ClearCompletedWorkshopTable(string input)
+        {
+            FileEditorSettings editor;
+            if (!fileSettings.TryGetValue(input, out editor)) return;
+            string table = editor.Fields["selectedAv1GrainTable"] as string;
+            if (!WorkshopTemporaryTables.IsTemporary(table)) return;
+            editor.Fields["selectedAv1GrainTable"] = "";
+            if (string.Equals(input, editingFile, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(selectedAv1GrainTable, table, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedAv1GrainTable = "";
+                RefreshAv1GrainTableForMedia();
+            }
+        }
+
         private void ConfigureWorkshopInitialTable(NativeGrainWorkshopForm form)
         {
             if(ParameterGrainSelected()&&(SvtSelected()?CurrentGrainMode()-3:CurrentGrainMode())==2&&
@@ -5813,9 +5884,17 @@ namespace FilmGrainStudioPreview
                     ConfigureWorkshopInitialTable(form);
                     AttachOwnedTheme(form,this);
                     DialogResult result=form.ShowDialog(this);
-                    if(result==DialogResult.OK&&!string.IsNullOrEmpty(form.AppliedTable))
-                        ApplyWorkshopResource(input,form.AppliedTable,form.AppliedStrength);
-                    else if(form.SavedAny)RefreshGrainFileCaches();
+                    try
+                    {
+                        if(result==DialogResult.OK&&!string.IsNullOrEmpty(form.AppliedTable))
+                            ApplyWorkshopResource(input,form.AppliedTable,form.AppliedStrength);
+                    }
+                    finally
+                    {
+                        if (!string.IsNullOrEmpty(form.AppliedTable))
+                            WorkshopTemporaryTables.AbandonCreation(form.AppliedTable);
+                        if(form.SavedAny)RefreshGrainFileCaches();
+                    }
                 }
             }
             catch(Exception ex){FgsMessageBox.Show(this,ex.Message);}

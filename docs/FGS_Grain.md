@@ -11,10 +11,24 @@
 - 分析素材、提取范围与独立预览画面可分别选择；结束时间留空分析到 EOF。支持 8/10-bit 4:2:0；隔行素材使用 BWDIF 单倍帧率分析和预览，保持源时间轴。可选场景检测与优化种子。
 - 导入或提取颗粒表后，通过颗粒时间和画面时间滑条独立选择，默认滑动对比，可切换并排、仅原图、仅颗粒及 1:1 平移。HDR 预览映射为 SDR 显示，不改变正式输出信号。
 - 完整颗粒表保留全表；风格移植 · 动态循环将指定时间范围重复到目标时长并截断尾段；单一模型将当前有效模型延续到目标时长。循环区间须有效且在颗粒表覆盖范围内。
-- 调节强度后保存至颗粒图库的 Workshop 子目录，或应用到当前 AV1 任务。保存的是普通可重复使用的 TBL，强度已经写入表，主界面应用时为 100%，避免重复缩放。完整表可作为长期素材，选段结果可另存。
+- 「应用」为当前 AV1 任务生成普通临时 TBL。排队、失败或取消时保留给当前任务重试，成功或移出队列后清理，重启时清理已无运行实例持有的残留。「保存颗粒...」才会创建永久 TBL，默认保存至图库的 Workshop 子目录。导入原表保持只读。强度写入生成的表，主界面按 100% 应用一次。
 - 普通表沿用 AV1 NVENC、AV1 不重编码与 SVT 的既有处理路线；预览不是精确原片还原，已有烘焙颗粒仍保留。普通 grav1synth 写入的 SVT Random Access 动态模型存在时序错配风险；精确还原参考写入器不随正式包分发。
 
 分析器为独立进程，来源、许可、对应上游源码及固定 SHA256 在 `_GrainWorkshop/SOURCE_AND_LICENSES.txt` 和随包清单中。无需安装 FFMS2，也无需额外安装这两个分析工具。
+
+本地构建时，打开 MSYS2 UCRT64，切换到 FGS 根目录，安装工具链并运行随包脚本。脚本默认校验并解包随附的固定源码，也可在末尾传入已修改的源码目录。生成的两个 EXE、各自的 SHA256 写到当前目录下新建的 `FGS_GrainAnalyzer_Dev_*` 子目录。
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,nasm,binutils}
+bash ./_GrainWorkshop/build_grain_workshop_analyzers.sh
+```
+
+关闭正在运行的 FGS，在 PowerShell 里将脚本输出的目录设为 `FGS_GRAIN_WORKSHOP_DEV_DIR`，从同一个 PowerShell 启动 FGS 即可加载本地开发构建。常规启动继续使用正式包的固定 SHA256。
+
+```powershell
+$env:FGS_GRAIN_WORKSHOP_DEV_DIR = 'D:\path\to\FGS_GrainAnalyzer_Dev_XXXXXXXX'
+& '.\FilmGrain_Studio.exe'
+```
 
 ## Film Grain 方式
 
@@ -70,7 +84,7 @@ H.264 NVENC 使用与 HEVC 共用的像素颗粒处理，可选 Digital Grain、
 
 ## AV1：grav1synth Film Grain
 
-启用metadata颗粒的AV1模式先编码相对干净的Main10视频，再由grav1synth将Film Grain参数写入AV1 bitstream；关闭颗粒时跳过该写入步骤。媒体信息检查 AV1 颗粒时，会先读取 bitstream 中的 `film_grain_params_present`；明确没有 Film Grain metadata 时直接显示“未发现 AV1 Film Grain metadata”，不调用 grav1synth inspect。只有检测到 Film Grain metadata 时才进入原有 inspect 流程。该预检查不改变 AV1 不重编码添加 / 替换 Film Grain 的独立工作流。
+启用metadata颗粒的AV1模式先编码相对干净的Main10视频，再由grav1synth将Film Grain参数写入AV1 bitstream；关闭颗粒时跳过该写入步骤。所选文件信息在后台抽查开头最多 96 个 AV1 视频包的头部，FFmpeg 限时 5 秒。抽查未检出时会明确标注抽查范围。拖入文件时不会全片扫读或导出颗粒表，正式任务的输出校验仍按任务路线运行。
 
 AV1元数据颗粒的主链为：原视频 → Main10编码为clean IVF → grav1synth写入颗粒参数 → 恢复音频和容器内容 → MP4／MKV。所需的模型提取／强度调整按模式执行，不是所有任务都额外进行整片inspect。
 
@@ -359,7 +373,7 @@ AV1 颗粒百分比处理兼容 grav1synth inspect 对无色度颗粒平面输�
 
 输入列表只有一个 AV1 文件、媒体探测完成后，在编码方式中选择“AV1 不重编码 · 添加/替换胶片颗粒”。该模式固定启用颗粒，并禁用码率、速度、反交错、LUT、Cinematic等需要重新编码的功能。
 
-没有 Film Grain metadata 时添加，已有时替换；视频流始终不重新编码。输出名称使用 `_ADDED` / `_REPLACED`，连续替换不会无限累积颗粒标签。MKV 尽量保留源音频、字幕、附件、数据流、章节和元数据；MP4 按高级编码的音频策略复制兼容音轨或转 AAC（默认沿用 AAC 256 kbps），不保留字幕、附件和数据流。失败记录实际原因并清理未完成输出和任务临时文件。
+没有 Film Grain metadata 时添加，已有时替换；视频流始终不重新编码。输出名称按已确认的源颗粒情况使用 `_ADDED` 或 `_REPLACED`，源颗粒情况未确认时使用 `_APPLIED`。连续应用会更新原颗粒标签。MKV 尽量保留源音频、字幕、附件、数据流、章节和元数据；MP4 按高级编码的音频策略复制兼容音轨或转 AAC（默认沿用 AAC 256 kbps），不保留字幕、附件和数据流。失败记录实际原因并清理未完成输出和任务临时文件。
 
 ### 自动快速处理与兼容流程
 

@@ -47,6 +47,8 @@ namespace FilmGrainStudioPreview
         private string ResourceReference(string path,string kind)
         {
             if(string.IsNullOrWhiteSpace(path))return "";
+            if(kind=="table" && WorkshopTemporaryTables.IsTemporary(path))
+                throw new InvalidOperationException(UiText("预设需要永久颗粒表。请先在工坊点「保存颗粒...」，再选择保存的表。","Presets require a permanent grain table. Use Save grain... in the Workshop, then select the saved table."));
             string root=ResourceRoot(kind);if(!string.IsNullOrWhiteSpace(root)) {
                 root=Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
                 string full=Path.GetFullPath(path);if(full.StartsWith(root,StringComparison.OrdinalIgnoreCase))return kind+":"+full.Substring(root.Length).Replace('\\','/');
@@ -57,6 +59,8 @@ namespace FilmGrainStudioPreview
         {
             if(reference=="")return "";PresetCore.ValidateResource(reference);int split=reference.IndexOf(':');string kind=reference.Substring(0,split),relative=reference.Substring(split+1);
             string path=kind=="external"?relative:Path.Combine(ResourceRoot(kind),relative.Replace('/',Path.DirectorySeparatorChar));
+            if(WorkshopTemporaryTables.IsTemporary(path))
+                throw new InvalidDataException("A preset cannot reference a temporary Workshop table.");
             if(WorkshopTaskTable.IsBound(path)){
                 if(!File.Exists(path)||!File.Exists(path+".meta"))throw new FileNotFoundException("Workshop task resource and companion metadata are required: "+reference,path);
                 return Path.GetFullPath(path);
@@ -156,6 +160,8 @@ namespace FilmGrainStudioPreview
         private void ValidateWorkshopEditor(FileEditorSettings next,string path)
         {
             string resource=(string)next.Fields["selectedAv1GrainTable"];
+            if(WorkshopTemporaryTables.IsTemporary(resource) && (!independentFiles || string.IsNullOrEmpty(path)))
+                throw new InvalidOperationException("A temporary Workshop table requires a per-file editor.");
             if(!WorkshopTaskTable.IsBound(resource))return;
             if(!independentFiles||string.IsNullOrEmpty(path))throw new InvalidOperationException("Workshop task resource requires its own per-file editor.");
             MediaProbeInfo info;
@@ -172,6 +178,7 @@ namespace FilmGrainStudioPreview
                 else {var newShared=next.Copy();config.UseTaskValues(null);config.Save(next.Config);sharedEditor=newShared;}
             } catch {if(!independentFiles){config.UseTaskValues(null);config.Load();}ApplyFileEditor(before,true);if(!independentFiles)config.UseTaskValues(null);throw;}
             UpdateFileSettingsLabels();
+            PruneWorkshopTables();
         }
         private List<string> PresetTargets()
         {
@@ -205,6 +212,7 @@ namespace FilmGrainStudioPreview
                 if(refresh)ApplyFileEditor(before,true);throw;
             }
             UpdateFileSettingsLabels();
+            PruneWorkshopTables();
         }
         private void PasteSelectedConfiguration()
         {

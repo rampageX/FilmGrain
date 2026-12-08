@@ -22,10 +22,6 @@ namespace FilmGrainStudioPreview
             if (!SharedGrainCore.IsEnabled(state)) { reason = "AV1 不重编码颗粒模式必须启用颗粒。 / Grain must be enabled in AV1 no-reencode mode."; return false; }
             if (!File.Exists(input) || !string.Equals(info.VideoCodec, "av1", StringComparison.OrdinalIgnoreCase))
             { reason = "no-reencode input is not a confirmed AV1 file"; return false; }
-            if (string.IsNullOrWhiteSpace(Get(state, "FG_AV1_SOURCE_GRAIN_ACTION")) ||
-                (!Eq(state, "FG_AV1_SOURCE_GRAIN_ACTION", "ADDED") && !Eq(state, "FG_AV1_SOURCE_GRAIN_ACTION", "REPLACED")))
-            { reason = "AV1 source grain inspection is not ready"; return false; }
-
             string mode = Get(state, "FG_AV1_GRAIN_MODE").ToUpperInvariant();
             List<string> grainArgs = new List<string>();
             string grainTag;
@@ -46,6 +42,7 @@ namespace FilmGrainStudioPreview
             catch (Exception ex) { reason = "cannot create output directory: " + ex.Message; return false; }
 
             string sourceAction = Get(state, "FG_AV1_SOURCE_GRAIN_ACTION").ToUpperInvariant();
+            if (sourceAction != "ADDED" && sourceAction != "REPLACED") sourceAction = "APPLIED";
             string outputName = BuildOutputName(Path.GetFileNameWithoutExtension(input), grainTag, sourceAction, extension);
             string output = MediaOutputPath.FromFileName(outputDirectory, outputName);
             if (File.Exists(output)) { reason = "native AV1 no-reencode output already exists: " + output; return false; }
@@ -356,18 +353,18 @@ namespace FilmGrainStudioPreview
 
         private static string BuildOutputName(string baseName, string grainTag, string sourceAction, string extension)
         {
-            string cleanBase = Regex.Replace(baseName, "(?:_AV1FG_.+?_(?:ADDED|REPLACED))+$", "", RegexOptions.IgnoreCase);
+            string cleanBase = Regex.Replace(baseName, "(?:_AV1FG_.+?_(?:ADDED|REPLACED|APPLIED))+$", "", RegexOptions.IgnoreCase);
             if (string.IsNullOrWhiteSpace(cleanBase)) cleanBase = baseName;
             Match studio = Regex.Match(cleanBase, "^(?<root>.+)_AV1GS_.+_(?<speed>STD|FAST|UHQ)_(?<tail>\\d+k.*)$", RegexOptions.IgnoreCase);
-            Match current = Regex.Match(cleanBase, "^(?<prefix>.+_AV1_(?:STD|FAST|UHQ)_\\d+k.*?)_GS_(?<grain>.+?)(?<tail>_LUT_.*|_SDR_.*|_SUB)?(?:_(?:ADDED|REPLACED))?$", RegexOptions.IgnoreCase);
+            Match current = Regex.Match(cleanBase, "^(?<prefix>.+_AV1_(?:STD|FAST|UHQ)_\\d+k.*?)_GS_(?<grain>.+?)(?<tail>_LUT_.*|_SDR_.*|_SUB)?(?:_(?:ADDED|REPLACED|APPLIED))?$", RegexOptions.IgnoreCase);
             if (current.Success)
             {
-                string tail = Regex.Replace(current.Groups["tail"].Value, "(?:_(?:ADDED|REPLACED))+$", "", RegexOptions.IgnoreCase);
+                string tail = Regex.Replace(current.Groups["tail"].Value, "(?:_(?:ADDED|REPLACED|APPLIED))+$", "", RegexOptions.IgnoreCase);
                 return current.Groups["prefix"].Value + "_GS_" + grainTag + tail + "_" + sourceAction + extension;
             }
             if (studio.Success)
             {
-                string tail = Regex.Replace(studio.Groups["tail"].Value, "_(?:ADDED|REPLACED)$", "", RegexOptions.IgnoreCase);
+                string tail = Regex.Replace(studio.Groups["tail"].Value, "_(?:ADDED|REPLACED|APPLIED)$", "", RegexOptions.IgnoreCase);
                 return studio.Groups["root"].Value + "_AV1GS_" + grainTag + "_" + studio.Groups["speed"].Value.ToUpperInvariant() + "_" + tail + "_" + sourceAction + extension;
             }
             return cleanBase + "_AV1FG_" + grainTag + "_" + sourceAction + extension;

@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
-using System.IO;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -10,14 +10,29 @@ namespace FilmGrainStudioPreview
     internal sealed class Av1GrainInspectResult
     {
         public string PathValue;
+        public int Serial;
+        public MediaProbeIdentity Identity;
         public string State;
-        public int ExitCode;
+        public int ExitCode = -1;
         public string StandardError;
         public string FailureMessage;
     }
 
     internal sealed class Av1GrainInspectCore : IDisposable
     {
+        internal const string None = "av1grain.none";
+        internal const string Luma = "av1grain.sample_luma";
+        internal const string LumaChroma = "av1grain.luma_chroma";
+        internal const string Present = "av1grain.sample_present";
+        internal const string NotFound = "av1grain.sample_not_found";
+        internal const string TimedOut = "av1grain.sample_timeout";
+        private const int SamplePackets = 96;
+        private const int TimeoutMilliseconds = 5000;
+
+        private static readonly Regex GrainField = new Regex(
+            @"^\s*\d+\s+(film_grain_params_present|apply_grain|num_y_points|chroma_scaling_from_luma|num_cb_points|num_cr_points)\s+[01]+\s*=\s*(\d+)\s*$",
+            RegexOptions.CultureInvariant);
+
         private readonly object sync = new object();
         private Process currentProcess;
         private int requestSerial;
@@ -25,23 +40,19 @@ namespace FilmGrainStudioPreview
 
         public event Action<Av1GrainInspectResult> Completed;
 
-        public void Start(string path, string grav1synthPath, string ffmpegPath)
+        public void Start(string path, string ffmpegPath)
         {
-            if (string.IsNullOrEmpty(path)) throw new ArgumentException("Input path is empty.", "path");
-            if (string.IsNullOrEmpty(ffmpegPath)) throw new ArgumentException("ffmpeg path is empty.", "ffmpegPath");
-
             int serial;
             Process oldProcess;
             lock (sync)
             {
                 if (disposed) throw new ObjectDisposedException("Av1GrainInspectCore");
-                serial = Interlocked.Increment(ref requestSerial);
+                serial = ++requestSerial;
                 oldProcess = currentProcess;
                 currentProcess = null;
             }
-            KillProcessAsync(oldProcess);
-
-            Thread worker = new Thread(new ThreadStart(delegate { RunInspect(path, grav1synthPath, ffmpegPath, serial); }));
+            CancelProcess(oldProcess);
+            Thread worker = new Thread(delegate() { RunInspect(path, ffmpegPath, serial); });
             worker.IsBackground = true;
             worker.Name = "FGS AV1 Grain Inspect Core";
             worker.Start();
@@ -52,89 +63,88 @@ namespace FilmGrainStudioPreview
             Process process;
             lock (sync)
             {
-                Interlocked.Increment(ref requestSerial);
+                requestSerial++;
                 process = currentProcess;
                 currentProcess = null;
             }
-            KillProcessAsync(process);
+            CancelProcess(process);
         }
 
-        private void RunInspect(string path, string grav1synthPath, string ffmpegPath, int serial)
+        private static void CancelProcess(Process process)
         {
-            string tempTable = Path.Combine(Path.GetTempPath(), "FilmGrainStudio_Inspect_" + Guid.NewGuid().ToString("N") + ".txt");
-            Process process = null;
-            int exitCode = -1;
-            string errorText = "";
-            string failureMessage = "";
-            string state = "";
+            if (process != null) ThreadPool.QueueUserWorkItem(delegate { Kill(process); });
+        }
 
+        private void RunInspect(string path, string ffmpegPath, int serial)
+        {
+            if (!IsCurrent(serial)) return;
+            var result = new Av1GrainInspectResult { PathValue = path, Serial = serial };
+            var sample = new HeaderSample();
+            var errors = new StringBuilder();
             try
             {
-                bool? filmGrainPresent = ProbeFilmGrainMetadata(path, ffmpegPath, serial, out process, out exitCode, out errorText, out failureMessage);
-                if (!IsCurrent(serial)) return;
-
-                if (filmGrainPresent.HasValue && !filmGrainPresent.Value)
+                result.Identity = MediaProbeIdentity.Capture(path, ffmpegPath);
+                string arguments = "-hide_banner -nostdin -loglevel trace -i " + QuoteArgument(path)
+                    + " -map 0:v:0 -c:v copy -bsf:v trace_headers -frames:v "
+                    + SamplePackets.ToString(CultureInfo.InvariantCulture) + " -an -sn -dn -f null -";
+                var startInfo = new ProcessStartInfo(ffmpegPath, arguments)
                 {
-                    state = "未发现 AV1 Film Grain metadata";
-                    exitCode = 0;
-                    errorText = "";
-                    failureMessage = "";
-                }
-                else
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardError = true
+                };
+                using (var process = new Process { StartInfo = startInfo })
                 {
-                    // If trace_headers cannot make a definite decision, retain the original
-                    // grav1synth inspect behavior so real Film Grain files are not regressed.
-                    if (string.IsNullOrWhiteSpace(grav1synthPath) || !File.Exists(grav1synthPath))
+                    process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                     {
-                        failureMessage = "grav1synth is missing.";
-                    }
-                    else
+                        string line = e.Data;
+                        if (line == null || sample.Read(line)) return;
+                        if (line.Length > 1000) line = line.Substring(0, 1000);
+                        if (errors.Length > 3000) errors.Remove(0, errors.Length - 3000);
+                        errors.AppendLine(line);
+                    };
+                    if (!IsCurrent(serial)) return;
+                    if (!process.Start()) throw new InvalidOperationException("Unable to start FFmpeg.");
+                    try
                     {
-                        process = CreateProcess(grav1synthPath, "inspect " + QuoteArgument(path) + " -o " + QuoteArgument(tempTable) + " -y");
-                        if (!SetCurrentProcess(process, serial))
+                        lock (sync)
                         {
-                            process.Dispose();
-                            return;
+                            if (disposed || serial != requestSerial) return;
+                            currentProcess = process;
                         }
-
-                        if (!process.Start())
+                        process.BeginErrorReadLine();
+                        if (process.WaitForExit(TimeoutMilliseconds))
                         {
-                            failureMessage = "Unable to start grav1synth inspect.";
+                            process.WaitForExit(); // Drain asynchronous stderr before reading the sample.
+                            result.ExitCode = process.ExitCode;
+                            if (result.ExitCode == 0)
+                            {
+                                result.State = sample.Summarize();
+                                if (result.State == null) result.FailureMessage = "No recognizable AV1 headers in sample.";
+                            }
+                            if (result.State == null) result.StandardError = errors.ToString();
                         }
                         else
                         {
-                            var outputTask = process.StandardOutput.ReadToEndAsync();
-                            var errorTask = process.StandardError.ReadToEndAsync();
-                            process.WaitForExit();
-                            exitCode = process.ExitCode;
-                            outputTask.Wait();
-                            errorTask.Wait();
-                            errorText = errorTask.Result ?? "";
-                            if (exitCode == 0) state = ReadTableSummary(tempTable);
+                            result.State = TimedOut;
+                        }
+                    }
+                    finally
+                    {
+                        Kill(process);
+                        lock (sync)
+                        {
+                            if (ReferenceEquals(currentProcess, process)) currentProcess = null;
                         }
                     }
                 }
             }
             catch (Exception ex)
             {
-                failureMessage = ex.Message;
-            }
-            finally
-            {
-                ClearCurrentProcess(process);
-                DisposeProcess(process);
-                try { if (File.Exists(tempTable)) File.Delete(tempTable); } catch { }
+                result.FailureMessage = ex.Message;
             }
 
             if (!IsCurrent(serial)) return;
-
-            Av1GrainInspectResult result = new Av1GrainInspectResult();
-            result.PathValue = path;
-            result.State = state ?? "";
-            result.ExitCode = exitCode;
-            result.StandardError = errorText ?? "";
-            result.FailureMessage = failureMessage ?? "";
-
             Action<Av1GrainInspectResult> handler = Completed;
             if (handler != null)
             {
@@ -142,201 +152,95 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        private bool? ProbeFilmGrainMetadata(string path, string ffmpegPath, int serial, out Process process, out int exitCode, out string errorText, out string failureMessage)
+        private sealed class HeaderSample
         {
-            process = null;
-            exitCode = -1;
-            errorText = "";
-            failureMessage = "";
+            private int packets;
+            private bool sequenceSeen;
+            private bool applied;
+            private bool luma;
+            private bool chroma;
+            private bool currentFrameHasGrain;
 
-            if (string.IsNullOrWhiteSpace(ffmpegPath) || !File.Exists(ffmpegPath))
+            internal bool Read(string line)
             {
-                failureMessage = "ffmpeg is missing for AV1 Film Grain metadata precheck.";
-                return null;
-            }
+                if (!line.StartsWith("[trace_headers @ ", StringComparison.Ordinal)) return false;
+                int prefixEnd = line.IndexOf(']');
+                if (prefixEnd < 0) return false;
+                string field = line.Substring(prefixEnd + 1).TrimStart();
+                if (field.StartsWith("Packet:", StringComparison.Ordinal)) packets++;
+                if (field == "Frame Header" || field.StartsWith("Packet:", StringComparison.Ordinal))
+                    currentFrameHasGrain = false;
 
-            try
-            {
-                string arguments = "-hide_banner -loglevel trace -i " + QuoteArgument(path) + " -map 0:v:0 -c:v copy -bsf:v trace_headers -frames:v 1 -an -sn -dn -f null -";
-                process = CreateProcess(ffmpegPath, arguments);
-                if (!SetCurrentProcess(process, serial)) return null;
-
-                if (!process.Start())
+                Match match = GrainField.Match(field);
+                if (!match.Success) return true;
+                string value = match.Groups[2].Value;
+                switch (match.Groups[1].Value)
                 {
-                    failureMessage = "Unable to start FFmpeg AV1 Film Grain metadata precheck.";
-                    return null;
+                    case "film_grain_params_present": sequenceSeen = true; break;
+                    case "apply_grain":
+                        currentFrameHasGrain = value == "1";
+                        applied |= currentFrameHasGrain;
+                        break;
+                    case "num_y_points": luma |= currentFrameHasGrain && value != "0"; break;
+                    default: chroma |= currentFrameHasGrain && value != "0"; break;
                 }
-
-                var outputTask = process.StandardOutput.ReadToEndAsync();
-                var errorTask = process.StandardError.ReadToEndAsync();
-                process.WaitForExit();
-                exitCode = process.ExitCode;
-                outputTask.Wait();
-                errorTask.Wait();
-                errorText = errorTask.Result ?? "";
-
-                bool foundZero = false;
-                foreach (string line in errorText.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (line.IndexOf("film_grain_params_present", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    Match match = Regex.Match(line, @"film_grain_params_present.*=\s*([01])\s*$", RegexOptions.IgnoreCase);
-                    if (!match.Success) continue;
-                    if (match.Groups[1].Value == "1") return true;
-                    foundZero = true;
-                }
-
-                if (foundZero && exitCode == 0) return false;
-                return null;
-            }
-            catch (Exception ex)
-            {
-                failureMessage = ex.Message;
-                return null;
-            }
-            finally
-            {
-                ClearCurrentProcess(process);
-                DisposeProcess(process);
-                process = null;
-            }
-        }
-
-        private static Process CreateProcess(string fileName, string arguments)
-        {
-            ProcessStartInfo psi = new ProcessStartInfo();
-            psi.FileName = fileName;
-            psi.Arguments = arguments;
-            psi.UseShellExecute = false;
-            psi.CreateNoWindow = true;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-            Process process = new Process();
-            process.StartInfo = psi;
-            return process;
-        }
-
-        private bool SetCurrentProcess(Process process, int serial)
-        {
-            lock (sync)
-            {
-                if (disposed || serial != requestSerial) return false;
-                currentProcess = process;
                 return true;
             }
-        }
 
-        private void ClearCurrentProcess(Process process)
-        {
-            lock (sync)
+            internal string Summarize()
             {
-                if (object.ReferenceEquals(currentProcess, process)) currentProcess = null;
+                if (!sequenceSeen || packets == 0) return null;
+                if (chroma) return LumaChroma;
+                if (luma) return Luma;
+                if (applied) return Present;
+                // A successful copy that stopped below the packet limit reached EOF.
+                return packets < SamplePackets ? None : NotFound;
             }
         }
 
         internal static string GetFailureDetail(string errorText)
         {
-            string first = "";
             string last = "";
             foreach (string line in (errorText ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 string value = line.Trim();
                 if (value.Length == 0) continue;
-                if (first.Length == 0) first = value;
                 last = value;
-                if (value.StartsWith("Error:", StringComparison.OrdinalIgnoreCase) ||
-                    value.StartsWith("error:", StringComparison.OrdinalIgnoreCase) ||
-                    value.IndexOf("code: TagBits", StringComparison.OrdinalIgnoreCase) >= 0)
-                    return value;
+                if (value.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) return value;
             }
-            return last.Length > 0 ? last : first;
+            return last;
         }
 
         internal static string SourceGrainAction(string state)
         {
-            if(state=="AV1 胶片颗粒：无"||state=="未发现 AV1 Film Grain metadata")return "ADDED";
-            if(state=="AV1 胶片颗粒：亮度"||state=="AV1 胶片颗粒：亮度 + 色度")return "REPLACED";
-            return ""; // Failed/unknown inspection is never treated as an empty grain table.
+            if (state == None) return "ADDED";
+            if (state == Luma || state == LumaChroma || state == Present) return "REPLACED";
+            return "";
         }
 
-        private static string ReadTableSummary(string tablePath)
+        internal bool IsCurrent(int serial)
         {
-            if (string.IsNullOrEmpty(tablePath) || !File.Exists(tablePath)) return "AV1 胶片颗粒：无";
-            try
-            {
-                string[] lines = File.ReadAllLines(tablePath, Encoding.UTF8);
-                if (lines.Length == 0 || !string.Equals(lines[0].Trim(), "filmgrn1", StringComparison.Ordinal))
-                    return "AV1 胶片颗粒：无法识别参数表";
-                Regex chroma = new Regex(@"^s(?:Cb|Cr)\s+([1-9][0-9]*)\b", RegexOptions.IgnoreCase);
-                foreach (string line in lines)
-                {
-                    string t = (line ?? "").Trim();
-                    if (chroma.IsMatch(t)) return "AV1 胶片颗粒：亮度 + 色度";
-
-                    // p fields: ar_coeff_lag, ar_coeff_shift, grain_scale_shift, scaling_shift,
-                    // chroma_scaling_from_luma, overlap_flag, then Cb/Cr multipliers.
-                    // The chroma flag is parts[5]; parts[6] is overlap_flag.
-                    if (t.StartsWith("p ", StringComparison.OrdinalIgnoreCase) || string.Equals(t, "p", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string[] parts = t.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length > 5 && string.Equals(parts[0], "p", StringComparison.OrdinalIgnoreCase) && parts[5] == "1")
-                            return "AV1 胶片颗粒：亮度 + 色度";
-                    }
-                }
-                return "AV1 胶片颗粒：亮度";
-            }
-            catch { return "AV1 胶片颗粒：参数表读取失败"; }
-        }
-
-        private bool IsCurrent(int serial)
-        {
-            lock (sync)
-            {
-                return !disposed && serial == requestSerial;
-            }
+            lock (sync) return !disposed && serial == requestSerial;
         }
 
         private static string QuoteArgument(string value)
         {
-            return "\"" + (value ?? "").Replace("\"", "\\\"") + "\"";
+            return "\"" + value.Replace("\"", "\\\"") + "\"";
         }
 
-        private static void KillProcessAsync(Process process)
+        private static void Kill(Process process)
         {
-            if (process == null) return;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                try
-                {
-                    if (!process.HasExited)
-                    {
-                        process.Kill();
-                        process.WaitForExit(500);
-                    }
-                }
-                catch { }
-                DisposeProcess(process);
-            });
-        }
-
-        private static void DisposeProcess(Process process)
-        {
-            if (process == null) return;
-            try { process.Dispose(); } catch { }
+            try { if (!process.HasExited) process.Kill(); } catch { }
         }
 
         public void Dispose()
         {
-            Process process;
             lock (sync)
             {
-                if (disposed) return;
                 disposed = true;
-                Interlocked.Increment(ref requestSerial);
-                process = currentProcess;
-                currentProcess = null;
                 Completed = null;
             }
-            KillProcessAsync(process);
+            Cancel();
         }
     }
 }

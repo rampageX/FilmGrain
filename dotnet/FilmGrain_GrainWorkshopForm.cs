@@ -680,7 +680,7 @@ namespace FilmGrainStudioPreview
             cancellation.Cancel();cancel.Enabled=false;status.Text=T("正在停止并清理临时文件…","Stopping and cleaning temporary files...");
             lock(logText)newest="";
         }
-        private void Job(string phase,Func<CancellationToken,Action<string>,Action> run)
+        private void Job(string phase,Func<CancellationToken,Action<string>,Action> run,Action abandoned=null)
         {
             if(busy)return;
             previewDelay.Stop();busy=true;cancellation=new CancellationTokenSource();var own=cancellation;
@@ -697,7 +697,7 @@ namespace FilmGrainStudioPreview
                     else if(failure!=null)status.Text=failure.Message;
                     else if(success!=null)TryUi(success);
                     if(closing)Close();
-                }));}catch(InvalidOperationException){own.Dispose();}
+                }));}catch(InvalidOperationException){own.Dispose();if(abandoned!=null)abandoned();}
             });worker.IsBackground=true;worker.Name="FGS Grain Workshop";worker.Start();
         }
         private void Import()
@@ -777,7 +777,6 @@ namespace FilmGrainStudioPreview
                 else if(kind==2){p=SelectedTick();d=ReadTime(length,T("目标时长","Duration"));}
                 if(kind!=0&&d==0)throw new ArgumentException(T("目标时长必须大于零。","Duration must be positive."));
                 string library=Path.Combine(root,"_AV1_Grain_Tables","Workshop");
-                Directory.CreateDirectory(library);
                 string donor=Path.GetFileNameWithoutExtension(provenance);
                 if(string.IsNullOrWhiteSpace(donor))donor="Workshop";
                 if(donor.Length>64)donor=donor.Substring(0,64);
@@ -786,21 +785,29 @@ namespace FilmGrainStudioPreview
                 string stem=donor+"_"+(kind==0?"Full":kind==1?"Loop":"Model")+"_S"+percent;
                 string name=stem+".tbl";
                 string destination;
-                if(forTask)destination=Path.Combine(library,stem+"_"+Guid.NewGuid().ToString("N").Substring(0,12)+".tbl");
-                else using(var dialog=new SaveFileDialog{Title=T("保存颗粒表（不覆盖既有文件）","Save grain table (no overwrite)"),Filter="AV1 grain table (*.tbl)|*.tbl",DefaultExt="tbl",AddExtension=true,OverwritePrompt=false,InitialDirectory=library,FileName=name})
-                {if(dialog.ShowDialog(this)!=DialogResult.OK)return;destination=dialog.FileName;}
+                if(forTask)destination=WorkshopTemporaryTables.Allocate(stem);
+                else
+                {
+                    Directory.CreateDirectory(library);
+                    using(var dialog=new SaveFileDialog{Title=T("保存颗粒表（不覆盖既有文件）","Save grain table (no overwrite)"),Filter="AV1 grain table (*.tbl)|*.tbl",DefaultExt="tbl",AddExtension=true,OverwritePrompt=false,InitialDirectory=library,FileName=name})
+                    {if(dialog.ShowDialog(this)!=DialogResult.OK)return;destination=dialog.FileName;}
+                    if(WorkshopTemporaryTables.IsInTemporaryStorage(destination))
+                        throw new InvalidDataException(T("请将永久颗粒表保存到其他目录。","Choose a different directory for a permanent grain table."));
+                }
                 if(WorkshopTaskTable.IsBound(destination))throw new InvalidDataException("Reserved Workshop task filename; save an ordinary .tbl instead.");
-                Job(T("正在保存颗粒表…","Saving grain table..."),delegate(CancellationToken token,Action<string> log){
-                    WorkshopCore.SaveCreative(input,destination,kind,a,b,d,p,percent,token);
+                Job(forTask?T("正在生成任务临时颗粒表…","Preparing temporary task grain table..."):T("正在保存颗粒表…","Saving grain table..."),
+                    delegate(CancellationToken token,Action<string> log){
+                    try { WorkshopCore.SaveCreative(input,destination,kind,a,b,d,p,percent,token); }
+                    catch { if(forTask)WorkshopTemporaryTables.AbandonCreation(destination); throw; }
                     if(!forTask)
                         return delegate{SavedAny=true;status.Text=T("已保存：","Saved: ")+destination;};
                     return delegate{
                         // A late cancel/close must not change the owner or retain the newly created task resource.
-                        if(closing||token.IsCancellationRequested){NativeLibraryTools.DeleteTemp(destination);return;}
-                        AppliedTable=destination;AppliedStrength=100;SavedAny=true;
+                        if(closing||token.IsCancellationRequested){WorkshopTemporaryTables.AbandonCreation(destination);return;}
+                        AppliedTable=destination;AppliedStrength=100;
                         DialogResult=DialogResult.OK;Close();
                     };
-                });
+                }, forTask?(Action)delegate{WorkshopTemporaryTables.AbandonCreation(destination);}:null);
             });
         }
     }

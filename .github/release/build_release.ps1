@@ -425,6 +425,8 @@ function Install-GrainWorkshopRuntime {
     }
     Copy-Item -LiteralPath $manifest -Destination (Join-Path $destination 'SHA256SUMS.txt')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'GRAIN_ANALYZER_NOTICE.txt') -Destination (Join-Path $destination 'SOURCE_AND_LICENSES.txt')
+    $localBuilder = Join-Path $SourceRoot 'dotnet\BuildTools\build_grain_workshop_analyzers.sh'
+    Copy-Item -LiteralPath $localBuilder -Destination $destination
     Write-Host '[FGS] Fixed Grain Workshop analyzer binaries, source and notices verified.'
 }
 
@@ -458,7 +460,7 @@ function Test-PackageContent {
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\fgs_gpu_preview.exe'
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\LICENSE_libplacebo.txt'
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\THIRD_PARTY_RUNTIME.txt'
-    foreach ($relative in @('_GrainWorkshop\SvtFgEssential.exe','_GrainWorkshop\SvtScdEssential.exe','_GrainWorkshop\SHA256SUMS.txt','_GrainWorkshop\SOURCE_AND_LICENSES.txt','_GrainWorkshop\SVT-AV1-Essential-2a341eb3-source.tar.gz')) { Assert-File -Root $StageRoot -RelativePath $relative }
+    foreach ($relative in @('_GrainWorkshop\SvtFgEssential.exe','_GrainWorkshop\SvtScdEssential.exe','_GrainWorkshop\SHA256SUMS.txt','_GrainWorkshop\SOURCE_AND_LICENSES.txt','_GrainWorkshop\SVT-AV1-Essential-2a341eb3-source.tar.gz','_GrainWorkshop\build_grain_workshop_analyzers.sh')) { Assert-File -Root $StageRoot -RelativePath $relative }
     foreach ($relative in @('_EchoFG\EchoProducer.exe','_EchoFG\EchoDropIn.exe','_EchoFG\EchoStorm-LICENSE.txt','_EchoFG\UPSTREAM.txt','_EchoFG\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
     $echoShaders = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot '_EchoFG\dropin') -File -Filter '*.cso')
     if ($echoShaders.Count -ne 25) { throw 'EchoFG staged shader inventory mismatch.' }

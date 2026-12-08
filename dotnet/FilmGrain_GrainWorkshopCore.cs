@@ -209,6 +209,172 @@ namespace FilmGrainStudioPreview
         }
     }
 
+    // Applied tables are ordinary TBLs owned by the live per-file queue.
+    // The lease lets another FGS process distinguish live and abandoned sessions.
+    internal static class WorkshopTemporaryTables
+    {
+        private static readonly object Sync = new object();
+        private static readonly Regex TableName = new Regex(
+            @"_[0-9a-f]{12}\.tbl(?:\.tmp_[0-9a-f]{32})?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly HashSet<string> Reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static FileStream lease;
+        private static string session;
+        private static string Root { get { return Path.Combine(Path.GetTempPath(), "FGS-Workshop-Tasks"); } }
+
+        internal static bool IsInTemporaryStorage(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            return Path.GetFullPath(path).StartsWith(Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool IsTemporary(string path)
+        {
+            if (!IsInTemporaryStorage(path)) return false;
+            string directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            Guid id;
+            return Guid.TryParseExact(Path.GetFileName(directory), "N", out id)
+                && string.Equals(Path.GetDirectoryName(directory), Root, StringComparison.OrdinalIgnoreCase)
+                && TableName.IsMatch(Path.GetFileName(path));
+        }
+
+        internal static string Allocate(string stem)
+        {
+            lock (Sync)
+            {
+                if (lease == null)
+                {
+                    Directory.CreateDirectory(Root);
+                    RequireRealDirectory(Root);
+                    string directory = Path.Combine(Root, Guid.NewGuid().ToString("N"));
+                    var handle = new FileStream(directory + ".lease", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                    try { Directory.CreateDirectory(directory); }
+                    catch { handle.Dispose(); NativeLibraryTools.DeleteTemp(directory + ".lease"); throw; }
+                    session = directory;
+                    lease = handle;
+                }
+                string path = Path.Combine(session, stem + "_" + Guid.NewGuid().ToString("N").Substring(0, 12) + ".tbl");
+                Reserved.Add(path);
+                return path;
+            }
+        }
+
+        internal static bool IsReserved(string path)
+        {
+            lock (Sync) return Reserved.Contains(path);
+        }
+
+        internal static void FinishCreation(string path)
+        {
+            lock (Sync) Reserved.Remove(path);
+        }
+
+        internal static void AbandonCreation(string path)
+        {
+            lock (Sync)
+            {
+                if (Reserved.Remove(path)) NativeLibraryTools.DeleteTemp(path);
+            }
+        }
+
+        internal static void RemoveUnreferenced(HashSet<string> retained)
+        {
+            lock (Sync)
+            {
+                if (lease == null) return;
+                retained.UnionWith(Reserved);
+                CleanTables(session, retained);
+            }
+        }
+
+        internal static void RecoverAbandoned()
+        {
+            try
+            {
+                if (!Directory.Exists(Root)) return;
+                RequireRealDirectory(Root);
+                foreach (string path in Directory.EnumerateFiles(Root, "*.lease"))
+                {
+                    Guid id;
+                    if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out id)) continue;
+                    string directory = Path.Combine(Root, id.ToString("N"));
+                    lock (Sync)
+                    {
+                        if (string.Equals(directory, session, StringComparison.OrdinalIgnoreCase)) continue;
+                        try
+                        {
+                            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+                            // Opening an existing lease is exclusive, including across Classic and Compact.
+                            bool removed;
+                            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                                removed = RemoveSession(directory);
+                            if (removed) NativeLibraryTools.DeleteTemp(path);
+                        }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        internal static void CloseSession()
+        {
+            lock (Sync)
+            {
+                if (lease == null) return;
+                bool removed = RemoveSession(session);
+                lease.Dispose();
+                if (removed) NativeLibraryTools.DeleteTemp(session + ".lease");
+                session = null;
+                lease = null;
+                Reserved.Clear();
+            }
+        }
+
+        private static void CleanTables(string directory, ISet<string> retained)
+        {
+            try
+            {
+                if (!Directory.Exists(directory)) return;
+                RequireRealDirectory(Root);
+                RequireRealDirectory(directory);
+                foreach (string path in Directory.EnumerateFiles(directory))
+                {
+                    if (!TableName.IsMatch(Path.GetFileName(path))) continue;
+                    int stage = path.LastIndexOf(".tbl.tmp_", StringComparison.OrdinalIgnoreCase);
+                    string table = stage < 0 ? path : path.Substring(0, stage + 4);
+                    if (retained == null || !retained.Contains(table)) NativeLibraryTools.DeleteTemp(path);
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private static bool RemoveSession(string directory)
+        {
+            CleanTables(directory, null);
+            try
+            {
+                if (Directory.Exists(directory))
+                {
+                    RequireRealDirectory(Root);
+                    RequireRealDirectory(directory);
+                    Directory.Delete(directory, false);
+                }
+                return true;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        private static void RequireRealDirectory(string path)
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Workshop temporary storage cannot be a directory link: " + path);
+        }
+    }
+
     internal static class WorkshopCore
     {
         internal const string FgHash="56df534a0be76994e31322dc7f20389b369245418f237064b155f36500f032bc";
@@ -276,13 +442,47 @@ namespace FilmGrainStudioPreview
             using(var file=File.OpenRead(path))
             using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant();
         }
+        private const string AnalyzerDevDirectory = "FGS_GRAIN_WORKSHOP_DEV_DIR";
+
         internal static string ResolveAnalyzerDirectory(string root)
         {
             string stable=Path.Combine(root,"_GrainWorkshop");
-            if(Directory.Exists(stable))return stable;
             string legacy=Path.Combine(root,"GrainWorkshop_TestTools");
+            string local = Environment.GetEnvironmentVariable(AnalyzerDevDirectory);
+            if (!string.IsNullOrWhiteSpace(local))
+            {
+                if (!Path.IsPathRooted(local)) throw new InvalidDataException(AnalyzerDevDirectory + " requires an absolute path.");
+                local = Path.GetFullPath(local).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (string.Equals(local, stable, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(local, legacy, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(AnalyzerDevDirectory + " requires a separate developer build directory.");
+                return local;
+            }
+            if(Directory.Exists(stable))return stable;
             return Directory.Exists(legacy)?legacy:stable;
         }
+
+        private static bool UsesLocalAnalyzers(string tools)
+        {
+            string local = Environment.GetEnvironmentVariable(AnalyzerDevDirectory);
+            return !string.IsNullOrWhiteSpace(local) && Path.IsPathRooted(local)
+                && string.Equals(Path.GetFullPath(local).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), tools, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string LocalAnalyzerHash(string directory, string name)
+        {
+            string value = null;
+            foreach (string line in File.ReadLines(Path.Combine(directory, "SHA256SUMS.txt")))
+            {
+                if (!line.EndsWith("  " + name, StringComparison.Ordinal)) continue;
+                if (value != null || !Regex.IsMatch(line, @"^[0-9a-fA-F]{64}  "))
+                    throw new InvalidDataException("Invalid SHA256SUMS.txt entry for " + name);
+                value = line.Substring(0, 64).ToLowerInvariant();
+            }
+            if (value == null) throw new InvalidDataException("SHA256SUMS.txt is missing an entry for " + name);
+            return value;
+        }
+
         private static void VerifyTool(string path,string hash)
         {
             if(!File.Exists(path))throw new FileNotFoundException("Grain Workshop analyzer missing. Extract the complete Stable package.",path);
@@ -578,7 +778,10 @@ namespace FilmGrainStudioPreview
         {
             if(end.HasValue&&end.Value<=start)throw new ArgumentException("End must be later than start.");
             string fg=Path.Combine(tools,"SvtFgEssential.exe"),scd=Path.Combine(tools,"SvtScdEssential.exe");
-            VerifyTool(fg,FgHash);if(scenes)VerifyTool(scd,ScdHash);
+            bool local = UsesLocalAnalyzers(tools);
+            if (local) log("[GW] Local analyzer build: " + tools);
+            VerifyTool(fg, local ? LocalAnalyzerHash(tools, "SvtFgEssential.exe") : FgHash);
+            if(scenes)VerifyTool(scd, local ? LocalAnalyzerHash(tools, "SvtScdEssential.exe") : ScdHash);
             source=Path.GetFullPath(source);
             string work=NewWork();
             try

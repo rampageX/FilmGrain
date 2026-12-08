@@ -271,7 +271,7 @@ namespace FilmGrainStudioPreview
             snapshot.Av1GrainTable = selectedAv1GrainTable;
 
             string grainState;
-            if (av1GrainInspectCache.TryGetValue(path, out grainState))
+            if (TryGetAv1GrainState(path, out grainState))
             {
                 snapshot.SourceGrainAction = Av1GrainInspectCore.SourceGrainAction(grainState);
             }
@@ -420,7 +420,10 @@ namespace FilmGrainStudioPreview
         private readonly HashSet<string> initializedFileSettings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private void SaveEditingFile()
         {
-            if(independentFiles&&editingFile!=null){fileSettings[editingFile]=CaptureFileEditor();initializedFileSettings.Add(editingFile);}
+            if(!independentFiles || editingFile==null) return;
+            fileSettings[editingFile]=CaptureFileEditor();
+            initializedFileSettings.Add(editingFile);
+            PruneWorkshopTables();
         }
         private void SelectFileEditor()
         {
@@ -436,8 +439,9 @@ namespace FilmGrainStudioPreview
             if(inherit){
                 current.Subtitle=value.Subtitle.Copy();
                 // Preserve the ordinary inheritance policy, but never inherit a
-                // target-bound Workshop table, its mode or its strength.
-                if(WorkshopTaskTable.IsBound((string)current.Fields["selectedAv1GrainTable"])){
+                // Workshop task table, its mode or its strength.
+                string currentTable=(string)current.Fields["selectedAv1GrainTable"];
+                if(WorkshopTaskTable.IsBound(currentTable)||WorkshopTemporaryTables.IsTemporary(currentTable)){
                     foreach(string key in new[]{"selectedAv1GrainTable","av1GrainModeIndex","pixelGrainModeIndex"})current.Fields[key]=value.Fields[key];
                     current.Config["AV1_GRAIN_STRENGTH"]=value.Config["AV1_GRAIN_STRENGTH"];
                 }
@@ -606,7 +610,10 @@ namespace FilmGrainStudioPreview
                 bool succeeded = !e.Result.Cancelled && e.Result.ExitCode == 0 && e.Result.Exception == null;
                 bool hdrToSdr = environment != null && environment.ContainsKey("FG_HDR_TO_SDR");
                 if (succeeded && !trueHdrClip)
+                {
                     (hdrToSdr ? hdrToSdrCompletedQueueFiles : completedQueueFiles).Add(path);
+                    ClearCompletedWorkshopTable(path);
+                }
                 item.SubItems[2].Text = e.Result.Cancelled ? UiText("已取消", "Cancelled") : !succeeded ? UiText("失败", "Failed") :
                     trueHdrClip ? UiText("预览完成", "Preview finished") : UiText("结束", "Finished");
                 UpdateAv1BakeAvailability();

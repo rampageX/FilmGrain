@@ -403,6 +403,7 @@ internal static class WorkshopAudit
         string table=Path.Combine(root,"ui-table.tbl");
         File.WriteAllText(table,"filmgrn1\nE 0 40000000 1 100 1\np 0 6 0 8 0 1 0 0 0 0 0 0\nsY 2 0 12 255 24\nsCb 0\nsCr 0\ncY\ncCb 0\ncCr 0\n");
         object model=Call(core,"Read",null,table);
+        string inputHash=(string)Call(core,"Hash",null,table);
         string resource=null;
         using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",first,"zh-CN"},null)){
             Call(formType,"ConfigureApply",form,info,"");
@@ -492,28 +493,34 @@ internal static class WorkshopAudit
         Check((string)Call(config.GetType(),"Get",fresh,"AV1_GRAIN_STRENGTH")=="87","global strength changed");
         var catalog=app.GetType("FilmGrainStudioPreview.GrainFileCatalogCore",true);
         var scan=(IEnumerable)catalog.GetMethod("ScanAv1Tables",Static,null,new[]{typeof(string),typeof(bool)},null).Invoke(null,new object[]{Path.Combine(root,"_AV1_Grain_Tables"),true});
-        Check(scan.Cast<string>().Contains(resource),"standard table missing from gallery");
-        Check(Path.GetFileName(Path.GetDirectoryName(resource))=="Workshop","Workshop table not in common gallery");
-        var selection=app.GetType("FilmGrainStudioPreview.Av1GrainTableSelectionCore",true);
-        string old720=Path.Combine(root,"_AV1_Grain_Tables","720p","old.tbl");
-        string old4k=Path.Combine(root,"_AV1_Grain_Tables","2160p","old.tbl");
-        foreach(int width in new[]{0,1280,1920,2560,3840}){
-            var filtered=((IEnumerable)Call(selection,"GetFilteredAv1GrainTables",null,new[]{resource,old720,old4k},width,720,false)).Cast<string>().ToArray();
-            Check(filtered.Contains(resource),"Workshop table lost by resolution filter "+width);
-            Check(filtered.Contains(old720)==(width==1280)&&filtered.Contains(old4k)==(width==3840),"legacy filter changed "+width);
-        }
+        var temporary=app.GetType("FilmGrainStudioPreview.WorkshopTemporaryTables",true);
+        Check((bool)Call(temporary,"IsTemporary",null,resource)&&!scan.Cast<string>().Contains(resource),"Apply leaked a temporary table to the gallery");
         Call(mainType,"AddFiles",main,(object)new string[]{second});
         list.Items[0].Selected=false;list.Items[1].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
-        // Ordinary reusable resources follow the existing untouched-file inheritance policy.
-        Check((string)Field(main,"selectedAv1GrainTable")==resource&&
-            (string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","ordinary settings not inherited by untouched item");
+        Check((string)Field(main,"selectedAv1GrainTable")!=resource,"new queue item inherited a temporary table");
         list.Items[1].Selected=false;list.Items[0].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
         Check((string)Field(main,"selectedAv1GrainTable")==resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","per-file resource not restored");
-        object captured=Call(mainType,"CaptureFileEditor",main);
-        Call(mainType,"ValidateWorkshopEditor",main,captured,second);
+        var requestType=app.GetType("FilmGrainStudioPreview.BridgeExecutionRequest",true);
+        var taskType=app.GetType("FilmGrainStudioPreview.BridgeTaskRequest",true);
+        var resultType=app.GetType("FilmGrainStudioPreview.BridgeExecutionResult",true);
+        var eventType=app.GetType("FilmGrainStudioPreview.BridgeTaskItemCompletedEventArgs",true);
+        object request=Activator.CreateInstance(requestType,true),task=Activator.CreateInstance(taskType,true);
+        requestType.GetProperty("InputFiles",Instance).SetValue(request,new List<string>{first},null);
+        requestType.GetProperty("Environment",Instance).SetValue(request,new Dictionary<string,string>{{"FG_AV1_GRAIN_TABLE",resource}},null);
+        taskType.GetProperty("ExecutionRequest",Instance).SetValue(task,request,null);
+        foreach(int exit in new[]{1,0})
+        {
+            object result=Activator.CreateInstance(resultType,Instance,null,new object[]{exit,false,null},null);
+            object completed=Activator.CreateInstance(eventType,Instance,null,new object[]{task,result},null);
+            Call(mainType,"OnQueueItemCompleted",main,null,completed);
+            Application.DoEvents();
+            Call(mainType,"PruneWorkshopTables",main);
+            Check(File.Exists(resource)==(exit!=0),"failed task must retain TBL for retry and success must release it");
+        }
+        Check((string)Call(core,"Hash",null,table)==inputHash,"imported table changed");
         ((CheckBox)Field(main,"fileSettingsMode")).Checked=false;Application.DoEvents();
         Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","shared strength polluted");
-        Console.WriteLine("PASS actual Apply button, reusable standard TBL, timecode loop/truncated tail, baked strength, gallery, ordinary inheritance and global default isolation");
+        Console.WriteLine("PASS actual Apply, task-only TBL, timecode loop/truncated tail, baked strength, queue isolation, retry retention, success cleanup and unchanged import");
     }
     // Representative 100 MiB table, using valid full models and densely spaced
     // intervals. No GPU or long movie needed; measure only the creative editor.

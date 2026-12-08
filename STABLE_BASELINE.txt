@@ -1,21 +1,21 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.12
+v5.2.13
 Supersedes:
-v5.2.11
+v5.2.12
 
 GitHub Release asset:
-FilmGrain_Studio_v5.2.12_Stable.zip
+FilmGrain_Studio_v5.2.13_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.2.12_Source.zip
+FilmGrain_Studio_v5.2.13_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
 Application runtime: .NET Native-only. Stable contains runtime files only; Legacy is retained in Source.
 Acceptance applies only to explicitly tested combinations, not every container/timestamp/clip/hardware combination.
-Root and compatible executables are rebuilt from the same committed C# source with Stable label; only the root EXE enters Stable.
+Stable ships the Classic and Compact entry points rebuilt from the same committed C# source. Both use the shared runtime.
 Source uses the same committed archive and records the commit and runtime EXE SHA256 in SOURCE_BUILD_INFO.txt.
 Shared Lang, SVP vpy/plugins, FGSIM template/texture and original grain tables remain in their shared locations.
 Exclude local configuration, caches, private environments, downloads, generated hooks, logs, Tests_Shared and test-delivery markers.
@@ -58,3 +58,8 @@ v5.2.10 Compact Grain Table layout visually accepted by user at 4dedd087db991b65
 v5.2.11 acceptance: user confirmed playback of the original multi-audio, subtitle-bearing AV1 MKV preview after 7213d6b and passed supplemental testing on 322687e. Windows verification run 47620865912 passed. Final SVT output naming fix 147e1ff passed Windows build and filename regression in run 47622873093.
 
 v5.2.12 Grain Workshop accepted source: c969ef8da187b2193eae00621e108245a153f544; candidate Windows CI 47990644287 and contract CI 47990644494 passed. User accepted UI and AV1 NVENC 2649-frame dynamic table apply/remux. Fixed analyzers retain original SHA256 in .github/release/grain_analyzers.sha256; source and distribution audit 47994934879, artifact 16138208198. Full upstream source and notices accompany _GrainWorkshop. Experimental reference writer is not distributed.
+
+v5.2.13 accepted R4M8 on 2026-12-08. The accepted source was rebuilt deterministically and both hashes matched the delivered test executables.
+Classic R4M8 SHA256: d4bb121c7ba215ccb4667d7c947420db8f556838bec1ba92a1684994adc78b6f.
+Compact R4M8 SHA256: 9d1ec534515f2ad63f090a357207f7dd6010acab392c371aece8ef0f871267f9.
+Windows CI builds the Stable editions from the accepted code with synchronized release metadata.
