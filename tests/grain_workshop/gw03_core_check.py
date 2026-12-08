@@ -50,10 +50,33 @@ for mode in ("cfr","vfr"):
     run(args,mode+"-generate.log")
 for name,extra in [("clean",["-f","lavfi","-i","nullsrc=s=320x240:r=24,format=yuv420p10le,geq=lum=64+876*X/(W-1):cb=512:cr=512","-frames:v","2"]),("long",["-stream_loop","9","-i",special/"cfr.mkv"])]:
     run([ff,"-v","error",*extra,"-c:v","ffv1","-pix_fmt","yuv420p10le","-color_range","tv","-y",special/(name+".mkv")],name+"-generate.log")
+# Interlaced sources exercise the same BWDIF parity as the existing still preview.
+for order,mode in [("tff","interleave_top"),("bff","interleave_bottom")]:
+    run([ff,"-v","error","-f","lavfi","-i","testsrc2=s=320x240:r=50:d=2,noise=alls=10:allf=t+u",
+         "-vf","tinterlace=mode="+mode,"-c:v","ffv1","-pix_fmt","yuv420p",
+         "-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-y",special/(order+".mkv")],order+"-generate.log")
 # The actual test uses special-character paths for source and output.
 run([driver,"core",app,ff,grav,analyzers,special],"core.log")
 def ceil_tick(p,n,d):return (p*n*10000000+d-1)//d
 report={}
+for order in ("tff","bff"):
+    src=special/(order+".mkv")
+    j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_entries","stream=time_base,field_order:frame=pts,duration","-show_frames","-of","json",src],order+"-probe.json"))
+    assert j["streams"][0]["field_order"] in ("tt","bb","tb","bt")
+    num,den=map(int,j["streams"][0]["time_base"].split("/"))
+    pts=[(ceil_tick(int(f["pts"]),num,den),ceil_tick(int(f["pts"])+int(f["duration"]),num,den)) for f in j["frames"]]
+    pts=[p for p in pts if 4000000<=p[0]<16000000]
+    expected=[(p[0],pts[i+1][0] if i+1<len(pts) else min(p[1],16000000)) for i,p in enumerate(pts)]
+    data=[tuple(map(int,line.split()[1:])) for line in (special/(order+".tbl")).read_text(encoding="ascii").splitlines() if line.startswith("E ")]
+    assert [(x[0],x[1]) for x in data]==expected,(order,data[:3],expected[:3],data[-3:],expected[-3:])
+    assert any(x[2] for x in data),(order,"no active grain")
+    # FFmpeg's stream field_order describes coded/display ordering; use the
+    # actual field flags from the generated fixture for the reference.
+    ref=run([ff,"-v","error","-ss","0.8","-noautorotate","-i",src,"-map","0:v:0","-an","-sn","-dn",
+        "-frames:v","1","-vf","bwdif=mode=send_frame:parity="+order+":deint=all,scale=in_range=limited:out_range=limited,format=yuv420p",
+        "-pix_fmt","yuv420p","-f","rawvideo","-"],order+"-reference.raw")
+    assert (special/(order+".raw")).read_bytes()==ref,(order,"GPU preview base differs from deinterlaced reference")
+    print("PASS interlaced",order,"source clock events",len(data),"preview raw bytes",len(ref))
 for mode in ("cfr","vfr"):
     src=special/(mode+".mkv")
     j=json.loads(run([probe,"-v","error","-select_streams","v:0","-show_entries","stream=time_base:frame=pts,duration","-show_frames","-of","json",src],mode+"-probe.json"))
