@@ -219,7 +219,10 @@ namespace FilmGrainStudioPreview
             var pair=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
             pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));pair.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,22));pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
             pair.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            Stretch(first);Stretch(last);first.Margin=new Padding(0,4,4,4);last.Margin=new Padding(4,4,0,4);pair.Controls.Add(first,0,0);
+            // Center the actual single-line edit bounds, not their outer cells.
+            first.Dock=last.Dock=DockStyle.None;first.Anchor=last.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+            first.Height=((TextBox)first).PreferredHeight;last.Height=((TextBox)last).PreferredHeight;
+            first.Margin=new Padding(0,4,4,4);last.Margin=new Padding(4,4,0,4);pair.Controls.Add(first,0,0);
             pair.Controls.Add(new ThemeLabel{Text="—",Dock=DockStyle.Fill,AutoSize=false,AutoEllipsis=false,TextAlign=ContentAlignment.MiddleCenter,Margin=new Padding(0,4,0,4)},1,0);
             pair.Controls.Add(last,2,0);return pair;
         }
