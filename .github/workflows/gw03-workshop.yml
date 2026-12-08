@@ -5,6 +5,7 @@ on:
     paths:
       - 'dotnet/FilmGrain_GrainWorkshop*.cs'
       - 'dotnet/FilmGrain_NativeX264DigitalGrainCore.cs'
+      - 'dotnet/FilmGrain_Av1GrainTableSelectionCore.cs'
       - 'dotnet/FilmGrain_Preprocessing.cs'
       - 'dotnet/FilmGrain_SharedHdrPreprocessCore.cs'
       - 'dotnet/GrainWorkshop/**'
