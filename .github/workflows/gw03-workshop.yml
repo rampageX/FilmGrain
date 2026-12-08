@@ -4,6 +4,7 @@ on:
     branches: [test/grain-workshop-gw02]
     paths:
       - 'dotnet/FilmGrain_GrainWorkshop*.cs'
+      - 'dotnet/FilmGrain_NativeX264DigitalGrainCore.cs'
       - 'dotnet/GrainWorkshop/**'
       - 'dotnet/FilmGrain_Studio_NET_Preview.cs'
       - 'dotnet/build_NET_Preview.bat'
