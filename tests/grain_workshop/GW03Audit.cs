@@ -161,6 +161,51 @@ internal static class WorkshopAudit
         File.WriteAllText(Path.Combine(root,"output-path.txt"),output,new System.Text.UTF8Encoding(false));
         Console.WriteLine("PASS actual Native AV1 direct replacement, staged final verification, target/hash isolation, 50% strength");
     }
+    private static void ConfigureResize(Dictionary<string,string> s,string spatial)
+    {
+        s["FG_RESIZE_MODE"]=spatial=="resize-ewa"?"2x":"1/2";
+        s["FG_RESIZE_KEEP_ASPECT"]="true";
+        s["FG_RESIZE_ALGORITHM"]=spatial=="resize-lanczos"?"LANCZOS":spatial=="resize-ewa"?"EWA_SHARP":"EWA_SHARP_HQ";
+        s["FG_RESIZE_CROP_AFTER"]="false";
+    }
+    private static bool IsResizeFixture(string spatial)
+    {return spatial=="resize-lanczos"||spatial=="resize-ewa"||spatial=="resize-ewahq";}
+    private static void ResizePlanAudit(object info,Dictionary<string,string> s,Type bound,object model,object identity,string root)
+    {
+        var gw=app.GetType("FilmGrainStudioPreview.WorkshopSvtCore",true);
+        var resize=app.GetType("FilmGrainStudioPreview.ResizeCore",true);
+        var framing=app.GetType("FilmGrainStudioPreview.CinematicFrameCore",true);
+        var native=app.GetType("FilmGrainStudioPreview.NativeX264DigitalGrainCore",true);
+        foreach(string test in new[]{"resize-lanczos","resize-ewa","resize-ewahq"}){
+            var state=new Dictionary<string,string>(s);ConfigureResize(state,test);
+            Call(gw,"RequireAdmission",null,info,state);
+            var frame=Call(gw,"ProveFraming",null,info,state,"style-loop");
+            int w=test=="resize-ewa"?1280:320,h=test=="resize-ewa"?960:240;
+            Check((int)Field(frame,"ActiveWidth")==w&&(int)Field(frame,"ActiveHeight")==h,"Workshop resize final geometry "+test);
+            var fp=new object[]{info,state,null,null};
+            Check((bool)Call(framing,"TryBuild",null,fp),"shared frame plan");
+            var rp=new object[]{info,state,fp[2],null,null,false};
+            Check((bool)Call(resize,"TryBuild",null,rp),"shared Resize plan");
+            string prefix=(string)Call(native,"WorkshopSdrResizePrefix",null,Field(rp[3],"Prefix"),info);
+            Check(prefix.StartsWith("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,",StringComparison.Ordinal)&&
+                prefix.Contains("libplacebo=colorspace=bt709:range=tv:color_primaries=bt709:color_trc=bt709:w="+w+":h="+h)&&
+                prefix.EndsWith(",setsar=1,",StringComparison.Ordinal),"Workshop resize SDR graph "+test);
+        }
+        string restore=Path.Combine(root,"restore.fgsw.tbl");
+        Call(bound,"Create",null,restore,"restore",model,identity,identity,CancellationToken.None);
+        foreach(string test in new[]{"restore","source-crop","output-crop","bars","bad-algorithm"}){
+            var state=new Dictionary<string,string>(s);ConfigureResize(state,"resize-lanczos");
+            if(test=="restore")state["FG_AV1_GRAIN_TABLE"]=restore;
+            else if(test=="source-crop"){state["FG_CINEMATIC_FRAME"]="1";state["FG_FRAME_MODE"]="CROP";state["FG_CROP_MARGINS"]="16,24,32,40";}
+            else if(test=="output-crop"){state["FG_CINEMATIC_FRAME"]="1";state["FG_RESIZE_CROP_AFTER"]="true";}
+            else if(test=="bars"){state["FG_CINEMATIC_FRAME"]="1";state["FG_CINEMATIC_BARS"]="1";}
+            else state["FG_RESIZE_ALGORITHM"]="INVALID";
+            bool rejected=false;
+            try{Call(gw,"RequireAdmission",null,info,state);}catch(InvalidDataException){rejected=true;}
+            Check(rejected,"unproved Workshop resize admitted: "+test);
+        }
+        Console.WriteLine("PASS standalone Resize geometry/SDR graph for three algorithms, restore/combined/invalid rejection (no GPU execution)");
+    }
     private static void SvtRoute(string[] args)
     {
         string ff=args[2],grav=args[3],source=args[4],table=args[5],root=args[6],mode=args[7];
@@ -186,7 +231,9 @@ internal static class WorkshopAudit
         if(spatial=="crop"||spatial=="restore-crop"){
             s["FG_CINEMATIC_FRAME"]="1";s["FG_FRAME_MODE"]="CROP";s["FG_CROP_MARGINS"]="16,24,32,40";
             s["FG_NO_CROP"]="0";
-        }else if(spatial!="")throw new ArgumentException("unknown spatial fixture");
+        }else if(IsResizeFixture(spatial))ConfigureResize(s,spatial);
+        else if(spatial=="resize-plan"){ResizePlanAudit(info,s,bound,model,identity,root);return;}
+        else if(spatial!="")throw new ArgumentException("unknown spatial fixture");
         var prep=app.GetType("FilmGrainStudioPreview.NativeExecutionPreparationCore",true);
         Func<Dictionary<string,string>,object[]> parameters=state=>new object[]{root,source,info,state,null,false,null,null};
         if(spatial=="restore-crop"){
@@ -212,6 +259,11 @@ internal static class WorkshopAudit
                 Check(list.Contains("demux")&&list.Contains("passthrough"),"clean encoder lacks exact source clock");
                 Check(!list.Any(x=>x.Contains("pred-struct=1"))&&!list.Contains("-g"),"GOP changed");
                 if(spatial=="crop")Check(list.Any(x=>x.Contains("crop=w=592:h=416:x=16:y=24:exact=1")),"requested crop absent from actual encode graph");
+                if(IsResizeFixture(spatial)){
+                    int w=spatial=="resize-ewa"?1280:320,h=spatial=="resize-ewa"?960:240;
+                    Check(list.Contains("-init_hw_device")&&list.Any(x=>x.Contains("libplacebo=colorspace=")&&x.Contains(":w="+w+":h="+h)&&x.Contains("setsar=1")),
+                        "requested GPU Resize absent from actual encode graph");
+                }
             }
             if(list.Contains("--reference-clock"))apply=stage;
         }
