@@ -5,12 +5,17 @@ on:
     paths:
       - 'dotnet/FilmGrain_GrainWorkshop*.cs'
       - 'dotnet/FilmGrain_NativeX264DigitalGrainCore.cs'
+      - 'dotnet/FilmGrain_Preprocessing.cs'
+      - 'dotnet/FilmGrain_SharedHdrPreprocessCore.cs'
       - 'dotnet/GrainWorkshop/**'
       - 'dotnet/FilmGrain_Studio_NET_Preview.cs'
       - 'dotnet/build_NET_Preview.bat'
       - 'tests/grain_workshop/GW03*'
       - 'tests/grain_workshop/gw03*'
       - 'tests/grain_workshop/gw04_svt_route_check.py'
+      - 'tests/grain_workshop/Run_GW04B_Resize.ps1'
+      - 'tests/grain_workshop/gw04_model_oracle.py'
+      - 'tests/grain_workshop/gw04_reference_plan.py'
       - '.github/workflows/gw03-workshop.yml'
   workflow_dispatch:
 permissions:
@@ -130,6 +135,35 @@ jobs:
           Compress-Archive -LiteralPath $files -DestinationPath (Join-Path $dir ('FGS_GW03_UI_'+$suffix+'.zip'))
           Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'GW03Evidence\EXECUTABLES_SHA256.txt') -Destination $dir
           ('Commit='+$env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+      - name: Assemble standalone GPU Resize test overlay
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'GW04BResizeOverlay'
+          $dir=Join-Path $root 'GW04B_ResizeTest'
+          $deliver=Join-Path $env:RUNNER_TEMP 'GW04BResizeDelivery'
+          $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          [void](New-Item -ItemType Directory -Path $root,$dir,$deliver -Force)
+          Copy-Item -LiteralPath 'FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe' -Destination $root
+          Copy-Item -LiteralPath (Join-Path $out 'GW03Audit.exe') -Destination $dir
+          foreach($name in @('gw04_svt_route_check.py','gw04_model_oracle.py','gw04_reference_plan.py','Run_GW04B_Resize.ps1')){
+            Copy-Item -LiteralPath (Join-Path 'tests/grain_workshop' $name) -Destination $dir
+          }
+          $hashes=Join-Path $dir 'TEST_SHA256.txt'
+          foreach($file in (Get-ChildItem -LiteralPath $dir -File)){
+            ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash+'  '+$file.Name) | Add-Content -LiteralPath $hashes -Encoding ascii
+          }
+          $suffix=$env:GITHUB_SHA.Substring(0,12)+'_'+$env:GITHUB_RUN_ID
+          $zip=Join-Path $deliver ('FGS_GW04B_Resize_'+$suffix+'.zip')
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory($root,$zip)
+          @('Commit='+$env:GITHUB_SHA,'OverlaySHA256='+(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash) | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding ascii
+          Copy-Item -LiteralPath (Join-Path $out 'EXECUTABLES_SHA256.txt') -Destination $deliver
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_GW04B_Resize_${{ github.sha }}
+          path: ${{ runner.temp }}/GW04BResizeDelivery/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: FGS_GW03_UI_${{ github.sha }}
