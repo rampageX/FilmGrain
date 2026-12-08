@@ -412,6 +412,19 @@ internal static class WorkshopAudit
         Call(mainType,"ApplyWorkshopResource",main,first,resource,100);
         Check((bool)Field(main,"independentFiles")&&(string)Field(main,"selectedAv1GrainTable")==resource,"applied editor not isolated");
         Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","baked strength must not be applied twice");
+        using(var reopened=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",first,"zh-CN"},null)){
+            Call(formType,"ConfigureApply",reopened,info,"");
+            Call(mainType,"ConfigureWorkshopInitialTable",main,reopened);
+            Check((string)Field(reopened,"initialTable")==resource,"current editor table not transferred");
+            reopened.Show(main);
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            while((bool)Field(reopened,"busy")||Field(reopened,"table")==null){
+                Application.DoEvents();Thread.Sleep(10);
+                if(watch.Elapsed.TotalSeconds>10)throw new Exception("automatic current TBL import timed out");
+            }
+            Check((string)Field(reopened,"provenance")==resource&&((TrackBar)Field(reopened,"strength")).Value==100,"current table/strength not restored");
+            reopened.Close();
+        }
         var fresh=Activator.CreateInstance(config.GetType(),Instance,null,new object[]{root,Path.Combine(root,"FilmGrain_Config.ini")},null);
         Call(config.GetType(),"Load",fresh);
         Check((string)Call(config.GetType(),"Get",fresh,"AV1_GRAIN_STRENGTH")=="87","global strength changed");
@@ -560,23 +573,45 @@ internal static class WorkshopAudit
                     Check(target.Text==""&&targetTime.Text=="00:00:00"&&source.Text==initialTarget,"ramp changed analysis source");
                     ((Button)Field(form,"currentTarget")).PerformClick();
                     Check(target.Text==initialTarget&&targetTime.Text=="00:00:01.25"&&modelTime.Text=="0","return to current target failed");
-                    foreach(string name in new[]{"analyze","import","preview","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","viewMode","actualSize","targetRandom"})
+                    foreach(string name in new[]{"analyze","import","preview","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","compareView","grainView","originalView","actualSize","targetRandom","positionInfo"})
                     {
                         var ctrl=(Control)Field(form,name);
                         Check(ctrl.Width>0&&ctrl.Height>0&&ctrl.Visible,"missing control "+name);
                         Check(ctrl.Left>=-2&&ctrl.Top>=-2&&ctrl.Right<=ctrl.Parent.ClientSize.Width+3&&ctrl.Bottom<=ctrl.Parent.ClientSize.Height+3,"clipped "+name+" "+ctrl.Bounds);
                     }
-                    var viewMode=(ComboBox)Field(form,"viewMode");
+                    var compare=(Button)Field(form,"compareView");var onlyGrain=(Button)Field(form,"grainView");var onlyOriginal=(Button)Field(form,"originalView");
                     var clean=(PictureBox)Field(form,"clean");var grain=(PictureBox)Field(form,"grain");
-                    viewMode.SelectedIndex=1;form.PerformLayout();Application.DoEvents();
-                    Check(!clean.Visible&&grain.Visible&&grain.Width>0,"grain-only view");
-                    viewMode.SelectedIndex=2;form.PerformLayout();Application.DoEvents();
-                    Check(clean.Visible&&!grain.Visible&&clean.Width>0,"original-only view");
-                    viewMode.SelectedIndex=0;form.PerformLayout();Application.DoEvents();
-                    Check(clean.Visible&&grain.Visible&&clean.Width==grain.Width&&clean.Right<=grain.Left,"side-by-side view");
+                    var host=(Control)Field(form,"pictureHost");
+                    var tick=(Control)Field(form,"tick");var position=(Control)Field(form,"positionInfo");
+                    Check(tick.Parent==position.Parent,"grain position not on same row");
+                    Check(compare.Parent==onlyGrain.Parent&&compare.Parent==onlyOriginal.Parent,"view buttons not grouped");
+                    Check(Math.Abs(compare.Left+onlyOriginal.Right-compare.Parent.ClientSize.Width)<=4,"view buttons not centered");
+                    using(var a=new Bitmap(640,360))using(var b=new Bitmap(640,360)){
+                        clean.Image=new Bitmap(a);grain.Image=new Bitmap(b);
+                        foreach(var size in new[]{form.MinimumSize,new Size(1280,840),new Size(1120,760),form.MinimumSize}){
+                            form.Size=size;
+                            foreach(var button in new[]{onlyGrain,onlyOriginal,compare}){
+                                button.PerformClick();form.PerformLayout();form.Refresh();Application.DoEvents();
+                                Check(clean.Visible==(button!=onlyGrain)&&grain.Visible==(button!=onlyOriginal),"incorrect exclusive preview mode");
+                                Check(new[]{compare,onlyGrain,onlyOriginal}.Count(x=>x.AccessibleDescription=="已选择")==1,"preview selection not exclusive");
+                                if(button==compare)
+                                    Check(Math.Abs(clean.Width-grain.Width)<=1&&clean.Parent.Right<=grain.Parent.Left,"side-by-side view");
+                                else Check((button==onlyGrain?grain.Parent:clean.Parent).Width==host.ClientSize.Width,"single view does not fill host");
+                                foreach(string name in new[]{"save","apply","cancel","logs","close"}){
+                                    Control ctrl=(Control)Field(form,name);
+                                    Rectangle r=form.RectangleToClient(ctrl.RectangleToScreen(ctrl.ClientRectangle));
+                                    Check(ctrl.Visible&&r.Width>0&&r.Height>0&&form.ClientRectangle.Contains(r),"footer disappeared "+name+" "+r);
+                                }
+                            }
+                        }
+                    }
                     ((CheckBox)Field(form,"actualSize")).Checked=true;
                     Check(clean.SizeMode==PictureBoxSizeMode.CenterImage&&grain.SizeMode==PictureBoxSizeMode.CenterImage,"native pixel view");
                     ((CheckBox)Field(form,"actualSize")).Checked=false;
+                    typeof(Control).GetMethod("OnDoubleClick",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(grain,new object[]{EventArgs.Empty});
+                    Check(((CheckBox)Field(form,"actualSize")).Checked,"double-click did not toggle native pixels");
+                    typeof(Control).GetMethod("OnDoubleClick",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(grain,new object[]{EventArgs.Empty});
+                    Check(!((CheckBox)Field(form,"actualSize")).Checked,"double-click did not return to fit");
                     using(var bmp=new Bitmap(form.Width,form.Height))
                     {form.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));bmp.Save(Path.Combine(root,theme+".png"));}
                     form.Close();Application.DoEvents();
