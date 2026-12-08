@@ -161,7 +161,7 @@ namespace FilmGrainStudioPreview
         private bool updatingTargetTimeline;
         private readonly ThemeTrackBar strength=new ThemeTrackBar();
         private readonly ThemeLabel summary=new ThemeLabel(),strengthValue=new ThemeLabel(),status=new ThemeLabel(),positionInfo=new ThemeLabel(),modeInfo=new ThemeLabel();
-        private readonly ToolTip detailTip=new ToolTip();
+        private readonly ToolTip detailTip=new ThemeToolTip();
         private readonly WorkshopCoverageStrip coverage=new WorkshopCoverageStrip();
         private readonly WorkshopPicture clean=new WorkshopPicture(),grain=new WorkshopPicture();
         private Point pan,dragPoint;
@@ -220,7 +220,7 @@ namespace FilmGrainStudioPreview
             pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));pair.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,14));pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
             pair.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             Stretch(first);Stretch(last);first.Margin=new Padding(0,4,4,4);last.Margin=new Padding(4,4,0,4);pair.Controls.Add(first,0,0);
-            pair.Controls.Add(new ThemeLabel{Text="–",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Margin=Padding.Empty},1,0);
+            pair.Controls.Add(new ThemeLabel{Text="-",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Margin=Padding.Empty},1,0);
             pair.Controls.Add(last,2,0);return pair;
         }
         private FlowLayoutPanel Buttons(params Control[] items)
@@ -309,25 +309,40 @@ namespace FilmGrainStudioPreview
             }
             right.Controls.Add(viewHost,0,2);sizeViews();
             int timeTitleWidth=zh?76:100;
+            int timeFieldWidth=Math.Max(126,TextRenderer.MeasureText("88:88:88.8888888",Font).Width+12);
             var seek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty};
             seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,timeTitleWidth));
-            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,68));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,154));
-            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,32));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
+            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,timeFieldWidth));
+            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,0));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
             seek.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             seek.Controls.Add(LabelText(T("颗粒时间","Grain time")),0,0);coverage.Dock=DockStyle.Fill;seek.Controls.Add(coverage,1,0);
             Stretch(tick);tick.Text="0";seek.Controls.Add(tick,2,0);
-            positionInfo.AutoEllipsis=true;positionInfo.Dock=DockStyle.Fill;positionInfo.TextAlign=ContentAlignment.MiddleLeft;seek.Controls.Add(positionInfo,3,0);
+            positionInfo.AutoEllipsis=true;positionInfo.AutoSize=false;positionInfo.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+            positionInfo.Height=positionInfo.Font.Height+4;positionInfo.TextAlign=ContentAlignment.MiddleLeft;seek.Controls.Add(positionInfo,3,0);
+            // Reserve a measured single-line status width before allocating the
+            // remaining space to the seek strip. On tiny windows retain a usable rail.
+            Action sizeGrainStatus=delegate{
+                int wanted=TextRenderer.MeasureText(T("有效颗粒","Active grain")+" · 88:88:88.8888888 – 88:88:88.8888888",positionInfo.Font).Width+12;
+                int available=Math.Max(0,seek.ClientSize.Width-timeTitleWidth-timeFieldWidth-100-84);
+                int width=Math.Min(wanted,available);
+                if(seek.ColumnStyles[3].Width!=width)seek.ColumnStyles[3].Width=width;
+                positionInfo.Height=positionInfo.Font.Height+4;
+            };
+            seek.SizeChanged+=delegate{sizeGrainStatus();};positionInfo.FontChanged+=delegate{sizeGrainStatus();};
             random.Text=T("随机有效点","Random");Stretch(random);seek.Controls.Add(random,4,0);
-            right.Controls.Add(seek,0,1);
+            right.Controls.Add(seek,0,1);sizeGrainStatus();
             var targetRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
-            targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,74));
-            target.ReadOnly=true;target.Text=currentInput;Stretch(target);targetRow.Controls.Add(target,0,0);
+            targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            for(int i=0;i<3;i++)targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));
+            targetRow.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            target.ReadOnly=true;target.AutoSize=false;target.Text=currentInput;Stretch(target);targetRow.Controls.Add(target,0,0);
             currentTarget.Text=T("当前输入","Current input");chooseTarget.Text=T("其它视频…","Other video...");clearTarget.Text=T("中性底图","Ramp");
-            Stretch(currentTarget);Stretch(chooseTarget);Stretch(clearTarget);targetRow.Controls.Add(currentTarget,1,0);targetRow.Controls.Add(chooseTarget,2,0);targetRow.Controls.Add(clearTarget,3,0);
+            foreach(var button in new[]{currentTarget,chooseTarget,clearTarget}){button.AutoSize=false;Stretch(button);}
+            targetRow.Controls.Add(currentTarget,1,0);targetRow.Controls.Add(chooseTarget,2,0);targetRow.Controls.Add(clearTarget,3,0);
             right.Controls.Add(targetRow,0,3);
             var targetSeek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
             targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,timeTitleWidth));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,154));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
+            targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,timeFieldWidth));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
             targetSeek.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             targetSeek.Controls.Add(LabelText(T("画面时间","Frame time")),0,0);targetTimeline.Dock=DockStyle.Fill;targetSeek.Controls.Add(targetTimeline,1,0);
             targetTime.Text="0";Stretch(targetTime);targetSeek.Controls.Add(targetTime,2,0);
@@ -351,10 +366,6 @@ namespace FilmGrainStudioPreview
             stat.Controls.Add(status,0,0);stat.Controls.Add(progress,1,0);layout.Controls.Add(stat,0,2);
             status.TextChanged+=delegate{detailTip.SetToolTip(status,status.Text);};
             positionInfo.TextChanged+=delegate{detailTip.SetToolTip(positionInfo,positionInfo.Text);};
-            source.TextChanged+=delegate{detailTip.SetToolTip(source,source.Text);};
-            target.TextChanged+=delegate{detailTip.SetToolTip(target,target.Text);};
-            summary.TextChanged+=delegate{detailTip.SetToolTip(summary,string.IsNullOrEmpty(provenance)?summary.Text:provenance+"\r\n\r\n"+summary.Text);};
-            detailTip.SetToolTip(source,source.Text);detailTip.SetToolTip(target,target.Text);detailTip.SetToolTip(summary,summary.Text);
             save.Text=T("保存至颗粒图库…","Save grain table...");cancel.Text=T("取消任务","Cancel task");close.Text=T("关闭","Close");logs.Text=T("任务日志","Task log");
             apply.Text=T("应用到当前任务","Apply to current task");
             // Fixed footer cells, outside the image layout; never participate in its reflow.
@@ -591,7 +602,6 @@ namespace FilmGrainStudioPreview
                 info.Width+"x"+info.Height+" · "+info.PixelFormat+" · "+(info.IsHdr?info.ColorTransfer:"SDR")+" · "+info.ColorRange;
             summary.Text=Path.GetFileName(origin)+"\r\n"+signal+"\r\n"+T("有效 / 禁用 / 空洞：","Active / disabled / gaps: ")+active+" / "+disabled+" / "+gaps+
                 "\r\n"+T("覆盖：","Coverage: ")+WorkshopCore.Seconds(first)+" – "+(last==ulong.MaxValue?"∞":WorkshopCore.Seconds(last))+" s";
-            detailTip.SetToolTip(summary,provenance+"\r\n\r\n"+summary.Text);
             if(active>0)RandomPosition();else tick.Text=ClockText(first);
             UpdatePosition();UpdateState();
         }
