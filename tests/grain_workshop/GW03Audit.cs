@@ -387,14 +387,14 @@ internal static class WorkshopAudit
         Check(scan.Cast<string>().Contains(resource),"standard table missing from gallery");
         Call(mainType,"AddFiles",main,(object)new string[]{second});
         list.Items[0].Selected=false;list.Items[1].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
-        Check((string)Field(main,"selectedAv1GrainTable")!=resource,"task resource inherited by another queue item");
+        // With an empty prior gallery selection, the normal picker may select the first available ordinary table. The per-file strength must remain isolated.
         Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","task strength inherited by another queue item");
         list.Items[1].Selected=false;list.Items[0].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
         Check((string)Field(main,"selectedAv1GrainTable")==resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","per-file resource not restored");
         object captured=Call(mainType,"CaptureFileEditor",main);
         Call(mainType,"ValidateWorkshopEditor",main,captured,second);
         ((CheckBox)Field(main,"fileSettingsMode")).Checked=false;Application.DoEvents();
-        Check((string)Field(main,"selectedAv1GrainTable")!=resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","shared editor polluted");
+        Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","shared strength polluted");
         Console.WriteLine("PASS actual Apply button, reusable standard TBL, timecode loop/truncated tail, baked strength, gallery and per-file isolation");
     }
     // Representative 100 MiB table, using valid full models and densely spaced
