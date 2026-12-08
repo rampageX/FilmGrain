@@ -65,13 +65,73 @@ namespace FilmGrainStudioPreview
                 int x=X(position);e.Graphics.FillEllipse(cursor,x-5,y-2,10,10);
             }
         }
+        private void DragTo(int x)
+        {
+            if(limit==0)return;
+            decimal f=(decimal)Math.Max(0,Math.Min(Math.Max(1,Width-16),x-8))/Math.Max(1,Width-16);
+            Mark((ulong)decimal.Floor(f*(limit-1)));
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if(e.Button==MouseButtons.Left&&limit>0){Capture=true;DragTo(e.X);}
+        }
+        protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);if(Capture)DragTo(e.X);}
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if(e.Button!=MouseButtons.Left||limit==0)return;
-            decimal f=(decimal)Math.Max(0,Math.Min(Math.Max(1,Width-16),e.X-8))/Math.Max(1,Width-16);
-            ulong tick=(ulong)decimal.Floor(f*(limit-1));
-            Mark(tick);if(Seeked!=null)Seeked(tick);
+            if(e.Button!=MouseButtons.Left||limit==0||!Capture)return;
+            DragTo(e.X);Capture=false;if(Seeked!=null)Seeked(position);
+        }
+    }
+
+    // Only UI compositing: both images are already rendered by the GPU core.
+    internal sealed class WorkshopPicture : PictureBox
+    {
+        internal Point Pan;
+        internal Image Alternate;
+        internal double Wipe=0.5;
+        internal bool WipeMode;
+        internal WorkshopPicture(){DoubleBuffered=true;ResizeRedraw=true;BackColor=Color.Black;}
+        internal Rectangle ImageBounds()
+        {
+            if(Image==null||Width<=0||Height<=0)return Rectangle.Empty;
+            int w=Image.Width,h=Image.Height;
+            if(SizeMode!=PictureBoxSizeMode.CenterImage){
+                double scale=Math.Min((double)Width/w,(double)Height/h);
+                w=Math.Max(1,(int)Math.Round(w*scale));h=Math.Max(1,(int)Math.Round(h*scale));
+            }
+            return new Rectangle((Width-w)/2+(SizeMode==PictureBoxSizeMode.CenterImage?Pan.X:0),
+                (Height-h)/2+(SizeMode==PictureBoxSizeMode.CenterImage?Pan.Y:0),w,h);
+        }
+        internal Rectangle VisibleImage(){return Rectangle.Intersect(ClientRectangle,ImageBounds());}
+        internal int WipeX(){Rectangle r=VisibleImage();return r.Left+(int)Math.Round(r.Width*Wipe);}
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Color.Black);
+            Rectangle bounds=ImageBounds(),visible=VisibleImage();
+            if(Image==null||visible.Width<=0||visible.Height<=0)return;
+            e.Graphics.InterpolationMode=SizeMode==PictureBoxSizeMode.CenterImage?
+                System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor:System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            if(SizeMode==PictureBoxSizeMode.CenterImage)e.Graphics.DrawImageUnscaled(Image,bounds.Location);
+            else e.Graphics.DrawImage(Image,bounds);
+            if(!WipeMode||Alternate==null)return;
+            int x=WipeX();
+            var state=e.Graphics.Save();
+            e.Graphics.SetClip(new Rectangle(visible.Left,visible.Top,Math.Max(0,x-visible.Left),visible.Height));
+            if(SizeMode==PictureBoxSizeMode.CenterImage)e.Graphics.DrawImageUnscaled(Alternate,bounds.Location);
+            else e.Graphics.DrawImage(Alternate,bounds);
+            e.Graphics.Restore(state);
+            using(var dark=new Pen(Color.FromArgb(200,0,0,0),3))
+            using(var light=new Pen(Color.White,1)){
+                e.Graphics.DrawLine(dark,x,visible.Top,x,visible.Bottom-1);
+                e.Graphics.DrawLine(light,x,visible.Top,x,visible.Bottom-1);
+                int y=visible.Top+visible.Height/2;
+                using(var brush=new SolidBrush(Color.FromArgb(220,24,24,24)))e.Graphics.FillEllipse(brush,x-10,y-10,20,20);
+                e.Graphics.DrawEllipse(light,x-10,y-10,20,20);
+                e.Graphics.DrawLines(light,new[]{new Point(x-3,y-4),new Point(x-7,y),new Point(x-3,y+4)});
+                e.Graphics.DrawLines(light,new[]{new Point(x+3,y-4),new Point(x+7,y),new Point(x+3,y+4)});
+            }
         }
     }
 
@@ -87,7 +147,7 @@ namespace FilmGrainStudioPreview
             chooseTarget=new ThemeButton(),currentTarget=new ThemeButton(),clearTarget=new ThemeButton(),preview=new ThemeButton(),save=new ThemeButton(),apply=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
         private readonly ThemeCheckBox scenes=new ThemeCheckBox(),optimized=new ThemeCheckBox(),actualSize=new ThemeCheckBox();
         private readonly ThemeComboBox mode=new ThemeComboBox();
-        private readonly ThemeButton compareView=new ThemeButton(),grainView=new ThemeButton(),originalView=new ThemeButton();
+        private readonly ThemeButton compareView=new ThemeButton(),grainView=new ThemeButton(),originalView=new ThemeButton(),slideView=new ThemeButton();
         private int viewMode;
         private string initialTable="";
         private int initialStrength=100;
@@ -102,7 +162,10 @@ namespace FilmGrainStudioPreview
         private readonly ThemeTrackBar strength=new ThemeTrackBar();
         private readonly ThemeLabel summary=new ThemeLabel(),strengthValue=new ThemeLabel(),status=new ThemeLabel(),positionInfo=new ThemeLabel(),modeInfo=new ThemeLabel();
         private readonly WorkshopCoverageStrip coverage=new WorkshopCoverageStrip();
-        private readonly PictureBox clean=new PictureBox(),grain=new PictureBox();
+        private readonly WorkshopPicture clean=new WorkshopPicture(),grain=new WorkshopPicture();
+        private Point pan,dragPoint;
+        private bool draggingPan,draggingWipe;
+        private double wipe=0.5;
         private readonly ProgressBar progress=new ProgressBar();
         private readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
         private readonly StringBuilder logText=new StringBuilder();
@@ -205,7 +268,7 @@ namespace FilmGrainStudioPreview
             var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             right.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            for(int i=1;i<8;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,(i==1||i==5)?24:33));
+            for(int i=1;i<8;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,i==7?56:(i==1||i==5)?24:33));
             layout.Controls.Add(right,1,0);
             cleanLabel=LabelText(T("原图","Original"));grainLabel=LabelText(T("颗粒","Grain"));
             cleanPane=PicturePane(clean,cleanLabel);grainPane=PicturePane(grain,grainLabel);
@@ -214,12 +277,12 @@ namespace FilmGrainStudioPreview
             pictureHost.Resize+=delegate{LayoutPictures();};
             right.Controls.Add(pictureHost,0,0);
             right.Controls.Add(coverage,0,1);coverage.Dock=DockStyle.Fill;
-            var views=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
+            var views=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
             views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            for(int i=0;i<3;i++)views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));
+            for(int i=0;i<4;i++)views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90));
             views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            compareView.Text=T("并排对比","Compare");grainView.Text=T("仅颗粒","Grain");originalView.Text=T("仅原图","Original");
-            ThemeButton[] buttons={compareView,grainView,originalView};
+            compareView.Text=T("并排对比","Compare");grainView.Text=T("仅颗粒","Grain");originalView.Text=T("仅原图","Original");slideView.Text="Slide";
+            ThemeButton[] buttons={compareView,grainView,originalView,slideView};
             for(int i=0;i<buttons.Length;i++){
                 int index=i;var button=buttons[i];Stretch(button);button.Margin=new Padding(3,2,3,2);
                 button.Click+=delegate{viewMode=index;SetViewMode();};views.Controls.Add(button,i+1,0);
@@ -247,6 +310,7 @@ namespace FilmGrainStudioPreview
             var slider=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty};
             slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,84));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,50));
             slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,66));
+            slider.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             strength.Minimum=1;strength.Maximum=100;strength.Value=100;strength.TickFrequency=10;strength.AutoSize=false;Stretch(strength);
             strengthValue.Text="100%";strengthValue.Dock=DockStyle.Fill;strengthValue.TextAlign=ContentAlignment.MiddleLeft;
             slider.Controls.Add(LabelText(T("颗粒强度","Strength")),0,0);slider.Controls.Add(strength,1,0);slider.Controls.Add(strengthValue,2,0);
@@ -277,9 +341,13 @@ namespace FilmGrainStudioPreview
             targetRandom.Click+=delegate{if(targetTimeline.Duration>0){targetTimeline.Position=targetTimeline.Duration*rng.NextDouble();QueuePreview();}};
             chooseTarget.Click+=delegate{ChooseTarget();};currentTarget.Click+=delegate{SelectTarget(currentInput,currentTargetStart);};clearTarget.Click+=delegate{SelectTarget("",0);};
             targetTime.TextChanged+=delegate{SyncTargetTimeline();};strength.ValueChanged+=delegate{strengthValue.Text=strength.Value+"%";QueuePreview();};
-            actualSize.CheckedChanged+=delegate{clean.SizeMode=grain.SizeMode=actualSize.Checked?PictureBoxSizeMode.CenterImage:PictureBoxSizeMode.Zoom;};
+            actualSize.CheckedChanged+=delegate{clean.SizeMode=grain.SizeMode=actualSize.Checked?PictureBoxSizeMode.CenterImage:PictureBoxSizeMode.Zoom;if(!actualSize.Checked)pan=Point.Empty;SyncPictures();};
             Shown+=delegate{SetViewMode();if(initialTable.Length>0){strength.Value=initialStrength;LoadTable(initialTable);}};
-            foreach(var pic in new[]{clean,grain})pic.DoubleClick+=delegate{actualSize.Checked=!actualSize.Checked;};
+            foreach(var pic in new[]{clean,grain}){
+                pic.DoubleClick+=delegate{actualSize.Checked=!actualSize.Checked;};
+                pic.MouseDown+=PictureMouseDown;pic.MouseMove+=PictureMouseMove;pic.MouseUp+=PictureMouseUp;
+                pic.MouseCaptureChanged+=delegate{if(!pic.Capture){draggingPan=draggingWipe=false;}};
+            }
             previewDelay.Interval=180;previewDelay.Tick+=delegate{previewDelay.Stop();if(!busy&&!closing)Render();};
             preview.Click+=delegate{Render();};save.Click+=delegate{Save(false);};apply.Click+=delegate{Save(true);};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
             timer.Interval=150;timer.Tick+=delegate{lock(logText){if(busy&&cancellation!=null&&!cancellation.IsCancellationRequested&&!string.IsNullOrEmpty(newest))status.Text=newest;}};
@@ -359,13 +427,16 @@ namespace FilmGrainStudioPreview
             try{
                 cleanPane.Bounds=new Rectangle(0,0,viewMode==0?half:w,h);
                 grainPane.Bounds=new Rectangle(viewMode==0?half:0,0,viewMode==0?w-half:w,h);
-                cleanPane.Visible=viewMode!=1;grainPane.Visible=viewMode!=2;
-            }finally{pictureHost.ResumeLayout(false);}
+                cleanPane.Visible=viewMode==0||viewMode==2;grainPane.Visible=viewMode!=2;
+            }finally{pictureHost.ResumeLayout(true);}
+            SyncPictures();
         }
         private void SetViewMode()
         {
+            grainLabel.Text=viewMode==3?T("原图 / 颗粒","Original / Grain"):T("颗粒","Grain");
+            grain.WipeMode=viewMode==3;
             LayoutPictures();
-            ThemeButton[] buttons={compareView,grainView,originalView};
+            ThemeButton[] buttons={compareView,grainView,originalView,slideView};
             for(int i=0;i<buttons.Length;i++){
                 bool selected=i==viewMode;
                 buttons[i].UseVisualStyleBackColor=false;
@@ -374,6 +445,56 @@ namespace FilmGrainStudioPreview
                 buttons[i].AccessibleDescription=selected?T("已选择","Selected"):"";
                 buttons[i].Invalidate();
             }
+        }
+        private void SyncPictures()
+        {
+            if(cleanPane==null||grainPane==null)return;
+            Image image=grain.Image??clean.Image;
+            if(!actualSize.Checked||image==null)pan=Point.Empty;
+            else{
+                int w=viewMode==0?Math.Min(clean.Width,grain.Width):viewMode==2?clean.Width:grain.Width;
+                int h=viewMode==0?Math.Min(clean.Height,grain.Height):viewMode==2?clean.Height:grain.Height;
+                int mx=Math.Max(0,(image.Width-w)/2),my=Math.Max(0,(image.Height-h)/2);
+                pan=new Point(Math.Max(-mx,Math.Min(mx,pan.X)),Math.Max(-my,Math.Min(my,pan.Y)));
+            }
+            clean.Pan=grain.Pan=pan;grain.Alternate=clean.Image;grain.Wipe=wipe;
+            clean.Cursor=actualSize.Checked?Cursors.SizeAll:Cursors.Default;
+            grain.Cursor=viewMode==3?Cursors.SizeWE:clean.Cursor;
+            clean.Invalidate();grain.Invalidate();
+        }
+        private void MoveWipe(WorkshopPicture pic,int x)
+        {
+            Rectangle visible=pic.VisibleImage();
+            if(visible.Width<=0)return;
+            wipe=Math.Max(0,Math.Min(1,(double)(x-visible.Left)/visible.Width));
+            grain.Wipe=wipe;grain.Invalidate();
+        }
+        private void PictureMouseDown(object sender,MouseEventArgs e)
+        {
+            var pic=(WorkshopPicture)sender;
+            if(pic.Image==null||(e.Button!=MouseButtons.Left&&e.Button!=MouseButtons.Middle))return;
+            bool slide=pic==grain&&viewMode==3;
+            draggingWipe=slide&&e.Button==MouseButtons.Left&&
+                (!actualSize.Checked||Math.Abs(e.X-pic.WipeX())<=14)&& (ModifierKeys&Keys.Shift)==0;
+            draggingPan=!draggingWipe&&actualSize.Checked;
+            if(!draggingWipe&&!draggingPan)return;
+            dragPoint=e.Location;pic.Capture=true;
+            if(draggingWipe)MoveWipe(pic,e.X);
+        }
+        private void PictureMouseMove(object sender,MouseEventArgs e)
+        {
+            var pic=(WorkshopPicture)sender;
+            if(!pic.Capture)return;
+            if(draggingWipe)MoveWipe(pic,e.X);
+            else if(draggingPan){
+                pan=new Point(pan.X+e.X-dragPoint.X,pan.Y+e.Y-dragPoint.Y);dragPoint=e.Location;SyncPictures();
+            }
+        }
+        private void PictureMouseUp(object sender,MouseEventArgs e)
+        {
+            var pic=(WorkshopPicture)sender;
+            if(pic.Capture){PictureMouseMove(sender,e);pic.Capture=false;}
+            draggingPan=draggingWipe=false;
         }
         private void SetTargetDuration(MediaProbeInfo info)
         {
@@ -401,6 +522,7 @@ namespace FilmGrainStudioPreview
         }
         private void ClearPictures()
         {
+            grain.Alternate=null;
             foreach(var p in new[]{clean,grain}){Image old=p.Image;p.Image=null;if(old!=null)old.Dispose();}
         }
         private void SetModel(GrainTable value,MediaProbeInfo info,string origin)
@@ -456,7 +578,7 @@ namespace FilmGrainStudioPreview
             length.Enabled=ready&&has&&mode.SelectedIndex!=0;
             currentTarget.Enabled=ready&&File.Exists(currentInput);
             targetTime.Enabled=ready&&target.Text.Length>0;targetTimeline.Enabled=targetRandom.Enabled=ready&&has&&target.Text.Length>0&&targetTimeline.Duration>0;
-            compareView.Enabled=grainView.Enabled=originalView.Enabled=true;
+            compareView.Enabled=grainView.Enabled=originalView.Enabled=slideView.Enabled=true;
             cancel.Enabled=busy;progress.Visible=busy;progress.MarqueeAnimationSpeed=busy?30:0;
             modeInfo.Text=mode.SelectedIndex==0?T("保留原始时间轴，不填补空洞。","Preserve source clock; do not fill gaps."):
                 mode.SelectedIndex==1?T("循环指定范围，保留内部空洞。","Repeat the explicit window, preserving gaps."):
@@ -534,7 +656,7 @@ namespace FilmGrainStudioPreview
                     try{
                         WorkshopCore.PreviewGpu(root,ffmpeg,gpuCache,model,value,percent,info,p,targetTick,work,token,log);
                         byte[] a=File.ReadAllBytes(Path.Combine(work,"clean.bmp")),b=File.ReadAllBytes(Path.Combine(work,"grain.bmp"));
-                        return delegate{ClearPictures();clean.Image=DecodeBitmap(a);grain.Image=DecodeBitmap(b);
+                        return delegate{ClearPictures();clean.Image=DecodeBitmap(a);grain.Image=DecodeBitmap(b);SyncPictures();
                             SetTargetDuration(p.Length==0?null:gpuCache.Info);UpdateState();
                             status.Text=T("GPU · 原始像素 · HDR 仅显示时映射","GPU · Native pixels · HDR display mapping only");};
                     }finally{WorkshopCore.Clean(work);}
