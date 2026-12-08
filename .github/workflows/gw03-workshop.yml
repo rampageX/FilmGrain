@@ -4,6 +4,7 @@ on:
     branches: [test/grain-workshop-gw02]
     paths:
       - 'dotnet/FilmGrain_GrainWorkshop*.cs'
+      - 'experiments/GpuSingleFrame/**'
       - 'dotnet/FilmGrain_NativeX264DigitalGrainCore.cs'
       - 'dotnet/FilmGrain_Av1GrainTableSelectionCore.cs'
       - 'dotnet/FilmGrain_Preprocessing.cs'
@@ -106,6 +107,33 @@ jobs:
             & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
             if($LASTEXITCODE -ne 0){throw ('Existing UI regression failed: '+$name)}
           }
+      - name: Set up native GPU preview build
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libplacebo
+      - name: Build existing native GPU preview and timeline tests
+        shell: msys2 {0}
+        run: bash experiments/GpuSingleFrame/build_ucrt64.sh
+      - name: Verify Workshop GPU comparison output
+        shell: powershell
+        env:
+          FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PATH=(Join-Path $env:FGS_MSYS2_ROOT 'ucrt64\bin')+[IO.Path]::PathSeparator+$env:PATH
+          $out=Join-Path $env:RUNNER_TEMP 'GW03Evidence'
+          $exe=Join-Path $env:GITHUB_WORKSPACE 'experiments\GpuSingleFrame\fgs_gpu_preview.exe'
+          python tests/grain_workshop/gw03_gpu_pair_check.py $exe (Join-Path $out 'gpu-pair') 2>&1 | Tee-Object -FilePath (Join-Path $out 'gpu-pair.log')
+          if($LASTEXITCODE -ne 0){throw 'Workshop GPU render failed'}
+          ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash+'  GpuAdvancedPreview/fgs_gpu_preview.exe') | Add-Content -LiteralPath (Join-Path $out 'EXECUTABLES_SHA256.txt') -Encoding ascii
       - name: Assemble experimental overlay and source
         shell: powershell
         run: |
@@ -116,6 +144,9 @@ jobs:
           $tools=Join-Path $overlay 'GrainWorkshop_TestTools'
           [void](New-Item -ItemType Directory -Path $deliver,$overlay,$tools -Force)
           Copy-Item -LiteralPath 'FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe' -Destination $overlay
+          $gpu=Join-Path $overlay 'GpuAdvancedPreview'
+          [void](New-Item -ItemType Directory -Path $gpu -Force)
+          Copy-Item -LiteralPath 'experiments/GpuSingleFrame/fgs_gpu_preview.exe' -Destination $gpu
           $gw01=Join-Path $env:RUNNER_TEMP 'GW01'
           foreach($name in @('SvtFgEssential.exe','SvtScdEssential.exe','SHA256SUMS.txt','source-commit.txt','toolchain.txt','options.txt','license-inventory.txt','licenses')){
             Copy-Item -LiteralPath (Join-Path $gw01 $name) -Destination $tools -Recurse
@@ -140,7 +171,11 @@ jobs:
           [void](New-Item -ItemType Directory -Path $dir -Force)
           $suffix=$env:GITHUB_SHA.Substring(0,12)+'_'+$env:GITHUB_RUN_ID
           $files=@((Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe'),(Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio_Compact.exe'))
-          Compress-Archive -LiteralPath $files -DestinationPath (Join-Path $dir ('FGS_GW03_UI_'+$suffix+'.zip'))
+          $gpu=Join-Path $dir 'GpuAdvancedPreview'
+          [void](New-Item -ItemType Directory -Path $gpu -Force)
+          Copy-Item -LiteralPath 'experiments/GpuSingleFrame/fgs_gpu_preview.exe' -Destination $gpu
+          Compress-Archive -LiteralPath ($files+@($gpu)) -DestinationPath (Join-Path $dir ('FGS_GW03_UI_'+$suffix+'.zip'))
+          Remove-Item -LiteralPath $gpu -Recurse -Force
           Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'GW03Evidence\EXECUTABLES_SHA256.txt') -Destination $dir
           ('Commit='+$env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
       - name: Assemble standalone GPU Resize test overlay
