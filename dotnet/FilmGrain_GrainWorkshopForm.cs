@@ -148,7 +148,7 @@ namespace FilmGrainStudioPreview
         private readonly ThemeCheckBox scenes=new ThemeCheckBox(),optimized=new ThemeCheckBox(),actualSize=new ThemeCheckBox();
         private readonly ThemeComboBox mode=new ThemeComboBox();
         private readonly ThemeButton compareView=new ThemeButton(),grainView=new ThemeButton(),originalView=new ThemeButton(),slideView=new ThemeButton();
-        private int viewMode;
+        private int viewMode=3;
         private string initialTable="";
         private int initialStrength=100;
         private readonly ThemeButton targetRandom=new ThemeButton();
@@ -160,7 +160,7 @@ namespace FilmGrainStudioPreview
         private ThemeLabel cleanLabel,grainLabel;
         private bool updatingTargetTimeline;
         private readonly ThemeTrackBar strength=new ThemeTrackBar();
-        private readonly ThemeLabel summary=new ThemeLabel(),strengthValue=new ThemeLabel(),status=new ThemeLabel(),positionInfo=new ThemeLabel(),modeInfo=new ThemeLabel();
+        private readonly ThemeLabel summaryName=new ThemeLabel(),summary=new ThemeLabel(),strengthValue=new ThemeLabel(),status=new ThemeLabel(),positionInfo=new ThemeLabel(),modeInfo=new ThemeLabel();
         private readonly ToolTip detailTip=new ThemeToolTip();
         private readonly WorkshopCoverageStrip coverage=new WorkshopCoverageStrip();
         private readonly WorkshopPicture clean=new WorkshopPicture(),grain=new WorkshopPicture();
@@ -283,7 +283,26 @@ namespace FilmGrainStudioPreview
             Row(left,5,T("选段范围","Loop range"),RangeFields(loopStart,loopEnd));
             Row(left,6,T("目标时长","Duration"),length);
             modeInfo.TextAlign=ContentAlignment.MiddleLeft;modeInfo.AutoEllipsis=true;Full(left,7,modeInfo);
-            summary.TextAlign=ContentAlignment.TopLeft;summary.Text=T("提取或导入 TBL。结束留空表示到 EOF。","Extract or import TBL. Blank extraction end means EOF.");Full(left,8,summary);
+            var infoPanel=new Panel{Dock=DockStyle.Fill,Margin=new Padding(4)};
+            summaryName.Dock=DockStyle.Top;summaryName.AutoSize=false;summaryName.TextAlign=ContentAlignment.TopLeft;
+            summaryName.UseMnemonic=false;summaryName.Height=0;
+            summary.Dock=DockStyle.Fill;summary.TextAlign=ContentAlignment.TopLeft;summary.UseMnemonic=false;
+            // Shared light-theme muted color maps to UiTheme.Muted in dark mode.
+            summary.ForeColor=Color.FromArgb(100,107,116);
+            summary.Text=T("提取或导入 TBL。结束留空表示到 EOF。","Extract or import TBL. Blank extraction end means EOF.");
+            infoPanel.Controls.Add(summary);infoPanel.Controls.Add(summaryName);
+            Action layoutInfo=delegate{
+                bool hasName=!string.IsNullOrEmpty(summaryName.Text);
+                int height=hasName?TextRenderer.MeasureText(summaryName.Text,summaryName.Font,
+                    new Size(Math.Max(1,infoPanel.ClientSize.Width),int.MaxValue),
+                    TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height:0;
+                summaryName.Height=height;
+                summary.Padding=new Padding(0,hasName?summary.Font.Height:0,0,0);
+            };
+            infoPanel.SizeChanged+=delegate{layoutInfo();};
+            summaryName.TextChanged+=delegate{layoutInfo();};
+            summaryName.FontChanged+=delegate{layoutInfo();};
+            Full(left,8,infoPanel);layoutInfo();
 
             var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Margin=new Padding(0,0,14,0),GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -594,7 +613,7 @@ namespace FilmGrainStudioPreview
         private void SetModel(GrainTable value,MediaProbeInfo info,string origin)
         {
             table=value;media=info;provenance=origin;ClearPictures();
-            if(table==null){horizon=0;coverage.SetTable(null,0);tick.Text="0";summary.Text=T("尚无颗粒表。","No table loaded.");UpdateState();return;}
+            if(table==null){horizon=0;coverage.SetTable(null,0);tick.Text="0";summaryName.Text="";summary.Text=T("尚无颗粒表。","No table loaded.");UpdateState();return;}
             var list=table.Events;ulong first=0,last=0;int active=0,disabled=0,gaps=0;bool seen=false;
             foreach(GrainEvent e in list)
             {
@@ -607,7 +626,8 @@ namespace FilmGrainStudioPreview
             coverage.SetTable(table,horizon);loopStart.Text=ClockText(first);loopEnd.Text=ClockText(last==ulong.MaxValue?horizon:last);
             string signal=info==null?T("导入表：信号、尺寸未知；中性预览按 SDR BT.709 1920×1080","Imported: signal/size unknown; SDR BT.709 1920x1080 ramp"):
                 info.Width+"x"+info.Height+" · "+info.PixelFormat+" · "+(info.IsHdr?info.ColorTransfer:"SDR")+" · "+info.ColorRange;
-            summary.Text=Path.GetFileName(origin)+"\r\n"+signal+"\r\n"+T("有效 / 禁用 / 空洞：","Active / disabled / gaps: ")+active+" / "+disabled+" / "+gaps+
+            summaryName.Text=Path.GetFileName(origin);
+            summary.Text=signal+"\r\n"+T("有效 / 禁用 / 空洞：","Active / disabled / gaps: ")+active+" / "+disabled+" / "+gaps+
                 "\r\n"+T("覆盖：","Coverage: ")+WorkshopCore.Seconds(first)+" – "+(last==ulong.MaxValue?"∞":WorkshopCore.Seconds(last))+" s";
             if(active>0)RandomPosition();else tick.Text=ClockText(first);
             UpdatePosition();UpdateState();
