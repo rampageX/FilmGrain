@@ -1,0 +1,192 @@
+name: Grain Workshop analyzer distribution audit
+on:
+  push:
+    branches: [test/grain-workshop-gw02]
+    paths: ['.github/workflows/grain-analyzer-distribution.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prototype:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: nekotrix/SVT-AV1-Essential
+          ref: 2a341eb3ac218bfabbf20dc8e5a80ce20370c76c
+          path: upstream
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: GW01-minimal-47656077711-1
+          run-id: 47656077711
+          github-token: ${{ github.token }}
+          path: original
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-binutils
+            git
+      - name: Configure and build standalone tools
+        run: |
+          set -euo pipefail
+          mkdir -p result/licenses
+          git -C upstream rev-parse HEAD | tee result/source-commit.txt
+          test "$(cat result/source-commit.txt)" = 2a341eb3ac218bfabbf20dc8e5a80ce20370c76c
+          pacman -Q > result/packages.txt
+          for p in gcc binutils crt winpthreads headers cc-libs libgcc libwinpthread cmake ninja nasm; do
+            pacman -Qi "mingw-w64-ucrt-x86_64-$p" >> result/runtime-package-info.txt 2>&1 || true
+          done
+          for name in SvtFgEssential SvtScdEssential; do
+            test -f "original/$name.exe"
+          done
+          (cd original && sha256sum -c SHA256SUMS.txt) | tee result/original-hash-check.txt
+          cp original/packages.txt result/original-packages.txt
+          cp original/toolchain.txt result/original-toolchain.txt
+          diff -u result/original-packages.txt result/packages.txt > result/package-difference.txt || true
+          git -C upstream archive --format=tar.gz --prefix=SVT-AV1-Essential-2a341eb3/ -o "$(cygpath -m "$PWD/result/SVT-AV1-Essential-2a341eb3-source.tar.gz")" HEAD
+          { gcc --version; cmake --version; ninja --version; nasm -v; objdump --version; } > result/toolchain.txt
+          cmake -S upstream -B build-gw01 -G Ninja "-DCMAKE_OUTPUT_DIRECTORY=$(cygpath -m "$PWD/build-gw01/bin")" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_APPS=OFF -DBUILD_TOOLS=ON -DBUILD_TESTING=OFF -DUSE_FFMS2=OFF -DUSE_WEBM_IO=OFF -DNATIVE=OFF -DCOMPILE_C_ONLY=OFF -DSVT_AV1_LTO=OFF "-DCMAKE_EXE_LINKER_FLAGS=-static -Wl,-t,-t" 2>&1 | tee result/configure.log
+          cmake --build build-gw01 --target SvtFgEssential SvtScdEssential --verbose 2>&1 | tee result/build.log
+          cp build-gw01/CMakeCache.txt result/
+          # Ask GNU ld to enumerate archive members (-t twice) without
+          # modifying compilation, linkage order, or the original artifact.
+          grep -Ei '(\.(a|lib)\)|\.a\()' result/build.log > result/linked-archive-members.txt
+          test -s result/linked-archive-members.txt
+          cp original/SHA256SUMS.txt result/ORIGINAL_SHA256SUMS.txt
+          for p in /ucrt64/lib/libmingw32.a /ucrt64/lib/libmingwex.a /ucrt64/lib/libmsvcrt.a /ucrt64/lib/libpthread.a "$(gcc -print-libgcc-file-name)" "$(gcc -print-file-name=libgcc_eh.a)"; do
+            if test -f "$p"; then
+              pacman -Qo "$p" >> result/archive-owners.txt 2>&1 || true
+              sha256sum "$p" >> result/archive-hashes.txt
+              ar t "$p" > "result/$(basename "$p").members.txt"
+            fi
+          done
+          for name in SvtFgEssential SvtScdEssential; do
+            mapfile -t matches < <(find build-gw01 -type f -iname "$name.exe")
+            test "${#matches[@]}" -eq 1
+            cp "${matches[0]}" "result/$name.exe"
+            objdump -p "result/$name.exe" > "result/$name.imports.txt"
+            grep 'DLL Name:' "result/$name.imports.txt"
+            if grep -Ei 'DLL Name:.*(ffms|avcodec|avformat|avutil|swscale|swresample|libgcc|libstdc|libwinpthread|msys-)' "result/$name.imports.txt"; then exit 1; fi
+          done
+          if grep -Ei '(^|[/[:space:]])lib(ffms2|avcodec|avformat|avutil|swscale|swresample)[^[:space:]]*\.(a|lib)([[:space:]]|$)' result/build.log; then exit 1; fi
+          grep -E '^(USE_FFMS2|USE_WEBM_IO|BUILD_APPS|BUILD_TOOLS|COMPILE_C_ONLY):BOOL=' result/CMakeCache.txt | tee result/options.txt
+          test "$(grep '^USE_FFMS2:BOOL=' result/CMakeCache.txt)" = USE_FFMS2:BOOL=OFF
+          test "$(grep '^USE_WEBM_IO:BOOL=' result/CMakeCache.txt)" = USE_WEBM_IO:BOOL=OFF
+          cp upstream/LICENSE.md upstream/PATENTS.md result/licenses/
+          (cd upstream && git ls-files | grep -Ei '(^|/)(license|licence|copying|notice|patents|copyright)[^/]*$' > ../result/license-inventory.txt)
+          while IFS= read -r f; do mkdir -p "result/licenses/upstream/$(dirname "$f")"; cp "upstream/$f" "result/licenses/upstream/$f"; done < result/license-inventory.txt
+          for p in mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cc-libs mingw-w64-ucrt-x86_64-libgcc mingw-w64-ucrt-x86_64-crt mingw-w64-ucrt-x86_64-winpthreads mingw-w64-ucrt-x86_64-libwinpthread; do
+            pacman -Ql "$p" > "result/$p.files.txt" || continue
+            while IFS= read -r f; do
+              if test -f "$f"; then mkdir -p "result/licenses/runtime/$p/$(dirname "${f#/}")"; cp "$f" "result/licenses/runtime/$p/${f#/}"; fi
+            done < <(awk '{print $2}' "result/$p.files.txt" | grep -Ei '/(share/licenses|share/doc)/' | grep -Ei '(license|copying|exception|copyright|notice)')
+          done
+          (cd result && sha256sum SvtFgEssential.exe SvtScdEssential.exe > SHA256SUMS.txt)
+      - name: Native Windows smoke test with isolated PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $python = (Get-Command python.exe).Source
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          @'
+          import hashlib, json, os, pathlib, random, re, struct, subprocess, tempfile
+          root = pathlib.Path("result").resolve()
+          report = {}
+          def run(args, cwd, data, log):
+              p = subprocess.run([str(x) for x in args], cwd=cwd, input=data, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+              (root / log).write_bytes(p.stdout)
+              if p.returncode:
+                  raise RuntimeError(f"{args[0]} exit {p.returncode}: {p.stdout[-2000:]!r}")
+              return p.stdout
+          with tempfile.TemporaryDirectory(prefix="GW01 ") as tmp:
+              work = pathlib.Path(tmp) / "grain & ( ) ^ % !"
+              work.mkdir()
+              fg = root / "SvtFgEssential.exe"
+              scd = root / "SvtScdEssential.exe"
+              for exe in (fg, scd):
+                  run([exe, "--version"], work, None, exe.stem+".version.log")
+              for depth in (8,10):
+                  rng = random.Random(371)
+                  w,h,n = 320,240,96
+                  scale = 1 << (depth-8)
+                  data = bytearray(f"YUV4MPEG2 W{w} H{h} F24:1 Ip A1:1 C{'420jpeg' if depth==8 else '420p10'}\n".encode())
+                  def pixels(values):
+                      return bytes(values) if depth==8 else struct.pack("<"+"H"*len(values), *values)
+                  chroma = pixels([128*scale]*(w*h//2))
+                  for i in range(n):
+                      base = 80 if i<48 else 160
+                      y = [scale*(base + (rng.randint(-12,12) if i>=48 else 0)) for _ in range(w*h)]
+                      data.extend(b"FRAME\n"+pixels(y)+chroma)
+                  data = bytes(data)
+                  cfg = f"scenes{depth}.cfg"
+                  tbl = f"grain{depth}.tbl"
+                  run([scd,"-",cfg,"--frames",n,"--keyint",0],work,data,f"scd{depth}.log")
+                  config = (work/cfg).read_text(encoding="ascii").strip()
+                  m = re.fullmatch(r"ForceKeyFrames\s*:\s*(\d+f(?:\s*,\s*\d+f)*)",config)
+                  assert m, config
+                  cuts = [int(x.strip()[:-1]) for x in m.group(1).split(",")]
+                  assert cuts and cuts[0]==0 and cuts==sorted(set(cuts)) and max(cuts)<n, cuts
+                  run([fg,"--source","-","--table",tbl,"--strength",-1,"--seed",-1,"--frames",n,"--keyframes",cfg],work,data,f"fg{depth}.log")
+                  raw = (work/tbl).read_bytes()
+                  lines = raw.decode("ascii").splitlines()
+                  assert lines[0]=="filmgrn1"
+                  events = [list(map(int,l.split()[1:])) for l in lines if l.startswith("E ")]
+                  assert len(events)==n and all(len(e)==5 for e in events)
+                  assert all(abs(e[0]-i*10000000//24)<=2 and abs(e[1]-(i+1)*10000000//24)<=2 and e[2] in (0,1) and 1<=e[3]<=65535 for i,e in enumerate(events))
+                  assert all(a[1]==b[0] for a,b in zip(events,events[1:]))
+                  assert any(e[2]==1 for e in events[48:]), "no grain detected on noisy scene"
+                  assert not any(e[2]==1 for e in events[:24]), "grain on clean scene"
+                  (root/cfg).write_bytes((work/cfg).read_bytes())
+                  (root/tbl).write_bytes(raw)
+                  report[str(depth)] = {"frames":n,"cuts":cuts,"active":sum(e[2] for e in events),"table_sha256":hashlib.sha256(raw).hexdigest(),"input_sha256":hashlib.sha256(data).hexdigest()}
+          (root/"smoke.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+          print(json.dumps(report,indent=2))
+          # Preserve both full hashes and per-section equality. A PE timestamp,
+          # checksum, or path may differ. Do not equate that with a byte match.
+          def sections(raw):
+              pe=struct.unpack_from("<I",raw,0x3c)[0]
+              assert raw[pe:pe+4]==b"PE\0\0"
+              n=struct.unpack_from("<H",raw,pe+6)[0]
+              optional=struct.unpack_from("<H",raw,pe+20)[0]
+              start=pe+24+optional
+              ret={}
+              for i in range(n):
+                  at=start+40*i
+                  name=raw[at:at+8].rstrip(b"\0").decode("ascii")
+                  vsize,va,size,ptr=struct.unpack_from("<IIII",raw,at+8)
+                  ret[name]={"virtual_size":vsize,"rva":va,"size":size,"sha256":hashlib.sha256(raw[ptr:ptr+size]).hexdigest()}
+              return ret
+          comparison={}
+          for name,expected in (("SvtFgEssential.exe","56df534a0be76994e31322dc7f20389b369245418f237064b155f36500f032bc"),("SvtScdEssential.exe","11135ef5a34bc0f3d30f9f87b2a85e2d72bccc3c2201f588992afc886f726806")):
+              original=(pathlib.Path("original")/name).read_bytes()
+              rebuilt=(root/name).read_bytes()
+              assert hashlib.sha256(original).hexdigest()==expected
+              a,b=sections(original),sections(rebuilt)
+              comparison[name]={"original":expected,"rebuilt":hashlib.sha256(rebuilt).hexdigest(),"byte_equal":original==rebuilt,"sections":{k:a.get(k)==b.get(k) for k in sorted(set(a)|set(b))},"original_sections":a,"rebuilt_sections":b}
+          for depth in (8,10):
+              for filename in (f"grain{depth}.tbl",f"scenes{depth}.cfg"):
+                  assert (root/filename).read_bytes()==(pathlib.Path("original")/filename).read_bytes(), filename+" differs"
+          (root/"rebuild-comparison.json").write_text(json.dumps(comparison,indent=2),encoding="utf-8")
+          print(json.dumps(comparison,indent=2))
+          '@ | & $python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload prototype and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GrainAnalyzer_DistributionAudit_${{ github.sha }}
+          path: result/
+          if-no-files-found: error
+          retention-days: 90
