@@ -215,8 +215,10 @@ internal static class WorkshopAudit
         var info=Call(core,"Probe",null,ff,source,root,CancellationToken.None);
         var identity=Field(info,"Identity");
         var model=Call(core,"Read",null,table);
-        string resource=Path.Combine(root,"SVT & ( ) ^ % ! 中文.fgsw.tbl");
-        Call(bound,"Create",null,resource,mode,model,identity,mode=="restore"?identity:null,CancellationToken.None);
+        bool creative=mode=="creative";
+        string resource=Path.Combine(root,creative?"Creative & ( ) ^ % ! 中文.tbl":"SVT & ( ) ^ % ! 中文.fgsw.tbl");
+        if(creative)Call(core,"SaveCreative",null,model,resource,1,0UL,10000000UL,40000000UL,0UL,80,CancellationToken.None);
+        else Call(bound,"Create",null,resource,mode,model,identity,mode=="restore"?identity:null,CancellationToken.None);
         string originalHash=(string)Call(core,"Hash",null,resource);
         var s=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
             {"FG_MODE","SVT"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","AV1_METADATA"},{"FG_AV1_GRAIN_MODE","TABLE"},{"FG_AV1_GRAIN_TABLE",resource},
@@ -236,6 +238,37 @@ internal static class WorkshopAudit
         else if(spatial!="")throw new ArgumentException("unknown spatial fixture");
         var prep=app.GetType("FilmGrainStudioPreview.NativeExecutionPreparationCore",true);
         Func<Dictionary<string,string>,object[]> parameters=state=>new object[]{root,source,info,state,null,false,null,null};
+        if(creative){
+            s["FG_AV1_GRAIN_STRENGTH"]="100";
+            var normal=parameters(s);
+            Check((bool)Call(prep,"TryPrepare",null,normal),"ordinary creative SVT prepare failed: "+normal[7]);
+            var req=Prop(normal[6],"ExecutionRequest");
+            bool ordinary=false;
+            foreach(object stage in (IEnumerable)Prop(req,"DirectStages")){
+                var argv=(IList<string>)Prop(stage,"OriginalArguments");
+                Check(!argv.Contains("--reference-clock"),"creative route invoked research writer");
+                int index=argv.IndexOf("--grain");
+                if(index>=0&&index+1<argv.Count&&argv[index+1]==resource)ordinary=true;
+            }
+            Check(ordinary,"ordinary TBL not passed to stock writer");
+            string dest=((IList<string>)Prop(req,"OutputFiles"))[0];
+            var bridge=app.GetType("FilmGrainStudioPreview.BridgeExecutionCore",true);
+            using(var owner=(IDisposable)Activator.CreateInstance(bridge,true)){
+                Call(bridge,"Start",owner,req);
+                var watch=System.Diagnostics.Stopwatch.StartNew();
+                while((bool)Prop(owner,"IsRunning")||Field(req,"PreviewResult")==null){
+                    if(watch.Elapsed.TotalSeconds>240)throw new TimeoutException("ordinary SVT timeout");
+                    Thread.Sleep(100);
+                }
+                object result=Field(req,"PreviewResult");
+                Check((int)Prop(result,"ExitCode")==0&&!(bool)Prop(result,"Cancelled")&&Prop(result,"Exception")==null,
+                    "ordinary SVT execution failed: "+Prop(result,"Exception"));
+            }
+            Check(File.Exists(dest)&&originalHash==(string)Call(core,"Hash",null,resource),"creative output or table integrity");
+            File.WriteAllText(Path.Combine(root,"output-path.txt"),dest,new System.Text.UTF8Encoding(false));
+            Console.WriteLine("PASS ordinary SVT creative loop via existing stock writer");
+            return;
+        }
         if(spatial=="restore-crop"){
             Check(mode=="restore","incorrect rejection fixture");
             var blocked=parameters(s);
