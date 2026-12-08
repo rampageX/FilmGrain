@@ -16,19 +16,16 @@
 
 分析器为独立进程，来源、许可、对应上游源码及固定 SHA256 在 `_GrainWorkshop/SOURCE_AND_LICENSES.txt` 和随包清单中。无需安装 FFMS2，也无需额外安装这两个分析工具。
 
-本地构建时，打开 MSYS2 UCRT64，切换到 FGS 根目录，安装工具链并运行随包脚本。脚本默认校验并解包随附的固定源码，也可在末尾传入已修改的源码目录。生成的两个 EXE、各自的 SHA256 写到当前目录下新建的 `FGS_GrainAnalyzer_Dev_*` 子目录。
+在 MSYS2 UCRT64 中进入源码根目录，安装工具链并运行构建脚本：
 
 ```bash
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,nasm,binutils}
-bash ./_GrainWorkshop/build_grain_workshop_analyzers.sh
+bash experiments/GrainWorkshop/build_ucrt64.sh
 ```
 
-关闭正在运行的 FGS，在 PowerShell 里将脚本输出的目录设为 `FGS_GRAIN_WORKSHOP_DEV_DIR`，从同一个 PowerShell 启动 FGS 即可加载本地开发构建。常规启动继续使用正式包的固定 SHA256。
+脚本会验证随包的源码归档。归档可放在源码根目录、`experiments/GrainWorkshop/` 或 `_GrainWorkshop/`。要编译自行修改的上游源码，在命令末尾传入解包并修改后的源码目录。每次成功编译都会更新固定的 `experiments/GrainWorkshop/runtime/`，其中包含两个 EXE 和 SHA256 清单。
 
-```powershell
-$env:FGS_GRAIN_WORKSHOP_DEV_DIR = 'D:\path\to\FGS_GrainAnalyzer_Dev_XXXXXXXX'
-& '.\FilmGrain_Studio.exe'
-```
+源码编译的 FGS 可直接双击启动。工坊优先使用 `_GrainWorkshop/` 中随包提供的分析器，并校验正式版固定 SHA256。源码树无随包目录时会自动使用 `experiments/GrainWorkshop/runtime/`，并校验本地产物的 SHA256 清单。也可用 `FGS_GRAIN_WORKSHOP_DEV_DIR` 指定其他独立的开发目录。Stable 包内的编译脚本位于 `_GrainWorkshop/build_grain_workshop_analyzers.sh`。
 
 ## Film Grain 方式
 

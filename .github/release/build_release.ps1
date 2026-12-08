@@ -425,8 +425,8 @@ function Install-GrainWorkshopRuntime {
     }
     Copy-Item -LiteralPath $manifest -Destination (Join-Path $destination 'SHA256SUMS.txt')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'GRAIN_ANALYZER_NOTICE.txt') -Destination (Join-Path $destination 'SOURCE_AND_LICENSES.txt')
-    $localBuilder = Join-Path $SourceRoot 'dotnet\BuildTools\build_grain_workshop_analyzers.sh'
-    Copy-Item -LiteralPath $localBuilder -Destination $destination
+    $localBuilder = Join-Path $SourceRoot 'experiments\GrainWorkshop\build_ucrt64.sh'
+    Copy-Item -LiteralPath $localBuilder -Destination (Join-Path $destination 'build_grain_workshop_analyzers.sh')
     Write-Host '[FGS] Fixed Grain Workshop analyzer binaries, source and notices verified.'
 }
 

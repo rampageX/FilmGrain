@@ -444,10 +444,11 @@ namespace FilmGrainStudioPreview
         }
         private const string AnalyzerDevDirectory = "FGS_GRAIN_WORKSHOP_DEV_DIR";
 
-        internal static string ResolveAnalyzerDirectory(string root)
+        internal static string ResolveAnalyzerDirectory(string root, out bool useLocalHashes)
         {
-            string stable=Path.Combine(root,"_GrainWorkshop");
-            string legacy=Path.Combine(root,"GrainWorkshop_TestTools");
+            string stable = Path.Combine(root, "_GrainWorkshop");
+            string developer = Path.Combine(root, "experiments", "GrainWorkshop", "runtime");
+            string legacy = Path.Combine(root, "GrainWorkshop_TestTools");
             string local = Environment.GetEnvironmentVariable(AnalyzerDevDirectory);
             if (!string.IsNullOrWhiteSpace(local))
             {
@@ -456,17 +457,18 @@ namespace FilmGrainStudioPreview
                 if (string.Equals(local, stable, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(local, legacy, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(AnalyzerDevDirectory + " requires a separate developer build directory.");
+                useLocalHashes = true;
                 return local;
             }
-            if(Directory.Exists(stable))return stable;
-            return Directory.Exists(legacy)?legacy:stable;
-        }
 
-        private static bool UsesLocalAnalyzers(string tools)
-        {
-            string local = Environment.GetEnvironmentVariable(AnalyzerDevDirectory);
-            return !string.IsNullOrWhiteSpace(local) && Path.IsPathRooted(local)
-                && string.Equals(Path.GetFullPath(local).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), tools, StringComparison.OrdinalIgnoreCase);
+            useLocalHashes = false;
+            if (File.Exists(Path.Combine(stable, "SvtFgEssential.exe"))) return stable;
+            if (Directory.Exists(developer))
+            {
+                useLocalHashes = true;
+                return developer;
+            }
+            return Directory.Exists(legacy) ? legacy : stable;
         }
 
         private static string LocalAnalyzerHash(string directory, string name)
@@ -485,7 +487,7 @@ namespace FilmGrainStudioPreview
 
         private static void VerifyTool(string path,string hash)
         {
-            if(!File.Exists(path))throw new FileNotFoundException("Grain Workshop analyzer missing. Extract the complete Stable package.",path);
+            if(!File.Exists(path))throw new FileNotFoundException("Grain Workshop analyzer missing. Extract the complete Stable package or build the developer runtime with experiments/GrainWorkshop/build_ucrt64.sh.",path);
             if(Hash(path)!=hash)throw new InvalidDataException("Analyzer SHA-256 mismatch: "+path);
         }
         internal static string NewWork()
@@ -773,15 +775,14 @@ namespace FilmGrainStudioPreview
                 }
             }
         }
-        internal static WorkshopResult Analyze(string ffmpeg,string tools,string source,ulong start,ulong? end,
+        internal static WorkshopResult Analyze(string ffmpeg,string tools,bool useLocalHashes,string source,ulong start,ulong? end,
             bool scenes,bool optimized,CancellationToken token,Action<string> log)
         {
             if(end.HasValue&&end.Value<=start)throw new ArgumentException("End must be later than start.");
             string fg=Path.Combine(tools,"SvtFgEssential.exe"),scd=Path.Combine(tools,"SvtScdEssential.exe");
-            bool local = UsesLocalAnalyzers(tools);
-            if (local) log("[GW] Local analyzer build: " + tools);
-            VerifyTool(fg, local ? LocalAnalyzerHash(tools, "SvtFgEssential.exe") : FgHash);
-            if(scenes)VerifyTool(scd, local ? LocalAnalyzerHash(tools, "SvtScdEssential.exe") : ScdHash);
+            if (useLocalHashes) log("[GW] Local analyzer build: " + tools);
+            VerifyTool(fg, useLocalHashes ? LocalAnalyzerHash(tools, "SvtFgEssential.exe") : FgHash);
+            if(scenes)VerifyTool(scd, useLocalHashes ? LocalAnalyzerHash(tools, "SvtScdEssential.exe") : ScdHash);
             source=Path.GetFullPath(source);
             string work=NewWork();
             try

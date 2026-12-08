@@ -121,3 +121,5 @@ NVEncC_Interpolation.cache.json
 # Fixed analyzer runtime is supplied by the audited Stable dependency bundle.
 /_GrainWorkshop/
 /GrainWorkshop_TestTools/
+/experiments/GrainWorkshop/runtime/
+/experiments/GrainWorkshop/.runtime-build/

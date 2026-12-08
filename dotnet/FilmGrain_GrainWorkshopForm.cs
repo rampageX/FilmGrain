@@ -137,7 +137,7 @@ namespace FilmGrainStudioPreview
 
     internal sealed class NativeGrainWorkshopForm : SettingsDialogForm
     {
-        private readonly string root,ffmpeg,grav,tools,currentInput;
+        private readonly string root,ffmpeg,grav,currentInput;
         private ulong currentTargetStart;
         private readonly bool zh;
         private readonly ThemeTextBox source=new ThemeTextBox(),start=new ThemeTextBox(),end=new ThemeTextBox(),
@@ -241,8 +241,6 @@ namespace FilmGrainStudioPreview
             :base(false)
         {
             root=appRoot;ffmpeg=ffmpegPath;grav=gravPath;
-            // Stable uses a dedicated runtime directory. Keep existing accepted test overlays usable.
-            tools=WorkshopCore.ResolveAnalyzerDirectory(root);
             zh=string.Equals(language,"zh-CN",StringComparison.OrdinalIgnoreCase);
             Text=T("颗粒工坊 · Grain Workshop","Grain Workshop");
             Name="GRAIN_WORKSHOP";AutoScaleMode=AutoScaleMode.None;
@@ -719,7 +717,9 @@ namespace FilmGrainStudioPreview
                 string path=source.Text;ulong a=WorkshopCore.ParseSeconds(start.Text);ulong? b=string.IsNullOrWhiteSpace(end.Text)?(ulong?)null:WorkshopCore.ParseSeconds(end.Text);
                 bool scene=scenes.Checked,seed=optimized.Checked;
                 Job(T("正在准备分析…","Preparing analysis..."),delegate(CancellationToken token,Action<string> log){
-                    WorkshopResult result=WorkshopCore.Analyze(ffmpeg,tools,path,a,b,scene,seed,token,log);
+                    bool useLocalHashes;
+                    string tools = WorkshopCore.ResolveAnalyzerDirectory(root, out useLocalHashes);
+                    WorkshopResult result=WorkshopCore.Analyze(ffmpeg,tools,useLocalHashes,path,a,b,scene,seed,token,log);
                     return delegate{SetModel(result.Table,result.Media,result.Source);status.Text=T("提取完成。","Extraction complete.");QueuePreview();};
                 });
             });

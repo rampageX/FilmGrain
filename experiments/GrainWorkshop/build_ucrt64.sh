@@ -2,9 +2,9 @@
 set -euo pipefail
 
 usage() {
-    printf '%s\n' 'Usage: bash build_grain_workshop_analyzers.sh [SVT-AV1-Essential source directory]' \
-        'Run in MSYS2 UCRT64. With no argument, use the verified source archive beside this script.' \
-        'Outputs go to a new FGS_GrainAnalyzer_Dev_* directory in the working directory.'
+    printf 'Usage: bash %s [SVT-AV1-Essential source directory]\n' "${0##*/}"
+    printf '%s\n' 'Run in MSYS2 UCRT64. With no argument, use the verified source archive.' \
+        'Outputs go to experiments/GrainWorkshop/runtime and are refreshed on each successful build.'
 }
 
 if [[ ${1:-} == --help ]]; then usage; exit 0; fi
@@ -24,15 +24,41 @@ for tool in gcc g++ cmake ninja nasm objdump; do
 done
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+if [[ ${script_dir##*/} == _GrainWorkshop ]]; then
+    fgs_root=$(dirname -- "$script_dir")
+    project_dir="$fgs_root/experiments/GrainWorkshop"
+else
+    project_dir="$script_dir"
+    fgs_root=$(cd -- "$project_dir/../.." && pwd -P)
+fi
+
 work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
+output="$project_dir/runtime"
+staging=
+cleanup() {
+    if [[ -n "$staging" ]]; then
+        if [[ -d "$staging/previous" && ! -e "$output" ]]; then
+            if ! mv -T -- "$staging/previous" "$output"; then
+                printf 'Previous runtime retained at %s\n' "$staging/previous" >&2
+                rm -rf -- "$work"
+                return 1
+            fi
+        fi
+        rm -rf -- "$staging"
+    fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if (( $# == 1 )); then
     source_dir=$(cd -- "$1" && pwd -P)
 else
     archive_name=SVT-AV1-Essential-2a341eb3-source.tar.gz
     archive="$script_dir/$archive_name"
-    if [[ ! -f "$archive" ]]; then archive="$script_dir/../../_GrainWorkshop/$archive_name"; fi
+    if [[ ! -f "$archive" ]]; then archive="$fgs_root/_GrainWorkshop/$archive_name"; fi
+    if [[ ! -f "$archive" ]]; then archive="$fgs_root/$archive_name"; fi
     if [[ ! -f "$archive" ]]; then
         printf 'Missing %s. Use the Stable package or pass the source directory.\n' "$archive_name" >&2
         exit 1
@@ -75,7 +101,34 @@ for name in "${names[@]}"; do
     "$file" --version
 done
 
-output=$(mktemp -d "$PWD/FGS_GrainAnalyzer_Dev_XXXXXXXX")
-for name in "${names[@]}"; do cp -- "$work/build/bin/$name" "$output/"; done
-(cd -- "$output" && sha256sum -- "${names[@]}" > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
-printf '\nFGS_GRAIN_WORKSHOP_DEV_DIR=%s\n' "$(cygpath -am "$output")"
+mkdir -p -- "$project_dir"
+lock="$project_dir/.runtime-build"
+if ! mkdir -- "$lock"; then
+    printf 'Another runtime update owns %s\n' "$lock" >&2
+    exit 1
+fi
+staging="$lock"
+next="$staging/next"
+mkdir -- "$next"
+for name in "${names[@]}"; do cp -- "$work/build/bin/$name" "$next/"; done
+(cd -- "$next" && sha256sum -- "${names[@]}" > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
+
+if [[ -e "$output" || -L "$output" ]]; then
+    if [[ -L "$output" || ! -d "$output" ]]; then
+        printf 'Expected an analyzer runtime directory at %s\n' "$output" >&2
+        exit 1
+    fi
+    shopt -s nullglob dotglob
+    for entry in "$output"/*; do
+        case "${entry##*/}" in
+            SvtFgEssential.exe|SvtScdEssential.exe|SHA256SUMS.txt)
+                if [[ -f "$entry" && ! -L "$entry" ]]; then continue; fi
+                ;;
+        esac
+        printf 'Unexpected entry in analyzer runtime directory: %s\n' "$entry" >&2
+        exit 1
+    done
+    mv -T -- "$output" "$staging/previous"
+fi
+mv -T -- "$next" "$output"
+printf '\nAnalyzer runtime: %s\n' "$(cygpath -am "$output")"

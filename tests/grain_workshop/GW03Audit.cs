@@ -24,7 +24,7 @@ internal static class WorkshopAudit
     private static Action<string> Log=delegate(string s){Console.WriteLine(s);};
     private static string[] WorkDirs(){return Directory.GetDirectories(Path.GetTempPath(),"FGS_GW_*").OrderBy(x=>x).ToArray();}
     private static object Analyze(string ff,string tools,string path,ulong a,ulong? b,bool scene,CancellationToken token,Action<string> log)
-    {return Call(core,"Analyze",null,ff,tools,path,a,b,scene,true,token,log);}
+    {return Call(core,"Analyze",null,ff,tools,false,path,a,b,scene,true,token,log);}
     private static void Core(string[] args)
     {
         string ff=args[2],grav=args[3],tools=args[4],root=args[5];
