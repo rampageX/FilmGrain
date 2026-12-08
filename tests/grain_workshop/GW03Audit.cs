@@ -52,6 +52,20 @@ internal static class WorkshopAudit
             Console.WriteLine("PASS analyzed "+item[1]+" "+Field(item[0],"Start")+" "+end);
         }
         object model=Field(c,"Table"),media=Field(c,"Media");
+        foreach(string order in new[]{"tff","bff"}){
+            string target=Path.Combine(root,order+".mkv");
+            object result=Analyze(ff,tools,target,4000000UL,16000000UL,false,CancellationToken.None,Log);
+            object analyzed=Field(result,"Media");
+            Check((bool)Prop(analyzed,"IsInterlaced"),"fixture is not interlaced "+order);
+            Call(core,"SaveNew",null,Field(result,"Table"),Path.Combine(root,order+".tbl"),CancellationToken.None);
+            var cacheType=core.GetNestedType("GpuFrameCache",BindingFlags.NonPublic);
+            using(var cache=(IDisposable)Activator.CreateInstance(cacheType,true)){
+                Call(core,"PrepareGpuFrame",null,ff,cache,null,target,8000000UL,CancellationToken.None,Log);
+                File.Copy((string)Field(cache,"Raw"),Path.Combine(root,order+".raw"),true);
+                Check((int)Field(cache,"Depth")==8&&(string)Field(cache,"Signal")=="sdr","interlaced preview signal");
+            }
+            Console.WriteLine("PASS actual Workshop extraction and GPU input frame "+order);
+        }
         ulong selected=(ulong)Call(model.GetType(),"PickActiveTick",model,(ulong)Field(c,"End"),0.7);
         foreach(string target in new[]{"",clean,cfr})
         {
@@ -573,7 +587,7 @@ internal static class WorkshopAudit
                     Check(target.Text==""&&targetTime.Text=="00:00:00"&&source.Text==initialTarget,"ramp changed analysis source");
                     ((Button)Field(form,"currentTarget")).PerformClick();
                     Check(target.Text==initialTarget&&targetTime.Text=="00:00:01.25"&&modelTime.Text=="0","return to current target failed");
-                    foreach(string name in new[]{"analyze","import","preview","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","compareView","grainView","originalView","slideView","actualSize","targetRandom","positionInfo"})
+                    foreach(string name in new[]{"analyze","import","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","compareView","grainView","originalView","slideView","actualSize","targetRandom","positionInfo"})
                     {
                         var ctrl=(Control)Field(form,name);
                         Check(ctrl.Width>0&&ctrl.Height>0&&ctrl.Visible,"missing control "+name);
@@ -582,6 +596,10 @@ internal static class WorkshopAudit
                     var compare=(Button)Field(form,"compareView");var onlyGrain=(Button)Field(form,"grainView");var onlyOriginal=(Button)Field(form,"originalView");var slide=(Button)Field(form,"slideView");
                     var clean=(PictureBox)Field(form,"clean");var grain=(PictureBox)Field(form,"grain");
                     var host=(Control)Field(form,"pictureHost");
+                    Control settings=(Control)Field(form,"source");
+                    Check(host.RectangleToScreen(host.ClientRectangle).Right<settings.RectangleToScreen(settings.ClientRectangle).Left,"preview not left of settings");
+                    Check(form.GetType().GetField("preview",Instance)==null,"obsolete refresh button remains");
+                    Check(slide.Text=="滑动对比","slide translation");
                     var tick=(Control)Field(form,"tick");var position=(Control)Field(form,"positionInfo");
                     Check(tick.Parent==position.Parent,"grain position not on same row");
                     Check(compare.Parent==onlyGrain.Parent&&compare.Parent==onlyOriginal.Parent&&compare.Parent==slide.Parent,"view buttons not grouped");
