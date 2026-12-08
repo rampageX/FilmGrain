@@ -86,7 +86,14 @@ namespace FilmGrainStudioPreview
         private readonly ThemeButton browse=new ThemeButton(),analyze=new ThemeButton(),import=new ThemeButton(),random=new ThemeButton(),
             chooseTarget=new ThemeButton(),currentTarget=new ThemeButton(),clearTarget=new ThemeButton(),preview=new ThemeButton(),save=new ThemeButton(),apply=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
         private readonly ThemeCheckBox scenes=new ThemeCheckBox(),optimized=new ThemeCheckBox(),actualSize=new ThemeCheckBox();
-        private readonly ThemeComboBox mode=new ThemeComboBox();
+        private readonly ThemeComboBox mode=new ThemeComboBox(),viewMode=new ThemeComboBox();
+        private readonly ThemeButton targetRandom=new ThemeButton();
+        private readonly NativeSeekStrip targetTimeline=new NativeSeekStrip();
+        private readonly WorkshopCore.GpuFrameCache gpuCache=new WorkshopCore.GpuFrameCache();
+        private readonly System.Windows.Forms.Timer previewDelay=new System.Windows.Forms.Timer();
+        private TableLayoutPanel previewLayout;
+        private ThemeLabel cleanLabel,grainLabel;
+        private bool updatingTargetTimeline;
         private readonly ThemeTrackBar strength=new ThemeTrackBar();
         private readonly ThemeLabel summary=new ThemeLabel(),strengthValue=new ThemeLabel(),status=new ThemeLabel(),positionInfo=new ThemeLabel(),modeInfo=new ThemeLabel();
         private readonly WorkshopCoverageStrip coverage=new WorkshopCoverageStrip();
@@ -113,10 +120,17 @@ namespace FilmGrainStudioPreview
             if(info!=null){
                 decimal d;
                 if(decimal.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out d)&&d>0)
-                    length.Text=d.ToString("0.#######",CultureInfo.InvariantCulture);
+                    length.Text=ClockText(checked((ulong)decimal.Round(d*GrainTable.TicksPerSecond)));
                 else length.Text="";
             }
+            if(target.Text==currentInput)SetTargetDuration(info);
             UpdateState();
+        }
+        private static string ClockText(ulong ticks)
+        {
+            ulong seconds=ticks/GrainTable.TicksPerSecond,part=ticks%GrainTable.TicksPerSecond;
+            string text=(seconds/3600).ToString("00",CultureInfo.InvariantCulture)+":"+((seconds/60)%60).ToString("00",CultureInfo.InvariantCulture)+":"+(seconds%60).ToString("00",CultureInfo.InvariantCulture);
+            return part==0?text:text+"."+part.ToString("D7",CultureInfo.InvariantCulture).TrimEnd('0');
         }
         private string T(string cn,string en){return zh?cn:en;}
         private static void Stretch(Control c){c.Dock=DockStyle.Fill;c.Margin=new Padding(4);}
@@ -129,6 +143,14 @@ namespace FilmGrainStudioPreview
         }
         private void Full(TableLayoutPanel panel,int row,Control field)
         {Stretch(field);panel.Controls.Add(field,0,row);panel.SetColumnSpan(field,3);}
+        private Control RangeFields(Control first,Control last)
+        {
+            var pair=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
+            pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));pair.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,14));pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            Stretch(first);Stretch(last);pair.Controls.Add(first,0,0);
+            pair.Controls.Add(new ThemeLabel{Text="–",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Margin=Padding.Empty},1,0);
+            pair.Controls.Add(last,2,0);return pair;
+        }
         private SettingsFlowPanel Buttons(params Control[] items)
         {
             var flow=new SettingsFlowPanel{Dock=DockStyle.Fill,WrapContents=false,Margin=Padding.Empty};
@@ -140,7 +162,7 @@ namespace FilmGrainStudioPreview
         {
             root=appRoot;ffmpeg=ffmpegPath;grav=gravPath;tools=Path.Combine(root,"GrainWorkshop_TestTools");
             zh=string.Equals(language,"zh-CN",StringComparison.OrdinalIgnoreCase);
-            Text=T("颗粒工坊 · Grain Workshop (GW04-A 测试)","Grain Workshop (GW04-A test)");
+            Text=T("颗粒工坊 · Grain Workshop","Grain Workshop");
             Name="GRAIN_WORKSHOP";AutoScaleMode=AutoScaleMode.Dpi;
             Size=new Size(1200,780);MinimumSize=new Size(1000,700);StartPosition=FormStartPosition.CenterParent;
             RestoreSize();
@@ -150,45 +172,43 @@ namespace FilmGrainStudioPreview
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,37));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,63));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
             Controls.Add(layout);
-            var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=13,Margin=new Padding(0,0,8,0)};
+            var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=9,Margin=new Padding(0,0,8,0)};
             left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,104));left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,82));
-            for(int i=0;i<12;i++)left.RowStyles.Add(new RowStyle(SizeType.Absolute,37));
+            for(int i=0;i<8;i++)left.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
             left.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.Controls.Add(left,0,0);
             currentInput=File.Exists(initialSource)?initialSource:"";
             source.ReadOnly=true;source.Text=currentInput;
             browse.Text=T("选择…","Browse");start.Text="0";end.Text="";
             Row(left,0,T("分析素材","Source"),source,browse);
-            Row(left,1,T("开始 / 秒","Start / s"),start);
-            Row(left,2,T("结束 / 秒","End / s"),end);
-            scenes.Text=T("场景检测（额外一遍分析）","Scene detection (extra pass)");scenes.Checked=false;
-            optimized.Text=T("优化种子序列 (-1)","Optimized seed sequence (-1)");optimized.Checked=true;
-            Full(left,3,scenes);Full(left,4,optimized);
-            analyze.Text=T("提取颗粒","Extract grain");import.Text=T("导入已有表…","Import table...");
-            Full(left,5,Buttons(analyze,import));
+            Row(left,1,T("提取范围","Extract range"),RangeFields(start,end));
+            scenes.Text=T("场景检测","Scene detection");scenes.Checked=false;
+            optimized.Text=T("优化种子 (-1)","Optimized seed (-1)");optimized.Checked=true;
+            Full(left,2,Buttons(scenes,optimized));
+            analyze.Text=T("提取颗粒","Extract grain");import.Text=T("导入 TBL…","Import TBL...");
+            Full(left,3,Buttons(analyze,import));
             mode.DropDownStyle=ComboBoxStyle.DropDownList;
             mode.Items.AddRange(new object[]{T("完整颗粒表","Full grain table"),T("风格移植 · 动态循环","Style · dynamic loop"),T("风格移植 · 单一模型","Style · selected model")});
             mode.SelectedIndex=1;
-            Row(left,6,T("保存模式","Save mode"),mode);
-            loopStart.Text="0";loopEnd.Text="";length.Text="60";
-            Row(left,7,T("循环起点","Loop start"),loopStart);
-            Row(left,8,T("循环终点","Loop end"),loopEnd);
-            Row(left,9,T("目标时长","Duration"),length);
-            modeInfo.TextAlign=ContentAlignment.MiddleLeft;modeInfo.AutoEllipsis=true;Full(left,10,modeInfo);
-            Full(left,11,LabelText(T("自动强度分析 · 不默认降噪","Automatic estimation · no default denoise")));
-            summary.TextAlign=ContentAlignment.TopLeft;summary.Text=T("选择素材提取，或直接导入已有颗粒表。\r\n结束时间留空表示到 EOF。","Extract from a video, or import a grain table.\r\nBlank end means EOF.");Full(left,12,summary);
+            Row(left,4,T("保存模式","Save mode"),mode);
+            loopStart.Text="00:00:00";loopEnd.Text="";length.Text="00:01:00";
+            Row(left,5,T("选段范围","Loop range"),RangeFields(loopStart,loopEnd));
+            Row(left,6,T("目标时长","Duration"),length);
+            modeInfo.TextAlign=ContentAlignment.MiddleLeft;modeInfo.AutoEllipsis=true;Full(left,7,modeInfo);
+            summary.TextAlign=ContentAlignment.TopLeft;summary.Text=T("提取或导入 TBL。结束留空表示到 EOF。","Extract or import TBL. Blank extraction end means EOF.");Full(left,8,summary);
 
-            var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=9,Margin=Padding.Empty};
+            var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=10,Margin=Padding.Empty};previewLayout=right;
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
             right.RowStyles.Add(new RowStyle(SizeType.Absolute,28));right.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            for(int i=2;i<9;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,i==2?28:35));
+            for(int i=2;i<10;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,(i==2||i==4||i==6)?24:33));
             layout.Controls.Add(right,1,0);
-            right.Controls.Add(LabelText(T("目标底图（保留像素颗粒）","Target base (pixel grain retained)")),0,0);right.Controls.Add(LabelText(T("目标 + 选定颗粒模型","Target + selected grain model")),1,0);
+            cleanLabel=LabelText(T("原图","Original"));grainLabel=LabelText(T("颗粒","Grain"));
+            right.Controls.Add(cleanLabel,0,0);right.Controls.Add(grainLabel,1,0);
             foreach(var pic in new[]{clean,grain}){pic.Dock=DockStyle.Fill;pic.Margin=new Padding(3);pic.SizeMode=PictureBoxSizeMode.Zoom;pic.BackColor=Color.Black;}
             right.Controls.Add(clean,0,1);right.Controls.Add(grain,1,1);
             right.Controls.Add(coverage,0,2);coverage.Dock=DockStyle.Fill;right.SetColumnSpan(coverage,2);
             var seek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
             seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
-            seek.Controls.Add(LabelText(T("模型时间 / 秒","Model time / s")),0,0);Stretch(tick);tick.Text="0";seek.Controls.Add(tick,1,0);
+            seek.Controls.Add(LabelText(T("颗粒时间","Grain time")),0,0);Stretch(tick);tick.Text="0";seek.Controls.Add(tick,1,0);
             random.Text=T("随机有效点","Random");Stretch(random);seek.Controls.Add(random,2,0);
             right.Controls.Add(seek,0,3);right.SetColumnSpan(seek,2);
             positionInfo.AutoEllipsis=true;positionInfo.Dock=DockStyle.Fill;positionInfo.TextAlign=ContentAlignment.MiddleLeft;right.Controls.Add(positionInfo,0,4);right.SetColumnSpan(positionInfo,2);
@@ -198,18 +218,24 @@ namespace FilmGrainStudioPreview
             currentTarget.Text=T("当前输入","Current input");chooseTarget.Text=T("其它视频…","Other video...");clearTarget.Text=T("中性底图","Ramp");
             Stretch(currentTarget);Stretch(chooseTarget);Stretch(clearTarget);targetRow.Controls.Add(currentTarget,1,0);targetRow.Controls.Add(chooseTarget,2,0);targetRow.Controls.Add(clearTarget,3,0);
             right.Controls.Add(targetRow,0,5);right.SetColumnSpan(targetRow,2);
+            targetTimeline.Dock=DockStyle.Fill;right.Controls.Add(targetTimeline,0,6);right.SetColumnSpan(targetTimeline,2);
             var targetSeek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
             targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,114));
-            targetTime.Text="0";targetSeek.Controls.Add(LabelText(T("目标时间 / 秒","Target time / s")),0,0);Stretch(targetTime);targetSeek.Controls.Add(targetTime,1,0);
-            actualSize.Text=T("1:1 像素","1:1 pixels");Stretch(actualSize);targetSeek.Controls.Add(actualSize,2,0);
-            right.Controls.Add(targetSeek,0,6);right.SetColumnSpan(targetSeek,2);
+            targetTime.Text="0";targetSeek.Controls.Add(LabelText(T("画面时间","Frame time")),0,0);Stretch(targetTime);targetSeek.Controls.Add(targetTime,1,0);
+            targetRandom.Text=T("随机一帧","Random frame");Stretch(targetRandom);targetSeek.Controls.Add(targetRandom,2,0);
+            right.Controls.Add(targetSeek,0,7);right.SetColumnSpan(targetSeek,2);
             var slider=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
             slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,65));
             strength.Minimum=1;strength.Maximum=100;strength.Value=100;strength.TickFrequency=10;strength.AutoSize=false;Stretch(strength);
             strengthValue.Text="100%";strengthValue.Dock=DockStyle.Fill;strengthValue.TextAlign=ContentAlignment.MiddleLeft;
             slider.Controls.Add(LabelText(T("颗粒强度","Strength")),0,0);slider.Controls.Add(strength,1,0);slider.Controls.Add(strengthValue,2,0);
-            right.Controls.Add(slider,0,7);right.SetColumnSpan(slider,2);
-            preview.Text=T("生成预览 (CPU)","Render preview (CPU)");right.Controls.Add(Buttons(preview),0,8);right.SetColumnSpan(right.GetControlFromPosition(0,8),2);
+            right.Controls.Add(slider,0,8);right.SetColumnSpan(slider,2);
+            var views=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
+            views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,86));
+            viewMode.DropDownStyle=ComboBoxStyle.DropDownList;viewMode.Items.AddRange(new object[]{T("并排对比","Side by side"),T("仅颗粒","Grain only"),T("仅原图","Original only")});viewMode.SelectedIndex=0;
+            actualSize.Text=T("1:1 像素","1:1 pixels");preview.Text=T("刷新","Refresh");
+            Stretch(viewMode);Stretch(actualSize);Stretch(preview);views.Controls.Add(viewMode,0,0);views.Controls.Add(actualSize,1,0);views.Controls.Add(preview,2,0);
+            right.Controls.Add(views,0,9);right.SetColumnSpan(views,2);
 
             var stat=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             stat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));stat.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,145));
@@ -220,16 +246,23 @@ namespace FilmGrainStudioPreview
             apply.Text=T("应用到当前任务","Apply to current task");
             var bottom=Buttons(save,apply,cancel,logs,close);layout.Controls.Add(bottom,0,2);layout.SetColumnSpan(bottom,2);
             browse.Click+=delegate{ChooseSource();};import.Click+=delegate{Import();};analyze.Click+=delegate{Extract();};
-            random.Click+=delegate{TryUi(RandomPosition);};coverage.Seeked+=delegate(ulong value){tick.Text=WorkshopCore.Seconds(value);};
-            tick.TextChanged+=delegate{UpdatePosition();ClearPictures();};mode.SelectedIndexChanged+=delegate{UpdateState();};
+            random.Click+=delegate{TryUi(delegate{RandomPosition();QueuePreview();});};coverage.Seeked+=delegate(ulong value){tick.Text=ClockText(value);QueuePreview();};
+            tick.TextChanged+=delegate{UpdatePosition();};mode.SelectedIndexChanged+=delegate{UpdateState();};
+            tick.KeyDown+=CommitPreviewTime;targetTime.KeyDown+=CommitPreviewTime;
+            targetTimeline.PositionChanged+=delegate{if(!updatingTargetTimeline)targetTime.Text=ClockText((ulong)Math.Round(targetTimeline.Position*GrainTable.TicksPerSecond));};
+            targetTimeline.SeekCommitted+=delegate{QueuePreview();};
+            targetRandom.Click+=delegate{if(targetTimeline.Duration>0){targetTimeline.Position=targetTimeline.Duration*rng.NextDouble();QueuePreview();}};
             chooseTarget.Click+=delegate{ChooseTarget();};currentTarget.Click+=delegate{SelectTarget(currentInput,currentTargetStart);};clearTarget.Click+=delegate{SelectTarget("",0);};
-            targetTime.TextChanged+=delegate{ClearPictures();};strength.ValueChanged+=delegate{strengthValue.Text=strength.Value+"%";ClearPictures();};
+            targetTime.TextChanged+=delegate{SyncTargetTimeline();};strength.ValueChanged+=delegate{strengthValue.Text=strength.Value+"%";QueuePreview();};
             actualSize.CheckedChanged+=delegate{clean.SizeMode=grain.SizeMode=actualSize.Checked?PictureBoxSizeMode.CenterImage:PictureBoxSizeMode.Zoom;};
+            viewMode.SelectedIndexChanged+=delegate{SetViewMode();};
+            foreach(var pic in new[]{clean,grain})pic.DoubleClick+=delegate{actualSize.Checked=!actualSize.Checked;};
+            previewDelay.Interval=180;previewDelay.Tick+=delegate{previewDelay.Stop();if(!busy&&!closing)Render();};
             preview.Click+=delegate{Render();};save.Click+=delegate{Save(false);};apply.Click+=delegate{Save(true);};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
             timer.Interval=150;timer.Tick+=delegate{lock(logText){if(busy&&cancellation!=null&&!cancellation.IsCancellationRequested&&!string.IsNullOrEmpty(newest))status.Text=newest;}};
             timer.Start();
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy){e.Cancel=true;closing=true;RequestCancel();}};
-            FormClosed+=delegate{timer.Stop();timer.Dispose();ClearPictures();SaveSize();};
+            FormClosed+=delegate{timer.Stop();timer.Dispose();previewDelay.Stop();previewDelay.Dispose();gpuCache.Dispose();ClearPictures();SaveSize();};
             UpdateState();
         }
         private void RestoreSize()
@@ -276,13 +309,52 @@ namespace FilmGrainStudioPreview
         }
         private void SelectTarget(string path,ulong value)
         {
-            target.Text=path;targetTime.Text=WorkshopCore.Seconds(value);ClearPictures();UpdateState();
+            target.Text=path;targetTime.Text=ClockText(value);SetTargetDuration(path==currentInput?applyMedia:null);ClearPictures();UpdateState();QueuePreview();
         }
         private void ChooseTarget()
         {
             string p=PickFile(T("选择独立的预览目标视频","Choose an independent preview target"),T("视频文件","Video files")+"|*.mkv;*.mp4;*.mov;*.avi;*.ts;*.m2ts;*.webm;*.y4m;*.ivf|"+T("所有文件","All files")+"|*.*");
             if(p.Length==0)return;
             SelectTarget(p,0);
+        }
+        private void SetViewMode()
+        {
+            int index=viewMode.SelectedIndex;
+            previewLayout.SuspendLayout();
+            try{
+                foreach(Control c in new Control[]{clean,grain,cleanLabel,grainLabel}){c.Visible=false;previewLayout.SetColumnSpan(c,1);}
+                previewLayout.SetColumn(clean,0);previewLayout.SetColumn(cleanLabel,0);
+                previewLayout.SetColumn(grain,index==1?0:1);previewLayout.SetColumn(grainLabel,index==1?0:1);
+                if(index==0){clean.Visible=grain.Visible=cleanLabel.Visible=grainLabel.Visible=true;}
+                else{
+                    Control p=index==1?(Control)grain:clean,l=index==1?(Control)grainLabel:cleanLabel;
+                    previewLayout.SetColumnSpan(p,2);previewLayout.SetColumnSpan(l,2);p.Visible=l.Visible=true;
+                }
+            }finally{previewLayout.ResumeLayout(true);}
+        }
+        private void SetTargetDuration(MediaProbeInfo info)
+        {
+            double d=0;
+            if(info!=null&&!double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out d))d=0;
+            targetTimeline.Duration=double.IsNaN(d)||double.IsInfinity(d)||d<=0?0:Math.Max(0,d-0.05);
+            SyncTargetTimeline();targetTimeline.Invalidate();
+        }
+        private void SyncTargetTimeline()
+        {
+            if(updatingTargetTimeline)return;
+            try{
+                updatingTargetTimeline=true;
+                targetTimeline.Position=(double)WorkshopCore.ParseSeconds(targetTime.Text)/GrainTable.TicksPerSecond;
+            }catch(ArgumentException){}catch(OverflowException){}finally{updatingTargetTimeline=false;}
+        }
+        private void CommitPreviewTime(object sender,KeyEventArgs e)
+        {
+            if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;QueuePreview();}
+        }
+        private void QueuePreview()
+        {
+            previewDelay.Stop();
+            if(!busy&&!closing&&table!=null&&IsHandleCreated&&!string.IsNullOrEmpty(ffmpeg))previewDelay.Start();
         }
         private void ClearPictures()
         {
@@ -301,18 +373,18 @@ namespace FilmGrainStudioPreview
                 last=e.End;if(e.Enabled)active++;else disabled++;
             }
             horizon=last==ulong.MaxValue?(first>ulong.MaxValue-60*GrainTable.TicksPerSecond?ulong.MaxValue:first+60*GrainTable.TicksPerSecond):last;
-            coverage.SetTable(table,horizon);loopStart.Text=WorkshopCore.Seconds(first);loopEnd.Text=last==ulong.MaxValue?"":WorkshopCore.Seconds(last);
+            coverage.SetTable(table,horizon);loopStart.Text=ClockText(first);loopEnd.Text=last==ulong.MaxValue?"":ClockText(last);
             string signal=info==null?T("导入表：信号、尺寸未知；中性预览按 SDR BT.709 1920×1080","Imported: signal/size unknown; SDR BT.709 1920x1080 ramp"):
                 info.Width+"x"+info.Height+" · "+info.PixelFormat+" · "+(info.IsHdr?info.ColorTransfer:"SDR")+" · "+info.ColorRange;
             summary.Text=Path.GetFileName(origin)+"\r\n"+signal+"\r\n"+T("有效 / 禁用 / 空洞：","Active / disabled / gaps: ")+active+" / "+disabled+" / "+gaps+
                 "\r\n"+T("覆盖：","Coverage: ")+WorkshopCore.Seconds(first)+" – "+(last==ulong.MaxValue?"∞":WorkshopCore.Seconds(last))+" s";
-            if(active>0)RandomPosition();else tick.Text=WorkshopCore.Seconds(first);
+            if(active>0)RandomPosition();else tick.Text=ClockText(first);
             UpdatePosition();UpdateState();
         }
         private void RandomPosition()
         {
             if(table==null)throw new InvalidOperationException("No table.");
-            tick.Text=WorkshopCore.Seconds(table.PickActiveTick(horizon,rng.NextDouble()));
+            tick.Text=ClockText(table.PickActiveTick(horizon,rng.NextDouble()));
         }
         private void UpdatePosition()
         {
@@ -324,7 +396,7 @@ namespace FilmGrainStudioPreview
                 GrainEvent e=p<horizon?table.At(p):null;
                 positionInfo.Text=e==null?T("超出有效覆盖或位于空洞。","Outside coverage or in a gap."):
                     !e.Enabled?T("该时间段未启用颗粒。","Grain disabled at this position."):
-                    T("有效颗粒 · Seed ","Active grain · Seed ")+e.Seed+" · "+WorkshopCore.Seconds(e.Start)+" – "+(e.End==ulong.MaxValue?"∞":WorkshopCore.Seconds(e.End))+" s";
+                    T("有效颗粒","Active grain")+" · "+ClockText(e.Start)+" – "+(e.End==ulong.MaxValue?"∞":ClockText(e.End));
             }
             catch(Exception){positionInfo.Text=T("时间格式无效。","Invalid time.");}
         }
@@ -340,7 +412,8 @@ namespace FilmGrainStudioPreview
             loopStart.Enabled=loopEnd.Enabled=ready&&has&&mode.SelectedIndex==1;
             length.Enabled=ready&&has&&mode.SelectedIndex!=0;
             currentTarget.Enabled=ready&&File.Exists(currentInput);
-            targetTime.Enabled=ready&&target.Text.Length>0;
+            targetTime.Enabled=ready&&target.Text.Length>0;targetTimeline.Enabled=targetRandom.Enabled=ready&&has&&target.Text.Length>0&&targetTimeline.Duration>0;
+            viewMode.Enabled=ready;
             cancel.Enabled=busy;progress.Visible=busy;progress.MarqueeAnimationSpeed=busy?30:0;
             modeInfo.Text=mode.SelectedIndex==0?T("保留原始时间轴，不填补空洞。","Preserve source clock; do not fill gaps."):
                 mode.SelectedIndex==1?T("循环指定范围，保留内部空洞。","Repeat the explicit window, preserving gaps."):
@@ -357,7 +430,7 @@ namespace FilmGrainStudioPreview
         private void Job(string phase,Func<CancellationToken,Action<string>,Action> run)
         {
             if(busy)return;
-            busy=true;cancellation=new CancellationTokenSource();var own=cancellation;
+            previewDelay.Stop();busy=true;cancellation=new CancellationTokenSource();var own=cancellation;
             lock(logText){logText.Clear();newest=phase;logText.AppendLine(phase);}
             status.Text=phase;UpdateState();
             var worker=new Thread(delegate(){
@@ -380,7 +453,7 @@ namespace FilmGrainStudioPreview
             if(p.Length==0)return;
             Job(T("正在解析颗粒表…","Parsing grain table..."),delegate(CancellationToken token,Action<string> log){
                 GrainTable parsed=WorkshopCore.ReadCancellable(p,token);token.ThrowIfCancellationRequested();
-                return delegate{SetModel(parsed,null,p);status.Text=T("颗粒表已载入。","Table loaded.");};
+                return delegate{SetModel(parsed,null,p);status.Text=T("颗粒表已载入。","Table loaded.");QueuePreview();};
             });
         }
         private void Extract()
@@ -390,7 +463,7 @@ namespace FilmGrainStudioPreview
                 bool scene=scenes.Checked,seed=optimized.Checked;
                 Job(T("正在准备分析…","Preparing analysis..."),delegate(CancellationToken token,Action<string> log){
                     WorkshopResult result=WorkshopCore.Analyze(ffmpeg,tools,path,a,b,scene,seed,token,log);
-                    return delegate{SetModel(result.Table,result.Media,result.Source);status.Text=T("提取完成，已按实际解码 PTS 对齐。","Extraction complete; mapped to decoded PTS.");};
+                    return delegate{SetModel(result.Table,result.Media,result.Source);status.Text=T("提取完成。","Extraction complete.");QueuePreview();};
                 });
             });
         }
@@ -406,17 +479,17 @@ namespace FilmGrainStudioPreview
         private void Render()
         {
             TryUi(delegate{
+                previewDelay.Stop();ClearPictures();
                 ulong value=SelectedTick(),targetTick=target.Text.Length==0?0:WorkshopCore.ParseSeconds(targetTime.Text);
                 string p=target.Text;int percent=strength.Value;GrainTable model=table;MediaProbeInfo info=media;
-                ClearPictures();
-                Job(T("正在生成同一底图的实际 AV1 预览…","Rendering actual AV1 grain on one shared base..."),delegate(CancellationToken token,Action<string> log){
+                Job(T("GPU 预览…","GPU preview..."),delegate(CancellationToken token,Action<string> log){
                     string work=WorkshopCore.NewWork();
                     try{
-                        WorkshopCore.Preview(ffmpeg,grav,model,value,percent,info,p,targetTick,work,token,log);
-                        byte[] a=File.ReadAllBytes(Path.Combine(work,"clean.png")),b=File.ReadAllBytes(Path.Combine(work,"grain.png"));
+                        WorkshopCore.PreviewGpu(root,ffmpeg,gpuCache,model,value,percent,info,p,targetTick,work,token,log);
+                        byte[] a=File.ReadAllBytes(Path.Combine(work,"clean.bmp")),b=File.ReadAllBytes(Path.Combine(work,"grain.bmp"));
                         return delegate{ClearPictures();clean.Image=DecodeBitmap(a);grain.Image=DecodeBitmap(b);
-                            status.Text=p.Length==0?T("中性底图技术预览 · HDR 仅显示时映射。","Neutral ramp technical preview; HDR tone mapped for display only."):
-                            T("叠加效果预览（不是原片还原）· AV1 原有合成颗粒关闭，像素颗粒保留。","Overlay preview (not source restoration); existing AV1 synthesized grain off, pixel grain retained.");};
+                            SetTargetDuration(p.Length==0?null:gpuCache.Info);UpdateState();
+                            status.Text=T("GPU · 原始像素 · HDR 仅显示时映射","GPU · Native pixels · HDR display mapping only");};
                     }finally{WorkshopCore.Clean(work);}
                 });
             });
