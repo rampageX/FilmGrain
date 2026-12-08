@@ -612,6 +612,101 @@ namespace FilmGrainStudioPreview
                 else if(!media.IsHdr)args.AddRange(new[]{pair[0],"bt709"});
             args.AddRange(new[]{"-color_range",Range(media)});
         }
+        // Cache only the last decoded base frame, not an encoded video. Model
+        // seeks and strength changes reuse it. All temporary files belong to
+        // this one Workshop window; the normal encoder is untouched.
+        internal sealed class GpuFrameCache : IDisposable
+        {
+            internal string Work,Raw,Target,Signal;
+            internal ulong Tick;
+            internal int Depth;
+            internal MediaProbeInfo Info,RampSource;
+            public void Dispose(){if(Work!=null)Clean(Work);Work=Raw=null;Info=null;}
+        }
+        private static string PreviewExecutable(string root)
+        {
+            foreach(string p in new[]{Environment.GetEnvironmentVariable("FGS_GPU_PREVIEW_EXE"),
+                Path.Combine(root,"GpuAdvancedPreview","fgs_gpu_preview.exe"),
+                Path.Combine(root,"experiments","GpuSingleFrame","fgs_gpu_preview.exe")})
+                if(!string.IsNullOrEmpty(p)&&File.Exists(p))return Path.GetFullPath(p);
+            throw new FileNotFoundException("GPU preview missing: rebuild GpuAdvancedPreview/fgs_gpu_preview.exe.");
+        }
+        private static string PreviewSignalTag(string value){return Unknown(value)?"bt709":value;}
+        private static void PrepareGpuFrame(string ffmpeg,GpuFrameCache cache,MediaProbeInfo modelMedia,string target,ulong targetTick,CancellationToken token,Action<string> log)
+        {
+            bool ramp=string.IsNullOrEmpty(target);
+            if(cache.Work==null)cache.Work=NewWork();
+            if(cache.Info!=null&&cache.Target==target&&cache.Tick==targetTick&&(!ramp||object.ReferenceEquals(cache.RampSource,modelMedia))&&File.Exists(cache.Raw)){
+                if(cache.Info.Identity!=null)cache.Info.Identity.RequireCurrent();
+                return;
+            }
+            MediaProbeInfo info;
+            var args=new List<string>{"-hide_banner","-v","error","-nostdin","-y"};
+            if(ramp){
+                info=new MediaProbeInfo{Width=modelMedia==null?1920:modelMedia.Width,Height=modelMedia==null?1080:modelMedia.Height,
+                    PixelFormat="yuv420p10le",ColorRange=modelMedia==null?"tv":Range(modelMedia),
+                    ColorPrimaries=modelMedia==null?"bt709":modelMedia.ColorPrimaries,
+                    ColorTransfer=modelMedia==null?"bt709":modelMedia.ColorTransfer,ColorSpace=modelMedia==null?"bt709":modelMedia.ColorSpace};
+                int low=Range(info)=="pc"?0:64,span=Range(info)=="pc"?1023:876;
+                args.AddRange(new[]{"-f","lavfi","-i","nullsrc=s="+info.Width+"x"+info.Height+":r=24,format=yuv420p10le,geq=lum="+low+"+"+span+"*X/(W-1):cb=512:cr=512"});
+            }else{
+                info=Probe(ffmpeg,target,cache.Work,token);Check420(info);
+                if(targetTick>0)args.AddRange(new[]{"-ss",Seconds(targetTick)});
+                args.Add("-noautorotate");
+                if(info.VideoCodec=="av1")args.AddRange(new[]{"-c:v","libdav1d","-filmgrain","0"});
+                args.AddRange(new[]{"-i",target});
+            }
+            if(info.Width<2||info.Height<2||info.Width>8192||info.Height>8192||(info.Width&1)!=0||(info.Height&1)!=0)
+                throw new InvalidDataException("GPU preview requires even dimensions up to 8192.");
+            if(info.IsHdr&&(info.ColorPrimaries!="bt2020"||info.ColorSpace!="bt2020nc"))
+                throw new InvalidDataException("HDR preview requires explicit BT.2020 nonconstant-luminance signal.");
+            int depth=info.IsHdr||info.PixelFormat.IndexOf("10",StringComparison.Ordinal)>=0?10:8;
+            string range=Range(info)=="pc"?"full":"limited",pixel=depth==10?"yuv420p10le":"yuv420p";
+            string filter="scale=in_range="+range+":out_range="+range+",format="+pixel;
+            if(!info.IsHdr){
+                string matrix=PreviewSignalTag(info.ColorSpace),primaries=PreviewSignalTag(info.ColorPrimaries),transfer=PreviewSignalTag(info.ColorTransfer);
+                if(matrix!="bt709"||primaries!="bt709"||transfer!="bt709"){
+                    // Same SDR normalization policy as the advanced preview.
+                    depth=10;pixel="yuv420p10le";
+                    filter="setparams=range="+range+":colorspace="+matrix+":color_primaries="+primaries+":color_trc="+transfer+
+                        ",zscale=rangein="+range+":range=limited:matrixin="+matrix+":matrix=709:primariesin="+primaries+
+                        ":primaries=709:transferin="+transfer+":transfer=709,format="+pixel;
+                    range="limited";
+                }
+            }
+            string signal=info.IsHdr?(info.ColorTransfer=="smpte2084"?"pq":"hlg"):"sdr";
+            if(range=="full")signal+="-full";
+            string raw=Path.Combine(cache.Work,"frame_"+Guid.NewGuid().ToString("N")+".yuv");
+            try{
+                args.AddRange(new[]{"-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",filter,"-pix_fmt",pixel,"-f","rawvideo",raw});
+                Run(ffmpeg,args,cache.Work,token,log);
+                long expected=(long)info.Width*info.Height*3/2*(depth==10?2:1);
+                if(!File.Exists(raw)||new FileInfo(raw).Length!=expected)throw new IOException("GPU preview frame missing or incomplete.");
+                if(info.Identity!=null)info.Identity.RequireCurrent();
+                NativeLibraryTools.DeleteTemp(cache.Raw);
+                cache.Raw=raw;cache.Info=info;cache.Target=target;cache.Tick=targetTick;cache.Depth=depth;cache.Signal=signal;cache.RampSource=modelMedia;
+            }catch{NativeLibraryTools.DeleteTemp(raw);throw;}
+        }
+        internal static void PreviewGpu(string root,string ffmpeg,GpuFrameCache cache,GrainTable table,ulong tick,int strength,
+            MediaProbeInfo modelMedia,string target,ulong targetTick,string work,CancellationToken token,Action<string> log)
+        {
+            string exe=PreviewExecutable(root);
+            PrepareGpuFrame(ffmpeg,cache,modelMedia,target,targetTick,token,log);
+            string tbl=Path.Combine(work,"preview.tbl");
+            SaveNew(table.HoldModelAt(tick,GrainTable.TicksPerSecond),tbl,token);
+            string path=Environment.GetEnvironmentVariable("PATH")??"";
+            string msys=Environment.GetEnvironmentVariable("MSYS2_UCRT64_BIN");
+            if(string.IsNullOrEmpty(msys))foreach(string p in new[]{@"D:\msys64\ucrt64\bin",@"C:\msys64\ucrt64\bin"})
+                if(Directory.Exists(p)){msys=p;break;}
+            if(!string.IsNullOrEmpty(msys)&&Directory.Exists(msys))path=msys+Path.PathSeparator+path;
+            path=Path.GetDirectoryName(exe)+Path.PathSeparator+path;
+            var args=new[]{"--workshop-pair",cache.Raw,cache.Info.Width.ToString(Inv),cache.Info.Height.ToString(Inv),cache.Depth.ToString(Inv),
+                cache.Signal,tbl,strength.ToString(Inv),Path.Combine(work,"clean.bmp"),Path.Combine(work,"grain.bmp")};
+            log("[GW GPU] same decoded base, selected AV1 model, native pixels; HDR mapped for display only.");
+            int code=NativeLibraryTools.RunProcessEnvironment(exe,args,work,new Dictionary<string,string>{{"PATH",path}},30000,token,log);
+            if(code!=0)throw new IOException("GPU preview exit "+code+"; verify the current fgs_gpu_preview.exe build and D3D11 support.");
+            if(cache.Info.Identity!=null)cache.Info.Identity.RequireCurrent();
+        }
         // Render the same target base exactly once; compare identical frame with decoder grain off/on.
         // Existing synthesized AV1 grain is disabled; baked pixel grain is not removed.
         // This is an explicit CPU preview, not an encoder fallback or production rendering path.
