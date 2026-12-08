@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - test/grain-workshop-gw02
     paths:
       - '.github/release/version.txt'
   workflow_dispatch:
@@ -16,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: film-grain-studio-release
@@ -42,6 +44,60 @@ jobs:
             mingw-w64-ucrt-x86_64-binutils
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-libplacebo
+
+      - name: Locate fixed Grain Workshop runtime
+        id: grain_base
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
+          $base = Join-Path $env:RUNNER_TEMP 'FGS_GrainBaseline'
+          $tag = 'v5.2.12'
+          gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName
+          if ($LASTEXITCODE -eq 0) {
+            [IO.Directory]::CreateDirectory($base) | Out-Null
+            $zipName = 'FilmGrain_Studio_v5.2.12_Stable.zip'
+            gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $zipName --dir $base
+            if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve fixed analyzer baseline.' }
+            Expand-Archive -LiteralPath (Join-Path $base $zipName) -DestinationPath (Join-Path $base 'runtime')
+            ('FGS_GRAIN_ANALYZER_DIR=' + (Join-Path $base 'runtime\_GrainWorkshop')) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+            'bootstrap=false' | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            if ($version -ne '5.2.12') { throw 'Published fixed analyzer baseline v5.2.12 is unavailable.' }
+            'bootstrap=true' | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
+
+      - name: Retrieve original accepted analyzer binaries
+        if: steps.grain_base.outputs.bootstrap == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: GW01-minimal-47656077711-1
+          run-id: 47656077711
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/FGS_Grain_Original
+
+      - name: Retrieve matching source and redistribution audit
+        if: steps.grain_base.outputs.bootstrap == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: GrainAnalyzer_DistributionAudit_19f248a2f2d52df7ad7892d0883107bcae1e0d9b
+          run-id: 47994934879
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/FGS_Grain_Audit
+
+      - name: Prepare original analyzer bundle
+        if: steps.grain_base.outputs.bootstrap == 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $original = Join-Path $env:RUNNER_TEMP 'FGS_Grain_Original'
+          $audit = Join-Path $env:RUNNER_TEMP 'FGS_Grain_Audit'
+          foreach ($name in @('SvtFgEssential.exe','SvtScdEssential.exe')) {
+            Copy-Item -LiteralPath (Join-Path $original $name) -Destination (Join-Path $audit $name) -Force
+          }
+          ('FGS_GRAIN_ANALYZER_DIR=' + $audit) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Build and validate formal package
         id: build
@@ -103,6 +159,24 @@ jobs:
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe')
 
+      - name: Verify packaged Grain Workshop runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit\_GrainWorkshop')
+          foreach ($line in [IO.File]::ReadAllLines((Join-Path $env:GITHUB_WORKSPACE '.github\release\grain_analyzers.sha256'))) {
+            if (-not $line.Trim()) { continue }
+            if ($line -notmatch '^([a-f0-9]{64})  ([A-Za-z0-9_./-]+)$') { throw 'Invalid analyzer manifest.' }
+            $hash = $Matches[1]; $relative = $Matches[2]
+            if ((Get-FileHash -LiteralPath (Join-Path $root $relative) -Algorithm SHA256).Hash -ine $hash) { throw ('Packaged analyzer SHA256 mismatch: ' + $relative) }
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $root 'SOURCE_AND_LICENSES.txt'))) { throw 'Analyzer notices missing.' }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($name in @('SvtFgEssential.exe','SvtScdEssential.exe')) {
+            & (Join-Path $root $name) --version
+            if ($LASTEXITCODE -ne 0) { throw ('Packaged analyzer did not run: ' + $name) }
+          }
+
       - name: Verify AV1 Plate production contracts before publication
         shell: powershell
         run: |
@@ -118,7 +192,7 @@ jobs:
           if (-not $?) { throw 'Compact runtime adapter failed.' }
 
       - name: Create GitHub Release
-        if: github.event_name == 'push' || inputs.publish == true
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -139,7 +213,7 @@ jobs:
           if-no-files-found: error
 
       - name: Delete accepted test branch after successful release
-        if: success() && (github.event_name == 'push' || inputs.publish == true)
+        if: success() && github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -314,6 +388,11 @@ jobs:
           } elseif ($version -eq '5.2.08') {
             $ref = 'heads/test/dual-ui'
             $expected = '6eae641ff54853aceef857653adc8b94cd1c0008'
+          } elseif ($version -eq '5.2.12') {
+            $ref = 'heads/test/grain-workshop-gw02'
+            $expected = $env:GITHUB_SHA
+            git merge-base --is-ancestor c969ef8da187b2193eae00621e108245a153f544 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted Grain Workshop commit missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
@@ -323,7 +402,7 @@ jobs:
           gh api --method DELETE "repos/$env:GITHUB_REPOSITORY/git/refs/$ref"
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch deletion failed.' }
       - name: Delete merged release branch
-        if: success() && (github.event_name == 'push' || inputs.publish == true)
+        if: success() && github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}

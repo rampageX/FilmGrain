@@ -144,6 +144,7 @@ $RequiredPackageFiles = @(
     '_OpenSVPFlow\Check_OpenSVPFlow.vpy'
 )
 $RequiredPackageDirectories = @(
+    'dotnet/GrainWorkshop',
     'images',
     'docs/film-border',
     'docs/todo',
@@ -202,6 +203,12 @@ $ReleaseSourceItems = @(
     '.github/release/sync_native_version.ps1',
     '.github/release/release_core.bat',
     '.github/release/release_layout.ps1',
+    '.github/release/grain_analyzers.sha256',
+    '.github/release/GRAIN_ANALYZER_NOTICE.txt',
+    'docs/FGS_Encoding.md',
+    'docs/FGS_Grain.md',
+    'docs/FGS_Usage_and_Setup.md',
+    'docs/FGS_Video_Processing.md',
     '.github/release/stage_working_tree.ps1',
     '.github/workflows/release.yml'
 )
@@ -237,6 +244,7 @@ $RetiredSourceFiles = @(
     'dotnet/Setup_Dependencies.ps1'
 )
 $ExcludedSourcePaths = @(
+    '_GrainWorkshop',
     'Verify_Preprocessing_K7M4VX',
     'Tests_LutGallery_M8Q4VP',
     'Tests_LutGallery_C6R9WN',

@@ -117,3 +117,7 @@ NVEncC_Interpolation.cache.json
 # Local EchoFG runtime / staged builds
 /_EchoFG/
 /.EchoFG-build.*/
+
+# Fixed analyzer runtime is supplied by the audited Stable dependency bundle.
+/_GrainWorkshop/
+/GrainWorkshop_TestTools/
