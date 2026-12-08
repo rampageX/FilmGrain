@@ -2709,9 +2709,83 @@ static int audit_border_thumbnails(void)
     return 0;
 }
 
+/* Workshop uses the SAME upload, AV1 grain and libplacebo display renderer.
+ * Offscreen pairs keep the two views on exactly the same native-resolution base.
+ * WARP is available only to the explicit audit command, never a user fallback. */
+static bool workshop_bmp(const wchar_t *path,pl_tex target,unsigned char *pixels)
+{
+    pl_gpu gpu=s_device->gpu;
+    set_grain(s_strength);
+    struct pl_frame output={
+        .num_planes=1,.planes={{.texture=target,.components=4,.component_mapping={0,1,2,3}}},
+        .repr=pl_color_repr_rgb,.color=pl_color_space_srgb,.crop={0,0,s_width,s_height}};
+    if(!pl_render_image(s_renderer,&s_image,&output,&pl_render_default_params) ||
+       !pl_tex_download(gpu,&(struct pl_tex_transfer_params){.tex=target,.ptr=pixels}))return false;
+    size_t count=(size_t)s_width*s_height;
+    for(size_t i=0;i<count;i++){
+        unsigned char *p=pixels+i*4,tmp=p[0];p[0]=p[2];p[2]=tmp;p[3]=255;
+    }
+    BITMAPFILEHEADER fh={0};BITMAPINFOHEADER ih={0};
+    fh.bfType=0x4d42;fh.bfOffBits=sizeof(fh)+sizeof(ih);fh.bfSize=fh.bfOffBits+(DWORD)(count*4);
+    ih.biSize=sizeof(ih);ih.biWidth=s_width;ih.biHeight=-s_height;ih.biPlanes=1;
+    ih.biBitCount=32;ih.biCompression=BI_RGB;ih.biSizeImage=(DWORD)(count*4);
+    FILE *f=_wfopen(path,L"wb");
+    if(!f)return false;
+    bool ok=fwrite(&fh,1,sizeof(fh),f)==sizeof(fh)&&fwrite(&ih,1,sizeof(ih),f)==sizeof(ih)&&fwrite(pixels,4,count,f)==count;
+    ok=fclose(f)==0&&ok;
+    if(!ok)DeleteFileW(path);
+    return ok;
+}
+static int workshop_pair(int argc,wchar_t **argv,bool audit)
+{
+    /* RAW WIDTH HEIGHT DEPTH SIGNAL TABLE STRENGTH CLEAN.bmp GRAIN.bmp */
+    int depth;
+    if(argc!=11||!int_arg(argv[3],2,8192,&s_width)||!int_arg(argv[4],2,8192,&s_height)||
+       !int_arg(argv[5],8,10,&depth)||(depth!=8&&depth!=10)||(s_width&1)||(s_height&1)||
+       !int_arg(argv[8],1,100,&s_strength))return 2;
+    const wchar_t *signal=argv[6];
+    if(!wcscmp(signal,L"pq")||!wcscmp(signal,L"pq-full"))s_hdr_transfer=PL_COLOR_TRC_PQ;
+    else if(!wcscmp(signal,L"hlg")||!wcscmp(signal,L"hlg-full"))s_hdr_transfer=PL_COLOR_TRC_HLG;
+    else if(wcscmp(signal,L"sdr")&&wcscmp(signal,L"sdr-full"))return 2;
+    if(s_hdr_transfer&&depth!=10)return 2;
+    s_source_full=wcsstr(signal,L"-full")!=NULL;
+    unsigned char *table=NULL,*raw=NULL,*pixels=NULL;
+    pl_tex target=NULL;
+    size_t bytes=(size_t)s_width*s_height*3/2*(depth==10?2:1);
+    char reason[256]={0};int rc=6;
+    if(!read_file(argv[7],0,65536,&table,NULL)||
+       !fgs_parse_table_at_event((const char*)table,0,&s_original,&s_grain_event_start,reason,sizeof(reason))){
+        fprintf(stderr,"Workshop grain model: %s\n",reason);rc=3;goto done;
+    }
+    if(!read_file(argv[2],bytes,bytes,&raw,NULL)){rc=4;goto done;}
+    s_log=pl_log_create(PL_API_VER,pl_log_params(.log_cb=pl_log_simple,.log_level=PL_LOG_WARN));
+    if(!s_log)goto done;
+    s_device=pl_d3d11_create(s_log,&(struct pl_d3d11_params){.allow_software=audit,.force_software=audit});
+    if(!s_device||(!audit&&s_device->software)){fprintf(stderr,"No hardware D3D11 GPU available\n");goto done;}
+    pl_gpu gpu=s_device->gpu;
+    s_renderer=pl_renderer_create(s_log,gpu);
+    pl_fmt fmt=pl_find_fmt(gpu,PL_FMT_UNORM,4,8,8,PL_FMT_CAP_RENDERABLE|PL_FMT_CAP_HOST_READABLE);
+    if(fmt)target=pl_tex_create(gpu,&(struct pl_tex_params){.w=s_width,.h=s_height,.format=fmt,.renderable=true,.host_readable=true});
+    pixels=target?malloc((size_t)s_width*s_height*4):NULL;
+    if(!s_renderer||!pixels||!upload_frame(raw,depth))goto done;
+    free(raw);raw=NULL;s_has_grain=true;s_display_grain=false;
+    if(!workshop_bmp(argv[9],target,pixels))goto done;
+    s_display_grain=true;
+    if(!workshop_bmp(argv[10],target,pixels))goto done;
+    rc=0;
+done:
+    if(rc){DeleteFileW(argv[9]);DeleteFileW(argv[10]);}
+    free(raw);free(table);free(pixels);
+    if(s_device)pl_tex_destroy(s_device->gpu,&target);
+    destroy_gpu();
+    return rc;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     QueryPerformanceFrequency(&s_frequency);
+    if(argc>1&&!wcscmp(argv[1],L"--workshop-pair"))return workshop_pair(argc,argv,false);
+    if(argc>1&&!wcscmp(argv[1],L"--audit-workshop-pair"))return workshop_pair(argc,argv,true);
     if(argc==2 && !wcscmp(argv[1],L"--audit-expand-geometry"))
     {
         int l,t,r,b;
