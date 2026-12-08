@@ -573,30 +573,32 @@ internal static class WorkshopAudit
                     Check(target.Text==""&&targetTime.Text=="00:00:00"&&source.Text==initialTarget,"ramp changed analysis source");
                     ((Button)Field(form,"currentTarget")).PerformClick();
                     Check(target.Text==initialTarget&&targetTime.Text=="00:00:01.25"&&modelTime.Text=="0","return to current target failed");
-                    foreach(string name in new[]{"analyze","import","preview","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","compareView","grainView","originalView","actualSize","targetRandom","positionInfo"})
+                    foreach(string name in new[]{"analyze","import","preview","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","compareView","grainView","originalView","slideView","actualSize","targetRandom","positionInfo"})
                     {
                         var ctrl=(Control)Field(form,name);
                         Check(ctrl.Width>0&&ctrl.Height>0&&ctrl.Visible,"missing control "+name);
                         Check(ctrl.Left>=-2&&ctrl.Top>=-2&&ctrl.Right<=ctrl.Parent.ClientSize.Width+3&&ctrl.Bottom<=ctrl.Parent.ClientSize.Height+3,"clipped "+name+" "+ctrl.Bounds);
                     }
-                    var compare=(Button)Field(form,"compareView");var onlyGrain=(Button)Field(form,"grainView");var onlyOriginal=(Button)Field(form,"originalView");
+                    var compare=(Button)Field(form,"compareView");var onlyGrain=(Button)Field(form,"grainView");var onlyOriginal=(Button)Field(form,"originalView");var slide=(Button)Field(form,"slideView");
                     var clean=(PictureBox)Field(form,"clean");var grain=(PictureBox)Field(form,"grain");
                     var host=(Control)Field(form,"pictureHost");
                     var tick=(Control)Field(form,"tick");var position=(Control)Field(form,"positionInfo");
                     Check(tick.Parent==position.Parent,"grain position not on same row");
-                    Check(compare.Parent==onlyGrain.Parent&&compare.Parent==onlyOriginal.Parent,"view buttons not grouped");
-                    Check(Math.Abs(compare.Left+onlyOriginal.Right-compare.Parent.ClientSize.Width)<=4,"view buttons not centered");
-                    using(var a=new Bitmap(640,360))using(var b=new Bitmap(640,360)){
+                    Check(compare.Parent==onlyGrain.Parent&&compare.Parent==onlyOriginal.Parent&&compare.Parent==slide.Parent,"view buttons not grouped");
+                    Check(Math.Abs(compare.Left+slide.Right-compare.Parent.ClientSize.Width)<=4,"view buttons not centered");
+                    using(var a=new Bitmap(1920,1080))using(var b=new Bitmap(1920,1080)){
+                        using(var ga=Graphics.FromImage(a))ga.Clear(Color.Red);
+                        using(var gb=Graphics.FromImage(b))gb.Clear(Color.Blue);
                         clean.Image=new Bitmap(a);grain.Image=new Bitmap(b);
                         foreach(var size in new[]{form.MinimumSize,new Size(1280,840),new Size(1120,760),form.MinimumSize}){
                             form.Size=size;
-                            foreach(var button in new[]{onlyGrain,onlyOriginal,compare}){
+                            foreach(var button in new[]{onlyGrain,onlyOriginal,slide,compare}){
                                 button.PerformClick();form.PerformLayout();form.Refresh();Application.DoEvents();
-                                Check(clean.Visible==(button!=onlyGrain)&&grain.Visible==(button!=onlyOriginal),"incorrect exclusive preview mode");
-                                Check(new[]{compare,onlyGrain,onlyOriginal}.Count(x=>x.AccessibleDescription=="已选择")==1,"preview selection not exclusive");
+                                Check(clean.Visible==(button==compare||button==onlyOriginal)&&grain.Visible==(button!=onlyOriginal),"incorrect exclusive preview mode");
+                                Check(new[]{compare,onlyGrain,onlyOriginal,slide}.Count(x=>x.AccessibleDescription=="已选择")==1,"preview selection not exclusive");
                                 if(button==compare)
                                     Check(Math.Abs(clean.Width-grain.Width)<=1&&clean.Parent.Right<=grain.Parent.Left,"side-by-side view");
-                                else Check((button==onlyGrain?grain.Parent:clean.Parent).Width==host.ClientSize.Width,"single view does not fill host");
+                                else Check((button==onlyOriginal?clean.Parent:grain.Parent).Width==host.ClientSize.Width,"single view does not fill host");
                                 foreach(string name in new[]{"save","apply","cancel","logs","close"}){
                                     Control ctrl=(Control)Field(form,name);
                                     Rectangle r=form.RectangleToClient(ctrl.RectangleToScreen(ctrl.ClientRectangle));
@@ -605,13 +607,39 @@ internal static class WorkshopAudit
                             }
                         }
                     }
+                    slide.PerformClick();form.PerformLayout();Application.DoEvents();
+                    // Drag the divider and inspect both sides of the actual drawn image.
+                    Rectangle visible=(Rectangle)Call(grain.GetType(),"VisibleImage",grain);
+                    int y=visible.Top+visible.Height/2, x=visible.Left+visible.Width/2, dest=visible.Left+visible.Width/4;
+                    var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+                    Action<Control,string,MouseButtons,int,int> mouse=(c,n,mb,mx,my)=>typeof(Control).GetMethod(n,flags).Invoke(c,new object[]{new MouseEventArgs(mb,1,mx,my,0)});
+                    mouse(grain,"OnMouseDown",MouseButtons.Left,x,y);
+                    mouse(grain,"OnMouseMove",MouseButtons.Left,dest,y);
+                    mouse(grain,"OnMouseUp",MouseButtons.Left,dest,y);
+                    Check(Math.Abs((double)Field(form,"wipe")-0.25)<0.02,"wipe drag did not move");
+                    using(var bmp=new Bitmap(grain.Width,grain.Height)){
+                        grain.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));
+                        Check(bmp.GetPixel(visible.Left+visible.Width/8,y).R>220&&bmp.GetPixel(visible.Left+visible.Width*3/4,y).B>220,"wipe pixel sides incorrect");
+                    }
+                    compare.PerformClick();
                     ((CheckBox)Field(form,"actualSize")).Checked=true;
+                    int cx=clean.Width/2,cy=clean.Height/2;
+                    mouse(clean,"OnMouseDown",MouseButtons.Left,cx,cy);
+                    mouse(clean,"OnMouseMove",MouseButtons.Left,cx+120,cy+70);
+                    mouse(clean,"OnMouseUp",MouseButtons.Left,cx+120,cy+70);
+                    Check((Point)Field(clean,"Pan")==new Point(120,70)&&(Point)Field(grain,"Pan")==new Point(120,70),"native panning not synchronized");
+                    mouse(clean,"OnMouseDown",MouseButtons.Left,cx,cy);
+                    mouse(clean,"OnMouseMove",MouseButtons.Left,cx+10000,cy+10000);
+                    mouse(clean,"OnMouseUp",MouseButtons.Left,cx+10000,cy+10000);
+                    Point pan=(Point)Field(clean,"Pan");
+                    Check(pan.X<1920/2&&pan.Y<1080/2&&pan==(Point)Field(grain,"Pan"),"native pan not bounded");
                     Check(clean.SizeMode==PictureBoxSizeMode.CenterImage&&grain.SizeMode==PictureBoxSizeMode.CenterImage,"native pixel view");
                     ((CheckBox)Field(form,"actualSize")).Checked=false;
                     typeof(Control).GetMethod("OnDoubleClick",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(grain,new object[]{EventArgs.Empty});
                     Check(((CheckBox)Field(form,"actualSize")).Checked,"double-click did not toggle native pixels");
                     typeof(Control).GetMethod("OnDoubleClick",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(grain,new object[]{EventArgs.Empty});
                     Check(!((CheckBox)Field(form,"actualSize")).Checked,"double-click did not return to fit");
+                    Check((Point)Field(clean,"Pan")==Point.Empty&&(Point)Field(grain,"Pan")==Point.Empty,"fit should reset pan");
                     using(var bmp=new Bitmap(form.Width,form.Height))
                     {form.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));bmp.Save(Path.Combine(root,theme+".png"));}
                     form.Close();Application.DoEvents();
