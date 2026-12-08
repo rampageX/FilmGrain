@@ -1,9 +1,16 @@
 # FGS Grain Workshop（颗粒工坊）专项立项
 
-- 状态：已立项，待用户启动；当前仅规划，不开发、不创建测试分支、不发布。
+- 状态：创意工具路线开发中；尚未正式发布。
 - 立项日期：2026-12-06。
 - 参考基线：FGS v5.2.11，立项前 master 523a2ca8c787100b71de13fdc665630d1f60252e。开工时重新核对 HEAD 和稳定版本。
 - 上游：[SvtFgEssential 1.1.0 / SVT-AV1-Essential v4.3.1-fgs_hotfix](https://github.com/nekotrix/SVT-AV1-Essential/releases/tag/v4.3.1-fgs_hotfix-Essential)，[工具说明](https://github.com/nekotrix/SVT-AV1-Essential/blob/v4.3.1-fgs_hotfix-Essential/Tool/SvtFgEssential/README.md)。
+
+## 当前目标（2026-12-08，取代旧阶段准入计划）
+
+- 提取或导入约 100 MiB 的标准 TBL，支持时间码选段、预览、强度调整和按目标时长循环（尾段截断）。
+- 生成普通可复用 TBL；强度在导出时一次性写入，应用到当前任务时主界面强度为 100%。沿用原有 AV1 NVENC、AV1 不重编码及 SVT 路线，不新增编解码限制。
+- 已完成的参考帧感知写入器、精确还原及实验组合路线留作研究，不再作为普通创意移植的前置条件。普通写入器的 SVT RA 动态表时序错配风险仍存在，不作精确还原承诺。
+- 验收以大表编辑响应、标准表兼容性、实际画面为主。仅在确有性能问题时深入优化。以下为历史立项及实验计划，非当前发布门槛。
 
 ## 目标与边界
 
