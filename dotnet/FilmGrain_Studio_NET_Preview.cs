@@ -2079,6 +2079,17 @@ namespace FilmGrainStudioPreview
                     : UiText("当前优先：" + preferredTier + "；勾选后仅显示此档位。", "Current preference: " + preferredTier + "; check to show only this tier.");
                 lutToolTip.SetToolTip(chkMatchAv1TableResolution, tableTip);
                 lutToolTip.SetToolTip(refreshTable, UiText("重新扫描颗粒表", "Rescan grain tables"));
+                // Use the actual path even if the display text is truncated.
+                var tablePickerForTip=cmbGrainTable;
+                Action updateTableTip=delegate {
+                    int index=tablePickerForTip.SelectedIndex;
+                    string fullPath=index>=0&&index<displayedAv1GrainTableFiles.Count
+                        ?displayedAv1GrainTableFiles[index]:selectedAv1GrainTable;
+                    lutToolTip.SetToolTip(tablePickerForTip,string.IsNullOrEmpty(fullPath)?tablePickerForTip.Text:fullPath);
+                };
+                tablePickerForTip.SelectedIndexChanged+=delegate{updateTableTip();};
+                tablePickerForTip.MouseEnter+=delegate{updateTableTip();};
+                updateTableTip();
                 chkMatchAv1TableResolution.CheckedChanged += delegate { filterAv1TablesByResolution = chkMatchAv1TableResolution.Checked; BuildGrainContent(); };
 
 #if FGS_COMPACT
