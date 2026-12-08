@@ -413,7 +413,20 @@ internal static class WorkshopAudit
             ((TextBox)Field(form,"loopEnd")).Text="00:00:02.5";
             ((TrackBar)Field(form,"strength")).Value=50;
             Check(((Button)Field(form,"apply")).Enabled,"style apply unavailable");
-            form.Shown+=delegate{((Button)Field(form,"apply")).PerformClick();};
+            form.Shown+=delegate{
+                var apply=(Button)Field(form,"apply");
+                var a=(TextBox)Field(form,"loopStart");var b=(TextBox)Field(form,"loopEnd");var duration=(TextBox)Field(form,"length");
+                var status=(Label)Field(form,"status");
+                a.Text="00:11:00";b.Text="00:00:02.5";apply.PerformClick();
+                Check(status.Text.Contains("终点必须大于起点")&&!(bool)Field(form,"busy"),"reversed interval must be rejected before export");
+                a.Text="00:00:01";b.Text="00:00:05";apply.PerformClick();
+                Check(status.Text.Contains("超出颗粒表覆盖范围")&&!(bool)Field(form,"busy"),"out of range must be rejected before export");
+                b.Text="bad";apply.PerformClick();
+                Check(status.Text.Contains("选段终点")&&!(bool)Field(form,"busy"),"invalid time must identify the field");
+                b.Text="00:00:02.5";duration.Text="0";apply.PerformClick();
+                Check(status.Text.Contains("目标时长必须大于零")&&!(bool)Field(form,"busy"),"zero duration must be rejected before export");
+                duration.Text="00:00:04";apply.PerformClick();
+            };
             Check(form.ShowDialog(main)==DialogResult.OK,"actual workshop apply did not return OK");
             resource=(string)Prop(form,"AppliedTable");
             Check(File.Exists(resource)&&!File.Exists(resource+".meta")&&!(bool)Call(app.GetType("FilmGrainStudioPreview.WorkshopTaskTable",true),"IsBound",null,resource)&&(int)Prop(form,"AppliedStrength")==100,"ordinary table missing");
@@ -587,7 +600,7 @@ internal static class WorkshopAudit
                     Check(target.Text==""&&targetTime.Text=="00:00:00"&&source.Text==initialTarget,"ramp changed analysis source");
                     ((Button)Field(form,"currentTarget")).PerformClick();
                     Check(target.Text==initialTarget&&targetTime.Text=="00:00:01.25"&&modelTime.Text=="0","return to current target failed");
-                    foreach(string name in new[]{"analyze","import","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","compareView","grainView","originalView","slideView","actualSize","targetRandom","positionInfo"})
+                    foreach(string name in new[]{"analyze","import","start","end","loopStart","loopEnd","length","save","apply","cancel","close","coverage","tick","summary","currentTarget","chooseTarget","clearTarget","target","targetTime","targetTimeline","compareView","grainView","originalView","slideView","actualSize","targetRandom","positionInfo"})
                     {
                         var ctrl=(Control)Field(form,name);
                         Check(ctrl.Width>0&&ctrl.Height>0&&ctrl.Visible,"missing control "+name);
@@ -601,7 +614,13 @@ internal static class WorkshopAudit
                     Check(form.GetType().GetField("preview",Instance)==null,"obsolete refresh button remains");
                     Check(slide.Text=="滑动对比","slide translation");
                     var tick=(Control)Field(form,"tick");var position=(Control)Field(form,"positionInfo");
-                    Check(tick.Parent==position.Parent,"grain position not on same row");
+                    var coverage=(Control)Field(form,"coverage");var targetStrip=(Control)Field(form,"targetTimeline");
+                    Check(tick.Parent==position.Parent&&tick.Parent==coverage.Parent&&coverage.Right<=tick.Left,"grain timeline and time/status not on same row");
+                    Check(targetStrip.Parent==targetTime.Parent&&targetStrip.Right<=targetTime.Left,"frame timeline and time not on same row");
+                    foreach(var pair in new[]{new object[]{coverage.Parent,"颗粒时间"},new object[]{targetStrip.Parent,"画面时间"},new object[]{((Control)Field(form,"strength")).Parent,"颗粒强度"}}){
+                        Control row=(Control)pair[0];
+                        Check(row.Controls.OfType<Label>().Any(l=>l.Text==(string)pair[1]),"missing slider caption");
+                    }
                     Check(compare.Parent==onlyGrain.Parent&&compare.Parent==onlyOriginal.Parent&&compare.Parent==slide.Parent,"view buttons not grouped");
                     Check(Math.Abs(compare.Left+slide.Right-compare.Parent.ClientSize.Width)<=4,"view buttons not centered");
                     using(var a=new Bitmap(1920,1080))using(var b=new Bitmap(1920,1080)){
@@ -660,7 +679,14 @@ internal static class WorkshopAudit
                     Check((Point)Field(clean,"Pan")==Point.Empty&&(Point)Field(grain,"Pan")==Point.Empty,"fit should reset pan");
                     using(var bmp=new Bitmap(form.Width,form.Height))
                     {form.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));bmp.Save(Path.Combine(root,theme+".png"));}
+                    Rectangle area=Screen.FromControl(form).WorkingArea;
+                    int ww=Math.Max(form.MinimumSize.Width,Math.Min(1280,area.Width-24)),hh=Math.Max(form.MinimumSize.Height,Math.Min(760,area.Height-24));
+                    form.Bounds=new Rectangle(area.Left+Math.Max(0,Math.Min(37,area.Width-ww)),area.Top+Math.Max(0,Math.Min(23,area.Height-hh)),ww,hh);
+                    Rectangle remembered=form.Bounds;
                     form.Close();Application.DoEvents();
+                    using(var reopened=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",initialTarget,"zh-CN"},null)){
+                        Check(reopened.StartPosition==FormStartPosition.Manual&&reopened.Bounds==remembered,"Workshop geometry not restored: "+reopened.Bounds+" expected "+remembered);
+                    }
                     File.Delete(initialTarget);
                     Console.WriteLine("PASS actual workshop window "+theme+" at minimum size; default target, independent clock, ramp and return");
                 }
