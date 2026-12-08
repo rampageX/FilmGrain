@@ -1,6 +1,6 @@
 # FGS Grain Workshop（颗粒工坊）专项立项
 
-- 状态：创意工具路线开发中；尚未正式发布。
+- 状态：创意工具路线已完成用户验收，纳入 v5.2.12 发布候选；精确原片还原和进一步性能优化留作研究 TODO。
 - 立项日期：2026-12-06。
 - 参考基线：FGS v5.2.11，立项前 master 523a2ca8c787100b71de13fdc665630d1f60252e。开工时重新核对 HEAD 和稳定版本。
 - 上游：[SvtFgEssential 1.1.0 / SVT-AV1-Essential v4.3.1-fgs_hotfix](https://github.com/nekotrix/SVT-AV1-Essential/releases/tag/v4.3.1-fgs_hotfix-Essential)，[工具说明](https://github.com/nekotrix/SVT-AV1-Essential/blob/v4.3.1-fgs_hotfix-Essential/Tool/SvtFgEssential/README.md)。

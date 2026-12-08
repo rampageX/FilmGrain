@@ -1,6 +1,6 @@
 # GW01 fixed analyzer distribution evidence (development only)
 
-Status: provenance and notice inventory verified against the original GW01 Windows artifact; formal distribution gate remains open. Do not rebuild or replace the two verified analyzers merely to close documentation. Do not treat this record as legal approval.
+Status: original fixed binaries retained; engineering distribution audit completed 2026-12-08; formal package must still pass the pinned manifest and Windows release gates. This is a technical license review, not a legal opinion.
 
 ## Fixed source and build
 
@@ -40,3 +40,9 @@ Runtime notice SHA256 (exact bytes in original artifact):
 - winpthreads COPYING: 63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177
 
 Remaining release blockers: establish exact retained static archive members/per-file notices (linker map or equivalent reproduction with pinned toolchain), confirm matching source availability and any license-specific distribution obligations, verify final package contains all required notices. If a reproducible map requires a rebuild, record the relationship to the original binaries and obtain separate acceptance for any changed EXEs. Do not claim LGPL/GPL obligations are absent based solely on PE imports or a broad runtime exception. No new analyzer binaries, distribution approval, or release in this increment.
+
+## Distribution audit completion (2026-12-08)
+
+- Windows CI 47994934879 PASS, artifact 16138208198 SHA256 75e0f8d5a69237379bc881c0759902f89c6061180619591133eef185c1e385e4. Original artifact SHA256 verified. Exact package inventory unchanged; both rebuilt binaries differ from the originals only at PE timestamp/checksum bytes (five bytes per executable). All executable sections, 8/10-bit smoke tables and scene outputs match. Original accepted executables remain pinned.
+- GNU ld double trace identified pulled runtime members, not merely candidate archives. Reviewed MinGW startup/CRT object sources at 38da246f8, and GCC stack/constructor support under GPLv3 with Runtime Library Exception 3.1. No winpthreads archive member was pulled, and FFMS2/WebM were disabled. Complete source archive and upstream/runtime notices preserved.
+- Formal package manifest and source/notice attribution: `.github/release/grain_analyzers.sha256`, `.github/release/GRAIN_ANALYZER_NOTICE.txt`. Only those verified files and attribution enter `_GrainWorkshop`; no rebuilt analyzers, ReferenceWriter or test media. First release bootstraps from the original and audit artifacts, subsequent release builds reuse the published v5.2.12 Stable bundle with identical hashes.

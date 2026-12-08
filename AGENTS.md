@@ -18,7 +18,7 @@ FGS 是面向个人审美表达的数码视频电影化创意工作室，不是�
 
 - Git 中所有文本使用 LF，包括 BAT、CMD、PS1 和 VBS。直接写入 GitHub API 也须先规范化并核对实际 Git blob。Windows 工作区由 `.gitattributes` 转换 CRLF。
 - BAT／CMD／VBS 无 BOM，PS1 使用 UTF-8 BOM，禁止中文弯引号。路径须支持中文、空格、合法特殊字符和末尾反斜杠。优先使用参数数组和 `LiteralPath`，禁止把未转义路径拼进 CMD 命令。BAT 检查 `@echo off`、括号块和续行，`^` 后不得留空白，避免改动已验证的转义。PowerShell 反射避免把列表包装为 PSObject。
-- README 描述当前行为，CHANGELOG 单独记录变更。README 两张截图前仅保留标题、简介和 CHANGELOG 指引。技术术语沿用行业或上游写法。
+- 首页 `README.md` 只保留软件简介、截图、下载入口、每个模块一段简述和技术文档链接。常规发布只同步首页版本标记，禁止用发布说明或技术细节覆盖、扩写首页正文。功能、参数、兼容性和实现细节更新到 `docs/` 下对应模块文档，版本变更记录到 `CHANGELOG.md`。技术术语沿用行业或上游写法。
 - 可复用测试留在 `tests/` 或 `dotnet/BuildTools/`，临时测试和结果放入 `_Tests_Local/`。专项证据和待办维护在对应文档。
 
 ## 验证与交付

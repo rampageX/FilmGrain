@@ -1,10 +1,11 @@
 Film Grain Studio - 文件与发布说明
 ================================
 
-当前产品版本：v5.2.06；构建 Stable。
+当前产品版本：v5.2.12；同包 Classic / Compact 双界面。
 
 正式运行入口：FilmGrain_Studio.exe。
 Stable.zip 为精简便携运行包，包含默认配置、Lang、必要 Utils 资源、颗粒表、LUT 参考图和 OpenSVPFlow 脚本／插件及第三方声明，以及 _EchoFG 独立运行库（两个 EXE、25 个 Shader、MIT 许可证、来源记录及 SHA256 清单）。
+_GrainWorkshop 包含两个已验收的颗粒分析器、对应第三方源码、许可和校验清单。不要删除其许可证与源码。未来本地正式打包从 v5.2.12 Stable 解压该目录到仓库根，或设置 FGS_GRAIN_ANALYZER_DIR 指向该目录。
 首次运行按提示指定或安装 FFmpeg/FFprobe 与所需依赖；初始运行包不附带个人配置或完整私有环境。
 
 Source.zip 为对应版本的完整源码交付，保留 dotnet、Legacy、images、发布脚本与工作流；不附带编译 EXE、benchmark 报告、本机配置、缓存、日志及已安装依赖。
