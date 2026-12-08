@@ -1,0 +1,45 @@
+name: EchoFG EGM04 diagnostic Windows
+on:
+  push:
+    branches: [test/echofg-grain-aware]
+    paths:
+      - 'experiments/EchoFG_Diagnostics/**'
+      - '.github/workflows/echofg-egm04-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stage exact pinned source and diagnostic overlays
+        shell: pwsh
+        run: |
+          python experiments/EchoFG_Diagnostics/Stage_Diagnostic.py --repo $env:GITHUB_WORKSPACE --out (Join-Path $env:RUNNER_TEMP 'EGM04_stage')
+          if ($LASTEXITCODE -ne 0) { throw 'Stage failed' }
+      - name: Build isolated diagnostic runtimes
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'EGM04_stage'
+          $runtime=Join-Path $env:RUNNER_TEMP 'EGM04_runtime'
+          foreach ($mode in @('Raw','Fixed5')) {
+            $s=Join-Path $stage $mode
+            & (Join-Path $s 'Build_Runtime.ps1') -DestinationRoot (Join-Path $runtime $mode)
+          }
+          New-Item -ItemType Directory -Path package | Out-Null
+          Move-Item -LiteralPath $runtime -Destination package/runtimes
+          Copy-Item -LiteralPath (Join-Path $stage 'EGM02_stage.json') -Destination package
+          @("commit=$env:GITHUB_SHA",'native_build=PASS','gpu_capture=NOT_RUN','output_parity=NOT_RUN') | Set-Content -LiteralPath package/CI_PROOF.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EGM04-A4-diagnostic
+          path: package/
+          if-no-files-found: error
