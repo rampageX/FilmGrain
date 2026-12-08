@@ -356,7 +356,11 @@ namespace FilmGrainStudioPreview
             if(!PreprocessingCore.TryBuild(state,out preprocessing,out reason))return false;
             if(preprocessing.Length>0 && !PreprocessingCore.TryCheckTool(ffmpeg,out reason))return false;
             if(resize.Enabled && !ResizeCore.TryCheckTool(ffmpeg,resize,out reason))return false;
-            colorFilter=preprocessing+resize.Prefix+colorFilter;
+            string resizePrefix=resize.Prefix;
+            if(resize.Enabled&&Eq(state,"FG_MODE","SVT")&&!grainEnabled&&Get(state,"FG_WORKSHOP_SOURCE_CLOCK")=="1"&&
+                WorkshopTaskTable.IsBound(Get(state,"FG_AV1_GRAIN_TABLE"))&&!info.IsHdr)
+                resizePrefix=WorkshopSdrResizePrefix(resizePrefix,info);
+            colorFilter=preprocessing+resizePrefix+colorFilter;
             if(filmBorder!=null && filmBorder.ExpandSdrSignal.Length>0)colorFilter=filmBorder.ExpandSdrSignal+","+colorFilter;
             if(preprocessing.Length>0)colorSuffix="_BIL"+colorSuffix;
             string lutNamingSuffix = BuildLutNamingSuffix(state);
@@ -728,6 +732,27 @@ namespace FilmGrainStudioPreview
                 "-color_trc",WorkshopSdrTag(info.ColorTransfer),"-colorspace",WorkshopSdrTag(info.ColorSpace)};
         }
 
+        private static string WorkshopSdrFrameParams(string[] signal)
+        {
+            return "setparams=range="+(signal[1]=="pc"?"full":"limited")+
+                ":color_primaries="+signal[3]+":color_trc="+signal[5]+":colorspace="+signal[7];
+        }
+
+        private static string WorkshopSdrResizePrefix(string prefix,MediaProbeInfo info)
+        {
+            var signal=WorkshopSdrColorArgs(info);
+            const string marker="libplacebo=";
+            int start=prefix.IndexOf(marker,StringComparison.Ordinal);
+            if(start<0||prefix.IndexOf(marker,start+marker.Length,StringComparison.Ordinal)>=0)
+                throw new InvalidDataException("Workshop Resize filter boundary changed");
+            // Interpret unknown SDR fields before the GPU transform; request
+            // the same output signal explicitly rather than relabeling a
+            // potentially color-converted result after the GPU transform.
+            string options="colorspace="+signal[7]+":range="+signal[1]+
+                ":color_primaries="+signal[3]+":color_trc="+signal[5]+":";
+            return WorkshopSdrFrameParams(signal)+","+prefix.Insert(start+marker.Length,options);
+        }
+
         private static List<string> BuildEncodeArgs(string input, string grainInput, string filter, string output, string preset, bool highMotion, long bitrate, long max, long buf, string fps, string duration, bool plateMode, bool autoFps, bool high10, bool mkv, bool deinterlace, int passNumber, string passlog, bool finalOutput, bool svp, bool grainEnabled, IDictionary<string,string> audioState, MediaProbeInfo audioInfo, FilmBorderEncodingCore.Plan filmBorder=null)
         {
             List<string> a = new List<string>{"-hide_banner","-stats","-progress","pipe:2","-stats_period","0.5","-y"};
@@ -755,8 +780,7 @@ namespace FilmGrainStudioPreview
                 if(!filter.EndsWith(tail,StringComparison.Ordinal))
                     throw new InvalidDataException("Workshop SDR output filter boundary changed");
                 filter=filter.Substring(0,filter.Length-tail.Length)+
-                    ",setparams=range="+(workshopColor[1]=="pc"?"full":"limited")+
-                    ":color_primaries="+workshopColor[3]+":color_trc="+workshopColor[5]+":colorspace="+workshopColor[7]+tail;
+                    ","+WorkshopSdrFrameParams(workshopColor)+tail;
             }
             a.Add("-filter_complex"); a.Add(filter);
             a.Add("-map"); a.Add("[vout]");
