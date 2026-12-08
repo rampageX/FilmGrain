@@ -26,13 +26,14 @@ https://github.com/rampageX/FilmGrain/actions/runs/47994934879
 Build recipe:
 https://github.com/rampageX/FilmGrain/blob/cb4b626a8da2daea77065b5e2ddd1a3f635c9625/.github/workflows/gw01-minimal.yml
 Unmodified upstream source; UCRT64 GCC 16.2.0-7, binutils 2.47-5,
-MinGW-w64 CRT 14.0.0.r777.g38da246f8-2. See packages.txt,
+MinGW-w64 CRT 14.0.0.r777.g38da246f8-1 (original), -2 (audit). See original-packages.txt, packages.txt,
 options.txt, runtime-package-info.txt and toolchain.txt for exact inputs.
 CMake Release, BUILD_TOOLS=ON, BUILD_APPS=OFF, BUILD_SHARED_LIBS=OFF,
 BUILD_TESTING=OFF, USE_FFMS2=OFF, USE_WEBM_IO=OFF, NATIVE=OFF,
 COMPILE_C_ONLY=OFF, SVT_AV1_LTO=OFF; static GNU link.
 The audit repeats the build using -Wl,-t,-t to identify pulled archive
-members. Package inventories matched exactly. Each rebuilt EXE differs
+members. Six package revisions differ, including CRT and CMake;
+the upstream CRT source revision is unchanged. Each rebuilt EXE differs
 from its original in only five bytes in the PE timestamp/checksum.
 All sections and both 8/10-bit smoke tables and scene configs match.
 The package retains the original, already accepted EXEs.
