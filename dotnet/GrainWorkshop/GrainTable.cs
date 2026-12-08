@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Numerics;
 using System.Text;
+using System.Threading;
 
 namespace Fgs.GrainWorkshop
 {
@@ -214,6 +215,8 @@ namespace Fgs.GrainWorkshop
             return new GrainModel(f);
         }
         internal static GrainTable Read(TextReader reader)
+        {return ReadCancellable(reader,CancellationToken.None);}
+        internal static GrainTable ReadCancellable(TextReader reader,CancellationToken token)
         {
             if (reader == null) throw new ArgumentNullException("reader");
             string header = reader.ReadLine();
@@ -225,6 +228,7 @@ namespace Fgs.GrainWorkshop
             string[] t;
             while ((t = Next(reader, ref line)) != null)
             {
+                if((result.Count&1023)==0)token.ThrowIfCancellationRequested();
                 if (t.Length != 6 || t[0] != "E") throw Bad(line, "Expected event.");
                 ulong start = Time(t[1], line), end = Time(t[2], line);
                 if (end < start || start < previousEnd) throw Bad(line, "Reversed, overlapping or unordered interval.");
@@ -236,6 +240,7 @@ namespace Fgs.GrainWorkshop
                 result.Add(new GrainEvent(start, end, enabled, seed, update, model));
                 previousEnd = end;
             }
+            token.ThrowIfCancellationRequested();
             if (result.Count == 0) throw Bad(line, "Empty table.");
             return new GrainTable(result);
         }
@@ -266,6 +271,42 @@ namespace Fgs.GrainWorkshop
                 if (e.Enabled) e.Model.Write(writer);
             }
             if (!nonempty) throw new InvalidDataException("No nonempty intervals for export.");
+        }
+        // Standard TBL export. Only the selected window is kept; repetition
+        // writes directly to disk, without allocating an expanded event list.
+        internal void WriteCreative(TextWriter writer,int kind,ulong start,ulong end,ulong duration,ulong sample,int percent,CancellationToken token)
+        {
+            if(percent<1||percent>100||kind<0||kind>2)throw new ArgumentOutOfRangeException();
+            GrainTable clip=this;
+            ulong period=0;
+            if(kind==1){
+                if(end<=start||duration==0)throw new ArgumentException("Invalid loop window or target duration.");
+                if(end>events[events.Count-1].End)throw new ArgumentException("Loop end exceeds table coverage.");
+                clip=Crop(start,end);period=end-start;
+            }else if(kind==2)clip=HoldModelAt(sample,duration);
+            writer.Write("filmgrn1\n");
+            bool written=false;
+            GrainModel previous=null,scaled=null;
+            for(ulong offset=0;;){
+                ulong span=kind==1?Math.Min(period,duration-offset):ulong.MaxValue;
+                foreach(GrainEvent e in clip.events){
+                    token.ThrowIfCancellationRequested();
+                    if(e.Start>=span)break;
+                    ulong stop=Math.Min(e.End,span);
+                    if(stop<=e.Start)continue;
+                    writer.Write(string.Format(CultureInfo.InvariantCulture,"E {0} {1} {2} {3} {4}\n",
+                        offset+e.Start,offset+stop,e.Enabled?1:0,e.Seed,e.Enabled?1:0));
+                    if(e.Enabled){
+                        if(!object.ReferenceEquals(previous,e.Model)){previous=e.Model;scaled=e.Model.Scale(percent);}
+                        scaled.Write(writer);
+                    }
+                    written=true;
+                }
+                if(kind!=1||span==duration-offset)break;
+                offset+=span;
+            }
+            if(!written)throw new InvalidDataException("No covered intervals for export.");
+            token.ThrowIfCancellationRequested();
         }
         internal GrainEvent At(ulong tick)
         {
