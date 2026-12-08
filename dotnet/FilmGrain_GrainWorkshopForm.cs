@@ -426,23 +426,22 @@ namespace FilmGrainStudioPreview
             TryUi(delegate{
                 if(table==null)return;
                 if(forTask&&!apply.Enabled)throw new InvalidOperationException("Workshop current task is not eligible.");
-                MediaProbeInfo boundTarget=applyMedia;
                 int kind=mode.SelectedIndex,percent=strength.Value;GrainTable input=table;
                 ulong a=0,b=0,d=0,p=0;
                 if(kind==1){a=WorkshopCore.ParseSeconds(loopStart.Text);b=WorkshopCore.ParseSeconds(loopEnd.Text);d=WorkshopCore.ParseSeconds(length.Text);}
                 else if(kind==2){p=SelectedTick();d=WorkshopCore.ParseSeconds(length.Text);}
                 if(kind!=0&&d==0)throw new ArgumentException(T("目标时长必须大于零。","Duration must be positive."));
-                string library=Path.Combine(root,"_AV1_Grain_Tables");
-                if(media!=null){string tier=Av1GrainTableSelectionCore.GetAv1GrainTierFromDimensions(media.Width,media.Height);if(tier.Length>0)library=Path.Combine(library,tier);}
-                if(forTask)
-                {
-                    // Use the actual processing target's tier, not the analysis/preview target.
-                    library=Path.Combine(root,"_AV1_Grain_Tables",Av1GrainTableSelectionCore.GetAv1GrainTierFromDimensions(boundTarget.Width,boundTarget.Height));
-                }
+                string library=Path.Combine(root,"_AV1_Grain_Tables","Workshop");
                 Directory.CreateDirectory(library);
-                string name="Workshop_"+(media==null?"":media.Width+"x"+media.Height+"_")+(kind==0?"Full":kind==1?"Loop":"Model")+"_S"+percent+".tbl";
+                string donor=Path.GetFileNameWithoutExtension(provenance);
+                if(string.IsNullOrWhiteSpace(donor))donor="Workshop";
+                if(donor.Length>64)donor=donor.Substring(0,64);
+                donor=donor.TrimEnd(' ','.');
+                if(donor.Length==0)donor="Workshop";
+                string stem=donor+"_"+(kind==0?"Full":kind==1?"Loop":"Model")+"_S"+percent;
+                string name=stem+".tbl";
                 string destination;
-                if(forTask)destination=Path.Combine(library,"Workshop_"+boundTarget.Width+"x"+boundTarget.Height+"_"+(kind==0?"Full":kind==1?"Loop":"Model")+"_"+"S"+percent+"_"+Guid.NewGuid().ToString("N").Substring(0,12)+".tbl");
+                if(forTask)destination=Path.Combine(library,stem+"_"+Guid.NewGuid().ToString("N").Substring(0,12)+".tbl");
                 else using(var dialog=new SaveFileDialog{Title=T("保存颗粒表（不覆盖既有文件）","Save grain table (no overwrite)"),Filter="AV1 grain table (*.tbl)|*.tbl",DefaultExt="tbl",AddExtension=true,OverwritePrompt=false,InitialDirectory=library,FileName=name})
                 {if(dialog.ShowDialog(this)!=DialogResult.OK)return;destination=dialog.FileName;}
                 if(WorkshopTaskTable.IsBound(destination))throw new InvalidDataException("Reserved Workshop task filename; save an ordinary .tbl instead.");
