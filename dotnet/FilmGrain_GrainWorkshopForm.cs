@@ -247,7 +247,12 @@ namespace FilmGrainStudioPreview
             Rectangle area=Screen.FromPoint(Cursor.Position).WorkingArea;
             int previewWidth=Math.Max(600,Math.Min(area.Width>=1600?1120:900,area.Width-502));
             int previewHeight=Math.Max(430,Math.Min(area.Height>=1000?640:540,area.Height-225));
-            MinimumSize=new Size(1100,700);ClientSize=new Size(previewWidth+452+42,Math.Max(710,previewHeight+242));
+            int timeTitleWidth=zh?76:100;
+            int timeFieldWidth=Math.Max(126,TextRenderer.MeasureText("88:88:88.8888888",Font).Width+12);
+            int grainStatusWidth=Math.Max(340,TextRenderer.MeasureText(T("有效颗粒","Active grain")+" · 88:88:88.8888888 - 88:88:88.8888888",Font).Width+24);
+            // Reserve space for all fixed columns and a short usable seek rail.
+            int minWidth=Math.Max(1100,452+28+14+32+timeTitleWidth+timeFieldWidth+grainStatusWidth+100+84);
+            MinimumSize=new Size(minWidth,700);ClientSize=new Size(previewWidth+452+42,Math.Max(710,previewHeight+242));
             StartPosition=FormStartPosition.CenterParent;
             Rectangle screen=Screen.FromPoint(Cursor.Position).WorkingArea;
             Size=new Size(Math.Max(MinimumSize.Width,Math.Min(Size.Width,screen.Width)),Math.Max(MinimumSize.Height,Math.Min(Size.Height,screen.Height)));
@@ -308,29 +313,20 @@ namespace FilmGrainStudioPreview
                 button.Click+=delegate{viewMode=index;SetViewMode();};views.Controls.Add(button,i,0);
             }
             right.Controls.Add(viewHost,0,2);sizeViews();
-            int timeTitleWidth=zh?76:100;
-            int timeFieldWidth=Math.Max(126,TextRenderer.MeasureText("88:88:88.8888888",Font).Width+12);
             var seek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty};
             seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,timeTitleWidth));
             seek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,timeFieldWidth));
-            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,0));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
+            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,grainStatusWidth));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
             seek.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             seek.Controls.Add(LabelText(T("颗粒时间","Grain time")),0,0);coverage.Dock=DockStyle.Fill;seek.Controls.Add(coverage,1,0);
             Stretch(tick);tick.Text="0";seek.Controls.Add(tick,2,0);
             positionInfo.AutoEllipsis=true;positionInfo.AutoSize=false;positionInfo.Anchor=AnchorStyles.Left|AnchorStyles.Right;
             positionInfo.Height=positionInfo.Font.Height+4;positionInfo.TextAlign=ContentAlignment.MiddleLeft;seek.Controls.Add(positionInfo,3,0);
-            // Reserve a measured single-line status width before allocating the
-            // remaining space to the seek strip. On tiny windows retain a usable rail.
-            Action sizeGrainStatus=delegate{
-                int wanted=TextRenderer.MeasureText(T("有效颗粒","Active grain")+" · 88:88:88.8888888 – 88:88:88.8888888",positionInfo.Font).Width+12;
-                int available=Math.Max(0,seek.ClientSize.Width-timeTitleWidth-timeFieldWidth-100-84);
-                int width=Math.Min(wanted,available);
-                if(seek.ColumnStyles[3].Width!=width)seek.ColumnStyles[3].Width=width;
-                positionInfo.Height=positionInfo.Font.Height+4;
-            };
-            seek.SizeChanged+=delegate{sizeGrainStatus();};positionInfo.FontChanged+=delegate{sizeGrainStatus();};
+            // Do not resize the absolute column from inside a layout/resize
+            // callback. Only the seek rail consumes remaining width.
+            positionInfo.FontChanged+=delegate{positionInfo.Height=positionInfo.Font.Height+4;};
             random.Text=T("随机有效点","Random");Stretch(random);seek.Controls.Add(random,4,0);
-            right.Controls.Add(seek,0,1);sizeGrainStatus();
+            right.Controls.Add(seek,0,1);
             var targetRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
             targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             for(int i=0;i<3;i++)targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));
