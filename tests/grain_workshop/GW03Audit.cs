@@ -360,36 +360,42 @@ internal static class WorkshopAudit
         using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{root,"","",first,"zh-CN"},null)){
             Call(formType,"ConfigureApply",form,info,"");
             Call(formType,"SetModel",form,model,null,table);
-            Check(!((Button)Field(form,"apply")).Enabled,"imported unbound restoration enabled");
-            ((ComboBox)Field(form,"mode")).SelectedIndex=2;
+            Check(((ComboBox)Field(form,"mode")).SelectedIndex==1,"default is not creative loop");
+            Check(((TextBox)Field(form,"length")).Text=="4","target duration not populated");
+            ((TextBox)Field(form,"loopStart")).Text="00:00:01";
+            ((TextBox)Field(form,"loopEnd")).Text="00:00:02.5";
             ((TrackBar)Field(form,"strength")).Value=50;
             Check(((Button)Field(form,"apply")).Enabled,"style apply unavailable");
             form.Shown+=delegate{((Button)Field(form,"apply")).PerformClick();};
             Check(form.ShowDialog(main)==DialogResult.OK,"actual workshop apply did not return OK");
             resource=(string)Prop(form,"AppliedTable");
-            Check(File.Exists(resource)&&File.Exists(resource+".meta")&&(int)Prop(form,"AppliedStrength")==50,"task resource missing");
+            Check(File.Exists(resource)&&!File.Exists(resource+".meta")&&!(bool)Call(app.GetType("FilmGrainStudioPreview.WorkshopTaskTable",true),"IsBound",null,resource)&&(int)Prop(form,"AppliedStrength")==100,"ordinary table missing");
+            var result=Call(core,"Read",null,resource);
+            var evs=((IEnumerable)Prop(result,"Events")).Cast<object>().ToArray();
+            Check(evs.Length==3&&(ulong)Field(evs[0],"Start")==0UL&&(ulong)Field(evs[2],"End")==40000000UL,"loop or final truncation wrong");
+            var scaled=Field(evs[0],"Model");
+            Check((int)Call(scaled.GetType(),"Field",scaled,1,2)==6,"strength not baked exactly once");
         }
-        Call(mainType,"ApplyWorkshopResource",main,first,resource,50);
+        Call(mainType,"ApplyWorkshopResource",main,first,resource,100);
         Check((bool)Field(main,"independentFiles")&&(string)Field(main,"selectedAv1GrainTable")==resource,"applied editor not isolated");
-        Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="50","task strength not applied");
+        Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","baked strength must not be applied twice");
         var fresh=Activator.CreateInstance(config.GetType(),Instance,null,new object[]{root,Path.Combine(root,"FilmGrain_Config.ini")},null);
         Call(config.GetType(),"Load",fresh);
         Check((string)Call(config.GetType(),"Get",fresh,"AV1_GRAIN_STRENGTH")=="87","global strength changed");
         var catalog=app.GetType("FilmGrainStudioPreview.GrainFileCatalogCore",true);
         var scan=(IEnumerable)catalog.GetMethod("ScanAv1Tables",Static,null,new[]{typeof(string),typeof(bool)},null).Invoke(null,new object[]{Path.Combine(root,"_AV1_Grain_Tables"),true});
-        foreach(string path in scan)Check(path!=resource,"task resource leaked into ordinary gallery");
+        Check(scan.Cast<string>().Contains(resource),"standard table missing from gallery");
         Call(mainType,"AddFiles",main,(object)new string[]{second});
         list.Items[0].Selected=false;list.Items[1].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
         Check((string)Field(main,"selectedAv1GrainTable")!=resource,"task resource inherited by another queue item");
         Check((string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","task strength inherited by another queue item");
         list.Items[1].Selected=false;list.Items[0].Selected=true;Application.DoEvents();Call(mainType,"SelectFileEditor",main);
-        Check((string)Field(main,"selectedAv1GrainTable")==resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="50","per-file resource not restored");
+        Check((string)Field(main,"selectedAv1GrainTable")==resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="100","per-file resource not restored");
         object captured=Call(mainType,"CaptureFileEditor",main);
-        bool rejected=false;try{Call(mainType,"ValidateWorkshopEditor",main,captured,second);}catch(InvalidDataException){rejected=true;}
-        Check(rejected,"cross-target preset accepted");
+        Call(mainType,"ValidateWorkshopEditor",main,captured,second);
         ((CheckBox)Field(main,"fileSettingsMode")).Checked=false;Application.DoEvents();
         Check((string)Field(main,"selectedAv1GrainTable")!=resource&&(string)Call(config.GetType(),"Get",config,"AV1_GRAIN_STRENGTH")=="87","shared editor polluted");
-        Console.WriteLine("PASS actual Apply button, target-bound resource, global defaults, gallery isolation, queue switching and preset rejection");
+        Console.WriteLine("PASS actual Apply button, reusable standard TBL, timecode loop/truncated tail, baked strength, gallery and per-file isolation");
     }
     private static void UI(string[] args)
     {
