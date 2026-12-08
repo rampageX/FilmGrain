@@ -361,9 +361,14 @@ namespace FilmGrainStudioPreview
         private static string Range(MediaProbeInfo m){return m.ColorRange=="pc"||m.PixelFormat.StartsWith("yuvj",StringComparison.Ordinal)?"pc":"tv";}
         private static void Check420(MediaProbeInfo m)
         {
-            if(m.IsInterlaced)throw new InvalidDataException("Interlaced input needs an explicitly validated deinterlacing analysis route.");
             if((m.Width&1)!=0||(m.Height&1)!=0||Array.IndexOf(new[]{"yuv420p","yuvj420p","yuv420p10le","yuv420p10be"},m.PixelFormat)<0)
-                throw new InvalidDataException("GW03 analysis requires even-sized 8/10-bit 4:2:0. No implicit chroma or bit-depth reduction: "+m.PixelFormat);
+                throw new InvalidDataException("Workshop requires even-sized 8/10-bit 4:2:0. No implicit chroma or bit-depth reduction: "+m.PixelFormat);
+        }
+        // Match the existing advanced/LUT still-frame preview route. Analysis
+        // also keeps one progressive frame per input frame and source time.
+        private static string DeinterlacePrefix(MediaProbeInfo media)
+        {
+            return media.IsInterlaced?SharedHdrPreprocessCore.ResolveDeinterlaceParity("bwdif=mode=send_frame:parity=auto:deint=all,",media):"";
         }
         private static void Run(string exe,IList<string> args,string cwd,CancellationToken token,Action<string> log)
         {
@@ -473,7 +478,7 @@ namespace FilmGrainStudioPreview
             if(end.HasValue)ff.AddRange(new[]{"-t",Seconds(checked(end.Value-start+5*GrainTable.TicksPerSecond))});
             ff.AddRange(new[]{"-noautorotate","-i",source,"-map","0:v:0","-an","-sn","-dn"});
             string range=Range(media)=="pc"?"full":"limited";
-            string filter="trim=start="+Seconds(start)+(end.HasValue?":end="+Seconds(end.Value):"")+
+            string filter=DeinterlacePrefix(media)+"trim=start="+Seconds(start)+(end.HasValue?":end="+Seconds(end.Value):"")+
                 ",scale=in_range="+range+":out_range="+range+",format=yuv420p10le,showinfo=checksum=0";
             ff.AddRange(new[]{"-vf",filter,"-pix_fmt","yuv420p10le","-color_range",Range(media),"-fps_mode","passthrough","-strict","-1","-f","yuv4mpegpipe","pipe:1"});
             var clock=new Clock();Exception pumpError=null;Thread pump=null;
@@ -572,6 +577,7 @@ namespace FilmGrainStudioPreview
             try
             {
                 var media=Probe(ffmpeg,source,work,token);Check420(media);
+                if(media.IsInterlaced)log("[GW] Analysis: "+DeinterlacePrefix(media).TrimEnd(',')+"; source frame rate retained.");
                 Clock first=null;
                 if(scenes)
                 {
@@ -674,6 +680,7 @@ namespace FilmGrainStudioPreview
                     range="limited";
                 }
             }
+            if(!ramp&&info.IsInterlaced){filter=DeinterlacePrefix(info)+filter;log("[GW GPU] "+DeinterlacePrefix(info).TrimEnd(','));}
             string signal=info.IsHdr?(info.ColorTransfer=="smpte2084"?"pq":"hlg"):"sdr";
             if(range=="full")signal+="-full";
             string raw=Path.Combine(cache.Work,"frame_"+Guid.NewGuid().ToString("N")+".yuv");
@@ -747,7 +754,7 @@ namespace FilmGrainStudioPreview
             string pixel=media.PixelFormat.IndexOf("10",StringComparison.Ordinal)>=0?"yuv420p10le":"yuv420p";
             string range=Range(media)=="pc"?"full":"limited";
             args.AddRange(new[]{"-map","0:v:0","-an","-sn","-dn","-frames:v","1","-vf",
-                "scale=in_range="+range+":out_range="+range+",format="+pixel+",setpts=PTS-STARTPTS",
+                DeinterlacePrefix(media)+"scale=in_range="+range+":out_range="+range+",format="+pixel+",setpts=PTS-STARTPTS",
                 "-c:v","libaom-av1","-cpu-used","8","-g","1","-lag-in-frames","0","-crf","0","-b:v","0","-pix_fmt",pixel});
             ColorArgs(args,media);args.AddRange(new[]{"-f","ivf",baseIvf});
             log("[GW] Render one shared AV1 preview frame (CPU)");
