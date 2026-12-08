@@ -89,8 +89,17 @@ jobs:
         shell: powershell
         env:
           FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $base = Join-Path $env:RUNNER_TEMP 'FGS_Border_Analyzer_Baseline'
+          $baseZip = 'FilmGrain_Studio_v5.2.12_Stable.zip'
+          [IO.Directory]::CreateDirectory($base) | Out-Null
+          gh release download 'v5.2.12' --repo $env:GITHUB_REPOSITORY --pattern $baseZip --dir $base
+          if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve fixed analyzer baseline.' }
+          $baseRuntime = Join-Path $base 'runtime'
+          Expand-Archive -LiteralPath (Join-Path $base $baseZip) -DestinationPath $baseRuntime
+          $env:FGS_GRAIN_ANALYZER_DIR = Join-Path $baseRuntime '_GrainWorkshop'
           $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
           $out = Join-Path $env:RUNNER_TEMP 'FGS_Border_Merge_Validation'
           New-Item -ItemType Directory -Path $out -Force | Out-Null
