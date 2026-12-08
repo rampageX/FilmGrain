@@ -276,9 +276,16 @@ namespace FilmGrainStudioPreview
             using(var file=File.OpenRead(path))
             using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant();
         }
+        internal static string ResolveAnalyzerDirectory(string root)
+        {
+            string stable=Path.Combine(root,"_GrainWorkshop");
+            if(Directory.Exists(stable))return stable;
+            string legacy=Path.Combine(root,"GrainWorkshop_TestTools");
+            return Directory.Exists(legacy)?legacy:stable;
+        }
         private static void VerifyTool(string path,string hash)
         {
-            if(!File.Exists(path))throw new FileNotFoundException("GW01 verified test tool missing. Extract the complete GW03 test package.",path);
+            if(!File.Exists(path))throw new FileNotFoundException("Grain Workshop analyzer missing. Extract the complete Stable package.",path);
             if(Hash(path)!=hash)throw new InvalidDataException("Analyzer SHA-256 mismatch: "+path);
         }
         internal static string NewWork()
