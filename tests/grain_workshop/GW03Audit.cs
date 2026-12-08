@@ -408,9 +408,12 @@ internal static class WorkshopAudit
             Call(formType,"ConfigureApply",form,info,"");
             Call(formType,"SetModel",form,model,null,table);
             var tip=(ToolTip)Field(form,"detailTip");
-            foreach(string name in new[]{"summary","source","target"})
+            foreach(string name in new[]{"summaryName","summary","source","target"})
                 Check(string.IsNullOrEmpty(tip.GetToolTip((Control)Field(form,name))),"redundant Workshop file tooltip "+name);
             Check(tip.OwnerDraw&&tip.GetType().Name=="ThemeToolTip","Workshop status tooltip must follow theme");
+            var nameLabel=(Label)Field(form,"summaryName");var infoLabel=(Label)Field(form,"summary");
+            Check(nameLabel.Text==Path.GetFileName(table)&&!infoLabel.Text.Contains(nameLabel.Text),"filename not separated from details");
+            Check(nameLabel.ForeColor!=infoLabel.ForeColor&&infoLabel.Padding.Top>=infoLabel.Font.Height,"filename and details lack visual separation");
             Check(((ComboBox)Field(form,"mode")).SelectedIndex==1,"default is not creative loop");
             Check(((TextBox)Field(form,"length")).Text=="00:00:04","target duration not populated");
             ((TextBox)Field(form,"loopStart")).Text="00:00:01";
@@ -645,6 +648,7 @@ internal static class WorkshopAudit
                     Check(host.RectangleToScreen(host.ClientRectangle).Right<settings.RectangleToScreen(settings.ClientRectangle).Left,"preview not left of settings");
                     Check(form.GetType().GetField("preview",Instance)==null,"obsolete refresh button remains");
                     Check(slide.Text=="滑动对比","slide translation");
+                    Check(slide.AccessibleDescription=="已选择"&&(int)Field(form,"viewMode")==3&&!clean.Visible&&grain.Visible,"Workshop must open in slide mode");
                     var tick=(Control)Field(form,"tick");var position=(Control)Field(form,"positionInfo");
                     var coverage=(Control)Field(form,"coverage");var targetStrip=(Control)Field(form,"targetTimeline");
                     Check(tick.Parent==position.Parent&&tick.Parent==coverage.Parent&&coverage.Right<=tick.Left,"grain timeline and time/status not on same row");
