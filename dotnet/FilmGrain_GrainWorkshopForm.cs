@@ -351,6 +351,10 @@ namespace FilmGrainStudioPreview
             stat.Controls.Add(status,0,0);stat.Controls.Add(progress,1,0);layout.Controls.Add(stat,0,2);
             status.TextChanged+=delegate{detailTip.SetToolTip(status,status.Text);};
             positionInfo.TextChanged+=delegate{detailTip.SetToolTip(positionInfo,positionInfo.Text);};
+            source.TextChanged+=delegate{detailTip.SetToolTip(source,source.Text);};
+            target.TextChanged+=delegate{detailTip.SetToolTip(target,target.Text);};
+            summary.TextChanged+=delegate{detailTip.SetToolTip(summary,string.IsNullOrEmpty(provenance)?summary.Text:provenance+"\r\n\r\n"+summary.Text);};
+            detailTip.SetToolTip(source,source.Text);detailTip.SetToolTip(target,target.Text);detailTip.SetToolTip(summary,summary.Text);
             save.Text=T("保存至颗粒图库…","Save grain table...");cancel.Text=T("取消任务","Cancel task");close.Text=T("关闭","Close");logs.Text=T("任务日志","Task log");
             apply.Text=T("应用到当前任务","Apply to current task");
             // Fixed footer cells, outside the image layout; never participate in its reflow.
@@ -587,6 +591,7 @@ namespace FilmGrainStudioPreview
                 info.Width+"x"+info.Height+" · "+info.PixelFormat+" · "+(info.IsHdr?info.ColorTransfer:"SDR")+" · "+info.ColorRange;
             summary.Text=Path.GetFileName(origin)+"\r\n"+signal+"\r\n"+T("有效 / 禁用 / 空洞：","Active / disabled / gaps: ")+active+" / "+disabled+" / "+gaps+
                 "\r\n"+T("覆盖：","Coverage: ")+WorkshopCore.Seconds(first)+" – "+(last==ulong.MaxValue?"∞":WorkshopCore.Seconds(last))+" s";
+            detailTip.SetToolTip(summary,provenance+"\r\n\r\n"+summary.Text);
             if(active>0)RandomPosition();else tick.Text=ClockText(first);
             UpdatePosition();UpdateState();
         }
