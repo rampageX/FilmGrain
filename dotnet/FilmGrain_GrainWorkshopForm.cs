@@ -86,12 +86,17 @@ namespace FilmGrainStudioPreview
         private readonly ThemeButton browse=new ThemeButton(),analyze=new ThemeButton(),import=new ThemeButton(),random=new ThemeButton(),
             chooseTarget=new ThemeButton(),currentTarget=new ThemeButton(),clearTarget=new ThemeButton(),preview=new ThemeButton(),save=new ThemeButton(),apply=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
         private readonly ThemeCheckBox scenes=new ThemeCheckBox(),optimized=new ThemeCheckBox(),actualSize=new ThemeCheckBox();
-        private readonly ThemeComboBox mode=new ThemeComboBox(),viewMode=new ThemeComboBox();
+        private readonly ThemeComboBox mode=new ThemeComboBox();
+        private readonly ThemeButton compareView=new ThemeButton(),grainView=new ThemeButton(),originalView=new ThemeButton();
+        private int viewMode;
+        private string initialTable="";
+        private int initialStrength=100;
         private readonly ThemeButton targetRandom=new ThemeButton();
         private readonly NativeSeekStrip targetTimeline=new NativeSeekStrip();
         private readonly WorkshopCore.GpuFrameCache gpuCache=new WorkshopCore.GpuFrameCache();
         private readonly System.Windows.Forms.Timer previewDelay=new System.Windows.Forms.Timer();
-        private TableLayoutPanel previewLayout;
+        private Panel pictureHost;
+        private Panel cleanPane,grainPane;
         private ThemeLabel cleanLabel,grainLabel;
         private bool updatingTargetTimeline;
         private readonly ThemeTrackBar strength=new ThemeTrackBar();
@@ -151,9 +156,10 @@ namespace FilmGrainStudioPreview
             pair.Controls.Add(new ThemeLabel{Text="–",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Margin=Padding.Empty},1,0);
             pair.Controls.Add(last,2,0);return pair;
         }
-        private SettingsFlowPanel Buttons(params Control[] items)
+        private FlowLayoutPanel Buttons(params Control[] items)
         {
-            var flow=new SettingsFlowPanel{Dock=DockStyle.Fill,WrapContents=false,Margin=Padding.Empty};
+            // No WS_EX_COMPOSITED on the resizing Workshop button surfaces.
+            var flow=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false,Margin=Padding.Empty};
             foreach(Control c in items){c.AutoSize=true;c.Margin=new Padding(3,2,3,2);flow.Controls.Add(c);}
             return flow;
         }
@@ -168,7 +174,7 @@ namespace FilmGrainStudioPreview
             RestoreSize();
             Rectangle screen=Screen.FromPoint(Cursor.Position).WorkingArea;
             Size=new Size(Math.Max(MinimumSize.Width,Math.Min(Size.Width,screen.Width)),Math.Max(MinimumSize.Height,Math.Min(Size.Height,screen.Height)));
-            var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(10),ColumnCount=2,RowCount=3};
+            var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(10),ColumnCount=2,RowCount=3,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,37));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,63));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
             Controls.Add(layout);
@@ -196,46 +202,57 @@ namespace FilmGrainStudioPreview
             modeInfo.TextAlign=ContentAlignment.MiddleLeft;modeInfo.AutoEllipsis=true;Full(left,7,modeInfo);
             summary.TextAlign=ContentAlignment.TopLeft;summary.Text=T("提取或导入 TBL。结束留空表示到 EOF。","Extract or import TBL. Blank extraction end means EOF.");Full(left,8,summary);
 
-            var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=10,Margin=Padding.Empty};previewLayout=right;
-            right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute,28));right.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            for(int i=2;i<10;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,(i==2||i==4||i==6)?24:33));
+            var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
+            right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            right.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            for(int i=1;i<8;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,(i==1||i==5)?24:33));
             layout.Controls.Add(right,1,0);
             cleanLabel=LabelText(T("原图","Original"));grainLabel=LabelText(T("颗粒","Grain"));
-            right.Controls.Add(cleanLabel,0,0);right.Controls.Add(grainLabel,1,0);
-            foreach(var pic in new[]{clean,grain}){pic.Dock=DockStyle.Fill;pic.Margin=new Padding(3);pic.SizeMode=PictureBoxSizeMode.Zoom;pic.BackColor=Color.Black;}
-            right.Controls.Add(clean,0,1);right.Controls.Add(grain,1,1);
-            right.Controls.Add(coverage,0,2);coverage.Dock=DockStyle.Fill;right.SetColumnSpan(coverage,2);
-            var seek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
-            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
+            cleanPane=PicturePane(clean,cleanLabel);grainPane=PicturePane(grain,grainLabel);
+            pictureHost=new Panel{Dock=DockStyle.Fill,Margin=Padding.Empty};
+            pictureHost.Controls.Add(cleanPane);pictureHost.Controls.Add(grainPane);
+            pictureHost.Resize+=delegate{LayoutPictures();};
+            right.Controls.Add(pictureHost,0,0);
+            right.Controls.Add(coverage,0,1);coverage.Dock=DockStyle.Fill;
+            var views=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
+            views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            for(int i=0;i<3;i++)views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));
+            views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            compareView.Text=T("并排对比","Compare");grainView.Text=T("仅颗粒","Grain");originalView.Text=T("仅原图","Original");
+            ThemeButton[] buttons={compareView,grainView,originalView};
+            for(int i=0;i<buttons.Length;i++){
+                int index=i;var button=buttons[i];Stretch(button);button.Margin=new Padding(3,2,3,2);
+                button.Click+=delegate{viewMode=index;SetViewMode();};views.Controls.Add(button,i+1,0);
+            }
+            right.Controls.Add(views,0,2);
+            var seek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
+            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,84));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,146));
+            seek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));seek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
             seek.Controls.Add(LabelText(T("颗粒时间","Grain time")),0,0);Stretch(tick);tick.Text="0";seek.Controls.Add(tick,1,0);
-            random.Text=T("随机有效点","Random");Stretch(random);seek.Controls.Add(random,2,0);
-            right.Controls.Add(seek,0,3);right.SetColumnSpan(seek,2);
-            positionInfo.AutoEllipsis=true;positionInfo.Dock=DockStyle.Fill;positionInfo.TextAlign=ContentAlignment.MiddleLeft;right.Controls.Add(positionInfo,0,4);right.SetColumnSpan(positionInfo,2);
+            positionInfo.AutoEllipsis=true;positionInfo.Dock=DockStyle.Fill;positionInfo.TextAlign=ContentAlignment.MiddleLeft;seek.Controls.Add(positionInfo,2,0);
+            random.Text=T("随机有效点","Random");Stretch(random);seek.Controls.Add(random,3,0);
+            right.Controls.Add(seek,0,3);
             var targetRow=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
             targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));targetRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,74));
             target.ReadOnly=true;target.Text=currentInput;Stretch(target);targetRow.Controls.Add(target,0,0);
             currentTarget.Text=T("当前输入","Current input");chooseTarget.Text=T("其它视频…","Other video...");clearTarget.Text=T("中性底图","Ramp");
             Stretch(currentTarget);Stretch(chooseTarget);Stretch(clearTarget);targetRow.Controls.Add(currentTarget,1,0);targetRow.Controls.Add(chooseTarget,2,0);targetRow.Controls.Add(clearTarget,3,0);
-            right.Controls.Add(targetRow,0,5);right.SetColumnSpan(targetRow,2);
-            targetTimeline.Dock=DockStyle.Fill;right.Controls.Add(targetTimeline,0,6);right.SetColumnSpan(targetTimeline,2);
+            right.Controls.Add(targetRow,0,4);
+            targetTimeline.Dock=DockStyle.Fill;right.Controls.Add(targetTimeline,0,5);
             var targetSeek=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
             targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));targetSeek.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,114));
             targetTime.Text="0";targetSeek.Controls.Add(LabelText(T("画面时间","Frame time")),0,0);Stretch(targetTime);targetSeek.Controls.Add(targetTime,1,0);
             targetRandom.Text=T("随机一帧","Random frame");Stretch(targetRandom);targetSeek.Controls.Add(targetRandom,2,0);
-            right.Controls.Add(targetSeek,0,7);right.SetColumnSpan(targetSeek,2);
-            var slider=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
-            slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,112));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,65));
+            right.Controls.Add(targetSeek,0,6);
+            var slider=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty};
+            slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,84));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,50));
+            slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,66));
             strength.Minimum=1;strength.Maximum=100;strength.Value=100;strength.TickFrequency=10;strength.AutoSize=false;Stretch(strength);
             strengthValue.Text="100%";strengthValue.Dock=DockStyle.Fill;strengthValue.TextAlign=ContentAlignment.MiddleLeft;
             slider.Controls.Add(LabelText(T("颗粒强度","Strength")),0,0);slider.Controls.Add(strength,1,0);slider.Controls.Add(strengthValue,2,0);
-            right.Controls.Add(slider,0,8);right.SetColumnSpan(slider,2);
-            var views=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty};
-            views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,86));
-            viewMode.DropDownStyle=ComboBoxStyle.DropDownList;viewMode.Items.AddRange(new object[]{T("并排对比","Side by side"),T("仅颗粒","Grain only"),T("仅原图","Original only")});viewMode.SelectedIndex=0;
             actualSize.Text=T("1:1 像素","1:1 pixels");preview.Text=T("刷新","Refresh");
-            Stretch(viewMode);Stretch(actualSize);Stretch(preview);views.Controls.Add(viewMode,0,0);views.Controls.Add(actualSize,1,0);views.Controls.Add(preview,2,0);
-            right.Controls.Add(views,0,9);right.SetColumnSpan(views,2);
+            Stretch(actualSize);Stretch(preview);slider.Controls.Add(actualSize,3,0);slider.Controls.Add(preview,4,0);
+            right.Controls.Add(slider,0,7);
 
             var stat=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             stat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));stat.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,145));
@@ -244,7 +261,13 @@ namespace FilmGrainStudioPreview
             stat.Controls.Add(status,0,0);stat.Controls.Add(progress,1,0);layout.Controls.Add(stat,0,1);layout.SetColumnSpan(stat,2);
             save.Text=T("保存至颗粒图库…","Save grain table...");cancel.Text=T("取消任务","Cancel task");close.Text=T("关闭","Close");logs.Text=T("任务日志","Task log");
             apply.Text=T("应用到当前任务","Apply to current task");
-            var bottom=Buttons(save,apply,cancel,logs,close);layout.Controls.Add(bottom,0,2);layout.SetColumnSpan(bottom,2);
+            // Fixed footer cells, outside the image layout; never participate in its reflow.
+            var bottom=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
+            foreach(int w in new[]{148,148,90,90,76})bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,w));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            Control[] actions={save,apply,cancel,logs,close};
+            for(int i=0;i<actions.Length;i++){Stretch(actions[i]);bottom.Controls.Add(actions[i],i,0);}
+            layout.Controls.Add(bottom,0,2);layout.SetColumnSpan(bottom,2);
             browse.Click+=delegate{ChooseSource();};import.Click+=delegate{Import();};analyze.Click+=delegate{Extract();};
             random.Click+=delegate{TryUi(delegate{RandomPosition();QueuePreview();});};coverage.Seeked+=delegate(ulong value){tick.Text=ClockText(value);QueuePreview();};
             tick.TextChanged+=delegate{UpdatePosition();};mode.SelectedIndexChanged+=delegate{UpdateState();};
@@ -255,7 +278,7 @@ namespace FilmGrainStudioPreview
             chooseTarget.Click+=delegate{ChooseTarget();};currentTarget.Click+=delegate{SelectTarget(currentInput,currentTargetStart);};clearTarget.Click+=delegate{SelectTarget("",0);};
             targetTime.TextChanged+=delegate{SyncTargetTimeline();};strength.ValueChanged+=delegate{strengthValue.Text=strength.Value+"%";QueuePreview();};
             actualSize.CheckedChanged+=delegate{clean.SizeMode=grain.SizeMode=actualSize.Checked?PictureBoxSizeMode.CenterImage:PictureBoxSizeMode.Zoom;};
-            viewMode.SelectedIndexChanged+=delegate{SetViewMode();};
+            Shown+=delegate{SetViewMode();if(initialTable.Length>0){strength.Value=initialStrength;LoadTable(initialTable);}};
             foreach(var pic in new[]{clean,grain})pic.DoubleClick+=delegate{actualSize.Checked=!actualSize.Checked;};
             previewDelay.Interval=180;previewDelay.Tick+=delegate{previewDelay.Stop();if(!busy&&!closing)Render();};
             preview.Click+=delegate{Render();};save.Click+=delegate{Save(false);};apply.Click+=delegate{Save(true);};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
@@ -317,20 +340,40 @@ namespace FilmGrainStudioPreview
             if(p.Length==0)return;
             SelectTarget(p,0);
         }
+        internal void ConfigureInitialTable(string path,int percent)
+        {
+            initialTable=path??"";initialStrength=Math.Max(1,Math.Min(100,percent));
+        }
+        private static Panel PicturePane(PictureBox pic,Label label)
+        {
+            var pane=new Panel{Padding=new Padding(3)};
+            pic.Dock=DockStyle.Fill;pic.SizeMode=PictureBoxSizeMode.Zoom;pic.BackColor=Color.Black;
+            label.Dock=DockStyle.Top;label.Height=28;
+            pane.Controls.Add(pic);pane.Controls.Add(label);return pane;
+        }
+        private void LayoutPictures()
+        {
+            if(pictureHost==null)return;
+            int w=pictureHost.ClientSize.Width,h=pictureHost.ClientSize.Height,half=w/2;
+            pictureHost.SuspendLayout();
+            try{
+                cleanPane.Bounds=new Rectangle(0,0,viewMode==0?half:w,h);
+                grainPane.Bounds=new Rectangle(viewMode==0?half:0,0,viewMode==0?w-half:w,h);
+                cleanPane.Visible=viewMode!=1;grainPane.Visible=viewMode!=2;
+            }finally{pictureHost.ResumeLayout(false);}
+        }
         private void SetViewMode()
         {
-            int index=viewMode.SelectedIndex;
-            previewLayout.SuspendLayout();
-            try{
-                foreach(Control c in new Control[]{clean,grain,cleanLabel,grainLabel}){c.Visible=false;previewLayout.SetColumnSpan(c,1);}
-                previewLayout.SetColumn(clean,0);previewLayout.SetColumn(cleanLabel,0);
-                previewLayout.SetColumn(grain,index==1?0:1);previewLayout.SetColumn(grainLabel,index==1?0:1);
-                if(index==0){clean.Visible=grain.Visible=cleanLabel.Visible=grainLabel.Visible=true;}
-                else{
-                    Control p=index==1?(Control)grain:clean,l=index==1?(Control)grainLabel:cleanLabel;
-                    previewLayout.SetColumnSpan(p,2);previewLayout.SetColumnSpan(l,2);p.Visible=l.Visible=true;
-                }
-            }finally{previewLayout.ResumeLayout(true);}
+            LayoutPictures();
+            ThemeButton[] buttons={compareView,grainView,originalView};
+            for(int i=0;i<buttons.Length;i++){
+                bool selected=i==viewMode;
+                buttons[i].UseVisualStyleBackColor=false;
+                buttons[i].BackColor=selected?UiTheme.Accent:buttons[i].DarkTheme?UiTheme.Input:SystemColors.Control;
+                buttons[i].ForeColor=selected?Color.White:buttons[i].DarkTheme?UiTheme.TextColor:SystemColors.ControlText;
+                buttons[i].AccessibleDescription=selected?T("已选择","Selected"):"";
+                buttons[i].Invalidate();
+            }
         }
         private void SetTargetDuration(MediaProbeInfo info)
         {
@@ -413,7 +456,7 @@ namespace FilmGrainStudioPreview
             length.Enabled=ready&&has&&mode.SelectedIndex!=0;
             currentTarget.Enabled=ready&&File.Exists(currentInput);
             targetTime.Enabled=ready&&target.Text.Length>0;targetTimeline.Enabled=targetRandom.Enabled=ready&&has&&target.Text.Length>0&&targetTimeline.Duration>0;
-            viewMode.Enabled=ready;
+            compareView.Enabled=grainView.Enabled=originalView.Enabled=true;
             cancel.Enabled=busy;progress.Visible=busy;progress.MarqueeAnimationSpeed=busy?30:0;
             modeInfo.Text=mode.SelectedIndex==0?T("保留原始时间轴，不填补空洞。","Preserve source clock; do not fill gaps."):
                 mode.SelectedIndex==1?T("循环指定范围，保留内部空洞。","Repeat the explicit window, preserving gaps."):
@@ -451,6 +494,10 @@ namespace FilmGrainStudioPreview
         {
             string p=PickFile(T("导入 AV1 颗粒表","Import AV1 grain table"),"Grain table (*.tbl;*.txt)|*.tbl;*.txt|All files|*.*");
             if(p.Length==0)return;
+            LoadTable(p);
+        }
+        private void LoadTable(string p)
+        {
             Job(T("正在解析颗粒表…","Parsing grain table..."),delegate(CancellationToken token,Action<string> log){
                 GrainTable parsed=WorkshopCore.ReadCancellable(p,token);token.ThrowIfCancellationRequested();
                 return delegate{SetModel(parsed,null,p);status.Text=T("颗粒表已载入。","Table loaded.");QueuePreview();};
