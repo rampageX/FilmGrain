@@ -391,6 +391,43 @@ function Test-NativeExecutableMetadata {
     }
 }
 
+function Install-GrainWorkshopRuntime {
+    param([string]$SourceRoot, [string]$StageRoot)
+    $source = $env:FGS_GRAIN_ANALYZER_DIR
+    if (-not $source) { $source = Join-Path $SourceRoot '_GrainWorkshop' }
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) {
+        throw 'Fixed Grain Workshop runtime missing. Extract _GrainWorkshop from v5.2.12 Stable or set FGS_GRAIN_ANALYZER_DIR.'
+    }
+    $manifest = Join-Path $PSScriptRoot 'grain_analyzers.sha256'
+    $destination = Join-Path $StageRoot '_GrainWorkshop'
+    if (Test-Path -LiteralPath $destination) { throw 'Unexpected preexisting Grain Workshop stage.' }
+    [IO.Directory]::CreateDirectory($destination) | Out-Null
+    $seen = @{}
+    foreach ($line in [IO.File]::ReadAllLines($manifest)) {
+        if (-not $line.Trim()) { continue }
+        if ($line -notmatch '^([a-f0-9]{64})  ([A-Za-z0-9_./-]+)$') { throw 'Invalid grain analyzer manifest entry.' }
+        $hash = $Matches[1]; $relative = $Matches[2]
+        if ($relative.StartsWith('/') -or (($relative -split '/') -contains '..') -or $seen.ContainsKey($relative)) {
+            throw ('Unsafe or duplicate grain analyzer manifest path: ' + $relative)
+        }
+        $seen[$relative] = $true
+        $file = Join-Path $source $relative
+        Assert-File -Root $source -RelativePath $relative
+        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine $hash) {
+            throw ('Grain Workshop SHA256 mismatch: ' + $relative)
+        }
+        $target = Join-Path $destination $relative
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+        Copy-Item -LiteralPath $file -Destination $target
+    }
+    foreach ($required in @('SvtFgEssential.exe','SvtScdEssential.exe','SVT-AV1-Essential-2a341eb3-source.tar.gz','licenses/upstream/LICENSE.md','licenses/upstream/LICENSE-BSD2.md','licenses/upstream/PATENTS.md')) {
+        if (-not $seen.ContainsKey($required)) { throw ('Grain Workshop manifest missing: ' + $required) }
+    }
+    Copy-Item -LiteralPath $manifest -Destination (Join-Path $destination 'SHA256SUMS.txt')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'GRAIN_ANALYZER_NOTICE.txt') -Destination (Join-Path $destination 'SOURCE_AND_LICENSES.txt')
+    Write-Host '[FGS] Fixed Grain Workshop analyzer binaries, source and notices verified.'
+}
+
 function Test-PackageContent {
     param(
         [Parameter(Mandatory = $true)][string]$StageRoot,
@@ -421,6 +458,7 @@ function Test-PackageContent {
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\fgs_gpu_preview.exe'
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\LICENSE_libplacebo.txt'
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\THIRD_PARTY_RUNTIME.txt'
+    foreach ($relative in @('_GrainWorkshop\SvtFgEssential.exe','_GrainWorkshop\SvtScdEssential.exe','_GrainWorkshop\SHA256SUMS.txt','_GrainWorkshop\SOURCE_AND_LICENSES.txt','_GrainWorkshop\SVT-AV1-Essential-2a341eb3-source.tar.gz')) { Assert-File -Root $StageRoot -RelativePath $relative }
     foreach ($relative in @('_EchoFG\EchoProducer.exe','_EchoFG\EchoDropIn.exe','_EchoFG\EchoStorm-LICENSE.txt','_EchoFG\UPSTREAM.txt','_EchoFG\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
     $echoShaders = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot '_EchoFG\dropin') -File -Filter '*.cso')
     if ($echoShaders.Count -ne 25) { throw 'EchoFG staged shader inventory mismatch.' }
@@ -520,7 +558,7 @@ $RuntimeFiles = @(
     'Utils/_FilmGrainSimplified/THIRD_PARTY_LICENSE_FilmGrainSimplified.txt',
     '_LUT_Tools/LUT_Reference_Default.jpg'
 )
-$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_EchoFG', 'GpuAdvancedPreview')
+$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_EchoFG', 'GpuAdvancedPreview', '_GrainWorkshop')
 
 function Get-RuntimeRelativeFiles {
     param([string]$Directory, [string]$Prefix = '')
@@ -645,7 +683,7 @@ function New-ReleaseSourceArchive {
             try { $sourceStream.CopyTo($targetStream) } finally { $targetStream.Dispose(); $sourceStream.Dispose() }
             $expected += $relative
         }
-        foreach ($relative in @($RequiredPackageFiles) + @('release.bat', '.github/release/build_release.ps1', '.github/release/release_layout.ps1', '.github/workflows/release.yml')) {
+        foreach ($relative in @($RequiredPackageFiles) + @('release.bat', '.github/release/build_release.ps1', '.github/release/release_layout.ps1', '.github/release/grain_analyzers.sha256', '.github/release/GRAIN_ANALYZER_NOTICE.txt', '.github/workflows/release.yml')) {
             if ($expected -notcontains $relative.Replace('\', '/')) { throw ('Source ZIP required entry missing: ' + $relative) }
         }
         $info = 'Version=v' + $ReleaseVersion + $CrLf + 'Commit=' + $Commit + $CrLf + 'RuntimeExecutableSHA256=' + $RuntimeExeHash + $CrLf + 'CompactExecutableSHA256=' + $CompactExeHash + $CrLf + 'Source=committed HEAD used for the Stable build' + $CrLf
@@ -732,6 +770,7 @@ try {
     Normalize-PackageTextFiles -StageRoot $stageRoot
     Build-DotNetPreview -StageRoot $stageRoot -ReleaseVersion $Version
     Build-GpuAdvancedPreview -StageRoot $stageRoot
+    Install-GrainWorkshopRuntime -SourceRoot $RepositoryRoot -StageRoot $stageRoot
     & (Join-Path $stageRoot 'experiments\EchoFG\Build_Runtime.ps1') -DestinationRoot (Join-Path $stageRoot '_EchoFG')
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
