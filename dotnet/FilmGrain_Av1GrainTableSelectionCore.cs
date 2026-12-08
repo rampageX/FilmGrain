@@ -70,8 +70,11 @@ namespace FilmGrainStudioPreview
 
             if (!showAllAv1GrainTables)
             {
-                if (string.IsNullOrEmpty(preferredTier)) files.Clear();
-                else files.RemoveAll(delegate(string path) { return !string.Equals(GetAv1GrainTableTier(path), preferredTier, StringComparison.OrdinalIgnoreCase); });
+                // Workshop tables are reusable grain models, not resolution-specific assets.
+                files.RemoveAll(delegate(string path) {
+                    if (Regex.IsMatch(path ?? "", @"[\\/]_AV1_Grain_Tables[\\/]Workshop[\\/]", RegexOptions.IgnoreCase)) return false;
+                    return string.IsNullOrEmpty(preferredTier) || !string.Equals(GetAv1GrainTableTier(path), preferredTier, StringComparison.OrdinalIgnoreCase);
+                });
             }
 
             if (sourceWidth > 0 && sourceHeight > 0)
