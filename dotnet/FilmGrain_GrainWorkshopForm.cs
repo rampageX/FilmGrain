@@ -144,7 +144,7 @@ namespace FilmGrainStudioPreview
             tick=new ThemeTextBox(),target=new ThemeTextBox(),targetTime=new ThemeTextBox(),length=new ThemeTextBox(),
             loopStart=new ThemeTextBox(),loopEnd=new ThemeTextBox();
         private readonly ThemeButton browse=new ThemeButton(),analyze=new ThemeButton(),import=new ThemeButton(),random=new ThemeButton(),
-            chooseTarget=new ThemeButton(),currentTarget=new ThemeButton(),clearTarget=new ThemeButton(),preview=new ThemeButton(),save=new ThemeButton(),apply=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
+            chooseTarget=new ThemeButton(),currentTarget=new ThemeButton(),clearTarget=new ThemeButton(),save=new ThemeButton(),apply=new ThemeButton(),cancel=new ThemeButton(),close=new ThemeButton(),logs=new ThemeButton();
         private readonly ThemeCheckBox scenes=new ThemeCheckBox(),optimized=new ThemeCheckBox(),actualSize=new ThemeCheckBox();
         private readonly ThemeComboBox mode=new ThemeComboBox();
         private readonly ThemeButton compareView=new ThemeButton(),grainView=new ThemeButton(),originalView=new ThemeButton(),slideView=new ThemeButton();
@@ -232,19 +232,26 @@ namespace FilmGrainStudioPreview
             root=appRoot;ffmpeg=ffmpegPath;grav=gravPath;tools=Path.Combine(root,"GrainWorkshop_TestTools");
             zh=string.Equals(language,"zh-CN",StringComparison.OrdinalIgnoreCase);
             Text=T("颗粒工坊 · Grain Workshop","Grain Workshop");
-            Name="GRAIN_WORKSHOP";AutoScaleMode=AutoScaleMode.Dpi;
-            Size=new Size(1200,780);MinimumSize=new Size(1000,700);StartPosition=FormStartPosition.CenterParent;
+            Name="GRAIN_WORKSHOP";AutoScaleMode=AutoScaleMode.None;
+            Font=new Font("Microsoft YaHei UI",9F,FontStyle.Regular,GraphicsUnit.Point);
+            BackColor=Color.FromArgb(245,246,248);
+            // LUT Workshop's preview proportions and 452-pixel adjustment pane.
+            Rectangle area=Screen.FromPoint(Cursor.Position).WorkingArea;
+            int previewWidth=Math.Max(600,Math.Min(area.Width>=1600?1120:900,area.Width-502));
+            int previewHeight=Math.Max(430,Math.Min(area.Height>=1000?640:540,area.Height-225));
+            MinimumSize=new Size(1100,700);ClientSize=new Size(previewWidth+452+42,Math.Max(710,previewHeight+242));
+            StartPosition=FormStartPosition.CenterParent;
             RestoreSize();
             Rectangle screen=Screen.FromPoint(Cursor.Position).WorkingArea;
             Size=new Size(Math.Max(MinimumSize.Width,Math.Min(Size.Width,screen.Width)),Math.Max(MinimumSize.Height,Math.Min(Size.Height,screen.Height)));
-            var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(10),ColumnCount=2,RowCount=3,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,37));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,63));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,42));
+            var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(14),ColumnCount=2,RowCount=3,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,452));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,34));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,38));
             Controls.Add(layout);
-            var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=9,Margin=new Padding(0,0,8,0)};
-            left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,104));left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,82));
+            var left=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=9,Margin=Padding.Empty};
+            left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
             for(int i=0;i<8;i++)left.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
-            left.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.Controls.Add(left,0,0);
+            left.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.Controls.Add(left,1,0);
             currentInput=File.Exists(initialSource)?initialSource:"";
             source.ReadOnly=true;source.Text=currentInput;
             browse.Text=T("选择…","Browse");start.Text="0";end.Text="";
@@ -265,11 +272,11 @@ namespace FilmGrainStudioPreview
             modeInfo.TextAlign=ContentAlignment.MiddleLeft;modeInfo.AutoEllipsis=true;Full(left,7,modeInfo);
             summary.TextAlign=ContentAlignment.TopLeft;summary.Text=T("提取或导入 TBL。结束留空表示到 EOF。","Extract or import TBL. Blank extraction end means EOF.");Full(left,8,summary);
 
-            var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
+            var right=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=8,Margin=new Padding(0,0,14,0),GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
             right.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             right.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            for(int i=1;i<8;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,i==7?56:(i==1||i==5)?24:33));
-            layout.Controls.Add(right,1,0);
+            for(int i=1;i<8;i++)right.RowStyles.Add(new RowStyle(SizeType.Absolute,(i==1||i==5)?34:i==7?36:36));
+            layout.Controls.Add(right,0,0);
             cleanLabel=LabelText(T("原图","Original"));grainLabel=LabelText(T("颗粒","Grain"));
             cleanPane=PicturePane(clean,cleanLabel);grainPane=PicturePane(grain,grainLabel);
             pictureHost=new Panel{Dock=DockStyle.Fill,Margin=Padding.Empty};
@@ -279,9 +286,9 @@ namespace FilmGrainStudioPreview
             right.Controls.Add(coverage,0,1);coverage.Dock=DockStyle.Fill;
             var views=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
             views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            for(int i=0;i<4;i++)views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90));
+            for(int i=0;i<4;i++)views.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,135));
             views.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            compareView.Text=T("并排对比","Compare");grainView.Text=T("仅颗粒","Grain");originalView.Text=T("仅原图","Original");slideView.Text="Slide";
+            compareView.Text=T("并排对比","Compare");grainView.Text=T("仅颗粒","Grain");originalView.Text=T("仅原图","Original");slideView.Text=T("滑动对比","Slide");
             ThemeButton[] buttons={compareView,grainView,originalView,slideView};
             for(int i=0;i<buttons.Length;i++){
                 int index=i;var button=buttons[i];Stretch(button);button.Margin=new Padding(3,2,3,2);
@@ -307,31 +314,36 @@ namespace FilmGrainStudioPreview
             targetTime.Text="0";targetSeek.Controls.Add(LabelText(T("画面时间","Frame time")),0,0);Stretch(targetTime);targetSeek.Controls.Add(targetTime,1,0);
             targetRandom.Text=T("随机一帧","Random frame");Stretch(targetRandom);targetSeek.Controls.Add(targetRandom,2,0);
             right.Controls.Add(targetSeek,0,6);
-            var slider=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=5,RowCount=1,Margin=Padding.Empty};
-            slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,84));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,50));
-            slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,66));
+            var slider=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty};
+            slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,zh?66:100));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,62));
+            slider.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));
             slider.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            strength.Minimum=1;strength.Maximum=100;strength.Value=100;strength.TickFrequency=10;strength.AutoSize=false;Stretch(strength);
-            strengthValue.Text="100%";strengthValue.Dock=DockStyle.Fill;strengthValue.TextAlign=ContentAlignment.MiddleLeft;
+            strength.Minimum=1;strength.Maximum=100;strength.Value=100;strength.SmallChange=1;strength.LargeChange=5;strength.TickStyle=TickStyle.None;strength.AutoSize=false;Stretch(strength);
+            strengthValue.Text="100%";strengthValue.Dock=DockStyle.Fill;strengthValue.TextAlign=ContentAlignment.MiddleCenter;
             slider.Controls.Add(LabelText(T("颗粒强度","Strength")),0,0);slider.Controls.Add(strength,1,0);slider.Controls.Add(strengthValue,2,0);
-            actualSize.Text=T("1:1 像素","1:1 pixels");preview.Text=T("刷新","Refresh");
-            Stretch(actualSize);Stretch(preview);slider.Controls.Add(actualSize,3,0);slider.Controls.Add(preview,4,0);
+            actualSize.Text=T("1:1 像素","1:1 pixels");
+            Stretch(actualSize);slider.Controls.Add(actualSize,3,0);
             right.Controls.Add(slider,0,7);
 
             var stat=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             stat.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));stat.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,145));
             status.Text=T("就绪。预览目标与分析源独立；AV1 原有合成颗粒关闭，像素颗粒保留。","Ready. Target is independent of analysis source; existing AV1 synthesized grain off, pixel grain retained.");status.Dock=DockStyle.Fill;status.AutoEllipsis=true;status.TextAlign=ContentAlignment.MiddleLeft;
             progress.Dock=DockStyle.Fill;progress.Margin=new Padding(5,8,5,8);progress.Style=ProgressBarStyle.Marquee;progress.MarqueeAnimationSpeed=0;progress.Visible=false;
-            stat.Controls.Add(status,0,0);stat.Controls.Add(progress,1,0);layout.Controls.Add(stat,0,1);layout.SetColumnSpan(stat,2);
+            stat.Controls.Add(status,0,0);stat.Controls.Add(progress,1,0);layout.Controls.Add(stat,0,2);
             save.Text=T("保存至颗粒图库…","Save grain table...");cancel.Text=T("取消任务","Cancel task");close.Text=T("关闭","Close");logs.Text=T("任务日志","Task log");
             apply.Text=T("应用到当前任务","Apply to current task");
             // Fixed footer cells, outside the image layout; never participate in its reflow.
-            var bottom=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=6,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
-            foreach(int w in new[]{148,148,90,90,76})bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,w));
+            var auxiliary=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
+            auxiliary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            auxiliary.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));auxiliary.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
+            Stretch(cancel);Stretch(logs);auxiliary.Controls.Add(cancel,1,0);auxiliary.Controls.Add(logs,2,0);
+            layout.Controls.Add(auxiliary,1,1);
+            var bottom=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,Margin=Padding.Empty,GrowStyle=TableLayoutPanelGrowStyle.FixedSize};
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            Control[] actions={save,apply,cancel,logs,close};
-            for(int i=0;i<actions.Length;i++){Stretch(actions[i]);bottom.Controls.Add(actions[i],i,0);}
-            layout.Controls.Add(bottom,0,2);layout.SetColumnSpan(bottom,2);
+            foreach(int w in new[]{150,150,96})bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,w));
+            Control[] actions={save,apply,close};
+            for(int i=0;i<actions.Length;i++){Stretch(actions[i]);actions[i].Margin=new Padding(4,2,4,2);bottom.Controls.Add(actions[i],i+1,0);}
+            layout.Controls.Add(bottom,1,2);
             browse.Click+=delegate{ChooseSource();};import.Click+=delegate{Import();};analyze.Click+=delegate{Extract();};
             random.Click+=delegate{TryUi(delegate{RandomPosition();QueuePreview();});};coverage.Seeked+=delegate(ulong value){tick.Text=ClockText(value);QueuePreview();};
             tick.TextChanged+=delegate{UpdatePosition();};mode.SelectedIndexChanged+=delegate{UpdateState();};
@@ -349,7 +361,7 @@ namespace FilmGrainStudioPreview
                 pic.MouseCaptureChanged+=delegate{if(!pic.Capture){draggingPan=draggingWipe=false;}};
             }
             previewDelay.Interval=180;previewDelay.Tick+=delegate{previewDelay.Stop();if(!busy&&!closing)Render();};
-            preview.Click+=delegate{Render();};save.Click+=delegate{Save(false);};apply.Click+=delegate{Save(true);};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
+            save.Click+=delegate{Save(false);};apply.Click+=delegate{Save(true);};cancel.Click+=delegate{RequestCancel();};close.Click+=delegate{Close();};logs.Click+=delegate{ShowLog();};
             timer.Interval=150;timer.Tick+=delegate{lock(logText){if(busy&&cancellation!=null&&!cancellation.IsCancellationRequested&&!string.IsNullOrEmpty(newest))status.Text=newest;}};
             timer.Start();
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy){e.Cancel=true;closing=true;RequestCancel();}};
@@ -416,7 +428,7 @@ namespace FilmGrainStudioPreview
         {
             var pane=new Panel{Padding=new Padding(3)};
             pic.Dock=DockStyle.Fill;pic.SizeMode=PictureBoxSizeMode.Zoom;pic.BackColor=Color.Black;
-            label.Dock=DockStyle.Top;label.Height=28;
+            label.Dock=DockStyle.Top;label.Height=24;
             pane.Controls.Add(pic);pane.Controls.Add(label);return pane;
         }
         private void LayoutPictures()
@@ -571,7 +583,7 @@ namespace FilmGrainStudioPreview
             foreach(Control c in new Control[]{browse,source,start,end,scenes,optimized,analyze,import,mode,chooseTarget,clearTarget,strength,tick,coverage,actualSize})
                 c.Enabled=ready;
             analyze.Enabled=ready&&source.Text.Length>0;
-            random.Enabled=preview.Enabled=save.Enabled=ready&&has;
+            random.Enabled=save.Enabled=ready&&has;
             apply.Enabled=ready&&has&&applyMedia!=null;
             strength.Enabled=tick.Enabled=coverage.Enabled=ready&&has;
             loopStart.Enabled=loopEnd.Enabled=ready&&has&&mode.SelectedIndex==1;
