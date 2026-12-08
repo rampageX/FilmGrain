@@ -639,8 +639,20 @@ internal static class WorkshopAudit
                     Size previousSize=form.Size;
                     form.Size=new Size(1600,900);form.PerformLayout();form.Refresh();Application.DoEvents();
                     position.Text="有效颗粒 · 01:08:24.6666666 – 01:08:24.7083333";
-                    Check(position.Width>=TextRenderer.MeasureText(position.Text,position.Font).Width,"grain interval does not fit in one line: "+position.Width);
-                    Check(position.Height<position.Font.Height*2,"grain interval has room for a second line");
+                    int requiredWidth=TextRenderer.MeasureText(position.Text,position.Font).Width;
+                    // The CI desktop can cap top-level window size. Check real
+                    // bounds at its actual width and separately exercise a
+                    // normal 1100-pixel preview row with the same controls.
+                    Control seekRow=position.Parent;
+                    Check(seekRow.ClientRectangle.Contains(tick.Bounds)&&seekRow.ClientRectangle.Contains(position.Bounds)&&coverage.Width>0,"grain time row overflows actual client area");
+                    var seekContainer=seekRow.Parent;Size seekSize=seekRow.Size;DockStyle seekDock=seekRow.Dock;
+                    seekContainer.SuspendLayout();
+                    try {
+                        seekRow.Dock=DockStyle.None;seekRow.Size=new Size(1100,36);
+                        Check(position.Width>=requiredWidth,"grain interval does not fit at normal preview width: "+position.Width);
+                        Check(seekRow.ClientRectangle.Contains(position.Bounds)&&coverage.Right<=tick.Left&&tick.Right<=position.Left,"grain time row overlaps");
+                        Check(position.Height<position.Font.Height*2,"grain interval has room for a second line");
+                    }finally{seekRow.Size=seekSize;seekRow.Dock=seekDock;seekContainer.ResumeLayout(true);}
                     checkTargetRow();
                     form.Size=previousSize;form.PerformLayout();Application.DoEvents();
                     foreach(var pair in new[]{new object[]{coverage.Parent,"颗粒时间"},new object[]{targetStrip.Parent,"画面时间"},new object[]{((Control)Field(form,"strength")).Parent,"颗粒强度"}}){
