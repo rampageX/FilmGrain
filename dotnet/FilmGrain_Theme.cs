@@ -46,6 +46,25 @@ namespace FilmGrainStudioPreview
         private readonly Form dialog;
         private readonly List<Form> owners=new List<Form>();
         private readonly Dictionary<Form,FormWindowState> saved=new Dictionary<Form,FormWindowState>();
+        private sealed class NativeOwnerLink
+        {
+            internal Form Form;
+            internal IntPtr Handle,Owner;
+        }
+        private readonly List<NativeOwnerLink> detached=new List<NativeOwnerLink>();
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hwnd,uint command);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsWindow(IntPtr hwnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SetWindowLongPtrW",SetLastError=true)]
+        private static extern IntPtr SetOwner64(IntPtr hwnd,int index,IntPtr value);
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SetWindowLongW",SetLastError=true)]
+        private static extern int SetOwner32(IntPtr hwnd,int index,int value);
+        private static void SetNativeOwner(IntPtr hwnd,IntPtr owner)
+        {
+            if(IntPtr.Size==8)SetOwner64(hwnd,-8,owner);else SetOwner32(hwnd,-8,owner.ToInt32());
+            if(GetWindow(hwnd,4)!=owner)throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(),"Could not update modal native owner.");
+        }
         private FormWindowState dialogState;
         private bool changing,minimized,restorePending,finished;
 
@@ -85,6 +104,34 @@ namespace FilmGrainStudioPreview
             }
         }
         private static bool Live(Form form){return !form.IsDisposed&&!form.Disposing&&form.IsHandleCreated;}
+        // Minimizing a native owner automatically hides owned popups. For a
+        // WinForms ShowDialog, that can end the modal loop as Cancel. Suspend
+        // just those native HWND ownership links during grouped minimization.
+        // The managed modal loop, owner disable state and Form.Owner stay intact.
+        private void DetachNativeOwners()
+        {
+            var handles=new HashSet<IntPtr>();
+            foreach(Form form in saved.Keys)if(Live(form))handles.Add(form.Handle);
+            var forms=new List<Form>{dialog};forms.AddRange(owners);
+            foreach(Form form in forms)
+            {
+                if(!Live(form))continue;
+                IntPtr hwnd=form.Handle,owner=GetWindow(hwnd,4);
+                if(!handles.Contains(owner))continue;
+                SetNativeOwner(hwnd,IntPtr.Zero);
+                detached.Add(new NativeOwnerLink{Form=form,Handle=hwnd,Owner=owner});
+            }
+        }
+        private void RestoreNativeOwners(bool includeDialog)
+        {
+            for(int i=detached.Count-1;i>=0;i--)
+            {
+                var link=detached[i];
+                if((includeDialog||link.Form!=dialog)&&Live(link.Form)&&link.Form.Handle==link.Handle&&IsWindow(link.Owner))
+                    SetNativeOwner(link.Handle,link.Owner);
+            }
+            detached.Clear();
+        }
         private void DialogResize(object sender,EventArgs e)
         {
             if(active!=this||finished||changing||!dialog.Modal||!dialog.MinimizeBox)return;
@@ -98,6 +145,13 @@ namespace FilmGrainStudioPreview
                     foreach(Form form in owners)
                         if(Live(form)&&form.WindowState!=FormWindowState.Minimized)
                             saved.Add(form,form.WindowState);
+                    try{DetachNativeOwners();}
+                    catch(System.ComponentModel.Win32Exception ex)
+                    {
+                        System.Diagnostics.Trace.WriteLine(ex);
+                        RestoreNativeOwners(true);saved.Clear();minimized=false;
+                        dialog.WindowState=dialogState;return;
+                    }
                     // Nearest owner first, then the main window.
                     foreach(Form form in owners)
                         if(saved.ContainsKey(form)&&Live(form))form.WindowState=FormWindowState.Minimized;
@@ -135,6 +189,7 @@ namespace FilmGrainStudioPreview
                     Form form=owners[i];FormWindowState state;
                     if(Live(form)&&saved.TryGetValue(form,out state)&&form.WindowState!=state)form.WindowState=state;
                 }
+                RestoreNativeOwners(restoreDialog);
                 if(restoreDialog&&Live(dialog))
                 {
                     if(dialog.WindowState!=dialogState)dialog.WindowState=dialogState;
