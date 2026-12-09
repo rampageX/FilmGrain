@@ -1,7 +1,11 @@
 name: FGS Workshop cold-start UI candidate
 on:
   push:
-    branches: [test/workshop-coldstart-flicker]
+    branches: [master, test/workshop-coldstart-flicker]
+    paths:
+      - 'dotnet/FilmGrain_GrainWorkshop*.cs'
+      - 'tests/grain_workshop/GW03Audit.cs'
+      - '.github/workflows/workshop-coldstart-flicker.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,6 +37,8 @@ jobs:
             $exe=Join-Path $env:GITHUB_WORKSPACE $name
             $evidence=Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($name))
             [void](New-Item -ItemType Directory -Path $evidence -Force)
+            & $audit progress $exe $evidence
+            if($LASTEXITCODE -ne 0){throw ('Workshop progress regression: '+$name)}
             & $audit ui $exe $evidence 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'ui.log')
             if($LASTEXITCODE -ne 0){throw ('Workshop UI regression: '+$name)}
             & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe

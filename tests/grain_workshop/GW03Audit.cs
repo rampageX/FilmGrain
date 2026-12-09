@@ -25,6 +25,28 @@ internal static class WorkshopAudit
     private static string[] WorkDirs(){return Directory.GetDirectories(Path.GetTempPath(),"FGS_GW_*").OrderBy(x=>x).ToArray();}
     private static object Analyze(string ff,string tools,string path,ulong a,ulong? b,bool scene,CancellationToken token,Action<string> log)
     {return Call(core,"Analyze",null,ff,tools,false,path,a,b,scene,true,token,log);}
+    private static void ProgressContract(string root)
+    {
+        string source=Path.Combine(root,"source & ( ) ^ % ! \u4e2d\u6587","film.mkv");
+        string custom=Path.Combine(root,"custom & ( ) ^ % ! \u4e2d\u6587");
+        Check((string)Call(core,"AnalysisWorkRoot",null,source,"VIDEO","")==Path.GetDirectoryName(source),"VIDEO analysis root");
+        Check((string)Call(core,"AnalysisWorkRoot",null,source,"SYSTEM","")==Path.Combine(Path.GetTempPath(),"FilmGrain_Studio"),"SYSTEM analysis root");
+        Check((string)Call(core,"AnalysisWorkRoot",null,source,"CUSTOM",custom)==Path.Combine(custom,"FilmGrain_Studio"),"CUSTOM analysis root");
+        bool refused=false;try{Call(core,"AnalysisWorkRoot",null,source,"CUSTOM","");}catch(ArgumentException){refused=true;}
+        Check(refused,"Empty custom directory silently fell back");
+        var type=app.GetType("FilmGrainStudioPreview.WorkshopAnalysisRate",true);
+        object rate=Activator.CreateInstance(type,Instance,null,new object[]{10.0,110.0},null);
+        var early=Call(type,"Sample",rate,2,24,20.0,1.0);
+        Check(double.IsNaN((double)Field(early,"Remaining")),"ETA before warmup");
+        var steady=Call(type,"Sample",rate,2,72,40.0,3.0);
+        Check(Math.Abs((double)Field(steady,"Fraction")-0.3)<1e-9&&Math.Abs((double)Field(steady,"Remaining")-7)<1e-9&&Math.Abs((double)Field(steady,"Fps")-24)<1e-9,"Timestamp-based progress or ETA");
+        var over=Call(type,"Sample",rate,2,264,120.0,11.0);
+        Check(double.IsNaN((double)Field(over,"Remaining"))&&double.IsNaN((double)Field(over,"Fraction")),"False completion on metadata overrun");
+        var unknown=Activator.CreateInstance(type,Instance,null,new object[]{0.0,double.NaN},null);
+        var u=Call(type,"Sample",unknown,1,48,2.0,4.0);
+        Check(double.IsNaN((double)Field(u,"Remaining"))&&(double)Field(u,"Fps")>0,"Unknown duration ETA");
+        Console.WriteLine("PASS Workshop analysis workspace and timestamp progress contract");
+    }
     private static void Core(string[] args)
     {
         string ff=args[2],grav=args[3],tools=args[4],root=args[5];
@@ -657,6 +679,20 @@ internal static class WorkshopAudit
                         Check(ctrl.Width>0&&ctrl.Height>0&&ctrl.Visible,"missing control "+name);
                         Check(ctrl.Left>=-2&&ctrl.Top>=-2&&ctrl.Right<=ctrl.Parent.ClientSize.Width+3&&ctrl.Bottom<=ctrl.Parent.ClientSize.Height+3,"clipped "+name+" "+ctrl.Bounds);
                     }
+                    var analysisPanel=(Control)Field(form,"analysisPanel");
+                    var analysisStatus=(Label)Field(form,"analysisStatus");
+                    var analysisBar=(ProgressBar)Field(form,"analysisBar");
+                    var analysisSummary=(Control)Field(form,"summary");
+                    Check(!analysisPanel.Visible,"Analysis panel visible while idle");
+                    formType.GetField("analysisWatch",Instance).SetValue(form,System.Diagnostics.Stopwatch.StartNew());
+                    var progressType=app.GetType("FilmGrainStudioPreview.WorkshopAnalysisProgress",true);
+                    var snapshot=Activator.CreateInstance(progressType,Instance,null,new object[]{2,240,false,0.42,80.0,120.0},null);
+                    Call(formType,"PublishAnalysisProgress",form,snapshot);
+                    analysisPanel.Visible=true;Call(formType,"RefreshAnalysisProgress",form);form.PerformLayout();Application.DoEvents();
+                    Check(analysisPanel.Visible&&analysisPanel.Parent==analysisSummary.Parent&&analysisPanel.Top>=analysisSummary.Bottom,"Progress must follow right information");
+                    Check(analysisPanel.Bottom<=analysisPanel.Parent.ClientSize.Height+2&&analysisStatus.Visible&&analysisBar.Visible,"Progress panel clipped");
+                    Check(analysisBar.Value==420&&analysisStatus.Text.Contains("42.0%")&&analysisStatus.Text.Contains("80.0 fps"),"Progress presentation");
+                    analysisPanel.Visible=false;formType.GetField("analysisWatch",Instance).SetValue(form,null);
                     var compare=(Button)Field(form,"compareView");var onlyGrain=(Button)Field(form,"grainView");var onlyOriginal=(Button)Field(form,"originalView");var slide=(Button)Field(form,"slideView");
                     var clean=(PictureBox)Field(form,"clean");var grain=(PictureBox)Field(form,"grain");
                     var host=(Control)Field(form,"pictureHost");
@@ -794,7 +830,7 @@ internal static class WorkshopAudit
             core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
             formType=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
             mainType=app.GetType("FilmGrainStudioPreview.MainForm",true);
-            if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else if(args[0]=="creative-large")CreativeLarge(args);else UI(args);
+            if(args[0]=="progress")ProgressContract(args[2]);else if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else if(args[0]=="creative-large")CreativeLarge(args);else UI(args);
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
