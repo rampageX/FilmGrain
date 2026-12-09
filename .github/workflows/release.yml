@@ -188,6 +188,18 @@ jobs:
           & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe') -SelfTest
           if (-not $?) { throw 'Compact runtime adapter failed.' }
 
+      - name: Verify packaged EchoFG motion contracts before publication
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          & python.exe tests/echofg_egm06/Test_MotionContract.py --runtime (Join-Path $runtimeAudit '_EchoFG')
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged EchoFG native motion contract failed.' }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe (Join-Path $runtimeAudit $name)
+            if ($LASTEXITCODE -ne 0) { throw ('Packaged EchoFG production contract failed: ' + $name) }
+          }
+
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
         shell: powershell
@@ -393,6 +405,9 @@ jobs:
           } elseif ($version -eq '5.2.14') {
             $ref = 'heads/test/workshop-coldstart-flicker'
             $expected = 'c528bd5fab64e7735096d241c5d9300631a23e08'
+          } elseif ($version -eq '5.2.15') {
+            $ref = 'heads/test/echofg-grain-aware'
+            $expected = 'a4878d8584a63b72ae961896241fc4b913cef804'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

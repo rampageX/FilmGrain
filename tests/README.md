@@ -18,3 +18,5 @@ Use _Tests_Local/ (gitignored) for temporary test launchers, delivery archives a
 - Windows CI 保存对应的完整源码和 EXE。窗口内首次实机交付附完整源码、主 EXE、测试器、必要依赖和 CI 证明。后续生产修改提供主 EXE 及对应验证材料，仅测试器有改动时提供变化文件。合并前清理临时测试启动器和专用 CI，保留仍由构建或 CI 引用的测试。
 
 - 每次独立实机测试 ZIP 使用带随机后缀的独立顶层目录，根目录只放一个 `START.cmd` 入口；工具脚本置于子目录。不得覆盖或混用历史测试目录。包应自包含必要运行库；若必须依赖历史素材或报告，自动寻找并校验，找不到才提示选择，交付前明确告知。入口校验版本和运行库哈希，报告 ZIP 完整性校验通过后再使用正式文件名并打开报告所在目录。
+
+- `echofg_egm06/`：保留四组合 Native 入口探测与定向生产执行 adapter；不依赖已归档的一次性研究目录。真实 GPU 测试需独立素材与 NVIDIA 设备，CI self-test 不视为 GPU 验收。

@@ -8,3 +8,7 @@ Windows CI compiles C++ and all 23 shaders, and checks test timeline arithmetic.
 ## UCRT64 local runtime build (v5.2.02 follow-up)
 
 Run `bash experiments/EchoFG/build_ucrt64.sh` in the MSYS2 UCRT64 shell from the repository root. Requires `mingw-w64-ucrt-x86_64-gcc`, `mingw-w64-ucrt-x86_64-binutils`, and `mingw-w64-ucrt-x86_64-python`, including C++20 `std::format`. The default destination is the repository `_EchoFG` directory, which must not exist. An optional destination can be supplied; the builder stages output and never overwrites an existing runtime. It compiles shaders with the same D3DCompiler and runs the native self-tests. It does not require Visual Studio. The official Windows release still uses `Build_Runtime.ps1` and MSVC. No GPU visual acceptance is implied by successful compilation.
+
+## Production motion options (v5.2.15)
+
+`EchoDropIn.exe` and `EchoProducer.exe` accept optional `--grain-aware` and `--bidirectional` flags after the existing positional arguments. Both default off. The generated-source overlays in `prepare.py` and `prepare_dropin.py` implement the accepted Fixed5 analysis-only filtering and full independent reverse flow; the upstream MIT snapshots are unchanged. The two build scripts share those overlays. Research history and scope: [EGM project record](../../docs/todo/FGS_EchoFG_GrainAware_Motion_Project.md).

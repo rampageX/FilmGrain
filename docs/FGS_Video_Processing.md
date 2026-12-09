@@ -336,6 +336,13 @@ FGS 的 auto 采用速度优先策略：检测当前设备支持集合后，选�
 
 ## EchoFG · HDR
 
+自 v5.2.15 起，EchoFG 的高级/快捷设置另有两个独立选项：
+
+- **运动估计：单向（默认）/ 双向**。双向在每个需要合成的源帧对独立估计反向运动，并复用于该帧对的生成帧；可能改善遮挡和细线条，但增加 GPU 计算与显存开销。
+- **抗颗粒运动分析：默认关闭**。Fixed5 五点可分离二项式低通（5×5）仅作用于运动分析亮度金字塔入口，不模糊原始合成输入，不主动移除源颗粒。重颗粒素材可按实际观感启用。
+
+两项可任意组合，默认完全保留原版算法。使用原有分析缩放和切镜保护，不改变源格式准入、输出色彩或时间轴。真实素材盲测并不证明普遍收益，不作默认画质升级。研究记录见 [EchoFG 运动估计专项](todo/FGS_EchoFG_GrainAware_Motion_Project.md)。
+
 **EchoFG · HDR** 与 OpenSVPFlow 为同级、独立插帧引擎，菜单位于 OpenSVPFlow · HDR 下方。使用 Direct3D 11 GPU 光流和帧合成，复用现有 Y4M 编码消费者及 HDR 输出策略，无需 VapourSynth/SVP 插件。`_EchoFG` 随 Windows 构建提供两个 EXE、25 个 Shader 和 MIT 许可证；高级/快捷设置可调整切镜阈值（0–100，默认 10）及分析缩放（2/4，默认 2）。选择 EchoFG 不改变 OpenSVPFlow 预设；输出文件名使用 `_EchoFG<fps>`。高级 GPU 预览显示源帧，不播放生成帧；实际插帧效果使用预览编码查看。当前生产准入以真实信号、格式和处理图为准，SDR P8 BT.709、PQ/HLG 4:2:0 P10/P12（P12 明确范围）；P12 硬解、HDR→SDR 联合硬解及其它尚未验证的组合不自动放开，不静默切换引擎或转软编。E9 HLG 保留与转 SDR、E10 4K SDR/H.264、PC/P12 PQ/HEVC 及 GUI PQ/AV1 预览均已实机及视觉验收。独立 PQ/AV1 测试器曾误拒绝正式 AV1 HDR 封装的第二个生产者，已有 GUI 实际编码证据，无需重测。E10b 已恢复 SDR Y4M 的 BT.709 标签，修复前后解码像素 SHA256 一致。原作者仓库删除后采用 MPCVR-Plus MIT 核心快照，来源及无法复核的原 revision 见 `experiments/EchoFG/UPSTREAM.txt`。本地源码可在 MSYS2 UCRT64 终端执行 `bash experiments/EchoFG/build_ucrt64.sh` 生成 `_EchoFG`（目标目录不得已存在）；不需要 VS2022。正式发布仍使用 Windows MSVC 构建。
 
 ## NVEncC AI 的 HDR 支持

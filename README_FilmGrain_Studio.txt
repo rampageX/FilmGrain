@@ -1,7 +1,7 @@
 Film Grain Studio - 使用说明
 ============================
 
-当前产品版本：v5.2.14；同包 Classic / Compact 双界面。
+当前产品版本：v5.2.15；同包 Classic / Compact 双界面。
 
 颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择不变。SVT 扫描颗粒位于第三；HEVC/H.264 软硬编码的扫描颗粒位于第一；AV1 NVENC 在原五种模式后新增扫描颗粒，支持 SDR/PQ/HLG、HDR→SDR、几何、LUT、调色、字幕、边框及兼容插帧/反交错混合编码，强度 1–100%；需要实际 AV1/Vulkan P010→CUDA 能力及有限时长。AV1 不重编码替换仍不提供扫描颗粒。新增高级 GPU 预览混合组合暂列待办。
 
@@ -20,7 +20,7 @@ NVEncC AI 插帧的 HDR10(PQ)/HLG 10-bit 直通仅适用逐行 4:2:0 BT.2020 NCL
 Stable 为便携运行包；Source 为开发源码包，二者用途不同。
 请保持运行包内程序、语言文件及资源的相对位置。首次运行按提示指定或安装 FFmpeg/FFprobe 与需要的依赖。
 前处理提供滤波与缩放两页；Resize 使用 Vulkan/libplacebo Lanczos，支持常用分辨率、自定义宽高与保持显示比例，默认关闭。
-EchoFG · HDR 位于 OpenSVPFlow · HDR 下方，是独立的 D3D11 GPU 插帧引擎，不依赖 VapourSynth/OpenSVPFlow。独立快捷及高级设置支持切镜阈值（默认 10）与分析缩放（默认 2）；实际生成帧通过预览编码查看，高级 GPU 预览仍显示源帧。输出文件名包含 _EchoFG<fps>。具体准入限制：https://github.com/rampageX/FilmGrain/blob/master/docs/FGS_Video_Processing.md#echofg--hdr
+EchoFG · HDR 位于 OpenSVPFlow · HDR 下方，是独立的 D3D11 GPU 插帧引擎，不依赖 VapourSynth/OpenSVPFlow。独立快捷及高级设置支持切镜阈值（默认 10）、分析缩放（默认 2）、单向/双向运动估计和抗颗粒运动分析（后两项默认保持单向、关闭）；实际生成帧通过预览编码查看，高级 GPU 预览仍显示源帧。输出文件名包含 _EchoFG<fps>。具体准入限制：https://github.com/rampageX/FilmGrain/blob/master/docs/FGS_Video_Processing.md#echofg--hdr
 默认保持原帧率；无硬件 AV1 时主动选择 AV1 自动启用 CPU·SVT。
 主编码家族选择 AV1、HEVC、H264；CPU 开关切换 SVT-AV1-HDR、x265、x264；启用颗粒默认开启，可关闭后只做插帧、调色等处理。
 
