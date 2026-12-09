@@ -29,7 +29,7 @@ namespace FilmGrainStudioPreview
         internal const string Fields="ordinaryGrainEnabled av1GrainModeIndex pixelGrainModeIndex av1FormatIndex av1StockIndex av1IsoValue av1ChromaEnabled selectedAv1GrainTable proceduralStrength fgsimPresetIndex selectedGrainPlatePath scannedGrainStrengthPercent selectedLutPath colorCorrectionEnabled colorContrast colorBrightness colorSaturation colorGamma colorBlackWhite";
         internal const string Controls="cmbCodec cmbContainer cmbSpeed chkSfe chkCq cmbBitrate chkBitrateAuto chkHighMotion cmbFps chkInterpolation cmbInterpolationMode cmbInterpolationFps cmbDeint cmbDeintMethod chkCinematic cmbFrameMode chkGrainEnabled chkLut trackLutStrength";
         internal const string Styles="FontName FontSize PrimaryHex BorderHex Outline Shadow MarginV";
-        internal const string BasicKeys="NVENC_AI_MODE ECHO_SCENE_THRESHOLD ECHO_SYNTH_SCALE RESIZE_MODE RESIZE_WIDTH RESIZE_HEIGHT RESIZE_KEEP_ASPECT RESIZE_ALGORITHM RESIZE_FACTOR RESIZE_CROP_AFTER RESIZE_CROP_MARGINS PRE_BILATERAL_ENABLED PRE_BILATERAL_SIGMA_S PRE_BILATERAL_SIGMA_R PRE_BILATERAL_PLANES GRAIN_ENABLED AV1_GRAIN_STRENGTH HDR_POLICY AUDIO_MODE AUDIO_BITRATE INTERPOLATION_TARGET_FPS CINEMATIC_CROP_PER_SIDE CINEMATIC_CROP_HORIZONTAL PRE_CROP_ENABLED PRE_CROP_MODE CINEMATIC_CROP_MARGINS CINEMATIC_NO_CROP COLOR_CORRECTION_ENABLED COLOR_CONTRAST COLOR_BRIGHTNESS COLOR_SATURATION COLOR_GAMMA COLOR_BLACK_WHITE NVENC_AV1_RATE_CONTROL NVENC_AV1_CQ NVENC_AV1_CQ_AUTO NVENC_HEVC_RATE_CONTROL NVENC_HEVC_CQ NVENC_HEVC_CQ_AUTO NVENC_H264_RATE_CONTROL NVENC_H264_CQ NVENC_H264_CQ_AUTO";
+        internal const string BasicKeys="NVENC_AI_MODE ECHO_SCENE_THRESHOLD ECHO_SYNTH_SCALE ECHO_GRAIN_AWARE ECHO_BIDIRECTIONAL RESIZE_MODE RESIZE_WIDTH RESIZE_HEIGHT RESIZE_KEEP_ASPECT RESIZE_ALGORITHM RESIZE_FACTOR RESIZE_CROP_AFTER RESIZE_CROP_MARGINS PRE_BILATERAL_ENABLED PRE_BILATERAL_SIGMA_S PRE_BILATERAL_SIGMA_R PRE_BILATERAL_PLANES GRAIN_ENABLED AV1_GRAIN_STRENGTH HDR_POLICY AUDIO_MODE AUDIO_BITRATE INTERPOLATION_TARGET_FPS CINEMATIC_CROP_PER_SIDE CINEMATIC_CROP_HORIZONTAL PRE_CROP_ENABLED PRE_CROP_MODE CINEMATIC_CROP_MARGINS CINEMATIC_NO_CROP COLOR_CORRECTION_ENABLED COLOR_CONTRAST COLOR_BRIGHTNESS COLOR_SATURATION COLOR_GAMMA COLOR_BLACK_WHITE NVENC_AV1_RATE_CONTROL NVENC_AV1_CQ NVENC_AV1_CQ_AUTO NVENC_HEVC_RATE_CONTROL NVENC_HEVC_CQ NVENC_HEVC_CQ_AUTO NVENC_H264_RATE_CONTROL NVENC_H264_CQ NVENC_H264_CQ_AUTO";
         internal static bool Contains(string list,string key) {return Array.IndexOf(list.Split(' '),key)>=0;}
         internal static bool Includes(string kind,string key) {return FgsConfig.IsTaskKey(key)&&(kind=="Full"||key==ColorGrade.ConfigKey||key=="GPU_DECODE"||key=="CPU_CODEC"||Contains("CPU_SVT_CQ CPU_SVT_CQ_AUTO",key)||key=="CPU_SVT_RATE_CONTROL"||Contains("CPU_X265_CQ CPU_X265_CQ_AUTO",key)||key=="CPU_X265_RATE_CONTROL"||Contains(BasicKeys,key)||key==CinematicCropGeometry.PresetKey);}
         internal static JavaScriptSerializer Serializer() {return new JavaScriptSerializer {MaxJsonLength=262144,RecursionLimit=16};}
@@ -88,6 +88,7 @@ namespace FilmGrainStudioPreview
             case "NVENC_AI_MODE":Choice(v,"low medium high",k);return;
             case "ECHO_SCENE_THRESHOLD":Number(v,0,100,k);return;
             case "ECHO_SYNTH_SCALE":Choice(v,"2 4",k);return;
+            case "ECHO_GRAIN_AWARE":case "ECHO_BIDIRECTIONAL":Choice(v,"true false",k);return;
             case "FRUC_PERF":Choice(v,"slow medium fast",k);return;
             case "FRUC_GRID":Choice(v,"auto 1 2 4 8",k);return;
             case "SVP_ALGO":Choice(v,"1 2 11 13 21 22 23",k);return;
@@ -244,6 +245,8 @@ namespace FilmGrainStudioPreview
             if(!values.ContainsKey("NVENC_AI_MODE"))values["NVENC_AI_MODE"]="medium";
             if(!values.ContainsKey("ECHO_SCENE_THRESHOLD"))values["ECHO_SCENE_THRESHOLD"]="10";
             if(!values.ContainsKey("ECHO_SYNTH_SCALE"))values["ECHO_SYNTH_SCALE"]="2";
+            if(!values.ContainsKey("ECHO_GRAIN_AWARE"))values["ECHO_GRAIN_AWARE"]="false";
+            if(!values.ContainsKey("ECHO_BIDIRECTIONAL"))values["ECHO_BIDIRECTIONAL"]="false";
             if(!values.ContainsKey(CinematicFrameCore.MarginsKey))values[CinematicFrameCore.MarginsKey]="";
         }
         internal static FgsPreset CoherentCopy(FgsPreset source)

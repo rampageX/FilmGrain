@@ -1078,6 +1078,12 @@ namespace FilmGrainStudioPreview
                 Label echoScaleLabel=new ThemeLabel {Text=UiText("分析缩放","Analysis scale")};
                 echoScale.Items.AddRange(new object[]{"2","4"});echoScale.SelectedIndex=config.Get("ECHO_SYNTH_SCALE")=="4"?1:0;
                 interp.Controls.AddRange(new Control[]{echoSceneLabel,echoScaleLabel,echoScale});
+                Label echoMotionLabel=new ThemeLabel {Text=UiText("运动估计","Motion estimation")};
+                ComboBox echoMotion=new ThemeComboBox {Name="ECHO_BIDIRECTIONAL",DropDownStyle=ComboBoxStyle.DropDownList};
+                echoMotion.Items.AddRange(new object[]{UiText("单向","Single"),UiText("双向","Bidirectional")});
+                echoMotion.SelectedIndex=config.GetBool("ECHO_BIDIRECTIONAL")?1:0;
+                CheckBox echoGrain=new ThemeCheckBox {Name="ECHO_GRAIN_AWARE",Text=UiText("抗颗粒运动分析","Grain-aware motion analysis"),Checked=config.GetBool("ECHO_GRAIN_AWARE")};
+                interp.Controls.AddRange(new Control[]{echoMotionLabel,echoMotion,echoGrain});
                 Label svpHdrBackendLabel=new ThemeLabel {Text=UiText("HDR10 渲染","HDR10 renderer"),Size=new Size(158,24)};interp.Controls.Add(svpHdrBackendLabel);
                 ComboBox svpHdrBackend=new ThemeComboBox {Name="SVP_HDR_BACKEND",DropDownStyle=ComboBoxStyle.DropDownList,Size=new Size(150,26)};
                 svpHdrBackend.Items.AddRange(new object[]{"GPU16","CPU10"});
@@ -1226,7 +1232,7 @@ namespace FilmGrainStudioPreview
                 Action resetSvp=delegate { svpPreset.SelectedIndex=0;svpSpeed.SelectedIndex=0;svpTuning.SelectedIndex=0;svpBlock.SelectedIndex=0;svpHdrBackend.SelectedIndex=0;algo.SelectedItem="13";analyse.SelectedIndex=0;mask.Value=100;svpFast.Checked=false;svpLean.Checked=false;dedup.Value=0;still.Checked=false;stillLimit.Value=4.5m;stillEdge.Value=5;stillTolerance.Value=30;peel.Checked=false;peelLimit.Value=6; };
                 Action resetFruc=delegate {frucPerf.SelectedIndex=1;frucGrid.SelectedIndex=0;};
                 Action resetAi=delegate {aiMode.SelectedIndex=1;};
-                Action resetEcho=delegate {echoScene.Value=10;echoScale.SelectedIndex=0;};
+                Action resetEcho=delegate {echoScene.Value=10;echoScale.SelectedIndex=0;echoMotion.SelectedIndex=0;echoGrain.Checked=false;};
                 Action resetHdr=delegate {
                     hdrPolicy.SelectedIndex = 0; tone.SelectedIndex = 0;
                     for (int i = 0; i < toneValues.Length; i++) {
@@ -1278,9 +1284,9 @@ namespace FilmGrainStudioPreview
                 };
                 interpSection("OpenSVPFlow",18,6);
                 interpSection("FRUC Vulkan",386,6);
-                interpSection("NVEncC AI",386,112);
-                interpSection("OpenSVPFlow HDR10",386,190);
-                interpSection("EchoFG",386,316);
+                interpSection("NVEncC AI",386,90);
+                interpSection("OpenSVPFlow HDR10",386,146);
+                interpSection("EchoFG",386,252);
                 interpLine(365,8,1,390);
                 Action<Control,Control,int,int> interpRow=delegate(Control label,Control field,int x,int y) {
                     label.Location=new Point(x,y);label.Size=new Size(158,22);
@@ -1301,19 +1307,23 @@ namespace FilmGrainStudioPreview
                 interpRow(stillLimitLabel,stillLimit,18,278);
                 interpRow(stillEdgeLabel,stillEdge,18,302);
                 interpRow(stillToleranceLabel,stillTolerance,18,326);
-                peel.Location=new Point(386,260);peel.Size=new Size(326,24);
-                interpRow(peelLimitLabel,peelLimit,386,284);
+                peel.Location=new Point(386,198);peel.Size=new Size(326,24);
+                interpRow(peelLimitLabel,peelLimit,386,222);
                 interpRow(frucPerfLabel,frucPerf,386,38);
-                interpRow(frucGridLabel,frucGrid,386,68);
-                interpRow(aiModeLabel,aiMode,386,144);
-                interpRow(svpHdrBackendLabel,svpHdrBackend,386,222);
-                interpRow(echoSceneLabel,echoScene,386,348);
-                interpRow(echoScaleLabel,echoScale,386,374);
+                interpRow(frucGridLabel,frucGrid,386,62);
+                interpRow(aiModeLabel,aiMode,386,118);
+                interpRow(svpHdrBackendLabel,svpHdrBackend,386,174);
+                interpRow(echoSceneLabel,echoScene,386,280);
+                interpRow(echoScaleLabel,echoScale,386,306);
+                interpRow(echoMotionLabel,echoMotion,386,332);
+                echoGrain.Location=new Point(386,358);echoGrain.Size=new Size(326,24);
+                setInterpTip(echoMotion,echoMotionLabel,UiText("单向为原版默认。双向独立估计反向运动，可能改善遮挡与细线条，增加 GPU 开销。","Single is the original default. Bidirectional estimates reverse motion independently; may improve occlusions and thin detail at additional GPU cost."));
+                setInterpTip(echoGrain,echoGrain,UiText("仅对运动分析亮度使用 Fixed5 低通；不模糊原始合成画面，也不移除原片颗粒。默认关闭。","Fixed5 low-pass only on motion-analysis luma; no filtering of synthesis inputs or source grain removal. Off by default."));
                 setInterpTip(echoScene,echoSceneLabel,UiText("切镜保护阈值 0–100，默认 10。越小越敏感；0 关闭保护。触发时使用最近原始帧，避免跨镜头合成。","Scene-cut guard, 0–100; default 10. Lower is more sensitive; 0 disables the guard. On a cut, use the nearest original frame."));
                 setInterpTip(echoScale,echoScaleLabel,UiText("帧合成分析网格缩放：2（默认，更细）或 4（更快、更粗）。不改变光流分析分辨率及输出尺寸。","Synthesis analysis grid: 2 (default, finer) or 4 (coarser, faster). Does not change optical-flow resolution or output dimensions."));
                 foreach(Control field in new Control[]{algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance})
                     field.Top+=24;
-                Control[] interpOrder={svpPreset,algo,analyse,mask,svpSpeed,svpTuning,svpBlock,svpFast,svpLean,dedup,still,stillLimit,stillEdge,stillTolerance,peel,peelLimit,frucPerf,frucGrid,aiMode,svpHdrBackend,echoScene,echoScale};
+                Control[] interpOrder={svpPreset,algo,analyse,mask,svpSpeed,svpTuning,svpBlock,svpFast,svpLean,dedup,still,stillLimit,stillEdge,stillTolerance,peel,peelLimit,frucPerf,frucGrid,aiMode,svpHdrBackend,echoScene,echoScale,echoMotion,echoGrain};
                 for(int i=0;i<interpOrder.Length;i++){interpOrder[i].TabIndex=i;if(interpOrder[i].Name.Length==0)interpOrder[i].Name="INTERP_"+i.ToString(CultureInfo.InvariantCulture);}
                 string extraHelp=UiText("默认关闭。仅 OpenSVPFlow 生效；Still / Peel 需要 GPU 和支持这些选项的插件。隔行旁路及其它插帧引擎不使用这些选项。","Off by default. OpenSVPFlow only; Still / Peel require GPU and compatible plugins. Not used by interlaced bypass or other engines.");
                 setInterpTip(dedup,dedupLabel,interpTips.GetToolTip(dedup)+"\n"+UiText("0 = 关闭，建议从 0.5 开始。","0 = off; start at 0.5.")+"\n"+extraHelp);
@@ -1361,6 +1371,8 @@ namespace FilmGrainStudioPreview
                     updates["NVENC_AI_MODE"]=Convert.ToString(aiMode.SelectedItem,CultureInfo.InvariantCulture);
                     updates["ECHO_SCENE_THRESHOLD"]=echoScene.Value.ToString(CultureInfo.InvariantCulture);
                     updates["ECHO_SYNTH_SCALE"]=Convert.ToString(echoScale.SelectedItem,CultureInfo.InvariantCulture);
+                    updates["ECHO_GRAIN_AWARE"]=echoGrain.Checked?"true":"false";
+                    updates["ECHO_BIDIRECTIONAL"]=echoMotion.SelectedIndex==1?"true":"false";
                     updates["FRUC_PERF"] = Convert.ToString(frucPerf.SelectedItem, CultureInfo.InvariantCulture);
                     string selectedGrid=Convert.ToString(frucGrid.SelectedItem,CultureInfo.InvariantCulture);
                     if((quickScope==null||quickScope=="FRUC") && supportedFrucGrids.Length>0 && selectedGrid!="auto" && Array.IndexOf(supportedFrucGrids.Split(','),selectedGrid)<0) {
@@ -1392,7 +1404,7 @@ namespace FilmGrainStudioPreview
                 Panel quickSurface=null;
                 if(quickScope!=null) {
                     int width=quickScope=="HDR"?558:356;
-                    int bodyHeight=quickScope=="SVP"?454:(quickScope=="FRUC"||quickScope=="ECHOFG")?92:quickScope=="HDR"?98+toneEditor.Height:quickScope=="NVENC_AI"?64:82;
+                    int bodyHeight=quickScope=="SVP"?454:quickScope=="ECHOFG"?152:quickScope=="FRUC"?92:quickScope=="HDR"?98+toneEditor.Height:quickScope=="NVENC_AI"?64:82;
                     quickSurface=new Panel {Name="PROCESSING_QUICK_SURFACE",Location=Point.Empty,Size=new Size(width,bodyHeight)};
                     quickSurface.SuspendLayout();
                     dlg.Name="PROCESSING_QUICK_DIALOG";
@@ -1402,7 +1414,7 @@ namespace FilmGrainStudioPreview
                     if(quickScope=="SVP")fields=new Control[]{svpPresetLabel,svpPreset,algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance,peel,peelLimitLabel,peelLimit,svpHdrBackendLabel,svpHdrBackend};
                     else if(quickScope=="FRUC")fields=new Control[]{frucPerfLabel,frucPerf,frucGridLabel,frucGrid};
                     else if(quickScope=="NVENC_AI")fields=new Control[]{aiModeLabel,aiMode};
-                    else if(quickScope=="ECHOFG")fields=new Control[]{echoSceneLabel,echoScene,echoScaleLabel,echoScale};
+                    else if(quickScope=="ECHOFG")fields=new Control[]{echoSceneLabel,echoScene,echoScaleLabel,echoScale,echoMotionLabel,echoMotion,echoGrain};
                     else if(quickScope=="HDR")fields=new Control[]{hdrLabel,hdrPolicy,toneLabel,tone,toneEditor};
                     else fields=new Control[0];
                     foreach(Control field in fields) {
@@ -1416,7 +1428,7 @@ namespace FilmGrainStudioPreview
                     }
                     if(quickScope=="FRUC") {interpRow(frucPerfLabel,frucPerf,20,16);interpRow(frucGridLabel,frucGrid,20,46);}
                     if(quickScope=="NVENC_AI")interpRow(aiModeLabel,aiMode,20,16);
-                    if(quickScope=="ECHOFG"){interpRow(echoSceneLabel,echoScene,20,16);interpRow(echoScaleLabel,echoScale,20,46);}
+                    if(quickScope=="ECHOFG"){interpRow(echoSceneLabel,echoScene,20,16);interpRow(echoScaleLabel,echoScale,20,46);interpRow(echoMotionLabel,echoMotion,20,76);echoGrain.Location=new Point(20,106);echoGrain.Size=new Size(316,24);}
                     if(quickScope=="HDR") {
                         interpRow(hdrLabel,hdrPolicy,20,16);interpRow(toneLabel,tone,20,52);
                         hdrPolicy.Width=tone.Width=224;
@@ -1691,7 +1703,7 @@ namespace FilmGrainStudioPreview
                 bool keep=scope=="SVP"?pair.Key.StartsWith("SVP_",StringComparison.OrdinalIgnoreCase):
                     scope=="FRUC"?(pair.Key=="FRUC_PERF"||pair.Key=="FRUC_GRID"):
                     scope=="NVENC_AI"?pair.Key=="NVENC_AI_MODE":
-                    scope=="ECHOFG"?(pair.Key=="ECHO_SCENE_THRESHOLD"||pair.Key=="ECHO_SYNTH_SCALE"):
+                    scope=="ECHOFG"?(pair.Key=="ECHO_SCENE_THRESHOLD"||pair.Key=="ECHO_SYNTH_SCALE"||pair.Key=="ECHO_GRAIN_AWARE"||pair.Key=="ECHO_BIDIRECTIONAL"):
                     scope=="HDR"?(pair.Key=="HDR_POLICY"||pair.Key=="TONE_MAP_ALGO"||HdrToneSettings.IsValid(pair.Key,pair.Value)):false;
                 if(keep)selected.Add(pair.Key,pair.Value);
             }

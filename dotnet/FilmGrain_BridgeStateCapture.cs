@@ -116,6 +116,7 @@ namespace FilmGrainStudioPreview
             snapshot.InterpolationEngine = NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex));
             snapshot.NvencDirectory=config.Get("NVENC_DIR"); snapshot.NvencAiMode=config.Get("NVENC_AI_MODE");
             snapshot.EchoSceneThreshold=config.Get("ECHO_SCENE_THRESHOLD");snapshot.EchoAnalysisScale=config.Get("ECHO_SYNTH_SCALE");
+            snapshot.EchoGrainAware=config.Get("ECHO_GRAIN_AWARE");snapshot.EchoBidirectional=config.Get("ECHO_BIDIRECTIONAL");
             snapshot.FrucUseMainFfmpeg = config.FrucUsesMainFfmpeg();
             snapshot.FrucFfmpegPath = snapshot.FrucUseMainFfmpeg ? "" : config.Get("FRUC_FFMPEG_PATH");
             snapshot.SvpAlgo = config.Get("SVP_ALGO");

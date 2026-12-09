@@ -247,8 +247,14 @@ internal static class UIStartupSmoke {
     try{
      var scene=(NumericUpDown)dialog.Controls.Find("ECHO_SCENE_THRESHOLD",true)[0];
      var scale=(ComboBox)dialog.Controls.Find("ECHO_SYNTH_SCALE",true)[0];
-     if(!scene.Visible||!scale.Visible||scene.Value!=10||scale.SelectedIndex!=0||scale.Items.Count!=2)throw new Exception("EchoFG defaults or layout");
-     scene.Value=12.5m;scale.SelectedIndex=1;inspected=true;
+     var motion=(ComboBox)dialog.Controls.Find("ECHO_BIDIRECTIONAL",true)[0];
+     var grain=(CheckBox)dialog.Controls.Find("ECHO_GRAIN_AWARE",true)[0];
+     if(!scene.Visible||!scale.Visible||scene.Value!=10||scale.SelectedIndex!=0||scale.Items.Count!=2||!motion.Visible||!grain.Visible||motion.SelectedIndex!=0||motion.Items.Count!=2||grain.Checked)throw new Exception("EchoFG defaults or layout");
+     if(motion.Bottom>grain.Top||grain.Bottom>grain.Parent.ClientSize.Height)throw new Exception("EchoFG motion controls clipped");
+     motion.SelectedIndex=1;grain.Checked=true;
+     ((Button)dialog.Controls.Find("PROCESSING_QUICK_DEFAULTS",false)[0]).PerformClick();
+     if(motion.SelectedIndex!=0||grain.Checked)throw new Exception("EchoFG motion reset failed");
+     scene.Value=12.5m;scale.SelectedIndex=1;motion.SelectedIndex=1;grain.Checked=true;inspected=true;
      ((Button)dialog.Controls.Find("PROCESSING_QUICK_OK",false)[0]).PerformClick();
      if(dialog.DialogResult!=DialogResult.OK)throw new Exception("EchoFG save failed");
     }catch(Exception ex){failure=ex;}
@@ -260,9 +266,9 @@ internal static class UIStartupSmoke {
   if(failure!=null||!inspected)throw new Exception("EchoFG quick settings regression",failure);
   object cfg=type.GetField("config",flags).GetValue(main);
   var get=cfg.GetType().GetMethod("Get",flags);
-  if(decimal.Parse((string)get.Invoke(cfg,new object[]{"ECHO_SCENE_THRESHOLD"}),System.Globalization.CultureInfo.InvariantCulture)!=12.5m||(string)get.Invoke(cfg,new object[]{"ECHO_SYNTH_SCALE"})!="4"||(string)get.Invoke(cfg,new object[]{"SVP_PRESET"})!="SMOOTH")throw new Exception("EchoFG persistence or SVP isolation failed");
+  if(decimal.Parse((string)get.Invoke(cfg,new object[]{"ECHO_SCENE_THRESHOLD"}),System.Globalization.CultureInfo.InvariantCulture)!=12.5m||(string)get.Invoke(cfg,new object[]{"ECHO_SYNTH_SCALE"})!="4"||(string)get.Invoke(cfg,new object[]{"SVP_PRESET"})!="SMOOTH"||(string)get.Invoke(cfg,new object[]{"ECHO_GRAIN_AWARE"})!="true"||(string)get.Invoke(cfg,new object[]{"ECHO_BIDIRECTIONAL"})!="true")throw new Exception("EchoFG persistence or SVP isolation failed");
   var save=cfg.GetType().GetMethod("SaveValue",flags);
-  save.Invoke(cfg,new object[]{"ECHO_SCENE_THRESHOLD","10"});save.Invoke(cfg,new object[]{"ECHO_SYNTH_SCALE","2"});
+  save.Invoke(cfg,new object[]{"ECHO_SCENE_THRESHOLD","10"});save.Invoke(cfg,new object[]{"ECHO_SYNTH_SCALE","2"});save.Invoke(cfg,new object[]{"ECHO_GRAIN_AWARE","false"});save.Invoke(cfg,new object[]{"ECHO_BIDIRECTIONAL","false"});
   lines.Add("PASS EchoFG quick settings and independent persistence");
  }
  private static void CheckSvpQuick(Form main,Type type,BindingFlags flags,List<string> lines) {

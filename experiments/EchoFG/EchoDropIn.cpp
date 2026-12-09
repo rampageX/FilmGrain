@@ -112,9 +112,10 @@ int wmain(int argc,wchar_t** argv){try{
  if(argc==2&&std::wstring(argv[1])==L"--self-test"){
   Bytes a(64*64*3/2,16),b(a.size(),235);
   if(std::abs(mafd(a,b,64,64,8)-100.*219/256)>1e-9||score(27.5,.333)<10||score(.333,.1)>=10)throw std::runtime_error("Scene score self-test");
-  ContractSelfTest();std::cerr<<"Scene and Y4M contract PASS\n";return 0;
+  ContractSelfTest();EchoMotionSelfTest();std::cerr<<"Scene and Y4M contract PASS\n";return 0;
  }
- if(argc!=7&&argc!=8){std::cerr<<"EchoDropIn target_num target_den SDR|PQ|HLG TV|PC scene_threshold synth_scale [--contract-probe]\n";return 2;}
+ if(argc<7){std::cerr<<"EchoDropIn target_num target_den SDR|PQ|HLG TV|PC scene_threshold synth_scale [--grain-aware] [--bidirectional] [--contract-probe]\n";return 2;}
+ const auto options=ParseEchoMotionOptions(argc,argv,7,7,true);
  const auto targetNum=PositiveU32(argv[1]),targetDen=PositiveU32(argv[2]);std::wstring sig=argv[3],range=argv[4];
  double threshold=std::stod(argv[5]);UINT scale=PositiveU32(argv[6]);
  if((sig!=L"SDR"&&sig!=L"PQ"&&sig!=L"HLG")||(range!=L"TV"&&range!=L"PC")||!std::isfinite(threshold)||threshold<0||threshold>100||(scale!=2&&scale!=4))throw std::runtime_error("Unsupported signal/options");
@@ -127,7 +128,8 @@ int wmain(int argc,wchar_t** argv){try{
  auto steps=MakeSteps(input.fnum,input.fden,targetNum,targetDen);
  uint64_t src=steps.first,dst=steps.second;
  auto outputHeader=OutputHeader(input,targetNum,targetDen,full);
- if(argc==8){if(std::wstring(argv[7])!=L"--contract-probe")throw std::runtime_error("Unknown option");std::cout<<outputHeader;return 0;}
+ std::cerr<<"ECHO_MOTION grain_aware="<<options.grainAware<<" bidirectional="<<options.bidirectional<<"\n";
+ if(options.probe){std::cout<<outputHeader;return 0;}
  LoadShaders(dir);
  CComPtr<IDXGIFactory1> factory;ck(CreateDXGIFactory1(__uuidof(IDXGIFactory1),(void**)&factory.p),"factory");
  CComPtr<IDXGIAdapter1> adapter;DXGI_ADAPTER_DESC1 desc{};
@@ -136,8 +138,10 @@ int wmain(int argc,wchar_t** argv){try{
  CComPtr<ID3D11Device> d;CComPtr<ID3D11DeviceContext> c;D3D_FEATURE_LEVEL wanted[]={D3D_FEATURE_LEVEL_11_1},level{};
  ck(D3D11CreateDevice(adapter,D3D_DRIVER_TYPE_UNKNOWN,nullptr,0,wanted,1,D3D11_SDK_VERSION,&d,&level,&c),"D3D11");
  std::wcerr<<L"Adapter: "<<desc.Description<<L"\n";
- CEchoFlow flow;CEchoSynth11 synth;synth.SetAnalysisScale(scale);
+ CEchoFlow flow,reverse;CEchoSynth11 synth;synth.SetAnalysisScale(scale);
+ flow.SetGrainAware(options.grainAware);reverse.SetGrainAware(options.grainAware);
  if(!flow.Init(d)||!flow.Ensure(d,w,h)){std::wcerr<<flow.Status()<<L"\n";throw std::runtime_error("Flow init");}
+ if(options.bidirectional&&(!reverse.Init(d)||!reverse.Ensure(d,w,h)))throw std::runtime_error("Reverse flow init");
  if(!synth.Init(d)||!synth.Ensure(d,w,h)){std::wcerr<<synth.Status()<<L"\n";throw std::runtime_error("Synth init");}
  Texture a,b,g;a.init(d,w,h);b.init(d,w,h);g.init(d,w,h);Bridge bridge;bridge.init(d,dir,w,h,depth,enc,full?1:0,outDepth,input.centered?1:0);
  Bytes prev(bridge.inputSize),next(bridge.inputSize),out(bridge.size),originalOut(bridge.size);
@@ -155,8 +159,8 @@ int wmain(int argc,wchar_t** argv){try{
    if(!rem){writeOriginal(prev,originalOut,depth,full,w,h);++original;}
    else if(cut){writeOriginal(rem*2>=dst?next:prev,originalOut,depth,full,w,h);++guarded;}
    else{
-    if(!motion){flow.Measure(c,b.s,a.s,enc,203.f);motion=true;}
-    if(!synth.Make(c,a.s,b.s,flow.MotionView(),g.u,float(double(rem)/double(dst)),enc,203.f,0.f,0.f))throw std::runtime_error("Synthesis failed");
+    if(!motion){flow.Measure(c,b.s,a.s,enc,203.f);if(options.bidirectional){reverse.Prime(c,b.s,enc,203.f);reverse.Measure(c,a.s,b.s,enc,203.f);}motion=true;}
+    if(!synth.Make(c,a.s,b.s,flow.MotionView(),g.u,float(double(rem)/double(dst)),enc,203.f,0.f,0.f,options.bidirectional?reverse.MotionView():nullptr))throw std::runtime_error("Synthesis failed");
     bridge.download(c,g,out);writeFrame(out);++generated;
    }
    ++j;

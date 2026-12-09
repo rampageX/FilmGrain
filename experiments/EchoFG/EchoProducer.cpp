@@ -92,8 +92,9 @@ void selftest(){
  ContractSelfTest();
 }
 int wmain(int argc,wchar_t** argv){try{
- if(argc==2&&std::wstring(argv[1])==L"--self-test"){selftest();std::cerr<<"Producer quote and timeline PASS\n";return 0;}
- if(argc!=13&&argc!=14&&argc!=15){std::cerr<<"EchoProducer ffmpeg input src_num src_den target_num target_den SDR|PQ|HLG TV|PC P8|P10|P12 indexed|vfr scene_threshold synth_scale [cpu|cuda|d3d11va [nv12|p010le]]\n";return 2;}
+ if(argc==2&&std::wstring(argv[1])==L"--self-test"){selftest();EchoMotionSelfTest();std::cerr<<"Producer quote and timeline PASS\n";return 0;}
+ if(argc<13){std::cerr<<"EchoProducer ffmpeg input src_num src_den target_num target_den SDR|PQ|HLG TV|PC P8|P10|P12 indexed|vfr scene_threshold synth_scale [cpu|cuda|d3d11va [nv12|p010le]] [--grain-aware] [--bidirectional]\n";return 2;}
+ const auto options=ParseEchoMotionOptions(argc,argv,13,15,false);
  const auto ff=std::filesystem::absolute(argv[1]),input=std::filesystem::absolute(argv[2]);
  const auto core=std::filesystem::absolute(argv[0]).parent_path()/L"EchoDropIn.exe";
  if(!std::filesystem::is_regular_file(ff)||!std::filesystem::is_regular_file(input)||!std::filesystem::is_regular_file(core))throw std::runtime_error("Missing producer dependency or input");
@@ -105,10 +106,11 @@ int wmain(int argc,wchar_t** argv){try{
  // Source signal/layout admission is the caller's responsibility; no implicit HDR->SDR or HW fallback.
  std::wstring vf=cadence==L"indexed"?L"settb=expr="+std::to_wstring(sd)+L"/"+std::to_wstring(sn)+L",setpts=N":L"setpts=PTS-STARTPTS,fps=fps="+rate+L":round=near:eof_action=pass";
  std::vector<std::wstring> decoder={ff.wstring(),L"-hide_banner",L"-nostdin",L"-v",L"warning",L"-xerror",L"-i",input.wstring(),L"-map",L"0:v:0",L"-an",L"-sn",L"-dn",L"-vf",vf,L"-r",rate,L"-fps_mode",L"cfr",L"-pix_fmt",pix,L"-color_range",range==L"PC"?L"pc":L"tv",L"-strict",L"-1",L"-f",L"yuv4mpegpipe",L"-"};
- const std::wstring backend=argc>=14?argv[13]:L"cpu",surface=argc==15?argv[14]:L"";
+ const std::wstring backend=options.positional>=14?argv[13]:L"cpu",surface=options.positional==15?argv[14]:L"";
  bindDecode(decoder,backend,surface,depth);
  std::wcerr<<L"[EchoProducer] decode_requested="<<backend<<L" surface="<<(surface.empty()?L"none":surface)<<L" (hardware selection evidence in FFmpeg log)\n";
  std::vector<std::wstring> interp={core.wstring(),std::to_wstring(tn),std::to_wstring(td),sig,range,argv[11],argv[12]};
+ AppendEchoMotionFlags(interp,options);
  Handle job(CreateJobObjectW(nullptr,nullptr));if(!job.h)throw std::runtime_error("CreateJobObject");
  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;ok(SetInformationJobObject(job.h,JobObjectExtendedLimitInformation,&limits,sizeof(limits)),"Job limits");
  SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};HANDLE r=nullptr,w=nullptr;

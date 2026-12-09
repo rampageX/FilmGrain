@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <numeric>
 #include <utility>
+#include <vector>
 #include <algorithm>
 #include <cwctype>
 #include <limits>
@@ -68,4 +69,42 @@ inline void ContractSelfTest(){
  if((47*s.second)/s.first+1!=118||QuantizeP12(256,false,false)!=64||QuantizeP12(3760,false,false)!=940||QuantizeP12(4095,true,false)!=1023||QuantizeP12(2048,true,true)!=512)throw std::runtime_error("EOF / P12 contract test");
  bool rejected=false;try{ParseY4m("YUV4MPEG2 W1920 H1080 F24:1 Ip C420p10 XCOLORRANGE=LIMITED",true);}catch(const std::runtime_error&){rejected=true;}
  if(!rejected)throw std::runtime_error("Range conflict not rejected");
+}
+
+struct EchoMotionOptions { int positional=0; bool grainAware=false,bidirectional=false,probe=false; };
+// The legacy positional contract is unchanged; explicit optional flags follow it.
+inline EchoMotionOptions ParseEchoMotionOptions(int argc,const wchar_t* const* argv,int minimum,int maximum,bool allowProbe){
+ if(argc<minimum)throw std::runtime_error("Missing EchoFG positional arguments");
+ EchoMotionOptions o;int n=minimum;
+ while(n<argc&&std::wstring(argv[n]).rfind(L"--",0)!=0)++n;
+ if(n>maximum)throw std::runtime_error("Unexpected EchoFG positional argument");
+ o.positional=n;
+ for(;n<argc;++n){
+  std::wstring flag=argv[n];
+  if(flag==L"--grain-aware"&&!o.grainAware)o.grainAware=true;
+  else if(flag==L"--bidirectional"&&!o.bidirectional)o.bidirectional=true;
+  else if(flag==L"--contract-probe"&&allowProbe&&!o.probe)o.probe=true;
+  else throw std::runtime_error("Unknown or duplicate EchoFG option");
+ }
+ return o;
+}
+inline void AppendEchoMotionFlags(std::vector<std::wstring>& args,const EchoMotionOptions& o){
+ if(o.grainAware)args.push_back(L"--grain-aware");
+ if(o.bidirectional)args.push_back(L"--bidirectional");
+}
+inline void EchoMotionSelfTest(){
+ const wchar_t* base[]={L"Echo",L"fixed",L"--grain-aware",L"--bidirectional",L"--contract-probe"};
+ auto off=ParseEchoMotionOptions(2,base,2,2,false),grain=ParseEchoMotionOptions(3,base,2,2,false),both=ParseEchoMotionOptions(5,base,2,2,true);
+ const wchar_t* reverse[]={L"Echo",L"fixed",L"--bidirectional"};
+ auto bi=ParseEchoMotionOptions(3,reverse,2,2,false);
+ std::vector<std::wstring> args;AppendEchoMotionFlags(args,both);
+ if(off.grainAware||off.bidirectional||off.probe||!grain.grainAware||grain.bidirectional||bi.grainAware||!bi.bidirectional||!both.grainAware||!both.bidirectional||!both.probe||both.positional!=2||args!=std::vector<std::wstring>{L"--grain-aware",L"--bidirectional"})throw std::runtime_error("EchoFG motion option test");
+ const wchar_t* duplicate[]={L"Echo",L"fixed",L"--grain-aware",L"--grain-aware"};
+ const wchar_t* unknown[]={L"Echo",L"fixed",L"--unknown"};
+ const wchar_t* malformed[]={L"Echo",L"fixed",L"--bidirectional",L"cpu"};
+ auto reject=[](int argc,const wchar_t* const* argv){try{ParseEchoMotionOptions(argc,argv,2,2,false);}catch(const std::runtime_error&){return;}throw std::runtime_error("EchoFG motion option accepted invalid input");};
+ reject(4,duplicate);reject(3,unknown);reject(4,malformed);reject(5,base);
+ const wchar_t* producer[]={L"Echo",L"fixed",L"cuda",L"p010le",L"--bidirectional"};
+ auto prod=ParseEchoMotionOptions(5,producer,2,4,false);
+ if(prod.positional!=4||!prod.bidirectional||prod.grainAware)throw std::runtime_error("EchoFG producer options test");
 }

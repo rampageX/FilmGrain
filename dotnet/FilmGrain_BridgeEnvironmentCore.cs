@@ -47,6 +47,7 @@ namespace FilmGrainStudioPreview
         public string FrucFfmpegPath = "";
         public string NvencDirectory="", NvencAiMode="medium";
         public string EchoSceneThreshold="10", EchoAnalysisScale="2";
+        public string EchoGrainAware="false", EchoBidirectional="false";
         public bool FrucUseMainFfmpeg = true;
         public string SvpAlgo = "";
         public string SvpAnalyse = "";
@@ -197,6 +198,8 @@ namespace FilmGrainStudioPreview
             if(echo)state[EchoBackendCore.StateKey]="EchoFG";
             state[EchoBackendCore.SceneKey]=snapshot.EchoSceneThreshold;
             state[EchoBackendCore.ScaleKey]=snapshot.EchoAnalysisScale;
+            state[EchoBackendCore.GrainAwareKey]=snapshot.EchoGrainAware;
+            state[EchoBackendCore.BidirectionalKey]=snapshot.EchoBidirectional;
             state["FG_INTERPOLATION_TARGET_FPS"] = snapshot.InterpolationTargetFps;
             state["FG_FRUC_PERF"] = snapshot.FrucPerf;
             state["FG_FRUC_GRID"] = snapshot.FrucGrid;

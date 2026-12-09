@@ -99,7 +99,19 @@ public static class E8Contract
             Need(!(bool)Call("EchoBackendCore","TryOptions",invalid,null,null,null),"Nonfinite threshold accepted");
             invalid=new Dictionary<string,string>(normalized);invalid["FG_ECHO_SYNTH_SCALE"]="3";
             Need(!(bool)Call("EchoBackendCore","TryOptions",invalid,null,null,null),"Invalid scale accepted");
-            var dropin=Path.Combine(root,"_EchoFG","dropin");Directory.CreateDirectory(dropin);
+            foreach(bool grain in new[]{false,true})foreach(bool bi in new[]{false,true}){
+                 var state=new Dictionary<string,string>(normalized);
+                 state["FG_ECHO_GRAIN_AWARE"]=grain?"true":"false";state["FG_ECHO_BIDIRECTIONAL"]=bi?"true":"false";
+                 object[] motionOpts={state,null,null,null};
+                 Need((bool)Call("EchoBackendCore","TryOptions",motionOpts),"Motion option validation");
+                 var motion=(string[])Call("EchoBackendCore","MotionArguments",state);
+                 Need(motion.Length==(grain?1:0)+(bi?1:0)&&motion.Contains("--grain-aware")==grain&&motion.Contains("--bidirectional")==bi,"Independent motion flags");
+             }
+             invalid=new Dictionary<string,string>(normalized);invalid["FG_ECHO_GRAIN_AWARE"]="bad";
+             Need(!(bool)Call("EchoBackendCore","TryOptions",invalid,null,null,null),"Invalid grain option accepted");
+             invalid=new Dictionary<string,string>(normalized);invalid["FG_ECHO_BIDIRECTIONAL"]="bad";
+             Need(!(bool)Call("EchoBackendCore","TryOptions",invalid,null,null,null),"Invalid bidirectional option accepted");
+             var dropin=Path.Combine(root,"_EchoFG","dropin");Directory.CreateDirectory(dropin);
             for(int i=0;i<23;i++)File.WriteAllBytes(Path.Combine(dropin,i+".cso"),new byte[0]);
             File.WriteAllBytes(Path.Combine(dropin,"ToRgb.cso"),new byte[0]);
             Need(((string)Call("EchoBackendCore","DependencyReason",root)).Contains("ToYuv.cso"),"Missing shader accepted");
@@ -118,7 +130,18 @@ public static class E8Contract
             string consumer=(string)Get(stage,"DirectArguments");
             Call("EchoBackendCore","AttachPrepared",req,root,source,Media("bt709","yuv420p"),normalized);
             var final=Tokens((string)Get(stage,"PipeProducerArguments"));
+            Need(!final.Contains("--grain-aware")&&!final.Contains("--bidirectional"),"Legacy defaults emitted motion flags");
             Need(Path.GetFileName((string)Get(stage,"PipeProducerPath"))=="EchoProducer.exe"&&final[10]=="12.5"&&final[11]=="4"&&final[12]=="cpu"&&Tokens((string)Get(stage,"DirectArguments")).Contains("setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),"Prepared options/consumer mismatch");
+            foreach(bool grain in new[]{false,true})foreach(bool bi in new[]{false,true}){
+                var state=new Dictionary<string,string>(normalized);
+                state["FG_ECHO_GRAIN_AWARE"]=grain?"true":"false";state["FG_ECHO_BIDIRECTIONAL"]=bi?"true":"false";
+                var motionStage=New("BridgeExecutionStage");Set(motionStage,"ToolPath",ff);Set(motionStage,"DirectArguments",consumer);
+                Call("SharedSvpCore","AttachProducer",motionStage,svp,Path.Combine(root,"missing.vpy"),Path.Combine(root,"missing-plugins"),source,state,"60000/1001");
+                stages.Clear();stages.Add(motionStage);
+                Call("EchoBackendCore","AttachPrepared",req,root,source,Media("bt709","yuv420p"),state);
+                var argv=Tokens((string)Get(motionStage,"PipeProducerArguments"));
+                Need(argv.Take(13).SequenceEqual(final.Take(13))&&argv.Contains("--grain-aware")==grain&&argv.Contains("--bidirectional")==bi,"Actual producer flag forwarding");
+            }
             int[] storedIndices={0,5,2,4,3};
             for(int display=0;display<storedIndices.Length;display++)Need((int)Call("NvencInterpolationCore","StoredIndex",display)==storedIndices[display]&&(int)Call("NvencInterpolationCore","DisplayIndex",storedIndices[display])==display,"Editor mapping");
             Need((int)Call("NvencInterpolationCore","DisplayIndex",1)==0&&(string)Call("NvencInterpolationCore","Engine",5)=="ECHOFG","Legacy/editor mapping");

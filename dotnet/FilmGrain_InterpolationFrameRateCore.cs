@@ -873,6 +873,7 @@ namespace FilmGrainStudioPreview
         internal const string StateKey="FG_INTERPOLATION_BACKEND";
         internal const string EngineName="ECHOFG";
         internal const string SceneKey="FG_ECHO_SCENE_THRESHOLD",ScaleKey="FG_ECHO_SYNTH_SCALE";
+        internal const string GrainAwareKey="FG_ECHO_GRAIN_AWARE",BidirectionalKey="FG_ECHO_BIDIRECTIONAL";
         static string Value(IDictionary<string,string> state,string key)
         {string v;return state!=null&&state.TryGetValue(key,out v)?v??"":"";}
         internal static bool Enabled(IDictionary<string,string> state)
@@ -913,7 +914,18 @@ namespace FilmGrainStudioPreview
             if(!double.TryParse(scene,NumberStyles.Float,CultureInfo.InvariantCulture,out n)||double.IsNaN(n)||double.IsInfinity(n)||n<0||n>100)
             {reason="EchoFG scene threshold must be 0..100";return false;}
             if(scale!="2"&&scale!="4"){reason="EchoFG analysis scale must be 2 or 4";return false;}
+            foreach(string key in new[]{GrainAwareKey,BidirectionalKey}) {
+                string v=Value(state,key);bool flag;
+                if(v.Length!=0&&!bool.TryParse(v,out flag)){reason="EchoFG invalid motion option: "+key;return false;}
+            }
             scene=n.ToString("0.################",CultureInfo.InvariantCulture);return true;
+        }
+        internal static string[] MotionArguments(IDictionary<string,string> state)
+        {
+            var args=new List<string>();bool enabled;
+            if(bool.TryParse(Value(state,GrainAwareKey),out enabled)&&enabled)args.Add("--grain-aware");
+            if(bool.TryParse(Value(state,BidirectionalKey),out enabled)&&enabled)args.Add("--bidirectional");
+            return args.ToArray();
         }
         internal static bool TryDependencies(string root,out string reason)
         {reason=DependencyReason(root);return reason.Length==0;}
@@ -979,8 +991,8 @@ namespace FilmGrainStudioPreview
             return SharedFrucCore.JoinArguments(args);
         }
         internal static void AttachStage(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware)
-        {AttachStageWithOptions(stage,root,source,info,hardware,"10","2");}
-        private static void AttachStageWithOptions(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware,string scene,string scale)
+        {AttachStageWithOptions(stage,root,source,info,hardware,"10","2",new string[0]);}
+        private static void AttachStageWithOptions(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware,string scene,string scale,string[] motion)
         {
             var old=HardwareDecodeCore.SplitArguments(stage.PipeProducerArguments);
             Require(Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase)&&old.Contains("y4m"),"expected SVP Y4M plan");
@@ -1011,7 +1023,8 @@ namespace FilmGrainStudioPreview
                     return notice+"\n[EchoFG] HDR-to-SDR upstream Y4M P8 BT.709 TV; no second decode or tone mapping";
                 };
                 stage.PipeProducerPath=core;
-                stage.PipeProducerArguments=SharedFrucCore.JoinArguments(new[]{tr[0],tr[1],"SDR","TV",scene,scale});
+                var args=new List<string>{tr[0],tr[1],"SDR","TV",scene,scale};args.AddRange(motion);
+                stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
             }
             else
             {
@@ -1038,6 +1051,7 @@ namespace FilmGrainStudioPreview
                     Require(backend.Length==0,"unexpected hardware backend in software plan");
                     args.Add("cpu");
                 }
+                args.AddRange(motion);
                 stage.PipeProducerPath=producer;
                 stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
                 if(sig=="SDR")stage.DirectArguments=StampDirectSdrConsumerSignal(stage.DirectArguments,range);
@@ -1067,14 +1081,15 @@ namespace FilmGrainStudioPreview
             if(!Enabled(state)||info.IsInterlaced)return;
             string scene,scale,reason;
             Require(TryOptions(state,out scene,out scale,out reason),reason);
+            var motion=MotionArguments(state);
             Require(TryDependencies(root,out reason),reason);
             string hwd;bool hardware=state.TryGetValue("FG_GPU_DECODE",out hwd)&&hwd=="1";
             int count=0;
             if(request.DirectStages!=null)foreach(var stage in request.DirectStages)
                 if(!string.IsNullOrEmpty(stage.PipeProducerPath)&&Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase))
-                {AttachStageWithOptions(stage,root,source,info,hardware,scene,scale);count++;}
+                {AttachStageWithOptions(stage,root,source,info,hardware,scene,scale,motion);count++;}
             Require(count>0,"no compatible EchoFG Y4M producer in the selected production graph");
-            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n[EchoFG] D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; producers="+count;
+            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n[EchoFG] D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; grain_aware="+(Array.IndexOf(motion,"--grain-aware")>=0?"1":"0")+" bidirectional="+(Array.IndexOf(motion,"--bidirectional")>=0?"1":"0")+"; producers="+count;
             NativeProcessPolicy.ValidateRequest(request);
         }
     }
