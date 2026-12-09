@@ -127,7 +127,7 @@ namespace FilmGrainStudioPreview
                 using (var window = new NativeCinematicCropForm(System.IO.Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),
                     input, this.media, draft, this.chinese, false, UseResizedCanvas ? Canvas : null))
                 {
-                    if (window.ShowDialog(page.FindForm()) != DialogResult.OK) return;
+                    if (ModalWindowGroup.Show(window,page.FindForm()) != DialogResult.OK) return;
                     updating = true;
                     try {
                         mode.SelectedIndex = window.FrameMode;
@@ -534,7 +534,7 @@ namespace FilmGrainStudioPreview
                 };
                 buttons.Controls.Add(cancel);buttons.Controls.Add(ok);buttons.Controls.Add(reset);shell.Controls.Add(buttons,0,1);
                 dialog.Controls.Add(shell);dialog.AcceptButton=ok;dialog.CancelButton=cancel;
-                AttachThemeWindow(dialog);AttachPreprocessWindowMemory(dialog);dialog.ShowDialog(this);
+                AttachThemeWindow(dialog);AttachPreprocessWindowMemory(dialog);ModalWindowGroup.Show(dialog,this);
             }
         }
         private void AttachPreprocessWindowMemory(Form dialog)

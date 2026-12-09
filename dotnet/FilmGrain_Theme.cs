@@ -37,6 +37,113 @@ namespace FilmGrainStudioPreview
             window.Disposed-=Release;owned.Remove(window);icon.Dispose();
         }
     }
+    // Keep a modal dialog and its disabled owners together. Never enable an
+    // owner or end the modal loop just to minimize; work continues as before.
+    internal sealed class ModalWindowGroup
+    {
+        [ThreadStatic] private static ModalWindowGroup active;
+        private readonly ModalWindowGroup previous;
+        private readonly Form dialog;
+        private readonly List<Form> owners=new List<Form>();
+        private readonly Dictionary<Form,FormWindowState> saved=new Dictionary<Form,FormWindowState>();
+        private FormWindowState dialogState;
+        private bool changing,minimized,restorePending,finished;
+
+        private ModalWindowGroup(Form dialog,Form owner)
+        {
+            this.dialog=dialog;previous=active;
+            dialogState=dialog.WindowState==FormWindowState.Minimized?FormWindowState.Normal:dialog.WindowState;
+            var seen=new HashSet<Form>{dialog};
+            for(Form form=owner;form!=null&&seen.Add(form);)
+            {
+                owners.Add(form);
+                Form parent=form.Owner;
+                // ShowDialog's temporary native ownership need not be a managed
+                // Owner property. Use the explicit parent of an outer scope.
+                for(var scope=previous;scope!=null;scope=scope.previous)
+                    if(scope.dialog==form&&scope.owners.Count>0){parent=scope.owners[0];break;}
+                form=parent;
+            }
+        }
+        internal static DialogResult Show(Form dialog,IWin32Window owner)
+        {
+            Form parent=owner as Form;
+            if(parent==null&&owner is Control)parent=((Control)owner).FindForm();
+            if(parent==null)return owner==null?dialog.ShowDialog():dialog.ShowDialog(owner);
+            var group=new ModalWindowGroup(dialog,parent);
+            active=group;
+            dialog.Resize+=group.DialogResize;
+            foreach(Form form in group.owners)form.Resize+=group.OwnerResize;
+            try{return dialog.ShowDialog(owner);}
+            finally
+            {
+                group.finished=true;
+                dialog.Resize-=group.DialogResize;
+                foreach(Form form in group.owners)form.Resize-=group.OwnerResize;
+                try{group.Restore(false);}
+                finally{active=group.previous;}
+            }
+        }
+        private static bool Live(Form form){return !form.IsDisposed&&!form.Disposing&&form.IsHandleCreated;}
+        private void DialogResize(object sender,EventArgs e)
+        {
+            if(active!=this||finished||changing||!dialog.Modal||!dialog.MinimizeBox)return;
+            if(dialog.WindowState==FormWindowState.Minimized)
+            {
+                if(minimized)return;
+                changing=true;minimized=true;
+                try
+                {
+                    saved.Clear();
+                    foreach(Form form in owners)
+                        if(Live(form)&&form.WindowState!=FormWindowState.Minimized)
+                            saved.Add(form,form.WindowState);
+                    // Nearest owner first, then the main window.
+                    foreach(Form form in owners)
+                        if(saved.ContainsKey(form)&&Live(form))form.WindowState=FormWindowState.Minimized;
+                }
+                finally{changing=false;}
+            }
+            else if(minimized)QueueRestore();
+            else dialogState=dialog.WindowState;
+        }
+        private void OwnerResize(object sender,EventArgs e)
+        {
+            var form=(Form)sender;
+            if(active==this&&!finished&&!changing&&minimized&&saved.ContainsKey(form)&&form.WindowState!=FormWindowState.Minimized)
+                QueueRestore();
+        }
+        private void QueueRestore()
+        {
+            if(restorePending||!Live(dialog))return;
+            restorePending=true;
+            try{dialog.BeginInvoke((MethodInvoker)delegate{
+                restorePending=false;
+                if(active==this&&!finished&&minimized&&Live(dialog))Restore(true);
+            });}
+            catch(InvalidOperationException){restorePending=false;}
+        }
+        private void Restore(bool restoreDialog)
+        {
+            if(!minimized)return;
+            changing=true;
+            try
+            {
+                // Restore root first so Windows can show owned windows again.
+                for(int i=owners.Count-1;i>=0;i--)
+                {
+                    Form form=owners[i];FormWindowState state;
+                    if(Live(form)&&saved.TryGetValue(form,out state)&&form.WindowState!=state)form.WindowState=state;
+                }
+                if(restoreDialog&&Live(dialog))
+                {
+                    if(dialog.WindowState!=dialogState)dialog.WindowState=dialogState;
+                    if(dialog.Visible)dialog.Activate();
+                }
+            }
+            finally{saved.Clear();minimized=false;changing=false;}
+        }
+    }
     // Only settings forms and static button surfaces opt in. No global window hook.
     internal static class SettingsPaintPolicy
     {

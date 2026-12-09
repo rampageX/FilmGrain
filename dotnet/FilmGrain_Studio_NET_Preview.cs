@@ -5690,7 +5690,7 @@ namespace FilmGrainStudioPreview
                 NativeAv1Core.NormalizedLutPictureEligible(appRoot,media,hardwareCaps,previewState)))&&
                 G04cLutCore.WantsGpu(previewState)&&G04cLutCore.TryCanonicalCube(selectedLutPath,100,out canonical);
             using(var window=new NativeLutStrengthPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),selectedLutPath,video,lang.Code,media,hdrPreview,config.Get("TONE_MAP_ALGO"),config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO"))),normalizedPreview)) {
-                AttachOwnedTheme(window,this,log);window.ShowDialog(this);
+                AttachOwnedTheme(window,this,log);ModalWindowGroup.Show(window,this);
                 if(window.SelectedStrength>0){
                     try{lutSessionReference.Set(window.SelectedReference);}
                     catch(Exception ex){FgsMessageBox.Show(this,UiText("无法保存临时参考图：","Could not save the temporary reference: ")+ex.Message);return;}
@@ -5740,7 +5740,7 @@ namespace FilmGrainStudioPreview
                         UiText("[LUT] 正在扫描图库并检查 CUBE 兼容性。文件较多时可能需要一些时间。",
                             "[LUT] Scanning the gallery and checking CUBE compatibility. Large libraries may take a while.")))return;
                     gallery.PrepareTheme(this);
-                    if(gallery.ShowDialog(this)==DialogResult.OK) {
+                    if(ModalWindowGroup.Show(gallery,this)==DialogResult.OK) {
                         if(gallery.DisabledLut){selectedLutPath="";selectedLutSource="None";chkLut.Checked=false;}
                         else {
                             selectedLutPath=gallery.SelectedLut;selectedLutSource="Gallery";
@@ -5883,7 +5883,7 @@ namespace FilmGrainStudioPreview
                     form.ConfigureApply(applyTarget,reason);
                     ConfigureWorkshopInitialTable(form);
                     AttachOwnedTheme(form,this);
-                    DialogResult result=form.ShowDialog(this);
+                    DialogResult result=ModalWindowGroup.Show(form,this);
                     try
                     {
                         if(result==DialogResult.OK&&!string.IsNullOrEmpty(form.AppliedTable))
@@ -5923,7 +5923,7 @@ namespace FilmGrainStudioPreview
                 string error;var pixelState=BuildBridgeEnvironment(out error);
                 if(pixelState==null){FgsMessageBox.Show(this,error);return;}
                 using(var window=new NativeGrainPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),appRoot,input,pixelState,hardwareCaps,info,lang.Code))
-                {window.ShowDialog(this);if(window.SelectedStrength>0 && trackFilmGrainStrength!=null) {
+                {ModalWindowGroup.Show(window,this);if(window.SelectedStrength>0 && trackFilmGrainStrength!=null) {
                     if(pixelState["FG_GRAIN_ENGINE"]=="FGSIM")trackFilmGrainStrength.Value=window.SelectedStrength-1;
                     else if(pixelState["FG_GRAIN_ENGINE"]=="NATIVE"||pixelState["FG_GRAIN_ENGINE"]=="PLATE")trackFilmGrainStrength.Value=window.SelectedStrength;
                     else trackFilmGrainStrength.Value=window.SelectedStrength/5;
@@ -5943,7 +5943,7 @@ namespace FilmGrainStudioPreview
             if (!NativeAv1GrainReplaceCore.TryBuildGrainArgs(mode, state, args, out tag, out reason)) { FgsMessageBox.Show(this, reason); return; }
             using (var window = new NativeGrainPreviewForm(Path.Combine(config.Get("FFMPEG_DIR"), "ffmpeg.exe"), config.Get("GRAV1SYNTH"), input, args, info, lang.Code, SvtSelected()?null:hardwareCaps, PreprocessEnvironment()))
             {
-                window.ShowDialog(this);
+                ModalWindowGroup.Show(window,this);
                 if (window.SelectedStrength > 0 && av1StrengthControl != null) av1StrengthControl.Value = window.SelectedStrength;
             }
         }
@@ -6012,7 +6012,7 @@ namespace FilmGrainStudioPreview
             using(var window=new NativeCinematicCropForm(Path.Combine(config.Get("FFMPEG_DIR"),"ffmpeg.exe"),input,media,
                 cinemaState, string.Equals(lang.Code,"zh-CN",StringComparison.OrdinalIgnoreCase),true))
             {
-                if(window.ShowDialog(this)!=DialogResult.OK || !window.Changed)return;
+                if(ModalWindowGroup.Show(window,this)!=DialogResult.OK || !window.Changed)return;
                 try {config.Save(new Dictionary<string,string> {
                     {CinematicFrameCore.CropEnabledKey,"true"},
                     {CinematicFrameCore.CropModeKey,window.FrameMode==1?"CROP":"LETTERBOX"},
@@ -6078,7 +6078,7 @@ namespace FilmGrainStudioPreview
                     config.Get(HdrToneSettings.Key(config.Get("TONE_MAP_ALGO")))))
                 {
                     dlg.PrepareTheme(this);
-                    if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result != null)
+                    if (ModalWindowGroup.Show(dlg,this) == DialogResult.OK && dlg.Result != null)
                     {
                         ColorCorrectionResult result = dlg.Result;
                         if(result.VideoReference!=null && result.VideoReference.Length>0)

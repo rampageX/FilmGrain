@@ -344,7 +344,7 @@ namespace FilmGrainStudioPreview
                 var scope=new ThemeLabel {Dock=DockStyle.Fill};Action update=delegate{scope.Text=kind.SelectedIndex==0?"主界面流程、HDR/音频策略、裁剪及字幕样式；未包含的高级参数保持当前设置。":"包括编码、插帧、HDR、音频高级参数；不含机器环境、界面偏好和字幕文件绑定。";};kind.SelectedIndexChanged+=delegate{update();};update();
                 var ok=new ThemeButton {Text="保存",DialogResult=DialogResult.OK,Width=90};var cancel=new ThemeButton {Text="取消",DialogResult=DialogResult.Cancel,Width=90};var buttons=new FlowLayoutPanel {Dock=DockStyle.Fill};buttons.Controls.Add(ok);buttons.Controls.Add(cancel);
                 grid.Controls.Add(new ThemeLabel {Text="短名称",Dock=DockStyle.Fill,TextAlign=ContentAlignment.BottomLeft,Margin=new Padding(3,0,3,2)});grid.Controls.Add(name);grid.Controls.Add(new ThemeLabel {Text="用途说明",Dock=DockStyle.Fill,TextAlign=ContentAlignment.BottomLeft,Margin=new Padding(3,0,3,2)});grid.Controls.Add(descriptionFrame);grid.Controls.Add(kind);grid.Controls.Add(scope);grid.Controls.Add(buttons);dialog.Controls.Add(grid);dialog.AcceptButton=ok;dialog.CancelButton=cancel;AttachOwnedTheme(dialog,owner,description);
-                if(dialog.ShowDialog(owner)!=DialogResult.OK)return false;p.Name=name.Text.Trim();p.Description=description.Text;p.Kind=kind.SelectedIndex==0?"Simple":"Full";return true;
+                if(ModalWindowGroup.Show(dialog,owner)!=DialogResult.OK)return false;p.Name=name.Text.Trim();p.Description=description.Text;p.Kind=kind.SelectedIndex==0?"Simple":"Full";return true;
             }
         }
         internal static int[] PresetColumnWidths(int clientWidth,float dpi)
@@ -401,7 +401,7 @@ namespace FilmGrainStudioPreview
                 add("导出",delegate{var p=selected();using(var save=new SaveFileDialog {Filter="FGS 预设|*.fgspreset.json",FileName="FGS_Preset.fgspreset.json"}){if(save.ShowDialog(dialog)==DialogResult.OK)PresetCore.Write(save.FileName,p);}});
                 buttons.Controls.Add(slot);add("绑定快捷位置",delegate{var p=selected();Presets().Bind(slot.SelectedIndex,p.Id);updateBindings();detail.Text=PresetDetails(p)+Environment.NewLine+"已绑定快捷位置 "+(slot.SelectedIndex+1);});add("清空该位置",delegate{Presets().Bind(slot.SelectedIndex,null);updateBindings();detail.Text="快捷位置 "+(slot.SelectedIndex+1)+" 已清空";});
                 buttons.Controls.Add(bindings);updateBindings();
-                grid.Controls.Add(list,0,0);grid.Controls.Add(detailFrame,1,0);grid.Controls.Add(buttons,0,1);grid.SetColumnSpan(buttons,2);dialog.Controls.Add(grid);AttachThemeWindow(dialog,detail);themedWindows[dialog].EnableNativeScrollbars(list);themedWindows[dialog].Apply(dialog,selectedDarkTheme);refresh(null);dialog.ShowDialog(this);
+                grid.Controls.Add(list,0,0);grid.Controls.Add(detailFrame,1,0);grid.Controls.Add(buttons,0,1);grid.SetColumnSpan(buttons,2);dialog.Controls.Add(grid);AttachThemeWindow(dialog,detail);themedWindows[dialog].EnableNativeScrollbars(list);themedWindows[dialog].Apply(dialog,selectedDarkTheme);refresh(null);ModalWindowGroup.Show(dialog,this);
             }
         }
     }

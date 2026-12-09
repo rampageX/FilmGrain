@@ -4,6 +4,13 @@ on:
     branches: [master, test/workshop-coldstart-flicker]
     paths:
       - 'dotnet/FilmGrain_GrainWorkshop*.cs'
+      - 'dotnet/FilmGrain_Theme.cs'
+      - 'dotnet/FilmGrain_Studio_NET_Preview.cs'
+      - 'dotnet/FilmGrain_NativeLutGalleryForm.cs'
+      - 'dotnet/FilmGrain_NativeColorCorrectionForm.cs'
+      - 'dotnet/FilmGrain_Preprocessing.cs'
+      - 'dotnet/FilmGrain_PresetUI.cs'
+      - 'dotnet/FilmGrain_SetupPhase1.cs'
       - 'tests/grain_workshop/GW03Audit.cs'
       - '.github/workflows/workshop-coldstart-flicker.yml'
   workflow_dispatch:
@@ -37,6 +44,8 @@ jobs:
             $exe=Join-Path $env:GITHUB_WORKSPACE $name
             $evidence=Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($name))
             [void](New-Item -ItemType Directory -Path $evidence -Force)
+            & $audit modal $exe (Join-Path $evidence 'modal') 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'modal.log')
+            if($LASTEXITCODE -ne 0){throw ('Modal owner regression: '+$name)}
             & $audit progress $exe $evidence
             if($LASTEXITCODE -ne 0){throw ('Workshop progress regression: '+$name)}
             & $audit ui $exe $evidence 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'ui.log')

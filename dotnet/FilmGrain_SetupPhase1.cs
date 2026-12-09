@@ -129,7 +129,7 @@ namespace FilmGrainStudioPreview
                 later.Click += delegate { form.Close(); };
                 form.Controls.Add(ffChoose); form.Controls.Add(ffPathChoice); form.Controls.Add(ffInstall); form.Controls.Add(gravChoose); form.Controls.Add(gravInstall);
                 form.Controls.Add(svpInstall); form.Controls.Add(refreshButton); form.Controls.Add(done); form.Controls.Add(later);
-                refresh(); MainForm.AttachOwnedTheme(form, owner); form.ShowDialog(owner);
+                refresh(); MainForm.AttachOwnedTheme(form, owner); ModalWindowGroup.Show(form,owner);
             }
         }
     }

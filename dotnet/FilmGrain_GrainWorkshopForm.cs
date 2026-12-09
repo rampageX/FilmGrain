@@ -532,7 +532,7 @@ namespace FilmGrainStudioPreview
                 form.Text=T("颗粒工坊 · 任务日志","Grain Workshop · Task log");form.Size=new Size(850,500);form.StartPosition=FormStartPosition.CenterParent;
                 var box=new RichTextBox{ReadOnly=true,Dock=DockStyle.Fill,WordWrap=false,Font=new Font("Consolas",9)};
                 lock(logText)box.Text=logText.ToString();
-                form.Controls.Add(new ThemeLogFrame(box){Dock=DockStyle.Fill});MainForm.AttachOwnedTheme(form,this,box);form.ShowDialog(this);
+                form.Controls.Add(new ThemeLogFrame(box){Dock=DockStyle.Fill});MainForm.AttachOwnedTheme(form,this,box);ModalWindowGroup.Show(form,this);
             }
         }
         private string PickFile(string title,string filter)

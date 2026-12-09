@@ -47,6 +47,88 @@ internal static class WorkshopAudit
         Check(double.IsNaN((double)Field(u,"Remaining"))&&(double)Field(u,"Fps")>0,"Unknown duration ETA");
         Console.WriteLine("PASS Workshop analysis workspace and timestamp progress contract");
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hwnd,int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr wParam,IntPtr lParam);
+    private static DialogResult ShowGrouped(Form child,Form owner)
+    {return (DialogResult)Call(app.GetType("FilmGrainStudioPreview.ModalWindowGroup",true),"Show",null,child,owner);}
+    private static void ModalCycle(Form root,Form owner,Form child,bool closeMinimized)
+    {
+        var rootState=root.WindowState;var ownerState=owner.WindowState;
+        int step=0;Exception failure=null;
+        using(var timer=new System.Windows.Forms.Timer{Interval=180})
+        {
+            child.Shown+=delegate{timer.Start();};
+            timer.Tick+=delegate{
+                try{
+                    switch(step++)
+                    {
+                        case 0:
+                            Check(child.Modal&&!IsWindowEnabled(owner.Handle)&&!IsWindowEnabled(root.Handle),"Modal owners must remain disabled");
+                            SendMessage(child.Handle,0x112,new IntPtr(0xF020),IntPtr.Zero);
+                            break;
+                        case 1:
+                            Check(IsIconic(root.Handle)&&IsIconic(owner.Handle)&&child.WindowState==FormWindowState.Minimized,"Minimize must include entire owner chain");
+                            ShowWindow(root.Handle,9); // native restore, as from taskbar
+                            break;
+                        case 2:
+                            Check(root.WindowState==rootState&&owner.WindowState==ownerState&&child.WindowState==FormWindowState.Normal&&child.Visible,"Root restore must recover top modal and prior owner states");
+                            Check(!IsWindowEnabled(root.Handle)&&!IsWindowEnabled(owner.Handle),"Restore must preserve modal block");
+                            SendMessage(child.Handle,0x112,new IntPtr(0xF020),IntPtr.Zero);
+                            break;
+                        case 3:
+                            Check(IsIconic(root.Handle)&&IsIconic(owner.Handle),"Repeated minimize must not strand owner");
+                            if(closeMinimized){timer.Stop();child.DialogResult=DialogResult.OK;child.Close();}
+                            else ShowWindow(child.Handle,9);
+                            break;
+                        case 4:
+                            Check(root.WindowState==rootState&&owner.WindowState==ownerState&&child.WindowState==FormWindowState.Normal&&child.Visible,"Child restore must recover owner chain");
+                            timer.Stop();child.DialogResult=DialogResult.OK;child.Close();break;
+                        default:throw new Exception("Unexpected modal audit step");
+                    }
+                }catch(Exception ex){failure=ex;timer.Stop();child.DialogResult=DialogResult.Cancel;child.Close();}
+            };
+            var result=ShowGrouped(child,owner);
+            timer.Stop();
+            if(failure!=null)throw failure;
+            Check(result==DialogResult.OK&&step==(closeMinimized?4:5),"Modal loop returned early");
+        }
+        Check(root.WindowState==rootState&&owner.WindowState==ownerState,"Owner state not restored after close");
+        Check(IsWindowEnabled(owner.Handle),"Direct owner not re-enabled by modal close");
+        Console.WriteLine("PASS modal minimize/restore: "+child.GetType().Name+(closeMinimized?" / close minimized":" / repeated restore"));
+    }
+    private static void ModalContract(string rootPath)
+    {
+        Directory.CreateDirectory(rootPath);
+        using(var root=new Form{Text="FGS modal owner audit",Size=new Size(900,650)})
+        {
+            root.Show();root.WindowState=FormWindowState.Maximized;Application.DoEvents();
+            using(var workshop=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{rootPath,"","","","en-US"},null))
+                ModalCycle(root,root,workshop,false);
+            root.WindowState=FormWindowState.Normal;Application.DoEvents();
+            using(var outer=new Form{Text="Outer modal audit",Size=new Size(700,450),ShowInTaskbar=false})
+            {
+                Exception failure=null;
+                outer.Shown+=delegate{outer.BeginInvoke((MethodInvoker)delegate{
+                    try{
+                        using(var inner=new Form{Text="Nested modal audit",Size=new Size(500,350),ShowInTaskbar=false})
+                            ModalCycle(root,outer,inner,true);
+                        Check(!IsWindowEnabled(root.Handle),"Nested close prematurely enabled main window");
+                        outer.DialogResult=DialogResult.OK;
+                    }catch(Exception ex){failure=ex;outer.DialogResult=DialogResult.Cancel;}
+                    outer.Close();
+                });};
+                var result=ShowGrouped(outer,root);if(failure!=null)throw failure;
+                Check(result==DialogResult.OK&&IsWindowEnabled(root.Handle)&&root.WindowState==FormWindowState.Normal,"Final modal close failed");
+            }
+            root.Close();
+        }
+    }
     private static void Core(string[] args)
     {
         string ff=args[2],grav=args[3],tools=args[4],root=args[5];
@@ -830,7 +912,7 @@ internal static class WorkshopAudit
             core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
             formType=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
             mainType=app.GetType("FilmGrainStudioPreview.MainForm",true);
-            if(args[0]=="progress")ProgressContract(args[2]);else if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else if(args[0]=="creative-large")CreativeLarge(args);else UI(args);
+            if(args[0]=="modal")ModalContract(args[2]);else if(args[0]=="progress")ProgressContract(args[2]);else if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else if(args[0]=="creative-large")CreativeLarge(args);else UI(args);
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
