@@ -308,7 +308,7 @@ namespace FilmGrainStudioPreview
             Controls.Add(layout);
             var left=new WorkshopLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=9,Margin=Padding.Empty};
             left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));left.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
-            for(int i=0;i<8;i++)left.RowStyles.Add(new RowStyle(SizeType.Absolute,(i==1||i==2||i==3||i==5)?44:34));
+            for(int i=0;i<8;i++)left.RowStyles.Add(new RowStyle(SizeType.Absolute,i==7?52:(i==1||i==2||i==3||i==5)?44:34));
             left.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.Controls.Add(left,1,0);
             currentInput=File.Exists(initialSource)?initialSource:"";
             source.ReadOnly=true;source.Text=currentInput;
@@ -327,7 +327,7 @@ namespace FilmGrainStudioPreview
             loopStart.Text="00:00:00";loopEnd.Text="";length.Text="00:01:00";
             Row(left,5,T("选段范围","Loop range"),RangeFields(loopStart,loopEnd));
             Row(left,6,T("目标时长","Duration"),length);
-            modeInfo.TextAlign=ContentAlignment.MiddleLeft;modeInfo.AutoEllipsis=true;Full(left,7,modeInfo);
+            modeInfo.TextAlign=ContentAlignment.MiddleLeft;modeInfo.AutoEllipsis=true;Full(left,7,modeInfo);modeInfo.Margin=new Padding(4,8,4,4);
             var infoPanel=new WorkshopSurfacePanel{Dock=DockStyle.Fill,Margin=new Padding(4)};
             summaryName.Dock=DockStyle.Top;summaryName.AutoSize=false;summaryName.TextAlign=ContentAlignment.TopLeft;
             summaryName.UseMnemonic=false;summaryName.Height=0;
