@@ -1,0 +1,52 @@
+name: EchoFG EGM04 A9 Splat quantization
+on:
+  push:
+    branches: [test/echofg-grain-aware]
+    paths:
+      - 'experiments/EchoFG_Tie/**'
+      - '.github/workflows/echofg-egm04-a9-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stage pinned diagnostic source
+        shell: pwsh
+        run: |
+          python experiments/EchoFG_Diagnostics/Stage_Diagnostic.py --repo $env:GITHUB_WORKSPACE --out (Join-Path $env:RUNNER_TEMP 'EGM04A9_stage')
+          if ($LASTEXITCODE -ne 0) { throw 'Stage failed' }
+      - name: Build diagnostic baselines
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'EGM04A9_stage'
+          $runtime=Join-Path $env:RUNNER_TEMP 'EGM04A9_runtime'
+          foreach ($mode in @('Raw','Fixed5')) {
+            & (Join-Path (Join-Path $stage $mode) 'Build_Runtime.ps1') -DestinationRoot (Join-Path $runtime $mode)
+          }
+      - name: Compile Splat variant and verify isolation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path package | Out-Null
+          $stage=Join-Path $env:RUNNER_TEMP 'EGM04A9_stage'
+          $runtime=Join-Path $env:RUNNER_TEMP 'EGM04A9_runtime'
+          python experiments/EchoFG_Tie/Build_Tie.py --stage $stage --runtimes $runtime --out package/BUILD_PROOF.json
+          if ($LASTEXITCODE -ne 0) { throw 'Splat isolation failed' }
+          Move-Item -LiteralPath $runtime -Destination package/runtimes
+          Copy-Item -LiteralPath experiments/EchoFG_Tie/Build_Tie.py -Destination package
+          @("commit=$env:GITHUB_SHA",'native_build=PASS','isolation=PASS','gpu=NOT_RUN','visual=NOT_RUN') | Set-Content -LiteralPath package/CI_PROOF.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EGM04-A9-Tie
+          path: package/
+          if-no-files-found: error
