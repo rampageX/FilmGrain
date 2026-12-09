@@ -142,6 +142,7 @@ public static class E8Contract
                 var argv=Tokens((string)Get(motionStage,"PipeProducerArguments"));
                 Need(argv.Take(13).SequenceEqual(final.Take(13))&&argv.Contains("--grain-aware")==grain&&argv.Contains("--bidirectional")==bi,"Actual producer flag forwarding");
             }
+            stages.Clear();stages.Add(stage); // Restore original request for existing HDR notice assertions.
             int[] storedIndices={0,5,2,4,3};
             for(int display=0;display<storedIndices.Length;display++)Need((int)Call("NvencInterpolationCore","StoredIndex",display)==storedIndices[display]&&(int)Call("NvencInterpolationCore","DisplayIndex",storedIndices[display])==display,"Editor mapping");
             Need((int)Call("NvencInterpolationCore","DisplayIndex",1)==0&&(string)Call("NvencInterpolationCore","Engine",5)=="ECHOFG","Legacy/editor mapping");
