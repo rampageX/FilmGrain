@@ -40,6 +40,7 @@ jobs:
             $exe=Join-Path $PWD.Path $name
             & .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
             & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe $exe -SelfTest
+            & .\tests\echofg_egm06\Run_EGM06Runtime.ps1 -Exe $exe -SelfTest
             & .\dotnet\BuildTools\Test_R08_HdrSdr.ps1 -Exe $exe
             & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
             Copy-Item -LiteralPath dotnet/BuildTools/UiAudit -Destination (Join-Path evidence $name) -Recurse
