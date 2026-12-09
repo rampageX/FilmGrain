@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.15
+v5.2.16
 Supersedes:
-v5.2.14
+v5.2.15
 
 GitHub Release asset:
-FilmGrain_Studio_v5.2.15_Stable.zip
+FilmGrain_Studio_v5.2.16_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.2.15_Source.zip
+FilmGrain_Studio_v5.2.16_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -67,3 +67,5 @@ Windows CI builds the Stable editions from the accepted code with synchronized r
 v5.2.14 accepted Workshop cold-start UI candidate: c528bd5fab64e7735096d241c5d9300631a23e08, Windows CI 48037841931 PASS; user confirmed both white flash and transparent client-area flash eliminated. Formal rebuild uses the accepted code plus release metadata. No encoding or GPU preview changes.
 
 v5.2.15 accepted EchoFG EGM06 candidate: a4878d8584a63b72ae961896241fc4b913cef804, Windows CI 48294475163 PASS. RTX 4080 report EGM06_Report_5e8119bb.zip SHA256 62e0ebe927635f6f528cd8d9bc06c3a2efcaf0b0302f0a69aeb78a44e69baf83; report manifest equals CI artifact manifest and all listed hashes verified. 12 parity / 732 frames exact, seven production encodes PASS, audio payloads and color/clock contracts PASS. Candidate tests use 720p synthetic fixtures; no new subjective visual scoring. Earlier T600 and 4080 research blind tests inform optional modes. Default remains Raw. No performance ranking claimed. Release authorized 2026-12-09.
+
+v5.2.16 accepted K8M4 Workshop candidate dcc2949d1ea2c15e36bd21b9ef2fde3dc1279a36, Windows CI 48303960501 PASS, artifact 16283578542 SHA256 fa642275b7b9fdb3296d08e473728d071565138dc20c0b710551981a93309ff6. Both entry points passed UI and timestamp-based progress/workspace contracts. User observed actual 4K extraction at 28.5 fps and explicitly authorized release; full long-film completion and all three directory modes not independently user-tested. ETA is an estimate of streamed-input progress; drain/finalization remain indeterminate. Offline help is TODO only. No analyzer binary or encoding algorithm changes.

@@ -1,7 +1,7 @@
 Film Grain Studio - 使用说明
 ============================
 
-当前产品版本：v5.2.15；同包 Classic / Compact 双界面。
+当前产品版本：v5.2.16；同包 Classic / Compact 双界面。
 
 颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择不变。SVT 扫描颗粒位于第三；HEVC/H.264 软硬编码的扫描颗粒位于第一；AV1 NVENC 在原五种模式后新增扫描颗粒，支持 SDR/PQ/HLG、HDR→SDR、几何、LUT、调色、字幕、边框及兼容插帧/反交错混合编码，强度 1–100%；需要实际 AV1/Vulkan P010→CUDA 能力及有限时长。AV1 不重编码替换仍不提供扫描颗粒。新增高级 GPU 预览混合组合暂列待办。
 
@@ -16,7 +16,7 @@ NVEncC AI 插帧的 HDR10(PQ)/HLG 10-bit 直通仅适用逐行 4:2:0 BT.2020 NCL
 同路径视频被替换或 FFprobe 变化时，请重新选择视频完成探测；执行前检测到变化会停止，原有用户参数保留。
 预览窗口提示输入变化时，请关闭窗口、重新选择视频后再打开。
 颗粒区「高级预览调整」使用随包提供的 GpuAdvancedPreview/fgs_gpu_preview.exe 和运行 DLL；支持 SDR BT.709 的 AV1 预设／Grain Table、扫描 Grain Plate 及 3D LUT 的 GPU 单帧交互调整。点击应用才回传，「高级 GPU 实时预览」说明：https://github.com/rampageX/FilmGrain/blob/master/docs/FGS_Video_Processing.md#高级-gpu-实时预览独立窗口
-颗粒工坊支持提取、导入、选段、循环、GPU 滑动对比和保存普通 AV1 Grain Table；提取工具位于 _GrainWorkshop，详情见 docs/FGS_Grain.md。
+颗粒工坊支持提取、导入、选段、循环、GPU 滑动对比和保存普通 AV1 Grain Table；提取工具位于 _GrainWorkshop，提取时右侧显示进度、耗时及预计完成时刻；提取临时目录遵从配置。详情见 docs/FGS_Grain.md。
 Stable 为便携运行包；Source 为开发源码包，二者用途不同。
 请保持运行包内程序、语言文件及资源的相对位置。首次运行按提示指定或安装 FFmpeg/FFprobe 与需要的依赖。
 前处理提供滤波与缩放两页；Resize 使用 Vulkan/libplacebo Lanczos，支持常用分辨率、自定义宽高与保持显示比例，默认关闭。

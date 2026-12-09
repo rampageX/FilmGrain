@@ -200,6 +200,21 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw ('Packaged EchoFG production contract failed: ' + $name) }
           }
 
+      - name: Verify packaged Workshop progress and workspace contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $audit = Join-Path $env:RUNNER_TEMP 'GW03Audit.exe'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$audit" 'tests\grain_workshop\GW03Audit.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'Workshop audit compilation failed.' }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $exe = Join-Path $runtimeAudit $name
+            & $audit progress $exe $env:RUNNER_TEMP
+            if ($LASTEXITCODE -ne 0) { throw ('Workshop progress contract failed: ' + $name) }
+          }
+
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
         shell: powershell
