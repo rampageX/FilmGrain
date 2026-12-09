@@ -228,6 +228,7 @@ namespace FilmGrainStudioPreview
         private string provenance="";
         private ulong horizon;
         private bool busy,closing;
+        private bool unsavedExtraction,confirmingDiscard,closeConfirmed,closePromptPending;
         private readonly Random rng=new Random();
         internal bool SavedAny{get;private set;}
         internal string AppliedTable{get;private set;}
@@ -493,7 +494,7 @@ namespace FilmGrainStudioPreview
                 if(!string.IsNullOrEmpty(line))status.Text=line;
             };
             timer.Start();
-            FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy){e.Cancel=true;closing=true;RequestCancel();}};
+            FormClosing+=ProtectClose;
             FormClosed+=delegate{timer.Stop();timer.Dispose();previewDelay.Stop();previewDelay.Dispose();gpuCache.Dispose();ClearPictures();SaveSize();detailTip.Dispose();};
             UpdateState();
         }
@@ -543,7 +544,8 @@ namespace FilmGrainStudioPreview
         private void ChooseSource()
         {
             string p=PickFile(T("选择颗粒分析素材","Choose analysis source"),T("视频文件","Video files")+"|*.mkv;*.mp4;*.mov;*.avi;*.ts;*.m2ts;*.webm;*.y4m;*.ivf;*.vob|"+T("所有文件","All files")+"|*.*");
-            if(p.Length==0)return;source.Text=p;start.Text="0";end.Text="";SetModel(null,null,"");
+            if(p.Length==0)return;
+            ConfirmUnsaved(delegate{source.Text=p;start.Text="0";end.Text="";SetModel(null,null,"");});
         }
         internal void SetCurrentTargetStart(ulong value)
         {
@@ -670,7 +672,7 @@ namespace FilmGrainStudioPreview
         private void QueuePreview()
         {
             previewDelay.Stop();
-            if(!busy&&!closing&&table!=null&&IsHandleCreated&&!string.IsNullOrEmpty(ffmpeg))previewDelay.Start();
+            if(!busy&&!closing&&!confirmingDiscard&&!closePromptPending&&table!=null&&IsHandleCreated&&!string.IsNullOrEmpty(ffmpeg))previewDelay.Start();
         }
         private void ClearPictures()
         {
@@ -679,7 +681,7 @@ namespace FilmGrainStudioPreview
         }
         private void SetModel(GrainTable value,MediaProbeInfo info,string origin)
         {
-            table=value;media=info;provenance=origin;ClearPictures();
+            table=value;media=info;provenance=origin;unsavedExtraction=false;ClearPictures();
             if(table==null){horizon=0;coverage.SetTable(null,0);tick.Text="0";summaryName.Text="";summary.Text=T("尚无颗粒表。","No table loaded.");UpdateState();return;}
             var list=table.Events;ulong first=0,last=0;int active=0,disabled=0,gaps=0;bool seen=false;
             foreach(GrainEvent e in list)
@@ -784,6 +786,49 @@ namespace FilmGrainStudioPreview
             }
             else if(analysisBar.Style!=ProgressBarStyle.Marquee){analysisBar.Style=ProgressBarStyle.Marquee;analysisBar.MarqueeAnimationSpeed=30;}
         }
+        // Only newly extracted originals need protection. A derived export or
+        // a temporary task table is not a permanent, lossless copy of that original.
+        private bool NeedsSave {get{return unsavedExtraction&&table!=null;}}
+        private void ConfirmUnsaved(Action proceed)
+        {
+            if(busy||confirmingDiscard)return;
+            if(!NeedsSave){proceed();return;}
+            previewDelay.Stop();
+            DialogResult answer;
+            confirmingDiscard=true;
+            try
+            {
+                answer=FgsMessageBox.Show(this,
+                    T("新提取的完整颗粒表尚未保存。继续将丢失原始提取成果。\r\n\r\n是：保存完整颗粒表（100% 原始强度）后继续。\r\n否：不保存，继续。\r\n取消：保留当前颗粒表。",
+                      "The newly extracted full grain table has not been saved. Continuing will discard the original extraction.\r\n\r\nYes: save the complete table at original 100% strength, then continue.\r\nNo: continue without saving.\r\nCancel: keep the current table."),
+                    T("未保存的颗粒表","Unsaved grain table"),MessageBoxButtons.YesNoCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button3);
+            }
+            finally{confirmingDiscard=false;}
+            if(answer==DialogResult.Yes)SaveCore(false,true,proceed);
+            else if(answer==DialogResult.No)proceed();
+        }
+        private void CloseConfirmed(DialogResult result)
+        {
+            closeConfirmed=true;
+            DialogResult=result==DialogResult.None?DialogResult.Cancel:result;
+            Close();
+        }
+        private void ProtectClose(object sender,FormClosingEventArgs e)
+        {
+            if(closeConfirmed)return;
+            if(busy){e.Cancel=true;closing=true;RequestCancel();return;}
+            closing=false;
+            if(!NeedsSave)return;
+            e.Cancel=true;
+            DialogResult result=DialogResult;
+            DialogResult=DialogResult.None;
+            if(confirmingDiscard||closePromptPending)return;
+            closePromptPending=true;previewDelay.Stop();
+            BeginInvoke((MethodInvoker)delegate{
+                closePromptPending=false;
+                if(!IsDisposed&&!Disposing)ConfirmUnsaved(delegate{CloseConfirmed(result);});
+            });
+        }
         private void RequestCancel()
         {
             if(cancellation==null||cancellation.IsCancellationRequested)return;
@@ -832,10 +877,10 @@ namespace FilmGrainStudioPreview
         }
         private void LoadTable(string p)
         {
-            Job(T("正在解析颗粒表…","Parsing grain table..."),delegate(CancellationToken token,Action<string> log){
+            ConfirmUnsaved(delegate{Job(T("正在解析颗粒表…","Parsing grain table..."),delegate(CancellationToken token,Action<string> log){
                 GrainTable parsed=WorkshopCore.ReadCancellable(p,token);token.ThrowIfCancellationRequested();
                 return delegate{SetModel(parsed,null,p);status.Text=T("颗粒表已载入。","Table loaded.");QueuePreview();};
-            });
+            });});
         }
         private void Extract()
         {
@@ -844,13 +889,14 @@ namespace FilmGrainStudioPreview
                 bool scene=scenes.Checked,seed=optimized.Checked;
                 var config=new FgsConfig(root,null);
                 string workRoot=WorkshopCore.AnalysisWorkRoot(path,config.Get("TEMP_MODE"),config.Get("TEMP_CUSTOM_DIR"));
+                ConfirmUnsaved(delegate{
                 analysisScenes=scene;
                 Job(T("正在准备分析…","Preparing analysis..."),delegate(CancellationToken token,Action<string> log){
                     bool useLocalHashes;
                     string tools = WorkshopCore.ResolveAnalyzerDirectory(root, out useLocalHashes);
                     WorkshopResult result=WorkshopCore.AnalyzeWithProgress(ffmpeg,tools,useLocalHashes,path,a,b,scene,seed,token,log,workRoot,PublishAnalysisProgress);
-                    return delegate{SetModel(result.Table,result.Media,result.Source);status.Text=T("提取完成。","Extraction complete.");QueuePreview();};
-                },null,true);
+                    return delegate{SetModel(result.Table,result.Media,result.Source);unsavedExtraction=true;status.Text=T("提取完成 · 请保存颗粒表。","Extraction complete · Save the grain table.");QueuePreview();};
+                },null,true);});
             });
         }
         private ulong SelectedTick()
@@ -897,10 +943,16 @@ namespace FilmGrainStudioPreview
         }
         private void Save(bool forTask)
         {
+            if(forTask)ConfirmUnsaved(delegate{SaveCore(true,false,null);});
+            else SaveCore(false,false,null);
+        }
+        private void SaveCore(bool forTask,bool fullOriginal,Action afterSave)
+        {
             TryUi(delegate{
+                if(busy)return;
                 if(table==null)return;
                 if(forTask&&!apply.Enabled)throw new InvalidOperationException("Workshop current task is not eligible.");
-                int kind=mode.SelectedIndex,percent=strength.Value;GrainTable input=table;
+                int kind=fullOriginal?0:mode.SelectedIndex,percent=fullOriginal?100:strength.Value;GrainTable input=table;
                 ulong a=0,b=0,d=0,p=0;
                 if(kind==1){a=ReadTime(loopStart,T("选段起点","Loop start"));b=ReadTime(loopEnd,T("选段终点","Loop end"));ValidateLoop(a,b);d=ReadTime(length,T("目标时长","Duration"));}
                 else if(kind==2){p=SelectedTick();d=ReadTime(length,T("目标时长","Duration"));}
@@ -924,20 +976,29 @@ namespace FilmGrainStudioPreview
                         throw new InvalidDataException(T("请将永久颗粒表保存到其他目录。","Choose a different directory for a permanent grain table."));
                 }
                 if(WorkshopTaskTable.IsBound(destination))throw new InvalidDataException("Reserved Workshop task filename; save an ordinary .tbl instead.");
-                Job(forTask?T("正在生成任务临时颗粒表…","Preparing temporary task grain table..."):T("正在保存颗粒表…","Saving grain table..."),
+                SaveTo(input,destination,forTask,kind,a,b,d,p,percent,afterSave);
+            });
+        }
+        private void SaveTo(GrainTable input,string destination,bool forTask,int kind,ulong a,ulong b,ulong d,ulong p,int percent,Action afterSave)
+        {
+            Job(forTask?T("正在生成任务临时颗粒表…","Preparing temporary task grain table..."):T("正在保存颗粒表…","Saving grain table..."),
                     delegate(CancellationToken token,Action<string> log){
                     try { WorkshopCore.SaveCreative(input,destination,kind,a,b,d,p,percent,token); }
                     catch { if(forTask)WorkshopTemporaryTables.AbandonCreation(destination); throw; }
                     if(!forTask)
-                        return delegate{SavedAny=true;status.Text=T("已保存：","Saved: ")+destination;};
+                        return delegate{
+                            SavedAny=true;
+                            if(kind==0&&percent==100&&object.ReferenceEquals(input,table))unsavedExtraction=false;
+                            status.Text=T("已保存：","Saved: ")+destination;
+                            if(afterSave!=null&&!closing&&!token.IsCancellationRequested)afterSave();
+                        };
                     return delegate{
                         // A late cancel/close must not change the owner or retain the newly created task resource.
                         if(closing||token.IsCancellationRequested){WorkshopTemporaryTables.AbandonCreation(destination);return;}
                         AppliedTable=destination;AppliedStrength=100;
-                        DialogResult=DialogResult.OK;Close();
+                        CloseConfirmed(DialogResult.OK);
                     };
-                }, forTask?(Action)delegate{WorkshopTemporaryTables.AbandonCreation(destination);}:null);
-            });
+            }, forTask?(Action)delegate{WorkshopTemporaryTables.AbandonCreation(destination);}:null);
         }
     }
 }

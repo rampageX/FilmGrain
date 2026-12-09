@@ -130,6 +130,81 @@ internal static class WorkshopAudit
             root.Close();
         }
     }
+    private static bool NeedsSave(Form form){return (bool)Prop(form,"NeedsSave");}
+    private static Form UnsavedPrompt()
+    {
+        return Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Text=="Unsaved grain table"&&f.Visible);
+    }
+    private static void AnswerUnsaved(Form prompt,DialogResult answer)
+    {
+        Check(((Button)prompt.AcceptButton).DialogResult==DialogResult.Cancel,"Unsafe default for unsaved prompt");
+        prompt.Controls.OfType<Button>().Single(b=>b.DialogResult==answer).PerformClick();
+    }
+    private static void WaitWorkshop(Form form)
+    {
+        var timeout=System.Diagnostics.Stopwatch.StartNew();
+        while((bool)Field(form,"busy")&&timeout.Elapsed.TotalSeconds<10){Application.DoEvents();Thread.Sleep(10);}
+        Check(!(bool)Field(form,"busy"),"Workshop save timed out");
+    }
+    private static void UnsavedContract(string path)
+    {
+        Directory.CreateDirectory(path);
+        string src=Path.Combine(path,"source.tbl");
+        File.WriteAllText(src,"filmgrn1\nE 0 40000000 1 100 1\np 0 6 0 8 0 1 0 0 0 0 0 0\nsY 2 0 12 255 24\nsCb 0\nsCr 0\ncY\ncCb 0\ncCr 0\n");
+        var model=Call(core,"Read",null,src);
+        using(var owner=new Form{Text="Unsaved owner audit"})
+        using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{path,"","","","en-US"},null))
+        using(var timer=new System.Windows.Forms.Timer{Interval=100})
+        {
+            owner.Show();Application.DoEvents();
+            Call(formType,"SetModel",form,model,null,src);
+            Check(!NeedsSave(form),"Imported table must not be marked unsaved");
+            SetField(form,"unsavedExtraction",true);
+            int step=0;Exception failure=null;
+            var timeout=System.Diagnostics.Stopwatch.StartNew();
+            form.Shown+=delegate{timer.Start();};
+            timer.Tick+=delegate{
+                try{
+                    Check(timeout.Elapsed.TotalSeconds<15,"Unsaved close prompt timed out, step="+step);
+                    switch(step){
+                        case 0:step=1;form.Close();break;
+                        case 1:
+                            var cancelPrompt=UnsavedPrompt();
+                            if(cancelPrompt!=null){step=2;AnswerUnsaved(cancelPrompt,DialogResult.Cancel);}break;
+                        case 2:
+                            Check(form.Visible&&form.Modal&&NeedsSave(form)&&object.ReferenceEquals(Field(form,"table"),model),"Cancel lost unsaved extraction");
+                            step=3;form.Close();break;
+                        case 3:
+                            var discardPrompt=UnsavedPrompt();
+                            if(discardPrompt!=null){step=4;timer.Stop();AnswerUnsaved(discardPrompt,DialogResult.No);}break;
+                    }
+                }catch(Exception ex){
+                    failure=ex;timer.Stop();var prompt=UnsavedPrompt();if(prompt!=null)prompt.DialogResult=DialogResult.Cancel;
+                    SetField(form,"unsavedExtraction",false);form.BeginInvoke((MethodInvoker)delegate{form.Close();});
+                }
+            };
+            ShowGrouped(form,owner);timer.Stop();if(failure!=null)throw failure;
+            Check(step==4&&IsWindowEnabled(owner.Handle),"Close did not honor discard or modal ownership");
+            owner.Close();
+        }
+        using(var form=(Form)Activator.CreateInstance(formType,Instance,null,new object[]{path,"","","","en-US"},null))
+        {
+            Call(formType,"SetModel",form,model,null,src);SetField(form,"unsavedExtraction",true);
+            form.Show();Application.DoEvents();
+            bool continued=false;Action continuation=delegate{continued=true;};
+            // Use the same production save worker as the picker and close confirmation.
+            string derived=Path.Combine(path,"derived.tbl"),full=Path.Combine(path,"full.tbl");
+            Call(formType,"SaveTo",form,model,derived,false,2,0UL,0UL,10000000UL,0UL,50,(Action)null);
+            WaitWorkshop(form);Check(File.Exists(derived)&&NeedsSave(form),"Derived export must not clear unsaved original");
+            Call(formType,"SaveTo",form,model,src,false,0,0UL,0UL,0UL,0UL,100,continuation);
+            WaitWorkshop(form);Check(!continued&&NeedsSave(form),"Failed save discarded original or ran continuation");
+            Call(formType,"SaveTo",form,model,full,false,0,0UL,0UL,0UL,0UL,100,continuation);
+            WaitWorkshop(form);Check(continued&&!NeedsSave(form)&&File.Exists(full),"Full original save must clear guard and continue only after write");
+            Check((string)Call(core,"Hash",null,src)==(string)Call(core,"Hash",null,full),"Full saved table differs from source fixture");
+            form.Close();
+        }
+        Console.WriteLine("PASS unsaved extraction: cancel, discard, derived export, failed and successful original save");
+    }
     private static void Core(string[] args)
     {
         string ff=args[2],grav=args[3],tools=args[4],root=args[5];
@@ -913,7 +988,7 @@ internal static class WorkshopAudit
             core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
             formType=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
             mainType=app.GetType("FilmGrainStudioPreview.MainForm",true);
-            if(args[0]=="modal")ModalContract(args[2]);else if(args[0]=="progress")ProgressContract(args[2]);else if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else if(args[0]=="creative-large")CreativeLarge(args);else UI(args);
+            if(args[0]=="unsaved")UnsavedContract(args[2]);else if(args[0]=="modal")ModalContract(args[2]);else if(args[0]=="progress")ProgressContract(args[2]);else if(args[0]=="core")Core(args);else if(args[0]=="clock")Clock(args);else if(args[0]=="copy")CopyRoute(args);else if(args[0]=="svtargs")SvtArgs(args);else if(args[0]=="svtroute")SvtRoute(args);else if(args[0]=="visible")Visible(args);else if(args[0]=="creative-large")CreativeLarge(args);else UI(args);
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}

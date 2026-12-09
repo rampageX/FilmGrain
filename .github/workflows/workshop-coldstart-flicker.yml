@@ -44,6 +44,8 @@ jobs:
             $exe=Join-Path $env:GITHUB_WORKSPACE $name
             $evidence=Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($name))
             [void](New-Item -ItemType Directory -Path $evidence -Force)
+            & $audit unsaved $exe (Join-Path $evidence 'unsaved') 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'unsaved.log')
+            if($LASTEXITCODE -ne 0){throw ('Workshop unsaved extraction regression: '+$name)}
             & $audit modal $exe (Join-Path $evidence 'modal') 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'modal.log')
             if($LASTEXITCODE -ne 0){throw ('Modal owner regression: '+$name)}
             & $audit progress $exe $evidence
