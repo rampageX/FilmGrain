@@ -66,6 +66,7 @@ internal static class WorkshopAudit
             child.Shown+=delegate{timer.Start();};
             timer.Tick+=delegate{
                 try{
+                    Console.WriteLine("modal step="+step+" root="+root.WindowState+" owner="+owner.WindowState+" child="+child.WindowState+" visible="+child.Visible+" result="+child.DialogResult);
                     switch(step++)
                     {
                         case 0:
@@ -96,7 +97,7 @@ internal static class WorkshopAudit
             var result=ShowGrouped(child,owner);
             timer.Stop();
             if(failure!=null)throw failure;
-            Check(result==DialogResult.OK&&step==(closeMinimized?4:5),"Modal loop returned early");
+            Check(result==DialogResult.OK&&step==(closeMinimized?4:5),"Modal loop returned early: step="+step+" result="+result+" child="+child.WindowState+" root="+root.WindowState);
         }
         Check(root.WindowState==rootState&&owner.WindowState==ownerState,"Owner state not restored after close");
         Check(IsWindowEnabled(owner.Handle),"Direct owner not re-enabled by modal close");
