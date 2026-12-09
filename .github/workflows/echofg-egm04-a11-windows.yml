@@ -1,0 +1,44 @@
+name: EchoFG EGM04 A11 asymmetric reverse flow
+on:
+  push:
+    branches: [test/echofg-grain-aware]
+    paths:
+      - 'experiments/EchoFG_Asym/**'
+      - '.github/workflows/echofg-egm04-a11-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stage verified A10 source with asymmetric scale
+        shell: pwsh
+        run: |
+          python experiments/EchoFG_Asym/Stage_Asym.py --repo $env:GITHUB_WORKSPACE --out (Join-Path $env:RUNNER_TEMP 'EGM04A11_stage')
+          if ($LASTEXITCODE -ne 0) { throw 'Stage failed' }
+      - name: Build half-resolution reverse runtimes
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'EGM04A11_stage'
+          $runtime=Join-Path $env:RUNNER_TEMP 'EGM04A11_runtime'
+          foreach ($mode in @('Raw_Half','Fixed5_Half')) {
+            & (Join-Path (Join-Path $stage $mode) 'Build_Runtime.ps1') -DestinationRoot (Join-Path $runtime $mode)
+          }
+          New-Item -ItemType Directory -Path package | Out-Null
+          Move-Item -LiteralPath $runtime -Destination package/runtimes
+          Copy-Item -LiteralPath experiments/EchoFG_Asym/Stage_Asym.py -Destination package
+          @("commit=$env:GITHUB_SHA",'native_build=PASS','gpu=NOT_RUN','visual=NOT_RUN') | Set-Content -LiteralPath package/CI_PROOF.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EGM04-A11-Asym
+          path: package/
+          if-no-files-found: error
