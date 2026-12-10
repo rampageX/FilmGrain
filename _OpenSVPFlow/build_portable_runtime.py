@@ -73,7 +73,7 @@ def stage_crt(runtime, native, source):
     return {"directory": source.name, "redist_version": source.parent.parent.name, "files": versions}
 
 
-def install_fixed_wheels(site, wheel_dir):
+def install_fixed_wheels(site, wheel_dir, rebuilt_wheels=None):
     # Both locked wheels are ordinary wheel-root installs. Do not execute
     # wheel scripts, pip, or any installation hook on the user's computer.
     lock = HERE / "portable_requirements.txt"
@@ -86,20 +86,30 @@ def install_fixed_wheels(site, wheel_dir):
             "vapoursynth": "vapoursynth-82-cp312-abi3-win_amd64.whl",
             "vapoursynth-bestsource": "vapoursynth_bestsource-21.0-py3-none-win_amd64.whl",
         }[name]
-        with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=120) as response:
-            metadata = json.load(response)
-        choices = [f for f in metadata["urls"] if f["filename"] == expected_name and f["digests"]["sha256"] == digest]
-        if len(choices) != 1:
-            raise RuntimeError("Pinned wheel not found: " + expected_name)
-        url = choices[0]["url"]
-        if urllib.parse.urlsplit(url).hostname != "files.pythonhosted.org" or not url.startswith("https://"):
-            raise RuntimeError("Unexpected wheel download host")
-        wheel = wheel_dir / expected_name
-        print("Downloading", expected_name, flush=True)
-        with urllib.request.urlopen(url, timeout=120) as response, wheel.open("wb") as target:
-            shutil.copyfileobj(response, target)
-        if sha256(wheel) != digest:
-            raise RuntimeError("Pinned wheel hash mismatch: " + expected_name)
+        if rebuilt_wheels is not None:
+            prefix = {"vapoursynth": "vapoursynth-82-", "vapoursynth-bestsource": "vapoursynth_bestsource-21.0-"}[name]
+            candidates = [p for p in rebuilt_wheels.glob("*.whl") if p.name.startswith(prefix) and p.name.endswith("-win_amd64.whl")]
+            if len(candidates) != 1:
+                raise RuntimeError("Expected one locally rebuilt wheel: " + name)
+            wheel = wheel_dir / candidates[0].name
+            shutil.copyfile(candidates[0], wheel)
+            if sha256(wheel) != sha256(candidates[0]):
+                raise RuntimeError("Rebuilt wheel copy mismatch: " + name)
+        else:
+            with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=120) as response:
+                metadata = json.load(response)
+            choices = [f for f in metadata["urls"] if f["filename"] == expected_name and f["digests"]["sha256"] == digest]
+            if len(choices) != 1:
+                raise RuntimeError("Pinned wheel not found: " + expected_name)
+            url = choices[0]["url"]
+            if urllib.parse.urlsplit(url).hostname != "files.pythonhosted.org" or not url.startswith("https://"):
+                raise RuntimeError("Unexpected wheel download host")
+            wheel = wheel_dir / expected_name
+            print("Downloading", expected_name, flush=True)
+            with urllib.request.urlopen(url, timeout=120) as response, wheel.open("wb") as target:
+                shutil.copyfileobj(response, target)
+            if sha256(wheel) != digest:
+                raise RuntimeError("Pinned wheel hash mismatch: " + expected_name)
         with zipfile.ZipFile(wheel) as z:
             for member in z.infolist():
                 if member.is_dir():
@@ -121,7 +131,7 @@ def install_fixed_wheels(site, wheel_dir):
                     shutil.copyfileobj(src, dst)
 
 
-def build(output, crt_dir=None, python_archive=None):
+def build(output, crt_dir=None, python_archive=None, rebuilt_wheels=None):
     if sys.platform != "win32" or sys.version_info[:2] != (3, 14) or sys.maxsize <= 2**32:
         raise RuntimeError("Build requires Windows x64 and CPython 3.14")
     output = output.resolve()
@@ -151,7 +161,7 @@ def build(output, crt_dir=None, python_archive=None):
         )
         wheel_dir = work / "wheels"
         wheel_dir.mkdir()
-        install_fixed_wheels(site, wheel_dir)
+        install_fixed_wheels(site, wheel_dir, rebuilt_wheels)
         pipe = site / "vapoursynth" / "vspipe.exe"
         for path in (runtime / "python.exe", runtime / "python3.dll", pipe,
                      pipe.with_name("vsscript.dll")):
@@ -184,5 +194,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--crt-dir", type=Path)
     parser.add_argument("--python-archive", type=Path)
+    parser.add_argument("--rebuilt-wheels", type=Path, help="Local verified reconstruction inputs; no download fallback")
     args = parser.parse_args()
-    build(args.output, args.crt_dir, args.python_archive)
+    build(args.output, args.crt_dir, args.python_archive, args.rebuilt_wheels)

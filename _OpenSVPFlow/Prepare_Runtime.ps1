@@ -1,6 +1,7 @@
 ﻿param(
     [string]$Output = (Join-Path $PSScriptRoot 'Runtime'),
     [string]$CrtDir = '',
+    [string]$RebuiltWheels = '',
     [switch]$UseBuildMachineCrt
 )
 $ErrorActionPreference = 'Stop'
@@ -39,6 +40,7 @@ try {
     $python = Join-Path $bootstrap 'python.exe'
     $argsList = @((Join-Path $PSScriptRoot 'build_portable_runtime.py'),'--output',$Output,'--python-archive',$archive)
     if ($CrtDir) { $argsList += @('--crt-dir',$CrtDir) }
+    if ($RebuiltWheels) { $argsList += @('--rebuilt-wheels',$RebuiltWheels) }
     & $python @argsList
     if ($LASTEXITCODE -ne 0) { throw 'Portable Runtime build failed.' }
     $pipe = Join-Path $Output 'Lib\site-packages\vapoursynth\vspipe.exe'

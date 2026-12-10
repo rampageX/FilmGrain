@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 p = argparse.ArgumentParser()
 p.add_argument("--report", type=Path, required=True)
+p.add_argument("--wheel-output", type=Path, help="Optional local-only wheel staging directory")
 a = p.parse_args()
 report = a.report.resolve()
 report.mkdir(parents=True, exist_ok=False)
@@ -139,4 +140,13 @@ with tempfile.TemporaryDirectory(prefix="FGS-VS82-") as d:
         "status": "experimental rebuild"
     }, indent=2)+"\n", encoding="utf-8")
     run(sys.executable, HERE/"verify_runtime.py", "--runtime", runtime)
+    if a.wheel_output:
+        dest = a.wheel_output.resolve()
+        dest.mkdir(parents=True, exist_ok=True)
+        target = dest / wheel.name
+        if target.exists():
+            raise FileExistsError(target)
+        shutil.copyfile(wheel, target)
+        if digest(target) != digest(wheel):
+            raise RuntimeError("Staged wheel hash mismatch")
     print("PASS fixed-source R82 build, relocation and actual CPU decode/interpolation; no publication approval")

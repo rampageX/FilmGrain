@@ -785,8 +785,17 @@ try {
     Build-GpuAdvancedPreview -StageRoot $stageRoot
     Install-GrainWorkshopRuntime -SourceRoot $RepositoryRoot -StageRoot $stageRoot
     & (Join-Path $stageRoot 'experiments\EchoFG\Build_Runtime.ps1') -DestinationRoot (Join-Path $stageRoot '_EchoFG')
-    & (Join-Path $stageRoot '_OpenSVPFlow\Prepare_Runtime.ps1') -UseBuildMachineCrt
-    if (-not $?) { throw 'Portable OpenSVPFlow runtime build failed.' }
+    if ($env:FGS_SVP_REBUILT_RUNTIME -or $env:FGS_SVP_CORRESPONDING_SOURCE) {
+        if (-not $env:FGS_SVP_REBUILT_RUNTIME -or -not $env:FGS_SVP_CORRESPONDING_SOURCE) { throw 'Both rebuilt Runtime and source bundle are required.' }
+        $svpRoot = Join-Path $stageRoot '_OpenSVPFlow'
+        Assert-File -Root $env:FGS_SVP_REBUILT_RUNTIME -RelativePath 'runtime.json'
+        Assert-File -Root $env:FGS_SVP_CORRESPONDING_SOURCE -RelativePath 'correspondence.json'
+        Copy-Item -LiteralPath $env:FGS_SVP_REBUILT_RUNTIME -Destination (Join-Path $svpRoot 'Runtime') -Recurse
+        Copy-Item -LiteralPath $env:FGS_SVP_CORRESPONDING_SOURCE -Destination (Join-Path $svpRoot 'CorrespondingSource') -Recurse
+    } else {
+        & (Join-Path $stageRoot '_OpenSVPFlow\Prepare_Runtime.ps1') -UseBuildMachineCrt
+        if (-not $?) { throw 'Portable OpenSVPFlow runtime build failed.' }
+    }
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
 

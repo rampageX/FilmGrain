@@ -7,10 +7,12 @@ open-svpflow
 
 VapourSynth
 - Project: https://github.com/vapoursynth/vapoursynth
-- Pinned version: 79
+- Pinned version: 82
 - License: LGPL-2.1-or-later
 
 BestSource
 - Project: https://github.com/vapoursynth/bestsource
 - Pinned version: 21.0
-- License: MIT
+- BestSource own code: MIT
+- Reconstructed Windows builds link FFmpeg n9.0 with GPL and version3 enabled.
+- See CorrespondingSource for exact source, build materials and dependency notices when included.

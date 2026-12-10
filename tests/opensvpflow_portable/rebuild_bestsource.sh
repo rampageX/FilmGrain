@@ -120,4 +120,15 @@ mv /clang64/lib/xevd/libxevd.a /clang64/lib
 # Include every archive input conservatively, even if no member was extracted.
 "$FGS_BUILD_PYTHON" "$(cygpath -w "$here/collect_bestsource_packages.py")" --map "$(cygpath -w "$report/bestsource-link.map")" --repro "$(cygpath -w "$work/bestsource-link-inputs.tar")" --report "$(cygpath -w "$report")" --msys-root "$(cygpath -w /)"
 (cd "$report/sources" && sha256sum *.tar.gz > SHA256SUMS.txt)
+# Optional local staging for the subsequent combined Runtime verification. No
+# CI upload or public distribution is authorized by this switch.
+if [[ -n "${FGS_BESTSOURCE_WHEEL_OUTPUT:-}" ]]; then
+    mkdir -p "$FGS_BESTSOURCE_WHEEL_OUTPUT"
+    wheel="$(find "$work/bestsource/dist" -maxdepth 1 -name '*.whl' -print -quit)"
+    [[ -n "$wheel" ]]
+    target="$FGS_BESTSOURCE_WHEEL_OUTPUT/$(basename "$wheel")"
+    [[ ! -e "$target" ]]
+    cp "$wheel" "$target"
+    [[ "$(sha256sum "$target" | cut -d ' ' -f1)" == "$(cut -d ' ' -f1 "$report/wheel.sha256")" ]]
+fi
 echo "PASS same-version BestSource source-build experiment; distribution approval remains blocked"
