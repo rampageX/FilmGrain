@@ -130,6 +130,12 @@ enum { PANEL_HEIGHT = 210, BORDER_PANEL_HEIGHT=410, BORDER_TIMELINE_SHIFT=64,
        MSG_SEEK_FRAME = WM_APP+7 };
 static int border_timeline_shift(void){return s_border_settings && s_video_path ? BORDER_TIMELINE_SHIFT : 0;}
 static int panel_height(void){return s_border_settings?BORDER_PANEL_HEIGHT+border_timeline_shift():PANEL_HEIGHT;}
+static int border_control_height(void){return s_time_edit_height>32?s_time_edit_height:32;}
+static int border_time_width(void)
+{
+    int width=s_time_edit_width>106?s_time_edit_width:106;
+    return (width+1)&~1;
+}
 static double s_setup_ms;
 static LARGE_INTEGER s_frequency;
 
@@ -393,17 +399,20 @@ static void border_choice_buttons(const RECT *client,RECT *import,RECT *remove,
                                   RECT *edit,RECT *rebuild)
 {
     int top=client->bottom-panel_height()+(s_video_path?61:21)+border_timeline_shift();
-    *rebuild=(RECT){client->right-508,top,client->right-390,top+29};
-    *import=(RECT){client->right-376,top,client->right-278,top+29};
-    *remove=(RECT){client->right-268,top,client->right-170,top+29};
-    *edit=(RECT){client->right-160,top,client->right-13,top+29};
+    const int width=120,gap=8,height=border_control_height();
+    const int left=client->right-13-4*width-3*gap;
+    *rebuild=(RECT){left,top,left+width,top+height};
+    *import=(RECT){rebuild->right+gap,top,rebuild->right+gap+width,top+height};
+    *remove=(RECT){import->right+gap,top,import->right+gap+width,top+height};
+    *edit=(RECT){remove->right+gap,top,remove->right+gap+width,top+height};
 }
 static void border_mode_buttons(const RECT *client,RECT *static_btn,RECT *weave_btn,RECT *off_btn)
 {
     int top=client->bottom-panel_height()+(s_video_path?61:21)+border_timeline_shift();
-    *static_btn=(RECT){144,top,230,top+29};
-    *weave_btn=(RECT){238,top,324,top+29};
-    *off_btn=(RECT){332,top,402,top+29};
+    const int width=86,gap=8,height=border_control_height();
+    *static_btn=(RECT){144,top,144+width,top+height};
+    *weave_btn=(RECT){static_btn->right+gap,top,static_btn->right+gap+width,top+height};
+    *off_btn=(RECT){weave_btn->right+gap,top,weave_btn->right+gap+width,top+height};
 }
 static void border_sidebar_buttons(const RECT *client,RECT *up,RECT *down)
 {
@@ -948,13 +957,17 @@ static void bottom_frame_controls(const RECT *client, RECT *edit,
     // The border settings timeline toolbar lives immediately under its frame slider.
     bool border_toolbar=s_border_settings && s_video_path;
     int bottom=border_toolbar?client->bottom-panel_height()+66+height:client->bottom-12;
-    int group_width=s_time_edit_width+12+106+12+106;
+    int width=border_toolbar?border_time_width():106;
+    int edit_width=border_toolbar?width:s_time_edit_width;
+    int edit_height=border_toolbar?height:s_time_edit_height;
+    int gap=border_toolbar?8:12;
+    int group_width=edit_width+2*(gap+width);
     int area_right=s_result_path && !border_toolbar?client->right-256:client->right-14;
     int x=14+(area_right-14-group_width)/2;
-    int edit_top=bottom-height+(height-s_time_edit_height)/2;
-    *edit=(RECT){x,edit_top,x+s_time_edit_width,edit_top+s_time_edit_height};
-    *random_btn=(RECT){edit->right+12,bottom-height,edit->right+118,bottom};
-    *seek_btn=(RECT){random_btn->right+12,bottom-height,random_btn->right+118,bottom};
+    int edit_top=bottom-height+(height-edit_height)/2;
+    *edit=(RECT){x,edit_top,x+edit_width,edit_top+edit_height};
+    *random_btn=(RECT){edit->right+gap,bottom-height,edit->right+gap+width,bottom};
+    *seek_btn=(RECT){random_btn->right+gap,bottom-height,random_btn->right+gap+width,bottom};
     *hint_left=x;
 }
 
@@ -1014,19 +1027,19 @@ static void focus_buttons(const RECT *client,RECT *compose,RECT *reset)
 static void focus_edit_rects(const RECT *client,RECT *label_x,RECT *edit_x,
                              RECT *label_y,RECT *edit_y)
 {
-    const int label_width=68,field_width=110,label_gap=6,pair_gap=24;
+    const int label_width=68,field_width=border_time_width(),label_gap=6,pair_gap=24;
     const int group_width=2*(label_width+label_gap+field_width)+pair_gap;
     const int left=(client->right-group_width)/2;
     const int top=client->bottom-panel_height()+318+border_timeline_shift();
-    const int row_height=s_time_edit_height>25?s_time_edit_height:25;
-    const int edit_top=top+(row_height-s_time_edit_height)/2;
+    const int row_height=border_control_height();
+    const int edit_top=top;
     *label_x=(RECT){left,top,left+label_width,top+row_height};
     *edit_x=(RECT){label_x->right+label_gap,edit_top,
-                    label_x->right+label_gap+field_width,edit_top+s_time_edit_height};
+                    label_x->right+label_gap+field_width,edit_top+row_height};
     *label_y=(RECT){edit_x->right+pair_gap,top,
                     edit_x->right+pair_gap+label_width,top+row_height};
     *edit_y=(RECT){label_y->right+label_gap,edit_top,
-                    label_y->right+label_gap+field_width,edit_top+s_time_edit_height};
+                    label_y->right+label_gap+field_width,edit_top+row_height};
 }
 static void focus_edit_layout(const RECT *client)
 {
@@ -2395,6 +2408,15 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wparam, LPARAM
         limits->ptMinTrackSize.y = s_border_settings?720+border_timeline_shift():420;
         return 0;
     }
+    case WM_CTLCOLORSTATIC:
+        if (s_border_settings && ((HWND)lparam==s_focus_x_edit || (HWND)lparam==s_focus_y_edit) &&
+            !IsWindowEnabled((HWND)lparam)) {
+            HDC dc=(HDC)wparam;
+            SetTextColor(dc,RGB(135,139,143));
+            SetBkColor(dc,RGB(0,0,0));
+            return (LRESULT)GetStockObject(BLACK_BRUSH);
+        }
+        return DefWindowProcW(window,msg,wparam,lparam);
     case WM_CTLCOLOREDIT:
         if (((HWND)lparam==s_time_edit || (HWND)lparam==s_focus_x_edit ||
              (HWND)lparam==s_focus_y_edit) && s_edit_brush) {
@@ -2656,7 +2678,8 @@ static int audit_border_framing(void)
         RECT client={0,0,widths[i],900},lx,ex,ly,ey;
         focus_edit_rects(&client,&lx,&ex,&ly,&ey);
         if(lx.left+ey.right!=client.right || ex.top!=ey.top ||
-           ex.bottom-ex.top!=s_time_edit_height || ey.bottom-ey.top!=s_time_edit_height)
+           ex.bottom-ex.top!=border_control_height() || ey.bottom-ey.top!=border_control_height() ||
+           ex.right-ex.left!=ey.right-ey.left || ex.bottom!=ey.bottom)
             return 15;
     }
     // Assert the relocated toolbar sits between the timeline slider and the style selector.
@@ -2669,7 +2692,11 @@ static int audit_border_framing(void)
     border_choice_buttons(&client,&import_btn,&remove_btn,&edit_btn,&rebuild_btn);
     int panel_top=client.bottom-panel_height();
     if(time_edit.top<panel_top+66 || random_btn.top<panel_top+66 ||
-       seek_btn.bottom>=import_btn.top || time_edit.left+seek_btn.right!=client.right)
+       seek_btn.bottom>=import_btn.top || time_edit.left+seek_btn.right!=client.right ||
+       time_edit.top!=random_btn.top || time_edit.bottom!=random_btn.bottom ||
+       time_edit.bottom!=seek_btn.bottom || time_edit.right-time_edit.left!=random_btn.right-random_btn.left ||
+       random_btn.right-random_btn.left!=seek_btn.right-seek_btn.left ||
+       random_btn.left-time_edit.right!=seek_btn.left-random_btn.right)
         return 17;
     s_video_path=NULL;s_border_settings=false;
     puts("PASS Film Border focus/zoom: neutral, corners, centered X/Y, toolbar under frame slider");
@@ -2702,6 +2729,13 @@ static int audit_border_thumbnails(void)
        border_sidebar_hit(&client,down_point)!=1)return 84;
     if(!(off.right<rebuild.left && rebuild.right<import.left &&
          import.right<remove.left && remove.right<edit.left &&
+         stat.right-stat.left==weave.right-weave.left && weave.right-weave.left==off.right-off.left &&
+         rebuild.right-rebuild.left==import.right-import.left && import.right-import.left==remove.right-remove.left &&
+         remove.right-remove.left==edit.right-edit.left &&
+         stat.top==rebuild.top && stat.bottom==weave.bottom && weave.bottom==off.bottom &&
+         off.bottom==rebuild.bottom && rebuild.bottom==import.bottom &&
+         import.bottom==remove.bottom && remove.bottom==edit.bottom &&
+         stat.bottom-stat.top==border_control_height() &&
          up.bottom<BORDER_LIST_TOP && down.top>up.bottom &&
          down.bottom<=client.bottom-panel_height()))return 83;
     s_border_settings=false;s_video_path=NULL;
@@ -3022,7 +3056,7 @@ int wmain(int argc, wchar_t **argv)
     if (!s_panel_brush) {free(raw);free(plate_raw);return 5;}
     s_edit_brush = CreateSolidBrush(RGB(27,28,30));
     HDC font_dc=GetDC(NULL);
-    int label_height=-MulDiv(9,GetDeviceCaps(font_dc,LOGPIXELSY),72);
+    int label_height=-MulDiv(s_border_settings?10:9,GetDeviceCaps(font_dc,LOGPIXELSY),72);
     s_panel_font = CreateFontW(label_height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                               CLEARTYPE_QUALITY, DEFAULT_PITCH|FF_SWISS, L"Segoe UI");

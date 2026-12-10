@@ -160,7 +160,7 @@ namespace FilmGrainStudioPreview
         private CheckBox checkLut;
         private TrackBar lutStrengthTrack;
         private Button openLutGallery;
-        private Button originalButton;
+        private Button originalButton, resetAllButton;
         private GroupBox adjustmentGroup;
         private Panel filmPanel;
         private Button filmTabButton,colorTabButton;
@@ -532,10 +532,10 @@ namespace FilmGrainStudioPreview
             originalButton.MouseCaptureChanged += delegate
             { if(Control.MouseButtons!=MouseButtons.Left){mouseOriginalHeld=false;UpdateOriginalHold();} };
             Controls.Add(originalButton);
-            var resetAll = new ThemeButton { Text=S("全部重置","Reset all"),
+            resetAllButton = new ThemeButton { Text=S("全部重置","Reset all"),
                 Location=new Point(originalButton.Right+8,originalButton.Top), Size=new Size(102,32) };
-            resetAll.Click += delegate { ResetWorkshop(); };
-            Controls.Add(resetAll);
+            resetAllButton.Click += delegate { ResetWorkshop(); };
+            Controls.Add(resetAllButton);
 
             openLutGallery = new ThemeButton();
             openLutGallery.Text = S("打开 LUT 图库…", "Open LUT Gallery…");
@@ -864,6 +864,7 @@ namespace FilmGrainStudioPreview
         {
             if(gradePanel!=null)gradePanel.Visible=false;
             if(stylePanel!=null)stylePanel.Visible=false;
+            LayoutGradeFooter(false);
             if(styleTabButton!=null)styleTabButton.Text=S("风格迁移","Style Transfer");
             foreach(Control control in colorPageControls)control.Visible=!showFilm;
             if(filmPanel!=null)filmPanel.Visible=showFilm;

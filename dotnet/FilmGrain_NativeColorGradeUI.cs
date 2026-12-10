@@ -15,6 +15,10 @@ namespace FilmGrainStudioPreview
         private Panel gradePanel;
         private Label referenceLabel;
         private Button matchButton, clearReferenceButton;
+        private const int GradeButtonWidth = 103, GradeButtonGap = 6, GradeButtonHeight = 30;
+        private const int GradeButtonLeft = 4, GradeFirstRow = 397, GradeSecondRow = 432, GradeThirdRow = 467;
+        private static int GradeButtonX(int column) { return GradeButtonLeft + column * (GradeButtonWidth + GradeButtonGap); }
+        private const int GradePairWidth = 2 * GradeButtonWidth + GradeButtonGap;
         private Panel stylePanel;
         private Button styleTabButton, clearStyleReferenceButton;
         private Label styleReferenceLabel;
@@ -36,7 +40,7 @@ namespace FilmGrainStudioPreview
 
         private void BuildGradePanel(Control parent)
         {
-            gradePanel = new Panel { Location = new Point(6,19), Size = new Size(440,477) };
+            gradePanel = new Panel { Location = new Point(6,19), Size = new Size(440,503) };
             parent.Controls.Add(gradePanel);
             gradePanel.Controls.Add(new ThemeLabel { Text=S("光线","Light"), Location=new Point(4,0), Size=new Size(245,17) });
             gradePanel.Controls.Add(new ThemeLabel { Text=S("色彩","Color"), Location=new Point(4,214), Size=new Size(245,17) });
@@ -47,18 +51,18 @@ namespace FilmGrainStudioPreview
 
             referenceLabel = new ThemeLabel {Location=new Point(4,374),Size=new Size(425,21),AutoEllipsis=true};
             gradePanel.Controls.Add(referenceLabel);
-            AddGradeButton(S("参考图片…","Reference…"),4,397,104,ChooseGradeReference);
-            matchButton=AddGradeButton("",209,397,200,EditMatchStrength);
-            clearReferenceButton=AddGradeButton(S("清空","Clear"),116,397,85,delegate
+            AddGradeButton(S("参考图片…","Reference…"),GradeButtonX(0),GradeFirstRow,GradeButtonWidth,ChooseGradeReference);
+            matchButton=AddGradeButton("",GradeButtonX(2),GradeFirstRow,GradePairWidth,EditMatchStrength);
+            clearReferenceButton=AddGradeButton(S("清空","Clear"),GradeButtonX(1),GradeFirstRow,GradeButtonWidth,delegate
             {
                 if(matchCancellation!=null)matchCancellation.Cancel();
                 referenceImage=null;
                 UpdateReferenceUi();
             });
-            AddGradeButton(S("重置","Reset"),4,432,92,delegate { ResetColorControls(); RequestRender(true); });
-            AddGradeButton(S("导出 LUT…","Export LUT…"),104,432,100,delegate { SaveGradeCube(33); });
-            AddGradeButton(S("导入 .cube…","Import .cube…"),212,432,94,ImportGradeCube);
-            AddGradeButton(S("旧版色彩纠正","Legacy correction"),314,432,120,delegate {SwitchAdjustmentPage(false);});
+            AddGradeButton(S("导出 LUT…","Export LUT…"),GradeButtonX(0),GradeSecondRow,GradeButtonWidth,delegate { SaveGradeCube(33); });
+            AddGradeButton(S("重置","Reset"),GradeButtonX(1),GradeSecondRow,GradeButtonWidth,delegate { ResetColorControls(); RequestRender(true); });
+            AddGradeButton(S("导入 .cube…","Import .cube…"),GradeButtonX(2),GradeSecondRow,GradeButtonWidth,ImportGradeCube);
+            AddGradeButton(S("旧版色彩纠正","Legacy correction"),GradeButtonX(2),GradeThirdRow,GradePairWidth,delegate {SwitchAdjustmentPage(false);});
             FormClosed+=delegate {gradeTips.Dispose();};
             BuildStylePanel(parent);
             UpdateReferenceUi();
@@ -66,7 +70,7 @@ namespace FilmGrainStudioPreview
 
         private Button AddGradeButton(string caption,int x,int y,int width,Action action,Control panel=null)
         {
-            var button=new ThemeButton {Text=caption,Location=new Point(x,y),Size=new Size(width,30)};
+            var button=new ThemeButton {Text=caption,Location=new Point(x,y),Size=new Size(width,GradeButtonHeight)};
             if(action!=null)button.Click+=delegate {action();};
             (panel ?? gradePanel).Controls.Add(button);
             return button;
@@ -74,7 +78,7 @@ namespace FilmGrainStudioPreview
 
         private void BuildStylePanel(Control parent)
         {
-            stylePanel = new Panel { Location = gradePanel.Location, Size = gradePanel.Size, Visible = false };
+            stylePanel = new Panel { Location = gradePanel.Location, Size = new Size(440,477), Visible = false };
             parent.Controls.Add(stylePanel);
             styleReferenceLabel = new ThemeLabel { Location = new Point(4,8), Size = new Size(425,22), AutoEllipsis = true };
             stylePanel.Controls.Add(styleReferenceLabel);
@@ -217,7 +221,28 @@ namespace FilmGrainStudioPreview
             SwitchAdjustmentPage(false);
             foreach(Control control in colorPageControls)control.Visible=false;
             gradePanel.Visible=true;
+            LayoutGradeFooter(true);
             adjustmentGroup.Text=S("12 参数调色","12-parameter color grade");
+        }
+
+        // Keep the existing shared button instances and their event handlers.
+        private void LayoutGradeFooter(bool grade)
+        {
+            if (adjustmentGroup == null || originalButton == null || resetAllButton == null) return;
+            adjustmentGroup.Height = grade ? 528 : 503;
+            Control host = grade ? (Control)gradePanel : this;
+            if (originalButton.Parent != host) host.Controls.Add(originalButton);
+            if (resetAllButton.Parent != host) host.Controls.Add(resetAllButton);
+            if (grade)
+            {
+                originalButton.SetBounds(GradeButtonX(0),GradeThirdRow,GradePairWidth,GradeButtonHeight);
+                resetAllButton.SetBounds(GradeButtonX(3),GradeSecondRow,GradeButtonWidth,GradeButtonHeight);
+            }
+            else
+            {
+                originalButton.SetBounds(adjustmentGroup.Left+(adjustmentGroup.Width-300)/2,adjustmentGroup.Bottom+8,190,32);
+                resetAllButton.SetBounds(originalButton.Right+8,originalButton.Top,102,32);
+            }
         }
 
         private void UpdateReferenceUi()
