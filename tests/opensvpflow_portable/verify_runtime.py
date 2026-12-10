@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 REPO = Path(__file__).resolve().parents[2]
@@ -71,6 +72,8 @@ def verify(runtime):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime", type=Path, required=True)
     verify(parser.parse_args().runtime.resolve())
