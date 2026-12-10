@@ -1,3 +1,0 @@
-# Windows x64, CPython 3.14 (non-free-threaded); official PyPI wheel hashes.
-vapoursynth==82 --hash=sha256:dbde9930d4e85de4eb220e05a0314edb7469b9016c5c58a279844b90da4a32b1
-vapoursynth-bestsource==21.0 --hash=sha256:f1003f5e610acc80ae1bd23752ba182455f807922c83db9958a299991f272ea4

@@ -174,8 +174,8 @@ namespace FilmGrainStudioPreview
         internal static string NativeKey(HardwareCapabilityRequest r)
         {
             var b = new StringBuilder(NativeBaseKey(r));
-            foreach (string p in OpenSvpRuntimeCore.StampPaths(Path.Combine(r.AppRoot, "_OpenSVPFlow")))
-                b.Append('|').Append(ToolStamp(p));
+            foreach (string p in new string[] {".venv/Scripts/vspipe.exe", "Plugins/svpflow1_vs.dll", "Plugins/svpflow2_vs.dll", "Check_OpenSVPFlow.vpy", ".venv/pyvenv.cfg", "_UserConfig/vapoursynth/vapoursynth.toml"})
+                b.Append('|').Append(ToolStamp(Path.Combine(r.AppRoot, "_OpenSVPFlow", p)));
             return b.ToString();
         }
         internal static string FrucKey(HardwareCapabilityRequest r)
@@ -537,7 +537,6 @@ namespace FilmGrainStudioPreview
                 process.StartInfo = new ProcessStartInfo { FileName=tool, Arguments=args, WorkingDirectory=Path.GetDirectoryName(tool),
                     UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, RedirectStandardError=true };
                 if (!string.IsNullOrEmpty(appData)) process.StartInfo.EnvironmentVariables["APPDATA"] = appData;
-                OpenSvpRuntimeCore.ConfigureProcess(process.StartInfo);
                 DataReceivedEventHandler capture = delegate(object sender, DataReceivedEventArgs e) {
                     if (e.Data != null) lock(textLock) { if (text.Length < 64000) text.AppendLine(e.Data); }
                 };
@@ -1102,11 +1101,11 @@ namespace FilmGrainStudioPreview
         private Dictionary<string,object> Svp(string root)
         {
             var caps=Map("runtimeReady",false,"cpu",false,"gpu",false,"gpuReason","");
-            string pipe=OpenSvpRuntimeCore.Pipe(root),check=Path.Combine(root,"Check_OpenSVPFlow.vpy"),plugins=Path.Combine(root,"Plugins");
+            string pipe=Path.Combine(root,".venv","Scripts","vspipe.exe"),check=Path.Combine(root,"Check_OpenSVPFlow.vpy"),plugins=Path.Combine(root,"Plugins");
             foreach (string dependency in new[] { pipe, check, Path.Combine(plugins,"svpflow1_vs.dll"), Path.Combine(plugins,"svpflow2_vs.dll") })
                 if (!File.Exists(dependency)) { caps["gpuReason"] = "Missing: " + dependency; return caps; }
-            caps["runtimeReady"]=true;
-            string appData=OpenSvpRuntimeCore.LegacyAppData(root);
+            caps["runtimeReady"]=true;string config=Path.Combine(root,"_UserConfig");
+            string appData=File.Exists(Path.Combine(config,"vapoursynth","vapoursynth.toml"))?config:null;
             // Match the successful installer smoke test: vspipe uses "--" as its
             // output-discard sentinel, not the FFmpeg "NUL" sink.
             caps["cpu"]=Run(pipe,new string[]{"--arg","plugin_dir="+plugins,"--arg","gpu=0","--arg","algo=13","--start","0","--end","0",check,"--"},appData).Success;
@@ -1150,7 +1149,7 @@ namespace FilmGrainStudioPreview
         {
             var signature=new StringBuilder("schema=10|Native.NET.Q7H4NV|gpu=0|cuda=0|vulkan-selected-gpu-v1|no-x264-startup-probes-v1|").Append(HardwareCapabilityCore.ToolBundleStamp(request.FfmpegPath)).Append('|').Append(version)
                 .Append('|').Append(gpuIdentity).Append('|').Append(Tag(request.Grav1synthPath)).Append('|').Append(gravVersion).Append('|').Append(HardwareCapabilityCore.NativeProbeContract);
-            foreach(string path in OpenSvpRuntimeCore.StampPaths(Path.Combine(request.AppRoot,"_OpenSVPFlow")))signature.Append('|').Append(Tag(path));
+            foreach(string rel in new string[]{".venv/Scripts/vspipe.exe","Plugins/svpflow1_vs.dll","Plugins/svpflow2_vs.dll","Check_OpenSVPFlow.vpy",".venv/pyvenv.cfg","_UserConfig/vapoursynth/vapoursynth.toml"})signature.Append('|').Append(Tag(Path.Combine(request.AppRoot,"_OpenSVPFlow",rel)));
             return Hash(signature.ToString());
         }
         private HardwareCapabilitySnapshot Detect()

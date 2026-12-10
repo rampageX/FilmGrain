@@ -689,7 +689,6 @@ namespace FilmGrainStudioPreview
             try {using(var p=new System.Diagnostics.Process()){
                 p.StartInfo=new System.Diagnostics.ProcessStartInfo(tool,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Path.GetDirectoryName(tool)};
                 if(!string.IsNullOrEmpty(appdata))p.StartInfo.EnvironmentVariables["APPDATA"]=appdata;
-                OpenSvpRuntimeCore.ConfigureProcess(p.StartInfo);
                 var stdoutDone=new System.Threading.ManualResetEvent(false);var stderrDone=new System.Threading.ManualResetEvent(false);
                 System.Diagnostics.DataReceivedEventHandler receive=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){if(e.Data!=null)lock(gate){if(lines.Length<262144)lines.AppendLine(e.Data);}};
                 p.ErrorDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){if(e.Data==null)stderrDone.Set();else receive(sender,e);};
@@ -745,7 +744,7 @@ namespace FilmGrainStudioPreview
                     if(!decoded||detail.IndexOf("Format "+format+" chosen by get_format",StringComparison.OrdinalIgnoreCase)<0){ok=false;break;}
                 }
                 if(ok&&bestSource){string dir=Path.Combine(root,"_OpenSVPFlow");
-                    ok=Run(OpenSvpRuntimeCore.Pipe(dir),"--info --arg "+Quote("input="+sample)+" --arg "+Quote("plugin_dir="+Path.Combine(dir,"Plugins"))+" --arg hwd_probe=1 --arg hwdevice="+backend+" "+Quote(Path.Combine(dir,"FilmGrain_OpenSVPFlow.vpy"))+" -",OpenSvpRuntimeCore.LegacyAppData(dir),out detail);
+                    ok=Run(Path.Combine(dir,".venv","Scripts","vspipe.exe"),"--info --arg "+Quote("input="+sample)+" --arg "+Quote("plugin_dir="+Path.Combine(dir,"Plugins"))+" --arg hwd_probe=1 --arg hwdevice="+backend+" "+Quote(Path.Combine(dir,"FilmGrain_OpenSVPFlow.vpy"))+" -",File.Exists(Path.Combine(dir,"_UserConfig","vapoursynth","vapoursynth.toml"))?Path.Combine(dir,"_UserConfig"):"",out detail);
                     ok=ok&&detail.Contains("[HWD] effective=BestSource/"+backend);
                 }
                 if(ok){selected=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);selected["FG_HWD_BACKEND"]=backend;selected["FG_HWD_SOURCE"]=input;

@@ -258,7 +258,7 @@ GPU 预览窗口按视频帧、颗粒强度、LUT 强度排列滑杆；可输入
 
 ### OpenSVPFlow
 
-完整便携发行包自带 `_OpenSVPFlow/Runtime`，无需安装或初始化 Python/VapourSynth。启动按实际能力检测结果启用插帧，不按 GPU 型号硬编码。首次运行和高级设置提供离线校验，缺失或损坏请恢复完整包。
+在 .NET 首次运行设置中安装可选环境；私有 Python / VapourSynth 环境位于 `_OpenSVPFlow`。CPU 与 GPU/OpenCL 自检通过后才启用，不按 GPU 型号硬编码。
 
 高级 → 插帧提供 SmoothFps Algo、Analyse Profile、Artifact Mask Area 等设置。当前推荐基线为 Algo 13、pel=1 / gpu=1 / full=true、EncodeGUI-inspired Analyse 与 cover=80 / area=100 / area_sharp=1.2。平滑使用 scene.mode=0，平衡使用 scene.mode=3。
 
@@ -266,7 +266,7 @@ OpenSVPFlow 普通 SDR 路线仍使用 YUV420P8。逐行 HDR 需转 SDR 时，�
 
 HEVC/x264/H.264 NVENC 已覆盖路线使用 VSPipe Y4M → FFmpeg 管道，AV1 使用共享 FFV1 无损预处理；不能笼统声称全部路线都没有中间视频。逐行 SDR x264 TS/M2TS/MTS 直接读取原媒体，每遍准备公共起点与视频相对延迟，不要求先手工 remux。
 
-高级 → 插帧的「检查更新」仅在线更新配对的 OpenSVPFlow DLL，不更新便携 Python、VapourSynth 或 BestSource，也不调用 pip。候选 DLL 下载后校验 ZIP、暂存运行 SDR CPU/GPU 与 HDR CPU10/GPU16 自检，再备份替换并复检；失败或取消恢复原 DLL 和版本记录。成功后自动刷新 SVP 能力，无需重启 FGS。更新前关闭其它占用插件的进程。「校验运行环境」离线检查 Runtime 文件 SHA256 和四种探测路线。旧 .venv 模式仍可维护原环境。完整操作见 [_OpenSVPFlow/UPGRADE_GUIDE.md](../_OpenSVPFlow/UPGRADE_GUIDE.md)。
+高级 → 插帧提供原生“更新 OpenSVPFlow 插件”：先原地升级私有 VapourSynth R82 / BestSource 21.0，再下载 / ZIP 校验、暂存 CPU/GPU/HDR10 自检、备份、替换和安装位置复检，插件替换失败或取消会尝试恢复原 DLL 与版本记录（pip 环境升级不回滚）。成功后重启 FGS 并重检测硬件；更新前关闭其他占用插件的进程。随包插件作为本次测试基线，私有环境、缓存与插件备份属于本机运行状态。完整操作、版本校验和回退见 [_OpenSVPFlow/UPGRADE_GUIDE.md](../_OpenSVPFlow/UPGRADE_GUIDE.md)。
 
 #### 高级参数
 
@@ -311,7 +311,7 @@ HDR10 渲染选 CPU10 时，完整和快捷高级设置均自动取消并禁用�
 | 保护静止文字 / Logo（Still） | 关闭；limit 4.5、edge 5、tolerance 30 | GPU 静止遮罩，减少固定文字与 Logo 拖影 |
 | 剥离 HUD 后重合成（Peel） | 关闭；limit 6 | GPU HUD 剥离再合成 |
 
-所有新选项默认关闭，保留既有插帧参数。dedup 不重建逐帧时间戳，不是 VFR 或音画同步修复；也不能处理任意连续重复帧。普通 SDR 仍为 YUV420P8/SmoothFps；逐行 HDR10 与符合条件的 HLG 可选 CPU10/GPU16 高位深路径，其它 HDR、隔行旁路及 FRUC 仍按实际能力处理。便携 Runtime 固定为 R82 / BestSource 21.0。高级设置提供插件检查更新与离线环境校验；不再重建虚拟环境。旧 .venv 兼容模式保留原维护入口。
+所有新选项默认关闭，保留既有插帧参数。dedup 不重建逐帧时间戳，不是 VFR 或音画同步修复；也不能处理任意连续重复帧。普通 SDR 仍为 YUV420P8/SmoothFps；逐行 HDR10 与符合条件的 HLG 可选 CPU10/GPU16 高位深路径，其它 HDR、隔行旁路及 FRUC 仍按实际能力处理。FGS 私有 VapourSynth 环境首次安装即为 R82 / BestSource 21.0；高级设置与 OpenSVPFlow 快捷设置都可检查更新，显示本地和远程版本并在确认后更新。选择「重建运行环境」可用 FGS 独立 Python 重新创建虚拟环境和私有配置，失败时恢复先前备份。
 
 v5.0.96 携带已验证 HDR 插帧修复的 `nightly-20261123-badc0debd33f` 两只插件 DLL，实际 SHA-256 见 [_OpenSVPFlow/Plugins/BUNDLED_DLL_SHA256.txt](../_OpenSVPFlow/Plugins/BUNDLED_DLL_SHA256.txt)。原配套插件已取消对固定 DLL 哈希的运行门槛；后续如再次在线更新，必须成对更新并通过 CPU/GPU/HDR 自检，不保证新构建在所有素材上与本次测试配对表现相同。
 

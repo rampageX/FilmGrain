@@ -819,14 +819,13 @@ namespace FilmGrainStudioPreview
                         return NativeLibraryTools.RunProcessEnvironment(exe, args, cwd, childEnv, rebuild ? 1200000 : 120000, ct, write);
                     });
 
-            bool legacyRuntime=OpenSvpRuntimeCore.UsesLegacyMaintenance(Path.Combine(appRoot,"_OpenSVPFlow"));
-            string title = "OpenSVPFlow · " + (rebuild ? (legacyRuntime ? UiText("重建运行环境", "Rebuild runtime") : UiText("校验运行环境", "Verify runtime")) : UiText("检查更新", "Check for updates"));
+            string title = "OpenSVPFlow · " + (rebuild ? UiText("重建运行环境", "Rebuild runtime") : UiText("检查更新", "Check for updates"));
             Dictionary<string,object> release = null;
             string local = "", remote = "";
             if (rebuild) {
-                if (legacyRuntime && FgsMessageBox.Show(owner,
-                    UiText("使用 FGS 自带的独立 Python 重建旧版虚拟环境和私有配置。现有环境会先备份。继续？",
-                           "Recreate the legacy virtual environment and private configuration using the standalone FGS Python. The current runtime will be backed up. Continue?"),
+                if (FgsMessageBox.Show(owner,
+                    UiText("使用 FGS 自带的独立 Python 重建虚拟环境和私有配置。现有环境会先备份。继续？",
+                           "Recreate the virtual environment and private configuration using the standalone FGS Python. The current runtime will be backed up. Continue?"),
                     title, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2,
                     UiText("重建", "Rebuild")) != DialogResult.OK) return;
             } else {
@@ -859,7 +858,7 @@ namespace FilmGrainStudioPreview
             if (result.Success > 0 && !result.Cancelled && result.Failed == 0) {
                 BeginSvpRefresh(true);
                 FgsMessageBox.Show(owner, rebuild
-                    ? (legacyRuntime ? UiText("旧版运行环境重建并通过自检，已安排刷新 SVP 能力。", "The rebuilt legacy runtime passed verification. An SVP capability refresh is queued.") : UiText("便携运行环境离线校验通过，已安排刷新 SVP 能力。", "The portable runtime passed offline verification. An SVP capability refresh is queued."))
+                    ? UiText("运行环境重建并通过自检，已安排刷新 SVP 能力。", "The rebuilt runtime passed verification. An SVP capability refresh is queued.")
                     : UiText("插件更新并通过自检，已安排刷新 SVP 能力。", "The updated plugins passed verification. An SVP capability refresh is queued."), title);
             }
         }
@@ -1048,7 +1047,7 @@ namespace FilmGrainStudioPreview
                     choice.FormattingEnabled=true;
                 }
                 Button updateSvp = new ThemeButton { Text = UiText("检查更新", "Check for updates"), Location = new Point(22, 466), Size = new Size(150, 30) };
-                Button rebuildSvp = new ThemeButton { Text = OpenSvpRuntimeCore.UsesLegacyMaintenance(Path.Combine(appRoot,"_OpenSVPFlow")) ? UiText("重建运行环境", "Rebuild runtime") : UiText("校验运行环境", "Verify runtime"), Location = new Point(188, 466), Size = new Size(150, 30) };
+                Button rebuildSvp = new ThemeButton { Text = UiText("重建运行环境", "Rebuild runtime"), Location = new Point(188, 466), Size = new Size(150, 30) };
                 updateSvp.Click += delegate { StartNativeSvpMaintenance(dlg, false); };
                 rebuildSvp.Click += delegate { StartNativeSvpMaintenance(dlg, true); };
                 dlg.Controls.Add(updateSvp);

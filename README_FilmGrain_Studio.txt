@@ -94,7 +94,7 @@ AV1 不重编码仅对当前已确认 AV1 的单选文件提供；不适用于 H
 
 混合显卡：所有主动创建的 Vulkan 处理设备统一跟随已检测的 NVIDIA 显卡名称，不假定设备0就是独显；任务日志记录请求设备，不增加重复硬件检测。
 
-插帧高级设置：左列为 OpenSVPFlow 参数，右列分组显示 FRUC Vulkan 与 NVEncC AI；悬停控件或标题查看说明与限制。完整便携包内置 OpenSVPFlow Runtime，无需安装或初始化；校验运行环境为离线操作，检查更新仅更新成对 SVP 插件，成功后自动刷新能力。
+插帧高级设置：左列为 OpenSVPFlow 参数，右列分组显示 FRUC Vulkan 与 NVEncC AI；悬停控件或标题查看说明与限制。
 
 HDR 与插帧快捷设置：快捷按钮仅打开当前功能的小窗；OpenSVPFlow 与 EchoFG 分别使用独立参数，FRUC Vulkan 与 NVEncC AI 分别设置，NVEncC FRUC 无独立高级参数。确定、取消及恢复默认仅作用于当前功能；完整高级设置仍保留。
 

@@ -200,7 +200,6 @@ $ReleaseSourceItems = @(
     '.github/release/version.txt',
     '.github/release/RELEASE_NOTES.md',
     '.github/release/build_release.ps1',
-    '.github/release/split_svp_source.ps1',
     '.github/release/sync_native_version.ps1',
     '.github/release/release_core.bat',
     '.github/release/release_layout.ps1',
@@ -245,8 +244,6 @@ $RetiredSourceFiles = @(
     'dotnet/Setup_Dependencies.ps1'
 )
 $ExcludedSourcePaths = @(
-    '_OpenSVPFlow/Runtime',
-    '_OpenSVPFlow/_RuntimeBackup',
     '_GrainWorkshop',
     'Verify_Preprocessing_K7M4VX',
     'Tests_LutGallery_M8Q4VP',
@@ -300,7 +297,6 @@ $ExcludedSourcePaths = @(
     'FilmGrain_Studio.exe'
 )
 $ExcludedPackagePaths = @(
-    '_OpenSVPFlow/_RuntimeBackup',
     'Verify_Preprocessing_K7M4VX',
     'Tests_LutGallery_M8Q4VP',
     'Tests_LutGallery_C6R9WN',
@@ -708,7 +704,6 @@ function Test-ExcludedSourcePath {
     param([string]$RelativePath)
     $n = $RelativePath.Replace('\', '/').Trim('/')
     if ($n -match '^(Results_GrainCache_G7M4VN_|Results_NoGrainCache_R8M4VN_|Results_GrainPreview_K6N9VX_)[^/]*(/|$)') { return $true }
-    if ($n -match '^_OpenSVPFlow/\.svp-build-[^/]*(/|$)') { return $true }
     if ($n -match '(^|/)Presets/User(?:\.seed\.[^/]+)?(/|$)') { return $true }
     if ($n -match '(^|/)UserPresets(?:\.seed\.[^/]+)?(/|$)') { return $true }
     if ($n.StartsWith('Presets/', [StringComparison]::OrdinalIgnoreCase) -and $RequiredPackageFiles -notcontains $n) { return $true }

@@ -17,7 +17,7 @@ Legacy 为历史归档，不作为当前应用入口。运行资源保持原位�
 构建后根 EXE 与 dotnet\build\FilmGrain_Studio_NET_Preview.exe 必须一致，Stable 只附带根 EXE。
 正式发布：release.bat --dry-run <版本号>，通过后由维护者执行 release.bat <版本号>。
 正式 release.bat 调用统一构建核心，在当前开发目录生成 Stable、Source 及各自 SHA256，再原子推送源码分支与 Tag。
-Windows runner 重新构建并验证 Stable 与 Source；Release 页面长期保留 Stable、独立第三方完整对应源码 ZIP 和 GitHub 自动生成的两个源码下载。Release_and_Source 整合包临时保留到用户确认下载，不单独上传 Source 或 .sha256；Source 仍保留在工作流 Artifact 中。
+Windows runner 重新构建并验证 Stable 与 Source；Release 页面长期仅保留 Stable 和 GitHub 自动生成的两个源码下载。Release_and_Source 整合包临时保留到用户确认下载，不单独上传 Source 或 .sha256；Source 仍保留在工作流 Artifact 中。
 仓库同步保留完整项目，运行包精简不用于删除仓库源码。
 准备包或 Dry Run 成功不代表正式发布；提交、Tag 和远程发布由维护者执行。
 

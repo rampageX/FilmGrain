@@ -11,10 +11,7 @@ param(
     [string]$OutputDirectory = '',
 
     [Parameter()]
-    [switch]$ValidateOnly,
-
-    [Parameter()]
-    [switch]$PortableSvpAudit
+    [switch]$ValidateOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -638,12 +635,6 @@ function Test-ZipContent {
             }) -join '; '
             throw ('Runtime ZIP does not match the runtime stage. ' + $details)
         }
-        # The final ZIP must contain the private runtime and app-local CRT.
-        $svpPrefix = '_OpenSVPFlow/Runtime/'
-        foreach ($required in @('runtime.json','python.exe','python3.dll','python314._pth','python314.zip','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll','Lib/site-packages/vapoursynth/vspipe.exe','Lib/site-packages/vapoursynth/vsscript.dll','Lib/site-packages/vapoursynth/msvcp140.dll','Lib/site-packages/vapoursynth/vcruntime140.dll','Lib/site-packages/vapoursynth/vcruntime140_1.dll')) {
-            if ($entries -notcontains ($svpPrefix + $required)) { throw ('Portable SVP ZIP missing: ' + $required) }
-        }
-        if (@($entries | Where-Object { $_ -match '^_OpenSVPFlow/(\.venv|_UserConfig|_PluginBackup|_RuntimeBackup)/' }).Count) { throw 'Local SVP environment leaked into package.' }
         # The source-stage audit does not cover the smaller runtime ZIP.
         # These FilmLut assets are needed by the classic-film preview and encoder.
         $filmLutFiles = @($RequiredPackageFiles | ForEach-Object { $_.Replace('\', '/') } |
@@ -735,8 +726,6 @@ if ($ValidateOnly) {
     exit 0
 }
 
-if (-not $PortableSvpAudit -and (-not $env:FGS_SVP_REBUILT_RUNTIME -or -not $env:FGS_SVP_CORRESPONDING_SOURCE)) { throw 'Formal release requires the verified rebuilt SVP Runtime and corresponding source bundle.' }
-
 $trackedSource = @(Get-ReleaseTrackedPaths -Root $RepositoryRoot)
 $badSource = @($trackedSource | Where-Object { Test-ForbiddenTrackedSourcePath $_ })
 if ($badSource.Count) { throw ('Local-only files tracked in release source: ' + ($badSource -join ', ')) }
@@ -754,7 +743,6 @@ $zipPath = Join-Path $OutputDirectory ($name + '.zip')
 $shaPath = $zipPath + '.sha256'
 $sourceZipPath = Join-Path $OutputDirectory ("FilmGrain_Studio_v${Version}_Source.zip")
 $sourceShaPath = $sourceZipPath + '.sha256'
-$svpSourceZipPath = Join-Path $OutputDirectory ("FilmGrain_Studio_v${Version}_ThirdParty_CorrespondingSource.zip")
 $sourceZipPending = Join-Path $env:TEMP ('FGS_SourceOutput_' + [guid]::NewGuid().ToString('N') + '.zip')
 $sourceCommit = (& git -C $RepositoryRoot rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[0-9a-f]{40,64}$') { throw 'Could not identify source HEAD.' }
@@ -786,24 +774,8 @@ try {
     Build-GpuAdvancedPreview -StageRoot $stageRoot
     Install-GrainWorkshopRuntime -SourceRoot $RepositoryRoot -StageRoot $stageRoot
     & (Join-Path $stageRoot 'experiments\EchoFG\Build_Runtime.ps1') -DestinationRoot (Join-Path $stageRoot '_EchoFG')
-    if ($env:FGS_SVP_REBUILT_RUNTIME -or $env:FGS_SVP_CORRESPONDING_SOURCE) {
-        if (-not $env:FGS_SVP_REBUILT_RUNTIME -or -not $env:FGS_SVP_CORRESPONDING_SOURCE) { throw 'Both rebuilt Runtime and source bundle are required.' }
-        $svpRoot = Join-Path $stageRoot '_OpenSVPFlow'
-        Assert-File -Root $env:FGS_SVP_REBUILT_RUNTIME -RelativePath 'runtime.json'
-        Assert-File -Root $env:FGS_SVP_CORRESPONDING_SOURCE -RelativePath 'correspondence.json'
-        Copy-Item -LiteralPath $env:FGS_SVP_REBUILT_RUNTIME -Destination (Join-Path $svpRoot 'Runtime') -Recurse
-        Copy-Item -LiteralPath $env:FGS_SVP_CORRESPONDING_SOURCE -Destination (Join-Path $svpRoot 'CorrespondingSource') -Recurse
-    } else {
-        & (Join-Path $stageRoot '_OpenSVPFlow\Prepare_Runtime.ps1') -UseBuildMachineCrt
-        if (-not $?) { throw 'Portable OpenSVPFlow runtime build failed.' }
-    }
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
-    if (-not $PortableSvpAudit) {
-        & (Join-Path $PSScriptRoot 'split_svp_source.ps1') -RuntimeRoot $runtimeRoot -Destination $svpSourceZipPath -Version $Version
-        $script:RuntimeExpectedEntries = @(Get-RuntimeRelativeFiles -Directory $runtimeRoot | Sort-Object)
-        if (@($script:RuntimeExpectedEntries | Where-Object { $_ -like '_OpenSVPFlow/CorrespondingSource/*' }).Count) { throw 'Corresponding source leaked into Stable.' }
-    }
 
     if (Test-Path -LiteralPath $zipPath) {
         Remove-Item -LiteralPath $zipPath -Force

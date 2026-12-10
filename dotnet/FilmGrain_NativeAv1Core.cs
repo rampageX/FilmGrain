@@ -659,7 +659,7 @@ namespace FilmGrainStudioPreview
             if(plateGrain)request.InputFiles.Add(plateInput);
             if (needsHdrWorkfile) request.InputFiles.Add(hdrWorkfile);
             request.Environment = new Dictionary<string, string>(state, StringComparer.OrdinalIgnoreCase);
-            if (svp && !EchoBackendCore.Enabled(state) && OpenSvpRuntimeCore.LegacyAppData(Path.Combine(appRoot, "_OpenSVPFlow")) != null)
+            if (svp && !EchoBackendCore.Enabled(state) && File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig", "vapoursynth", "vapoursynth.toml")))
                 request.Environment["APPDATA"] = Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig");
             request.DirectProcess = true;
             request.OutputFiles = new List<string> { output };
@@ -744,7 +744,7 @@ namespace FilmGrainStudioPreview
                 // intermediate encode/decode. IVF, grain synthesis and mux are unchanged.
                 var stage=directStages[preStages];
                 string svpDir=Path.Combine(appRoot,"_OpenSVPFlow");
-                SharedSvpCore.AttachProducer(stage,OpenSvpRuntimeCore.Pipe(svpDir),
+                SharedSvpCore.AttachProducer(stage,Path.Combine(svpDir,".venv","Scripts","vspipe.exe"),
                     Path.Combine(svpDir,"FilmGrain_OpenSVPFlow.vpy"),Path.Combine(svpDir,"Plugins"),frucInput,state,fpsText);
                 if (streamSdrSvp)
                 {

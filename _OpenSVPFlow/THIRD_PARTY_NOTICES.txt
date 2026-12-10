@@ -7,22 +7,10 @@ open-svpflow
 
 VapourSynth
 - Project: https://github.com/vapoursynth/vapoursynth
-- Pinned version: 82
+- Pinned version: 79
 - License: LGPL-2.1-or-later
 
 BestSource
 - Project: https://github.com/vapoursynth/bestsource
 - Pinned version: 21.0
-- BestSource own code: MIT
-- Reconstructed Windows builds link FFmpeg n9.0 with GPL and version3 enabled.
-- See CorrespondingSource for exact source, build materials and dependency notices when included.
-
-Microsoft Visual C++ v14 Runtime (x64)
-- Files: msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll.
-- These unmodified app-local Microsoft binaries are not covered by FGS's MIT license.
-- Developer redistribution is subject to the applicable Visual Studio license and REDIST list:
-  https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
-- End-user use is subject to Microsoft's separate runtime license. Read it before use;
-  using the Microsoft runtime constitutes acceptance of its terms:
-  https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/
-- The runtime is provided as part of FGS, not as a stand-alone Microsoft product.
+- License: MIT
