@@ -24,11 +24,13 @@ namespace FilmGrainStudioPreview
         }
         internal LibraryToolResult Install(string tool, bool rebuildSvp = false)
         {
+            if(tool=="OpenSVPFlow" && !OpenSvpRuntimeCore.UsesLegacyMaintenance(Path.Combine(root,"_OpenSVPFlow"))) {
+                VerifyPortableSvp();return new LibraryToolResult{Success=1};
+            }
             Directory.CreateDirectory(stage);
             try {
                 switch(tool){case "FFmpeg":InstallFfmpeg();break;case "Grav1synth":InstallGrav();break;case "Python":InstallPython();break;case "OpenSVPFlow":
-                    if(!OpenSvpRuntimeCore.UsesLegacyMaintenance(Path.Combine(root,"_OpenSVPFlow"))) VerifyPortableSvp();
-                    else if(rebuildSvp)RebuildSvp();else InstallSvp();break;default:throw new InvalidDataException("未知组件："+tool);}
+                    if(rebuildSvp)RebuildSvp();else InstallSvp();break;default:throw new InvalidDataException("未知组件："+tool);}
                 log("安装与验证完成："+tool);return new LibraryToolResult{Success=1};
             }finally{try{Directory.Delete(stage,true);}catch{log("安装临时目录未能清理："+stage);}}
         }

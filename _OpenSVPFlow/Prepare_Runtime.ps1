@@ -1,8 +1,29 @@
 ﻿param(
     [string]$Output = (Join-Path $PSScriptRoot 'Runtime'),
-    [string]$CrtDir = ''
+    [string]$CrtDir = '',
+    [switch]$UseBuildMachineCrt
 )
 $ErrorActionPreference = 'Stop'
+if ($UseBuildMachineCrt) {
+    if ($CrtDir) { throw 'Specify either CrtDir or UseBuildMachineCrt, not both.' }
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $vs = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+    if (-not $vs) { throw 'Visual Studio C++ REDIST source not found.' }
+    $redist = Join-Path $vs 'VC\Redist\MSVC'
+    $candidates = @(Get-ChildItem -LiteralPath $redist -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending)
+    foreach ($version in $candidates) {
+        foreach ($edition in @('Microsoft.VC143.CRT','Microsoft.VC145.CRT')) {
+            $candidate = Join-Path $version.FullName ('x64\' + $edition)
+            if (Test-Path -LiteralPath (Join-Path $candidate 'msvcp140.dll') -PathType Leaf) { $CrtDir = $candidate; break }
+        }
+        if ($CrtDir) { break }
+    }
+    if (-not $CrtDir) { throw 'Official x64 CRT REDIST directory not found.' }
+    foreach ($name in @('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll')) {
+        $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $CrtDir $name)
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw ('Unverified CRT: ' + $name) }
+    }
+}
 if (Test-Path -LiteralPath $Output) { throw 'Runtime already exists. Preserve it and use a fresh test copy.' }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('FGS-SVP-bootstrap-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)

@@ -12,7 +12,8 @@ import tempfile
 REPO = Path(__file__).resolve().parents[2]
 
 
-def verify(runtime):
+def verify(runtime, svp_root=None):
+    svp_root = svp_root or REPO / "_OpenSVPFlow"
     manifest = json.loads((runtime / "runtime.json").read_text(encoding="utf-8"))
     for rel, expected in manifest["files"].items():
         with (runtime / rel).open("rb") as stream:
@@ -59,8 +60,8 @@ def verify(runtime):
                           "assert clip.width == 64 and clip.height == 64\n"
                           "clip.set_output()\n", encoding="utf-8")
         run(pipe, "--arg", "source=" + str(media), "--start", "0", "--end", "1", script, "--")
-        check = REPO / "_OpenSVPFlow" / "Check_OpenSVPFlow.vpy"
-        plugins = REPO / "_OpenSVPFlow" / "Plugins"
+        check = svp_root / "Check_OpenSVPFlow.vpy"
+        plugins = svp_root / "Plugins"
         for hdr in ("0", "1"):
             run(pipe, "--arg", "plugin_dir=" + str(plugins), "--arg", "gpu=0",
                 "--arg", "algo=13", "--arg", "hdr10_probe=" + hdr,
@@ -76,4 +77,6 @@ if __name__ == "__main__":
     sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime", type=Path, required=True)
-    verify(parser.parse_args().runtime.resolve())
+    parser.add_argument("--svp-root", type=Path)
+    args = parser.parse_args()
+    verify(args.runtime.resolve(), args.svp_root.resolve() if args.svp_root else None)

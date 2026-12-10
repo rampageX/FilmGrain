@@ -11,7 +11,10 @@ param(
     [string]$OutputDirectory = '',
 
     [Parameter()]
-    [switch]$ValidateOnly
+    [switch]$ValidateOnly,
+
+    [Parameter()]
+    [switch]$PortableSvpAudit
 )
 
 $ErrorActionPreference = 'Stop'
@@ -635,6 +638,12 @@ function Test-ZipContent {
             }) -join '; '
             throw ('Runtime ZIP does not match the runtime stage. ' + $details)
         }
+        # The final ZIP must contain the private runtime and app-local CRT.
+        $svpPrefix = '_OpenSVPFlow/Runtime/'
+        foreach ($required in @('runtime.json','python.exe','python3.dll','python314._pth','python314.zip','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll','Lib/site-packages/vapoursynth/vspipe.exe','Lib/site-packages/vapoursynth/vsscript.dll','Lib/site-packages/vapoursynth/msvcp140.dll','Lib/site-packages/vapoursynth/vcruntime140.dll','Lib/site-packages/vapoursynth/vcruntime140_1.dll')) {
+            if ($entries -notcontains ($svpPrefix + $required)) { throw ('Portable SVP ZIP missing: ' + $required) }
+        }
+        if (@($entries | Where-Object { $_ -match '^_OpenSVPFlow/(\.venv|_UserConfig|_PluginBackup|_RuntimeBackup)/' }).Count) { throw 'Local SVP environment leaked into package.' }
         # The source-stage audit does not cover the smaller runtime ZIP.
         # These FilmLut assets are needed by the classic-film preview and encoder.
         $filmLutFiles = @($RequiredPackageFiles | ForEach-Object { $_.Replace('\', '/') } |
@@ -726,6 +735,8 @@ if ($ValidateOnly) {
     exit 0
 }
 
+if (-not $PortableSvpAudit) { throw 'Portable SVP package is currently audit-only. Use -PortableSvpAudit for internal CI; do not publish its ZIP.' }
+
 $trackedSource = @(Get-ReleaseTrackedPaths -Root $RepositoryRoot)
 $badSource = @($trackedSource | Where-Object { Test-ForbiddenTrackedSourcePath $_ })
 if ($badSource.Count) { throw ('Local-only files tracked in release source: ' + ($badSource -join ', ')) }
@@ -774,6 +785,8 @@ try {
     Build-GpuAdvancedPreview -StageRoot $stageRoot
     Install-GrainWorkshopRuntime -SourceRoot $RepositoryRoot -StageRoot $stageRoot
     & (Join-Path $stageRoot 'experiments\EchoFG\Build_Runtime.ps1') -DestinationRoot (Join-Path $stageRoot '_EchoFG')
+    & (Join-Path $stageRoot '_OpenSVPFlow\Prepare_Runtime.ps1') -UseBuildMachineCrt
+    if (-not $?) { throw 'Portable OpenSVPFlow runtime build failed.' }
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
 

@@ -61,11 +61,15 @@ public static class PortableMaintenanceAudit
             string plugins=Path.Combine(svp,"Plugins");Directory.CreateDirectory(plugins);
             foreach(string name in new[]{"svpflow1_vs.dll","svpflow2_vs.dll"}) File.WriteAllText(Path.Combine(plugins,name),"placeholder");
             File.WriteAllText(Path.Combine(svp,"Check_OpenSVPFlow.vpy"),"placeholder");
+            InvokeInstall(type,core,false,true);
+            Require(runs==0&&downloads==0,"Missing production script accepted");
+            File.WriteAllText(Path.Combine(svp,"FilmGrain_OpenSVPFlow.vpy"),"placeholder");
             File.WriteAllText(Path.Combine(plugins,"open-svpflow-version.txt"),"old-test-tag");
             publishedPlugins=plugins;
             string manifest=Path.Combine(portable,"runtime.json"), originalHash=Hash(manifest);
             InvokeInstall(type,core,true,false);
             Require(runs==5&&downloads==0&&Hash(manifest)==originalHash,"Portable verification mutated runtime or skipped probes");
+            Require(!Directory.Exists(Path.Combine(temp,"_Dependencies")),"Offline verification created installation workspace");
             var release=new Dictionary<string,object>{
                 {"tag_name","new-test-tag"},
                 {"assets",new object[]{new Dictionary<string,object>{
