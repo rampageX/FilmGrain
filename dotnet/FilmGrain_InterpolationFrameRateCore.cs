@@ -1104,6 +1104,11 @@ namespace FilmGrainStudioPreview
             return Directory.Exists(runtime) || File.Exists(runtime);
         }
 
+        internal static bool UsesLegacyMaintenance(string svpRoot)
+        {
+            return !Portable(svpRoot) && Directory.Exists(Path.Combine(svpRoot, ".venv"));
+        }
+
         internal static string Pipe(string svpRoot)
         {
             return Portable(svpRoot)
