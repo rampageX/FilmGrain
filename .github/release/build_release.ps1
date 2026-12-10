@@ -735,7 +735,7 @@ if ($ValidateOnly) {
     exit 0
 }
 
-if (-not $PortableSvpAudit) { throw 'Portable SVP package is currently audit-only. Use -PortableSvpAudit for internal CI; do not publish its ZIP.' }
+if (-not $PortableSvpAudit -and (-not $env:FGS_SVP_REBUILT_RUNTIME -or -not $env:FGS_SVP_CORRESPONDING_SOURCE)) { throw 'Formal release requires the verified rebuilt SVP Runtime and corresponding source bundle.' }
 
 $trackedSource = @(Get-ReleaseTrackedPaths -Root $RepositoryRoot)
 $badSource = @($trackedSource | Where-Object { Test-ForbiddenTrackedSourcePath $_ })

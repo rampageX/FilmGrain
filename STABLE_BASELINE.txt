@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.17
+v5.2.18
 Supersedes:
-v5.2.16
+v5.2.17
 
 GitHub Release asset:
-FilmGrain_Studio_v5.2.17_Stable.zip
+FilmGrain_Studio_v5.2.18_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.2.17_Source.zip
+FilmGrain_Studio_v5.2.18_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -71,3 +71,5 @@ v5.2.15 accepted EchoFG EGM06 candidate: a4878d8584a63b72ae961896241fc4b913cef80
 v5.2.16 accepted K8M4 Workshop candidate dcc2949d1ea2c15e36bd21b9ef2fde3dc1279a36, Windows CI 48303960501 PASS, artifact 16283578542 SHA256 fa642275b7b9fdb3296d08e473728d071565138dc20c0b710551981a93309ff6. Both entry points passed UI and timestamp-based progress/workspace contracts. User observed actual 4K extraction at 28.5 fps and explicitly authorized release; full long-film completion and all three directory modes not independently user-tested. ETA is an estimate of streamed-input progress; drain/finalization remain indeterminate. Offline help is TODO only. No analyzer binary or encoding algorithm changes.
 
 v5.2.17 accepted modal minimize/restore fix 5075b63179092f746a10d164cc7dbe512ce21285 (Windows CI 48311027468 PASS) and unsaved extraction protection d2ad63d9d40bc4368ab23c3c7fa4ead3e8856a59 (Windows CI 48357417469 PASS). Both entry points passed modal and unsaved extraction contracts in the latter run. User confirmed both fixes on 2026-12-10. Resource and screenshot update 3044592073b52dbee07c44765180366388c14955 retained in master merge 91f0026ccba61da8bda451653ecf921c24931753. Formal rebuild from that merged source plus release metadata; no analyzer or encoding algorithm change.
+
+v5.2.18: portable OpenSVPFlow accepted T600 SDR/PQ/HLG, CPU10/GPU16 and relocation; same-build reconstructed R82 and BestSource R21, signed MSYS2 corresponding sources and complete internal ZIP verified by Windows CI 48542752140. User explicitly waived duplicate RTX 4080 testing. Formal release rebuild must repeat package correspondence and native dependency checks.

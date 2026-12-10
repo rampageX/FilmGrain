@@ -24,13 +24,146 @@ concurrency:
 
 jobs:
   release:
-    runs-on: windows-2022
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Locate reconstructed SVP baseline
+        id: svp_base
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.github/release/version.txt' -Raw).Trim()
+          if ($version -eq '5.2.18') {
+            'bootstrap=true' | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            $base = Join-Path $env:RUNNER_TEMP 'FGS-SVP-Baseline'
+            [IO.Directory]::CreateDirectory($base) | Out-Null
+            $zipName = 'FilmGrain_Studio_v5.2.18_Stable.zip'
+            $digest = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v5.2.18" --jq '.assets[] | select(.name == "FilmGrain_Studio_v5.2.18_Stable.zip") | .digest'
+            if ($LASTEXITCODE -ne 0 -or $digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Fixed SVP baseline digest unavailable.' }
+            gh release download v5.2.18 --repo $env:GITHUB_REPOSITORY --pattern $zipName --dir $base
+            if ($LASTEXITCODE -ne 0) { throw 'Fixed SVP baseline download failed.' }
+            $zip = Join-Path $base $zipName
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $digest.Substring(7)) { throw 'Fixed SVP baseline digest mismatch.' }
+            Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $base 'extracted')
+            $svp = Join-Path $base 'extracted/_OpenSVPFlow'
+            python tests/opensvpflow_portable/verify_packaged_sources.py --svp $svp
+            if ($LASTEXITCODE -ne 0) { throw 'Fixed SVP baseline correspondence failed.' }
+            ('FGS_SVP_REBUILT_RUNTIME=' + (Join-Path $svp 'Runtime')) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+            ('FGS_SVP_CORRESPONDING_SOURCE=' + (Join-Path $svp 'CorrespondingSource')) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+            'bootstrap=false' | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
+      - name: Install fixed compatible LLVM toolchain
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'llvm-23.1.7-win64.tar.zst'
+          $dest = Join-Path $env:RUNNER_TEMP 'FGS-LLVM'
+          $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang%2Bllvm-23.1.7-x86_64-pc-windows-msvc.tar.zst'
+          $expected = '525654af41500b4ead89a02f1657d23fc1351ffb3950a936155fd19bf77c5322'
+          & curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM download failed.' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'LLVM archive SHA256 mismatch.' }
+          python -c "import sys,tarfile; from compression import zstd; p=zstd.DecompressionParameter.window_log_max; z=zstd.open(sys.argv[1], 'rb', options={p:p.bounds()[1]}); f=tarfile.open(fileobj=z, mode='r|'); f.extractall(sys.argv[2], filter='data'); f.close(); z.close()" $archive $dest
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM extraction failed.' }
+          $compilers = @(Get-ChildItem -LiteralPath $dest -Recurse -File -Filter 'clang-cl.exe')
+          if ($compilers.Count -ne 1) { throw 'Expected one clang-cl.exe in official LLVM archive.' }
+          $bin = $compilers[0].DirectoryName
+          foreach ($name in @('clang-cl.exe','llvm-lib.exe','lld-link.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $bin $name) -PathType Leaf)) { throw ('Missing LLVM tool: ' + $name) }
+          }
+          & (Join-Path $bin 'clang-cl.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM compiler failed.' }
+          $bin | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          ('FGS_LLVM_BIN=' + $bin) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Prepare build tools
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        shell: pwsh
+        run: |
+          python -m pip install 'Cython>=3.3.0' 'meson==1.12.1' 'meson-python==0.22.1' ninja build
+          if ($LASTEXITCODE -ne 0) { throw 'Build dependencies failed.' }
+      - name: Build pinned R82 and verify relocation
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        shell: pwsh
+        run: |
+          python tests/opensvpflow_portable/rebuild_vapoursynth.py --report (Join-Path $env:RUNNER_TEMP 'FGS-VS82-Source-Audit') --wheel-output (Join-Path $env:RUNNER_TEMP 'FGS-RebuiltWheels')
+          if ($LASTEXITCODE -ne 0) { throw 'R82 rebuild failed.' }
+          python tests/opensvpflow_portable/collect_rebuild_licenses.py --report (Join-Path $env:RUNNER_TEMP 'FGS-VS82-Source-Audit')
+          if ($LASTEXITCODE -ne 0) { throw 'R82 license collection failed.' }
+      - name: Capture native build Python
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        shell: pwsh
+        run: |
+          $python = (Get-Command python.exe).Source
+          ('FGS_BUILD_PYTHON=' + $python) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: msys2/setup-msys2@v2
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            git unzip
+            mingw-w64-clang-x86_64-autotools
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-dav1d
+            mingw-w64-clang-x86_64-lcms2
+            mingw-w64-clang-x86_64-libjxl
+            mingw-w64-clang-x86_64-libxml2
+            mingw-w64-clang-x86_64-nasm
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-opus
+            mingw-w64-clang-x86_64-python-wheel
+            mingw-w64-clang-x86_64-toolchain
+            mingw-w64-clang-x86_64-uv
+            mingw-w64-clang-x86_64-vulkan-headers
+            mingw-w64-clang-x86_64-xxhash
+      - name: Build same-version BestSource and audit static inputs
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        shell: msys2 {0}
+        run: |
+          export FGS_BUILD_PYTHON="$(cygpath -u "$FGS_BUILD_PYTHON")"
+          export FGS_BESTSOURCE_WHEEL_OUTPUT="$(cygpath -u "$RUNNER_TEMP")/FGS-RebuiltWheels"
+          bash tests/opensvpflow_portable/rebuild_bestsource.sh "$(cygpath -u "$RUNNER_TEMP")/FGS-BestSource-Source-Audit"
+          "$FGS_BUILD_PYTHON" "$(cygpath -w tests/opensvpflow_portable/collect_rebuild_licenses.py)" --report "$(cygpath -w "$RUNNER_TEMP/FGS-BestSource-Source-Audit")" --msys-root "$(cygpath -w /)"
+      - uses: actions/download-artifact@v4
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        with:
+          run-id: 48537066754
+          name: BestSource-corresponding-source-candidates-8a53578fbfa5cc6fe1d5b2b3fe12b21b5f2972cf
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/FGS-SignedSources
+      - name: Verify actual reconstructed wheel and source correspondence
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inventory = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'FGS-SignedSources') -Recurse -File -Filter 'msys-source-inventory.json')
+          if ($inventory.Count -ne 1) { throw 'Expected one signed source inventory.' }
+          python tests/opensvpflow_portable/validate_rebuilt_inputs.py --wheels (Join-Path $env:RUNNER_TEMP 'FGS-RebuiltWheels') --vs (Join-Path $env:RUNNER_TEMP 'FGS-VS82-Source-Audit') --bs (Join-Path $env:RUNNER_TEMP 'FGS-BestSource-Source-Audit') --msys $inventory[0].DirectoryName --output (Join-Path $env:RUNNER_TEMP 'FGS-CorrespondingSource')
+          if ($LASTEXITCODE -ne 0) { throw 'Source correspondence failed.' }
+      - name: Build and audit the combined reconstructed Runtime
+        if: steps.svp_base.outputs.bootstrap == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtime = Join-Path $env:RUNNER_TEMP 'FGS-RebuiltRuntime'
+          & .\_OpenSVPFlow\Prepare_Runtime.ps1 -UseBuildMachineCrt -Output $runtime -RebuiltWheels (Join-Path $env:RUNNER_TEMP 'FGS-RebuiltWheels')
+          python tests/opensvpflow_portable/audit_distribution.py --runtime $runtime --report (Join-Path $env:RUNNER_TEMP 'FGS-RebuiltRuntime-Audit.json') --require-local-crt
+          if ($LASTEXITCODE -ne 0) { throw 'Combined runtime dependency audit failed.' }
+          ('FGS_SVP_REBUILT_RUNTIME=' + $runtime) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          ('FGS_SVP_CORRESPONDING_SOURCE=' + (Join-Path $env:RUNNER_TEMP 'FGS-CorrespondingSource')) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Set up UCRT64 GPU preview toolchain
         id: msys2
         uses: msys2/setup-msys2@v2
@@ -214,6 +347,20 @@ jobs:
             & $audit progress $exe $env:RUNNER_TEMP
             if ($LASTEXITCODE -ne 0) { throw ('Workshop progress contract failed: ' + $name) }
           }
+
+      - name: Verify packaged reconstructed SVP and corresponding source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $svp = Join-Path $runtimeAudit '_OpenSVPFlow'
+          $runtime = Join-Path $svp 'Runtime'
+          python tests/opensvpflow_portable/verify_packaged_sources.py --svp $svp
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged source correspondence failed.' }
+          python tests/opensvpflow_portable/audit_distribution.py --runtime $runtime --report (Join-Path $env:RUNNER_TEMP 'FGS-SVP-release-audit.json') --require-local-crt
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Runtime dependency audit failed.' }
+          python tests/opensvpflow_portable/verify_runtime.py --runtime $runtime --svp-root $svp
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Runtime relocation and decode failed.' }
 
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
@@ -423,6 +570,10 @@ jobs:
           } elseif ($version -eq '5.2.15') {
             $ref = 'heads/test/echofg-grain-aware'
             $expected = 'a4878d8584a63b72ae961896241fc4b913cef804'
+          } elseif ($version -eq '5.2.18') {
+            $ref = 'heads/test/opensvpflow-portable'
+            $expected = (git rev-parse "$env:GITHUB_SHA^2").Trim()
+            if ($LASTEXITCODE -ne 0 -or $expected.Length -ne 40) { throw 'Release merge parent unavailable; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
