@@ -30,5 +30,5 @@ FGS 是面向个人审美表达的数码视频电影化创意工作室，不是�
 
 - 未经明确授权，不创建 GitHub 分支或 PR，不发布。已验收的 `test/*` 正式进入 master 后清理，`release/*` 在 PR 合并并完成正式发布后清理。
 - 正式版使用用户确认验收的源码和 Windows runner。核对版本、依赖、构建和源码对应关系。临时测试包用随机后缀，正式文件名恢复规范命名。
-- GitHub Release 最终保留 Stable ZIP 和 GitHub 自动生成的源码包。整合包 `Release_and_Source.zip` 可临时上传，用户确认下载后方可删除。不单独上传 Source ZIP 或 SHA256 文件。未经授权不得删除旧版本或改变附件结构。
+- GitHub Release 最终保留 Stable ZIP、适用的第三方完整对应源码 `ThirdParty_CorrespondingSource.zip` 和 GitHub 自动生成的源码包。Stable 只保留运行文件、版权／许可及对应源码下载链接和哈希，禁止混入大体积第三方对应源码。整合包 `Release_and_Source.zip` 只含 Stable 和 FGS 自身源码，可临时上传，用户确认下载后方可删除。第三方对应源码必须与二进制同时公开且免费提供，不得随临时整合包删除。不单独上传 FGS Source ZIP 或 SHA256 文件。未经授权不得删除旧版本或改变附件结构。
 - 发布时给出 Release 和整合包链接、版本说明、Commit ID 和验证结果。

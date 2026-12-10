@@ -754,6 +754,7 @@ $zipPath = Join-Path $OutputDirectory ($name + '.zip')
 $shaPath = $zipPath + '.sha256'
 $sourceZipPath = Join-Path $OutputDirectory ("FilmGrain_Studio_v${Version}_Source.zip")
 $sourceShaPath = $sourceZipPath + '.sha256'
+$svpSourceZipPath = Join-Path $OutputDirectory ("FilmGrain_Studio_v${Version}_ThirdParty_CorrespondingSource.zip")
 $sourceZipPending = Join-Path $env:TEMP ('FGS_SourceOutput_' + [guid]::NewGuid().ToString('N') + '.zip')
 $sourceCommit = (& git -C $RepositoryRoot rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[0-9a-f]{40,64}$') { throw 'Could not identify source HEAD.' }
@@ -798,6 +799,11 @@ try {
     }
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
+    if (-not $PortableSvpAudit) {
+        & (Join-Path $PSScriptRoot 'split_svp_source.ps1') -RuntimeRoot $runtimeRoot -Destination $svpSourceZipPath -Version $Version
+        $script:RuntimeExpectedEntries = @(Get-RuntimeRelativeFiles -Directory $runtimeRoot | Sort-Object)
+        if (@($script:RuntimeExpectedEntries | Where-Object { $_ -like '_OpenSVPFlow/CorrespondingSource/*' }).Count) { throw 'Corresponding source leaked into Stable.' }
+    }
 
     if (Test-Path -LiteralPath $zipPath) {
         Remove-Item -LiteralPath $zipPath -Force

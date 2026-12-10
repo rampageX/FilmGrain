@@ -6,8 +6,9 @@ from validate_rebuilt_inputs import check
 
 p = argparse.ArgumentParser()
 p.add_argument('--svp', type=Path, required=True)
+p.add_argument('--source', type=Path, default=None)
 a = p.parse_args()
-source = a.svp/'CorrespondingSource'
+source = a.source if a.source is not None else a.svp/'CorrespondingSource'
 record = json.loads((source/'correspondence.json').read_text(encoding='utf-8'))
 actual = {f.relative_to(source).as_posix() for f in source.rglob('*') if f.is_file() and f != source/'correspondence.json'}
 if actual != set(record['files']):

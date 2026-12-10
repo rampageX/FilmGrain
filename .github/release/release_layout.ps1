@@ -200,6 +200,7 @@ $ReleaseSourceItems = @(
     '.github/release/version.txt',
     '.github/release/RELEASE_NOTES.md',
     '.github/release/build_release.ps1',
+    '.github/release/split_svp_source.ps1',
     '.github/release/sync_native_version.ps1',
     '.github/release/release_core.bat',
     '.github/release/release_layout.ps1',
