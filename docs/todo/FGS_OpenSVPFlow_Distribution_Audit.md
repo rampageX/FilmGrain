@@ -1,0 +1,19 @@
+# SVP-P05 · 发行准入审计
+
+状态：BLOCKED（公开二进制分发）；允许 Windows CI 内部构建和验证，不上传 Runtime 二进制产物。
+
+## 固定输入与发布来源
+
+- CPython embedded x64 3.14.10：python.org，SHA256 90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159。保留 PSF 及随包第三方许可。
+- [VapourSynth R82](https://pypi.org/project/VapourSynth/82/)：PyPI provenance 对应 e0fadcc1c8977e99b11ce2e478996a867a939874，SHA256 dbde9930d4e85de4eb220e05a0314edb7469b9016c5c58a279844b90da4a32b1。LGPL-2.1-or-later；libp2p、zimg wrap 使用 HEAD，Vulkan-Headers / glslang 固定 tag。[Windows 构建](https://github.com/vapoursynth/vapoursynth/actions/runs/41343158393) job 124957284170 日志可读取，需进一步闭合内嵌依赖的对应源码、构建材料和许可。
+- [BestSource 21.0](https://pypi.org/project/vapoursynth-bestsource/21.0/)：PyPI provenance 对应 14c91f9fa74705facb251519096dc1b74a8632fe，SHA256 f1003f5e610acc80ae1bd23752ba182455f807922c83db9958a299991f272ea4。[实际构建流程](https://github.com/vapoursynth/bestsource/blob/14c91f9fa74705facb251519096dc1b74a8632fe/.github/workflows/build.yml)：Windows wheel 为 CLANG64 静态链接版本，FFmpeg n9.0 启用 GPL 和 version3，包含多个解码依赖。仅附带 BestSource MIT 许可不足。多个源码 checkout 使用浮动 HEAD，MSYS2 包版本未锁定。原始 Windows job 95837402519 日志端点 HTTP 410，不能确证完整对应源码。
+- Microsoft CRT：只允许复制符合再分发条款的实际所需 DLL，不复制 System32 文件。[DLL 再分发](https://learn.microsoft.com/en-us/cpp/windows/determining-which-dlls-to-redistribute)、[应用本地部署](https://learn.microsoft.com/en-us/cpp/windows/choosing-a-deployment-method)。显卡驱动／GPU ICD 不随 FGS 复制。
+
+## 准入顺序
+
+1. Windows CI 审计 PE 正常/延迟导入、实际模块加载路径、许可证文件及文件哈希、Runtime 大小；仅上传审计报告，不上传二进制。
+2. 优先获取原 wheel 的完整对应源码和构建材料；无法核实时，按原版本与配置重新构建可追溯二进制，固定源码及依赖、附带对应源码和许可，再做生产验收。不将近似源码冒充对应源码。
+3. 只复制确需且获准再分发的 x64 CRT，验证依赖闭合与干净 Windows。
+4. 准入后接入正式 Windows release builder，完整 ZIP dry-run、双 UI、T600/4080 实机验收。未经授权不合并 master 或发布。
+
+此记录不构成法律意见，也不代表当前二进制已满足再分发要求。
