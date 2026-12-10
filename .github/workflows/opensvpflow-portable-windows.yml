@@ -35,6 +35,16 @@ jobs:
         shell: powershell
         run: |
           & .\tests\opensvpflow_portable\Test_Maintenance.ps1 -Exe .\FilmGrain_Studio.exe -Runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+      - name: Audit portable native dependencies and runtime license inventory
+        shell: pwsh
+        run: |
+          python tests/opensvpflow_portable/audit_distribution.py --runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime') --report (Join-Path $env:RUNNER_TEMP 'SVP-P05-audit.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SVP-P05-dependency-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/SVP-P05-audit.json
+          if-no-files-found: error
       - name: Verify native VSPipe after relocation and without system Python PATH
         shell: pwsh
         run: |
