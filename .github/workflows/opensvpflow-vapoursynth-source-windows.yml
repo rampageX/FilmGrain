@@ -1,0 +1,38 @@
+name: OpenSVPFlow VapourSynth source reconstruction
+on:
+  push:
+    branches: [test/opensvpflow-portable]
+    paths:
+      - 'tests/opensvpflow_portable/vapoursynth_sources.lock'
+      - 'tests/opensvpflow_portable/rebuild_vapoursynth.py'
+      - '.github/workflows/opensvpflow-vapoursynth-source-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  r82-source:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Prepare build tools
+        shell: pwsh
+        run: |
+          python -m pip install 'Cython>=3.3.0' 'meson==1.12.1' 'meson-python==0.22.1' ninja build
+          if ($LASTEXITCODE -ne 0) { throw 'Build dependencies failed.' }
+      - name: Build pinned R82 and verify relocation
+        shell: pwsh
+        run: |
+          python tests/opensvpflow_portable/rebuild_vapoursynth.py --report (Join-Path $env:RUNNER_TEMP 'FGS-VS82-Source-Audit')
+          if ($LASTEXITCODE -ne 0) { throw 'R82 rebuild failed.' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VapourSynth-R82-source-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/FGS-VS82-Source-Audit/
+          if-no-files-found: warn
+          retention-days: 30

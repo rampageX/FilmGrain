@@ -37,3 +37,9 @@ P05b CI 48479505709 已通过，CRT 14.52.37029.0 从 VSPipe 目录真实加载�
 ## P05c 重建进展
 
 CI 48513685376（b77550e8f544）：固定源码 BestSource R21 及 FFmpeg、解码依赖编译成功；补入缺失的标准 `<vector>` 头文件，记录补丁。新 DLL 实际 BestSource 解码、中文及特殊字符目录迁移、SDR/HDR CPU 探测通过。最终审计失败原因已通过下载原始 artifact 16387763978 确认：LLD COFF map 只记录对象名，不包含静态库归属。改用 LLD --reproduce 记录实际链接输入（原始二进制 tar 仅留在 CI 临时目录，不上传），保守枚举全部 archive 输入，并解析 pacman 包归属与固定源码归属。仍需核实所有对应源码及许可，不等同发行准入。
+
+## P05d 对应源码归档及 R82 重建
+
+BestSource 重建 CI 48531355895（441928447170）全绿：49 项静态库输入，41 项归属 16 组 MSYS2 base/version，8 项归属固定源码，未识别 0。对应归档 artifact 16400421023 保留实际配置、源码、补丁、链接清单及 DLL 哈希。新 source-only CI 从该成功构建取得链接清单，按精确 base/version 下载 MSYS2 官方 .src.tar.zst 及签名（https://repo.msys2.org/mingw/sources/），核验签名、PKGBUILD、归档成员及 SHA256。不是重新编译，不将候选源码冒充原 PyPI wheel 对应源码。
+
+R82：原 Windows 构建 2026-11-01 19:44 UTC；按构建时间查询 libp2p（869fa993）及 zimg（67e06032）候选提交，zimg gitlink 与原日志的 graphengine/googletest 完全匹配。glslang/Vulkan-Headers tag 已解析为具体 commit。原 HEAD 仍未确证，另行构建固定来源 R82，保留完整源码及子模块、原 Meson overlay、构建工具清单。仍须验证实际重建结果、许可证及合并后的 Runtime，不解除发行门禁。

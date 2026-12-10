@@ -1,0 +1,59 @@
+name: OpenSVPFlow corresponding source collection
+on:
+  push:
+    branches: [test/opensvpflow-portable]
+    paths:
+      - 'tests/opensvpflow_portable/collect_msys_source_archives.py'
+      - '.github/workflows/opensvpflow-source-archives.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bestsource-sources:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 48531355895
+          name: BestSource-source-audit-4419284471707959e5f24911a460d3c2e167efa4
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/FGS-BestSource-Recorded
+      - name: Collect the exact MSYS2 source archives
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python tests/opensvpflow_portable/collect_msys_source_archives.py --audit (Join-Path $env:RUNNER_TEMP 'FGS-BestSource-Recorded') --output (Join-Path $env:RUNNER_TEMP 'FGS-BestSource-SourceArchives')
+          if ($LASTEXITCODE -ne 0) { throw 'Source collection failed.' }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          update: true
+          install: msys2-keyring
+      - name: Verify detached source archive signatures
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd "$(cygpath -u "$RUNNER_TEMP")/FGS-BestSource-SourceArchives"
+          shopt -s nullglob
+          files=(*.src.tar.zst)
+          [[ ${#files[@]} == 16 ]]
+          for f in "${files[@]}"; do
+            pacman-key --verify "$f.sig" "$f" 2>&1 | tee -a signature-verification.log
+          done
+          sha256sum -- "${files[@]}" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BestSource-corresponding-source-candidates-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/FGS-BestSource-Recorded/
+            ${{ runner.temp }}/FGS-BestSource-SourceArchives/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
