@@ -17,3 +17,9 @@
 4. 准入后接入正式 Windows release builder，完整 ZIP dry-run、双 UI、T600/4080 实机验收。未经授权不合并 master 或发布。
 
 此记录不构成法律意见，也不代表当前二进制已满足再分发要求。
+
+## P05b CRT 本地部署实验
+
+P05a CI 48476904519 已通过：Runtime 151363884 bytes，正常/延迟导入中缺少 msvcp140.dll；实际 VSPipe 三个 VC CRT 均从 System32 加载。P05b 从 Windows runner 官方 Visual Studio REDIST x64 CRT 目录选择同版本的 msvcp140.dll / vcruntime140.dll / vcruntime140_1.dll，检查签名和版本，禁止降低 Python 自带 CRT 版本；分别放在 Python 和 VSPipe 的应用目录，记录版本和 SHA256，CI 断言真实 VSPipe 加载路径。仅内部验证，不复制 System32，不上传 Runtime；正式分发需确认适用 Microsoft 再分发授权并锁定 CRT 输入。
+
+R21 GitHub release 只有 clang / MSVC 二进制 ZIP，R82 release 只有安装器／便携二进制；PyPI sdist 不能单独证明传递依赖对应源码。BestSource 原始构建 artifact 列表为空。尚未取得完整对应源码，不解除发行门禁。

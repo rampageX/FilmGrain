@@ -79,7 +79,7 @@ def pe_imports(path):
     return {"machine": hex(u16(pe+4)), **imports}
 
 
-def audit(runtime, report):
+def audit(runtime, report, require_local_crt=False):
     if sys.platform != "win32":
         raise RuntimeError("Windows audit required")
     runtime = runtime.resolve()
@@ -144,6 +144,16 @@ def audit(runtime, report):
                         "--start", "0", "--end", "0", str(script), "--"],
                        cwd=work, env=env, check=True, timeout=120)
         loaded = json.loads(modulefile.read_text(encoding="utf-8"))
+    if require_local_crt:
+        expected = {"msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
+        if not manifest.get("crt") or expected.intersection(crt):
+            raise RuntimeError("App-local CRT file inventory incomplete")
+        native = (runtime / manifest["vspipe"]).parent
+        for name in expected:
+            paths = [Path(p).resolve() for p in loaded if Path(p).name.lower() == name]
+            if not paths or any(p.parent != native for p in paths):
+                raise RuntimeError("CRT not loaded from native VSPipe directory: "+name+" "+str(paths))
+        print("PASS all three Microsoft VC runtime DLLs loaded from VSPipe app directory")
     licenses = [{"path": p.relative_to(runtime).as_posix(), "sha256": sha(p)}
                 for p in files if any(t in p.name.lower() for t in
                                        ("license", "copying", "notice", "copyright"))]
@@ -154,6 +164,7 @@ def audit(runtime, report):
               "runtime_bytes": sum(p.stat().st_size for p in files),
               "pe": inventory, "imports_outside_runtime": locations,
               "external_crt_imports": crt, "loaded_modules": loaded,
+              "crt": manifest.get("crt"), "local_crt_required": require_local_crt,
               "licenses": licenses,
               "source_gate": "BLOCKED: corresponding upstream source closure not yet established"}
     report.write_text(json.dumps(result, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
@@ -170,5 +181,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--require-local-crt", action="store_true")
     args = parser.parse_args()
-    audit(args.runtime, args.report)
+    audit(args.runtime, args.report, args.require_local_crt)

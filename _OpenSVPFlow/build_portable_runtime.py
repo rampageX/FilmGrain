@@ -1,5 +1,6 @@
 """Build the Windows x64 private runtime, without installing pip in it."""
 import argparse
+import ctypes
 import hashlib
 import json
 from pathlib import Path
@@ -20,7 +21,58 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def build(output):
+CRT_FILES = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+
+
+def file_version(path):
+    from ctypes import wintypes
+    version = ctypes.WinDLL("version", use_last_error=True)
+    version.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+    version.GetFileVersionInfoSizeW.restype = wintypes.DWORD
+    version.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    version.GetFileVersionInfoW.restype = wintypes.BOOL
+    version.VerQueryValueW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.UINT)]
+    version.VerQueryValueW.restype = wintypes.BOOL
+    handle = wintypes.DWORD()
+    size = version.GetFileVersionInfoSizeW(str(path), ctypes.byref(handle))
+    if not size:
+        raise ctypes.WinError(ctypes.get_last_error())
+    buf = ctypes.create_string_buffer(size)
+    if not version.GetFileVersionInfoW(str(path), 0, size, buf):
+        raise ctypes.WinError(ctypes.get_last_error())
+    ptr, length = ctypes.c_void_p(), wintypes.UINT()
+    if not version.VerQueryValueW(buf, "\\", ctypes.byref(ptr), ctypes.byref(length)) or length.value < 52:
+        raise RuntimeError("Invalid fixed file version: " + str(path))
+    fields = ctypes.cast(ptr, ctypes.POINTER(ctypes.c_uint32))
+    if fields[0] != 0xFEEF04BD:
+        raise RuntimeError("Invalid version signature: " + str(path))
+    hi, lo = fields[2], fields[3]
+    return hi >> 16, hi & 65535, lo >> 16, lo & 65535
+
+
+def stage_crt(runtime, native, source):
+    # Experimental CI stage. No public redistribution approval is implied.
+    source = source.resolve()
+    if source.name not in ("Microsoft.VC143.CRT", "Microsoft.VC145.CRT") or source.parent.name.lower() != "x64":
+        raise RuntimeError("Expected Visual Studio x64 Microsoft.VC143/145.CRT REDIST directory")
+    versions = {}
+    for name in CRT_FILES:
+        src = source / name
+        if not src.is_file():
+            raise FileNotFoundError(src)
+        ver = file_version(src)
+        old = runtime / name
+        if old.is_file() and ver < file_version(old):
+            raise RuntimeError("REDIST would downgrade embedded Python CRT: " + name)
+        versions[name] = {"version": ".".join(map(str, ver)), "sha256": sha256(src)}
+    for name in CRT_FILES:
+        for dest in (runtime, native):
+            shutil.copyfile(source / name, dest / name)
+    print("App-local CRT:", json.dumps(versions, sort_keys=True), flush=True)
+    return {"directory": source.name, "redist_version": source.parent.parent.name, "files": versions}
+
+
+def build(output, crt_dir=None):
     if sys.platform != "win32" or sys.version_info[:2] != (3, 14) or sys.maxsize <= 2**32:
         raise RuntimeError("Build requires Windows x64 and CPython 3.14")
     output = output.resolve()
@@ -67,12 +119,14 @@ def build(output):
                      pipe.with_name("vsscript.dll")):
             if not path.is_file():
                 raise FileNotFoundError(path)
+        crt = stage_crt(runtime, pipe.parent, crt_dir) if crt_dir else None
         manifest = {
             "schema": 1,
             "python": PYTHON_VERSION,
             "vapoursynth": "82",
             "bestsource": "21.0",
             "vspipe": pipe.relative_to(runtime).as_posix(),
+            "crt": crt,
             "inputs": {archive.name: PYTHON_SHA256, **{
                 p.name: sha256(p) for p in sorted(wheel_dir.glob("*.whl"))
             }},
@@ -90,4 +144,6 @@ def build(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
-    build(parser.parse_args().output)
+    parser.add_argument("--crt-dir", type=Path)
+    args = parser.parse_args()
+    build(args.output, args.crt_dir)

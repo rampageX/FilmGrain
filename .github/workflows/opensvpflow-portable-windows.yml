@@ -18,7 +18,26 @@ jobs:
       - name: Build pinned private runtime
         shell: pwsh
         run: |
-          python _OpenSVPFlow/build_portable_runtime.py --output (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+          if (-not $vs) { throw 'Visual Studio C++ REDIST source not found.' }
+          $redist = Join-Path $vs 'VC\Redist\MSVC'
+          $candidates = @(Get-ChildItem -LiteralPath $redist -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending)
+          $crt = $null
+          foreach ($version in $candidates) {
+            foreach ($edition in @('Microsoft.VC143.CRT','Microsoft.VC145.CRT')) {
+              $candidate = Join-Path $version.FullName ('x64\' + $edition)
+              if (Test-Path -LiteralPath (Join-Path $candidate 'msvcp140.dll') -PathType Leaf) { $crt = $candidate; break }
+            }
+            if ($crt) { break }
+          }
+          if (-not $crt) { throw 'Official x64 CRT REDIST directory not found.' }
+          foreach ($name in @('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll')) {
+            $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $crt $name)
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw ('Unverified CRT: ' + $name) }
+          }
+          python _OpenSVPFlow/build_portable_runtime.py --crt-dir $crt --output (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile Classic and Compact
         shell: cmd
@@ -38,7 +57,7 @@ jobs:
       - name: Audit portable native dependencies and runtime license inventory
         shell: pwsh
         run: |
-          python tests/opensvpflow_portable/audit_distribution.py --runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime') --report (Join-Path $env:RUNNER_TEMP 'SVP-P05-audit.json')
+          python tests/opensvpflow_portable/audit_distribution.py --runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime') --report (Join-Path $env:RUNNER_TEMP 'SVP-P05-audit.json') --require-local-crt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
