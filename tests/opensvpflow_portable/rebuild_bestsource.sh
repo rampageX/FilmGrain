@@ -65,6 +65,12 @@ mv /clang64/lib/xevd/libxevd.a /clang64/lib
 )
 (
     cd bestsource
+    # R21 uses std::vector on Windows without including its standard header.
+    # Newer libc++ no longer provides the accidental transitive include.
+    grep -Fxq '#include <cassert>' src/bsshared.cpp
+    sed -i '/^#include <cassert>$/a #include <vector>' src/bsshared.cpp
+    git diff -- src/bsshared.cpp > "$report/bestsource-r21-vector-header.patch"
+    test -s "$report/bestsource-r21-vector-header.patch"
     # Use the already captured libp2p tree plus the unchanged upstream
     # Meson overlay. No implicit HEAD fetch during compilation.
     mkdir -p subprojects/libp2p
