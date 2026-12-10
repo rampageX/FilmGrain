@@ -238,7 +238,7 @@ namespace FilmGrainStudioPreview
             string svp=Path.Combine(root,"_OpenSVPFlow");
             ValidatePortableRuntime(svp);
             string pipe=OpenSvpRuntimeCore.Pipe(svp),check=Path.Combine(svp,"Check_OpenSVPFlow.vpy"),plugins=Path.Combine(svp,"Plugins");
-            foreach(string path in new[]{pipe,check,Path.Combine(plugins,"svpflow1_vs.dll"),Path.Combine(plugins,"svpflow2_vs.dll")})
+            foreach(string path in new[]{pipe,check,Path.Combine(svp,"FilmGrain_OpenSVPFlow.vpy"),Path.Combine(plugins,"svpflow1_vs.dll"),Path.Combine(plugins,"svpflow2_vs.dll")})
                 if(!File.Exists(path))throw new IOException("OpenSVPFlow 组件缺失："+path+"；请恢复完整发行包。");
             if(Run(pipe,new[]{"--version"},null,null)!=0)throw new IOException("便携 VSPipe 启动失败");
             foreach(string hdr in new[]{"0","1"})foreach(string gpu in new[]{"0","1"})
@@ -332,7 +332,7 @@ namespace FilmGrainStudioPreview
                 }
                 throw;
             }
-            log("更新与双模式验证完成："+tag+"；备份："+backup+"。使用前请重启 FGS 并重检测硬件。");
+            log("更新与 SDR CPU/GPU、HDR CPU10/GPU16 验证完成："+tag+"；备份："+backup+"。"+(legacy?"旧版运行环境已维护。":"便携 Runtime 保持不变。")+"返回界面后自动刷新 SVP 能力，无需重启。");
             return new LibraryToolResult{Success=1};
         }
 

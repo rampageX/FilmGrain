@@ -45,7 +45,7 @@ namespace FilmGrainStudioPreview
                 form.Text = test ? "设置测试模式 - 首次运行设置" : "Film Grain Studio - 首次运行设置";
                 form.Width = 1020; form.Height = 495; form.StartPosition = FormStartPosition.CenterParent;
                 form.FormBorderStyle = FormBorderStyle.FixedDialog; form.MaximizeBox = false;
-                Label header = new ThemeLabel { Left = 20, Top = 15, Width = 975, Height = 52, Text = test ? "测试模式：初次扫描模拟缺失。指定路径或刷新后进行真实验证。\r\n测试模式禁止安装；配置只保存在本次运行的临时 INI。" : "优先复用现有工具；下载的新工具放在 FGS\\_Dependencies。OpenSVPFlow 插帧可选。\r\n下载与安装请在复制出的完整 FGS 目录中测试；成功后窗口自动关闭。" };
+                Label header = new ThemeLabel { Left = 20, Top = 15, Width = 975, Height = 52, Text = test ? "测试模式：初次扫描模拟缺失。指定路径或刷新后进行真实验证。\r\n测试模式禁止安装；配置只保存在本次运行的临时 INI。" : "优先复用现有工具；下载的新工具放在 FGS\\_Dependencies。OpenSVPFlow 插帧可选。\r\n便携运行环境随完整发行包提供，无需安装 Python 或联网初始化。" };
                 form.Controls.Add(header);
                 Label ff = new ThemeLabel { Left = 20, Top = 78, Width = 460, Height = 44 };
                 Label grav = new ThemeLabel { Left = 20, Top = 140, Width = 460, Height = 44 };
@@ -59,10 +59,11 @@ namespace FilmGrainStudioPreview
                     string pipe = OpenSvpRuntimeCore.Pipe(svpRoot);
                     if (!test && Exists(Path.Combine(ffLocal, "ffmpeg.exe")) && Exists(Path.Combine(ffLocal, "ffprobe.exe")) && (!Ffmpeg(c) || simulatedFf)) { c.SaveValue("FFMPEG_DIR", ffLocal); simulatedFf = false; }
                     if (!test && Exists(gravLocal) && (!Grav(c) || simulatedGrav)) { c.SaveValue("GRAV1SYNTH", gravLocal); simulatedGrav = false; }
-                    if (Exists(pipe)) simulatedSvp = false;
+                    bool svpReady=Exists(pipe) && Exists(Path.Combine(svpRoot,"Check_OpenSVPFlow.vpy")) && Exists(Path.Combine(svpRoot,"FilmGrain_OpenSVPFlow.vpy")) && Exists(Path.Combine(svpRoot,"Plugins","svpflow1_vs.dll")) && Exists(Path.Combine(svpRoot,"Plugins","svpflow2_vs.dll")) && (legacySvp || Exists(Path.Combine(svpRoot,"Runtime","runtime.json")));
+                    if (svpReady) simulatedSvp = false;
                     ff.Text = "FFmpeg + ffprobe（必需）：" + (simulatedFf ? "模拟缺失" : Ffmpeg(c) ? "可用" : "缺失") + "\r\n" + c.Get("FFMPEG_DIR");
                     grav.Text = "grav1synth（AV1 颗粒）：" + (simulatedGrav ? "模拟缺失" : Grav(c) ? "可用" : "缺失") + "\r\n" + c.Get("GRAV1SYNTH");
-                    svp.Text = "OpenSVPFlow（可选）：" + (simulatedSvp ? "模拟缺失" : Exists(pipe) ? "已检测到 vspipe；实际能力由硬件检测确认" : "未找到") + "\r\n" + (legacySvp ? "旧版虚拟环境；可选系统 Python。" : "便携 Runtime 随完整发行包分发；缺失请重新解压。");
+                    svp.Text = "OpenSVPFlow（可选）：" + (simulatedSvp ? "模拟缺失" : svpReady ? "运行文件齐全；实际能力由硬件检测确认" : "运行文件缺失") + "\r\n" + (legacySvp ? "旧版虚拟环境；可选系统 Python。" : "便携 Runtime 随完整发行包分发；缺失请重新解压。");
                 };
                 string ffPath = FfmpegOnPath();
                 string configuredProxy = c.Get("NETWORK_PROXY_MODE").Equals("CUSTOM", StringComparison.OrdinalIgnoreCase) ? c.Get("NETWORK_PROXY_URL") : "";
@@ -106,9 +107,9 @@ namespace FilmGrainStudioPreview
                             if(tool=="FFmpeg") {c.SaveValue("FFMPEG_DIR",ffLocal);simulatedFf=false;}
                             if(tool=="Grav1synth") {c.SaveValue("GRAV1SYNTH",gravLocal);simulatedGrav=false;}
                             if(tool=="OpenSVPFlow")simulatedSvp=false;
-                            refresh();FgsMessageBox.Show(form,verifySvp?"OpenSVPFlow 便携环境校验通过。请重新检测硬件能力。":tool+" 安装成功，路径已更新。请重新检测硬件能力。",verifySvp?"校验完成":"安装完成");
-                        }else FgsMessageBox.Show(form,result.Cancelled?"安装已取消；既有目录与完整缓存保留。":"安装未完成，请复制工具窗口中的错误；原配置路径保持。","安装结果");
-                    }catch(Exception ex){FgsMessageBox.Show(form,ex.Message,"安装失败");}
+                            refresh();FgsMessageBox.Show(form,verifySvp?"OpenSVPFlow 便携环境离线校验通过。":tool+" 安装成功，路径已更新。请重新检测硬件能力。",verifySvp?"校验完成":"安装完成");
+                        }else FgsMessageBox.Show(form,verifySvp?(result.Cancelled?"校验已取消，运行文件保持不变。":"校验未通过，请查看工具窗口错误。"):(result.Cancelled?"安装已取消；既有目录与完整缓存保留。":"安装未完成，请复制工具窗口中的错误；原配置路径保持。"),verifySvp?"校验结果":"安装结果");
+                    }catch(Exception ex){FgsMessageBox.Show(form,ex.Message,verifySvp?"校验失败":"安装失败");}
                     finally{installing=false;header.Text="优先复用已有依赖；下载的新工具位于 _Dependencies。安装过程使用 .NET，不启动 PowerShell。";}
 
                 };

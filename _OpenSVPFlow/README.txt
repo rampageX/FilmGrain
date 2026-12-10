@@ -1,21 +1,18 @@
-OpenSVPFlow runtime for Film Grain Studio v5.0.64 Stable
+OpenSVPFlow portable runtime for Film Grain Studio
 
-This directory ships FilmGrain_OpenSVPFlow.vpy, Check_OpenSVPFlow.vpy,
-and the matching Windows svpflow1_vs.dll / svpflow2_vs.dll pair under Plugins.
-The private VapourSynth environment (.venv) is deliberately not bundled.
+A complete portable Stable package contains Runtime (private CPython,
+VapourSynth R82, BestSource 21.0 and native VSPipe), both .vpy scripts,
+and the matching SVP DLL pair under Plugins. No initialization, pip,
+system Python or VapourSynth installation is required. Runtime is built
+on Windows before packaging, not downloaded when FGS starts.
 
-Install / upgrade through FGS native dependency setup and Advanced >
-Interpolation > Update OpenSVPFlow plugins. The native setup pins
-VapourSynth R82 and BestSource 21.0; the updater preserves the existing
-.venv directory, upgrades its packages, and tests the plugin pair before
-and after replacement. It backs up the previous DLLs and version marker.
+Advanced > Interpolation > Verify runtime checks the manifest and runs
+offline CPU/GPU and HDR probes. Check for updates updates only the
+paired SVP plugins with verification and rollback. Runtime remains fixed.
+FGS refreshes SVP capability automatically after a successful update.
+Existing legacy .venv installations retain their old maintenance path.
 
-SDR renders YUV420P8. AUTO and Preserve support progressive BT.2020 10-bit 4:2:0
-PQ (HDR10) and HLG sources with GPU16 (P8 analysis, P16 GPU
-render, P10 output) and CPU10 (P8 analysis, P10 CPU render/output).
-CPU10 disables experimental fast analysis and Lean Super and uses cubic:0.
-GPU16 and SDR keep their original cubic setting.
+SDR renders YUV420P8. Progressive BT.2020 PQ/HLG supports GPU16 and CPU10
+with 10-bit output; existing processing constraints remain unchanged.
 
-See UPGRADE_GUIDE.md for first-time setup, in-place upgrade, compatibility
-checks, bundled DLL SHA-256 and recovery. Legacy/_OpenSVPFlow installers
-are archived for history and are not called by the native FGS application.
+See UPGRADE_GUIDE.md for recovery and maintenance.
