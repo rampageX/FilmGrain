@@ -600,6 +600,9 @@ jobs:
             $ref = 'heads/test/opensvpflow-portable'
             $expected = (git rev-parse "$env:GITHUB_SHA^2").Trim()
             if ($LASTEXITCODE -ne 0 -or $expected.Length -ne 40) { throw 'Release merge parent unavailable; refusing deletion.' }
+          } elseif ($version -eq '5.2.19') {
+            $ref = 'heads/test/dual-ui'
+            $expected = '4b280290e39aa74b19c5990914f69f445c9bc081'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

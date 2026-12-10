@@ -1,5 +1,6 @@
-# Film Grain Studio v5.2.18
+# Film Grain Studio v5.2.19
 
-- OpenSVPFlow · HDR 运行环境完整便携化：内置独立 Python、VapourSynth R82、BestSource R21 与应用本地 CRT，无需初始化、安装 Python 或联网重建环境。
-- 更新与回滚只维护便携插件；重建、迁移、更新后的离线校验路径同步调整。
-- Classic / Compact 共用运行环境。T600 SDR/PQ/HLG、CPU10/GPU16、特殊字符目录迁移验收通过；固定源码重建、对应源码与许可证归档、完整离线封包 Windows CI 通过。
+- LUT 工坊色彩纠正页改用四等宽列，统一按钮高度与对齐；导出 LUT、重置、导入 .cube、全部重置及原图对比入口重新排列，保留其他页面原有操作。
+- 边框工坊统一模式、时间跳转及素材管理控件尺寸，增大字体，修复外扩式画面构图 X/Y 输入框禁用态白底。
+- Classic / Compact 共用修改；Windows 双 UI 专项 CI 与用户实机验收通过。编码、调色、边框及 OpenSVPFlow 处理逻辑不变。
+- Stable 继续采用独立第三方对应源码附件，不在运行包内重复存放大体积 OpenSVPFlow 源码。

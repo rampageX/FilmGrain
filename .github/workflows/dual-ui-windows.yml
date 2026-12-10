@@ -11,12 +11,25 @@ permissions:
 jobs:
   candidate:
     runs-on: windows-2022
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Build both main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Dual UI build failed.' }
+      - name: Verify both production entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $exe = Join-Path $env:GITHUB_WORKSPACE $name
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+          }
       - name: Set up UCRT64 GPU preview toolchain
-        id: msys2
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -27,64 +40,43 @@ jobs:
             mingw-w64-ucrt-x86_64-binutils
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-libplacebo
-      - name: Build unified runtime
-        shell: powershell
-        env:
-          FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+      - name: Build and verify shared native border renderer
+        shell: msys2 {0}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $version = (Get-Content -LiteralPath '.github\release\version.txt' -Raw).Trim()
-          $out = Join-Path $env:RUNNER_TEMP 'FGS_Dual_UI'
-          & '.\.github\release\build_release.ps1' -RepositoryRoot $env:GITHUB_WORKSPACE -Version $version -OutputDirectory $out
-          $zip = Join-Path $out ('FilmGrain_Studio_v' + $version + '_Stable.zip')
-          $runtime = Join-Path $env:RUNNER_TEMP 'FGS_Dual_Runtime'
-          Expand-Archive -LiteralPath $zip -DestinationPath $runtime
-          $deliver = Join-Path $env:RUNNER_TEMP 'FGS_Dual_Delivery'
-          [void](New-Item -ItemType Directory -Path $deliver -Force)
-          $candidate = Join-Path $deliver ('FilmGrain_Studio_v' + $version + '_Dual_UI_Test_' + $env:GITHUB_SHA.Substring(0,12) + '.zip')
-          Copy-Item -LiteralPath $zip -Destination $candidate
-          @(('Commit=' + $env:GITHUB_SHA), ('PackageSHA256=' + (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash)) | Set-Content -LiteralPath (Join-Path $deliver 'BUILD_INFO.txt') -Encoding utf8
-          'FGS_DUAL_RUNTIME=' + $runtime | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          'FGS_DUAL_DELIVERY=' + $deliver | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: Verify both packaged production entry points
+          cd experiments/GpuSingleFrame
+          ./build_ucrt64.sh
+          ./fgs_gpu_preview.exe --audit-border-framing
+          ./fgs_gpu_preview.exe --audit-border-thumbnails
+          ./fgs_gpu_preview.exe --audit-border-modes
+      - name: Package only three changed EXEs
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'FGS_Workshop_Delivery'
+          $stage = Join-Path $env:RUNNER_TEMP 'FGS_Workshop_EXE'
+          $native = Join-Path $stage 'GpuAdvancedPreview'
+          [void](New-Item -ItemType Directory -Path $dir,$native -Force)
           foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
-            $exe = Join-Path $env:FGS_DUAL_RUNTIME $name
-            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
-            if (-not $?) { throw ('UI startup failed: ' + $name) }
-            & .\dotnet\BuildTools\Test_AV1_GrainPlate.ps1 -Exe $exe
-            if (-not $?) { throw ('AV1 contract failed: ' + $name) }
-            & .\tests\route_liberation\Run_RuntimeAdapter.ps1 -Exe $exe -SelfTest
-            if (-not $?) { throw ('Runtime adapter failed: ' + $name) }
+            Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $name) -Destination $stage
           }
-      - name: Verify shared native border renderer
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $preview = Join-Path $env:FGS_DUAL_RUNTIME 'GpuAdvancedPreview\fgs_gpu_preview.exe'
-          $snapshot = Join-Path $env:RUNNER_TEMP 'FGS_Border_Snapshot_Audit.bmp'
-          & $preview --audit-border-snapshot $snapshot
-          if ($LASTEXITCODE -ne 0) { throw 'Native border snapshot failed.' }
-          Add-Type -AssemblyName System.Drawing
-          $bmp = New-Object System.Drawing.Bitmap($snapshot)
-          try {
-            if ($bmp.Width -ne 270 -or $bmp.Height -ne 270) { throw 'Wrong snapshot aspect ratio.' }
-            $edge = $bmp.GetPixel(0,0)
-            $center = $bmp.GetPixel(135,135)
-            if ($edge.R -gt 24 -or $edge.G -gt 24 -or $edge.B -gt 24 -or $center.R -lt 120 -or $center.G -lt 120 -or $center.B -lt 120) { throw 'Wrong snapshot pixels.' }
-          } finally { $bmp.Dispose() }
+          Copy-Item -LiteralPath 'experiments\GpuSingleFrame\fgs_gpu_preview.exe' -Destination $native
+          $suffix = $env:GITHUB_SHA.Substring(0,12) + '_' + $env:GITHUB_RUN_ID
+          $zip = Join-Path $dir ('FGS_Workshop_UI_Test_' + $suffix + '.zip')
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+          @('Commit=' + $env:GITHUB_SHA,'PackageSHA256=' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+          foreach ($file in @(Get-ChildItem -LiteralPath $stage -Recurse -File)) {
+            ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash + '  ' + $file.FullName.Substring($stage.Length+1)) | Add-Content -LiteralPath (Join-Path $dir 'EXECUTABLES_SHA256.txt') -Encoding ascii
+          }
+      - name: Upload verified test EXEs
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Workshop_UI_Test_${{ github.sha }}
+          path: ${{ runner.temp }}/FGS_Workshop_Delivery/
+          if-no-files-found: error
       - name: Upload UI audit evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_Dual_UI_Audit_${{ github.sha }}
+          name: FGS_Workshop_UI_Audit_${{ github.sha }}
           path: dotnet/BuildTools/UiAudit/
           if-no-files-found: warn
-      - name: Upload verified dual UI runtime
-        uses: actions/upload-artifact@v4
-        with:
-          name: FGS_Dual_UI_Candidate_${{ github.sha }}
-          path: ${{ env.FGS_DUAL_DELIVERY }}
-          if-no-files-found: error
