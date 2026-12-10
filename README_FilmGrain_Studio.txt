@@ -1,7 +1,7 @@
 Film Grain Studio - 使用说明
 ============================
 
-当前产品版本：v5.2.17；同包 Classic / Compact 双界面。
+当前产品版本：v5.2.18；同包 Classic / Compact 双界面。
 
 颗粒菜单统一按胶片预设（推荐）、感光度 ISO、扫描颗粒文件、现成 Grain Table、Digital Grain、GPU Film Grain 排列，各路线只显示已支持项目。默认值及已保存预设/队列的选择不变。SVT 扫描颗粒位于第三；HEVC/H.264 软硬编码的扫描颗粒位于第一；AV1 NVENC 在原五种模式后新增扫描颗粒，支持 SDR/PQ/HLG、HDR→SDR、几何、LUT、调色、字幕、边框及兼容插帧/反交错混合编码，强度 1–100%；需要实际 AV1/Vulkan P010→CUDA 能力及有限时长。AV1 不重编码替换仍不提供扫描颗粒。新增高级 GPU 预览混合组合暂列待办。
 
@@ -94,7 +94,7 @@ AV1 不重编码仅对当前已确认 AV1 的单选文件提供；不适用于 H
 
 混合显卡：所有主动创建的 Vulkan 处理设备统一跟随已检测的 NVIDIA 显卡名称，不假定设备0就是独显；任务日志记录请求设备，不增加重复硬件检测。
 
-插帧高级设置：左列为 OpenSVPFlow 参数，右列分组显示 FRUC Vulkan 与 NVEncC AI；悬停控件或标题查看说明与限制。
+插帧高级设置：左列为 OpenSVPFlow 参数，右列分组显示 FRUC Vulkan 与 NVEncC AI；悬停控件或标题查看说明与限制。完整便携包内置 OpenSVPFlow Runtime，无需安装或初始化；校验运行环境为离线操作，检查更新仅更新成对 SVP 插件，成功后自动刷新能力。
 
 HDR 与插帧快捷设置：快捷按钮仅打开当前功能的小窗；OpenSVPFlow 与 EchoFG 分别使用独立参数，FRUC Vulkan 与 NVEncC AI 分别设置，NVEncC FRUC 无独立高级参数。确定、取消及恢复默认仅作用于当前功能；完整高级设置仍保留。
 

@@ -20,7 +20,7 @@ Source 与 Stable 来自同一次已提交源码归档，`SOURCE_BUILD_INFO.txt`
 
 首次启动 .NET 图形界面时会检查已配置的 FFmpeg / ffprobe 与 grav1synth 路径，按需打开“首次运行设置”。FFmpeg 和 ffprobe 是主编码必需工具；grav1synth 用于 AV1 Film Grain。可以指定已有程序，也可以在 FGS 副本中下载：FFmpeg 采用 gyan.dev 的 Full 构建，grav1synth 使用 [Windows 修订版发布包](https://github.com/rampageX/grav1synth/releases/latest) 的完整文件目录。新工具默认安装在 FGS 根目录的 `_Dependencies` 下。发现系统 PATH 中的 FFmpeg 时，由用户决定是否使用。
 
-OpenSVPFlow 是可选的插帧功能，目标帧率默认 60，可使用支持的绝对帧率或倍率，需要 Python 3.12+、VapourSynth 和插件。安装时默认使用 FGS 内的 Python，只有勾选“使用系统 Python”才尝试系统现有安装；插帧的虚拟环境位于 `_OpenSVPFlow\.venv`，VapourSynth 的 Python 路径配置保存在 `_OpenSVPFlow\_UserConfig`。启用插帧但环境缺失时，.NET 界面会提示打开设置。Grain Plate 与 LUT 是自备素材目录，无须在首次运行时安装；“配置”中的两个 `[?]` 分别指向项目首页对应入口，说明分别见 [扫描 Grain Plate](FGS_Grain.md#hevc真实扫描-grain-plate) 和 [LUT Gallery](FGS_Video_Processing.md#lut-gallery-与-film-look) 章节。
+OpenSVPFlow 是可选的插帧功能，目标帧率默认 60，可使用支持的绝对帧率或倍率。便携发行包内 `_OpenSVPFlow/Runtime` 自带独立 Python、VapourSynth R82、BestSource 21.0 与 VSPipe，解压即用，无需联网初始化、pip 或系统 Python。首次运行设置仅提供离线环境校验；运行库损坏或缺失时恢复完整发行包。旧 `.venv` 仅用于原有环境兼容。Grain Plate 与 LUT 是自备素材目录，无须在首次运行时安装；“配置”中的两个 `[?]` 分别指向项目首页对应入口，说明分别见 [扫描 Grain Plate](FGS_Grain.md#hevc真实扫描-grain-plate) 和 [LUT Gallery](FGS_Video_Processing.md#lut-gallery-与-film-look) 章节。
 
 下载与更新使用统一的网络代理设置，可选择系统代理、自定义 HTTP 代理或直连。首次运行安装由 .NET 直接完成，保留下载验证、私有 Python 环境与现有插件保护；`--setup-test=missing` 只模拟首次扫描缺失，使用独立临时配置，可测试指定路径和界面流程，不会在该模式执行安装。常规启动继续使用根目录 `FilmGrain_Config.ini`；已完成设置后仍会快速检查核心工具路径，路径失效会重新提示，耗时硬件能力检测复用有效缓存，普通主EXE替换不使缓存失效；显卡／驱动、工具及DLL／插件、相关检测规则或配置改变时仍按对应范围刷新，手动强制检测保留。检测规则更新成功写回缓存后不重复执行；请不要为升级主动清除硬件缓存。.NET只执行当前原生实现，不支持的组合、输入错误、探测未就绪、依赖不足和准备异常均说明实际原因并停止。
 
@@ -443,7 +443,7 @@ Lang/（zh-CN.ini、en-US.ini）
 Utils/（FGS.ico、_FilmGrainSimplified/模板与备用纹理）
 _LUT_Tools/（LUT 参考图；Current 为用户生成）
 _AV1_Grain_Tables/（颗粒表）
-_OpenSVPFlow/（.vpy、Plugins；私有环境按需安装）
+_OpenSVPFlow/（.vpy、Plugins、便携 Runtime）
 Legacy/
     FilmGrain_Universal_CLI.bat
     FilmGrain_Universal_GUI.bat

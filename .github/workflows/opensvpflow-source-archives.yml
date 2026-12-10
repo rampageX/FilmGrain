@@ -1,0 +1,78 @@
+name: OpenSVPFlow corresponding source collection
+on:
+  push:
+    branches: [test/opensvpflow-portable]
+    paths:
+      - 'tests/opensvpflow_portable/collect_msys_source_archives.py'
+      - '.github/workflows/opensvpflow-source-archives.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bestsource-sources:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 48531355895
+          name: BestSource-source-audit-4419284471707959e5f24911a460d3c2e167efa4
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/FGS-BestSource-Recorded
+      - name: Collect the exact MSYS2 source archives
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python tests/opensvpflow_portable/collect_msys_source_archives.py --audit (Join-Path $env:RUNNER_TEMP 'FGS-BestSource-Recorded') --output (Join-Path $env:RUNNER_TEMP 'FGS-BestSource-SourceArchives')
+          if ($LASTEXITCODE -ne 0) { throw 'Source collection failed.' }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          update: true
+          install: msys2-keyring
+      - name: Verify detached source archive signatures
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd "$(cygpath -u "$RUNNER_TEMP")/FGS-BestSource-SourceArchives"
+          shopt -s nullglob
+          files=(*.src.tar.zst)
+          [[ ${#files[@]} == 16 ]]
+          # Verify using the installed official keyring, without writing to
+          # pacman's system key database (Windows ACLs differ on hosted runners).
+          keyhome="$(mktemp -d)"
+          trap 'rm -rf "$keyhome"' EXIT
+          chmod 700 "$keyhome"
+          gpg --batch --homedir "$keyhome" --import /usr/share/pacman/keyrings/msys2.gpg
+          for f in "${files[@]}"; do
+            printf 'VERIFY %s\n' "$f" | tee -a signature-verification.log
+            gpg --batch --homedir "$keyhome" --trust-model always --status-fd 1 --verify "$f.sig" "$f" > "$keyhome/status" 2>&1 || { cat "$keyhome/status"; exit 1; }
+            cat "$keyhome/status" | tee -a signature-verification.log
+            grep -q '^\[GNUPG:\] VALIDSIG ' "$keyhome/status"
+            if grep -Eq '^\[GNUPG:\] (BADSIG|ERRSIG|REVKEYSIG|EXPKEYSIG|EXPSIG|KEYREVOKED|KEYEXPIRED|SIGEXPIRED|NO_PUBKEY)( |$)' "$keyhome/status"; then exit 1; fi
+            if [[ -f /usr/share/pacman/keyrings/msys2-revoked ]]; then
+              while read -r revoked _; do
+                [[ "$revoked" =~ ^[0-9A-Fa-f]{16,64}$ ]] || continue
+                if grep '^\[GNUPG:\] VALIDSIG ' "$keyhome/status" | grep -qi "$revoked"; then
+                  echo "Revoked signing key: $revoked" >&2
+                  exit 1
+                fi
+              done < /usr/share/pacman/keyrings/msys2-revoked
+            fi
+          done
+          sha256sum -- "${files[@]}" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BestSource-corresponding-source-candidates-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/FGS-BestSource-Recorded/
+            ${{ runner.temp }}/FGS-BestSource-SourceArchives/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

@@ -1,0 +1,61 @@
+name: OpenSVPFlow VapourSynth source reconstruction
+on:
+  push:
+    branches: [test/opensvpflow-portable]
+    paths:
+      - 'tests/opensvpflow_portable/vapoursynth_sources.lock'
+      - 'tests/opensvpflow_portable/rebuild_vapoursynth.py'
+      - '.github/workflows/opensvpflow-vapoursynth-source-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  r82-source:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Install fixed compatible LLVM toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'llvm-23.1.7-win64.tar.zst'
+          $dest = Join-Path $env:RUNNER_TEMP 'FGS-LLVM'
+          $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang%2Bllvm-23.1.7-x86_64-pc-windows-msvc.tar.zst'
+          $expected = '525654af41500b4ead89a02f1657d23fc1351ffb3950a936155fd19bf77c5322'
+          & curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM download failed.' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'LLVM archive SHA256 mismatch.' }
+          python -c "import sys,tarfile; from compression import zstd; p=zstd.DecompressionParameter.window_log_max; z=zstd.open(sys.argv[1], 'rb', options={p:p.bounds()[1]}); f=tarfile.open(fileobj=z, mode='r|'); f.extractall(sys.argv[2], filter='data'); f.close(); z.close()" $archive $dest
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM extraction failed.' }
+          $compilers = @(Get-ChildItem -LiteralPath $dest -Recurse -File -Filter 'clang-cl.exe')
+          if ($compilers.Count -ne 1) { throw 'Expected one clang-cl.exe in official LLVM archive.' }
+          $bin = $compilers[0].DirectoryName
+          foreach ($name in @('clang-cl.exe','llvm-lib.exe','lld-link.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $bin $name) -PathType Leaf)) { throw ('Missing LLVM tool: ' + $name) }
+          }
+          & (Join-Path $bin 'clang-cl.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM compiler failed.' }
+          $bin | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          ('FGS_LLVM_BIN=' + $bin) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Prepare build tools
+        shell: pwsh
+        run: |
+          python -m pip install 'Cython>=3.3.0' 'meson==1.12.1' 'meson-python==0.22.1' ninja build
+          if ($LASTEXITCODE -ne 0) { throw 'Build dependencies failed.' }
+      - name: Build pinned R82 and verify relocation
+        shell: pwsh
+        run: |
+          python tests/opensvpflow_portable/rebuild_vapoursynth.py --report (Join-Path $env:RUNNER_TEMP 'FGS-VS82-Source-Audit')
+          if ($LASTEXITCODE -ne 0) { throw 'R82 rebuild failed.' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VapourSynth-R82-source-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/FGS-VS82-Source-Audit/
+          if-no-files-found: warn
+          retention-days: 30

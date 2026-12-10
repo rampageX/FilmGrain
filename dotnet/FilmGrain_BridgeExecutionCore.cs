@@ -645,6 +645,7 @@ namespace FilmGrainStudioPreview
                 if (request.Environment != null)
                     foreach (KeyValuePair<string,string> pair in request.Environment)
                         SetEnvironmentVariable(sourceInfo.EnvironmentVariables, pair.Key, pair.Value ?? "");
+                OpenSvpRuntimeCore.ConfigureProcess(sourceInfo);
                 sourceInfo.RedirectStandardInput = !string.IsNullOrEmpty(stage.PipeInputArguments);
                 producer = new Process(); producer.StartInfo = sourceInfo;
                 encoder = new Process(); encoder.StartInfo = BuildStartInfo(request, stage);

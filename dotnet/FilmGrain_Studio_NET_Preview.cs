@@ -122,8 +122,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.2.17";
-        internal const string FileReleaseVersion = "5.2.17.0";
+        internal const string ReleaseVersion = "5.2.18";
+        internal const string FileReleaseVersion = "5.2.18.0";
 #if FGS_COMPACT
         internal const string BuildLabel = "Compact";
 #else
@@ -1387,11 +1387,11 @@ namespace FilmGrainStudioPreview
             };
             chkInterpolation.CheckedChanged += delegate { if(restoringFileEditor)return;
                 if (chkInterpolation.Checked && cmbDeint != null && cmbDeint.SelectedIndex != 0) cmbDeint.SelectedIndex = 0;
-                if (chkInterpolation.Checked && cmbInterpolationMode.SelectedIndex == 0 && (setupTestMode || (!File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", ".venv", "Scripts", "vspipe.exe")) && !AllInputsBypassOpenSvp())))
+                if (chkInterpolation.Checked && cmbInterpolationMode.SelectedIndex == 0 && (setupTestMode || (!File.Exists(OpenSvpRuntimeCore.Pipe(Path.Combine(appRoot, "_OpenSVPFlow"))) && !AllInputsBypassOpenSvp())))
                 {
                     chkInterpolation.Checked = false;
                     if (FgsMessageBox.Show(this,
-                        UiText("OpenSVPFlow 插帧运行环境缺失。现在打开首次运行设置安装吗？", "OpenSVPFlow is not installed. Open setup now?"),
+                        UiText("OpenSVPFlow 插帧运行环境缺失。便携版请恢复完整发行包。打开设置查看状态？", "OpenSVPFlow runtime is missing. Restore the full portable package. Open setup to inspect status?"),
                         Text, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                         SetupPhase1.ShowForInterpolation(this, appRoot, config, setupTestMode);
                     return;

@@ -1,0 +1,8 @@
+# Same BestSource release and original FFmpeg tag; new build, not original wheel provenance.
+bestsource https://github.com/vapoursynth/bestsource.git 14c91f9fa74705facb251519096dc1b74a8632fe
+FFmpeg https://github.com/FFmpeg/FFmpeg.git d32b387f2b0a484599d4587d651891f0c63c4238
+davs2 https://github.com/pkuvcl/davs2.git b41cf117452e2d73d827f02d3e30aa20f1c721ac
+nv-codec-headers https://github.com/FFmpeg/nv-codec-headers.git f2053071ea93137255b6dcf42e9b4c9e0965a44e
+uavs3d https://github.com/uavs3/uavs3d.git 0e20d2c291853f196c68922a264bcd8471d75b68
+xevd https://github.com/mpeg5/xevd.git 8fa744e865e9bdb94a5d5da6a4ab18268cdc4bb4
+libp2p https://github.com/sekrit-twc/libp2p.git 869fa993041f9f3af7d9ac8b10158920c6ddce66

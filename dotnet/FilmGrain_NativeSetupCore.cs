@@ -24,9 +24,13 @@ namespace FilmGrainStudioPreview
         }
         internal LibraryToolResult Install(string tool, bool rebuildSvp = false)
         {
+            if(tool=="OpenSVPFlow" && !OpenSvpRuntimeCore.UsesLegacyMaintenance(Path.Combine(root,"_OpenSVPFlow"))) {
+                VerifyPortableSvp();return new LibraryToolResult{Success=1};
+            }
             Directory.CreateDirectory(stage);
             try {
-                switch(tool){case "FFmpeg":InstallFfmpeg();break;case "Grav1synth":InstallGrav();break;case "Python":InstallPython();break;case "OpenSVPFlow":if(rebuildSvp)RebuildSvp();else InstallSvp();break;default:throw new InvalidDataException("未知组件："+tool);}
+                switch(tool){case "FFmpeg":InstallFfmpeg();break;case "Grav1synth":InstallGrav();break;case "Python":InstallPython();break;case "OpenSVPFlow":
+                    if(rebuildSvp)RebuildSvp();else InstallSvp();break;default:throw new InvalidDataException("未知组件："+tool);}
                 log("安装与验证完成："+tool);return new LibraryToolResult{Success=1};
             }finally{try{Directory.Delete(stage,true);}catch{log("安装临时目录未能清理："+stage);}}
         }
@@ -203,16 +207,63 @@ namespace FilmGrainStudioPreview
             }
         }
 
+        void ValidatePortableRuntime(string svp)
+        {
+            string runtime = Path.Combine(svp, "Runtime");
+            string manifest = Path.Combine(runtime, "runtime.json");
+            if(!File.Exists(manifest) || new FileInfo(manifest).Length > 4*MB)
+                throw new IOException("OpenSVPFlow 便携 Runtime 缺失或清单无效；请重新解压完整发行包，源码工作区请先构建 Runtime。");
+            var json = new JavaScriptSerializer { MaxJsonLength = 4*1024*1024 }.DeserializeObject(File.ReadAllText(manifest,Encoding.UTF8)) as Dictionary<string,object>;
+            object value;
+            if(json==null || !json.TryGetValue("schema",out value) || Convert.ToString(value)!="1" ||
+                !json.TryGetValue("files",out value)) throw new InvalidDataException("OpenSVPFlow Runtime 清单格式无效");
+            var files=value as Dictionary<string,object>;
+            if(files==null || files.Count==0 || files.Count>20000)throw new InvalidDataException("OpenSVPFlow Runtime 文件清单无效");
+            foreach(string required in new[]{"python.exe","python3.dll","Lib/site-packages/vapoursynth/vspipe.exe","Lib/site-packages/vapoursynth/vsscript.dll"})
+                if(!files.ContainsKey(required))throw new InvalidDataException("Runtime 清单缺少 "+required);
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var item in files) {
+                token.ThrowIfCancellationRequested();
+                string rel=NativeArchiveCore.SafeName(item.Key,seen);
+                string expected=Convert.ToString(item.Value);
+                string file=Path.Combine(runtime,rel.Replace('/',Path.DirectorySeparatorChar));
+                if(!Regex.IsMatch(expected,@"\A[0-9a-fA-F]{64}\z")||!File.Exists(file))
+                    throw new IOException("Runtime 文件缺失或校验信息无效："+rel+"；请恢复完整发行包。");
+                try { CheckHash(file,expected); }
+                catch(IOException ex) { throw new IOException("Runtime 文件校验失败："+rel+"；请恢复完整发行包。",ex); }
+            }
+            log("便携 Runtime 文件 SHA256 全部通过；不修改 Python、pip 或系统配置。");
+        }
+
+        void VerifyPortableSvp()
+        {
+            string svp=Path.Combine(root,"_OpenSVPFlow");
+            ValidatePortableRuntime(svp);
+            string pipe=OpenSvpRuntimeCore.Pipe(svp),check=Path.Combine(svp,"Check_OpenSVPFlow.vpy"),plugins=Path.Combine(svp,"Plugins");
+            foreach(string path in new[]{pipe,check,Path.Combine(svp,"FilmGrain_OpenSVPFlow.vpy"),Path.Combine(plugins,"svpflow1_vs.dll"),Path.Combine(plugins,"svpflow2_vs.dll")})
+                if(!File.Exists(path))throw new IOException("OpenSVPFlow 组件缺失："+path+"；请恢复完整发行包。");
+            if(Run(pipe,new[]{"--version"},null,null)!=0)throw new IOException("便携 VSPipe 启动失败");
+            foreach(string hdr in new[]{"0","1"})foreach(string gpu in new[]{"0","1"})
+                if(Run(pipe,new[]{"--arg","plugin_dir="+plugins,"--arg","gpu="+gpu,"--arg","hdr10_probe="+hdr,"--arg","algo=13","--start","0","--end","0",check,"--"},null,null)!=0)
+                    throw new IOException("OpenSVPFlow 自检失败：HDR="+hdr+" GPU="+gpu+"；请查看原始错误。");
+            log("OpenSVPFlow 便携 Runtime 离线校验通过。");
+        }
+
         LibraryToolResult InstallSvpUpdate(Dictionary<string,object> release, string old, string tag)
         {
             string svp = Path.Combine(root, "_OpenSVPFlow"), plugins = Path.Combine(svp, "Plugins");
-            string pipe = Path.Combine(svp, ".venv", "Scripts", "vspipe.exe"), check = Path.Combine(svp, "Check_OpenSVPFlow.vpy");
+            bool legacy=OpenSvpRuntimeCore.UsesLegacyMaintenance(svp);
+            if(!legacy)ValidatePortableRuntime(svp);
+            string pipe = OpenSvpRuntimeCore.Pipe(svp), check = Path.Combine(svp, "Check_OpenSVPFlow.vpy");
             string python = Path.Combine(svp, ".venv", "Scripts", "python.exe");
-            string profile = Path.Combine(svp, "_UserConfig");
-            if (!File.Exists(pipe) || !File.Exists(check) || !File.Exists(Path.Combine(profile, "vapoursynth", "vapoursynth.toml")))
-                throw new IOException("更新前须安装完整 OpenSVPFlow 与 FGS 私有配置；请先使用依赖安装入口。");
-            var env = new Dictionary<string,string>{{"APPDATA",profile},{"PYTHONUTF8","1"},{"PYTHONIOENCODING","utf-8"}};
-            if(!File.Exists(python))throw new IOException("OpenSVPFlow 私有 Python 不存在："+python);
+            string profile = OpenSvpRuntimeCore.LegacyAppData(svp);
+            if (!File.Exists(pipe) || !File.Exists(check) || (legacy && profile==null))
+                throw new IOException("更新前须有完整 OpenSVPFlow；便携版请恢复完整发行包，旧版请校验私有环境。");
+            var env = new Dictionary<string,string>{{"PYTHONUTF8","1"},{"PYTHONIOENCODING","utf-8"}};
+            if(legacy) {
+                env["APPDATA"]=profile;
+                if(!File.Exists(python))throw new IOException("OpenSVPFlow 私有 Python 不存在："+python);
+            }
             log("当前：" + (old.Length == 0 ? "未知" : old) + "；目标：" + tag);
             Action<string> smoke = dir => {
                 foreach (string gpu in new[]{"0","1"}) {
@@ -249,9 +300,11 @@ namespace FilmGrainStudioPreview
                 File.Copy(paths[0],Path.Combine(ready,name));
             }
             File.WriteAllText(Path.Combine(ready,files[2]),tag+"\r\n",new UTF8Encoding(false));
-            log("[0/7] 原地升级 FGS 私有 VapourSynth R82 / BestSource，不重建 .venv");
-            if(Run(python,new[]{"-m","pip","install","--disable-pip-version-check","--timeout","30","--retries","2","--upgrade","vapoursynth==82","vapoursynth-bestsource==21.0"},env,null)!=0)
-                throw new IOException("FGS 私有 VapourSynth R82 升级失败；现有配置保留，请检查安装日志。");
+            if(legacy) {
+                log("[0/7] 原地升级旧版私有 VapourSynth R82 / BestSource，不重建 .venv");
+                if(Run(python,new[]{"-m","pip","install","--disable-pip-version-check","--timeout","30","--retries","2","--upgrade","vapoursynth==82","vapoursynth-bestsource==21.0"},env,null)!=0)
+                    throw new IOException("FGS 私有 VapourSynth R82 升级失败；现有配置保留，请检查安装日志。");
+            } else log("[0/7] 便携 Runtime 固定；仅更新成对 SVP 插件，不执行 pip。");
             if(Run(pipe,new[]{"--version"},env,null)!=0)throw new IOException("VapourSynth R82 vspipe 启动失败");
             log("[4/7] 新插件 CPU / GPU 自检");smoke(ready);token.ThrowIfCancellationRequested();
             log("[5/7] 备份原插件和版本标记");Directory.CreateDirectory(plugins);
@@ -281,7 +334,7 @@ namespace FilmGrainStudioPreview
                 }
                 throw;
             }
-            log("更新与双模式验证完成："+tag+"；备份："+backup+"。使用前请重启 FGS 并重检测硬件。");
+            log("更新与 SDR CPU/GPU、HDR CPU10/GPU16 验证完成："+tag+"；备份："+backup+"。"+(legacy?"旧版运行环境已维护。":"便携 Runtime 保持不变。")+"返回界面后自动刷新 SVP 能力，无需重启。");
             return new LibraryToolResult{Success=1};
         }
 

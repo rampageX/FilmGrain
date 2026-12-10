@@ -319,7 +319,7 @@ namespace FilmGrainStudioPreview
             if (!File.Exists(ffmpeg)) { reason = "ffmpeg.exe not found: " + ffmpeg; return false; }
             if (fruc && !SharedFrucCore.TryPreflight(ffmpeg, Get(state, "FG_FRUC_PERF").ToLowerInvariant(), Get(state, "FG_FRUC_GRID").ToLowerInvariant(), out reason)) return false;
             if (fruc && hdrPreserve && !SharedFrucCore.TryPreflight10(ffmpeg, Get(state,"FG_FRUC_PERF").ToLowerInvariant(), Get(state,"FG_FRUC_GRID").ToLowerInvariant(), out reason)) return false;
-            string vspipe = Path.Combine(appRoot, "_OpenSVPFlow", ".venv", "Scripts", "vspipe.exe");
+            string vspipe = OpenSvpRuntimeCore.Pipe(Path.Combine(appRoot, "_OpenSVPFlow"));
             string vpy = Path.Combine(appRoot, "_OpenSVPFlow", "FilmGrain_OpenSVPFlow.vpy");
             string svpPlugins = Path.Combine(appRoot, "_OpenSVPFlow", "Plugins");
             if (svp && !EchoBackendCore.Enabled(state) && !NvencInterpolationCore.Enabled(state) && (!File.Exists(vspipe) || !File.Exists(vpy) || !File.Exists(Path.Combine(svpPlugins, "svpflow1_vs.dll")) || !File.Exists(Path.Combine(svpPlugins, "svpflow2_vs.dll"))))
@@ -518,7 +518,7 @@ namespace FilmGrainStudioPreview
                 request.WorkingDirectory = workingDirectory;
                 request.InputFiles = requestInputs;
                 request.Environment = new Dictionary<string,string>(state, StringComparer.OrdinalIgnoreCase);
-                if (svp && !EchoBackendCore.Enabled(state) && File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig", "vapoursynth", "vapoursynth.toml")))
+                if (svp && !EchoBackendCore.Enabled(state) && OpenSvpRuntimeCore.LegacyAppData(Path.Combine(appRoot, "_OpenSVPFlow")) != null)
                     request.Environment["APPDATA"] = Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig");
                 request.DirectProcess = true;
                 request.OutputFiles = new List<string>{ output };

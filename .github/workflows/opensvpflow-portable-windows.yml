@@ -1,0 +1,88 @@
+name: OpenSVPFlow portable Windows
+on:
+  push:
+    branches: [test/opensvpflow-portable]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-runtime:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - name: Build pinned private runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = (& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+          if (-not $vs) { throw 'Visual Studio C++ REDIST source not found.' }
+          $redist = Join-Path $vs 'VC\Redist\MSVC'
+          $candidates = @(Get-ChildItem -LiteralPath $redist -Directory | Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } | Sort-Object { [version]$_.Name } -Descending)
+          $crt = $null
+          foreach ($version in $candidates) {
+            foreach ($edition in @('Microsoft.VC143.CRT','Microsoft.VC145.CRT')) {
+              $candidate = Join-Path $version.FullName ('x64\' + $edition)
+              if (Test-Path -LiteralPath (Join-Path $candidate 'msvcp140.dll') -PathType Leaf) { $crt = $candidate; break }
+            }
+            if ($crt) { break }
+          }
+          if (-not $crt) { throw 'Official x64 CRT REDIST directory not found.' }
+          foreach ($name in @('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll')) {
+            $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $crt $name)
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw ('Unverified CRT: ' + $name) }
+          }
+          & .\_OpenSVPFlow\Prepare_Runtime.ps1 -CrtDir $crt -Output (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+      - name: Compile Classic and Compact
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: Verify production runtime resolver in both compiled entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\opensvpflow_portable\Test_RuntimeCore.ps1 -Exe $name -Runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Verify offline portable maintenance routing and corruption rejection
+        shell: powershell
+        run: |
+          & .\tests\opensvpflow_portable\Test_Maintenance.ps1 -Exe .\FilmGrain_Studio.exe -Runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+      - name: Audit portable native dependencies and runtime license inventory
+        shell: pwsh
+        run: |
+          python tests/opensvpflow_portable/audit_distribution.py --runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime') --report (Join-Path $env:RUNNER_TEMP 'SVP-P05-audit.json') --require-local-crt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SVP-P05-dependency-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/SVP-P05-audit.json
+          if-no-files-found: error
+      - name: Verify native VSPipe after relocation and without system Python PATH
+        shell: pwsh
+        run: |
+          python tests/opensvpflow_portable/verify_runtime.py --runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Assemble local-build GPU acceptance overlay
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $overlay = Join-Path $env:RUNNER_TEMP 'FGS-SVP-Test'
+          $svp = Join-Path $overlay '_OpenSVPFlow'
+          [void][IO.Directory]::CreateDirectory($svp)
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) { Copy-Item -LiteralPath $name -Destination $overlay }
+          foreach ($name in @('Prepare_Runtime.ps1','build_portable_runtime.py','portable_requirements.txt')) { Copy-Item -LiteralPath (Join-Path '_OpenSVPFlow' $name) -Destination $svp }
+          Copy-Item -LiteralPath 'tests\opensvpflow_portable\START.cmd' -Destination $overlay
+          Copy-Item -LiteralPath 'tests\opensvpflow_portable\TEST_README.md' -Destination $overlay
+          [IO.File]::WriteAllText((Join-Path $overlay 'COMMIT.txt'),$env:GITHUB_SHA)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS-SVP-local-test-${{ github.sha }}
+          path: ${{ runner.temp }}/FGS-SVP-Test/
+          if-no-files-found: error
