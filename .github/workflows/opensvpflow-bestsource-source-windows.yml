@@ -1,0 +1,60 @@
+name: OpenSVPFlow BestSource source reconstruction
+on:
+  push:
+    branches: [test/opensvpflow-portable]
+    paths:
+      - 'tests/opensvpflow_portable/bestsource_sources.lock'
+      - 'tests/opensvpflow_portable/rebuild_bestsource.sh'
+      - 'tests/opensvpflow_portable/verify_rebuilt_bestsource.py'
+      - 'tests/opensvpflow_portable/collect_bestsource_packages.py'
+      - '.github/workflows/opensvpflow-bestsource-source-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bestsource-source:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+      - name: Capture native build Python
+        shell: pwsh
+        run: |
+          $python = (Get-Command python.exe).Source
+          ('FGS_BUILD_PYTHON=' + $python) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            git unzip
+            mingw-w64-clang-x86_64-autotools
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-dav1d
+            mingw-w64-clang-x86_64-lcms2
+            mingw-w64-clang-x86_64-libjxl
+            mingw-w64-clang-x86_64-libxml2
+            mingw-w64-clang-x86_64-nasm
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-opus
+            mingw-w64-clang-x86_64-python-wheel
+            mingw-w64-clang-x86_64-toolchain
+            mingw-w64-clang-x86_64-uv
+            mingw-w64-clang-x86_64-vulkan-headers
+            mingw-w64-clang-x86_64-xxhash
+      - name: Build same-version BestSource and audit static inputs
+        shell: msys2 {0}
+        run: |
+          export FGS_BUILD_PYTHON="$(cygpath -u "$FGS_BUILD_PYTHON")"
+          bash tests/opensvpflow_portable/rebuild_bestsource.sh "$(cygpath -u "$RUNNER_TEMP")/FGS-BestSource-Source-Audit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BestSource-source-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/FGS-BestSource-Source-Audit/
+          if-no-files-found: warn
+          retention-days: 14

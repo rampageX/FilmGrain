@@ -23,3 +23,9 @@
 P05a CI 48476904519 已通过：Runtime 151363884 bytes，正常/延迟导入中缺少 msvcp140.dll；实际 VSPipe 三个 VC CRT 均从 System32 加载。P05b 从 Windows runner 官方 Visual Studio REDIST x64 CRT 目录选择同版本的 msvcp140.dll / vcruntime140.dll / vcruntime140_1.dll，检查签名和版本，禁止降低 Python 自带 CRT 版本；分别放在 Python 和 VSPipe 的应用目录，记录版本和 SHA256，CI 断言真实 VSPipe 加载路径。仅内部验证，不复制 System32，不上传 Runtime；正式分发需确认适用 Microsoft 再分发授权并锁定 CRT 输入。
 
 R21 GitHub release 只有 clang / MSVC 二进制 ZIP，R82 release 只有安装器／便携二进制；PyPI sdist 不能单独证明传递依赖对应源码。BestSource 原始构建 artifact 列表为空。尚未取得完整对应源码，不解除发行门禁。
+
+P05b CI 48479505709（5193605e506d）已通过：三项 CRT 均为 14.52.37029.0，实际从 VSPipe 应用目录加载，外部 VC CRT 导入为零，运行环境 152894529 bytes。Windows 2022 的 REDIST 版本偏低，保护已验证拒绝降级；实验改用 Windows 2025 VS2026。
+
+## P05c BestSource 同版本重建实验
+
+锁定 R21、FFmpeg n9.0 tag 对应提交以及 davs2/nv-codec-headers/uavs3d/xevd/libp2p 的明确提交。后三者等 HEAD 依赖采用本轮新锁定版本，不声称是原始 wheel 版本。复用原 CLANG64 构建配置，不主动裁剪解码功能。首轮记录实际 MSYS2 包版本、源码快照、FFmpeg config、链接 map、二进制 SHA256 和真实解码/CPU 测试。尚未锁定全部 MSYS2 包或闭合对应源码；仅上传源码和审计材料，不上传 Runtime 或 DLL。通过后依据链接 map 闭合传递源码，再独立处理 R82。正式发行门禁仍保持。
