@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 import zipfile
@@ -17,20 +18,33 @@ def check(path, expected):
         raise RuntimeError('SHA256 mismatch: ' + str(path))
 
 
+def checksum_line(line, allow_dist=False):
+    # GNU sha256sum uses a space for text and '*' for binary mode (MSYS2).
+    match = re.fullmatch(r'([0-9a-f]{64}) [ *]((?:dist/)?[A-Za-z0-9_.+-]+)', line.strip())
+    if not match:
+        raise RuntimeError('Invalid checksum record: '+line)
+    sha, name = match.groups()
+    if allow_dist and name.startswith('dist/'):
+        name = name[5:]
+    if '/' in name or name in ('.', '..'):
+        raise RuntimeError('Invalid checksum filename: '+name)
+    return sha, name
+
+
 def verify(wheels, vs, bs, msys, output=None):
     v = json.loads((vs / 'rebuilt-wheel.json').read_text(encoding='utf-8'))
     check(wheels / v['wheel'], v['sha256'])
     for name, sha in v['sources'].items():
         check(vs / 'sources' / name, sha)
-    bs_hash, bs_name = (bs / 'wheel.sha256').read_text().split()
+    bs_hash, bs_name = checksum_line((bs / 'wheel.sha256').read_text(), allow_dist=True)
     check(wheels / bs_name, bs_hash)
-    plugin_hash, _ = (bs / 'plugin.sha256').read_text().split()
+    plugin_hash, _ = checksum_line((bs / 'plugin.sha256').read_text())
     with zipfile.ZipFile(wheels / bs_name) as z:
         plugins = [n for n in z.namelist() if n.lower().endswith('.dll') and 'bestsource' in n.lower()]
         if len(plugins) != 1 or hashlib.sha256(z.read(plugins[0])).hexdigest() != plugin_hash:
             raise RuntimeError('BestSource DLL differs from recorded build')
     for line in (bs / 'sources' / 'SHA256SUMS.txt').read_text().splitlines():
-        sha, name = line.split()
+        sha, name = checksum_line(line)
         check(bs / 'sources' / name, sha)
     rows = json.loads((bs / 'linked-archives.json').read_text(encoding='utf-8'))
     if not rows or any('classification' in r for r in rows):

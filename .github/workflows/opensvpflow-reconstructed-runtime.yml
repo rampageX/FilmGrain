@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/opensvpflow-reconstructed-runtime.yml'
       - 'tests/opensvpflow_portable/validate_rebuilt_inputs.py'
+      - 'tests/opensvpflow_portable/collect_rebuild_licenses.py'
+      - 'tests/opensvpflow_portable/verify_packaged_sources.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,6 +56,8 @@ jobs:
         run: |
           python tests/opensvpflow_portable/rebuild_vapoursynth.py --report (Join-Path $env:RUNNER_TEMP 'FGS-VS82-Source-Audit') --wheel-output (Join-Path $env:RUNNER_TEMP 'FGS-RebuiltWheels')
           if ($LASTEXITCODE -ne 0) { throw 'R82 rebuild failed.' }
+          python tests/opensvpflow_portable/collect_rebuild_licenses.py --report (Join-Path $env:RUNNER_TEMP 'FGS-VS82-Source-Audit')
+          if ($LASTEXITCODE -ne 0) { throw 'R82 license collection failed.' }
       - name: Capture native build Python
         shell: pwsh
         run: |
@@ -85,6 +89,7 @@ jobs:
           export FGS_BUILD_PYTHON="$(cygpath -u "$FGS_BUILD_PYTHON")"
           export FGS_BESTSOURCE_WHEEL_OUTPUT="$(cygpath -u "$RUNNER_TEMP")/FGS-RebuiltWheels"
           bash tests/opensvpflow_portable/rebuild_bestsource.sh "$(cygpath -u "$RUNNER_TEMP")/FGS-BestSource-Source-Audit"
+          "$FGS_BUILD_PYTHON" "$(cygpath -w tests/opensvpflow_portable/collect_rebuild_licenses.py)" --report "$(cygpath -w "$RUNNER_TEMP/FGS-BestSource-Source-Audit")" --msys-root "$(cygpath -w /)"
       - uses: actions/download-artifact@v4
         with:
           run-id: 48537066754

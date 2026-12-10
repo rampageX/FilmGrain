@@ -47,3 +47,5 @@ R82：原 Windows 构建 2026-11-01 19:44 UTC；按构建时间查询 libp2p（8
 ## P05e R82 重建完成及对应源码封包验证
 
 CI 48538790125（a58f1379c35c）全绿：保留 LLVM 23.1.7 固定 SHA256，使用 Python Zstandard 合法最大解压窗口及 tar data filter。R82 重建 wheel SHA256 `44f520706fd0b4fb6d13eef230ce530c165a8df842547f4718e64d93c16def85`；真实迁移、BestSource 解码、SDR/HDR CPU 探测通过。此前两个重建任务未上传二进制，不能将其审计结果直接套到另一次构建。新增同一 Windows runner 内重建 R82/BestSource、比对实际链接包对应签名源码、wheel/DLL 哈希、源码归档并封包的内部验证；最终 ZIP 验证来源、真实私有 Runtime 与 CRT。仍不允许公开上传或解除发行门禁，直到该封包与许可检查完成。
+
+CI 48539942459：R82 与 BestSource 同一 runner 重建成功，签名源码 artifact 下载成功；对应关系失败为 MSYS2 sha256sum 二进制格式 `*dist/` 和 `*filename` 未处理。用真实已验收源码审计记录复核修复：所有源归档 SHA256 一致。另实际复核 R82 和 R21 固定源码许可文件，以及 16 个 MSYS2 源包内容（14 个上游 tarball，2 个含固定 Git 对象与 PKGBUILD）。加入同一构建的独立许可文件收集。门禁仍保持。
