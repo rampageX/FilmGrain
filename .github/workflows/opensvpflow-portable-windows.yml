@@ -20,6 +20,17 @@ jobs:
         run: |
           python _OpenSVPFlow/build_portable_runtime.py --output (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile Classic and Compact
+        shell: cmd
+        run: call dotnet\build_NET_Preview.bat
+      - name: Verify production runtime resolver in both compiled entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\opensvpflow_portable\Test_RuntimeCore.ps1 -Exe $name -Runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Verify native VSPipe after relocation and without system Python PATH
         shell: pwsh
         run: |

@@ -210,7 +210,7 @@ namespace FilmGrainStudioPreview
                  !zscaleHelp.Contains("Filter zscale")))
             { reason = "HDR film border requires FFmpeg with the zscale filter."; return false; }
 
-            string vspipe = Path.Combine(appRoot, "_OpenSVPFlow", ".venv", "Scripts", "vspipe.exe");
+            string vspipe = OpenSvpRuntimeCore.Pipe(Path.Combine(appRoot, "_OpenSVPFlow"));
 
             string vpy = Path.Combine(appRoot, "_OpenSVPFlow", "FilmGrain_OpenSVPFlow.vpy");
 
@@ -1023,7 +1023,7 @@ namespace FilmGrainStudioPreview
                 if(expand) request.ExecutionNotice=FilmBorderEncodingCore.ExpandNotice(filmBorder)+
                     (G04cLutCore.HasDefaults(info)?Environment.NewLine+G04cLutCore.DefaultsDiagnostic(info):"");
 
-                if (svp && !EchoBackendCore.Enabled(state) && File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig", "vapoursynth", "vapoursynth.toml")))
+                if (svp && !EchoBackendCore.Enabled(state) && OpenSvpRuntimeCore.LegacyAppData(Path.Combine(appRoot, "_OpenSVPFlow")) != null)
 
                     request.Environment["APPDATA"] = Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig");
 

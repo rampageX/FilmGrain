@@ -1387,7 +1387,7 @@ namespace FilmGrainStudioPreview
             };
             chkInterpolation.CheckedChanged += delegate { if(restoringFileEditor)return;
                 if (chkInterpolation.Checked && cmbDeint != null && cmbDeint.SelectedIndex != 0) cmbDeint.SelectedIndex = 0;
-                if (chkInterpolation.Checked && cmbInterpolationMode.SelectedIndex == 0 && (setupTestMode || (!File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", ".venv", "Scripts", "vspipe.exe")) && !AllInputsBypassOpenSvp())))
+                if (chkInterpolation.Checked && cmbInterpolationMode.SelectedIndex == 0 && (setupTestMode || (!File.Exists(OpenSvpRuntimeCore.Pipe(Path.Combine(appRoot, "_OpenSVPFlow"))) && !AllInputsBypassOpenSvp())))
                 {
                     chkInterpolation.Checked = false;
                     if (FgsMessageBox.Show(this,

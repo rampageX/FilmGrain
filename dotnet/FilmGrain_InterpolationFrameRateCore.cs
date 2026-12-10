@@ -1094,6 +1094,86 @@ namespace FilmGrainStudioPreview
         }
     }
 
+    // A complete Runtime takes precedence; a damaged portable deployment is
+    // never silently replaced by an unrelated legacy virtual environment.
+    internal static class OpenSvpRuntimeCore
+    {
+        internal static bool Portable(string svpRoot)
+        {
+            string runtime = Path.Combine(svpRoot, "Runtime");
+            return Directory.Exists(runtime) || File.Exists(runtime);
+        }
+
+        internal static string Pipe(string svpRoot)
+        {
+            return Portable(svpRoot)
+                ? Path.Combine(svpRoot, "Runtime", "Lib", "site-packages", "vapoursynth", "vspipe.exe")
+                : Path.Combine(svpRoot, ".venv", "Scripts", "vspipe.exe");
+        }
+
+        internal static string LegacyAppData(string svpRoot)
+        {
+            string profile = Path.Combine(svpRoot, "_UserConfig");
+            return !Portable(svpRoot) && File.Exists(Path.Combine(profile, "vapoursynth", "vapoursynth.toml")) ? profile : null;
+        }
+
+        internal static IEnumerable<string> StampPaths(string svpRoot)
+        {
+            foreach (string rel in new[]{"Plugins/svpflow1_vs.dll", "Plugins/svpflow2_vs.dll", "Check_OpenSVPFlow.vpy"})
+                yield return Path.Combine(svpRoot, rel);
+            yield return Pipe(svpRoot);
+            if (Portable(svpRoot))
+            {
+                string runtime = Path.Combine(svpRoot, "Runtime");
+                foreach (string rel in new[]{"runtime.json","python.exe","python3.dll","python314.dll","python314._pth","python314.zip",
+                    "Lib/site-packages/vapoursynth/vsscript.dll"})
+                    yield return Path.Combine(runtime, rel);
+                string dir = Path.GetDirectoryName(Pipe(svpRoot));
+                foreach (string folder in new[]{dir,Path.Combine(dir,"plugins")})
+                    if (Directory.Exists(folder))
+                    {
+                        string[] dlls = Directory.GetFiles(folder, "*.dll");
+                        Array.Sort(dlls, StringComparer.OrdinalIgnoreCase);
+                        foreach (string dll in dlls) yield return dll;
+                    }
+            }
+            else
+            {
+                yield return Path.Combine(svpRoot, ".venv", "pyvenv.cfg");
+                yield return Path.Combine(svpRoot, "_UserConfig", "vapoursynth", "vapoursynth.toml");
+            }
+        }
+
+        // Apply only to our native portable VSPipe process, never to FFmpeg,
+        // EchoFG, NVEncC or the parent application.
+        internal static void ConfigureProcess(ProcessStartInfo info)
+        {
+            if (info == null || string.IsNullOrEmpty(info.FileName) ||
+                !Path.GetFileName(info.FileName).Equals("vspipe.exe", StringComparison.OrdinalIgnoreCase)) return;
+            string path = Path.GetFullPath(info.FileName);
+            if (!path.EndsWith(@"\_OpenSVPFlow\Runtime\Lib\site-packages\vapoursynth\vspipe.exe", StringComparison.OrdinalIgnoreCase)) return;
+            string native = Path.GetDirectoryName(path);
+            string runtime = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(native)));
+            string svpRoot = Path.GetDirectoryName(runtime);
+            var env = info.EnvironmentVariables;
+            var remove = new List<string>();
+            foreach (string key in env.Keys)
+                if (key.StartsWith("PYTHON", StringComparison.OrdinalIgnoreCase) ||
+                    key.StartsWith("VAPOURSYNTH", StringComparison.OrdinalIgnoreCase) ||
+                    key.StartsWith("VSSCRIPT", StringComparison.OrdinalIgnoreCase) ||
+                    key.StartsWith("PIP_", StringComparison.OrdinalIgnoreCase) ||
+                    key.StartsWith("VIRTUAL_ENV", StringComparison.OrdinalIgnoreCase)) remove.Add(key);
+            foreach (string key in remove) env.Remove(key);
+            string profile = Path.Combine(svpRoot, "_UserConfig");
+            env["APPDATA"] = profile;
+            env["LOCALAPPDATA"] = profile;
+            env["PATH"] = runtime + Path.PathSeparator + native + Path.PathSeparator +
+                Environment.SystemDirectory + Path.PathSeparator + Path.GetDirectoryName(Environment.SystemDirectory);
+            env["PYTHONUTF8"] = "1";
+            env["PYTHONIOENCODING"] = "utf-8";
+        }
+    }
+
     // Shared .NET process preparation; VapourSynth remains the interpolation engine.
     internal static class SharedSvpCore
     {
@@ -1253,7 +1333,7 @@ namespace FilmGrainStudioPreview
         internal static bool TryDependencies(string root, out string reason)
         {
             string dir = Path.Combine(root, "_OpenSVPFlow");
-            foreach (string file in new string[]{Path.Combine(dir, ".venv", "Scripts", "vspipe.exe"),
+            foreach (string file in new string[]{OpenSvpRuntimeCore.Pipe(dir),
                 Path.Combine(dir, "FilmGrain_OpenSVPFlow.vpy"), Path.Combine(dir, "Plugins", "svpflow1_vs.dll"),
                 Path.Combine(dir, "Plugins", "svpflow2_vs.dll")})
                 if (!File.Exists(file)) { reason = "OpenSVPFlow dependency is missing: " + file; return false; }
@@ -1281,7 +1361,7 @@ namespace FilmGrainStudioPreview
                 DirectArguments=JoinArgs(originalArgs), ProgressDurationSeconds=duration,
                 StageCurrent=index, StageTotal=total, StageText=EchoBackendCore.ProducerLabel(state)+" shared video preprocessing"};
             string dir = Path.Combine(root, "_OpenSVPFlow");
-            AttachProducer(stage, Path.Combine(dir, ".venv", "Scripts", "vspipe.exe"),
+            AttachProducer(stage, OpenSvpRuntimeCore.Pipe(dir),
                 Path.Combine(dir, "FilmGrain_OpenSVPFlow.vpy"), Path.Combine(dir, "Plugins"), input, state, fps);
             stage.BeforeRunPreparation = delegate {
                 SharedFrucCore.FrucTimeline timeline = SharedFrucCore.ProbeTimeline(ffprobe, input);

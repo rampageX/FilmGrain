@@ -123,3 +123,7 @@ NVEncC_Interpolation.cache.json
 /GrainWorkshop_TestTools/
 /experiments/GrainWorkshop/runtime/
 /experiments/GrainWorkshop/.runtime-build/
+
+# Generated portable OpenSVPFlow runtime (built from pinned inputs)
+/_OpenSVPFlow/Runtime/
+/_OpenSVPFlow/.svp-build-*/

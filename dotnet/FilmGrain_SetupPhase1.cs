@@ -53,8 +53,8 @@ namespace FilmGrainStudioPreview
                 form.Controls.Add(ff); form.Controls.Add(grav); form.Controls.Add(svp);
                 string ffLocal = Path.Combine(root, "_Dependencies", "FFmpeg");
                 string gravLocal = Path.Combine(root, "_Dependencies", "Grav1synth", "grav1synth.exe");
-                string pipe = Path.Combine(root, "_OpenSVPFlow", ".venv", "Scripts", "vspipe.exe");
                 Action refresh = delegate {
+                    string pipe = OpenSvpRuntimeCore.Pipe(Path.Combine(root, "_OpenSVPFlow"));
                     if (!test && Exists(Path.Combine(ffLocal, "ffmpeg.exe")) && Exists(Path.Combine(ffLocal, "ffprobe.exe")) && (!Ffmpeg(c) || simulatedFf)) { c.SaveValue("FFMPEG_DIR", ffLocal); simulatedFf = false; }
                     if (!test && Exists(gravLocal) && (!Grav(c) || simulatedGrav)) { c.SaveValue("GRAV1SYNTH", gravLocal); simulatedGrav = false; }
                     if (Exists(pipe)) simulatedSvp = false;
