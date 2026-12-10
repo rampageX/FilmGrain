@@ -37,8 +37,7 @@ jobs:
             $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $crt $name)
             if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw ('Unverified CRT: ' + $name) }
           }
-          python _OpenSVPFlow/build_portable_runtime.py --crt-dir $crt --output (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\_OpenSVPFlow\Prepare_Runtime.ps1 -CrtDir $crt -Output (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
       - name: Compile Classic and Compact
         shell: cmd
         run: call dotnet\build_NET_Preview.bat
@@ -69,3 +68,21 @@ jobs:
         run: |
           python tests/opensvpflow_portable/verify_runtime.py --runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Assemble local-build GPU acceptance overlay
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $overlay = Join-Path $env:RUNNER_TEMP 'FGS-SVP-Test'
+          $svp = Join-Path $overlay '_OpenSVPFlow'
+          [void][IO.Directory]::CreateDirectory($svp)
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) { Copy-Item -LiteralPath $name -Destination $overlay }
+          foreach ($name in @('Prepare_Runtime.ps1','build_portable_runtime.py','portable_requirements.txt')) { Copy-Item -LiteralPath (Join-Path '_OpenSVPFlow' $name) -Destination $svp }
+          Copy-Item -LiteralPath 'tests\opensvpflow_portable\START.cmd' -Destination $overlay
+          Copy-Item -LiteralPath 'tests\opensvpflow_portable\TEST_README.md' -Destination $overlay
+          [IO.File]::WriteAllText((Join-Path $overlay 'COMMIT.txt'),$env:GITHUB_SHA)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS-SVP-local-test-${{ github.sha }}
+          path: ${{ runner.temp }}/FGS-SVP-Test/
+          if-no-files-found: error

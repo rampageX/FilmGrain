@@ -9,4 +9,4 @@
 - P05a：已核实 wheel 发布来源与 SHA256；BestSource Windows wheel 静态链接 GPL FFmpeg，原始构建日志已过保留期。R82 也含浮动 HEAD 子项目。运行 PE 依赖及许可文件审计，见 [P05 发行准入](FGS_OpenSVPFlow_Distribution_Audit.md)。P05b：对应源码和依赖许可未闭合前不接入正式发行、不上传 Runtime 二进制。
 - P06：T600/4080 集中验证 SDR、PQ、HLG、CPU10、GPU16 及现有正式编码和预览路线。
 
-P05a 审计 CI 48476904519 全绿；P05b CRT 应用本地部署实验已提交，待 Windows CI。正式发行布局尚未改动。先闭合第三方源码／运行库准入，再运行 Windows Stable dry-run；不扩大插帧功能范围。
+P05a 审计及 P05b CRT 本地部署 CI 48479505709 全绿。按用户决定：再分发准入独立列为后续 TODO，不阻塞技术开发和 P06。新增无 pip 的固定 wheel 本地构建、双 EXE 测试覆盖包，待 CI。正式分发尚未授权；未上传待审计的第三方 Runtime 二进制。

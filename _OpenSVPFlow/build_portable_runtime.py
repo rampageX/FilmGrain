@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import urllib.parse
 import zipfile
 
 PYTHON_VERSION = "3.14.10"
@@ -72,7 +73,55 @@ def stage_crt(runtime, native, source):
     return {"directory": source.name, "redist_version": source.parent.parent.name, "files": versions}
 
 
-def build(output, crt_dir=None):
+def install_fixed_wheels(site, wheel_dir):
+    # Both locked wheels are ordinary wheel-root installs. Do not execute
+    # wheel scripts, pip, or any installation hook on the user's computer.
+    lock = HERE / "portable_requirements.txt"
+    for line in lock.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        requirement, digest = line.split(" --hash=sha256:")
+        name, version = requirement.split("==")
+        expected_name = {
+            "vapoursynth": "vapoursynth-82-cp312-abi3-win_amd64.whl",
+            "vapoursynth-bestsource": "vapoursynth_bestsource-21.0-py3-none-win_amd64.whl",
+        }[name]
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=120) as response:
+            metadata = json.load(response)
+        choices = [f for f in metadata["urls"] if f["filename"] == expected_name and f["digests"]["sha256"] == digest]
+        if len(choices) != 1:
+            raise RuntimeError("Pinned wheel not found: " + expected_name)
+        url = choices[0]["url"]
+        if urllib.parse.urlsplit(url).hostname != "files.pythonhosted.org" or not url.startswith("https://"):
+            raise RuntimeError("Unexpected wheel download host")
+        wheel = wheel_dir / expected_name
+        print("Downloading", expected_name, flush=True)
+        with urllib.request.urlopen(url, timeout=120) as response, wheel.open("wb") as target:
+            shutil.copyfileobj(response, target)
+        if sha256(wheel) != digest:
+            raise RuntimeError("Pinned wheel hash mismatch: " + expected_name)
+        with zipfile.ZipFile(wheel) as z:
+            for member in z.infolist():
+                if member.is_dir():
+                    continue
+                parts = member.filename.split("/")
+                if any(not x or x in (".", "..") or ":" in x or "\\" in x for x in parts):
+                    raise RuntimeError("Unsafe wheel member: " + member.filename)
+                if parts[0].endswith(".data"):
+                    if len(parts) < 3 or parts[1] not in ("purelib", "platlib", "scripts"):
+                        raise RuntimeError("Unsupported wheel install scheme: " + member.filename)
+                    if parts[1] == "scripts":
+                        continue
+                    parts = parts[2:]
+                dest = site.joinpath(*parts)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if dest.exists():
+                    raise RuntimeError("Overlapping wheel file: " + member.filename)
+                with z.open(member) as src, dest.open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
+
+
+def build(output, crt_dir=None, python_archive=None):
     if sys.platform != "win32" or sys.version_info[:2] != (3, 14) or sys.maxsize <= 2**32:
         raise RuntimeError("Build requires Windows x64 and CPython 3.14")
     output = output.resolve()
@@ -85,8 +134,11 @@ def build(output, crt_dir=None):
         runtime.mkdir()
         archive = work / ("python-" + PYTHON_VERSION + "-embed-amd64.zip")
         url = "https://www.python.org/ftp/python/" + PYTHON_VERSION + "/" + archive.name
-        with urllib.request.urlopen(url, timeout=120) as response, archive.open("wb") as target:
-            shutil.copyfileobj(response, target)
+        if python_archive:
+            shutil.copyfile(python_archive, archive)
+        else:
+            with urllib.request.urlopen(url, timeout=120) as response, archive.open("wb") as target:
+                shutil.copyfileobj(response, target)
         if sha256(archive) != PYTHON_SHA256:
             raise RuntimeError("Embedded Python SHA256 mismatch")
         with zipfile.ZipFile(archive) as z:
@@ -99,21 +151,7 @@ def build(output, crt_dir=None):
         )
         wheel_dir = work / "wheels"
         wheel_dir.mkdir()
-        lock = HERE / "portable_requirements.txt"
-        pip = [sys.executable, "-I", "-m", "pip", "--isolated", "--disable-pip-version-check"]
-        subprocess.run(pip + [
-            "download", "--index-url", "https://pypi.org/simple", "--only-binary=:all:",
-            "--no-deps", "--require-hashes", "-r", str(lock), "-d", str(wheel_dir)
-        ], check=True)
-        subprocess.run(pip + [
-            "install", "--no-index", "--find-links", str(wheel_dir), "--only-binary=:all:",
-            "--no-deps", "--require-hashes", "--no-compile", "--target", str(site), "-r", str(lock)
-        ], check=True)
-        # pip-generated console launchers embed the build interpreter path.
-        # Use the upstream native vspipe executable instead.
-        for directory in (site / "bin", site / "Scripts", runtime / "Scripts"):
-            if directory.is_dir():
-                shutil.rmtree(directory)
+        install_fixed_wheels(site, wheel_dir)
         pipe = site / "vapoursynth" / "vspipe.exe"
         for path in (runtime / "python.exe", runtime / "python3.dll", pipe,
                      pipe.with_name("vsscript.dll")):
@@ -145,5 +183,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--crt-dir", type=Path)
+    parser.add_argument("--python-archive", type=Path)
     args = parser.parse_args()
-    build(args.output, args.crt_dir)
+    build(args.output, args.crt_dir, args.python_archive)
