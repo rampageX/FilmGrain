@@ -72,10 +72,17 @@ mv /clang64/lib/xevd/libxevd.a /clang64/lib
     cp -a subprojects/packagefiles/libp2p/. subprojects/libp2p/
     # Use the fixed VS version as build header provider; this official wheel
     # is a build input only and is not part of the source-build artifact.
-    uv venv --python 3.14 .build-venv
-    uv pip install --python .build-venv/Scripts/python.exe 'vapoursynth==82' meson-python
+    # Meson rejects absolute include directories within its own source tree.
+    # Keep the build interpreter and installed VS headers beside, not inside,
+    # the BestSource checkout. The explicit Windows path avoids MSYS conversion.
+    venv="$work/bestsource-build-venv"
+    uv venv --python "$FGS_BUILD_PYTHON" "$venv"
+    build_python="$(cygpath -w "$venv/Scripts/python.exe")"
+    uv pip install --python "$build_python" 'vapoursynth==82' 'meson==1.12.1' 'meson-python==0.22.1'
+    "$build_python" -c 'import vapoursynth as vs; print("VapourSynth build headers:", vs.get_include())'
+    uv pip freeze --python "$build_python" > "$report/python-build-packages.txt"
     map="$(cygpath -m "$report/bestsource-link.map")"
-    uv build --wheel --no-build-isolation --python .build-venv/Scripts/python.exe \
+    uv build --wheel --no-build-isolation --python "$build_python" \
         -Csetup-args="-Dprefer_static=true" -Csetup-args="-Db_lto=true" \
         -Csetup-args="-Dcpp_link_args=['-static','-Wl,-Map,$map']" -Csetup-args="-Denable_avisynth=false"
     test -s "$report/bestsource-link.map"
