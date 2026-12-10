@@ -1,0 +1,55 @@
+name: FGS Log Scrollbar Candidate
+on:
+  push:
+    branches: [test/log-scrollbar]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Dual UI build failed.' }
+      - name: Verify both production entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if ($LASTEXITCODE -ne 0) { throw ('UI startup failed: ' + $name) }
+          }
+      - name: Package verified main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'FGS_LogScrollbar'
+          $stage = Join-Path $env:RUNNER_TEMP 'FGS_MainEXE'
+          [void](New-Item -ItemType Directory -Path $dir,$stage -Force)
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $name) -Destination $stage
+          }
+          $suffix = $env:GITHUB_SHA.Substring(0,12) + '_' + $env:GITHUB_RUN_ID
+          $zip = Join-Path $dir ('FGS_LogScrollbar_' + $suffix + '.zip')
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+          @('Commit=' + $env:GITHUB_SHA,'PackageSHA256=' + (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+          foreach ($file in @(Get-ChildItem -LiteralPath $stage -File)) {
+            ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash + '  ' + $file.Name) | Add-Content -LiteralPath (Join-Path $dir 'EXECUTABLES_SHA256.txt') -Encoding ascii
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_LogScrollbar_${{ github.sha }}
+          path: ${{ runner.temp }}/FGS_LogScrollbar/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_LogScrollbar_Audit_${{ github.sha }}
+          path: dotnet/BuildTools/UiAudit/
+          if-no-files-found: warn

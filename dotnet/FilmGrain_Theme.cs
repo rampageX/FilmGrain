@@ -1524,9 +1524,15 @@ namespace FilmGrainStudioPreview
             base.WndProc(ref m);
             if(m.Msg==0x0005 || m.Msg==0x007D)AttachHeader(); // size / style changes
 #if FGS_COMPACT
-            // Native list layout can reinstate bars when rows/columns change.
+            // Native controls may restore scrollbars during live window movement/resize.
+            // Reject only the scrollbar style bits before they become visible.
+            if(ImmersiveTimeline && m.Msg==0x007C && unchecked((int)m.WParam.ToInt64())==-16 && m.LParam!=IntPtr.Zero)
+            {
+                int next=System.Runtime.InteropServices.Marshal.ReadInt32(m.LParam,4);
+                System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam,4,next&~0x00300000);
+            }
             // Retain normal list navigation, wheel, selection and EnsureVisible.
-            if(m.Msg==0x0005||m.Msg==0x007d||
+            if(m.Msg==0x0005||m.Msg==0x0047||m.Msg==0x007d||
                 m.Msg==0x1007||m.Msg==0x104d||m.Msg==0x1008||m.Msg==0x1009||
                 m.Msg==0x1013||m.Msg==0x1014||m.Msg==0x101e||m.Msg==0x020a)
                 HideTimelineScrollbars();

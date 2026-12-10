@@ -786,11 +786,27 @@ internal static class UIStartupSmoke {
     Rectangle last=timeline.Items[timeline.Items.Count-1].Bounds;
     if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)
      throw new Exception("Immersive timeline cannot reveal latest row");
-    form.Width += 160*form.DeviceDpi/96;
-    form.Height += 80*form.DeviceDpi/96;
+    Size timelineTestSize=form.Size;
+    Point timelineTestLocation=form.Location;
+    for(int pass=0;pass<12;pass++){
+     int step=pass<6?pass+1:12-pass;
+     form.Size=new Size(timelineTestSize.Width+step*27*form.DeviceDpi/96,
+      timelineTestSize.Height+step*13*form.DeviceDpi/96);
+     form.Location=new Point(timelineTestLocation.X+step*3,timelineTestLocation.Y+step*2);
+     if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
+      throw new Exception("Live resize/move exposed a native timeline scrollbar: "+pass);
+     Application.DoEvents();form.Update();Application.DoEvents();
+     if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
+      throw new Exception("Settled resize/move exposed a native timeline scrollbar: "+pass);
+    }
+    form.Size=timelineTestSize;form.Location=timelineTestLocation;
     Application.DoEvents();form.Update();Application.DoEvents();
     if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
-     throw new Exception("Resized immersive timeline shows a native scrollbar");
+     throw new Exception("Restored timeline size shows a native scrollbar");
+    timeline.Items[0].EnsureVisible();Application.DoEvents();
+    if(timeline.Items[0].Bounds.Top<0||timeline.Items[0].Bounds.Bottom>timeline.ClientSize.Height+2)
+     throw new Exception("Immersive timeline cannot reveal first row");
+    lines.Add("PASS 12 live move/resize steps without native timeline scrollbar");
     timeline.Items[timeline.Items.Count-1].EnsureVisible();Application.DoEvents();
     last=timeline.Items[timeline.Items.Count-1].Bounds;
     if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)
