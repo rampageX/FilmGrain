@@ -30,7 +30,7 @@ jobs:
           & curl.exe --fail --location --retry 3 --output $archive $url
           if ($LASTEXITCODE -ne 0) { throw 'LLVM download failed.' }
           if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'LLVM archive SHA256 mismatch.' }
-          python -c "import sys,tarfile; f=tarfile.open(sys.argv[1], 'r:zst'); f.extractall(sys.argv[2], filter='data'); f.close()" $archive $dest
+          python -c "import sys,tarfile; from compression import zstd; p=zstd.DecompressionParameter.window_log_max; z=zstd.open(sys.argv[1], 'rb', options={p:p.bounds()[1]}); f=tarfile.open(fileobj=z, mode='r|'); f.extractall(sys.argv[2], filter='data'); f.close(); z.close()" $archive $dest
           if ($LASTEXITCODE -ne 0) { throw 'LLVM extraction failed.' }
           $compilers = @(Get-ChildItem -LiteralPath $dest -Recurse -File -Filter 'clang-cl.exe')
           if ($compilers.Count -ne 1) { throw 'Expected one clang-cl.exe in official LLVM archive.' }
