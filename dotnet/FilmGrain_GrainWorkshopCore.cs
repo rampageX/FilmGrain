@@ -22,6 +22,44 @@ namespace FilmGrainStudioPreview
         internal string Source;
         internal ulong Start, End;
     }
+    // A progress snapshot reports streamed input, not completed analyzer output.
+    internal sealed class WorkshopAnalysisProgress
+    {
+        internal readonly int Stage,Frames;
+        internal readonly bool Draining;
+        internal readonly double Fraction,Fps,Remaining;
+        internal WorkshopAnalysisProgress(int stage,int frames,bool draining,double fraction,double fps,double remaining)
+        {Stage=stage;Frames=frames;Draining=draining;Fraction=fraction;Fps=fps;Remaining=remaining;}
+    }
+    internal sealed class WorkshopAnalysisRate
+    {
+        private readonly double begin,finish;
+        private double lastTime,lastPosition=double.NaN,rate,fps;
+        private int lastFrames;
+        internal WorkshopAnalysisRate(double begin,double finish){this.begin=begin;this.finish=finish;}
+        internal WorkshopAnalysisProgress Sample(int stage,int frames,double pos,double elapsed)
+        {
+            double dt=elapsed-lastTime;
+            if(dt>0)
+            {
+                double alpha=1-Math.Exp(-dt/8.0),instantFps=(frames-lastFrames)/dt;
+                fps=fps>0?fps+alpha*(instantFps-fps):instantFps;
+                if(!double.IsNaN(pos)&&!double.IsNaN(lastPosition)&&pos>=lastPosition)
+                {
+                    double instant=(pos-lastPosition)/dt;
+                    rate=rate>0?rate+alpha*(instant-rate):instant;
+                }
+                lastTime=elapsed;lastPosition=pos;lastFrames=frames;
+            }
+            double fraction=double.NaN,remaining=double.NaN;
+            if(!double.IsNaN(pos)&&finish>begin&&pos<finish)
+            {
+                fraction=Math.Min(0.999,Math.Max(0,(pos-begin)/(finish-begin)));
+                if(elapsed>=3&&rate>0)remaining=(finish-pos)/rate;
+            }
+            return new WorkshopAnalysisProgress(stage,frames,false,fraction,fps,remaining);
+        }
+    }
     // Task resources use a reserved suffix. Missing/corrupt metadata is a hard
     // error, never a reason to run the ordinary TABLE/IVF compatibility path.
     // The table is unscaled; the task strength is applied exactly once.
@@ -495,6 +533,24 @@ namespace FilmGrainStudioPreview
             string path=Path.Combine(Path.GetTempPath(),"FGS_GW_"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(path);return path;
         }
+        // Match the encoder workspace policy. VIDEO refers to the analysis
+        // source, which may differ from the main window's current input.
+        internal static string AnalysisWorkRoot(string source,string mode,string custom)
+        {
+            if(string.Equals(mode,"SYSTEM",StringComparison.OrdinalIgnoreCase))
+                return Path.Combine(Path.GetTempPath(),"FilmGrain_Studio");
+            if(string.Equals(mode,"CUSTOM",StringComparison.OrdinalIgnoreCase))
+            {
+                if(string.IsNullOrWhiteSpace(custom))throw new ArgumentException("Custom temporary directory is not configured.");
+                return Path.Combine(Path.GetFullPath(custom),"FilmGrain_Studio");
+            }
+            return Path.GetDirectoryName(Path.GetFullPath(source));
+        }
+        private static string NewAnalysisWork(string root)
+        {
+            string path=Path.Combine(root,"FGS_GW_"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(path);return path;
+        }
         internal static void Clean(string path)
         {
             try{Directory.Delete(path,true);}catch(IOException){}catch(UnauthorizedAccessException){}
@@ -613,11 +669,15 @@ namespace FilmGrainStudioPreview
                     long p=long.Parse(m.Groups[2].Value,Inv),duration=long.Parse(m.Groups[3].Value,Inv);
                     if(i!=Pts.Count||p<0||(i>0&&p<=Pts[i-1])||duration<0||m.Groups[4].Value!="yuv420p10le"||m.Groups[5].Value!="P")
                         throw new InvalidDataException("Unsupported or discontinuous decoded frame: "+line);
-                    Pts.Add(p);LastDuration=duration;
+                    lock(Pts){Pts.Add(p);LastDuration=duration;}
                 }
                 catch(Exception ex){Error=ex;}
             }
             internal ulong Tick(long pts){return GrainClock.RationalTicks(checked((ulong)pts),Num,Den,true);}
+            internal double StreamedSeconds()
+            {
+                lock(Pts){int n=Math.Min(Frames,Pts.Count);return n>0&&Num>0&&Den>0?(double)Pts[n-1]*Num/Den:double.NaN;}
+            }
         }
         private static Process Make(string exe,IList<string> args,string cwd,bool stdin)
         {
@@ -643,7 +703,8 @@ namespace FilmGrainStudioPreview
             }
             throw new InvalidDataException("Y4M header too long.");
         }
-        private static void Pump(Stream from,Stream to,Clock clock,MediaProbeInfo media,CancellationToken token,Action<string> log)
+        private static void Pump(Stream from,Stream to,Clock clock,MediaProbeInfo media,CancellationToken token,Action<string> log,
+            ulong start,ulong? end,int stage,Action<WorkshopAnalysisProgress> progress)
         {
             byte[] header=ReadLine(from);
             if(header==null)throw new EndOfStreamException("No Y4M header.");
@@ -658,6 +719,11 @@ namespace FilmGrainStudioPreview
             long bytes=checked((long)media.Width*media.Height*3);
             byte[] buffer=new byte[131072];
             var watch=Stopwatch.StartNew();
+            double begin=(double)start/GrainTable.TicksPerSecond,finish=double.NaN,mediaDuration;
+            if(double.TryParse(media.Duration,NumberStyles.Float,Inv,out mediaDuration)&&mediaDuration>begin&&!double.IsInfinity(mediaDuration))finish=mediaDuration;
+            if(end.HasValue){double requested=(double)end.Value/GrainTable.TicksPerSecond;finish=double.IsNaN(finish)?requested:Math.Min(finish,requested);}
+            var rate=new WorkshopAnalysisRate(begin,finish);
+            double lastSample=0;
             while(true)
             {
                 token.ThrowIfCancellationRequested();
@@ -675,13 +741,21 @@ namespace FilmGrainStudioPreview
                     to.Write(buffer,0,n);remaining-=n;
                 }
                 clock.Frames++;
-                if(watch.ElapsedMilliseconds>=700){log("[GW] "+clock.Frames+" frames streamed");watch.Restart();}
+                double now=watch.Elapsed.TotalSeconds;
+                if(now-lastSample>=0.7)
+                {
+                    log("[GW] "+clock.Frames+" frames streamed");
+                    if(progress!=null)progress(rate.Sample(stage,clock.Frames,clock.StreamedSeconds(),now));
+                    lastSample=now;
+                }
             }
             to.Flush();
+            if(progress!=null)progress(new WorkshopAnalysisProgress(stage,clock.Frames,true,double.NaN,0,double.NaN));
         }
         private static Clock StreamPass(string ffmpeg,string analyzer,IList<string> args,string source,MediaProbeInfo media,
-            ulong start,ulong? end,string cwd,CancellationToken token,Action<string> log)
+            ulong start,ulong? end,string cwd,CancellationToken token,Action<string> log,int stage,Action<WorkshopAnalysisProgress> progress)
         {
+            if(progress!=null)progress(new WorkshopAnalysisProgress(stage,0,false,double.NaN,0,double.NaN));
             var ff=new List<string>{"-hide_banner","-nostats","-loglevel","info","-nostdin","-copyts","-start_at_zero"};
             if(start>0)ff.AddRange(new[]{"-ss",Seconds(start)});
             if(end.HasValue)ff.AddRange(new[]{"-t",Seconds(checked(end.Value-start+5*GrainTable.TicksPerSecond))});
@@ -738,7 +812,7 @@ namespace FilmGrainStudioPreview
                     decode.BeginErrorReadLine();
                     pump=new Thread(delegate(){
                         try{using(Stream sourceStream=decode.StandardOutput.BaseStream)
-                            using(Stream output=pipe)Pump(sourceStream,output,clock,media,token,log);}
+                            using(Stream output=pipe)Pump(sourceStream,output,clock,media,token,log,start,end,stage,progress);}
                         catch(Exception ex){pumpError=ex;Kill(decode);Kill(fg);}
                     });pump.IsBackground=true;pump.Start();
                     while(pump.IsAlive||!decode.HasExited||!fg.HasExited)
@@ -778,28 +852,35 @@ namespace FilmGrainStudioPreview
         internal static WorkshopResult Analyze(string ffmpeg,string tools,bool useLocalHashes,string source,ulong start,ulong? end,
             bool scenes,bool optimized,CancellationToken token,Action<string> log)
         {
+            return AnalyzeWithProgress(ffmpeg,tools,useLocalHashes,source,start,end,scenes,optimized,token,log,Path.GetTempPath(),null);
+        }
+        internal static WorkshopResult AnalyzeWithProgress(string ffmpeg,string tools,bool useLocalHashes,string source,ulong start,ulong? end,
+            bool scenes,bool optimized,CancellationToken token,Action<string> log,string workRoot,Action<WorkshopAnalysisProgress> progress)
+        {
             if(end.HasValue&&end.Value<=start)throw new ArgumentException("End must be later than start.");
             string fg=Path.Combine(tools,"SvtFgEssential.exe"),scd=Path.Combine(tools,"SvtScdEssential.exe");
             if (useLocalHashes) log("[GW] Local analyzer build: " + tools);
             VerifyTool(fg, useLocalHashes ? LocalAnalyzerHash(tools, "SvtFgEssential.exe") : FgHash);
             if(scenes)VerifyTool(scd, useLocalHashes ? LocalAnalyzerHash(tools, "SvtScdEssential.exe") : ScdHash);
             source=Path.GetFullPath(source);
-            string work=NewWork();
+            string work=NewAnalysisWork(workRoot);
             try
             {
+                log("[GW] Work directory: "+work);
                 var media=Probe(ffmpeg,source,work,token);Check420(media);
                 if(media.IsInterlaced)log("[GW] Analysis: "+DeinterlacePrefix(media).TrimEnd(',')+"; source frame rate retained.");
                 Clock first=null;
                 if(scenes)
                 {
                     log("[GW] Scene detection (first streaming pass)");
-                    first=StreamPass(ffmpeg,scd,new[]{"-","scenes.cfg","--keyint","0"},source,media,start,end,work,token,log);
+                    first=StreamPass(ffmpeg,scd,new[]{"-","scenes.cfg","--keyint","0"},source,media,start,end,work,token,log,1,progress);
                 }
                 log("[GW] Automatic analysis (10-bit 4:2:0 streaming, no intermediate video)");
                 var args=new List<string>{"--source","-","--table","grain.tbl","--strength","-1"};
                 if(optimized)args.AddRange(new[]{"--seed","-1"});
                 if(scenes)args.AddRange(new[]{"--keyframes","scenes.cfg"});
-                Clock clock=StreamPass(ffmpeg,fg,args,source,media,start,end,work,token,log);
+                Clock clock=StreamPass(ffmpeg,fg,args,source,media,start,end,work,token,log,2,progress);
+                if(progress!=null)progress(new WorkshopAnalysisProgress(3,clock.Frames,true,double.NaN,0,double.NaN));
                 if(first!=null)
                 {
                     if(first.Num!=clock.Num||first.Den!=clock.Den||first.FpsNum!=clock.FpsNum||first.FpsDen!=clock.FpsDen||first.Pts.Count!=clock.Pts.Count||first.LastDuration!=clock.LastDuration)

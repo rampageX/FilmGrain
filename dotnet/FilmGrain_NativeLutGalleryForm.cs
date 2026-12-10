@@ -46,7 +46,7 @@ namespace FilmGrainStudioPreview
                     });worker.IsBackground=true;worker.Name="FGS Native Library Utility";worker.Start();timer.Start();
                 };
                 MainForm.AttachOwnedTheme(dialog, owner, log);
-                dialog.ShowDialog(owner);timer.Stop();return result??new LibraryToolResult{Cancelled=true};
+                ModalWindowGroup.Show(dialog,owner);timer.Stop();return result??new LibraryToolResult{Cancelled=true};
             }
         }
     }
