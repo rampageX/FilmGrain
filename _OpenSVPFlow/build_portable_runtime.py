@@ -63,7 +63,7 @@ def stage_crt(runtime, native, source):
         ver = file_version(src)
         old = runtime / name
         if old.is_file() and ver < file_version(old):
-            raise RuntimeError("REDIST would downgrade embedded Python CRT: " + name)
+            raise RuntimeError(f"REDIST would downgrade embedded Python CRT: {name} {ver} < {file_version(old)}")
         versions[name] = {"version": ".".join(map(str, ver)), "sha256": sha256(src)}
     for name in CRT_FILES:
         for dest in (runtime, native):
