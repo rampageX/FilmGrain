@@ -88,10 +88,12 @@ mv /clang64/lib/xevd/libxevd.a /clang64/lib
     "$build_python" -c 'import vapoursynth as vs; print("VapourSynth build headers:", vs.get_include())'
     uv pip freeze --python "$build_python" > "$report/python-build-packages.txt"
     map="$(cygpath -m "$report/bestsource-link.map")"
+    repro="$(cygpath -m "$work/bestsource-link-inputs.tar")"
     uv build --wheel --no-build-isolation --python "$build_python" \
         -Csetup-args="-Dprefer_static=true" -Csetup-args="-Db_lto=true" \
-        -Csetup-args="-Dcpp_link_args=['-static','-Wl,-Map,$map']" -Csetup-args="-Denable_avisynth=false"
+        -Csetup-args="-Dcpp_link_args=['-static','-Wl,-Map,$map','-Wl,--reproduce=$repro','-Wl,--verbose']" -Csetup-args="-Denable_avisynth=false" 2>&1 | tee "$report/bestsource-build.log"
     test -s "$report/bestsource-link.map"
+    test -s "$work/bestsource-link-inputs.tar"
     wheel="$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
     test -n "$wheel"
     sha256sum "$wheel" | sed 's@  dist/@  @' > "$report/wheel.sha256"
@@ -113,9 +115,9 @@ mv /clang64/lib/xevd/libxevd.a /clang64/lib
     # regenerate its manifest to reflect the changed DLL. No binary published.
     "$FGS_BUILD_PYTHON" "$(cygpath -w "$here/verify_rebuilt_bestsource.py")" --runtime "$(cygpath -w "$work/Runtime")" --report "$(cygpath -w "$report/rebuild-smoke.json")"
 )
-# The map establishes which static archive inputs actually reached the link.
-# Resolve package owners and collect exact source-only tarball candidates.
-# A subsequent review must verify their content and licensing before publishing.
-"$FGS_BUILD_PYTHON" "$(cygpath -w "$here/collect_bestsource_packages.py")" --map "$(cygpath -w "$report/bestsource-link.map")" --report "$(cygpath -w "$report")" --msys-root "$(cygpath -w /)"
+# LLD COFF maps lose archive provenance; its reproduction archive preserves
+# actual linker inputs. Only names/metadata are exported, never the binary tar.
+# Include every archive input conservatively, even if no member was extracted.
+"$FGS_BUILD_PYTHON" "$(cygpath -w "$here/collect_bestsource_packages.py")" --map "$(cygpath -w "$report/bestsource-link.map")" --repro "$(cygpath -w "$work/bestsource-link-inputs.tar")" --report "$(cygpath -w "$report")" --msys-root "$(cygpath -w /)"
 (cd "$report/sources" && sha256sum *.tar.gz > SHA256SUMS.txt)
 echo "PASS same-version BestSource source-build experiment; distribution approval remains blocked"
