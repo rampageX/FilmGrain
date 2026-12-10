@@ -44,8 +44,27 @@ jobs:
           shopt -s nullglob
           files=(*.src.tar.zst)
           [[ ${#files[@]} == 16 ]]
+          # Verify using the installed official keyring, without writing to
+          # pacman's system key database (Windows ACLs differ on hosted runners).
+          keyhome="$(mktemp -d)"
+          trap 'rm -rf "$keyhome"' EXIT
+          chmod 700 "$keyhome"
+          gpg --batch --homedir "$keyhome" --import /usr/share/pacman/keyrings/msys2.gpg
           for f in "${files[@]}"; do
-            pacman-key --verify "$f.sig" "$f" 2>&1 | tee -a signature-verification.log
+            printf 'VERIFY %s\n' "$f" | tee -a signature-verification.log
+            gpg --batch --homedir "$keyhome" --trust-model always --status-fd 1 --verify "$f.sig" "$f" > "$keyhome/status" 2>&1 || { cat "$keyhome/status"; exit 1; }
+            cat "$keyhome/status" | tee -a signature-verification.log
+            grep -q '^\[GNUPG:\] VALIDSIG ' "$keyhome/status"
+            if grep -Eq '^\[GNUPG:\] (BADSIG|ERRSIG|REVKEYSIG|EXPKEYSIG|EXPSIG|KEYREVOKED|KEYEXPIRED|SIGEXPIRED|NO_PUBKEY)( |$)' "$keyhome/status"; then exit 1; fi
+            if [[ -f /usr/share/pacman/keyrings/msys2-revoked ]]; then
+              while read -r revoked _; do
+                [[ "$revoked" =~ ^[0-9A-Fa-f]{16,64}$ ]] || continue
+                if grep '^\[GNUPG:\] VALIDSIG ' "$keyhome/status" | grep -qi "$revoked"; then
+                  echo "Revoked signing key: $revoked" >&2
+                  exit 1
+                fi
+              done < /usr/share/pacman/keyrings/msys2-revoked
+            fi
           done
           sha256sum -- "${files[@]}" > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

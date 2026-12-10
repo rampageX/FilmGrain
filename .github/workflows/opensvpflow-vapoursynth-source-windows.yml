@@ -19,6 +19,29 @@ jobs:
         with:
           python-version: '3.14.10'
           architecture: x64
+      - name: Install fixed compatible LLVM toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'llvm-23.1.7-win64.tar.zst'
+          $dest = Join-Path $env:RUNNER_TEMP 'FGS-LLVM'
+          $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang%2Bllvm-23.1.7-x86_64-pc-windows-msvc.tar.zst'
+          $expected = '525654af41500b4ead89a02f1657d23fc1351ffb3950a936155fd19bf77c5322'
+          & curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM download failed.' }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'LLVM archive SHA256 mismatch.' }
+          python -c "import sys,tarfile; f=tarfile.open(sys.argv[1], 'r:zst'); f.extractall(sys.argv[2], filter='data'); f.close()" $archive $dest
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM extraction failed.' }
+          $compilers = @(Get-ChildItem -LiteralPath $dest -Recurse -File -Filter 'clang-cl.exe')
+          if ($compilers.Count -ne 1) { throw 'Expected one clang-cl.exe in official LLVM archive.' }
+          $bin = $compilers[0].DirectoryName
+          foreach ($name in @('clang-cl.exe','llvm-lib.exe','lld-link.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $bin $name) -PathType Leaf)) { throw ('Missing LLVM tool: ' + $name) }
+          }
+          & (Join-Path $bin 'clang-cl.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM compiler failed.' }
+          $bin | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          ('FGS_LLVM_BIN=' + $bin) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Prepare build tools
         shell: pwsh
         run: |

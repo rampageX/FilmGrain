@@ -72,7 +72,16 @@ with tempfile.TemporaryDirectory(prefix="FGS-VS82-") as d:
     env = dict(os.environ)
     for key in ("VULKAN_SDK", "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR"):
         env.pop(key, None)
-    env.update(CC="clang-cl", CXX="clang-cl", AR="llvm-lib")
+    llvm = Path(env["FGS_LLVM_BIN"])
+    compiler = llvm / "clang-cl.exe"
+    version = capture(compiler, "--version")
+    if "clang version 23.1.7" not in version:
+        raise RuntimeError("Unexpected compiler version: " + version)
+    (report/"clang-version.txt").write_text(version+"\n", encoding="utf-8")
+    env["PATH"] = str(llvm) + os.pathsep + env["PATH"]
+    # Force the checked compiler, even if Meson activates a different VS PATH.
+    clang = '"' + compiler.as_posix() + '"'
+    env.update(CC=clang, CXX=clang, AR='"' + (llvm/"llvm-lib.exe").as_posix() + '"')
     # Same upstream Windows compiler family and release/debug Meson setup.
     run(sys.executable, "-m", "build", "--wheel", "--no-isolation",
         "--outdir", work/"wheel",
