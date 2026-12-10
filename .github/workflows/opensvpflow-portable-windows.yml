@@ -1,0 +1,27 @@
+name: OpenSVPFlow portable Windows
+on:
+  push:
+    branches: [test/opensvpflow-portable]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable-runtime:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - name: Build pinned private runtime
+        shell: pwsh
+        run: |
+          python _OpenSVPFlow/build_portable_runtime.py --output (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify native VSPipe after relocation and without system Python PATH
+        shell: pwsh
+        run: |
+          python tests/opensvpflow_portable/verify_runtime.py --runtime (Join-Path $env:RUNNER_TEMP 'FGS-SVP-Runtime')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
