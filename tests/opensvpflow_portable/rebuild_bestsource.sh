@@ -23,7 +23,14 @@ while read -r name url sha; do
     echo "Fetching fixed source: $name $sha"
     git init -q "$name"
     git -C "$name" remote add origin "$url"
-    git -C "$name" fetch --depth=1 origin "$sha"
+    if [[ "$name" == davs2 ]]; then
+        # Upstream version.sh reads the origin/master revision count.
+        # Use full ancestry of the pinned commit, never today's master.
+        git -C "$name" fetch origin "$sha"
+        git -C "$name" update-ref refs/remotes/origin/master "$sha"
+    else
+        git -C "$name" fetch --depth=1 origin "$sha"
+    fi
     git -C "$name" checkout --detach FETCH_HEAD
     [[ "$(git -C "$name" rev-parse HEAD)" == "$sha" ]]
     git -C "$name" archive --format=tar.gz --prefix="$name/" -o "$report/sources/$name-$sha.tar.gz" HEAD
@@ -36,7 +43,14 @@ jobs=4
     cd davs2/build/linux
     CC=clang++ ./configure --prefix=/clang64 --disable-cli --enable-pic
     make -j"$jobs" install
+    cp davs2.pc davs2_config.h "$report/"
 )
+# Do not inherit Python setup's pkg-config search path.
+unset PKG_CONFIG_PATH PKG_CONFIG_LIBDIR
+export PKG_CONFIG_PATH=/clang64/lib/pkgconfig:/clang64/share/pkgconfig
+pkg-config --modversion davs2
+pkg-config --static --cflags --libs davs2
+pkg-config --atleast-version=1.6.0 davs2
 make -C nv-codec-headers install PREFIX=/clang64
 cmake -S uavs3d -B uavs3d/build -DCMAKE_POLICY_VERSION_MINIMUM=3.10 -DCOMPILE_10BIT=1 --install-prefix /clang64 -G Ninja
 ninja -C uavs3d/build install
@@ -45,7 +59,7 @@ ninja -C xevd/build install
 mv /clang64/lib/xevd/libxevd.a /clang64/lib
 (
     cd FFmpeg
-    ./configure --prefix=/clang64 --enable-gpl --enable-version3 --disable-programs --disable-doc --disable-avdevice --disable-swresample --disable-swscale --disable-avfilter --disable-encoders --disable-muxers --enable-lcms2 --enable-libdav1d --enable-libdavs2 --enable-libjxl --enable-libopus --enable-libuavs3d --enable-libxevd --enable-libxml2 --disable-nvenc --cc=clang --cxx=clang++ --pkg-config-flags=--static --enable-pic --disable-debug
+    ./configure --prefix=/clang64 --enable-gpl --enable-version3 --disable-programs --disable-doc --disable-avdevice --disable-swresample --disable-swscale --disable-avfilter --disable-encoders --disable-muxers --enable-lcms2 --enable-libdav1d --enable-libdavs2 --enable-libjxl --enable-libopus --enable-libuavs3d --enable-libxevd --enable-libxml2 --disable-nvenc --cc=clang --cxx=clang++ --pkg-config-flags=--static --enable-pic --disable-debug || { cp ffbuild/config.log "$report/ffmpeg-config-failed.log"; tail -n 80 ffbuild/config.log >&2; exit 1; }
     cp ffbuild/config.mak config.h config_components.h "$report/"
     make -j"$jobs" install
 )
