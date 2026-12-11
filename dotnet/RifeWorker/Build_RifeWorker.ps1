@@ -1,5 +1,5 @@
 ﻿param(
-    [Parameter(Mandatory=$true)][string]$PrototypeZip,
+    [string]$PrototypeZip, # Optional legacy archive verification; never used as compilation input.
     [Parameter(Mandatory=$true)][string]$PortableZip,
     [Parameter(Mandatory=$true)][string]$DotnetExe,
     [Parameter(Mandatory=$true)][string]$GxxExe,
@@ -22,11 +22,13 @@ function RequireHash([string]$path,[string]$expected) {
     $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     if ($actual -ine $expected) { throw "SHA256 mismatch: $path (actual $actual)" }
 }
-$PrototypeZip = ExistingFile $PrototypeZip
+if (-not [string]::IsNullOrWhiteSpace($PrototypeZip)) {
+    $PrototypeZip = ExistingFile $PrototypeZip
+    RequireHash $PrototypeZip $lock.prototype.sha256
+}
 $PortableZip = ExistingFile $PortableZip
 $DotnetExe = ExistingFile $DotnetExe
 $GxxExe = ExistingFile $GxxExe
-RequireHash $PrototypeZip $lock.prototype.sha256
 RequireHash $PortableZip $lock.upstream.portableSha256
 if ([string]::IsNullOrWhiteSpace($WorkRoot)) { $WorkRoot = [IO.Path]::Combine($root,'.work') }
 $workRoot = [IO.Path]::GetFullPath($WorkRoot)
@@ -65,8 +67,28 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $src = [IO.Path]::Combine($work,'source')
     $portable = [IO.Path]::Combine($work,'portable')
-    [IO.Compression.ZipFile]::ExtractToDirectory($PrototypeZip,$src)
-    RequireHash ([IO.Path]::Combine($src,$lock.prototype.embeddedB1.Replace('/','\'))) $lock.prototype.embeddedB1Sha256
+    # Compile only the committed frozen source. Restore LF in a private copy
+    # if the Windows checkout applied CRLF; preserve every other byte.
+    $sourceRoot = [IO.Path]::Combine($root,'Source')
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $sourceEvidence = @()
+    foreach ($entry in $lock.prototype.sourceFiles.PSObject.Properties) {
+        $relative = $entry.Name.Replace('/','\')
+        $from = ExistingFile ([IO.Path]::Combine($sourceRoot,$relative))
+        $to = [IO.Path]::Combine($src,$relative)
+        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+        [byte[]]$bytes = [IO.File]::ReadAllBytes($from)
+        $mode = 'raw'
+        if ((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -ine $entry.Value) {
+            $bytes = $latin1.GetBytes($latin1.GetString($bytes).Replace("`r`n","`n"))
+            $mode = 'checkout-crlf-normalized'
+        }
+        [IO.File]::WriteAllBytes($to,$bytes)
+        RequireHash $to $entry.Value
+        $sourceEvidence += [pscustomobject]@{Path=$entry.Name; SHA256=$entry.Value; Mode=$mode}
+    }
+    $sourceEvidence | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'FrozenSourceHashes.json')) -Encoding UTF8
+    Copy-Item -LiteralPath ([IO.Path]::Combine($sourceRoot,'native','README.md')) -Destination ([IO.Path]::Combine($src,'native','README.md'))
     [IO.Compression.ZipFile]::ExtractToDirectory($PortableZip,$portable)
     $name = 'AIVideoFrameGeneration.Capture'
     $hosts = @(Get-ChildItem -LiteralPath $portable -Filter ($name+'.exe') -File -Recurse | Where-Object {$_.Directory.Name -eq 'FrameGeneration' -and $_.Directory.Parent.Name -eq 'runtime'})
@@ -136,7 +158,7 @@ try {
         if (-not (Select-String -LiteralPath ([IO.Path]::Combine($report,'Stage.log')) -Pattern 'startup-probe-success-no-gpu' -Quiet)) { throw 'Startup marker missing.' }
     }
     Get-ChildItem -LiteralPath $clone -File | ForEach-Object { Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 } | Select-Object Path,Hash | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'WorkerHashes.json')) -Encoding UTF8
-    Write-Host "P04-A development worker built: $clone"
+    Write-Host "Frozen-source development worker built: $clone"
     Write-Host 'Not a production or release package; no GPU test has been run.'
 } finally {
     foreach ($n in $envNames) { [Environment]::SetEnvironmentVariable($n,$old[$n],'Process') }
