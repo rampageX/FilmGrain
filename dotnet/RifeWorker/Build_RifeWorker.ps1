@@ -104,6 +104,10 @@ try {
     $native = [IO.Path]::Combine($src,'native')
     & $GxxExe --version | Set-Content -LiteralPath ([IO.Path]::Combine($work,'NativeCompiler.txt')) -Encoding UTF8
     $common = @('-std=c++17','-O2','-DNOMINMAX','-DWIN32_LEAN_AND_MEAN','-Wall','-Wextra','-static-libgcc','-static-libstdc++','-static','-pthread')
+    # Tee-Object may not create a log when a native compiler emits no output.
+    foreach ($name in @('SupervisorCompile.log','NvencCompile.log','NvdecCompile.log')) {
+        [IO.File]::WriteAllText([IO.Path]::Combine($work,$name),'')
+    }
     Push-Location -LiteralPath $native
     try {
         $pref = $ErrorActionPreference

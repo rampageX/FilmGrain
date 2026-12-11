@@ -1,6 +1,6 @@
 # RIFE P04 integration
 
-Status: P04-A in progress; no production route enabled. P04-B through F remain unopened.
+Status: P04-A Windows build and non-GPU startup verified; frozen source imported. No production route enabled. P04-B through F remain unopened.
 
 ## Frozen source and evidence
 
@@ -8,11 +8,11 @@ Status: P04-A in progress; no production route enabled. P04-B through F remain u
 - Exact V7H3 archive and embedded B1 hashes in rife-lock.json.
 - Native NVDEC, NVENC, supervisor and FramePrefetch byte-identical to embedded B1. V7H3 managed GpuInput path is retained; GpuInputBatch is not the production route.
 - 20-second B1 report contains Core, model, FFmpeg and FFprobe hashes. Final 300-second report received and verified: exit 0, 18001 frames, 104.183 FPS, GpuInput, zero full-resolution host frame transfers, zero shared-fence releases; Core and model hashes match. Actual local TensorRT DLL and license hashes now match the pinned upstream SM89 files (P04-A report 20261211-235958). The report identifies Run_P03B1_Long_L8Q4.ps1, which is not present under that name in the archive; it does not contain source-file hashes. No algorithm/shader changes.
-- Source archive is an external build input at this stage, not a committed source tree. It must be imported with provenance before production release; do not lose the exact archive.
+- Frozen original source is in Source/; the exact source archive remains an external build input for this initial reproduction script. Do not lose the exact archive. Subsequent production build integration must consume the committed source.
 
 ## Development build
 
-Run Build_RifeWorker.ps1 in Windows PowerShell 5.1 with explicit paths to the exact V7H3 ZIP, original official v1.0.2 portable ZIP, .NET 10.0.404 dotnet.exe and MSYS2 UCRT64 g++.exe. Optional -StartupProbe runs only the supervised non-GPU entry probe. No SDK or GPU-runtime download, no GPU encoding, no AppData cache, no RAMDisk. Build and logs stay under this directory's .work with a unique subdirectory. Do not commit .work. Original inputs are read-only. No production integration, no silent fallback. Windows execution of this new build script is pending.
+Run Build_RifeWorker.ps1 in Windows PowerShell 5.1 with explicit paths to the exact V7H3 ZIP, original official v1.0.2 portable ZIP, .NET 10.0.404 dotnet.exe and MSYS2 UCRT64 g++.exe. Optional -StartupProbe runs only the supervised non-GPU entry probe. No SDK or GPU-runtime download, no GPU encoding, no AppData cache, no RAMDisk. Build and logs stay under this directory's .work with a unique subdirectory. Do not commit .work. Original inputs are read-only. No production integration, no silent fallback. Windows build and supervised non-GPU startup were verified at f89909a44754. The subsequent log-file creation correction has not been recompiled.
 
 ## Third-party boundaries
 
@@ -26,4 +26,4 @@ Expected TensorRT hashes for the RTX 4080 (SM89) are pinned from the exact upstr
 
 Long-run report SHA256: 546012461bc9d5ef631fcbe2c1acc93252bdcedac99bf773fa3721c9927bc3d3. FFmpeg SHA256 corrected to the value in RuntimeHashes.txt; prior lock had a transcription error.
 
-P04-A Windows attempt 20261211-235958: exact archive import, portable ZIP, SDK ZIP and TensorRT file checks passed. Build stopped before compilation in SDK discovery. Resolve the compiler directly from the selected dotnet.exe directory and probe its version; do not parse native console paths. Optional WorkRoot allows a shorter caller-owned local .work directory. Windows rebuild pending.
+P04-A Windows attempt 20261211-235958: exact archive import, portable ZIP, SDK ZIP and TensorRT file checks passed. Build stopped before compilation in SDK discovery. Resolve the compiler directly from the selected dotnet.exe directory and probe its version; do not parse native console paths. Optional WorkRoot allows a shorter caller-owned local .work directory. Windows rebuild and supervised startup passed on 2026-12-12; see P04A_ACCEPTANCE.md.
