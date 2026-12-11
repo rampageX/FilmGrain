@@ -165,6 +165,7 @@ namespace FilmGrainStudioPreview
         public string ExecutionNotice { get; set; }
         internal Func<Func<bool>, BridgeExecutionRequest> ContinueAfterStages { get; set; }
         internal IList<string> TemporaryDirectories { get; set; }
+        internal string RifeOwnedWorkDirectory { get; set; }
         public bool LogStageTimings { get; set; }
         public string ToolPath { get; set; }
         public string WorkingDirectory { get; set; }
@@ -521,6 +522,23 @@ namespace FilmGrainStudioPreview
                     previewOwner.PreviewSample=new OutputPreviewSample(request,previewOutput,seconds,true);
                 }
                 DeletePreviewSpool();
+                if(!string.IsNullOrEmpty(request.RifeOwnedWorkDirectory))
+                {
+                    foreach(string name in new[]{"Decode.log","EncodedRemux.log","Launcher.log","Stage.log","Metrics.txt"})
+                    {
+                        try
+                        {
+                            string path=Path.Combine(request.RifeOwnedWorkDirectory,name);
+                            if(!File.Exists(path))continue;
+                            using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+                            {
+                                if(file.Length>65536)file.Seek(-65536,SeekOrigin.End);
+                                using(var reader=new StreamReader(file))RaiseLog(BridgeLogStream.System,"[RIFE "+name+"] "+reader.ReadToEnd());
+                            }
+                        }
+                        catch(Exception ex){RaiseLog(BridgeLogStream.System,"[RIFE diagnostic] "+ex.Message);}
+                    }
+                }
                 CleanupTemporaryFiles(request);
                 foreach (BridgeExecutionRequest owner in previewOwners) CleanupTemporaryFiles(owner);
 
@@ -982,6 +1000,12 @@ namespace FilmGrainStudioPreview
                     if (!string.IsNullOrWhiteSpace(tempFile) && File.Exists(tempFile)) File.Delete(tempFile);
                 }
                 catch { }
+            }
+            // Only the unique directory created by the RIFE stage is owned recursively.
+            if(!string.IsNullOrEmpty(request.RifeOwnedWorkDirectory))
+            {
+                try { if(Directory.Exists(request.RifeOwnedWorkDirectory))Directory.Delete(request.RifeOwnedWorkDirectory,true); }
+                catch { } // Preserve locked evidence rather than touching unrelated paths.
             }
             if (request.TemporaryDirectories != null) foreach (string directory in request.TemporaryDirectories)
                 try { if (Directory.Exists(directory)) Directory.Delete(directory, false); } catch { }

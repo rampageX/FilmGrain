@@ -709,7 +709,13 @@ namespace FilmGrainStudioPreview
         internal static void AttachAv1RemuxTimeline(BridgeExecutionStage stage, string ffprobe,
             string video, string original, IList<string> originalArguments, string engine = "FRUC")
         {
-            // IVF / grav1synth may rebase timestamps. Probe the actual final IVF immediately before mux.
+            AttachEncodedRemuxTimeline(stage,ffprobe,video,original,originalArguments,"AV1 "+engine);
+        }
+
+        internal static void AttachEncodedRemuxTimeline(BridgeExecutionStage stage,string ffprobe,
+            string video,string original,IList<string> originalArguments,string label)
+        {
+            // Encoded workfiles may rebase timestamps. Probe the actual video immediately before mux.
             stage.BeforeRunPreparation = delegate
             {
                 FrucTimeline source = ProbeTimeline(ffprobe, original);
@@ -717,13 +723,13 @@ namespace FilmGrainStudioPreview
                 List<string> args = new List<string>(originalArguments);
                 int first = args.IndexOf("-i"), second = -1;
                 for (int i = first + 2; i < args.Count; i++) if (args[i] == "-i") { second = i; break; }
-                if (first < 0 || second < 0) throw new InvalidOperationException("AV1 FRUC mux inputs are missing.");
+                if (first < 0 || second < 0) throw new InvalidOperationException(label+" mux inputs are missing.");
                 string sourceShift = (-source.CommonOrigin).ToString("0.#########", CultureInfo.InvariantCulture);
                 args.InsertRange(second, new string[]{"-itsoffset", sourceShift});
                 args.InsertRange(first, new string[]{"-itsoffset", (source.VideoDelay - coded.VideoOrigin).ToString("0.#########", CultureInfo.InvariantCulture)});
                 args.Insert(0, "-copyts");
                 stage.DirectArguments = JoinArguments(args);
-                return "[AV1 " + engine + " remux timeline] source_common=" + source.CommonOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
+                return "[" + label + " remux timeline] source_common=" + source.CommonOrigin.ToString("0.#########", CultureInfo.InvariantCulture) +
                     " source_video_delay=" + source.VideoDelay.ToString("0.#########", CultureInfo.InvariantCulture) +
                     " source_audio_origins=" + source.AudioOrigins + " audio_shift=" + sourceShift + " coded_video_origin=" + coded.VideoOrigin.ToString("0.#########", CultureInfo.InvariantCulture);
             };

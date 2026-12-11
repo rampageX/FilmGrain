@@ -160,6 +160,13 @@ namespace FilmGrainStudioPreview
             out BridgePreparedExecution prepared,out string reason)
         {
             if(state==null){prepared=null;reason="missing execution state";return false;}
+            if(RifeHevcCore.Selected(state))
+            {
+                var rifeTimer=System.Diagnostics.Stopwatch.StartNew();
+                bool success=TryPrepareCore(appRoot,input,info,state,caps,noReencode,out prepared,out reason);
+                if(success)prepared.ExecutionRequest.PreparationElapsed=rifeTimer.Elapsed;
+                return success;
+            }
             state=EchoBackendCore.NormalizeState(state);
             var timer=System.Diagnostics.Stopwatch.StartNew();
             string previewFlag;state.TryGetValue("FG_ENCODE_PREVIEW",out previewFlag);
@@ -226,6 +233,22 @@ namespace FilmGrainStudioPreview
             if(info.Identity==null || !info.Identity.IsCurrent(input,currentProbe)) { reason="Input or FFprobe changed; reselect and probe again: "+input;return false; }
             if(!info.HasVideo){reason="input has no usable video stream: "+input;return false;}
             if(state==null){reason="missing execution state";return false;}
+            if(RifeHevcCore.Selected(state))
+            {
+                reason=RifeHevcCore.Admission(info,state,caps,noReencode);
+                if(reason.Length!=0)return false;
+                try
+                {
+                    AudioOutputCore.EstimateMissing(input,currentProbe,info,state);
+                    if(!NativeHevcCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason))return false;
+                    prepared.ExecutionRequest.SourceIdentity=info.Identity;
+                    prepared.ExecutionRequest.SourceConfigRoot=appRoot;
+                    info.Identity.RequireCurrent();
+                    NativeProcessPolicy.ValidateRequest(prepared.ExecutionRequest);
+                    return true;
+                }
+                catch(Exception ex){reason="RIFE preparation failed: "+ex.Message;prepared=null;return false;}
+            }
             if(!WorkshopTaskTable.Admit(info,state,noReencode,out reason))return false;
             if(!state.ContainsKey(G04cLutCore.StateKey)){
                 state=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
