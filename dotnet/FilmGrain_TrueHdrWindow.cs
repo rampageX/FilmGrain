@@ -46,8 +46,7 @@ namespace FilmGrainStudioPreview
             using (var refresh = new System.Windows.Forms.Timer { Interval = 250 })
             {
                 dlg.Text = toSdr ? "HDR → SDR" : "SDR → TrueHDR";
-                dlg.BackColor = SystemColors.Control;
-                dlg.ForeColor = SystemColors.ControlText;
+                UiTheme.SeedDialogColors(dlg,selectedDarkTheme);
                 dlg.Font = UiFont(9f, FontStyle.Regular);
                 dlg.AutoScaleMode = AutoScaleMode.Font;
                 dlg.ClientSize = new Size(1328, 614);

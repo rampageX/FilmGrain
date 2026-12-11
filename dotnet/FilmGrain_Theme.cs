@@ -251,6 +251,24 @@ namespace FilmGrainStudioPreview
         internal static readonly Color Border = Color.FromArgb(64, 66, 71);
         internal static readonly Color FieldHoverBorder = Color.FromArgb(88, 94, 101);
         internal static readonly Color FieldFocusBorder = Color.FromArgb(43, 139, 117);
+        // Initial paint and the reversible light baseline are separate. The
+        // weak keys cannot keep a closed/unregistered dialog alive.
+        private sealed class SeedColors { internal Color? Back, Fore; internal bool Muted; }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control,SeedColors> seededColors =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<Control,SeedColors>();
+        internal static void SeedDialogColors(Control control,bool dark)
+        {
+            var seed=seededColors.GetValue(control,delegate(Control key){return new SeedColors();});
+            seed.Back=SystemColors.Control;seed.Fore=SystemColors.ControlText;
+            control.BackColor=dark?Surface:seed.Back.Value;
+            control.ForeColor=dark?TextColor:seed.Fore.Value;
+        }
+        internal static void SeedMutedText(Control control,bool dark)
+        {
+            var seed=seededColors.GetValue(control,delegate(Control key){return new SeedColors();});
+            seed.Fore=SystemColors.GrayText;seed.Muted=true;
+            control.ForeColor=dark?Muted:seed.Fore.Value;
+        }
         private bool dark, applying;
         private readonly HashSet<Control> nativeScrollControls = new HashSet<Control>();
         [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -328,6 +346,7 @@ namespace FilmGrainStudioPreview
         private sealed class Snapshot
         {
             internal Color Back, Fore;
+            internal bool SeededMuted;
             internal FlatStyle Flat;
             internal bool Visual;
             internal Color Edge, Hover, Down;
@@ -375,6 +394,12 @@ namespace FilmGrainStudioPreview
             Form window = c as Form;
             if (window != null) UiWindowIcon.Apply(window, null);
             Snapshot s = new Snapshot(); s.Back = LocalColor(c, "BackColor"); s.Fore = LocalColor(c, "ForeColor");
+            SeedColors seed;
+            if(seededColors.TryGetValue(c,out seed)) {
+                if(seed.Back.HasValue)s.Back=seed.Back.Value;
+                if(seed.Fore.HasValue)s.Fore=seed.Fore.Value;
+                s.SeededMuted=seed.Muted;
+            }
             Button b = c as Button;
             if (b != null) { s.Flat = b.FlatStyle; s.Visual = b.UseVisualStyleBackColor; s.Edge = b.FlatAppearance.BorderColor; s.Hover = b.FlatAppearance.MouseOverBackColor; s.Down = b.FlatAppearance.MouseDownBackColor; }
             TabPage page = c as TabPage;
@@ -468,7 +493,7 @@ namespace FilmGrainStudioPreview
 #endif
                 bool selectedCard = c is ThemeSelectionPanel && s.Back.ToArgb() == Color.LightSteelBlue.ToArgb();
                 c.BackColor = dark ? (selectedCard ? Color.FromArgb(35,78,66) : !promptBody && (field || c is Button) ? Input : Surface) : s.Back;
-                c.ForeColor = dark ? Foreground(s.Fore) : s.Fore;
+                c.ForeColor = dark ? (s.SeededMuted?Muted:Foreground(s.Fore)) : s.Fore;
                 TabPage page = c as TabPage;
                 if (page != null) page.UseVisualStyleBackColor = dark ? false : s.PageVisual;
                 LinkLabel link = c as LinkLabel;

@@ -368,6 +368,20 @@ internal static class UIStartupSmoke {
     try {
      TabControl tabs=null;foreach(Control control in dialog.Controls)if(control is TabControl)tabs=(TabControl)control;
      if(tabs==null)throw new Exception("Advanced tabs missing");
+     if(captureTag=="DARK") {
+      // The actual advanced dialog and all pages are born with dark first-paint
+      // seeds. A live light transition must nevertheless restore the light palette.
+      var themeMode=type.GetField("selectedThemeMode",flags);
+      var themeApply=type.GetMethod("ApplySelectedTheme",flags,null,Type.EmptyTypes,null);
+      foreach(string mode in new[]{"DARK","LIGHT","DARK"}){
+       themeMode.SetValue(main,mode);themeApply.Invoke(main,null);
+       bool expected=mode=="DARK";
+       if((dialog.BackColor.GetBrightness()<0.35f)!=expected)throw new Exception("Advanced dialog seeded background did not restore");
+       foreach(TabPage page in tabs.TabPages)
+        if((page.BackColor.GetBrightness()<0.35f)!=expected || (page.ForeColor.GetBrightness()>0.6f)!=expected)throw new Exception("Advanced page seeded palette did not restore: "+page.Text);
+      }
+      lines.Add("PASS actual dark-created Advanced dialog/pages restore LIGHT and DARK without discarding the first-paint seed");
+     }
      foreach(TabPage page in tabs.TabPages) {
       tabs.SelectedTab=page;dialog.Refresh();Application.DoEvents();if(captureTag!=null)Capture(dialog,captureTag+"_advanced_"+tabs.SelectedIndex);
       if(page.AutoScroll||page.HorizontalScroll.Visible||page.VerticalScroll.Visible)throw new Exception("Advanced page has scrolling: "+page.Text);
