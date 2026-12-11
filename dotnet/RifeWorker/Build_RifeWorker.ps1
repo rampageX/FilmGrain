@@ -1,0 +1,132 @@
+﻿param(
+    [Parameter(Mandatory=$true)][string]$PrototypeZip,
+    [Parameter(Mandatory=$true)][string]$PortableZip,
+    [Parameter(Mandatory=$true)][string]$DotnetExe,
+    [Parameter(Mandatory=$true)][string]$GxxExe,
+    [switch]$StartupProbe
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Set-StrictMode -Version 2.0
+$root = $PSScriptRoot
+$drive = [IO.Path]::GetPathRoot($root)
+if ($drive -ieq 'Z:\' -or ([IO.DriveInfo]::new($drive)).DriveType -ne [IO.DriveType]::Fixed) { throw 'Use a fixed physical disk, not Z: or a network share.' }
+$lock = Get-Content -LiteralPath ([IO.Path]::Combine($root,'rife-lock.json')) -Raw | ConvertFrom-Json
+function ExistingFile([string]$path) {
+    $f = Get-Item -LiteralPath $path -ErrorAction Stop
+    if ($f.PSIsContainer) { throw "Expected file: $path" }
+    return $f.FullName
+}
+function RequireHash([string]$path,[string]$expected) {
+    $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    if ($actual -ine $expected) { throw "SHA256 mismatch: $path (actual $actual)" }
+}
+$PrototypeZip = ExistingFile $PrototypeZip
+$PortableZip = ExistingFile $PortableZip
+$DotnetExe = ExistingFile $DotnetExe
+$GxxExe = ExistingFile $GxxExe
+RequireHash $PrototypeZip $lock.prototype.sha256
+RequireHash $PortableZip $lock.upstream.portableSha256
+$workRoot = [IO.Path]::Combine($root,'.work')
+$work = [IO.Path]::Combine($workRoot,('build-'+[guid]::NewGuid().ToString('N')))
+$null = [IO.Directory]::CreateDirectory($work)
+$envNames = @('TEMP','TMP','DOTNET_CLI_HOME','DOTNET_CLI_TELEMETRY_OPTOUT','DOTNET_NOLOGO','DOTNET_SKIP_FIRST_TIME_EXPERIENCE','PATH','AFG_OUTPUT','AFG_STARTUP_PROBE')
+$old = @{}
+foreach($n in $envNames) { $old[$n] = [Environment]::GetEnvironmentVariable($n,'Process') }
+try {
+    $tmp = [IO.Path]::Combine($work,'temp')
+    $null = [IO.Directory]::CreateDirectory($tmp)
+    $env:TEMP = $tmp
+    $env:TMP = $tmp
+    $env:DOTNET_CLI_HOME = [IO.Path]::Combine($work,'dotnet-home')
+    $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+    $env:DOTNET_NOLOGO = '1'
+    $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+    $env:PATH = [IO.Path]::GetDirectoryName($GxxExe)+';'+$old['PATH']
+    $machine = & $GxxExe -dumpmachine
+    if ($LASTEXITCODE -ne 0 -or ($machine -join '') -ne 'x86_64-w64-mingw32') { throw 'Expected x64 MinGW-w64 UCRT64 compiler.' }
+    $csc = $null
+    $sdks = & $DotnetExe --list-sdks
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate .NET SDKs.' }
+    foreach ($line in $sdks) {
+        if ($line -match '^10\.0\.404\s+\[(.+)\]$') {
+            $candidate = [IO.Path]::Combine($Matches[1],$lock.toolchain.dotnetSdk,'Roslyn','bincore','csc.dll')
+            if ([IO.File]::Exists($candidate)) { $csc = $candidate; break }
+        }
+    }
+    if (-not $csc) { throw 'Pinned .NET SDK 10.0.404 is required; no automatic installation.' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $src = [IO.Path]::Combine($work,'source')
+    $portable = [IO.Path]::Combine($work,'portable')
+    [IO.Compression.ZipFile]::ExtractToDirectory($PrototypeZip,$src)
+    RequireHash ([IO.Path]::Combine($src,$lock.prototype.embeddedB1.Replace('/','\'))) $lock.prototype.embeddedB1Sha256
+    [IO.Compression.ZipFile]::ExtractToDirectory($PortableZip,$portable)
+    $name = 'AIVideoFrameGeneration.Capture'
+    $hosts = @(Get-ChildItem -LiteralPath $portable -Filter ($name+'.exe') -File -Recurse | Where-Object {$_.Directory.Name -eq 'FrameGeneration' -and $_.Directory.Parent.Name -eq 'runtime'})
+    if ($hosts.Count -ne 1) { throw 'Portable runtime layout mismatch.' }
+    $runtime = $hosts[0].Directory.FullName
+    RequireHash ([IO.Path]::Combine($runtime,'InterpolatIt.Core.dll')) $lock.upstream.coreSha256
+    RequireHash ([IO.Path]::Combine($runtime,'models',$lock.upstream.model)) $lock.upstream.modelSha256
+    $clone = [IO.Path]::Combine($work,'worker')
+    $null = [IO.Directory]::CreateDirectory($clone)
+    foreach ($entry in Get-ChildItem -LiteralPath $runtime -Force) {
+        Copy-Item -LiteralPath $entry.FullName -Destination $clone -Recurse -Force
+    }
+    $refs = @()
+    foreach ($dll in Get-ChildItem -LiteralPath $runtime -Filter '*.dll' -File) {
+        if ($dll.Name -eq ($name+'.dll')) { continue }
+        try { $null = [Reflection.AssemblyName]::GetAssemblyName($dll.FullName); $refs += $dll.FullName }
+        catch [System.BadImageFormatException] {}
+        catch [System.IO.FileLoadException] {}
+    }
+    if ($refs.Count -lt 10) { throw 'Managed runtime reference discovery failed.' }
+    $target = [IO.Path]::Combine($clone,$name+'.dll')
+    $rsp = [IO.Path]::Combine($work,'compile.rsp')
+    $argsList = @('/nostdlib+','/target:exe','/unsafe+','/optimize+','/nullable:enable','/langversion:latest',('/out:"'+$target+'"'))
+    foreach ($r in $refs) { $argsList += ('/reference:"'+$r+'"') }
+    foreach ($file in @('VideoPrototype.cs','GpuNvencOutput.cs','FramePrefetch.cs','GpuDecodeSource.cs')) { $argsList += ('"'+[IO.Path]::Combine($src,$file)+'"') }
+    [IO.File]::WriteAllLines($rsp,[string[]]$argsList,(New-Object Text.UTF8Encoding($true)))
+    & $DotnetExe $csc /noconfig ('@'+$rsp) 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'Compile.log'))
+    if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($target)) { throw 'Managed compilation failed.' }
+    $exe = [IO.Path]::Combine($clone,$name+'.exe')
+    $pe = [IO.File]::ReadAllBytes($exe)
+    $offset = [BitConverter]::ToInt32($pe,60)+24+68
+    if ([BitConverter]::ToUInt16($pe,$offset) -notin @(2,3)) { throw 'Unexpected apphost subsystem.' }
+    $pe[$offset]=3; $pe[$offset+1]=0
+    [IO.File]::WriteAllBytes($exe,$pe)
+    $native = [IO.Path]::Combine($src,'native')
+    & $GxxExe --version | Set-Content -LiteralPath ([IO.Path]::Combine($work,'NativeCompiler.txt')) -Encoding UTF8
+    $common = @('-std=c++17','-O2','-DNOMINMAX','-DWIN32_LEAN_AND_MEAN','-Wall','-Wextra','-static-libgcc','-static-libstdc++','-static','-pthread')
+    Push-Location -LiteralPath $native
+    try {
+        $pref = $ErrorActionPreference
+        $ErrorActionPreference='Continue'
+        try {
+            & $GxxExe @common '-D_WIN32_WINNT=0x0A00' '-municode' '-mconsole' 'ProcessSupervisor.cpp' '-o' 'FGS_RifeSupervisor.exe' 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'SupervisorCompile.log'))
+            if ($LASTEXITCODE -ne 0) { throw 'Supervisor compilation failed.' }
+            foreach ($kind in @('Nvenc','Nvdec')) {
+                & $GxxExe @common '-D_WIN32_WINNT=0x0602' '-Wno-cast-function-type' '-shared' ($kind+'Bridge.cpp') '-o' ('FGS_Rife'+$kind+'.dll') 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,($kind+'Compile.log')))
+                if ($LASTEXITCODE -ne 0) { throw "$kind compilation failed." }
+            }
+        } finally { $ErrorActionPreference=$pref }
+    } finally { Pop-Location }
+    foreach ($file in @('FGS_RifeSupervisor.exe','FGS_RifeNvenc.dll','FGS_RifeNvdec.dll')) {
+        Copy-Item -LiteralPath ([IO.Path]::Combine($native,$file)) -Destination $clone
+    }
+    if ($StartupProbe) {
+        $report = [IO.Path]::Combine($work,'StartupProbe')
+        $null = [IO.Directory]::CreateDirectory($report)
+        $env:AFG_OUTPUT = $report
+        $env:AFG_STARTUP_PROBE = '1'
+        $supervisor = [IO.Path]::Combine($clone,'FGS_RifeSupervisor.exe')
+        & $supervisor $exe $clone $report ([string]$PID) '-'
+        if ($LASTEXITCODE -ne 0) { throw 'Supervised startup probe failed.' }
+        if (-not (Select-String -LiteralPath ([IO.Path]::Combine($report,'Stage.log')) -Pattern 'startup-probe-success-no-gpu' -Quiet)) { throw 'Startup marker missing.' }
+    }
+    Get-ChildItem -LiteralPath $clone -File | Get-FileHash -Algorithm SHA256 | Select-Object Path,Hash | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'WorkerHashes.json')) -Encoding UTF8
+    Write-Host "P04-A development worker built: $clone"
+    Write-Host 'Not a production or release package; no GPU test has been run.'
+} finally {
+    foreach ($n in $envNames) { [Environment]::SetEnvironmentVariable($n,$old[$n],'Process') }
+    Write-Host "Build evidence: $work"
+}

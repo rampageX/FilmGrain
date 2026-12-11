@@ -1,0 +1,23 @@
+# RIFE P04 integration
+
+Status: P04-A in progress; no production route enabled. P04-B through F remain unopened.
+
+## Frozen source and evidence
+
+- FGS master 5d5f9e113f2fc318599f604943f4faa3a18f860b.
+- Exact V7H3 archive and embedded B1 hashes in rife-lock.json.
+- Native NVDEC, NVENC, supervisor and FramePrefetch byte-identical to embedded B1. V7H3 managed GpuInput path is retained; GpuInputBatch is not the production route.
+- 20-second B1 report contains Core, model, FFmpeg and FFprobe hashes. Final 300-second report and actual TensorRT DLL hashes still required before A is closed. No algorithm/shader changes.
+- Source archive is an external build input at this stage, not a committed source tree. It must be imported with provenance before production release; do not lose the exact archive.
+
+## Development build
+
+Run Build_RifeWorker.ps1 in Windows PowerShell 5.1 with explicit paths to the exact V7H3 ZIP, original official v1.0.2 portable ZIP, .NET 10.0.404 dotnet.exe and MSYS2 UCRT64 g++.exe. Optional -StartupProbe runs only the supervised non-GPU entry probe. No SDK or GPU-runtime download, no GPU encoding, no AppData cache, no RAMDisk. Build and logs stay under this directory's .work with a unique subdirectory. Do not commit .work. Original inputs are read-only. No production integration, no silent fallback. Windows execution of this new build script is pending.
+
+## Third-party boundaries
+
+Upstream commit bc1553f85b4fdef4f0d5b1e0b3b423e2f69f4268, MIT. Read LICENSE, THIRD-PARTY-NOTICES.txt and engine/THIRD-PARTY-NOTICES.md at that commit. RIFE 4.6 model from Practical-RIFE / vs-rife, MIT per upstream notices. Windows ML Runtime remains under separate Microsoft terms; preserve its actual notices, review exact package and redistribution before release. TensorRT 10.14.1.48 is proprietary and not bundled; original upstream installer acquires it on user request. NVIDIA driver libraries not distributed. Preserve actual notices including nv-codec-headers, .NET, native runtime components. Portable download 182745334 bytes; do not assume this entire package is the FGS release payload. Release size optimization is P04-F.
+
+## Later phases
+
+B: native HEVC production route and supervision; enforce GpuInput + TensorRT, reject unsupported combinations before worker launch, no full-res host frame pipe. C: H.264/AV1 + encoding parameters and grain table. D: filter interoperability. E: shared UI/CLI/preview/queue. F: distribution, Windows CI and GPU acceptance. A development worker is not an enabled feature.

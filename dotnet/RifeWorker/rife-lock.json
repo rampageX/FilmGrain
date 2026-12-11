@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "fgsBase": "5d5f9e113f2fc318599f604943f4faa3a18f860b",
+  "prototype": {
+    "file": "FGS_RIFE_Video_P03B2_SharedFence_V7H3.zip",
+    "sha256": "e074e5862d7f8e3792edcacbabb2659c8c81f1912f8269d1391d5ccd68126894",
+    "embeddedB1": "baseline/P03B1_4K_Verified_K6P4.zip",
+    "embeddedB1Sha256": "de17195ae10343deb844fb0dbd3dad3faca9b1adbfc16560905c7dff2b29cf46",
+    "mode": "GpuInput",
+    "backend": "TensorRT",
+    "flowWidth": 832,
+    "flowHeight": 448
+  },
+  "upstream": {
+    "repository": "https://github.com/bozsi-debug/AiFrameGenerator",
+    "tag": "v1.0.2",
+    "commit": "bc1553f85b4fdef4f0d5b1e0b3b423e2f69f4268",
+    "portableUrl": "https://github.com/bozsi-debug/AiFrameGenerator/releases/download/v1.0.2/AIVideoFrameGeneration-portable.zip",
+    "portableSha256": "c1681bd0703700e498a0ad665729c4bb56dfd84356ba74aab6bd22db2f1c3dae",
+    "coreSha256": "7bad7065cb24daed6938c002b21826125260cfaf31b8886ceb88d702a5c0f429",
+    "model": "rife-v4.6-flow-fp16.onnx",
+    "modelSha256": "bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9",
+    "tensorRTVersion": "10.14.1.48",
+    "tensorRTDistribution": "external-user-installed"
+  },
+  "toolchain": {
+    "dotnetSdk": "10.0.404",
+    "dotnetSdkZipSha512": "330ddd2665b43cd2e428216a0d8ea1ac7bb19b5434fdc530e62010dc3b52823a620bf95489d628e1ed6f5122401793ee4887cca4a019122361a1231497f632ee",
+    "nativeCompiler": "MSYS2 UCRT64 x86_64-w64-mingw32"
+  },
+  "evidence": {
+    "shortRunReportSha256": "fb2837fc4978f3da812ff9783269bc8baea396da572c277aecc942a20bb013d2",
+    "ffmpegSha256": "2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf9b5d29331",
+    "ffprobeSha256": "23a37632acda6290da7dcec91e24f447cd99fb61622b9f04a60eafee99260de3",
+    "longRunReport": "pending exact report",
+    "tensorRTFileHashes": "pending"
+  }
+}
