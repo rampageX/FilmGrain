@@ -664,15 +664,46 @@ namespace FilmGrainStudioPreview
             } catch { return false; } // Stable LIGHT fallback; never prevents startup.
         }
         // Resolve through the actual modal owner chain, including setup -> tool task.
-        internal static void AttachOwnedTheme(Form window, IWin32Window owner, Control nativeScroll = null)
+        private static Form ThemeOwnerForm(IWin32Window owner)
         {
-            Form current = owner as Form;
-            HashSet<Form> visited = new HashSet<Form>();
-            while (current != null && !current.IsDisposed && visited.Add(current)) {
-                MainForm main = current as MainForm;
-                if (main != null) { main.AttachThemeWindow(window, nativeScroll); return; }
-                current = current.Owner;
+            Control control=owner as Control;
+            if(control==null && owner!=null)control=Control.FromHandle(owner.Handle);
+            return control==null?null:(control as Form ?? control.FindForm());
+        }
+        private static MainForm FindThemeMain(IWin32Window owner)
+        {
+            Form current=ThemeOwnerForm(owner) ?? Form.ActiveForm;
+            var visited=new HashSet<Form>();
+            while(current!=null && !current.IsDisposed && visited.Add(current)) {
+                MainForm main=current as MainForm;
+                if(main!=null && !main.themeClosing && !main.Disposing)return main;
+                current=current.Owner;
             }
+            // WinForms modal native ownership need not populate Form.Owner.
+            // FGS has one main window per process.
+            foreach(Form form in Application.OpenForms) {
+                MainForm main=form as MainForm;
+                if(main!=null && !main.IsDisposed && !main.Disposing && !main.themeClosing)return main;
+            }
+            return null;
+        }
+        internal static bool ResolvePopupDark(IWin32Window owner)
+        {
+            MainForm main=FindThemeMain(owner);
+            if(main!=null) {
+                if(main.themeApplied)return main.selectedDarkTheme;
+                string mode=NormalizeThemeMode(main.config==null?null:main.config.Get("UI_THEME"));
+                return mode=="DARK" || (mode=="SYSTEM" && ReadSystemDarkTheme());
+            }
+            Form window=ThemeOwnerForm(owner);
+            return window!=null && !window.IsDisposed?window.BackColor.GetBrightness()<0.35f:ReadSystemDarkTheme();
+        }
+        internal static bool AttachOwnedTheme(Form window, IWin32Window owner, Control nativeScroll = null)
+        {
+            MainForm main=FindThemeMain(owner);
+            if(main==null || !main.themeApplied)return false;
+            main.AttachThemeWindow(window,nativeScroll);
+            return main.themedWindows.ContainsKey(window);
         }
         private void AttachThemeWindow(Form window, Control nativeScroll = null)
         {
@@ -2222,18 +2253,24 @@ namespace FilmGrainStudioPreview
                 return (DialogResult)control.Invoke(new Func<DialogResult>(delegate{return Show(control,text,caption,buttons,icon,defaultButton,confirmText);}));
             if(control!=null && (control.IsDisposed||control.Disposing)){control=null;owner=null;}
             IWin32Window modalOwner=control??owner;
-            using(var dialog=Create(text,caption,buttons,icon,defaultButton,modalOwner,confirmText))
-            using(var theme=new UiTheme()) {
+            using(var dialog=Create(text,caption,buttons,icon,defaultButton,modalOwner,confirmText)) {
                 UiWindowIcon.Apply(dialog,AppDomain.CurrentDomain.BaseDirectory);
+                Control body=null;
                 foreach(Control child in dialog.Controls)
-                    if(child is TextBoxBase)theme.EnableNativeScrollbars(child);
-                theme.Apply(dialog,true);
-                return modalOwner==null?dialog.ShowDialog():dialog.ShowDialog(modalOwner);
+                    if(child is TextBoxBase){body=child;break;}
+                // Registered prompts follow live SYSTEM changes, including nested dialogs.
+                if(MainForm.AttachOwnedTheme(dialog,modalOwner,body))
+                    return modalOwner==null?dialog.ShowDialog():dialog.ShowDialog(modalOwner);
+                using(var theme=new UiTheme()) {
+                    if(body!=null)theme.EnableNativeScrollbars(body);
+                    theme.Apply(dialog,MainForm.ResolvePopupDark(modalOwner));
+                    return modalOwner==null?dialog.ShowDialog():dialog.ShowDialog(modalOwner);
+                }
             }
         }
         internal static Form Create(string text,string caption,MessageBoxButtons buttons,MessageBoxIcon icon,MessageBoxDefaultButton defaultButton,IWin32Window owner, string confirmText = null)
         {
-            var dialog=new PromptForm(text??"",caption??"Film Grain Studio");
+            var dialog=new PromptForm(text??"",caption??"Film Grain Studio",MainForm.ResolvePopupDark(owner));
             dialog.Text=caption??"Film Grain Studio";
             dialog.FormBorderStyle=FormBorderStyle.FixedDialog;dialog.MaximizeBox=false;dialog.MinimizeBox=false;
             dialog.ShowInTaskbar=false;dialog.StartPosition=owner==null?FormStartPosition.CenterScreen:FormStartPosition.CenterParent;
@@ -2253,7 +2290,7 @@ namespace FilmGrainStudioPreview
                 var picture=new PictureBox {Location=new Point(pad,pad),Size=new Size(iconSize,iconSize),SizeMode=PictureBoxSizeMode.Zoom,Image=glyph.ToBitmap(),TabStop=false};
                 dialog.Controls.Add(picture);dialog.Disposed+=delegate{if(picture.Image!=null)picture.Image.Dispose();};
             }
-            var message=new ThemeTextBox {Text=text??"",Multiline=true,ReadOnly=true,WordWrap=true,Tag="FgsPromptBody",ScrollBars=measured.Height>bodyHeight?ScrollBars.Vertical:ScrollBars.None,
+            var message=new ThemeTextBox {Text=text??"",Multiline=true,ReadOnly=true,WordWrap=true,BackColor=SystemColors.Control,ForeColor=SystemColors.ControlText,Tag="FgsPromptBody",ScrollBars=measured.Height>bodyHeight?ScrollBars.Vertical:ScrollBars.None,
                 BorderStyle=BorderStyle.None,Location=new Point(pad+(iconSize>0?iconSize+pad:0),pad),Size=new Size(textWidth,bodyHeight),TabIndex=results.Length};
             dialog.Controls.Add(message);
             var actions=new ThemeButton[results.Length];bool chinese=(LanguageCode??"").StartsWith("zh",StringComparison.OrdinalIgnoreCase);
@@ -2271,19 +2308,30 @@ namespace FilmGrainStudioPreview
             dialog.FormClosing+=delegate(object sender,FormClosingEventArgs e){if(Array.IndexOf(results,dialog.DialogResult)<0){if(close==DialogResult.None)e.Cancel=true;else dialog.DialogResult=close;}};
             return dialog;
         }
-        private sealed class PromptForm : SettingsDialogForm
+        private sealed class PromptForm : SettingsDialogForm, IThemeSurface
         {
             readonly string message,caption;
+            private bool darkTheme;
+            public bool DarkTheme
+            {
+                get{return darkTheme;}
+                set{if(darkTheme==value)return;darkTheme=value;if(IsHandleCreated)ApplyCaptionTheme();}
+            }
             [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
             private static extern int DwmSetWindowAttribute(IntPtr handle,int attribute,ref int value,int size);
-            internal PromptForm(string text,string title){message=text;caption=title;}
+            internal PromptForm(string text,string title,bool dark){message=text;caption=title;darkTheme=dark;}
             protected override void OnHandleCreated(EventArgs e)
             {
                 base.OnHandleCreated(e);
+                ApplyCaptionTheme();
+            }
+            private void ApplyCaptionTheme()
+            {
                 try {
-                    int dark=1;if(DwmSetWindowAttribute(Handle,20,ref dark,4)!=0)DwmSetWindowAttribute(Handle,19,ref dark,4);
-                    int surface=UiTheme.Surface.R|(UiTheme.Surface.G<<8)|(UiTheme.Surface.B<<16);
-                    int text=UiTheme.TextColor.R|(UiTheme.TextColor.G<<8)|(UiTheme.TextColor.B<<16);
+                    int dark=darkTheme?1:0;if(DwmSetWindowAttribute(Handle,20,ref dark,4)!=0)DwmSetWindowAttribute(Handle,19,ref dark,4);
+                    // DWMWA_COLOR_DEFAULT restores the native light caption and text.
+                    int surface=darkTheme?(UiTheme.Surface.R|(UiTheme.Surface.G<<8)|(UiTheme.Surface.B<<16)):-1;
+                    int text=darkTheme?(UiTheme.TextColor.R|(UiTheme.TextColor.G<<8)|(UiTheme.TextColor.B<<16)):-1;
                     DwmSetWindowAttribute(Handle,35,ref surface,4);DwmSetWindowAttribute(Handle,36,ref text,4);
                 }catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
             }

@@ -49,8 +49,8 @@ namespace FilmGrainStudioPreview
             {
                 dlg.Text=UiText("AV1 颗粒烘焙 / 快捷转码", "AV1 grain bake / quick transcode");dlg.StartPosition=FormStartPosition.CenterParent;
                 dlg.FormBorderStyle=FormBorderStyle.FixedDialog;dlg.MaximizeBox=false;dlg.MinimizeBox=false;dlg.ShowInTaskbar=false;
-                dlg.ClientSize=new Size(780,590);dlg.BackColor=selectedDarkTheme?UiTheme.Surface:SystemColors.Control;
-                dlg.ForeColor=selectedDarkTheme?UiTheme.TextColor:SystemColors.ControlText;
+                dlg.ClientSize=new Size(780,590);dlg.BackColor=SystemColors.Control;
+                dlg.ForeColor=SystemColors.ControlText;
                 dlg.SuspendLayout();
                 var description=new ThemeLabel{Text=UiText("将 AV1 成片转为 HEVC / H.264；源内 Film Grain 合成进输出像素。保留原文件。\n不额外加颗粒，不应用主界面的插帧、调色或字幕。HDR10 请选 HEVC Main10。", "Convert AV1 to HEVC / H.264 with existing film grain baked into pixels. Original is untouched.\nNo extra grain, interpolation, grading or subtitles. For HDR10 choose HEVC Main10."),Location=new Point(16,12),Size=new Size(745,55)};
                 string[] codes={"X264","H264_NVENC","HEVC_NVENC","X265"};
@@ -914,9 +914,9 @@ namespace FilmGrainStudioPreview
             using (Form dlg = new SettingsDialogForm())
             using (ToolTip interpTips = new ThemeToolTip())
             {
-                // Seed the initial paint before font/layout can create native handles.
-                dlg.BackColor=selectedDarkTheme?UiTheme.Surface:SystemColors.Control;
-                dlg.ForeColor=selectedDarkTheme?UiTheme.TextColor:SystemColors.ControlText;
+                // Register the light baseline; AttachThemeWindow applies the active theme before showing.
+                dlg.BackColor=SystemColors.Control;
+                dlg.ForeColor=SystemColors.ControlText;
                 dlg.SuspendLayout();
                 dlg.Text = lang.T("advanced.title");
                 dlg.StartPosition = FormStartPosition.CenterParent;
@@ -928,12 +928,12 @@ namespace FilmGrainStudioPreview
                 dlg.Font = UiFont(9f, FontStyle.Regular);
 
                 TabControl tabs = new ThemeTabControl {DarkTheme=selectedDarkTheme}; tabs.SuspendLayout(); tabs.Location = new Point(10, 10); tabs.Size = new Size(740, 442);
-                TabPage enc = new AdvancedSettingsPage(selectedDarkTheme,"AV1");
-                TabPage hevcPage = new AdvancedSettingsPage(selectedDarkTheme,"HEVC");
-                TabPage h264Page = new AdvancedSettingsPage(selectedDarkTheme,"H264");
-                TabPage audioPage = new AdvancedSettingsPage(selectedDarkTheme,UiText("音频", "Audio"));
-                TabPage interp = new AdvancedSettingsPage(selectedDarkTheme,lang.T("advanced.tab.interp"));
-                TabPage otherPage=new AdvancedSettingsPage(selectedDarkTheme,UiText("其它","Other"));otherPage.Name="OTHER_PAGE";
+                TabPage enc = new AdvancedSettingsPage("AV1");
+                TabPage hevcPage = new AdvancedSettingsPage("HEVC");
+                TabPage h264Page = new AdvancedSettingsPage("H264");
+                TabPage audioPage = new AdvancedSettingsPage(UiText("音频", "Audio"));
+                TabPage interp = new AdvancedSettingsPage(lang.T("advanced.tab.interp"));
+                TabPage otherPage=new AdvancedSettingsPage(UiText("其它","Other"));otherPage.Name="OTHER_PAGE";
                 var skipQueueFailed=new ThemeCheckBox {Name="QUEUE_SKIP_FAILED",Text=UiText("跳过队列中失败的文件","Skip failed files in queue"),Checked=config.GetBool("QUEUE_SKIP_FAILED"),AutoSize=true,Location=new Point(24,28)};
                 otherPage.Controls.Add(skipQueueFailed);
                 otherPage.Controls.Add(new ThemeLabel {Text=UiText("勾选后，处理失败会保留失败状态并继续下一项。\n取消任务仍会停止整个队列；队列结束会报告失败。\n再次开始仅处理未完成项；右键重置状态可重做已完成文件。","Continue after processing failures; retain failed status.\nCancellation stops the queue. Final result still reports failures.\nStart retries unfinished items; right-click Reset status to rerun completed files."),Location=new Point(24,70),Size=new Size(670,95),ForeColor=ColorMuted});
@@ -946,7 +946,7 @@ namespace FilmGrainStudioPreview
                     Checked = config.GetBool("OUTPUT_PREVIEW_AUTO_OPEN"), AutoSize = true, Location = new Point(24, 216)
                 };
                 otherPage.Controls.AddRange(new Control[] { otherFaststart, otherAutoPreview });
-                TabPage hdr = new AdvancedSettingsPage(selectedDarkTheme,"HDR");
+                TabPage hdr = new AdvancedSettingsPage("HDR");
                 tabs.Name="ADVANCED_TABS";enc.Name="ENCODER_AV1";hevcPage.Name="ENCODER_HEVC";h264Page.Name="ENCODER_H264";audioPage.Name="AUDIO_PAGE";
                 tabs.TabPages.Add(enc); tabs.TabPages.Add(hevcPage); tabs.TabPages.Add(h264Page); tabs.TabPages.Add(interp); tabs.TabPages.Add(hdr);tabs.TabPages.Add(audioPage);tabs.TabPages.Add(otherPage); dlg.Controls.Add(tabs);
                 foreach(TabPage page in tabs.TabPages)page.SuspendLayout();
@@ -1670,12 +1670,12 @@ namespace FilmGrainStudioPreview
 {
     internal sealed class AdvancedSettingsPage : TabPage
     {
-        internal AdvancedSettingsPage(bool dark,string title) : base(title)
+        internal AdvancedSettingsPage(string title) : base(title)
         {
             SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);
             UseVisualStyleBackColor=false;
-            BackColor=dark?UiTheme.Surface:SystemColors.Control;
-            ForeColor=dark?UiTheme.TextColor:SystemColors.ControlText;
+            BackColor=SystemColors.Control;
+            ForeColor=SystemColors.ControlText;
         }
     }
 }

@@ -129,6 +129,7 @@ internal static class UIStartupSmoke {
    CheckCompactRestore(form,type,flags,lines);
 #endif
    using(var graphics=form.CreateGraphics())lines.Add("Observed DPI: "+graphics.DpiX+" x "+graphics.DpiY+"; no simulated DPI coverage claimed");
+   CheckPromptThemes(form,type,flags,lines);
    foreach(string theme in new[]{"LIGHT","DARK"}){
     type.GetField("selectedThemeMode",flags).SetValue(form,theme);
     type.GetMethod("ApplySelectedTheme",flags,null,Type.EmptyTypes,null).Invoke(form,null);
@@ -175,6 +176,53 @@ internal static class UIStartupSmoke {
   }finally{if(form!=null){form.Close();form.Dispose();}}
  }
 
+ private static void CheckPromptThemes(Form main,Type type,BindingFlags flags,List<string> lines){
+  var staticFlags=BindingFlags.Static|BindingFlags.NonPublic;
+  var promptType=type.Assembly.GetType("FilmGrainStudioPreview.FgsMessageBox",true);
+  var show=promptType.GetMethod("Show",staticFlags,null,new[]{typeof(IWin32Window),typeof(string),typeof(string),typeof(MessageBoxButtons),typeof(MessageBoxIcon),typeof(MessageBoxDefaultButton),typeof(string)},null);
+  var attach=type.GetMethod("AttachOwnedTheme",staticFlags);
+  var mode=type.GetField("selectedThemeMode",flags);
+  var apply=type.GetMethod("ApplySelectedTheme",flags,null,Type.EmptyTypes,null);
+  Action<bool> select=delegate(bool dark){mode.SetValue(main,dark?"DARK":"LIGHT");apply.Invoke(main,null);};
+  Action<Form,bool> verify=delegate(Form prompt,bool dark){
+   if((prompt.BackColor.GetBrightness()<0.35f)!=dark || (prompt.ForeColor.GetBrightness()>0.6f)!=dark)throw new Exception("Prompt surface/text did not follow selected theme");
+   foreach(Control child in prompt.Controls){
+    if(child is TextBoxBase && (child.BackColor.ToArgb()!=prompt.BackColor.ToArgb() || (child.ForeColor.GetBrightness()>0.6f)!=dark))throw new Exception("Prompt body theme mismatch");
+    if(child is Button && (bool)child.GetType().GetProperty("DarkTheme").GetValue(child,null)!=dark)throw new Exception("Prompt button theme mismatch");
+   }
+   if((bool)prompt.GetType().GetProperty("DarkTheme").GetValue(prompt,null)!=dark)throw new Exception("Prompt caption theme mismatch");
+  };
+  foreach(bool dark in new[]{false,true,false}){
+   select(dark);
+   using(var nested=new Form()){
+    var button=new Button();nested.Controls.Add(button);attach.Invoke(null,new object[]{nested,main,null});nested.Show(main);
+    foreach(IWin32Window owner in new IWin32Window[]{main,button,null}){
+     Exception failure=null;bool observed=false;
+     using(var timer=new Timer{Interval=30}){
+      timer.Tick+=delegate{
+       Form prompt=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Text=="Theme regression prompt");
+       if(prompt==null)return;
+       timer.Stop();
+       try{
+        verify(prompt,dark);
+        select(!dark);verify(prompt,!dark);
+        select(dark);verify(prompt,dark);
+        observed=true;
+       }catch(Exception ex){failure=ex;}
+       finally{prompt.DialogResult=DialogResult.No;}
+      };
+      timer.Start();
+      object result=show.Invoke(null,new object[]{owner,"Theme regression body","Theme regression prompt",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2,null});
+      timer.Stop();
+      if(failure!=null)throw failure;
+      if(!observed || (DialogResult)result!=DialogResult.No)throw new Exception("Prompt result or live theme regression");
+     }
+    }
+    nested.Close();
+   }
+  }
+  lines.Add("PASS real prompt LIGHT/DARK/LIGHT, explicit/nested/control/ownerless owner, live theme switch and No result");
+ }
 #if !FGS_COMPACT
  private static void CheckFullLogCopy(Form form,Type type,BindingFlags flags,List<string> lines){
   var sessionField=type.GetField("fullLog",flags);

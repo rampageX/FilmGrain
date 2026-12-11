@@ -1262,13 +1262,13 @@ namespace FilmGrainStudioPreview
                 dlg.FormBorderStyle=FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox=false;dlg.MinimizeBox=false;dlg.ShowInTaskbar=false;
                 dlg.ClientSize=new System.Drawing.Size(480,220);
-                dlg.BackColor=selectedDarkTheme?UiTheme.Surface:System.Drawing.SystemColors.Control;
-                dlg.ForeColor=selectedDarkTheme?UiTheme.TextColor:System.Drawing.SystemColors.ControlText;
+                dlg.BackColor=System.Drawing.SystemColors.Control;
+                dlg.ForeColor=System.Drawing.SystemColors.ControlText;
                 var mode=new ThemeComboBox {DropDownStyle=ComboBoxStyle.DropDownList,
                     Location=new System.Drawing.Point(134,24),Size=new System.Drawing.Size(320,27)};
                 mode.Items.AddRange(new object[]{UiText("覆盖式（默认）","Overlay (default)"),UiText("外扩式 · 原画面完整保留","Expand Canvas · keep picture")});
                 var description=new ThemeLabel {Location=new System.Drawing.Point(18,78),
-                    Size=new System.Drawing.Size(436,78),ForeColor=selectedDarkTheme?UiTheme.Muted:System.Drawing.SystemColors.GrayText};
+                    Size=new System.Drawing.Size(436,78),ForeColor=System.Drawing.SystemColors.GrayText};
                 var apply=new ThemeButton {Text=UiText("应用并预览","Apply and preview"),Location=new System.Drawing.Point(238,172),Size=new System.Drawing.Size(122,32)};
                 var cancel=new ThemeButton {Text=UiText("取消","Cancel"),Location=new System.Drawing.Point(370,172),Size=new System.Drawing.Size(84,32),DialogResult=DialogResult.Cancel};
                 Action refresh=delegate {
@@ -1357,8 +1357,8 @@ namespace FilmGrainStudioPreview
                 dlg.FormBorderStyle=FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox=false;dlg.MinimizeBox=false;dlg.ShowInTaskbar=false;
                 dlg.ClientSize=new System.Drawing.Size(540,296);
-                dlg.BackColor=selectedDarkTheme?UiTheme.Surface:System.Drawing.SystemColors.Control;
-                dlg.ForeColor=selectedDarkTheme?UiTheme.TextColor:System.Drawing.SystemColors.ControlText;
+                dlg.BackColor=System.Drawing.SystemColors.Control;
+                dlg.ForeColor=System.Drawing.SystemColors.ControlText;
                 var name=new ThemeTextBox {Text=suggested,
                     Location=new System.Drawing.Point(126,31),Width=380,MaxLength=40};
                 var hint=new ThemeLabel {Text=UiText(
@@ -1366,7 +1366,7 @@ namespace FilmGrainStudioPreview
                     "Shown in the border style list (max 40 characters)"),
                     Location=new System.Drawing.Point(126,68),
                     Size=new System.Drawing.Size(380,30),
-                    ForeColor=selectedDarkTheme?UiTheme.Muted:System.Drawing.SystemColors.GrayText};
+                    ForeColor=System.Drawing.SystemColors.GrayText};
                 var direction=new ThemeComboBox { Name="FILM_IMPORT_LAYOUT",
                     DropDownStyle=ComboBoxStyle.DropDownList,
                     Location=new System.Drawing.Point(126,114),Size=new System.Drawing.Size(380,27)};
@@ -1384,7 +1384,7 @@ namespace FilmGrainStudioPreview
                 var geometryHint=new ThemeLabel {
                     Location=new System.Drawing.Point(18,204),
                     Size=new System.Drawing.Size(488,34),
-                    ForeColor=selectedDarkTheme?UiTheme.Muted:System.Drawing.SystemColors.GrayText};
+                    ForeColor=System.Drawing.SystemColors.GrayText};
                 Action reloadGeometry=delegate {
                     bool side=direction.SelectedIndex==0;
                     width.Minimum=1600;
@@ -1481,8 +1481,8 @@ namespace FilmGrainStudioPreview
                 dlg.FormBorderStyle=FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox=false;dlg.MinimizeBox=false;
                 dlg.ShowInTaskbar=false;dlg.ClientSize=new System.Drawing.Size(540,210);
-                dlg.BackColor=selectedDarkTheme?UiTheme.Surface:System.Drawing.SystemColors.Control;
-                dlg.ForeColor=selectedDarkTheme?UiTheme.TextColor:System.Drawing.SystemColors.ControlText;
+                dlg.BackColor=System.Drawing.SystemColors.Control;
+                dlg.ForeColor=System.Drawing.SystemColors.ControlText;
                 var name=new ThemeTextBox{Text=brand,Location=new System.Drawing.Point(140,37),Width=366,MaxLength=36};
                 var code=new ThemeTextBox{Text=serial,Location=new System.Drawing.Point(140,95),Width=366,MaxLength=62};
                 var save=new ThemeButton{Text=UiText("应用文字","Apply text"),Location=new System.Drawing.Point(298,160),Size=new System.Drawing.Size(110,32)};
