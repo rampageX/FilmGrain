@@ -21,3 +21,5 @@ Upstream commit bc1553f85b4fdef4f0d5b1e0b3b423e2f69f4268, MIT. Read LICENSE, THI
 ## Later phases
 
 B: native HEVC production route and supervision; enforce GpuInput + TensorRT, reject unsupported combinations before worker launch, no full-res host frame pipe. C: H.264/AV1 + encoding parameters and grain table. D: filter interoperability. E: shared UI/CLI/preview/queue. F: distribution, Windows CI and GPU acceptance. A development worker is not an enabled feature.
+
+Expected TensorRT hashes for the RTX 4080 (SM89) are pinned from the exact upstream TensorRtInstallation.cs. Actual local files still need to be checked. Source files are individually pinned as well; the import tool copies only code, tests and the native notice, not acceptance logs or proprietary DLLs.

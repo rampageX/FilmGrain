@@ -9,7 +9,28 @@
     "mode": "GpuInput",
     "backend": "TensorRT",
     "flowWidth": 832,
-    "flowHeight": 448
+    "flowHeight": 448,
+    "sourceFiles": {
+      "FramePrefetch.cs": "91d8cac22e4b95574c2cdb5a6041c4cc3d1f866c72f7d0b4654b95ec3086cf9f",
+      "GpuDecodeSource.cs": "87882c871b3e841ceb9cf2326c629b6a99ba91e94902c07f8ee1ac3c869513f5",
+      "GpuNvencOutput.cs": "156329c8f895a1b4213bb9e75f2d8ad0586c87126db9b1948ce1ec530784548b",
+      "VideoPrototype.cs": "8af009eee954e45f17b0833cb2f74a79197be9b5d69ccbb978723790c0771d0a",
+      "native/MkvVideoPackets.h": "6ec6da4f607721d47fef63531ca5b82e7a67cc40e393b5c0ee4393291efda750",
+      "native/NvdecBridge.cpp": "4e327ae62f74ca2d74bd43143eb622df0e6e8fbb6be4efa9bdd2022a348cb99b",
+      "native/NvencBridge.cpp": "eb241c504fe24f28693513d49ac2b7feefa0ec8817a0a6a5b3809756be14ae51",
+      "native/ProcessSupervisor.cpp": "750372f2e25366e650c25576034256737c62f9090956a89063c8d961d4ef8139",
+      "native/TsWriter.h": "526d4475fd01b6c547443eba07df4f795e7a733cf9b22fa1190dc358e8b8039c",
+      "native/nvEncodeAPI.h": "4677a397e3ec5300a6b38bf49cba42bb63a922ab26f24bc63a05ed08857cba16",
+      "native/nvdec/dynlink_cuda.h": "2c74cf9b0ace0503ca18d2c43645d6cb1ec0dd7ea7163f7880bba5141586f275",
+      "native/nvdec/dynlink_cuviddec.h": "767f4739012caf350b6ab696fc03e92de843b76c31739909c31c5cc5ee094c2d",
+      "native/nvdec/dynlink_nvcuvid.h": "ada61dc355bc807ac02a6559efa0a76d91f571b78bda1f55d7c1314f6f836017",
+      "tests/mkv_packets_test.cpp": "f4a9fad72c4ac18b0ffe825575abf6c55b0456fd707a5d352a7f929935a2e288",
+      "tests/test_color_math.py": "6f1ae094c8698a2ef3bce9cce733dbb83b5effa5ead61795e74387a01afd7844",
+      "tests/test_mkv_packets.py": "05b912e6299465190e6ea337c2f44cafa412663927ecee83392e927dd373c21a",
+      "tests/test_shared_fence.py": "0ac8ea22bc229547b7fa16d15f60cde199ba737607fd1149340b057f854ba35d",
+      "tests/test_ts.py": "33c7e54ea0aaa1244325634e1a777e1746e93d9aad0f8a7223e4b6829d4c220f",
+      "tests/ts_test.cpp": "8745eecd5b03fb26040e6610baf48feae6aa70be54eb99904a1287f2251fc5f1"
+    }
   },
   "upstream": {
     "repository": "https://github.com/bozsi-debug/AiFrameGenerator",
@@ -21,7 +42,13 @@
     "model": "rife-v4.6-flow-fp16.onnx",
     "modelSha256": "bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9",
     "tensorRTVersion": "10.14.1.48",
-    "tensorRTDistribution": "external-user-installed"
+    "tensorRTDistribution": "external-user-installed",
+    "tensorRTExpectedSha256": {
+      "LICENSE.txt": "c86915fd95bbefbdda3135aace3e6ad6b4612846dcbdbc5d2f5a38b139dd88b4",
+      "nvonnxparser_10.dll": "702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8",
+      "nvinfer_10.dll": "19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80",
+      "nvinfer_builder_resource_sm89_10.dll": "cdfce4cdf09b3c1841df90769d75433628848eb26a4cf4737049354a3c2338a7"
+    }
   },
   "toolchain": {
     "dotnetSdk": "10.0.404",

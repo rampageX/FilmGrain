@@ -123,7 +123,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Supervised startup probe failed.' }
         if (-not (Select-String -LiteralPath ([IO.Path]::Combine($report,'Stage.log')) -Pattern 'startup-probe-success-no-gpu' -Quiet)) { throw 'Startup marker missing.' }
     }
-    Get-ChildItem -LiteralPath $clone -File | Get-FileHash -Algorithm SHA256 | Select-Object Path,Hash | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'WorkerHashes.json')) -Encoding UTF8
+    Get-ChildItem -LiteralPath $clone -File | ForEach-Object { Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 } | Select-Object Path,Hash | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'WorkerHashes.json')) -Encoding UTF8
     Write-Host "P04-A development worker built: $clone"
     Write-Host 'Not a production or release package; no GPU test has been run.'
 } finally {
