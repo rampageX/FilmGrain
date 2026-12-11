@@ -1,6 +1,6 @@
 # RIFE P04 integration
 
-Status: P04-A complete. P04-B explicit HEVC shared-core route implemented, Windows contract and GPU acceptance tracked in [P04B_CONTRACT.md](P04B_CONTRACT.md). No UI/CLI exposure or release; C–F unopened.
+Status: P04-A complete. P04-B shared-core foundation and Windows candidate CI passed; P4/CQP-only candidate superseded by the [revised P04-B contract](P04B_CONTRACT.md). Full HEVC parameter integration remains to be implemented. No UI/CLI exposure or release; C–F unopened.
 
 ## Frozen source and evidence
 
@@ -20,7 +20,7 @@ Upstream commit bc1553f85b4fdef4f0d5b1e0b3b423e2f69f4268, MIT. Read LICENSE, THI
 
 ## Later phases
 
-B: native HEVC production route and supervision; enforce GpuInput + TensorRT, reject unsupported combinations before worker launch, no full-res host frame pipe. C: H.264/AV1 + encoding parameters and grain table. D: filter interoperability. E: shared UI/CLI/preview/queue. F: distribution, Windows CI and GPU acceptance. A development worker is not an enabled feature.
+B: complete native HEVC production route, existing HEVC encoder parameters and supervision. C: H.264/AV1 encoding controls and grain table. D: HDR/high-depth and filter interoperability. E: shared UI/CLI/preview/queue. F: distribution and consolidated GPU acceptance. B–F are continuous development stages, not separate user acceptance gates. A development worker is not an enabled feature.
 
 Expected TensorRT hashes for the RTX 4080 (SM89) are pinned from the exact upstream TensorRtInstallation.cs. Actual local SM89 files verified. Source files are individually pinned as well; the import tool copies only code, tests and the native notice, not acceptance logs or proprietary DLLs.
 
