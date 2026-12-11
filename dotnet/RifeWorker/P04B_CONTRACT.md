@@ -26,7 +26,13 @@ batch shared-fence releases; the output is probed before an atomic rename.
 Temporary video, logs and TensorRT cache are task-owned on a fixed disk;
 diagnostics are copied to the task log before cleanup. No new AppData cache.
 
-Required next: Windows compile both EXEs and committed-source worker,
-non-GPU supervised startup, real common-core HEVC run, MKV/MP4 audio and
-timestamp checks, rejection/cancellation, output collision and work cleanup.
+The Windows candidate workflow compiles both EXEs, runs shared-core contracts and
+timeline regressions, builds the committed-source worker and runs its supervised
+non-GPU startup. The acceptance ZIP contains the main EXEs and the four generated
+FGS worker components, source, build evidence and a SHA256 manifest. START.cmd
+stages the user's exact pinned portable ZIP and existing external TensorRT; no
+local SDK/compiler, prototype archive, RAMDisk or AppData cache is needed.
+
+Required next: successful candidate CI, real common-core HEVC run, MKV/MP4 audio
+and timestamp checks, rejection/cancellation, output collision and work cleanup.
 Do not mark P04-B complete until these are verified. P04-C remains unopened.

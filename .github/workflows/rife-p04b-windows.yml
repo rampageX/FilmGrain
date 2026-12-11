@@ -48,7 +48,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $lock = Get-Content -LiteralPath .\dotnet\RifeWorker\rife-lock.json -Raw | ConvertFrom-Json
-          $zip = Join-Path $env:RUNNER_TEMP $lock.upstream.portableUrl.Split('/')[-1]
+          $zip = Join-Path $env:RUNNER_TEMP ($lock.upstream.portableUrl.Split('/')[-1])
           Invoke-WebRequest -UseBasicParsing -Uri $lock.upstream.portableUrl -OutFile $zip
           $dotnet = (Get-Command dotnet.exe).Source
           $gxx = Join-Path $env:FGS_MSYS2_ROOT 'ucrt64\bin\g++.exe'
@@ -61,10 +61,24 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP 'RifeP04B'
           $null = New-Item -ItemType Directory -Path $stage -Force
           foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) { Copy-Item -LiteralPath $name -Destination $stage }
-          Copy-Item -LiteralPath .\tests\rife -Destination (Join-Path $stage 'tests') -Recurse
+          $tests = Join-Path $stage 'tests'
+          $binaries = Join-Path $stage 'WorkerBinaries'
+          $evidence = Join-Path $stage 'BuildEvidence'
+          $null = New-Item -ItemType Directory -Path $tests,$binaries,$evidence -Force
+          Copy-Item -LiteralPath .\tests\rife\RifeP04BAudit.cs,.\tests\rife\Test_RifeP04B.ps1 -Destination $tests
           Copy-Item -LiteralPath .\dotnet\RifeWorker -Destination (Join-Path $stage 'RifeWorker') -Recurse
           Copy-Item -LiteralPath .\tests\rife\START.cmd,.\tests\rife\Run_P04B.ps1 -Destination $stage
-          @('Commit='+$env:GITHUB_SHA,'Worker source is locked; build local with original portable and local toolchain.') | Set-Content -LiteralPath (Join-Path $stage 'BUILD_INFO.txt') -Encoding ascii
+          $builds = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeBuild') -Filter 'build-*' -Directory)
+          if ($builds.Count -ne 1) { throw 'Expected one verified worker build' }
+          $build = $builds[0].FullName
+          foreach ($name in @('AIVideoFrameGeneration.Capture.dll','FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll')) {
+            Copy-Item -LiteralPath (Join-Path (Join-Path $build 'worker') $name) -Destination $binaries
+          }
+          foreach ($file in @(Get-ChildItem -LiteralPath $build -File | Where-Object {$_.Extension -in @('.log','.txt','.json')})) {
+            Copy-Item -LiteralPath $file.FullName -Destination $evidence
+          }
+          Copy-Item -LiteralPath (Join-Path $build 'StartupProbe') -Destination $evidence -Recurse
+          @('Commit='+$env:GITHUB_SHA,'Verified worker binaries only; original locked portable and TensorRT remain external inputs.') | Set-Content -LiteralPath (Join-Path $stage 'BUILD_INFO.txt') -Encoding ascii
           Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
             ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($stage.Length+1))
           } | Set-Content -LiteralPath (Join-Path $stage 'SHA256.txt') -Encoding UTF8

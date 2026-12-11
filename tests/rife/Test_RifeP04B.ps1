@@ -17,7 +17,7 @@ $null=[IO.Directory]::CreateDirectory($Root)
 $oldTemp=$env:TEMP; $oldTmp=$env:TMP
 try {
     $env:TEMP=$Root; $env:TMP=$Root
-    Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'RifeP04BAudit.cs')))
+    if (-not ('RifeP04BAudit' -as [type])) { Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'RifeP04BAudit.cs'))) }
     $exePath=(Get-Item -LiteralPath $Exe).FullName
     if ([string]::IsNullOrWhiteSpace($InputFile)) { [RifeP04BAudit]::Contract($exePath,$Root); return }
     $media=(Get-Item -LiteralPath $InputFile).FullName

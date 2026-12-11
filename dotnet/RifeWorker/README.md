@@ -1,6 +1,6 @@
 # RIFE P04 integration
 
-Status: P04-A Windows build and non-GPU startup verified; frozen source imported. No production route enabled. P04-B through F remain unopened.
+Status: P04-A complete. P04-B explicit HEVC shared-core route implemented, Windows contract and GPU acceptance tracked in [P04B_CONTRACT.md](P04B_CONTRACT.md). No UI/CLI exposure or release; C–F unopened.
 
 ## Frozen source and evidence
 
@@ -12,7 +12,7 @@ Status: P04-A Windows build and non-GPU startup verified; frozen source imported
 
 ## Development build
 
-Run Build_RifeWorker.ps1 in Windows PowerShell 5.1 with explicit paths to the original official v1.0.2 portable ZIP, .NET 10.0.404 dotnet.exe and MSYS2 UCRT64 g++.exe. Optional -PrototypeZip retains compatibility with the A-stage launcher and verifies the archive if supplied; compilation never reads it. Optional -StartupProbe runs only the supervised non-GPU entry probe. No SDK or GPU-runtime download, no GPU encoding, no AppData cache, no RAMDisk. Build and logs stay under this directory's .work with a unique subdirectory. Do not commit .work. Original inputs are read-only. No production integration, no silent fallback. Windows build and supervised non-GPU startup were verified at f89909a44754. The subsequent log-file creation correction and committed-source build have not yet been recompiled on Windows.
+Run Build_RifeWorker.ps1 in Windows PowerShell 5.1 with explicit paths to the original official v1.0.2 portable ZIP, .NET 10.0.404 dotnet.exe and MSYS2 UCRT64 g++.exe. Optional -PrototypeZip retains compatibility with the A-stage launcher and verifies the archive if supplied; compilation never reads it. Optional -StartupProbe runs only the supervised non-GPU entry probe. No SDK or GPU-runtime download, no GPU encoding, no AppData cache, no RAMDisk. Build and logs stay under this directory's .work with a unique subdirectory. Do not commit .work. Original inputs are read-only. This builds the worker only; the P04-B shared-core route is separate. No silent fallback. Windows build and supervised non-GPU startup were verified at f89909a44754. The log-file correction and committed-source build are covered by the P04-B Windows candidate workflow.
 
 ## Third-party boundaries
 
