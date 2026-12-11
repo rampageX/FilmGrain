@@ -426,6 +426,9 @@ jobs:
           } elseif ($version -eq '5.2.21') {
             $ref = 'heads/test/log-scrollbar'
             $expected = 'd10baeec5931d884078004bbfa01476e8d12175d'
+          } elseif ($version -eq '5.2.22') {
+            $ref = 'heads/test/dual-ui'
+            $expected = '0859eed1a046082c13fef4f88fce46cb372e8e1e'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

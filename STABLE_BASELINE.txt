@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.2.21
+v5.2.22
 Supersedes:
-v5.2.20
+v5.2.21
 
 GitHub Release asset:
-FilmGrain_Studio_v5.2.21_Stable.zip
+FilmGrain_Studio_v5.2.22_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.2.21_Source.zip
+FilmGrain_Studio_v5.2.22_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
