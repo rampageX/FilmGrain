@@ -57,9 +57,30 @@
   },
   "evidence": {
     "shortRunReportSha256": "fb2837fc4978f3da812ff9783269bc8baea396da572c277aecc942a20bb013d2",
-    "ffmpegSha256": "2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf9b5d29331",
+    "ffmpegSha256": "2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331",
     "ffprobeSha256": "23a37632acda6290da7dcec91e24f447cd99fb61622b9f04a60eafee99260de3",
-    "longRunReport": "pending exact report",
-    "tensorRTFileHashes": "pending"
+    "longRunReport": {
+      "sha256": "546012461bc9d5ef631fcbe2c1acc93252bdcedac99bf773fa3721c9927bc3d3",
+      "mode": "GpuInput",
+      "exitCode": 0,
+      "gpu": "NVIDIA GeForce RTX 4080",
+      "sourceRate": "24000/1001",
+      "targetRate": "60/1",
+      "width": 3840,
+      "height": 2160,
+      "requestedDuration": 300,
+      "outputFrames": 18001,
+      "outputFps": 104.183,
+      "videoWallSeconds": 172.783,
+      "fullresCpuFrameBytes": 0,
+      "sharedFenceReleases": 0,
+      "sourcePtsMaxErrorMs": 0.5,
+      "outputPtsMaxErrorMs": 0.333333333344399,
+      "coreAndModelHashMatch": true,
+      "tensorRTVersion": "10.14.1.48",
+      "launcher": "Run_P03B1_Long_L8Q4.ps1",
+      "limitations": "Report has no per-source-file or actual TensorRT DLL hashes; the separately named long-run launcher is not included in V7H3."
+    },
+    "tensorRTFileHashes": "Expected hashes from pinned upstream installer; actual installed binaries not hashed in long-run report."
   }
 }
