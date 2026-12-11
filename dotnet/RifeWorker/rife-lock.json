@@ -81,6 +81,17 @@
       "launcher": "Run_P03B1_Long_L8Q4.ps1",
       "limitations": "Report has no per-source-file or actual TensorRT DLL hashes; the separately named long-run launcher is not included in V7H3."
     },
-    "tensorRTFileHashes": "Expected hashes from pinned upstream installer; actual installed binaries not hashed in long-run report."
+    "tensorRTFileHashes": {
+      "verified": true,
+      "report": "Report_P04A_20261211-235958.zip",
+      "reportSha256": "e1aee7d801d38dadd39669494a911d081a9757a3a72874ca3b522785096274bf",
+      "actual": {
+        "LICENSE.txt": "c86915fd95bbefbdda3135aace3e6ad6b4612846dcbdbc5d2f5a38b139dd88b4",
+        "nvonnxparser_10.dll": "702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8",
+        "nvinfer_10.dll": "19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80",
+        "nvinfer_builder_resource_sm89_10.dll": "cdfce4cdf09b3c1841df90769d75433628848eb26a4cf4737049354a3c2338a7"
+      },
+      "note": "Verified current RTX 4080 local installation; final long-run report itself did not record TensorRT binary hashes."
+    }
   }
 }

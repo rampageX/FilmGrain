@@ -7,7 +7,7 @@ Status: P04-A in progress; no production route enabled. P04-B through F remain u
 - FGS master 5d5f9e113f2fc318599f604943f4faa3a18f860b.
 - Exact V7H3 archive and embedded B1 hashes in rife-lock.json.
 - Native NVDEC, NVENC, supervisor and FramePrefetch byte-identical to embedded B1. V7H3 managed GpuInput path is retained; GpuInputBatch is not the production route.
-- 20-second B1 report contains Core, model, FFmpeg and FFprobe hashes. Final 300-second report received and verified: exit 0, 18001 frames, 104.183 FPS, GpuInput, zero full-resolution host frame transfers, zero shared-fence releases; Core and model hashes match. Actual TensorRT DLL hashes still required. The report identifies Run_P03B1_Long_L8Q4.ps1, which is not present under that name in the archive; it does not contain source-file hashes. No algorithm/shader changes.
+- 20-second B1 report contains Core, model, FFmpeg and FFprobe hashes. Final 300-second report received and verified: exit 0, 18001 frames, 104.183 FPS, GpuInput, zero full-resolution host frame transfers, zero shared-fence releases; Core and model hashes match. Actual local TensorRT DLL and license hashes now match the pinned upstream SM89 files (P04-A report 20261211-235958). The report identifies Run_P03B1_Long_L8Q4.ps1, which is not present under that name in the archive; it does not contain source-file hashes. No algorithm/shader changes.
 - Source archive is an external build input at this stage, not a committed source tree. It must be imported with provenance before production release; do not lose the exact archive.
 
 ## Development build
@@ -22,6 +22,8 @@ Upstream commit bc1553f85b4fdef4f0d5b1e0b3b423e2f69f4268, MIT. Read LICENSE, THI
 
 B: native HEVC production route and supervision; enforce GpuInput + TensorRT, reject unsupported combinations before worker launch, no full-res host frame pipe. C: H.264/AV1 + encoding parameters and grain table. D: filter interoperability. E: shared UI/CLI/preview/queue. F: distribution, Windows CI and GPU acceptance. A development worker is not an enabled feature.
 
-Expected TensorRT hashes for the RTX 4080 (SM89) are pinned from the exact upstream TensorRtInstallation.cs. Actual local files still need to be checked. Source files are individually pinned as well; the import tool copies only code, tests and the native notice, not acceptance logs or proprietary DLLs.
+Expected TensorRT hashes for the RTX 4080 (SM89) are pinned from the exact upstream TensorRtInstallation.cs. Actual local SM89 files verified. Source files are individually pinned as well; the import tool copies only code, tests and the native notice, not acceptance logs or proprietary DLLs.
 
 Long-run report SHA256: 546012461bc9d5ef631fcbe2c1acc93252bdcedac99bf773fa3721c9927bc3d3. FFmpeg SHA256 corrected to the value in RuntimeHashes.txt; prior lock had a transcription error.
+
+P04-A Windows attempt 20261211-235958: exact archive import, portable ZIP, SDK ZIP and TensorRT file checks passed. Build stopped before compilation in SDK discovery. Resolve the compiler directly from the selected dotnet.exe directory and probe its version; do not parse native console paths. Optional WorkRoot allows a shorter caller-owned local .work directory. Windows rebuild pending.

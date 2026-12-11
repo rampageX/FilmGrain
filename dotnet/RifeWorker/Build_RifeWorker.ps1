@@ -3,6 +3,7 @@
     [Parameter(Mandatory=$true)][string]$PortableZip,
     [Parameter(Mandatory=$true)][string]$DotnetExe,
     [Parameter(Mandatory=$true)][string]$GxxExe,
+    [string]$WorkRoot,
     [switch]$StartupProbe
 )
 $ErrorActionPreference = 'Stop'
@@ -27,8 +28,11 @@ $DotnetExe = ExistingFile $DotnetExe
 $GxxExe = ExistingFile $GxxExe
 RequireHash $PrototypeZip $lock.prototype.sha256
 RequireHash $PortableZip $lock.upstream.portableSha256
-$workRoot = [IO.Path]::Combine($root,'.work')
-$work = [IO.Path]::Combine($workRoot,('build-'+[guid]::NewGuid().ToString('N')))
+if ([string]::IsNullOrWhiteSpace($WorkRoot)) { $WorkRoot = [IO.Path]::Combine($root,'.work') }
+$workRoot = [IO.Path]::GetFullPath($WorkRoot)
+$workDrive = [IO.Path]::GetPathRoot($workRoot)
+if ($workDrive -ieq 'Z:\' -or ([IO.DriveInfo]::new($workDrive)).DriveType -ne [IO.DriveType]::Fixed) { throw 'Build work directory must be on a fixed physical disk.' }
+$work = [IO.Path]::Combine($workRoot,('build-'+[guid]::NewGuid().ToString('N').Substring(0,12)))
 $null = [IO.Directory]::CreateDirectory($work)
 $envNames = @('TEMP','TMP','DOTNET_CLI_HOME','DOTNET_CLI_TELEMETRY_OPTOUT','DOTNET_NOLOGO','DOTNET_SKIP_FIRST_TIME_EXPERIENCE','PATH','AFG_OUTPUT','AFG_STARTUP_PROBE')
 $old = @{}
@@ -45,16 +49,19 @@ try {
     $env:PATH = [IO.Path]::GetDirectoryName($GxxExe)+';'+$old['PATH']
     $machine = & $GxxExe -dumpmachine
     if ($LASTEXITCODE -ne 0 -or ($machine -join '') -ne 'x86_64-w64-mingw32') { throw 'Expected x64 MinGW-w64 UCRT64 compiler.' }
-    $csc = $null
-    $sdks = & $DotnetExe --list-sdks
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate .NET SDKs.' }
-    foreach ($line in $sdks) {
-        if ($line -match '^10\.0\.404\s+\[(.+)\]$') {
-            $candidate = [IO.Path]::Combine($Matches[1],$lock.toolchain.dotnetSdk,'Roslyn','bincore','csc.dll')
-            if ([IO.File]::Exists($candidate)) { $csc = $candidate; break }
-        }
-    }
-    if (-not $csc) { throw 'Pinned .NET SDK 10.0.404 is required; no automatic installation.' }
+    # Resolve the pinned SDK from the actual host location, not a console-decoded path.
+    $sdkRoot = [IO.Path]::Combine([IO.Path]::GetDirectoryName($DotnetExe),'sdk',$lock.toolchain.dotnetSdk)
+    $csc = [IO.Path]::Combine($sdkRoot,'Roslyn','bincore','csc.dll')
+    @("dotnet=$DotnetExe","sdk=$sdkRoot","csc=$csc","csc_exists=$([IO.File]::Exists($csc))") |
+        Set-Content -LiteralPath ([IO.Path]::Combine($work,'SdkProbe.txt')) -Encoding UTF8
+    if (-not [IO.File]::Exists($csc)) { throw "Pinned SDK compiler missing: $csc" }
+    Write-Host "Compiler: $csc"
+    $pref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $DotnetExe $csc -version 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'SdkCompilerVersion.log'))
+        if ($LASTEXITCODE -ne 0) { throw "Pinned SDK compiler failed to start (exit $LASTEXITCODE)." }
+    } finally { $ErrorActionPreference = $pref }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $src = [IO.Path]::Combine($work,'source')
     $portable = [IO.Path]::Combine($work,'portable')
