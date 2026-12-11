@@ -47,7 +47,7 @@ try {
     $ff=NeedFile (Ask 'FFmpeg.exe' 'E:\EnCoder\FFMpeg\x64\bin\ffmpeg.exe')
     $inputFile=NeedFile (Ask 'One progressive SDR CFR test video (whole file; recommend 20-60s)')
     $target=Ask 'Target FPS [60]' '60'
-    $qp=Ask 'CQP [22]' '22'
+    $quality=Ask 'CQ quality [22]' '22'
     $container=(Ask 'Container [MKV]' 'MKV').ToUpperInvariant()
     if ($container -notin @('MKV','MP4')) { throw 'Container must be MKV or MP4' }
     # Reuse the CI-built FGS worker. Stage the user's exact original runtime locally.
@@ -83,7 +83,7 @@ try {
     foreach ($key in @('AFG_OUTPUT','AFG_STARTUP_PROBE')) { [Environment]::SetEnvironmentVariable($key,$old[$key],'Process') }
     $test=Join-Path $root 'tests\Test_RifeP04B.ps1'
     & $test -Exe $exe -Root (Join-Path $report 'Contract')
-    & $test -Exe $exe -Root (Join-Path $work 'Production') -InputFile $inputFile -Ffmpeg $ff -Worker $runtime -TensorRT $trt -Target $target -QP $qp -Container $container
+    & $test -Exe $exe -Root (Join-Path $work 'Production') -InputFile $inputFile -Ffmpeg $ff -Worker $runtime -TensorRT $trt -Target $target -Quality $quality -Container $container
     if (-not $?) { throw 'Production test failed' }
     Write-Host 'PASS. Check the output picture and audio synchronization.'
     'PASS' | Set-Content -LiteralPath (Join-Path $report 'Result.txt') -Encoding ascii

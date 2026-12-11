@@ -4,7 +4,8 @@
     [Parameter(Mandatory=$true)][string]$DotnetExe,
     [Parameter(Mandatory=$true)][string]$GxxExe,
     [string]$WorkRoot,
-    [switch]$StartupProbe
+    [switch]$StartupProbe,
+    [switch]$FrozenPrototype
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -89,6 +90,18 @@ try {
     }
     $sourceEvidence | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'FrozenSourceHashes.json')) -Encoding UTF8
     Copy-Item -LiteralPath ([IO.Path]::Combine($sourceRoot,'native','README.md')) -Destination ([IO.Path]::Combine($src,'native','README.md'))
+    if (-not $FrozenPrototype) {
+        $productionRoot = [IO.Path]::Combine($root,'Production')
+        $productionEvidence = @()
+        foreach ($relative in @('EncoderOptions.cs','GpuNvencOutput.cs','VideoPrototype.cs','native\EncoderConfig.h','native\NvencBridge.cpp','native\TsWriter.h','native\EncoderConfigTests.cpp')) {
+            $from = ExistingFile ([IO.Path]::Combine($productionRoot,$relative))
+            $to = [IO.Path]::Combine($src,$relative)
+            [byte[]]$bytes = $latin1.GetBytes($latin1.GetString([IO.File]::ReadAllBytes($from)).Replace("`r`n","`n"))
+            [IO.File]::WriteAllBytes($to,$bytes)
+            $productionEvidence += [pscustomobject]@{Path=$relative; SHA256=(Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash}
+        }
+        $productionEvidence | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'ProductionSourceHashes.json')) -Encoding UTF8
+    }
     [IO.Compression.ZipFile]::ExtractToDirectory($PortableZip,$portable)
     $name = 'AIVideoFrameGeneration.Capture'
     $hosts = @(Get-ChildItem -LiteralPath $portable -Filter ($name+'.exe') -File -Recurse | Where-Object {$_.Directory.Name -eq 'FrameGeneration' -and $_.Directory.Parent.Name -eq 'runtime'})
@@ -114,6 +127,7 @@ try {
     $argsList = @('/nostdlib+','/target:exe','/unsafe+','/optimize+','/nullable:enable','/langversion:latest',('/out:"'+$target+'"'))
     foreach ($r in $refs) { $argsList += ('/reference:"'+$r+'"') }
     foreach ($file in @('VideoPrototype.cs','GpuNvencOutput.cs','FramePrefetch.cs','GpuDecodeSource.cs')) { $argsList += ('"'+[IO.Path]::Combine($src,$file)+'"') }
+    if (-not $FrozenPrototype) { $argsList += ('"'+[IO.Path]::Combine($src,'EncoderOptions.cs')+'"') }
     [IO.File]::WriteAllLines($rsp,[string[]]$argsList,(New-Object Text.UTF8Encoding($true)))
     & $DotnetExe $csc /noconfig ('@'+$rsp) 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'Compile.log'))
     if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($target)) { throw 'Managed compilation failed.' }
@@ -137,6 +151,12 @@ try {
         try {
             & $GxxExe @common '-D_WIN32_WINNT=0x0A00' '-municode' '-mconsole' 'ProcessSupervisor.cpp' '-o' 'FGS_RifeSupervisor.exe' 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'SupervisorCompile.log'))
             if ($LASTEXITCODE -ne 0) { throw 'Supervisor compilation failed.' }
+            if (-not $FrozenPrototype) {
+                & $GxxExe @common 'EncoderConfigTests.cpp' '-o' 'EncoderConfigTests.exe' 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'EncoderConfigTestsCompile.log'))
+                if ($LASTEXITCODE -ne 0) { throw 'Production encoder contract compilation failed.' }
+                & ([IO.Path]::Combine($native,'EncoderConfigTests.exe')) 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'EncoderConfigTests.log'))
+                if ($LASTEXITCODE -ne 0) { throw 'Production encoder contract failed.' }
+            }
             foreach ($kind in @('Nvenc','Nvdec')) {
                 & $GxxExe @common '-D_WIN32_WINNT=0x0602' '-Wno-cast-function-type' '-shared' ($kind+'Bridge.cpp') '-o' ('FGS_Rife'+$kind+'.dll') 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,($kind+'Compile.log')))
                 if ($LASTEXITCODE -ne 0) { throw "$kind compilation failed." }
@@ -158,7 +178,7 @@ try {
         if (-not (Select-String -LiteralPath ([IO.Path]::Combine($report,'Stage.log')) -Pattern 'startup-probe-success-no-gpu' -Quiet)) { throw 'Startup marker missing.' }
     }
     Get-ChildItem -LiteralPath $clone -File | ForEach-Object { Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 } | Select-Object Path,Hash | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'WorkerHashes.json')) -Encoding UTF8
-    Write-Host "Frozen-source development worker built: $clone"
+    if ($FrozenPrototype) { Write-Host "Frozen-source prototype built: $clone" } else { Write-Host "Production development worker built: $clone" }
     Write-Host 'Not a production or release package; no GPU test has been run.'
 } finally {
     foreach ($n in $envNames) { [Environment]::SetEnvironmentVariable($n,$old[$n],'Process') }

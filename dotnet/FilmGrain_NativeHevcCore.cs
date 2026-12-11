@@ -1497,6 +1497,44 @@ namespace FilmGrainStudioPreview
             return args;
         }
 
+        internal static string SerializeRifeEncoderOptions(List<string> args)
+        {
+            var values=new Dictionary<string,string>(StringComparer.Ordinal);
+            if(args.Count%2!=0)throw new InvalidDataException("Invalid encoder argument list.");
+            for(int i=0;i<args.Count;i+=2)values.Add(args[i],args[i+1]);
+            // Reject any future shared encoder option until it is mapped, rather than
+            // silently dropping it at the native boundary.
+            foreach(string key in values.Keys)
+                if(!new HashSet<string>(new[]{"-preset","-tune","-rc","-b:v","-maxrate:v","-maxrate","-bufsize:v","-bufsize","-cq","-multipass","-rc-lookahead","-b_adapt","-no-scenecut","-spatial-aq","-aq-strength","-temporal-aq","-bf","-b_ref_mode","-split_encode_mode"}).Contains(key))
+                    throw new InvalidDataException("Unmapped RIFE NVENC option: "+key);
+            Func<string,string,string> get=(key,def)=>{string value;return values.TryGetValue(key,out value)?value:def;};
+            Func<string,uint> number=value=>uint.Parse(value,NumberStyles.None,CultureInfo.InvariantCulture);
+            Func<string,uint> rate=value=>{
+                if(value=="0")return 0;
+                char suffix=value[value.Length-1];
+                uint factor=suffix=='k'?1000u:suffix=='M'?1000000u:0u;
+                if(factor==0)throw new InvalidDataException("Invalid NVENC bitrate unit: "+value);
+                return checked(number(value.Substring(0,value.Length-1))*factor);
+            };
+            string preset=get("-preset",""),rc=get("-rc","");
+            if((preset!="p5"&&preset!="p7")||rc!="vbr"||get("-tune","")!="hq")throw new InvalidDataException("Unsupported RIFE NVENC preset/tune/RC.");
+            string cq=get("-cq","0");
+            uint quality=(uint)(float.Parse(cq,CultureInfo.InvariantCulture)*256.0f);
+            uint average=rate(get("-b:v","0")),maximum=rate(get("-maxrate",get("-maxrate:v","0"))),buffer=rate(get("-bufsize",get("-bufsize:v","0")));
+            // FFmpeg NVENC's CQ mode honors maximum bitrate but discards the
+            // average bitrate and explicit VBV buffer size.
+            if(quality!=0){average=0;buffer=0;}
+            string mp=get("-multipass","disabled"),br=get("-b_ref_mode","disabled"),split=get("-split_encode_mode","0");
+            if(mp!="disabled"&&mp!="qres"&&mp!="fullres")throw new InvalidDataException("Unmapped multipass.");
+            if(br!="disabled"&&br!="middle")throw new InvalidDataException("Unmapped B reference.");
+            if(split!="0"&&split!="2"&&split!="3"&&split!="disabled")throw new InvalidDataException("Requested split encoding exceeds the worker SDK 12.2 ABI.");
+            uint[] config={1,preset=="p7"?7u:5u,average,maximum,buffer,quality,number(get("-bf","0")),br=="middle"?2u:0u,
+                number(get("-rc-lookahead","0")),get("-spatial-aq","0")=="1"?number(get("-aq-strength","8")):0u,number(get("-temporal-aq","0")),
+                mp=="fullres"?2u:mp=="qres"?1u:0u,number(get("-b_adapt","1")),get("-no-scenecut","0")=="1"?0u:1u,split=="disabled"?15u:number(split)};
+            var tokens=new List<string>();foreach(uint n in config)tokens.Add(n.ToString(CultureInfo.InvariantCulture));
+            return string.Join(",",tokens.ToArray());
+        }
+
         private static List<string> BuildHevcArgs(string input, string grainInput, string filter, string output, string preset, bool highMotion, long bitrate, long max, long buf, string fps, string duration, bool plateMode, bool mkv, HardwareCapabilitySnapshot caps, IDictionary<string,string> state, MediaProbeInfo hdrInfo, bool fruc, MediaProbeInfo audioInfo, FilmBorderEncodingCore.Plan filmBorder)
 
         {
@@ -3288,23 +3326,29 @@ namespace FilmGrainStudioPreview
                 !string.IsNullOrEmpty(Get(state,"FG_LUT_PATH")))
                 return "RIFE P04-B does not admit picture filters, grain or subtitle burn-in; copied MKV subtitles are supported.";
             if(caps==null || !caps.Ready || !caps.HevcAvailable)return "RIFE requires a ready HEVC hardware capability result.";
-            // CQP is not FFmpeg CQ/VBR. Require explicit selection of the exact frozen configuration.
-            int qp;
-            if(Get(state,"FG_NVENC_RATE_CONTROL")!="CQP" || Get(state,"FG_SPEED")!="RIFE_P4" ||
-                !int.TryParse(Get(state,"FG_RIFE_QP"),NumberStyles.None,CultureInfo.InvariantCulture,out qp) || qp<0 || qp>51)
-                return "RIFE P04-B requires explicit RIFE_P4 / CQP / integer FG_RIFE_QP (0..51); VBR/CQ is P04-C.";
-            if(!OffOrDefault(Get(state,"FG_HEVC_MULTIPASS"),"DISABLED") ||
-                !OffOrDefault(Get(state,"FG_HEVC_BFRAMES"),"2") ||
-                !OffOrDefault(Get(state,"FG_HEVC_BREF_MODE"),"FGS") ||
-                !OffOrDefault(Get(state,"FG_HEVC_LOOKAHEAD"),"0") ||
-                !OffOrDefault(Get(state,"FG_HEVC_SPATIAL_AQ"),"0") ||
-                !OffOrDefault(Get(state,"FG_HEVC_TEMPORAL_AQ"),"0") ||
-                !OffOrDefault(Get(state,"FG_SFE_ENGINES"),"0") || !OffOrDefault(Get(state,"FG_HIGH_MOTION"),"0"))
-                return "RIFE P04-B fixed P4 HQ uses two B-frames, no multipass, lookahead, AQ or SFE.";
+            try
+            {
+                InterpolationFrameRate target;
+                string error;
+                if(!InterpolationFrameRateCore.TryParse(Get(state,"FG_INTERPOLATION_TARGET_FPS"),info.AvgFrameRate,out target,out error))return error;
+                long bitrate=ResolveBitrate(info,state,target);
+                NativeHevcCore.SerializeRifeEncoderOptions(NativeHevcCore.BuildRifeEncoderOptions(state,caps,bitrate));
+            }
+            catch(Exception ex){return ex.Message;}
             if(!OffOrDefault(Get(state,"FG_RIFE_OUTPUT_MODE"),"GpuInput") || !OffOrDefault(Get(state,"FG_RIFE_BACKEND"),"TensorRT"))
                 return "RIFE P04-B only permits GpuInput + TensorRT; no batch or fallback.";
             if(Get(state,"FG_CONTAINER")!="MKV" && Get(state,"FG_CONTAINER")!="MP4")return "RIFE requires MKV or MP4 output.";
             return "";
+        }
+        private static long ResolveBitrate(MediaProbeInfo info,IDictionary<string,string> state,InterpolationFrameRate target)
+        {
+            if(NvencRateControlCore.IsCq(state))return 0;
+            long bitrate;
+            if(!long.TryParse(Get(state,"FG_BITRATE"),NumberStyles.Integer,CultureInfo.InvariantCulture,out bitrate)||bitrate<=0)
+                throw new InvalidDataException("Invalid HEVC bitrate.");
+            if(Get(state,"FG_BITRATE_MODE")=="AUTO")
+                bitrate=BitrateRecommendationCore.GetRecommendedBitrate(1,info.Width,info.Height,target.Fps,Get(state,"FG_HIGH_MOTION")=="1");
+            return bitrate;
         }
         internal static List<string> BuildMux(string coded,string source,string output,IDictionary<string,string> state,MediaProbeInfo info)
         {
@@ -3365,8 +3409,11 @@ namespace FilmGrainStudioPreview
                 if(string.Equals(drive,@"Z:\",StringComparison.OrdinalIgnoreCase) || new DriveInfo(drive).DriveType!=DriveType.Fixed)
                     throw new InvalidDataException("RIFE temporary work requires a fixed physical disk.");
                 string ext=Get(state,"FG_CONTAINER")=="MKV"?".mkv":".mp4";
-                string qp=Get(state,"FG_RIFE_QP");
-                string output=MediaOutputPath.FromFileName(outDir,Path.GetFileNameWithoutExtension(source)+"_HEVC_RIFE_P4_QP"+qp+"_"+dst.Label+"p"+ext);
+                long bitrate=ResolveBitrate(info,state,dst);
+                var encoderArgs=NativeHevcCore.BuildRifeEncoderOptions(state,caps,bitrate);
+                string encoderConfig=NativeHevcCore.SerializeRifeEncoderOptions(encoderArgs);
+                string speed=Get(state,"FG_SPEED").ToUpperInvariant()=="STANDARD"?"STD":"FAST";
+                string output=MediaOutputPath.FromFileName(outDir,Path.GetFileNameWithoutExtension(source)+"_HEVC_"+speed+"_"+NvencRateControlCore.FileToken(state,bitrate)+"_RIFE"+dst.Label+"p"+ext);
                 if(File.Exists(output))throw new IOException("Native output already exists: "+output);
                 string staging=MediaOutputPath.Temporary(outDir,"__FGS_RIFE_",ext);
                 string work=Path.Combine(outDir,"__FGS_RIFE_WORK_"+Guid.NewGuid().ToString("N"));
@@ -3376,7 +3423,7 @@ namespace FilmGrainStudioPreview
                 var fixedEnv=new Dictionary<string,string>{
                     {"AFG_OUTPUT",work},{"AFG_FFMPEG",ff},{"AFG_VIDEO",source},{"AFG_RESULT",coded},
                     {"AFG_START","0"},{"AFG_DURATION","0"},{"AFG_BACKEND","TensorRT"},{"AFG_MODEL","rife-v4.6"},
-                    {"AFG_QP",qp},{"AFG_WIDTH",info.Width.ToString(CultureInfo.InvariantCulture)},{"AFG_HEIGHT",info.Height.ToString(CultureInfo.InvariantCulture)},
+                    {"AFG_ENCODER_CONFIG",encoderConfig},{"AFG_QP",""},{"AFG_WIDTH",info.Width.ToString(CultureInfo.InvariantCulture)},{"AFG_HEIGHT",info.Height.ToString(CultureInfo.InvariantCulture)},
                     {"AFG_FLOW_W","832"},{"AFG_FLOW_H","448"},{"AFG_CUT","1"},{"AFG_AUDIO","0"},{"AFG_OUTPUT_MODE","GpuInput"},
                     {"AFG_SOURCE_RATE",src.Rational},{"AFG_TARGET_RATE",dst.Rational},{"AFG_MODELS",models},{"AFG_TRT",trt},{"AFG_CACHE",cache},
                     {"AFG_SOURCE_DEPTH",info.PixelFormat=="yuv420p10le"?"10":"8"},{"AFG_SOURCE_FULL",info.ColorRange=="pc"||info.PixelFormat=="yuvj420p"?"1":"0"},
@@ -3385,7 +3432,7 @@ namespace FilmGrainStudioPreview
                 var request=new BridgeExecutionRequest{
                     ToolPath=supervisor,WorkingDirectory=runtime,InputFiles=new List<string>{source},OutputFiles=new List<string>{output},
                     Environment=environment,DirectProcess=true,ProgressDurationSeconds=duration,PreviewFinalStagingPath=staging,SkipPreviewSpool=true,
-                    ExecutionNotice="[RIFE P04-B] NVDEC -> RIFE 4.6 TensorRT -> NVENC HEVC Main 8-bit BT.709 TV; P4 HQ CQP "+qp+
+                    ExecutionNotice="[RIFE P04-B] NVDEC -> RIFE 4.6 TensorRT (BGRA8 internal, not true high-depth synthesis) -> NVENC HEVC Main10 P010 BT.709 TV; "+SharedFrucCore.JoinArguments(encoderArgs)+
                         "; source "+src.Rational+" -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
                 };
                 var first=new BridgeExecutionStage{ToolPath=supervisor,WorkingDirectory=runtime,
@@ -3405,6 +3452,7 @@ namespace FilmGrainStudioPreview
                 var timeline=second.BeforeRunPreparation;
                 second.BeforeRunPreparation=delegate{
                     ValidateMetrics(work,coded);
+                    ValidateEncoderMetrics(work,encoderConfig);
                     return timeline();
                 };
                 request.DirectStages=new List<BridgeExecutionStage>{first,second};
@@ -3414,7 +3462,7 @@ namespace FilmGrainStudioPreview
                         return "RIFE final output probe failed: "+error;
                     var actual=MediaProbeInfo.Parse(staging,data);
                     if(!actual.HasVideo || actual.VideoCodec!="hevc" || actual.Width!=info.Width || actual.Height!=info.Height ||
-                        actual.PixelFormat!="yuv420p" || actual.ColorRange!="tv" || actual.ColorSpace!="bt709" ||
+                        actual.PixelFormat!="yuv420p10le" || actual.ColorRange!="tv" || actual.ColorSpace!="bt709" ||
                         actual.ColorTransfer!="bt709" || actual.ColorPrimaries!="bt709" ||
                         AudioOutputCore.Tracks(actual).Count!=AudioOutputCore.Tracks(info).Count)
                         return "RIFE final HEVC signal, dimensions or audio-track count mismatch.";
@@ -3432,6 +3480,19 @@ namespace FilmGrainStudioPreview
             using(var stream=File.OpenRead(path))
                 if(!string.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-",""),expected,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("RIFE pinned dependency SHA256 mismatch: "+path);
+        }
+        internal static void ValidateEncoderMetrics(string work,string expected)
+        {
+            var values=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(string line in File.ReadAllLines(Path.Combine(work,"Metrics.txt")))
+            {int eq=line.IndexOf('=');if(eq>0)values[line.Substring(0,eq)]=line.Substring(eq+1);}
+            if(Get(values,"encoder_config")!=expected)throw new InvalidDataException("RIFE encoder config mismatch.");
+            string[] config=expected.Split(',');
+            int b=int.Parse(config[6],CultureInfo.InvariantCulture),requested=int.Parse(config[8],CultureInfo.InvariantCulture);
+            int effective=Math.Min(requested,31-b),slots=Math.Max(8,Math.Max(4*(b+1),effective+b+6));
+            if(Get(values,"encoder_lookahead_effective")!=effective.ToString(CultureInfo.InvariantCulture)||
+                Get(values,"encoder_pool_slots")!=slots.ToString(CultureInfo.InvariantCulture))
+                throw new InvalidDataException("RIFE encoder pool/lookahead metrics mismatch.");
         }
         internal static void ValidateMetrics(string work,string coded)
         {

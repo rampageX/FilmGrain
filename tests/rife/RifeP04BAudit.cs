@@ -55,11 +55,11 @@ public static class RifeP04BAudit
     static Dictionary<string,string> State(){
         return new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
             {"FG_MODE","HEVC"},{"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","RIFE"},
-            {"FG_SPEED","RIFE_P4"},{"FG_NVENC_RATE_CONTROL","CQP"},{"FG_RIFE_QP","22"},
+            {"FG_SPEED","STANDARD"},{"FG_NVENC_RATE_CONTROL","CQ"},{"FG_NVENC_CQ","22"},{"FG_BITRATE","12000"},
             {"FG_GRAIN_ENABLED","0"},{"FG_CONTAINER","MKV"},{"FG_INTERPOLATION_TARGET_FPS","60"},
             {"FG_AUDIO_MODE","FGS"},{"FG_AUDIO_BITRATE","256"},{"FG_ENCODE_PREVIEW","0"},
-            {"FG_HEVC_SPATIAL_AQ","0"},{"FG_HEVC_TEMPORAL_AQ","0"},{"FG_HEVC_MULTIPASS","DISABLED"},
-            {"FG_HEVC_BFRAMES","2"},{"FG_HEVC_LOOKAHEAD","0"},{"FG_HIGH_MOTION","0"}
+            {"FG_HEVC_SPATIAL_AQ","8"},{"FG_HEVC_TEMPORAL_AQ","0"},{"FG_HEVC_MULTIPASS","FGS"},
+            {"FG_HEVC_BFRAMES","FGS"},{"FG_HEVC_LOOKAHEAD","FGS"},{"FG_HIGH_MOTION","0"}
         };
     }
     static string Admit(object media,Dictionary<string,string> state,object caps,bool copy=false){
@@ -88,6 +88,8 @@ public static class RifeP04BAudit
         opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,0L);
         Must(Value(opts,"-preset")=="p7"&&Value(opts,"-rc")=="vbr"&&Value(opts,"-cq")=="22.5"&&Value(opts,"-b:v")=="0"&&Value(opts,"-maxrate")=="30M"&&Value(opts,"-bufsize")=="60M","STD CQ rate control");
         Must(Value(opts,"-multipass")=="fullres"&&Value(opts,"-rc-lookahead")=="27","STD defaults");
+        string encoded=(string)Call("NativeHevcCore","SerializeRifeEncoderOptions",opts);
+        Must(encoded=="1,7,0,30000000,0,5760,4,2,27,8,1,2,1,1,0","CQ native ABI and effective VBV semantics: "+encoded);
         controls["FG_HIGH_MOTION"]="1";controls["FG_HEVC_MULTIPASS"]="DISABLED";controls["FG_HEVC_LOOKAHEAD"]="0";controls["FG_HEVC_BFRAMES"]="0";
         opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,0L);
         Must(Value(opts,"-multipass")=="disabled"&&Value(opts,"-rc-lookahead")=="0"&&Value(opts,"-bf")=="0"&&!opts.Contains("-b_ref_mode")&&!opts.Contains("-b_adapt")&&!opts.Contains("-no-scenecut"),"Explicit encoder overrides");
@@ -98,8 +100,8 @@ public static class RifeP04BAudit
         Must(Admit(media,state,caps)=="","valid route rejected: "+Admit(media,state,caps));
         Must(Admit(media,state,caps,true)!="","stream-copy admitted");
         foreach(var item in new Dictionary<string,string>{{"FG_MODE","AV1"},{"FG_RIFE_OUTPUT_MODE","GpuInputBatch"},{"FG_RIFE_BACKEND","DirectML"},
-            {"FG_NVENC_RATE_CONTROL","CQ"},{"FG_SPEED","STANDARD"},{"FG_RIFE_QP","52"},{"FG_GRAIN_ENABLED","1"},{"FG_COLOR_ENABLED","1"},
-            {"FG_ENCODE_PREVIEW","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","CLASSIC"},{"FG_LUT_PATH","a.cube"},{"FG_HEVC_BFRAMES","4"}}){
+            {"FG_NVENC_RATE_CONTROL","CQP"},{"FG_SPEED","RIFE_P4"},{"FG_NVENC_CQ","52"},{"FG_GRAIN_ENABLED","1"},{"FG_COLOR_ENABLED","1"},
+            {"FG_ENCODE_PREVIEW","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","CLASSIC"},{"FG_LUT_PATH","a.cube"},{"FG_HEVC_BFRAMES","5"}}){
             var test=new Dictionary<string,string>(state);test[item.Key]=item.Value;
             Must(Admit(media,test,caps)!="","unsupported state admitted: "+item.Key);
         }
@@ -135,7 +137,7 @@ public static class RifeP04BAudit
         }finally{Directory.Delete(work,true);}
         Log("PASS P04-B admission, shared entry, MKV/MP4 mapping and residency metrics contracts");
     }
-    public static string Run(string exe,string root,string input,string ffmpeg,string runtime,string trt,string target,string qp,string container,int cancelMs){
+    public static string Run(string exe,string root,string input,string ffmpeg,string runtime,string trt,string target,string quality,string container,int cancelMs){
         asm=Assembly.LoadFrom(exe);root=Path.GetFullPath(root);Directory.CreateDirectory(root);
         logPath=Path.Combine(root,"Task.log");
         string probePath=Path.Combine(Path.GetDirectoryName(ffmpeg),"ffprobe.exe");
@@ -157,7 +159,7 @@ public static class RifeP04BAudit
             Must((bool)Read(caps,"Ready")&&(bool)Read(caps,"HevcAvailable"),"HEVC hardware unavailable");
         }
         var state=State();state["FG_RIFE_WORKER_DIR"]=runtime;state["FG_RIFE_TRT_DIR"]=trt;
-        state["FG_INTERPOLATION_TARGET_FPS"]=target;state["FG_RIFE_QP"]=qp;state["FG_CONTAINER"]=container;
+        state["FG_INTERPOLATION_TARGET_FPS"]=target;state["FG_NVENC_CQ"]=quality;state["FG_CONTAINER"]=container;
         state["FG_OUTPUT_MODE"]="CUSTOM";state["FG_OUTPUT_CUSTOM_DIR"]=Path.Combine(root,"Output");
         object[] args={root,input,media,state,caps,false,null,""};
         Must((bool)Call("NativeExecutionPreparationCore","TryPrepare",args),"Production preparation: "+args[7]);
@@ -165,7 +167,7 @@ public static class RifeP04BAudit
         string output=((IList<string>)Read(req,"OutputFiles"))[0];
         var env=(IDictionary<string,string>)Read(req,"Environment");
         string owned=env["AFG_OUTPUT"];Must(!Directory.Exists(owned),"Work was created during planning");
-        Must(env["AFG_OUTPUT_MODE"]=="GpuInput"&&env["AFG_BACKEND"]=="TensorRT"&&env["AFG_AUDIO"]=="0"&&env["AFG_STARTUP_PROBE"]=="0","Worker launch contract");
+        Must(env["AFG_OUTPUT_MODE"]=="GpuInput"&&env["AFG_BACKEND"]=="TensorRT"&&env["AFG_AUDIO"]=="0"&&env["AFG_STARTUP_PROBE"]=="0"&&env["AFG_ENCODER_CONFIG"].StartsWith("1,7,0,"),"Worker launch contract");
         Log(Convert.ToString(Read(req,"ExecutionNotice")));Log("PLANNED_OUTPUT="+output);
         using(var core=(IDisposable)New("BridgeExecutionCore")){
             var evt=core.GetType().GetEvent("LogLine",I);

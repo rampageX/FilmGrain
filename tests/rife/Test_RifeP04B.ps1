@@ -6,7 +6,7 @@
     [string]$Worker,
     [string]$TensorRT,
     [string]$Target='60',
-    [string]$QP='22',
+    [string]$Quality='22',
     [ValidateSet('MKV','MP4')][string]$Container='MKV',
     [int]$CancelMs=0
 )
@@ -24,7 +24,7 @@ try {
     $ff=(Get-Item -LiteralPath $Ffmpeg).FullName
     $runtime=(Get-Item -LiteralPath $Worker).FullName
     $trt=(Get-Item -LiteralPath $TensorRT).FullName
-    $result=[RifeP04BAudit]::Run($exePath,$Root,$media,$ff,$runtime,$trt,$Target,$QP,$Container,$CancelMs)
+    $result=[RifeP04BAudit]::Run($exePath,$Root,$media,$ff,$runtime,$trt,$Target,$Quality,$Container,$CancelMs)
     if ($result) {
         $probe=Join-Path ([IO.Path]::GetDirectoryName($ff)) 'ffprobe.exe'
         & $probe -v error -show_streams -show_format -show_chapters -of json $media | Set-Content -LiteralPath (Join-Path $Root 'Source.json') -Encoding UTF8
