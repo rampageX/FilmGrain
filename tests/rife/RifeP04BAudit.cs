@@ -76,11 +76,10 @@ public static class RifeP04BAudit
         // Exercise the shared encoder-option resolver without enabling the
         // legacy prototype route for options it cannot yet honor.
         foreach(string key in new[]{"HevcMultipassFullres","HevcMultipassQres","HevcLookahead","HevcSpatialAq","HevcTemporalAq","HevcBFrames","HevcBReference","HevcAdaptiveB","HevcSceneCut"})Set(caps,key,true);
-        var controls=new Dictionary<string,string>(state){
-            ["FG_SPEED"]="FAST",["FG_NVENC_RATE_CONTROL"]="VBR",["FG_HEVC_MULTIPASS"]="FGS",
-            ["FG_HEVC_BFRAMES"]="FGS",["FG_HEVC_LOOKAHEAD"]="FGS",["FG_HEVC_SPATIAL_AQ"]="8",
-            ["FG_HEVC_TEMPORAL_AQ"]="1"
-        };
+        var controls=new Dictionary<string,string>(state);
+        controls["FG_SPEED"]="FAST";controls["FG_NVENC_RATE_CONTROL"]="VBR";controls["FG_HEVC_MULTIPASS"]="FGS";
+        controls["FG_HEVC_BFRAMES"]="FGS";controls["FG_HEVC_LOOKAHEAD"]="FGS";controls["FG_HEVC_SPATIAL_AQ"]="8";
+        controls["FG_HEVC_TEMPORAL_AQ"]="1";
         var opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,12000L);
         Must(Value(opts,"-preset")=="p5"&&Value(opts,"-rc")=="vbr"&&Value(opts,"-b:v")=="12000k"&&Value(opts,"-maxrate:v")=="36000k"&&Value(opts,"-bufsize:v")=="72000k","FAST VBR defaults");
         Must(Value(opts,"-multipass")=="qres"&&Value(opts,"-rc-lookahead")=="16"&&Value(opts,"-bf")=="4"&&Value(opts,"-b_ref_mode")=="middle"&&Value(opts,"-aq-strength")=="8"&&Value(opts,"-temporal-aq")=="1","FAST advanced defaults");
