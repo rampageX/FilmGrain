@@ -1,0 +1,166 @@
+// P04-B production contract and local real-GPU acceptance; never shipped in main EXEs.
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Linq.Expressions;
+using System.Threading;
+using System.Globalization;
+
+public static class RifeP04BAudit
+{
+    const BindingFlags S=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+    const BindingFlags I=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+    static Assembly asm;
+    static string logPath;
+    static readonly object gate=new object();
+    static Type T(string n){return asm.GetType("FilmGrainStudioPreview."+n,true);}
+    static object New(string n){return Activator.CreateInstance(T(n),true);}
+    static object Read(object o,string n){
+        var p=o.GetType().GetProperty(n,I);if(p!=null)return p.GetValue(o,null);
+        return o.GetType().GetField(n,I).GetValue(o);
+    }
+    static void Set(object o,string n,object value){
+        var p=o.GetType().GetProperty(n,I);if(p!=null)p.SetValue(o,value,null);
+        else o.GetType().GetField(n,I).SetValue(o,value);
+    }
+    static object Call(string type,string method,params object[] args){return T(type).GetMethod(method,S).Invoke(null,args);}
+    static object Invoke(object o,string method,params object[] args){return o.GetType().GetMethod(method,I).Invoke(o,args);}
+    static void Must(bool ok,string message){if(!ok)throw new InvalidOperationException(message);}
+    static void Log(string s){
+        lock(gate){Console.WriteLine(s);if(!string.IsNullOrEmpty(logPath))File.AppendAllText(logPath,s+Environment.NewLine,new System.Text.UTF8Encoding(false));}
+    }
+    static Delegate Handler(EventInfo evt,Action<object> callback){
+        var pars=evt.EventHandlerType.GetMethod("Invoke").GetParameters();
+        var p=new ParameterExpression[pars.Length];
+        for(int i=0;i<p.Length;i++)p[i]=Expression.Parameter(pars[i].ParameterType);
+        return Expression.Lambda(evt.EventHandlerType,Expression.Invoke(Expression.Constant(callback),Expression.Convert(p[p.Length-1],typeof(object))),p).Compile();
+    }
+    static object Wait(object core,object[] args,int seconds,int cancelMs=0){
+        using(var done=new ManualResetEvent(false)){
+            object result=null;var evt=core.GetType().GetEvent("Completed",I);
+            var handler=Handler(evt,delegate(object v){result=v;done.Set();});evt.AddEventHandler(core,handler);
+            try{
+                Invoke(core,"Start",args);
+                if(cancelMs>0&&!done.WaitOne(cancelMs))Invoke(core,"Cancel");
+                if(!done.WaitOne(TimeSpan.FromSeconds(seconds))){
+                    Invoke(core,"Cancel");
+                    done.WaitOne(TimeSpan.FromSeconds(30));
+                    throw new TimeoutException("Core exceeded acceptance timeout.");
+                }
+                return result;
+            }finally{evt.RemoveEventHandler(core,handler);}
+        }
+    }
+    static Dictionary<string,string> State(){
+        return new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+            {"FG_MODE","HEVC"},{"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","RIFE"},
+            {"FG_SPEED","RIFE_P4"},{"FG_NVENC_RATE_CONTROL","CQP"},{"FG_RIFE_QP","22"},
+            {"FG_GRAIN_ENABLED","0"},{"FG_CONTAINER","MKV"},{"FG_INTERPOLATION_TARGET_FPS","60"},
+            {"FG_AUDIO_MODE","FGS"},{"FG_AUDIO_BITRATE","256"},{"FG_ENCODE_PREVIEW","0"},
+            {"FG_HEVC_SPATIAL_AQ","0"},{"FG_HEVC_TEMPORAL_AQ","0"},{"FG_HEVC_MULTIPASS","DISABLED"},
+            {"FG_HEVC_BFRAMES","2"},{"FG_HEVC_LOOKAHEAD","0"},{"FG_HIGH_MOTION","0"}
+        };
+    }
+    static string Admit(object media,Dictionary<string,string> state,object caps,bool copy=false){
+        return (string)Call("RifeHevcCore","Admission",media,state,caps,copy);
+    }
+    static string Value(List<string> args,string key){int at=args.IndexOf(key);return at<0?"":args[at+1];}
+    public static void Contract(string exe,string root){
+        asm=Assembly.LoadFrom(exe);logPath=null;
+        var state=State();object media=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+        Set(media,"HasVideo",true);Set(media,"Width",1920);Set(media,"Height",1080);Set(media,"VideoCodec","h264");
+        Set(media,"FieldOrder","progressive");Set(media,"PixelFormat","yuv420p");Set(media,"AvgFrameRate","24/1");
+        Set(media,"ColorRange","tv");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");
+        Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);
+        Must((bool)Call("RifeHevcCore","Selected",state),"RIFE selection missing");
+        Must(Admit(media,state,caps)=="","valid route rejected: "+Admit(media,state,caps));
+        Must(Admit(media,state,caps,true)!="","stream-copy admitted");
+        foreach(var item in new Dictionary<string,string>{{"FG_MODE","AV1"},{"FG_RIFE_OUTPUT_MODE","GpuInputBatch"},{"FG_RIFE_BACKEND","DirectML"},
+            {"FG_NVENC_RATE_CONTROL","CQ"},{"FG_SPEED","STANDARD"},{"FG_RIFE_QP","52"},{"FG_GRAIN_ENABLED","1"},{"FG_COLOR_ENABLED","1"},
+            {"FG_ENCODE_PREVIEW","1"},{"FG_SUBTITLE","1"},{"FG_FILM_BORDER_MODE","CLASSIC"},{"FG_LUT_PATH","a.cube"},{"FG_HEVC_BFRAMES","4"}}){
+            var test=new Dictionary<string,string>(state);test[item.Key]=item.Value;
+            Must(Admit(media,test,caps)!="","unsupported state admitted: "+item.Key);
+        }
+        Set(media,"ColorTransfer","smpte2084");Must(Admit(media,state,caps)!="","HDR admitted");Set(media,"ColorTransfer","bt709");
+        Set(media,"FieldOrder","tt");Must(Admit(media,state,caps)!="","interlaced admitted");Set(media,"FieldOrder","progressive");
+        Set(media,"ColorSpace","smpte170m");Must(Admit(media,state,caps)!="","BT.601 admitted");Set(media,"ColorSpace","bt709");
+        Set(media,"PixelFormat","yuv420p10le");Must(Admit(media,state,caps)=="","valid 10-bit input rejected");Set(media,"PixelFormat","yuv420p");
+        Set(caps,"HevcAvailable",false);Must(Admit(media,state,caps)!="","unavailable hardware admitted");Set(caps,"HevcAvailable",true);
+        string coded=@"C:\Tester & ( ) ^ % ! -=\coded.mkv",source=@"C:\Tester & ( ) ^ % ! -=\source.mkv";
+        var mkv=(List<string>)Call("RifeHevcCore","BuildMux",coded,source,@"C:\out.mkv",state,media);
+        Must(Value(mkv,"-c:v")=="copy"&&mkv.Contains("1:a?")&&mkv.Contains("1:s?")&&mkv.Contains("1:t?")&&Value(mkv,"-map_metadata")=="1"&&Value(mkv,"-map_chapters")=="1"&&mkv.Contains(coded)&&mkv.Contains(source),"MKV stream-copy map");
+        Must(!mkv.Contains("-vf")&&!mkv.Contains("-filter_complex")&&!mkv.Contains("-shortest"),"mux altered video/length");
+        state["FG_CONTAINER"]="MP4";state["FG_MP4_FASTSTART"]="1";
+        var mp4=(List<string>)Call("RifeHevcCore","BuildMux",coded,source,@"C:\out.mp4",state,media);
+        Must(Value(mp4,"-c:v")=="copy"&&Value(mp4,"-tag:v")=="hvc1"&&Value(mp4,"-c:a")=="aac"&&mp4.Contains("+faststart")&&!mp4.Contains("1:s?"),"MP4 policy");
+        string work=Path.Combine(root,"contract-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);
+        try{
+            string fake=Path.Combine(work,"coded.mkv");File.WriteAllText(fake,"contract only");
+            var lines=new[]{"backend=TensorRT on test GPU","model=rife-v4.6","output_mode=GpuInput","gpu_input_backend=NVDEC D3D11 interop","output_frames=10","direct_nvenc_completed_frames=10",
+                "fullres_decoded_bgra_bytes=0","fullres_source_upload_bytes=0","fullres_synthesis_readback_bytes=0","fullres_encoder_cpu_pipe_bytes=0","gpu_input_shared_fence_releases=0"};
+            string metrics=Path.Combine(work,"Metrics.txt");File.WriteAllLines(metrics,lines);
+            Call("RifeHevcCore","ValidateMetrics",work,fake);
+            lines[8]="fullres_synthesis_readback_bytes=1";File.WriteAllLines(metrics,lines);
+            bool rejected=false;try{Call("RifeHevcCore","ValidateMetrics",work,fake);}catch(TargetInvocationException e){rejected=e.InnerException is InvalidDataException;}
+            Must(rejected,"host transfer metrics admitted");
+            // Exercise the public shared preparation entry before any GPU tool launches.
+            File.WriteAllText(Path.Combine(work,"FilmGrain_Config.ini"),"FFMPEG_DIR="+work+"\n");
+            string probe=Path.Combine(work,"ffprobe.exe");File.WriteAllText(probe,"contract");
+            Set(media,"Identity",Call("MediaProbeIdentity","Capture",fake,probe));
+            state=State();state["FG_RIFE_OUTPUT_MODE"]="GpuInputBatch";
+            object[] args={work,fake,media,state,caps,false,null,""};
+            Must(!(bool)Call("NativeExecutionPreparationCore","TryPrepare",args)&&args[6]==null&&((string)args[7]).Contains("GpuInput"),"shared entry bypass/fallback");
+        }finally{Directory.Delete(work,true);}
+        Log("PASS P04-B admission, shared entry, MKV/MP4 mapping and residency metrics contracts");
+    }
+    public static string Run(string exe,string root,string input,string ffmpeg,string runtime,string trt,string target,string qp,string container,int cancelMs){
+        asm=Assembly.LoadFrom(exe);root=Path.GetFullPath(root);Directory.CreateDirectory(root);
+        logPath=Path.Combine(root,"Task.log");
+        string probePath=Path.Combine(Path.GetDirectoryName(ffmpeg),"ffprobe.exe");
+        string ini=Path.Combine(root,"FilmGrain_Config.ini");
+        Must(!File.Exists(ini),"Use an isolated fresh root");
+        File.WriteAllText(ini,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\n");
+        object media;
+        using(var probe=(IDisposable)New("MediaProbeCore")){
+            var report=Wait(probe,new object[]{input,probePath},90);media=Read(report,"Info");
+            Must(media!=null&&(bool)Read(media,"HasVideo"),"Production media probe failed: "+Read(report,"FailureMessage"));
+        }
+        object hw=New("HardwareCapabilityRequest");
+        Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
+        Set(hw,"SpecialFfmpegPath",ffmpeg);Set(hw,"FrucPerf","medium");Set(hw,"FrucGrid","auto");
+        Set(hw,"NvencQueryPath",exe);Set(hw,"ForceDetection",false);
+        object caps;
+        using(var detector=(IDisposable)New("HardwareCapabilityCore")){
+            caps=Read(Wait(detector,new[]{hw},240),"Snapshot");Log(Convert.ToString(Read(caps,"Diagnostics")));
+            Must((bool)Read(caps,"Ready")&&(bool)Read(caps,"HevcAvailable"),"HEVC hardware unavailable");
+        }
+        var state=State();state["FG_RIFE_WORKER_DIR"]=runtime;state["FG_RIFE_TRT_DIR"]=trt;
+        state["FG_INTERPOLATION_TARGET_FPS"]=target;state["FG_RIFE_QP"]=qp;state["FG_CONTAINER"]=container;
+        state["FG_OUTPUT_MODE"]="CUSTOM";state["FG_OUTPUT_CUSTOM_DIR"]=Path.Combine(root,"Output");
+        object[] args={root,input,media,state,caps,false,null,""};
+        Must((bool)Call("NativeExecutionPreparationCore","TryPrepare",args),"Production preparation: "+args[7]);
+        object req=Read(args[6],"ExecutionRequest");
+        string output=((IList<string>)Read(req,"OutputFiles"))[0];
+        var env=(IDictionary<string,string>)Read(req,"Environment");
+        string owned=env["AFG_OUTPUT"];Must(!Directory.Exists(owned),"Work was created during planning");
+        Must(env["AFG_OUTPUT_MODE"]=="GpuInput"&&env["AFG_BACKEND"]=="TensorRT"&&env["AFG_AUDIO"]=="0"&&env["AFG_STARTUP_PROBE"]=="0","Worker launch contract");
+        Log(Convert.ToString(Read(req,"ExecutionNotice")));Log("PLANNED_OUTPUT="+output);
+        using(var core=(IDisposable)New("BridgeExecutionCore")){
+            var evt=core.GetType().GetEvent("LogLine",I);
+            var handler=Handler(evt,delegate(object v){Log(Convert.ToString(Read(v,"Line")));});evt.AddEventHandler(core,handler);
+            try{
+                object result=Read(Wait(core,new[]{req},3600,cancelMs),"Result");
+                if(cancelMs>0)Must((bool)Read(result,"Cancelled")&&!File.Exists(output),"Cancellation failed");
+                else Must((int)Read(result,"ExitCode")==0&&!(bool)Read(result,"Cancelled")&&Read(result,"Exception")==null,"Production execution: "+Read(result,"Exception"));
+            }finally{evt.RemoveEventHandler(core,handler);}
+        }
+        Must(!Directory.Exists(owned),"Owned work directory not cleaned: "+owned);
+        if(cancelMs>0){Log("PASS cancellation and work cleanup");return "";}
+        Must(File.Exists(output)&&new FileInfo(output).Length>0,"Production output missing");
+        // Verify the committed output cannot be overwritten by another preparation.
+        args=new object[]{root,input,media,state,caps,false,null,""};
+        Must(!(bool)Call("NativeExecutionPreparationCore","TryPrepare",args)&&args[6]==null&&((string)args[7]).Contains("already exists"),"Output collision guard");
+        Log("PASS P04-B shared production route and output collision");return output;
+    }
+}

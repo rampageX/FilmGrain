@@ -3319,6 +3319,8 @@ namespace FilmGrainStudioPreview
                     if(!File.Exists(p))throw new FileNotFoundException("RIFE dependency missing (no fallback): "+p);
                 RequireSha(Path.Combine(runtime,"InterpolatIt.Core.dll"),"7bad7065cb24daed6938c002b21826125260cfaf31b8886ceb88d702a5c0f429");
                 RequireSha(Path.Combine(models,"rife-v4.6-flow-fp16.onnx"),"bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9");
+                RequireSha(Path.Combine(trt,"nvinfer_10.dll"),"19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80");
+                RequireSha(Path.Combine(trt,"nvonnxparser_10.dll"),"702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8");
                 // Rotation metadata would otherwise be dropped by the frozen -noautorotate worker.
                 string rotation,probeError;
                 if(!SharedFrucCore.Run(probe,SharedFrucCore.JoinArguments(new[]{"-v","error","-select_streams","v:0","-show_entries","stream_side_data=rotation:stream_tags=rotate","-of","default=noprint_wrappers=1",source}),15000,out rotation,out probeError))
@@ -3413,7 +3415,8 @@ namespace FilmGrainStudioPreview
             foreach(string key in new[]{"fullres_decoded_bgra_bytes","fullres_source_upload_bytes","fullres_synthesis_readback_bytes","fullres_encoder_cpu_pipe_bytes","gpu_input_shared_fence_releases"})
                 if(Get(metrics,key)!="0")throw new InvalidDataException("RIFE GPU residency invariant failed: "+key);
             long frames,encoded;
-            if(Get(metrics,"output_mode")!="GpuInput" || Get(metrics,"gpu_input_backend")!="NVDEC D3D11 interop" ||
+            if(!Get(metrics,"backend").StartsWith("TensorRT on ",StringComparison.Ordinal) || Get(metrics,"model")!="rife-v4.6" ||
+                Get(metrics,"output_mode")!="GpuInput" || Get(metrics,"gpu_input_backend")!="NVDEC D3D11 interop" ||
                 !long.TryParse(Get(metrics,"output_frames"),out frames) || frames<=0 ||
                 !long.TryParse(Get(metrics,"direct_nvenc_completed_frames"),out encoded)||encoded!=frames)
                 throw new InvalidDataException("RIFE worker route/frame-count invariant failed.");
