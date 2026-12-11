@@ -1438,6 +1438,65 @@ namespace FilmGrainStudioPreview
                 colorSignal + "hwupload[basevk]";
         }
 
+        // Keep the existing FFmpeg route's option order and defaults; the RIFE
+        // production encoder consumes the same resolved controls rather than
+        // reimplementing FGS presets in the worker.
+        private static void AppendNvencDefaults(List<string> a,string preset,bool highMotion,long bitrate,long max,long buf,bool h264,HardwareCapabilitySnapshot caps,IDictionary<string,string> state)
+        {
+            a.Add("-preset"); a.Add(preset); a.Add("-tune"); a.Add("hq"); a.Add("-rc"); a.Add("vbr");
+
+
+
+            a.Add("-b:v"); a.Add(bitrate.ToString(CultureInfo.InvariantCulture) + "k");
+
+            a.Add("-maxrate:v"); a.Add(max.ToString(CultureInfo.InvariantCulture) + "k");
+
+            a.Add("-bufsize:v"); a.Add(buf.ToString(CultureInfo.InvariantCulture) + "k");
+
+            bool standard = preset == "p7";
+
+            if ((h264?caps.H264MultipassFullres:caps.HevcMultipassFullres) && (standard || highMotion)) { a.Add("-multipass"); a.Add("fullres"); }
+
+            else if ((h264?caps.H264MultipassQres:caps.HevcMultipassQres)) { a.Add("-multipass"); a.Add("qres"); }
+
+            int lookahead = highMotion ? 32 : standard ? 27 : 16;
+
+            if ((h264?caps.H264Lookahead:caps.HevcLookahead)) { a.Add("-rc-lookahead"); a.Add(lookahead.ToString(CultureInfo.InvariantCulture)); }
+
+            if (highMotion && (h264?caps.H264Lookahead:caps.HevcLookahead) && (h264?caps.H264AdaptiveB:caps.HevcAdaptiveB)) { a.Add("-b_adapt"); a.Add("1"); }
+
+            if (highMotion && (h264?caps.H264Lookahead:caps.HevcLookahead) && (h264?caps.H264SceneCut:caps.HevcSceneCut)) { a.Add("-no-scenecut"); a.Add("0"); }
+
+            int aq;
+
+            if (!int.TryParse(Get(state,"FG_HEVC_SPATIAL_AQ"), NumberStyles.Integer, CultureInfo.InvariantCulture, out aq)) aq = 8;
+
+            if (aq != 0 && (h264?caps.H264SpatialAq:caps.HevcSpatialAq)) { a.Add("-spatial-aq"); a.Add("1"); a.Add("-aq-strength"); a.Add(aq.ToString(CultureInfo.InvariantCulture)); }
+
+            if (Get(state,"FG_HEVC_TEMPORAL_AQ") == "1" && (h264?caps.H264TemporalAq:caps.HevcTemporalAq)) { a.Add("-temporal-aq"); a.Add("1"); }
+
+            if ((h264?caps.H264BFrames:caps.HevcBFrames)) { a.Add("-bf"); a.Add("4"); if ((h264?caps.H264BReference:caps.HevcBReference)) { a.Add("-b_ref_mode"); a.Add("middle"); } }
+
+        }
+
+        internal static List<string> BuildRifeEncoderOptions(IDictionary<string,string> state,HardwareCapabilitySnapshot caps,long bitrate)
+        {
+            if(caps==null || !caps.Ready || !caps.HevcAvailable)throw new InvalidOperationException("HEVC NVENC unavailable.");
+            string speed=Get(state,"FG_SPEED").ToUpperInvariant();
+            if(speed!="FAST" && speed!="STANDARD")throw new InvalidDataException("Unsupported HEVC speed: "+speed);
+            string aq=Get(state,"FG_HEVC_SPATIAL_AQ");
+            if(aq!="0" && aq!="4" && aq!="8" && aq!="10" && aq!="12" && aq!="15")throw new InvalidDataException("Unsupported spatial AQ strength.");
+            if(aq!="0" && !caps.HevcSpatialAq)throw new InvalidOperationException("HEVC spatial AQ unavailable.");
+            if(Get(state,"FG_HEVC_TEMPORAL_AQ")=="1" && !caps.HevcTemporalAq)throw new InvalidOperationException("HEVC temporal AQ unavailable.");
+            if(!NvencRateControlCore.IsCq(state) && bitrate<=0)throw new InvalidDataException("Invalid HEVC bitrate.");
+            var args=new List<string>();
+            AppendNvencDefaults(args,speed=="STANDARD"?"p7":"p5",Get(state,"FG_HIGH_MOTION")=="1",bitrate,checked(bitrate*3L),checked(bitrate*6L),false,caps,state);
+            NvencRateControlCore.Apply(args,state);
+            NvencMultipassCore.Apply(args,state,"HEVC",caps);
+            NvencMainOptionsCore.Apply(args,state,"HEVC",caps);
+            return args;
+        }
+
         private static List<string> BuildHevcArgs(string input, string grainInput, string filter, string output, string preset, bool highMotion, long bitrate, long max, long buf, string fps, string duration, bool plateMode, bool mkv, HardwareCapabilitySnapshot caps, IDictionary<string,string> state, MediaProbeInfo hdrInfo, bool fruc, MediaProbeInfo audioInfo, FilmBorderEncodingCore.Plan filmBorder)
 
         {
@@ -1490,39 +1549,7 @@ namespace FilmGrainStudioPreview
             { a.Add("-pix_fmt"); a.Add(h264?"yuv420p":"p010le"); }
             a.Add("-gpu"); a.Add("0"); a.Add("-profile:v"); a.Add(h264?"high":"main10");
 
-            a.Add("-preset"); a.Add(preset); a.Add("-tune"); a.Add("hq"); a.Add("-rc"); a.Add("vbr");
-
-
-
-            a.Add("-b:v"); a.Add(bitrate.ToString(CultureInfo.InvariantCulture) + "k");
-
-            a.Add("-maxrate:v"); a.Add(max.ToString(CultureInfo.InvariantCulture) + "k");
-
-            a.Add("-bufsize:v"); a.Add(buf.ToString(CultureInfo.InvariantCulture) + "k");
-
-            bool standard = preset == "p7";
-
-            if ((h264?caps.H264MultipassFullres:caps.HevcMultipassFullres) && (standard || highMotion)) { a.Add("-multipass"); a.Add("fullres"); }
-
-            else if ((h264?caps.H264MultipassQres:caps.HevcMultipassQres)) { a.Add("-multipass"); a.Add("qres"); }
-
-            int lookahead = highMotion ? 32 : standard ? 27 : 16;
-
-            if ((h264?caps.H264Lookahead:caps.HevcLookahead)) { a.Add("-rc-lookahead"); a.Add(lookahead.ToString(CultureInfo.InvariantCulture)); }
-
-            if (highMotion && (h264?caps.H264Lookahead:caps.HevcLookahead) && (h264?caps.H264AdaptiveB:caps.HevcAdaptiveB)) { a.Add("-b_adapt"); a.Add("1"); }
-
-            if (highMotion && (h264?caps.H264Lookahead:caps.HevcLookahead) && (h264?caps.H264SceneCut:caps.HevcSceneCut)) { a.Add("-no-scenecut"); a.Add("0"); }
-
-            int aq;
-
-            if (!int.TryParse(Get(state,"FG_HEVC_SPATIAL_AQ"), NumberStyles.Integer, CultureInfo.InvariantCulture, out aq)) aq = 8;
-
-            if (aq != 0 && (h264?caps.H264SpatialAq:caps.HevcSpatialAq)) { a.Add("-spatial-aq"); a.Add("1"); a.Add("-aq-strength"); a.Add(aq.ToString(CultureInfo.InvariantCulture)); }
-
-            if (Get(state,"FG_HEVC_TEMPORAL_AQ") == "1" && (h264?caps.H264TemporalAq:caps.HevcTemporalAq)) { a.Add("-temporal-aq"); a.Add("1"); }
-
-            if ((h264?caps.H264BFrames:caps.HevcBFrames)) { a.Add("-bf"); a.Add("4"); if ((h264?caps.H264BReference:caps.HevcBReference)) { a.Add("-b_ref_mode"); a.Add("middle"); } }
+            AppendNvencDefaults(a,preset,highMotion,bitrate,max,buf,h264,caps,state);
 
             if (hdrInfo != null)
 

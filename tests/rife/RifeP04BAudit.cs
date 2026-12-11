@@ -73,6 +73,28 @@ public static class RifeP04BAudit
         Set(media,"FieldOrder","progressive");Set(media,"PixelFormat","yuv420p");Set(media,"AvgFrameRate","24/1");
         Set(media,"ColorRange","tv");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");
         Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);
+        // Exercise the shared encoder-option resolver without enabling the
+        // legacy prototype route for options it cannot yet honor.
+        foreach(string key in new[]{"HevcMultipassFullres","HevcMultipassQres","HevcLookahead","HevcSpatialAq","HevcTemporalAq","HevcBFrames","HevcBReference","HevcAdaptiveB","HevcSceneCut"})Set(caps,key,true);
+        var controls=new Dictionary<string,string>(state){
+            ["FG_SPEED"]="FAST",["FG_NVENC_RATE_CONTROL"]="VBR",["FG_HEVC_MULTIPASS"]="FGS",
+            ["FG_HEVC_BFRAMES"]="FGS",["FG_HEVC_LOOKAHEAD"]="FGS",["FG_HEVC_SPATIAL_AQ"]="8",
+            ["FG_HEVC_TEMPORAL_AQ"]="1"
+        };
+        var opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,12000L);
+        Must(Value(opts,"-preset")=="p5"&&Value(opts,"-rc")=="vbr"&&Value(opts,"-b:v")=="12000k"&&Value(opts,"-maxrate:v")=="36000k"&&Value(opts,"-bufsize:v")=="72000k","FAST VBR defaults");
+        Must(Value(opts,"-multipass")=="qres"&&Value(opts,"-rc-lookahead")=="16"&&Value(opts,"-bf")=="4"&&Value(opts,"-b_ref_mode")=="middle"&&Value(opts,"-aq-strength")=="8"&&Value(opts,"-temporal-aq")=="1","FAST advanced defaults");
+        controls["FG_SPEED"]="STANDARD";controls["FG_NVENC_RATE_CONTROL"]="CQ";controls["FG_NVENC_CQ"]="22.5";
+        controls["FG_NVENC_CQ_LIMIT_ENABLED"]="TRUE";controls["FG_NVENC_CQ_MAXRATE"]="30";
+        opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,0L);
+        Must(Value(opts,"-preset")=="p7"&&Value(opts,"-rc")=="vbr"&&Value(opts,"-cq")=="22.5"&&Value(opts,"-b:v")=="0"&&Value(opts,"-maxrate")=="30M"&&Value(opts,"-bufsize")=="60M","STD CQ rate control");
+        Must(Value(opts,"-multipass")=="fullres"&&Value(opts,"-rc-lookahead")=="27","STD defaults");
+        controls["FG_HIGH_MOTION"]="1";controls["FG_HEVC_MULTIPASS"]="DISABLED";controls["FG_HEVC_LOOKAHEAD"]="0";controls["FG_HEVC_BFRAMES"]="0";
+        opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,0L);
+        Must(Value(opts,"-multipass")=="disabled"&&Value(opts,"-rc-lookahead")=="0"&&Value(opts,"-bf")=="0"&&!opts.Contains("-b_ref_mode")&&!opts.Contains("-b_adapt")&&!opts.Contains("-no-scenecut"),"Explicit encoder overrides");
+        controls["FG_HEVC_LOOKAHEAD"]="32";Set(caps,"HevcLookahead",false);
+        bool unsupported=false;try{Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,0L);}catch(TargetInvocationException e){unsupported=e.InnerException is InvalidOperationException;}
+        Must(unsupported,"Unsupported explicit lookahead accepted");Set(caps,"HevcLookahead",true);
         Must((bool)Call("RifeHevcCore","Selected",state),"RIFE selection missing");
         Must(Admit(media,state,caps)=="","valid route rejected: "+Admit(media,state,caps));
         Must(Admit(media,state,caps,true)!="","stream-copy admitted");
