@@ -71,19 +71,19 @@ internal static class UIStartupSmoke {
    lines.Add("PASS T600/RTX4080 AV1 backend defaults, common recommended Film Preset/title, shared selection, isolated HEVC choice, saved SVT plate restoration");
    // Old presets store 3 as NVEncC FRUC and 4 as NVEncC AI.
    var interpolationMode=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(form);
-   if(interpolationMode.Items.Count!=5 || interpolationMode.Items[1].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[3].ToString().Contains("AI") || !interpolationMode.Items[4].ToString().Contains("FRUC"))throw new Exception("NVEncC display order is incorrect");
+   if(interpolationMode.Items.Count!=6 || interpolationMode.Items[1].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[3].ToString().Contains("AI") || !interpolationMode.Items[4].ToString().Contains("FRUC") || interpolationMode.Items[5].ToString()!="RIFE 4.6 · HDR")throw new Exception("Interpolation display order is incorrect");
    var interpolationCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
    var map=interpolationCore.GetMethod("StoredIndex",BindingFlags.Static|BindingFlags.NonPublic);
    var engine=interpolationCore.GetMethod("Engine",BindingFlags.Static|BindingFlags.NonPublic);
-   for(int display=1;display<=4;display++) {
+   for(int display=1;display<=5;display++) {
     int stored=(int)map.Invoke(null,new object[]{display});
-    string expected=new[]{"SVP","ECHOFG","FRUC","NVENC_AI","NVENC_FRUC"}[display];
+    string expected=new[]{"SVP","ECHOFG","FRUC","NVENC_AI","NVENC_FRUC","RIFE"}[display];
     if((string)engine.Invoke(null,new object[]{stored})!=expected)throw new Exception("Display engine mapping is incorrect");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=display;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     object editor=type.GetMethod("CaptureFileEditor",flags).Invoke(form,null);
     var controls=(Dictionary<string,string>)editor.GetType().GetField("Controls",flags).GetValue(editor);
-    if(controls["cmbInterpolationMode"]!=new[]{"0","5","2","4","3"}[display])throw new Exception("Stored preset index changed meaning");
+    if(controls["cmbInterpolationMode"]!=new[]{"0","5","2","4","3","6"}[display])throw new Exception("Stored preset index changed meaning");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=0;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{editor,false});
@@ -102,7 +102,7 @@ internal static class UIStartupSmoke {
     throw new Exception("Legacy OpenSVPFlow Balanced preset changed meaning");
    oldControls["cmbInterpolationMode"]="0";
    type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{legacy,false});
-   lines.Add("PASS consolidated OpenSVPFlow, legacy Balanced preset and NVEncC indices 3/4 round trip");
+   lines.Add("PASS consolidated OpenSVPFlow, legacy Balanced preset and NVEncC indices 3/4 and RIFE index 6 round trip");
    // Restore the original audit's capability-neutral setup.
    type.GetField("hardwareCapsReady",flags).SetValue(form,false);
    type.GetField("hardwareCaps",flags).SetValue(form,null);
