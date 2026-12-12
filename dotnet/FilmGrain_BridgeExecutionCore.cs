@@ -387,8 +387,8 @@ namespace FilmGrainStudioPreview
                     {
                         if (cancelRequested) break;
                         request.ValidateSource();
-                        if(!string.IsNullOrWhiteSpace(stage.SpecialFfmpegReason))
-                            RaiseLog(BridgeLogStream.System,"[FFmpeg] Channel: Special / Path: "+stage.ToolPath+" / Reason: "+stage.SpecialFfmpegReason);
+                        if(!string.IsNullOrWhiteSpace(stage.SpecialFfmpegReason)||Path.GetFileName(stage.ToolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase))
+                            RaiseLog(BridgeLogStream.System,DescribeFfmpeg(stage.ToolPath,stage.SpecialFfmpegReason));
                         if (stage.PrepareWithCancellation != null)
                         {
                             RaiseLog(BridgeLogStream.System, stage.PrepareWithCancellation(delegate { return cancelRequested; }));
@@ -433,6 +433,8 @@ namespace FilmGrainStudioPreview
                 }
                 else
                 {
+                    if(Path.GetFileName(request.ToolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase))
+                        RaiseLog(BridgeLogStream.System,DescribeFfmpeg(request.ToolPath,null));
                     exitCode = RunProcess(BuildStartInfo(request, null), request.ToolPath, out failure);
                 }
                 if (!cancelRequested && exitCode == 0 && failure == null && request.ContinueAfterStages != null)
@@ -1144,6 +1146,32 @@ namespace FilmGrainStudioPreview
             if (string.IsNullOrEmpty(key)) return;
             if (environment.ContainsKey(key)) environment[key] = value;
             else environment.Add(key, value);
+        }
+
+        // Version inspection is cached by executable identity, not by task/preview.
+        // "Main" identifies the configured role, not an unverified claim of upstream provenance.
+        private static readonly Dictionary<string,string> ffmpegVersions=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        internal static string DescribeFfmpeg(string path,string specialReason)
+        {
+            string stamp=HardwareCapabilityCore.ToolBundleStamp(path),version;
+            lock(ffmpegVersions)
+            {
+                if(!ffmpegVersions.TryGetValue(stamp,out version))
+                {
+                    string output,error;
+                    if(SharedFrucCore.Run(path,"-version",5000,out output,out error))
+                    {
+                        version="";
+                        foreach(string line in output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))
+                            if(line.StartsWith("ffmpeg version ",StringComparison.OrdinalIgnoreCase)){version=line;break;}
+                        if(version.Length>0)ffmpegVersions[stamp]=version;
+                        else version="version unavailable";
+                    }
+                    else version="version unavailable: "+error;
+                }
+            }
+            return "[FFmpeg] Channel: "+(string.IsNullOrWhiteSpace(specialReason)?"Main":"Special")+
+                " / Path: "+path+" / Version: "+version+" / Reason: "+(string.IsNullOrWhiteSpace(specialReason)?"ordinary stage":specialReason);
         }
 
         private void RaiseLog(BridgeLogStream stream, string line)

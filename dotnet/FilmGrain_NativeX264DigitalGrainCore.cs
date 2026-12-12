@@ -630,6 +630,11 @@ namespace FilmGrainStudioPreview
             if(newCpu)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[CPU] "+Get(state,"FG_MODE")+" "+(CpuEncoderCore.IsCrf(state)?"CRF "+Get(state,"FG_NVENC_CQ"):"VBR")+" preset="+CpuEncoderCore.Preset(state)+"; "+(grainEnabled?"pixel grain baked before encoding":"no added pixel grain")+"; GPU preprocessing may still be used.";
             if (fgsimMode) FgsimTextureCore.AttachVerifiedDevice(request, fgsimHook, false);
             HdrColorProcessingCore.Notice(request,info,state,hdrPreserve);
+            // The SVT route requires the HDR fork even when the user points both roles at one executable.
+            if(Eq(state,"FG_MODE","SVT")&&request.DirectStages!=null)
+                foreach(var stage in request.DirectStages)
+                    if(string.Equals(stage.ToolPath,ffmpeg,StringComparison.OrdinalIgnoreCase))
+                        stage.SpecialFfmpegReason="SVT-AV1-HDR encoder pipeline";
             prepared = new BridgePreparedExecution(request, false, ffmpeg, requestInputs);
                 lutCompatPath = "";
                 subtitleAss = "";

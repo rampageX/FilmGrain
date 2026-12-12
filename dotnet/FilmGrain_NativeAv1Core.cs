@@ -694,11 +694,17 @@ namespace FilmGrainStudioPreview
             // Bind the actual encoder before attaching FRUC/HDR timeline callbacks.
             // Metadata and ordinary remux stages continue to use the main executable.
             string specialReason=FgsConfig.SpecialGraphReason(encode,false,av1S4GpuBorder);
-            string encodeTool=FgsConfig.SelectGraphFfmpeg(appRoot,state,ffmpeg,specialReason,RifeFilteredCore.Planning(state)?Get(state,"FG_RIFE_FFMPEG"):"");
-            if(specialReason.Length>0){
-                NvencRateControlCore.RequireSupport(encodeTool,state);
-                if(directFruc&&!SharedFrucCore.TryPreflight(encodeTool,frucPerf,frucGrid,out reason))return false;
-                if(directFruc&&hdrPreserve&&!SharedFrucCore.TryPreflight10(encodeTool,frucPerf,frucGrid,out reason))return false;
+            string encodeTool;
+            try {
+                encodeTool=FgsConfig.SelectGraphFfmpeg(appRoot,state,ffmpeg,specialReason,RifeFilteredCore.Planning(state)?Get(state,"FG_RIFE_FFMPEG"):"");
+                if(specialReason.Length>0){
+                    NvencRateControlCore.RequireSupport(encodeTool,state);
+                    if(directFruc&&!SharedFrucCore.TryPreflight(encodeTool,frucPerf,frucGrid,out reason))throw new InvalidOperationException(reason);
+                    if(directFruc&&hdrPreserve&&!SharedFrucCore.TryPreflight10(encodeTool,frucPerf,frucGrid,out reason))throw new InvalidOperationException(reason);
+                }
+            } catch(Exception ex){
+                BridgeExecutionCore.CleanupTemporaryFiles(request);
+                reason="Special FFmpeg admission: "+ex.Message;return false;
             }
             if (metadataGrain)
             {

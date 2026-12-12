@@ -30,3 +30,5 @@ Stable must use unpatched official FFmpeg and ordinary SVT-AV1. Master/Nightly m
 ### E: GPU route migration
 
 Selected special FFmpeg now owns the P010/Vulkan/CUDA capability probe (both executable stamps invalidate the cached profile) and the HEVC/H264/AV1 encode stages using the host-copy option, GPU border/overlay or planned late HDR/FRUC direct graph rewrite. Existing ordinary stages and remux remain on main. Special stage path/reason is logged before preparation. RIFE tail shares its exact candidate. Physical GPU confirmation is pending; do not remove existing timestamp guards or declare F complete.
+
+Task logs now identify actual executable role, absolute tool path where selected, cached version and purpose for ordinary/special stages including SVT. AV1 removes owned temporary assets if special tool admission fails. The legacy SVT+FRUC combination gate is retained pending unified-build acceptance. Physical overlay behavior and existing unsupported combinations still require F-stage verification.
