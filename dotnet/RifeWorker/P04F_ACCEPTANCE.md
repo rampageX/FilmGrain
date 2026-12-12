@@ -108,3 +108,53 @@ binary/GPU evidence.
   failures and previously gated RIFE cases together, then CLI/UI proof.
   Full FGS source and GPU variants remain on the authorized test branches;
   no formal release or merge. RTX 4080 first, SM75 later.
+
+## Second real RTX 4080 report (2026-12-12)
+
+Evidence: Report_P04F_20261212-145405_48dd95.zip, SHA256
+5e2a8c16494be7b314f1d00df7d4dd7cc69a196f4e5aea9ecef370ffafaaba2b.
+Tested FGS 1e441ed91d96dca860774d85ecf0eb892cce7bb7 (Windows CI
+48939963042) and Special c04e024ef68acfef6d07b18f76cfff335e28beed
+(CI 48937095489); RTX 4080 SM89, driver 617.14. Summary: 26 PASS,
+1 NOT_APPLICABLE (F01-BASE), 1 FAIL (F04), no missing coverage.
+Retain original provenance for frozen passes and revalidated prior outputs;
+do not rerun unaffected cases. The physical acceptance gate remains open.
+
+- F01/F02/F03/F05 and F06 preview/queue passed. F01/F05 preserve PQ,
+  F02 preserves HLG; F03 explicitly converts to SDR. Both editor startup
+  reports select RIFE. User observed HDR-to-SDR selected in both editor
+  confirmation windows; startup evidence does not capture that control.
+  Audit AUTO/persisted state and actual shared UI/CLI planning with PQ,
+  HLG and SDR inputs; distinguish a displayed inactive preference from
+  an actual conversion. Do not change default policy without evidence.
+- F04 is the only failed matrix case. Direct RIFE completed 3630 AV1
+  pictures from 1451 decoded source pictures / 1452 clock ticks, at
+  154.035 output fps, worker exit 0, P7 HQ, B=4, lookahead=27.
+  Production failed before grain injection in
+  WorkshopTaskTable.TraceVisibleOrdered: "Workshop hidden/reused/multiple
+  AV1 frame headers at packet 1". This is not an acceptance-script-only
+  failure. F05 trace demonstrates valid hidden/reused/multi-header AV1
+  structures; F04 raw IVF/header trace is not retained, so its precise
+  triggering structure is unproven.
+- Deferred at user's request until advanced-model quota recovers.
+  Investigate actual bundled grav1synth writer and AV1 reference-slot /
+  presentation mapping for hidden frames and show_existing_frame.
+  Prove effective displayed grain model and seed, exact timing, packet
+  ordering, one strength application, no pixel re-encode. Cover Direct
+  and Filtered bound Workshop; preserve ordinary grain and Fast routes.
+  Keep strict rejection for unprovable mappings; do not simply bypass
+  validation, force B=0, lower preset or silently substitute a writer.
+  Retain bounded diagnostic header evidence on failure. CI first; then
+  one incremental F04/affected-route GPU retest only.
+
+### SM75 preparation (not hardware acceptance)
+
+User permits preparatory work while F04 is deferred. Keep SM89 lock and
+production binaries unchanged. Existing rife-lock.json pins only the
+SM89 TensorRT builder resource. Establish exact compatible SM75 runtime
+distribution/version and file hashes from upstream before changing the
+architecture admission contract; do not infer support from SM89 DLLs.
+T600 lacks AV1 hardware encoding and is not an SM89 equivalence test.
+When RTX 4080 acceptance closes, qualify actual SM75 runtime and device,
+then representative supported HEVC/H.264 routes, capability rejection,
+and existing Special GPU paths only. No new branch, PR, merge or release.
