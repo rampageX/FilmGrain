@@ -7,8 +7,13 @@ core = (root/'dotnet/FilmGrain_WorkspacePreflightCore.cs').read_text('utf-8-sig'
 assert ui.count('WorkspacePreflightCore.CheckPlanned(') == 2
 assert 'WorkspacePreflightCore.Check(' not in ui
 assert 'BridgeRequestPreparationCore.CreateTask(prepared, outputFps);' in ui
-queue = ui[ui.index('private void StartSharedQueue'):ui.index('private void CancelBridgeExecution')]
-assert queue.index('NativeExecutionPreparationCore.TryPrepare') < queue.index('WorkspacePreflightCore.CheckPlanned') < queue.index('bridgeTaskCoordinator.StartQueue(tasks)')
+queue = ui[ui.index('private async System.Threading.Tasks.Task StartSharedQueue'):ui.index('private void SuspendPreparationControls')]
+prepare = ui[ui.index('private async System.Threading.Tasks.Task<Tuple<BridgePreparedExecution,string>> PrepareQueueItem'):ui.index('private void CancelBridgeExecution')]
+assert queue.index('await PrepareQueueItem(') < queue.index('WorkspacePreflightCore.CheckPlanned') < queue.index('bridgeTaskCoordinator.StartQueue(tasks)')
+assert 'NativeExecutionPreparationCore.TryPrepare' in prepare
+assert 'TaskScheduler.Default' in prepare
+assert 'previous+required' in core
+assert '!RifeHevcCore.Selected(state)' in core
 assert 'if(fileStates!=null)' in queue
 assert 'foreach (BridgeTaskRequest task in tasks) BridgeExecutionCore.CleanupTemporaryFiles(task.ExecutionRequest);' in queue
 assert 'if (plan.ContinueAfterStages != null' in core

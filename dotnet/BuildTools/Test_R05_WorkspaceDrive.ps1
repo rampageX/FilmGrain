@@ -136,8 +136,8 @@ public static class R05DriveBudgetAudit
 
             Warnings=0;LastRequired=0;Accept=true;
             Must(Check(input,new[]{direct,legacy},info,out unused),"Mixed queue plan rejected");
-            Must(unused==null && Warnings>0 && Math.Abs(LastRequired-legacyRequired)<1,
-                "Mixed queue should take maximum simultaneous temp budget, not sum or skip");
+            Must(unused==null && Warnings==1 && Math.Abs(LastRequired-legacyRequired-512.0*1024*1024)<1,
+                "Mixed same-volume queue must add retained preceding output to the peak temporary budget");
             Console.WriteLine("PASS R05 shared/independent queue frozen plan aggregation");
 
             var blocked=MakePlan(input,Path.Combine(input,"not-a-directory"),output,false);
