@@ -103,6 +103,8 @@ internal static class VideoPrototype
         string start=E("AFG_START"), duration=E("AFG_DURATION"), backend=E("AFG_BACKEND"), id=E("AFG_MODEL");
         string encoderConfig=E("AFG_ENCODER_CONFIG");
         var encoderOptions=EncoderOptions.Parse(encoderConfig);
+        string signalConfig=E("AFG_SIGNAL_CONFIG");
+        var signal=SignalOptions.Parse(signalConfig);
         int w=int.Parse(E("AFG_WIDTH")), h=int.Parse(E("AFG_HEIGHT")), iw=int.Parse(E("AFG_FLOW_W")), ih=int.Parse(E("AFG_FLOW_H"));
         bool cutGuard=E("AFG_CUT")=="1", audio=E("AFG_AUDIO")=="1";
         string outputMode=E("AFG_OUTPUT_MODE");
@@ -180,7 +182,7 @@ internal static class VideoPrototype
             {
                 Stage("create-output-encoder-and-ffmpeg-source");
                 long setup=Stopwatch.GetTimestamp();
-                using(var gpuOut=direct?new GpuNvencOutput(gpu,w,h,(uint)dst.Num,(uint)dst.Den,encoderOptions,ts,batchMode):null)
+                using(var gpuOut=direct?new GpuNvencOutput(gpu,w,h,(uint)dst.Num,(uint)dst.Den,encoderOptions,signal,ts,batchMode):null)
                 using(var dec=new Child(ff,hardwareInput?compressedArgs:decArgs,Path.Combine(report,"Decode.log"),read:true))
                 using(var enc=direct?null:new Child(ff,encArgs,Path.Combine(report,"Encode.log"),write:true))
                 using(var prefetch=direct&&!hardwareInput?new FramePrefetch(dec.Output,checked(w*h*4),ReadFrame,dec.Abort):null)
@@ -188,7 +190,7 @@ internal static class VideoPrototype
                     if(direct)directInitMs=Ms(setup);
                     Stage(hardwareInput?"create-nvdec-input":"create-reference-input");
                     long inputInit=Stopwatch.GetTimestamp();
-                    using var gpuInput=hardwareInput?new GpuDecodeSource(gpu,dec.Output,dec.Abort,w,h,sourceDepth,E("AFG_SOURCE_FULL")=="1",E("AFG_SOURCE_CODEC"),src.Num,src.Den,duration,batchMode):null;
+                    using var gpuInput=hardwareInput?new GpuDecodeSource(gpu,dec.Output,dec.Abort,w,h,sourceDepth,E("AFG_SOURCE_FULL")=="1",E("AFG_SOURCE_CODEC"),src.Num,src.Den,duration,signal,batchMode):null;
                     if(hardwareInput)inputInitMs=Ms(inputInit);
                     // Keep P01's CPU buffers and texture creation unmodified in reference mode.
                     byte[]? a=direct?null:new byte[checked(w*h*4)],b=direct?null:new byte[checked(w*h*4)];
@@ -412,7 +414,7 @@ internal static class VideoPrototype
                     "process_private_bytes_at_end="+currentProcess.PrivateMemorySize64,
                     "encoder="+encoderOptions.Name+"_nvenc "+(encoderOptions.TenBit?"10-bit P010":"8-bit NV12")+" VBR/CQ, RIFE "+synthesisTexture+" internal",
                     "synthesis_texture="+synthesisTexture,
-                    "encoder_config="+encoderConfig,"encoder_bframes_effective="+effectiveEncoder.BFrames,"encoder_bref_effective="+effectiveEncoder.BRef,"encoder_lookahead_effective="+effectiveEncoder.Lookahead,"encoder_pool_slots="+effectiveEncoder.Slots,
+                    "signal_config="+signalConfig,"encoder_config="+encoderConfig,"encoder_bframes_effective="+effectiveEncoder.BFrames,"encoder_bref_effective="+effectiveEncoder.BRef,"encoder_lookahead_effective="+effectiveEncoder.Lookahead,"encoder_pool_slots="+effectiveEncoder.Slots,
                     "audio="+(audio?"first stream AAC if present":"disabled"),
                     "timings_note=Main-thread substeps nested where specified; decoder/NVENC worker times overlap wall time; byte counts are logical payload, not PCIe bus counters."};
                 File.WriteAllLines(Path.Combine(report,"Metrics.txt"),summary);foreach(var l in summary)Console.WriteLine(l);Console.WriteLine("Output: "+result);

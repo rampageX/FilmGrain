@@ -158,6 +158,8 @@ namespace FilmGrainStudioPreview
         // frames and show_existing_frame are not covered by the current writer
         // proof and are explicitly rejected, including when packet counts agree.
         internal static void TraceVisible(string ffmpeg,string path,GrainFrameClock clock,GrainTable expected,string cwd,CancellationToken token)
+        {TraceVisibleOrdered(ffmpeg,path,clock,expected,cwd,token,null);}
+        private static void TraceVisibleOrdered(string ffmpeg,string path,GrainFrameClock clock,GrainTable expected,string cwd,CancellationToken token,IList<long> packetOrder)
         {
             var boundaries=clock.Boundaries();
             int count=0,headers=0,show=-1,existing=-1,grain=-1,seed=-1;
@@ -168,7 +170,8 @@ namespace FilmGrainStudioPreview
                     throw new InvalidDataException("Workshop hidden/reused/multiple AV1 frame headers at packet "+(count-1));
                 if(expected!=null)
                 {
-                    GrainEvent e=expected.At(boundaries[count-1]);bool enabled=e!=null&&e.Enabled;
+                    int display=packetOrder==null?count-1:checked((int)packetOrder[count-1]);
+                    GrainEvent e=expected.At(boundaries[display]);bool enabled=e!=null&&e.Enabled;
                     if((enabled&&grain!=1)||(!enabled&&grain==1)||(enabled&&seed!=((e.Seed+10956)&65535)))
                         throw new InvalidDataException("Workshop grain enable/seed mismatch at packet "+(count-1));
                 }
@@ -202,6 +205,86 @@ namespace FilmGrainStudioPreview
             if(code!=0)throw new IOException("Workshop trace_headers failed: "+code);
             finish();
             if(count!=clock.Pts.Count)throw new InvalidDataException("Workshop trace packet/frame count mismatch.");
+        }
+        // Native RIFE IVF has an exact rational frame clock and a presentation
+        // index per temporal unit. Read packet headers (not decoded pixels);
+        // do not treat coded order as presentation order when NVENC reorders.
+        internal static GrainFrameClock ReadRifeIvfClock(string path, long expectedFrames,
+            int expectedNum,int expectedDen, CancellationToken token,out List<long> packetOrder)
+        {
+            using(var fs=File.OpenRead(path))
+            using(var reader=new BinaryReader(fs))
+            {
+                if(reader.ReadUInt32()!=0x46494b44||reader.ReadUInt16()!=0||reader.ReadUInt16()!=32||reader.ReadUInt32()!=0x31305641)
+                    throw new InvalidDataException("RIFE AV1 IVF header mismatch.");
+                if(reader.ReadUInt16()==0||reader.ReadUInt16()==0)throw new InvalidDataException("RIFE AV1 IVF geometry missing.");
+                uint num=reader.ReadUInt32(),den=reader.ReadUInt32(),count=reader.ReadUInt32();reader.ReadUInt32();
+                if(num==0||den==0||num>int.MaxValue||den>int.MaxValue||
+                   (long)num*expectedDen!=(long)den*expectedNum||count!=expectedFrames||count==0||count>int.MaxValue)
+                    throw new InvalidDataException("RIFE AV1 IVF count/rate mismatch.");
+                packetOrder=new List<long>();
+                var seen=new HashSet<long>();
+                while(fs.Position<fs.Length)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if(fs.Length-fs.Position<12)throw new InvalidDataException("Truncated RIFE IVF packet header.");
+                    uint size=reader.ReadUInt32();ulong pts=reader.ReadUInt64();
+                    if(size==0||size>fs.Length-fs.Position||pts>=count||!seen.Add((long)pts))
+                        throw new InvalidDataException("RIFE IVF invalid/repeated presentation index or truncated packet.");
+                    packetOrder.Add((long)pts);
+                    fs.Seek(size,SeekOrigin.Current);
+                }
+                if(packetOrder.Count!=count)throw new InvalidDataException("RIFE IVF packet count mismatch.");
+                var ordered=new List<long>(packetOrder);ordered.Sort();
+                return new GrainFrameClock(ordered,count,(int)den,(int)num);
+            }
+        }
+
+        // Target-bound styles sample the exact output clock. For restoration,
+        // inserted pictures inherit the model active at their elapsed time;
+        // this is a temporal model mapping, not restoration of original pixels.
+        internal static void AttachRife(BridgeExecutionStage apply,IList<string> args,
+            string ffmpeg,string resource,string rawIvf,string grainIvf,string work,MediaProbeInfo info,
+            int numerator,int denominator,int percent,BridgeExecutionStage mux)
+        {
+            GrainFrameClock clock=null;GrainTable mapped=null;List<long> originalOrder=null;long frames=0;
+            string path=Path.Combine(work,"workshop-mapped.tbl");
+            apply.PrepareWithCancellation=delegate(Func<bool> cancelled){return Cancellable(cancelled,token=>{
+                var bound=Load(resource,info.Identity);
+                frames=RifeHevcCore.OutputFrameCount(work);
+                clock=ReadRifeIvfClock(rawIvf,frames,numerator,denominator,token,out originalOrder);
+                TraceVisibleOrdered(ffmpeg,rawIvf,clock,null,work,token,originalOrder);
+                mapped=bound.Table.MapStyleClock(clock,0).Scale(percent);
+                bool active=false;foreach(GrainEvent e in mapped.Events)if(e.Enabled){active=true;break;}
+                if(!active)throw new InvalidDataException("RIFE Workshop output contains no active grain models.");
+                WorkshopCore.SaveNew(mapped,path,token);
+                int at=args.IndexOf("--grain");
+                if(at<0||args[at+1]!=resource)throw new InvalidDataException("RIFE Workshop table argument boundary changed.");
+                args[at+1]=path;apply.DirectArguments=SharedFrucCore.JoinArguments(args);
+                return "[RIFE Workshop] "+bound.Mode+" mapped on "+frames+" actual output presentation indices; strength "+percent+"% once.";
+            });};
+            mux.PrepareWithCancellation=delegate(Func<bool> cancelled){return Cancellable(cancelled,token=>{
+                List<long> order;
+                var actual=ReadRifeIvfClock(grainIvf,frames,numerator,denominator,token,out order);
+                EqualFullClock(clock,actual);
+                if(order.Count!=originalOrder.Count)throw new InvalidDataException("RIFE Workshop packet order changed.");
+                for(int i=0;i<order.Count;i++)if(order[i]!=originalOrder[i])throw new InvalidDataException("RIFE Workshop packet PTS changed.");
+                TraceVisibleOrdered(ffmpeg,grainIvf,actual,mapped,work,token,order);
+                info.Identity.RequireCurrent();
+                return "[RIFE Workshop] exact encoded clock and visible grain enable/seed verified.";
+            });};
+        }
+        internal static void AttachRifeClockVerification(BridgeExecutionStage mux,string rawIvf,string grainIvf,string work,int numerator,int denominator)
+        {
+            mux.PrepareWithCancellation=delegate(Func<bool> cancelled){return Cancellable(cancelled,token=>{
+                long frames=RifeHevcCore.OutputFrameCount(work);List<long> sourceOrder,outputOrder;
+                var source=ReadRifeIvfClock(rawIvf,frames,numerator,denominator,token,out sourceOrder);
+                var output=ReadRifeIvfClock(grainIvf,frames,numerator,denominator,token,out outputOrder);
+                EqualFullClock(source,output);
+                for(int i=0;i<sourceOrder.Count;i++)if(sourceOrder[i]!=outputOrder[i])
+                    throw new InvalidDataException("RIFE AV1 grain writer changed coded packet PTS/order.");
+                return "[RIFE AV1] grain writer retained every encoded frame index and the rational clock.";
+            });};
         }
         private static void EqualFullClock(GrainFrameClock source,GrainFrameClock output)
         {

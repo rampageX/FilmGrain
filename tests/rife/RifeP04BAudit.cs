@@ -105,10 +105,41 @@ public static class RifeP04BAudit
             var test=new Dictionary<string,string>(state);test[item.Key]=item.Value;
             Must(Admit(media,test,caps)!="","unsupported state admitted: "+item.Key);
         }
-        Set(media,"ColorTransfer","smpte2084");Must(Admit(media,state,caps)!="","HDR admitted");Set(media,"ColorTransfer","bt709");
+        Set(media,"ColorTransfer","smpte2084");Must(Admit(media,state,caps)!="","invalid 8-bit HDR admitted");
+        Set(media,"PixelFormat","yuv420p10le");Set(media,"VideoCodec","hevc");Set(media,"ColorSpace","bt2020nc");Set(media,"ColorPrimaries","bt2020");
+        state["FG_HDR_POLICY"]="PRESERVE";Must(Admit(media,state,caps)=="","PQ preserve rejected: "+Admit(media,state,caps));
+        object pq=Call("RifeSignalCore","Resolve",media);
+        Must(((string)Invoke(pq,"Config",new object[]{null})).StartsWith("9,9,16,0,"),"PQ TV signal config");
+        Set(media,"ColorRange","pc");Set(media,"ColorTransfer","arib-std-b67");
+        Must(Admit(media,state,caps)=="","HLG preserve rejected");
+        object hlg=Call("RifeSignalCore","Resolve",media);
+        Must(((string)Invoke(hlg,"Config",new object[]{null})).StartsWith("9,9,18,1,"),"HLG PC signal config");
+        state["FG_HDR_POLICY"]="AUTO";Must(Admit(media,state,caps)=="","RIFE AUTO must preserve 10-bit HDR");
+        state["FG_HDR_POLICY"]="SDR";Must(Admit(media,state,caps).Contains("tone-map"),"HDR-to-SDR silently bypassed");
+        state.Remove("FG_HDR_POLICY");Set(media,"ColorRange","tv");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");
         Set(media,"FieldOrder","tt");Must(Admit(media,state,caps)!="","interlaced admitted");Set(media,"FieldOrder","progressive");
-        Set(media,"ColorSpace","smpte170m");Must(Admit(media,state,caps)!="","BT.601 admitted");Set(media,"ColorSpace","bt709");
-        Set(media,"PixelFormat","yuv420p10le");Must(Admit(media,state,caps)=="","valid 10-bit input rejected");Set(media,"PixelFormat","yuv420p");
+        Set(media,"ColorSpace","smpte170m");Must(Admit(media,state,caps)=="","BT.601 rejected");
+        Must(((string)Invoke(Call("RifeSignalCore","Resolve",media),"Config",new object[]{null})).StartsWith("6,1,1,0,"),"BT.601 matrix must not be mislabeled");
+        Set(media,"ColorSpace","bt2020c");Must(Admit(media,state,caps)!="","constant luminance matrix admitted as NCL");Set(media,"ColorSpace","bt709");
+        Must(Admit(media,state,caps)=="","valid 10-bit input rejected");Set(media,"PixelFormat","yuv420p");Set(media,"VideoCodec","h264");
+        Set(media,"ColorSpace","unknown");Set(media,"ColorTransfer","unknown");Set(media,"ColorPrimaries","unknown");Set(media,"ColorRange","unknown");
+        Must(((string)Invoke(Call("RifeSignalCore","Resolve",media),"Config",new object[]{null})).StartsWith("1,1,1,0,"),"SDR missing tags default individually");
+        Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");Set(media,"ColorRange","tv");
+        string trace="";
+        foreach(var pair in new Dictionary<string,int>{{"display_primaries_x[0]",8500},{"display_primaries_y[0]",39850},{"display_primaries_x[1]",6550},{"display_primaries_y[1]",2300},
+            {"display_primaries_x[2]",35400},{"display_primaries_y[2]",14600},{"white_point_x",15635},{"white_point_y",16450},
+            {"max_display_mastering_luminance",10000000},{"min_display_mastering_luminance",50},{"max_content_light_level",1000},{"max_pic_average_light_level",400}})
+            trace+="[trace_headers @ 0]  1  "+pair.Key+"  0000 = "+pair.Value+"\n";
+        var metadata=Call("RifeHdrMetadata","Read",trace,false);
+        Must((string)Invoke(pq,"Config",metadata)=="9,9,16,0,1,1,8500,39850,6550,2300,35400,14600,15635,16450,10000000,50,1000,400","HEVC metadata exact native units");
+        string avmeta=(string)Invoke(metadata,"Av1Config");
+        Must(avmeta.StartsWith("1000,400,46399,19137,")&&avmeta.EndsWith(",256000,82"),"AV1 HDR unit/order conversion: "+avmeta);
+        Invoke(metadata,"Verify",trace,false);
+        var empty=Call("RifeHdrMetadata","Read","",false);
+        Must((string)Invoke(empty,"Av1Config")=="-,-,-,-,-,-,-,-,-,-,-,-","absent HDR metadata invented");
+        bool incomplete=false;
+        try{Call("RifeHdrMetadata","Read","[trace_headers @ 0]  1  max_content_light_level  0000 = 1000\n",false);}catch(TargetInvocationException e){incomplete=e.InnerException is InvalidDataException;}
+        Must(incomplete,"partial metadata group admitted");
         var h264=new Dictionary<string,string>(state);h264["FG_MODE"]="H264";
         Set(caps,"H264Available",true);Set(caps,"H264SpatialAq",true);
         Must(Admit(media,h264,caps)=="","H264 admission: "+Admit(media,h264,caps));
@@ -136,11 +167,20 @@ public static class RifeP04BAudit
         Must(Value(mp4,"-c:v")=="copy"&&Value(mp4,"-tag:v")=="hvc1"&&Value(mp4,"-c:a")=="aac"&&mp4.Contains("+faststart")&&!mp4.Contains("1:s?"),"MP4 policy");
         string work=Path.Combine(root,"contract-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);
         try{
+            string ivf=Path.Combine(work,"clock.ivf");
+            WriteIvf(ivf,new long[]{0,2,1,3});
+            object[] clockArgs={ivf,4L,60000,1001,CancellationToken.None,null};
+            var clock=Call("WorkshopTaskTable","ReadRifeIvfClock",clockArgs);
+            Must(((IList<long>)Read(clock,"Pts"))[1]==1&&((List<long>)clockArgs[5])[1]==2&&(long)Read(clock,"End")==4,"IVF reordered presentation clock");
+            WriteIvf(ivf,new long[]{0,2,2,3});
+            bool duplicate=false;try{Call("WorkshopTaskTable","ReadRifeIvfClock",clockArgs);}catch(TargetInvocationException e){duplicate=e.InnerException is InvalidDataException;}
+            Must(duplicate,"IVF duplicate presentation index accepted");
             string fake=Path.Combine(work,"coded.mkv");File.WriteAllText(fake,"contract only");
             var lines=new[]{"backend=TensorRT on test GPU","model=rife-v4.6","output_mode=GpuInput","gpu_input_backend=NVDEC D3D11 interop","output_frames=10","direct_nvenc_completed_frames=10",
                 "fullres_decoded_bgra_bytes=0","fullres_source_upload_bytes=0","fullres_synthesis_readback_bytes=0","fullres_encoder_cpu_pipe_bytes=0","gpu_input_shared_fence_releases=0"};
             string metrics=Path.Combine(work,"Metrics.txt");File.WriteAllLines(metrics,lines);
             Call("RifeHevcCore","ValidateMetrics",work,fake);
+            Must((long)Call("RifeHevcCore","OutputFrameCount",work)==10,"frame metric parsing");
             File.AppendAllText(metrics,"synthesis_texture=R16G16B16A16_UNorm"+Environment.NewLine);
             Call("RifeHevcCore","ValidatePrecisionMetrics",work,true);
             bool precisionRejected=false;try{Call("RifeHevcCore","ValidatePrecisionMetrics",work,false);}catch(TargetInvocationException e){precisionRejected=e.InnerException is InvalidDataException;}
@@ -162,6 +202,14 @@ public static class RifeP04BAudit
             Must(!(bool)Call("NativeExecutionPreparationCore","TryPrepare",args)&&args[6]==null&&((string)args[7]).Contains("GpuInput"),"shared entry bypass/fallback");
         }finally{Directory.Delete(work,true);}
         Log("PASS P04-B admission, shared entry, MKV/MP4 mapping and residency metrics contracts");
+    }
+    static void WriteIvf(string path,long[] pts)
+    {
+        using(var writer=new BinaryWriter(File.Create(path))){
+            writer.Write(0x46494b44u);writer.Write((ushort)0);writer.Write((ushort)32);writer.Write(0x31305641u);
+            writer.Write((ushort)1920);writer.Write((ushort)1080);writer.Write(60000u);writer.Write(1001u);writer.Write((uint)pts.Length);writer.Write(0u);
+            foreach(long i in pts){writer.Write(1u);writer.Write((ulong)i);writer.Write((byte)0);}
+        }
     }
     public static string Run(string exe,string root,string input,string ffmpeg,string runtime,string trt,string target,string quality,string container,int cancelMs){
         asm=Assembly.LoadFrom(exe);root=Path.GetFullPath(root);Directory.CreateDirectory(root);

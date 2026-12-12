@@ -43,3 +43,20 @@ struct EncoderConfig {
     }
 };
 static_assert(sizeof(EncoderConfig)==17*sizeof(uint32_t),"Unexpected managed/native encoder ABI");
+
+// Separate ABI for the exact color description and HEVC HDR static metadata.
+// Mastering values are HEVC SEI units (GBR, 1/50000, 1/10000 cd/m2).
+struct SignalConfig {
+    uint32_t matrix,primaries,transfer,full,mastering,light;
+    uint32_t gx,gy,bx,by,rx,ry,wx,wy,maxLuma,minLuma,maxCll,maxFall;
+    void validate(uint32_t codec) const {
+        if((matrix!=1&&matrix!=4&&matrix!=5&&matrix!=6&&matrix!=7&&matrix!=9)||
+           primaries<1||primaries>22||transfer<1||transfer>18||full>1||mastering>1||light>1||
+           ((transfer==16||transfer==18)&&codec==2)||
+           ((mastering||light)&&(codec!=1||(transfer!=16&&transfer!=18)))||
+           (mastering&&(gx>50000||gy>50000||bx>50000||by>50000||rx>50000||ry>50000||wx>50000||wy>50000||maxLuma<minLuma))||
+           (light&&(maxCll>65535||maxFall>65535)))
+            throw std::invalid_argument("Invalid RIFE color/static metadata configuration");
+    }
+};
+static_assert(sizeof(SignalConfig)==18*sizeof(uint32_t),"Unexpected managed/native signal ABI");

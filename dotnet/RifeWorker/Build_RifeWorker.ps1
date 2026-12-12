@@ -93,7 +93,7 @@ try {
     if (-not $FrozenPrototype) {
         $productionRoot = [IO.Path]::Combine($root,'Production')
         $productionEvidence = @()
-        foreach ($relative in @('EncoderOptions.cs','GpuNvencOutput.cs','VideoPrototype.cs','native\EncoderConfig.h','native\nvEncodeAPI.h','native\IvfWriter.h','native\NvencBridge.cpp','native\TsWriter.h','native\EncoderConfigTests.cpp')) {
+        foreach ($relative in @('EncoderOptions.cs','SignalOptions.cs','GpuDecodeSource.cs','GpuNvencOutput.cs','VideoPrototype.cs','native\EncoderConfig.h','native\nvEncodeAPI.h','native\IvfWriter.h','native\NvencBridge.cpp','native\TsWriter.h','native\EncoderConfigTests.cpp')) {
             $from = ExistingFile ([IO.Path]::Combine($productionRoot,$relative))
             $to = [IO.Path]::Combine($src,$relative)
             [byte[]]$bytes = $latin1.GetBytes($latin1.GetString([IO.File]::ReadAllBytes($from)).Replace("`r`n","`n"))
@@ -127,7 +127,7 @@ try {
     $argsList = @('/nostdlib+','/target:exe','/unsafe+','/optimize+','/nullable:enable','/langversion:latest',('/out:"'+$target+'"'))
     foreach ($r in $refs) { $argsList += ('/reference:"'+$r+'"') }
     foreach ($file in @('VideoPrototype.cs','GpuNvencOutput.cs','FramePrefetch.cs','GpuDecodeSource.cs')) { $argsList += ('"'+[IO.Path]::Combine($src,$file)+'"') }
-    if (-not $FrozenPrototype) { $argsList += ('"'+[IO.Path]::Combine($src,'EncoderOptions.cs')+'"') }
+    if (-not $FrozenPrototype) { foreach ($file in @('EncoderOptions.cs','SignalOptions.cs')) { $argsList += ('"'+[IO.Path]::Combine($src,$file)+'"') } }
     [IO.File]::WriteAllLines($rsp,[string[]]$argsList,(New-Object Text.UTF8Encoding($true)))
     & $DotnetExe $csc /noconfig ('@'+$rsp) 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'Compile.log'))
     if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($target)) { throw 'Managed compilation failed.' }

@@ -3297,6 +3297,99 @@ vec4 hook() {
 
 namespace FilmGrainStudioPreview
 {
+    // H.273 non-constant luminance color matrices. Keep transfer-encoded RGB
+    // for the accepted RIFE model; no implicit conversion to BT.709 or linear light.
+    internal sealed class RifeSignalCore
+    {
+        internal string Matrix, Primaries, Transfer, Range;
+        internal uint MatrixId, PrimariesId, TransferId;
+        internal bool Full { get { return Range=="pc"; } }
+        internal bool Hdr { get { return TransferId==16||TransferId==18; } }
+        static string Known(string value)
+        {return string.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified"||value=="reserved"?"bt709":value;}
+        static uint Code(string name,string[] names,uint[] ids)
+        {
+            int i=Array.IndexOf(names,name);
+            if(i<0)throw new InvalidDataException("Unsupported RIFE color signal: "+name);
+            return ids[i];
+        }
+        internal static RifeSignalCore Resolve(MediaProbeInfo info)
+        {
+            var s=new RifeSignalCore{Matrix=Known(info.ColorSpace),Primaries=Known(info.ColorPrimaries),
+                Transfer=Known(info.ColorTransfer),Range=G04cLutCore.RangeCode(info)};
+            s.MatrixId=Code(s.Matrix,new[]{"bt709","fcc","bt470bg","smpte170m","smpte240m","bt2020nc"},new uint[]{1,4,5,6,7,9});
+            s.PrimariesId=Code(s.Primaries,new[]{"bt709","bt470m","bt470bg","smpte170m","smpte240m","film","bt2020","smpte428","smpte431","smpte432","jedec-p22"},new uint[]{1,4,5,6,7,8,9,10,11,12,22});
+            s.TransferId=Code(s.Transfer,new[]{"bt709","gamma22","gamma28","smpte170m","smpte240m","linear","log100","log316","iec61966-2-4","bt1361e","iec61966-2-1","bt2020-10","bt2020-12","smpte2084","smpte428","arib-std-b67"},new uint[]{1,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18});
+            if(info.PixelFormat=="yuvj420p")s.Range="pc";
+            if(s.Hdr&&(info.PixelFormat!="yuv420p10le"||s.MatrixId!=9||s.PrimariesId!=9))
+                throw new InvalidDataException("RIFE HDR preserve needs 10-bit BT.2020 non-constant-luminance PQ/HLG.");
+            return s;
+        }
+        internal string Config(RifeHdrMetadata hdr)
+        {
+            uint[] v=new uint[18];v[0]=MatrixId;v[1]=PrimariesId;v[2]=TransferId;v[3]=Full?1u:0u;
+            if(hdr!=null)hdr.FillHevc(v);
+            return string.Join(",",Array.ConvertAll(v,n=>n.ToString(CultureInfo.InvariantCulture)));
+        }
+        internal bool Matches(MediaProbeInfo i)
+        {return i.ColorRange==Range&&i.ColorSpace==Matrix&&i.ColorPrimaries==Primaries&&i.ColorTransfer==Transfer;}
+        public override string ToString(){return Matrix+"/"+Primaries+"/"+Transfer+" "+Range.ToUpperInvariant();}
+    }
+
+    // Source prefix proof from the existing compressed trace_headers path.
+    // Store native units in both codecs, converting only when the codecs differ.
+    internal sealed class RifeHdrMetadata
+    {
+        static readonly string[] Av1Keys={"max_cll","max_fall","primary_chromaticity_x[0]","primary_chromaticity_y[0]","primary_chromaticity_x[1]","primary_chromaticity_y[1]","primary_chromaticity_x[2]","primary_chromaticity_y[2]","white_point_chromaticity_x","white_point_chromaticity_y","luminance_max","luminance_min"};
+        static readonly string[] HevcKeys={"max_content_light_level","max_pic_average_light_level","display_primaries_x[2]","display_primaries_y[2]","display_primaries_x[0]","display_primaries_y[0]","display_primaries_x[1]","display_primaries_y[1]","white_point_x","white_point_y","max_display_mastering_luminance","min_display_mastering_luminance"};
+        readonly long?[] values;readonly bool av1;
+        RifeHdrMetadata(long?[] v,bool a){values=v;av1=a;}
+        static bool Has(string trace,string key)
+        {return System.Text.RegularExpressions.Regex.IsMatch(trace,@"(?m)^.*?\]\s+\d+\s+"+System.Text.RegularExpressions.Regex.Escape(key)+@"\s+[01]+\s*=\s*\d+\s*$");}
+        internal static RifeHdrMetadata Read(string trace,bool av1)
+        {
+            string[] keys=av1?Av1Keys:HevcKeys;var v=new long?[12];
+            // No invented defaults. Partial groups and conflicting repetitions fail.
+            foreach(var group in new[]{new[]{0,2},new[]{2,12}})
+            {
+                bool present=false;for(int n=group[0];n<group[1];n++)present|=Has(trace,keys[n]);
+                if(!present)continue;
+                for(int n=group[0];n<group[1];n++)
+                {
+                    long x=SvtHdr10Core.Field(trace,keys[n]);
+                    if(x<0||x>(n>=10?(long)uint.MaxValue:n>=2&&!av1?50000:65535))
+                        throw new InvalidDataException("RIFE HDR static field out of range: "+keys[n]);
+                    v[n]=x;
+                }
+            }
+            return new RifeHdrMetadata(v,av1);
+        }
+        long? Value(int n,bool toAv1)
+        {
+            if(!values[n].HasValue||av1==toAv1||n<2)return values[n];
+            long hevc=n<10?50000:10000;
+            long av=n<10?65536:n==10?256:16384;
+            long x=checked((long)Math.Round((decimal)values[n].Value*(toAv1?av:hevc)/(toAv1?hevc:av),0,MidpointRounding.AwayFromZero));
+            if(x>(n>=10?(long)uint.MaxValue:toAv1?65535:50000))throw new InvalidDataException("RIFE HDR field cannot be represented in output codec.");
+            return x;
+        }
+        internal void FillHevc(uint[] v)
+        {
+            v[4]=values[2].HasValue?1u:0u;v[5]=values[0].HasValue?1u:0u;
+            int[] map={4,5,6,7,2,3,8,9,10,11,0,1};
+            for(int i=0;i<map.Length;i++)v[i+6]=checked((uint)(Value(map[i],false)??0));
+        }
+        internal string Av1Config()
+        {return string.Join(",",Array.ConvertAll(new[]{0,1,2,3,4,5,6,7,8,9,10,11},n=>Value(n,true).HasValue?Value(n,true).Value.ToString(CultureInfo.InvariantCulture):"-"));}
+        internal bool Present {get{return values[0].HasValue||values[2].HasValue;}}
+        internal void Verify(string trace,bool outputAv1)
+        {
+            var actual=Read(trace,outputAv1);
+            for(int n=0;n<values.Length;n++)if(actual.values[n]!=Value(n,outputAv1))
+                throw new InvalidDataException("RIFE output HDR static metadata mismatch: "+Av1Keys[n]);
+        }
+    }
+
     // P04-B: explicit development production contract. UI/CLI selection is P04-E.
     // The frozen worker consumes compressed packets and returns encoded HEVC only.
     internal static class RifeHevcCore
@@ -3308,8 +3401,6 @@ namespace FilmGrainStudioPreview
         { return Get(s,"FG_SVP_INTERPOLATE")=="1" && string.Equals(Get(s,"FG_INTERPOLATION_ENGINE"),Engine,StringComparison.OrdinalIgnoreCase); }
         private static bool OffOrDefault(string s,string expected)
         { return s.Length==0 || string.Equals(s,expected,StringComparison.OrdinalIgnoreCase); }
-        private static bool Signal709(string value)
-        { return value=="" || value=="unknown" || value=="unspecified" || value=="reserved" || value=="bt709"; }
         private static string Number(double value) { return value.ToString("0.#########",CultureInfo.InvariantCulture); }
         internal static string Admission(MediaProbeInfo info,IDictionary<string,string> state,HardwareCapabilitySnapshot caps,bool noReencode)
         {
@@ -3318,22 +3409,24 @@ namespace FilmGrainStudioPreview
             bool metadataGrain=codec=="AV1"&&SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)=="NATIVE";
             if(metadataGrain)
             {
-                if(WorkshopTaskTable.Selected(state))return "Workshop target-bound grain requires output-clock remapping; use an ordinary exported table in this route.";
+                if(WorkshopTaskTable.Selected(state)&&info!=null&&info.Identity==null)return "Workshop target identity missing.";
                 string tag,error;var grain=new List<string>();
                 if(!NativeAv1GrainReplaceCore.TryBuildGrainArgs(Get(state,"FG_AV1_GRAIN_MODE"),state,grain,out tag,out error))return error;
             }
             if(Get(state,"FG_ENCODE_PREVIEW")=="1")return "RIFE P04-B supports whole-source encoding only; preview is P04-E.";
-            if(info==null || !info.HasVideo || info.IsHdr || info.IsInterlaced ||
+            if(info==null || !info.HasVideo || info.IsInterlaced ||
                 (info.FieldOrder!="" && info.FieldOrder!="unknown" && info.FieldOrder!="progressive"))
-                return "RIFE P04-B requires progressive SDR input.";
+                return "RIFE NVDEC route requires progressive input; deinterlace graph interop is not connected.";
             if(info.VideoCodec!="h264" && info.VideoCodec!="hevc" && info.VideoCodec!="av1")return "RIFE NVDEC requires H.264, HEVC or AV1.";
             if(info.PixelFormat!="yuv420p" && info.PixelFormat!="yuvj420p" && info.PixelFormat!="yuv420p10le")return "RIFE P04-B requires 8/10-bit 4:2:0 source.";
             if(info.Width<2 || info.Height<2 || info.Width>4096 || info.Height>2160 || (info.Width&1)!=0 || (info.Height&1)!=0)
                 return "RIFE frozen worker requires even dimensions within its 4096x2160 implementation limit.";
             if(!OffOrDefault(info.SampleAspectRatio,"1:1") && info.SampleAspectRatio!="N/A" && info.SampleAspectRatio!="0:1")
                 return "RIFE P04-B does not yet preserve non-square pixel aspect ratio.";
-            if(!Signal709(info.ColorSpace) || !Signal709(info.ColorTransfer) || !Signal709(info.ColorPrimaries))
-                return "RIFE frozen worker uses BT.709; other tagged SDR signals require P04-D.";
+            try { RifeSignalCore.Resolve(info); } catch(Exception ex){return ex.Message;}
+            if(info.IsHdr&&(Get(state,"FG_HDR_POLICY")=="SDR"||(codec=="H264"&&Get(state,"FG_HDR_POLICY")!="PRESERVE")))
+                return "RIFE HDR-to-SDR requires the existing Vulkan tone-map graph interop (not connected).";
+            if(info.IsHdr&&codec=="H264")return "HDR preserve requires HEVC/AV1 Main10.";
             if(info.ColorRange!="" && info.ColorRange!="unknown" && info.ColorRange!="unspecified" && info.ColorRange!="tv" && info.ColorRange!="pc")
                 return "Unsupported RIFE source range.";
             if((SharedGrainCore.IsEnabled(state)&&!metadataGrain) || PreprocessingCore.Enabled(state) || ResizeCore.Enabled(state) ||
@@ -3429,8 +3522,18 @@ namespace FilmGrainStudioPreview
                 string ext=Get(state,"FG_CONTAINER")=="MKV"?".mkv":".mp4";
                 string codec=Get(state,"FG_MODE");
                 bool isAv1=codec=="AV1",isH264=codec=="H264";
+                var signal=RifeSignalCore.Resolve(info);
+                RifeHdrMetadata hdr=null;
+                if(signal.Hdr)
+                {
+                    if(info.VideoCodec!="hevc"&&info.VideoCodec!="av1")throw new InvalidDataException("RIFE HDR static prefix supports HEVC and AV1 source bitstreams.");
+                    hdr=RifeHdrMetadata.Read(SvtHdr10Core.Trace(ff,source),info.VideoCodec=="av1");
+                }
+                string signalConfig=signal.Config(isAv1?null:hdr);
                 var grainArgs=new List<string>();string grainTag="",grainMode=Get(state,"FG_AV1_GRAIN_MODE");
-                bool metadataGrain=isAv1&&SharedGrainCore.IsEnabled(state);
+                bool metadataGrain=isAv1&&SharedGrainCore.IsEnabled(state),workshop=metadataGrain&&WorkshopTaskTable.Selected(state);
+                if(workshop&&!File.Exists(Get(state,"FG_AV1_GRAIN_TABLE")+".meta"))throw new InvalidDataException("Workshop target metadata missing.");
+                BridgeExecutionStage workshopApply=null;List<string> workshopArgs=null;
                 string grav="";
                 int grainPercent=100;
                 if(metadataGrain)
@@ -3456,16 +3559,16 @@ namespace FilmGrainStudioPreview
                 var fixedEnv=new Dictionary<string,string>{
                     {"AFG_OUTPUT",work},{"AFG_FFMPEG",ff},{"AFG_VIDEO",source},{"AFG_RESULT",coded},
                     {"AFG_START","0"},{"AFG_DURATION","0"},{"AFG_BACKEND","TensorRT"},{"AFG_MODEL","rife-v4.6"},
-                    {"AFG_ENCODER_CONFIG",encoderConfig},{"AFG_QP",""},{"AFG_WIDTH",info.Width.ToString(CultureInfo.InvariantCulture)},{"AFG_HEIGHT",info.Height.ToString(CultureInfo.InvariantCulture)},
+                    {"AFG_SIGNAL_CONFIG",signalConfig},{"AFG_ENCODER_CONFIG",encoderConfig},{"AFG_QP",""},{"AFG_WIDTH",info.Width.ToString(CultureInfo.InvariantCulture)},{"AFG_HEIGHT",info.Height.ToString(CultureInfo.InvariantCulture)},
                     {"AFG_FLOW_W","832"},{"AFG_FLOW_H","448"},{"AFG_CUT","1"},{"AFG_AUDIO","0"},{"AFG_OUTPUT_MODE","GpuInput"},
                     {"AFG_SOURCE_RATE",src.Rational},{"AFG_TARGET_RATE",dst.Rational},{"AFG_MODELS",models},{"AFG_TRT",trt},{"AFG_CACHE",cache},
-                    {"AFG_SOURCE_DEPTH",info.PixelFormat=="yuv420p10le"?"10":"8"},{"AFG_SOURCE_FULL",info.ColorRange=="pc"||info.PixelFormat=="yuvj420p"?"1":"0"},
+                    {"AFG_SOURCE_DEPTH",info.PixelFormat=="yuv420p10le"?"10":"8"},{"AFG_SOURCE_FULL",signal.Full?"1":"0"},
                     {"AFG_SOURCE_CODEC",info.VideoCodec},{"AFG_STARTUP_PROBE","0"},{"TEMP",work},{"TMP",work}};
                 foreach(var pair in fixedEnv)environment[pair.Key]=pair.Value;
                 var request=new BridgeExecutionRequest{
                     ToolPath=supervisor,WorkingDirectory=runtime,InputFiles=new List<string>{source},OutputFiles=new List<string>{output},
                     Environment=environment,DirectProcess=true,ProgressDurationSeconds=duration,PreviewFinalStagingPath=staging,SkipPreviewSpool=true,
-                    ExecutionNotice="[RIFE] NVDEC -> RIFE 4.6 TensorRT ("+(info.PixelFormat=="yuv420p10le"?"RGBA16 UNORM full-resolution synthesis":"BGRA8 full-resolution synthesis")+") -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" BT.709 TV; "+SharedFrucCore.JoinArguments(encoderArgs)+
+                    ExecutionNotice="[RIFE] NVDEC -> RIFE 4.6 TensorRT ("+(info.PixelFormat=="yuv420p10le"?"RGBA16 UNORM full-resolution synthesis":"BGRA8 full-resolution synthesis")+") -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" "+signal+"; "+SharedFrucCore.JoinArguments(encoderArgs)+
                         "; source "+src.Rational+" -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
                 };
                 var first=new BridgeExecutionStage{ToolPath=supervisor,WorkingDirectory=runtime,
@@ -3487,16 +3590,17 @@ namespace FilmGrainStudioPreview
                     applyArgs.AddRange(grainArgs);applyArgs.AddRange(new[]{"--replace","-y"});
                     var apply=new BridgeExecutionStage{ToolPath=grav,WorkingDirectory=work,DirectArguments=SharedFrucCore.JoinArguments(applyArgs),ProgressDurationSeconds=duration,StageText="RIFE / AV1 Film Grain metadata"};
                     request.TemporaryFiles=new List<string>();
-                    bool tableScale=grainPercent!=100&&grainMode=="TABLE",presetScale=grainPercent!=100&&grainMode=="PRESET";
+                    bool tableScale=!workshop&&grainPercent!=100&&grainMode=="TABLE",presetScale=grainPercent!=100&&grainMode=="PRESET";
                     if(tableScale)Av1GrainStrengthCore.AttachTableScale(apply,applyArgs,Get(state,"FG_AV1_GRAIN_TABLE"),Path.Combine(work,"scaled.tbl"),grainPercent,request.TemporaryFiles);
                     if(presetScale)Av1GrainStrengthCore.AttachPresetScale(apply,applyArgs,Path.Combine(work,"preset-scaled.tbl"),grainPercent,request.TemporaryFiles);
                     var prior=apply.BeforeRunPreparation;
                     apply.BeforeRunPreparation=delegate {
-                        ValidateMetrics(work,coded);ValidateEncoderMetrics(work,encoderConfig);ValidatePrecisionMetrics(work,info.PixelFormat=="yuv420p10le");
+                        ValidateMetrics(work,coded);ValidateEncoderMetrics(work,encoderConfig);ValidateSignalMetrics(work,signalConfig);ValidatePrecisionMetrics(work,info.PixelFormat=="yuv420p10le");
                         return prior==null?"":prior();
                     };
                     stages.Add(apply);muxVideo=grainFile;
-                    if(grainPercent!=100&&!tableScale&&!presetScale)
+                    if(workshop){workshopApply=apply;workshopArgs=applyArgs;}
+                    if(!workshop&&grainPercent!=100&&!tableScale&&!presetScale)
                     {
                         stages.AddRange(Av1GrainStrengthCore.Stages(grav,work,delegate{return grainFile;},strengthFile,grainPercent,request.TemporaryFiles));
                         muxVideo=strengthFile;
@@ -3505,13 +3609,30 @@ namespace FilmGrainStudioPreview
                 var muxArgs=BuildMux(muxVideo,source,staging,state,info);
                 var second=new BridgeExecutionStage{ToolPath=ff,WorkingDirectory=outDir,DirectArguments=SharedFrucCore.JoinArguments(muxArgs),
                     ProgressDurationSeconds=duration,StageCurrent=2,StageTotal=2,StageText="RIFE / "+codec+" stream-copy mux",RejectMatroskaTimestampJump=ext==".mkv"};
+                if(workshop)
+                    WorkshopTaskTable.AttachRife(workshopApply,workshopArgs,ff,Get(state,"FG_AV1_GRAIN_TABLE"),
+                        coded,muxVideo,work,info,checked((int)dst.Numerator),checked((int)dst.Denominator),grainPercent,second);
+                if(isAv1&&metadataGrain&&!workshop)
+                    WorkshopTaskTable.AttachRifeClockVerification(second,coded,muxVideo,work,checked((int)dst.Numerator),checked((int)dst.Denominator));
                 SharedFrucCore.AttachEncodedRemuxTimeline(second,probe,muxVideo,source,muxArgs,"RIFE");
                 var timeline=second.BeforeRunPreparation;
                 second.BeforeRunPreparation=delegate{
                     ValidateMetrics(work,coded);
                     ValidateEncoderMetrics(work,encoderConfig);
+                    ValidateSignalMetrics(work,signalConfig);
                     ValidatePrecisionMetrics(work,info.PixelFormat=="yuv420p10le");
-                    return timeline();
+                    string notice=timeline();
+                    if(isAv1&&hdr!=null&&hdr.Present)
+                    {
+                        var args=HardwareDecodeCore.SplitArguments(second.DirectArguments);
+                        int at=args.IndexOf("-i");if(at<0||args[at+1]!=muxVideo)throw new InvalidDataException("RIFE HDR mux input boundary changed.");
+                        args[at+1]="pipe:0";
+                        second.DirectArguments=SharedFrucCore.JoinArguments(args);
+                        second.PipeProducerPath=typeof(Program).Assembly.Location;
+                        second.PipeProducerArguments=SharedFrucCore.JoinArguments(new[]{"--av1-hdr-ivf-stream",muxVideo,hdr.Av1Config()});
+                        notice+=" / source-proven HDR static OBUs";
+                    }
+                    return notice;
                 };
                 stages.Add(second);
                 for(int i=0;i<stages.Count;i++){stages[i].StageCurrent=i+1;stages[i].StageTotal=stages.Count;}
@@ -3522,10 +3643,10 @@ namespace FilmGrainStudioPreview
                         return "RIFE final output probe failed: "+error;
                     var actual=MediaProbeInfo.Parse(staging,data);
                     if(!actual.HasVideo || actual.VideoCodec!=codec.ToLowerInvariant() || actual.Width!=info.Width || actual.Height!=info.Height ||
-                        actual.PixelFormat!=(isH264?"yuv420p":"yuv420p10le") || actual.ColorRange!="tv" || actual.ColorSpace!="bt709" ||
-                        actual.ColorTransfer!="bt709" || actual.ColorPrimaries!="bt709" ||
+                        (isH264?(actual.PixelFormat!="yuv420p"&&!(signal.Full&&actual.PixelFormat=="yuvj420p")):actual.PixelFormat!="yuv420p10le") || !signal.Matches(actual) ||
                         AudioOutputCore.Tracks(actual).Count!=AudioOutputCore.Tracks(info).Count)
                         return "RIFE final codec, signal, dimensions or audio-track count mismatch.";
+                    if(hdr!=null)hdr.Verify(SvtHdr10Core.Trace(ff,staging),isAv1);
                     return "";
                 };
                 request.PostRunCommit=delegate{File.Move(staging,output);};
@@ -3540,6 +3661,14 @@ namespace FilmGrainStudioPreview
             using(var stream=File.OpenRead(path))
                 if(!string.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-",""),expected,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("RIFE pinned dependency SHA256 mismatch: "+path);
+        }
+        internal static void ValidateSignalMetrics(string work,string expected)
+        {
+            int count=0;
+            foreach(string line in File.ReadAllLines(Path.Combine(work,"Metrics.txt")))
+                if(line.StartsWith("signal_config=",StringComparison.Ordinal))
+                {if(line!="signal_config="+expected)throw new InvalidDataException("RIFE signal config mismatch.");count++;}
+            if(count!=1)throw new InvalidDataException("RIFE signal config evidence missing or ambiguous.");
         }
         internal static void ValidatePrecisionMetrics(string work,bool highPrecision)
         {
@@ -3565,6 +3694,15 @@ namespace FilmGrainStudioPreview
                 (requestedB!=uint.MaxValue&&b!=requestedB)||(requestedRef!=uint.MaxValue&&refMode!=requestedRef)||
                 (requestedLa!=uint.MaxValue&&la!=Math.Min(requestedLa,31u-b)))
                 throw new InvalidDataException("RIFE encoder pool/reorder/lookahead metrics mismatch.");
+        }
+        internal static long OutputFrameCount(string work)
+        {
+            long frames=0;int count=0;
+            foreach(string line in File.ReadAllLines(Path.Combine(work,"Metrics.txt")))
+                if(line.StartsWith("output_frames=",StringComparison.Ordinal))
+                {if(!long.TryParse(line.Substring(14),NumberStyles.None,CultureInfo.InvariantCulture,out frames)||frames<=0)throw new InvalidDataException("RIFE output frame count invalid.");count++;}
+            if(count!=1)throw new InvalidDataException("RIFE output frame count missing or ambiguous.");
+            return frames;
         }
         internal static void ValidateMetrics(string work,string coded)
         {

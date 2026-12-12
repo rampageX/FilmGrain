@@ -26,5 +26,10 @@ int main() {
     auto data=iv.str();if(data.substr(0,4)!="DKIF"||data.substr(8,4)!="AV01"||data.size()!=68||data[24]!=2||data[36]!=2||data[54]!=0)return 8;
     EncoderConfig u=b;u.tune=5;u.preset=4;u.bframes=u.bref=u.lookahead=u.temporal=EncoderConfig::Auto;u.validate();
     auto ur=u.resolve(4,2,31);if(ur.bframes!=4||ur.bref!=2||ur.lookahead!=27||ur.slots!=37)return 9;
+    SignalConfig sig{9,9,16,1,1,1,8500,39850,6550,2300,35400,14600,15635,16450,10000000,50,1000,400};
+    sig.validate(1);
+    try{sig.validate(2);return 10;}catch(const std::invalid_argument&){}
+    sig.mastering=sig.light=0;sig.validate(3);
+    sig.matrix=10;try{sig.validate(3);return 11;}catch(const std::invalid_argument&){}
     std::cout<<"PASS production encoder configuration, surface budget and TS reorder contract\n";
 }

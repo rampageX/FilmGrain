@@ -30,7 +30,7 @@ internal sealed class GpuNvencOutput : IDisposable
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
     static extern IntPtr fgs_error();
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true, CharSet=CharSet.Unicode)]
-    static extern int fgs_create_v3(IntPtr device,uint w,uint h,uint n,uint d,in EncoderOptions options,[MarshalAs(UnmanagedType.LPWStr)] string path,out IntPtr handle,out ResolvedEncoderOptions effective);
+    static extern int fgs_create_v4(IntPtr device,uint w,uint h,uint n,uint d,in EncoderOptions options,in SignalOptions signal,[MarshalAs(UnmanagedType.LPWStr)] string path,out IntPtr handle,out ResolvedEncoderOptions effective);
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
     static extern int fgs_register(IntPtr handle,uint index,IntPtr resource);
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
@@ -80,7 +80,7 @@ internal sealed class GpuNvencOutput : IDisposable
         public void Dispose(){Chroma?.Dispose();Luma?.Dispose();Texture.Dispose();}
     }
 
-    public GpuNvencOutput(GpuDevice device,int w,int h,uint n,uint d,EncoderOptions options,string path,bool batch=false)
+    public GpuNvencOutput(GpuDevice device,int w,int h,uint n,uint d,EncoderOptions options,SignalOptions signal,string path,bool batch=false)
     {
         gpu=device;width=w;height=h;this.batch=batch;tenBit=options.TenBit;
         try
@@ -88,18 +88,10 @@ internal sealed class GpuNvencOutput : IDisposable
             if((gpu.Device.CheckFormatSupport(tenBit?Format.P010:Format.NV12)&FormatSupport.RenderTarget)==0)
                 throw new InvalidOperationException("GPU cannot render required NV12/P010 plane views (no fallback).");
             vs=gpu.Device.CreateVertexShader(ShaderLibrary.Compile("Fullscreen.hlsl","main","vs_5_0"));
-            // Reuse the accepted BT.709 matrix and centered chroma sampling.
-            // Only the output quantizer changes: 10-bit legal range in the
-            // high ten bits of each P010 word. RIFE synthesis is still BGRA8.
-            string shader=ShaderLibrary.LoadSource("ToNv12.hlsl");
-            const string l8="(16.0 + 219.0 * dot(c, float3(0.2126, 0.7152, 0.0722))) / 255.0";
-            const string c8="(128.0 + 224.0 * float2(cb, cr)) / 255.0";
-            if(!shader.Contains(l8)||!shader.Contains(c8))throw new InvalidOperationException("Unexpected pinned NV12 shader source");
-            if(tenBit)shader=shader.Replace(l8,"round(64.0 + 876.0 * dot(c, float3(0.2126, 0.7152, 0.0722))) * (64.0 / 65535.0)")
-                         .Replace(c8,"round(512.0 + 896.0 * float2(cb, cr)) * (64.0 / 65535.0)");
+            string shader=signal.OutputShader(ShaderLibrary.LoadSource("ToNv12.hlsl"),tenBit);
             luma=gpu.Device.CreatePixelShader(ShaderLibrary.CompileSource(shader,tenBit?"FgsToP010.hlsl":"FgsToNv12.hlsl","Luma","ps_5_0"));
             chroma=gpu.Device.CreatePixelShader(ShaderLibrary.CompileSource(shader,tenBit?"FgsToP010.hlsl":"FgsToNv12.hlsl","Chroma","ps_5_0"));
-            Check(fgs_create_v3(gpu.Device.NativePointer,(uint)w,(uint)h,n,d,in options,path,out handle,out ResolvedEncoderOptions effective));
+            Check(fgs_create_v4(gpu.Device.NativePointer,(uint)w,(uint)h,n,d,in options,in signal,path,out handle,out ResolvedEncoderOptions effective));
             options.Verify(effective);Effective=effective;uint count=effective.Slots;
             slots=new Slot?[checked((int)count)];
             for(uint i=0;i<count;i++)
