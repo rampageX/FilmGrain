@@ -481,7 +481,7 @@ namespace FilmGrainStudioPreview
                 if (!string.IsNullOrWhiteSpace(external)) { captured["FG_SUB_MODE"] = "EXTERNAL"; captured["FG_SUB_PATH"] = external; }
             }
             var request = new BridgeExecutionRequest {
-                DirectProcess = true, ToolPath = ffmpeg, WorkingDirectory = appRoot,
+                IsClipPreview = true, DirectProcess = true, ToolPath = ffmpeg, WorkingDirectory = appRoot,
                 InputFiles = new List<string> { input }, Environment = captured,
                 TemporaryFiles = new List<string> { clip }, TemporaryDirectories = new List<string> { directory },
                 ProgressDurationSeconds = length,

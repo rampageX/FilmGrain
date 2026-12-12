@@ -252,7 +252,7 @@ namespace FilmGrainStudioPreview
 
                 double rateFps = ParseFps(fps);
 
-                bitrate = BitrateRecommendationCore.GetRecommendedBitrate(1, FilmBorderEncodingCore.FinalWidth(filmBorder,frame.ActiveWidth), FilmBorderEncodingCore.FinalHeight(filmBorder,frame.ActiveHeight), rateFps, highMotion);
+                bitrate = BitrateRecommendationCore.GetRecommendedBitrate(h264?2:1, FilmBorderEncodingCore.FinalWidth(filmBorder,frame.ActiveWidth), FilmBorderEncodingCore.FinalHeight(filmBorder,frame.ActiveHeight), rateFps, highMotion);
 
             }
 
@@ -1017,6 +1017,7 @@ namespace FilmGrainStudioPreview
                 request.InputFiles = requestInputs;
 
                 request.Environment = new Dictionary<string,string>(state, StringComparer.OrdinalIgnoreCase);
+                if(!NvencRateControlCore.IsCq(state))request.Environment["FG_BITRATE"]=bitrate.ToString(CultureInfo.InvariantCulture);
                 request.Environment.Remove("FG_S4_GPU_BORDER_ACTIVE");
                 request.Environment.Remove("FG_S4_HWD_SOURCE_READY");
                 if (s4GpuBorder) request.Environment["FG_S4_GPU_BORDER_ACTIVE"] = "1";
@@ -3615,6 +3616,9 @@ namespace FilmGrainStudioPreview
                 bool ok=av1?NativeAv1Core.TryPrepare(root,input,view,plan,caps,out tail,out reason):NativeHevcCore.TryPrepare(root,input,view,plan,caps,out tail,out reason);
                 if(!ok)return false;
                 var req=tail.ExecutionRequest;
+                req.HistoryEnvironment=new Dictionary<string,string>(s,StringComparer.OrdinalIgnoreCase);
+                string effectiveBitrate;
+                if(req.Environment.TryGetValue("FG_BITRATE",out effectiveBitrate))req.HistoryEnvironment["FG_BITRATE"]=effectiveBitrate;
                 BridgeExecutionStage enc=null;
                 foreach(var stage in req.DirectStages)
                 {
@@ -3949,7 +3953,7 @@ namespace FilmGrainStudioPreview
             if(!long.TryParse(Get(state,"FG_BITRATE"),NumberStyles.Integer,CultureInfo.InvariantCulture,out bitrate)||bitrate<=0)
                 throw new InvalidDataException("Invalid HEVC bitrate.");
             if(Get(state,"FG_BITRATE_MODE")=="AUTO")
-                bitrate=BitrateRecommendationCore.GetRecommendedBitrate(Get(state,"FG_MODE")=="AV1"?0:1,info.Width,info.Height,target.Fps,Get(state,"FG_HIGH_MOTION")=="1");
+                bitrate=BitrateRecommendationCore.GetRecommendedBitrate(Get(state,"FG_MODE")=="AV1"?0:Get(state,"FG_MODE")=="H264"?2:1,info.Width,info.Height,target.Fps,Get(state,"FG_HIGH_MOTION")=="1");
             return bitrate;
         }
         internal static List<string> BuildMux(string coded,string source,string output,IDictionary<string,string> state,MediaProbeInfo info)
@@ -4047,6 +4051,7 @@ namespace FilmGrainStudioPreview
                 string work=Path.Combine(outDir,"__FGS_RIFE_WORK_"+Guid.NewGuid().ToString("N"));
                 string coded=Path.Combine(work,isAv1?"coded.ivf":"coded.mkv"),cache=Path.Combine(work,"cache");
                 var environment=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                if(!NvencRateControlCore.IsCq(state))environment["FG_BITRATE"]=bitrate.ToString(CultureInfo.InvariantCulture);
                 // Never inherit prototype mode or startup-probe settings from the parent.
                 var fixedEnv=new Dictionary<string,string>{
                     {"AFG_OUTPUT",work},{"AFG_FFMPEG",ff},{"AFG_VIDEO",source},{"AFG_RESULT",coded},
@@ -4147,12 +4152,28 @@ namespace FilmGrainStudioPreview
             }
             catch(Exception ex){reason="RIFE P04-B: "+ex.Message;return false;}
         }
+        [ThreadStatic] private static Dictionary<string,string> preparationHashes;
+        [ThreadStatic] private static Func<bool> preparationCancelled;
+        internal static void BeginPreparationHashScope(Dictionary<string,string> cache,Func<bool> cancelled)
+        {preparationHashes=cache;preparationCancelled=cancelled;}
+        internal static void EndPreparationHashScope()
+        {preparationHashes=null;preparationCancelled=null;}
         internal static void RequireSha(string path,string expected)
         {
+            if(preparationCancelled!=null && preparationCancelled())throw new OperationCanceledException();
+            var file=new FileInfo(path);
+            string identity=file.Length.ToString(CultureInfo.InvariantCulture)+":"+file.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture)+":"+expected;
+            string cached;
+            if(preparationHashes!=null&&preparationHashes.TryGetValue(file.FullName,out cached)&&cached==identity)return;
             using(var sha=System.Security.Cryptography.SHA256.Create())
             using(var stream=File.OpenRead(path))
                 if(!string.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-",""),expected,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("RIFE pinned dependency SHA256 mismatch: "+path);
+            file.Refresh();
+            if(identity!=file.Length.ToString(CultureInfo.InvariantCulture)+":"+file.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture)+":"+expected)
+                throw new IOException("RIFE dependency changed during verification: "+path);
+            if(preparationCancelled!=null && preparationCancelled())throw new OperationCanceledException();
+            if(preparationHashes!=null)preparationHashes[file.FullName]=identity;
         }
         internal static void ValidateSignalMetrics(string work,string expected)
         {

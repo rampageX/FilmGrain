@@ -151,9 +151,11 @@ namespace FilmGrainStudioPreview
                     {
                         string sourcePath = item.Tag as string;
                         if(captureInputPath!=null&&!string.Equals(sourcePath,captureInputPath,StringComparison.OrdinalIgnoreCase))continue;
+                        if(!IsPendingQueueFile(sourcePath))continue;
                         MediaProbeInfo sourceInfo;
                         if (string.IsNullOrEmpty(sourcePath) || !mediaProbeCache.TryGetValue(sourcePath, out sourceInfo))
                         { error = UiText("无法读取源视频帧率，不能解析插帧目标帧率。", "Cannot read source frame rate to resolve interpolation target."); return null; }
+                        if(sourceInfo.IsInterlaced && snapshot.InterpolationEngine!="RIFE")continue;
                         if(snapshot.InterpolationEngine=="NVENC_AI") {
                             try{NvencInterpolationCore.Multiplier(sourceInfo.AvgFrameRate,snapshot.InterpolationTargetFps);}
                             catch(Exception ex){error=ex.Message;return null;}
@@ -607,20 +609,21 @@ namespace FilmGrainStudioPreview
                 string path=item.Tag as string;
                 var environment = e.Task.ExecutionRequest.Environment;
                 string clip;
-                bool trueHdrClip = environment != null && environment.TryGetValue("FG_TRUEHDR_CLIP", out clip) && clip == "1";
+                bool trueHdrClip = e.Task.ExecutionRequest.IsClipPreview || (environment != null && environment.TryGetValue("FG_TRUEHDR_CLIP", out clip) && clip == "1");
                 bool succeeded = !e.Result.Cancelled && e.Result.ExitCode == 0 && e.Result.Exception == null;
                 bool hdrToSdr = environment != null && environment.ContainsKey("FG_HDR_TO_SDR");
                 if (succeeded && !trueHdrClip)
                 {
                     (hdrToSdr ? hdrToSdrCompletedQueueFiles : completedQueueFiles).Add(path);
-                    ClearCompletedWorkshopTable(path);
+                    if (!hdrToSdr && WorkshopTaskTable.Selected(environment))
+                        ClearCompletedWorkshopTable(path, environment["FG_AV1_GRAIN_TABLE"]);
                 }
                 item.SubItems[2].Text = e.Result.Cancelled ? UiText("已取消", "Cancelled") : !succeeded ? UiText("失败", "Failed") :
                     trueHdrClip ? UiText("预览完成", "Preview finished") : UiText("结束", "Finished");
                 UpdateAv1BakeAvailability();
             });}catch(InvalidOperationException){}
         }
-        private void StartIndependentQueue()
+        private async System.Threading.Tasks.Task StartIndependentQueue()
         {
             SaveEditingFile();
             var states=new Dictionary<string,SortedDictionary<string,string>>(StringComparer.OrdinalIgnoreCase);
@@ -653,7 +656,7 @@ namespace FilmGrainStudioPreview
             if(taskLog!=null)taskLog.Dispose();taskLog=new FullLogFileCore(appRoot,"Task",GetLogEntryLimit());fullLogErrorReported=false;
             BeginTimelinePreparation(inputs.Count);
             AppendTaskLog("[Queue] mode=per-file frozen="+inputs.Count+Environment.NewLine);
-            StartSharedQueue(inputs,states[inputs[0]],states[inputs[0]]["FG_QUEUE_NO_REENCODE"]=="1",states);
+            await StartSharedQueue(inputs,states[inputs[0]],states[inputs[0]]["FG_QUEUE_NO_REENCODE"]=="1",states);
         }
     }
 

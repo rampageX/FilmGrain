@@ -435,6 +435,8 @@ namespace FilmGrainStudioPreview
                 InputFiles = new[] { input }, DirectStages = new[] { stage }, SkipPreviewSpool = true,
                 Environment = new Dictionary<string, string> {
                     { "FG_MODE", "TrueHDR " + options.Codec },
+                    { "FG_GRAIN_ENABLED", "0" }, { "FG_NVENC_RATE_CONTROL", options.Cq?"CQ":"VBR" },
+                    { "FG_NVENC_CQ", RateState(options)["FG_NVENC_CQ"] }, { "FG_BITRATE", Number(Bitrate(options,source)) },
                     { "FG_TRUEHDR_CLIP", options.PreviewSeconds > 0 ? "1" : "0" }
                 },
                 OutputFiles = new List<string> { staging }, TemporaryFiles = new[] { staging },
@@ -759,6 +761,8 @@ namespace FilmGrainStudioPreview
                 InputFiles = new[] { input }, DirectStages = new[] { stage }, SkipPreviewSpool = true,
                 Environment = new Dictionary<string, string> {
                     { "FG_MODE", "HDR-to-SDR " + codec }, { "FG_HDR_TO_SDR", "1" },
+                    { "FG_GRAIN_ENABLED", "0" }, { "FG_NVENC_RATE_CONTROL", rate["FG_NVENC_RATE_CONTROL"] },
+                    { "FG_NVENC_CQ", rate["FG_NVENC_CQ"] }, { "FG_BITRATE", TrueHdrCore.Number(bitrate) },
                     { "FG_TRUEHDR_CLIP", seconds > 0 ? "1" : "0" }
                 },
                 OutputFiles = new List<string> { staging }, TemporaryFiles = new[] { staging },

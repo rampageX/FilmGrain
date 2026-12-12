@@ -141,6 +141,8 @@ namespace FilmGrainStudioPreview
         internal volatile OutputPreviewSample PreviewSample;
         internal volatile OutputPreviewStage PreviewStage;
         internal bool SkipPreviewSpool;
+        internal bool IsClipPreview;
+        internal IDictionary<string,string> HistoryEnvironment;
         internal double TrueHdrSourceFps;
         internal volatile BridgeExecutionResult PreviewResult;
         internal BridgeExecutionRequest PreviewOwner;
@@ -201,6 +203,7 @@ namespace FilmGrainStudioPreview
     internal sealed class BridgeExecutionCompletedEventArgs : EventArgs
     {
         public BridgeExecutionResult Result { get; private set; }
+        internal TimeSpan? LastItemElapsed;
 
         public BridgeExecutionCompletedEventArgs(BridgeExecutionResult result)
         {

@@ -133,7 +133,7 @@ namespace FilmGrainStudioPreview
         static string Describe(BridgeTaskRequest task, MediaProbeInfo media, BridgeExecutionRequest effective = null)
         {
             BridgeExecutionRequest request = effective ?? task.ExecutionRequest;
-            IDictionary<string,string> state = request.Environment;
+            IDictionary<string,string> state = request.HistoryEnvironment??request.Environment;
             var parts = new List<string>();
             if (Get(state,"FG_MODE") == "AV1BAKE") {
                 string codec = Get(state,"FG_BAKE_ENCODER");

@@ -193,6 +193,7 @@ namespace FilmGrainStudioPreview
         {
             BridgeTaskRequest task;
             BridgeExecutionResult result = e.Result;
+            TimeSpan lastElapsed;
             lock (sync)
             {
                 task = activeTask;
@@ -220,6 +221,7 @@ namespace FilmGrainStudioPreview
                 }
                 if(task!=null&&task.QueueTotal>1)
                     OnExecutionLogLine(this,new BridgeLogLineEventArgs(BridgeLogStream.System,"[Queue] terminal: not_run="+pending.Count+" failed="+queueFailed+" total="+task.QueueTotal));
+                lastElapsed=result.TotalElapsed;
                 if(state==BridgeTaskState.Cancelling && pending.Count>0 && !result.Cancelled)
                     result=new BridgeExecutionResult(-1,true,result.Exception);
                 if(!result.Cancelled&&queueFailure!=null)result=queueFailure;
@@ -229,7 +231,7 @@ namespace FilmGrainStudioPreview
             }
             RaiseStateChanged(BridgeTaskState.Idle, task);
             EventHandler<BridgeExecutionCompletedEventArgs> handler = Completed;
-            if (handler != null) handler(this, new BridgeExecutionCompletedEventArgs(result));
+            if (handler != null) handler(this, new BridgeExecutionCompletedEventArgs(result){LastItemElapsed=lastElapsed});
         }
 
         private void RaiseItemCompleted(BridgeTaskRequest task,BridgeExecutionResult result)

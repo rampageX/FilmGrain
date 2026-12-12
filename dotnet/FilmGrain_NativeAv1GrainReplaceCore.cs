@@ -74,14 +74,14 @@ namespace FilmGrainStudioPreview
             string grainIvf = Path.Combine(tempRoot, job + (fast ? ((info.FormatName ?? "").IndexOf("mov", StringComparison.OrdinalIgnoreCase) >= 0 ? "_grain.mp4" : "_grain.mkv") : "_grain.ivf"));
             string verifyTable = Path.Combine(tempRoot, job + "_verify.txt");
             string strengthOutput = Path.Combine(tempRoot,job + "_strength" + Path.GetExtension(grainIvf));
-            string muxOutput=workshop?Path.Combine(outputDirectory,job+".pending.mkv"):output;
+            string muxOutput=MediaOutputPath.Temporary(outputDirectory,"__FGS_AV1_COPY_",extension);
 
             List<string> extract = new List<string> { "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y", "-i", input, "-map", "0:v:0", "-c:v", "copy", "-f", "ivf", baseIvf };
             List<string> apply = new List<string> { "apply", fast ? input : baseIvf, "-o", grainIvf };
             apply.AddRange(grainArgs);
             apply.AddRange(new string[] { "--replace", "-y" });
 
-            List<string> remux = new List<string> { "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y", "-i", postScale ? strengthOutput : grainIvf, "-i", input, "-map", "0:v:0", "-map", "1:a?" };
+            List<string> remux = new List<string> { "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-n", "-i", postScale ? strengthOutput : grainIvf, "-i", input, "-map", "0:v:0", "-map", "1:a?" };
             if (mkv) remux.AddRange(new string[] { "-map", "1:s?", "-map", "1:t?", "-map", "1:d?" });
             remux.AddRange(new string[] { "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy" });
             if (mkv) remux.AddRange(new string[] { "-c", "copy" });
@@ -100,11 +100,8 @@ namespace FilmGrainStudioPreview
             request.DirectProcess = true;
             request.OutputFiles = new List<string> { output };
             request.TemporaryFiles = new List<string> { baseIvf, grainIvf, verifyTable };
-            if(workshop){
-                request.PreviewFinalStagingPath=muxOutput;
-                request.TemporaryFiles.Add(muxOutput);
-                request.PostRunCommit=delegate{File.Move(muxOutput,output);};
-            }
+            request.PreviewFinalStagingPath=muxOutput;
+            request.PostRunCommit=delegate{MediaOutputPath.CommitNew(muxOutput,output);};
             if (isoGuard) request.TemporaryFiles.Add(Path.Combine(tempRoot, job + "_grain.ivf"));
             request.LogStageTimings = true;
             request.ProgressDurationSeconds = duration;
@@ -171,7 +168,7 @@ namespace FilmGrainStudioPreview
                     if (!File.Exists(verifyTable) || new FileInfo(verifyTable).Length == 0) return "Output grain table is missing.";
                     return "";
                 }
-                return ValidateGrainHeader(ffmpeg, output);
+                return ValidateGrainHeader(ffmpeg, muxOutput);
             };
             if (postScale) Av1GrainStrengthCore.NumberStages(request.DirectStages);
             prepared = new BridgePreparedExecution(request, true, ffmpeg, new List<string> { input });

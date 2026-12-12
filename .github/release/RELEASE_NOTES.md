@@ -1,6 +1,8 @@
-# Film Grain Studio v5.3.1
+# Film Grain Studio v5.3.2
 
-- SDR → TrueHDR：HEVC／AV1 输出默认补充 MaxCLL 1000 nits、MaxFALL 300 nits（固定预设，非逐帧实测）。
-- 不改变 TrueHDR 画质处理、Mastering Display 峰值设置或已有 HDR 保留路线。
-- 用户 HEVC Main10 HDR10 实机 MediaInfo 确认两项元数据正确；Windows TrueHDR 命令及历史回归测试全部通过（CI 48981805946）。
-- Classic / Compact 共用修改。RIFE Worker、依赖及硬件验收范围与 v5.3.0 相同。
+- 修复 AV1／CPU 输出暂存、无覆盖提交及失败／取消时的成品保护。
+- 分离片段预览和全片状态，仅在实际消费颗粒工坊临时表并成功提交后释放绑定。
+- 修复 H.264 NVENC 自动 VBR 档位、插帧倍率筛选和同卷磁盘空间峰值估算。
+- Classic／Compact：修复队列历史、末项耗时、CPU 警示及重置提示；RIFE 耗时准备移至后台并复用同队列的依赖校验。
+- 修复边框和 EchoFG 手动打包工作流缺失锁定依赖的情况。不改变 RIFE Worker 或已验收硬件范围。
+- A7K9 测试版获用户验收；正式包由 Windows runner 重建。

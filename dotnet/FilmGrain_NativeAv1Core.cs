@@ -610,7 +610,7 @@ namespace FilmGrainStudioPreview
             string strengthIvf = grainIvf + ".strength.ivf";
             string remuxVideo = metadataGrain ? (postScale ? strengthIvf : grainIvf) : cleanIvf;
             List<string> remux = new List<string>();
-            Add(remux, "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", ivfMatroska ? "-n" : "-y", "-i", remuxVideo, "-i", input,
+            Add(remux, "-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-n", "-i", remuxVideo, "-i", input,
                 "-map", "0:v:0", "-map", "1:a?");
             if (container == "MKV") Add(remux, "-map", "1:s?", "-map", "1:t?", "-map", "1:d?");
             Add(remux, "-map_metadata", "1", "-map_chapters", "1", "-c:v", "copy");
@@ -623,9 +623,7 @@ namespace FilmGrainStudioPreview
                 Add(remux,"-aspect:v",((long)filmBorder.ExpandGeometry.CanvasWidth*filmBorder.ExpandSarNum).ToString(CultureInfo.InvariantCulture)+":"+((long)filmBorder.ExpandGeometry.CanvasHeight*filmBorder.ExpandSarDen).ToString(CultureInfo.InvariantCulture));
             if (container == "MP4") { Add(remux, "-c:a", "aac", "-b:a", "256k"); Mp4FaststartCore.Add(remux,state); }
             else Add(remux, "-c", "copy");
-            string remuxOutput = ivfMatroska
-                ? MediaOutputPath.Temporary(outputDirectory, "__FGS_AV1_", extension)
-                : output;
+            string remuxOutput = MediaOutputPath.Temporary(outputDirectory, "__FGS_AV1_", extension);
             Add(remux, remuxOutput);
             AudioOutputCore.Apply(remux,state,info,container=="MKV",false,false);
 
@@ -646,15 +644,13 @@ namespace FilmGrainStudioPreview
             if(plateGrain)request.InputFiles.Add(plateInput);
             if (needsHdrWorkfile) request.InputFiles.Add(hdrWorkfile);
             request.Environment = new Dictionary<string, string>(state, StringComparer.OrdinalIgnoreCase);
+            if(!NvencRateControlCore.IsCq(state))request.Environment["FG_BITRATE"]=bitrate.ToString(CultureInfo.InvariantCulture);
             if (svp && !EchoBackendCore.Enabled(state) && File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig", "vapoursynth", "vapoursynth.toml")))
                 request.Environment["APPDATA"] = Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig");
             request.DirectProcess = true;
             request.OutputFiles = new List<string> { output };
-            if (ivfMatroska)
-            {
-                request.PreviewFinalStagingPath = remuxOutput;
-                request.PostRunCommit = delegate { File.Move(remuxOutput, output); };
-            }
+            request.PreviewFinalStagingPath = remuxOutput;
+            request.PostRunCommit = delegate { MediaOutputPath.CommitNew(remuxOutput, output); };
             
             request.TemporaryFiles = metadataGrain ? new List<string> { cleanIvf, grainIvf } : new List<string> { cleanIvf };
             foreach(string path in borderTemporary)request.TemporaryFiles.Add(path);
@@ -662,7 +658,7 @@ namespace FilmGrainStudioPreview
             if(digitalCubePath.Length>0)request.TemporaryFiles.Add(digitalCubePath);
             if (needsHdrWorkfile || separateDeint) request.TemporaryFiles.Add(hdrWorkfile);
             if (interpolate && !directFruc && !directSvp && !directNvencAi && !directNvencFruc) request.TemporaryFiles.Add(frucWorkfile);
-            if (hdrPreserve) request.PostRunValidation = delegate { return VerifyHdrOutput(ffprobe, ivfMatroska ? remuxOutput : output, info); };
+            if (hdrPreserve) request.PostRunValidation = delegate { return VerifyHdrOutput(ffprobe, remuxOutput, info); };
             if (!string.IsNullOrEmpty(lutCompatPath)) request.TemporaryFiles.Add(lutCompatPath);
             if (!string.IsNullOrEmpty(subtitleAss)) request.TemporaryFiles.Add(subtitleAss);
             if (!string.IsNullOrEmpty(subtitleFilterPath)&&subtitleFilterPath!=subtitleAss) request.TemporaryFiles.Add(subtitleFilterPath);
@@ -736,7 +732,7 @@ namespace FilmGrainStudioPreview
             }
             
             if(directOutput) {
-                var direct=Av1RouteOptimizationCore.DirectContainer(encode,output,state,info,container=="MKV");
+                var direct=Av1RouteOptimizationCore.DirectContainer(encode,remuxOutput,state,info,container=="MKV");
                 var stage=Stage(encodeTool,encodeWorkingDirectory,direct,duration,1,1,"AV1 direct container / no IVF");
                 stage.SpecialFfmpegReason=specialReason;
                 SharedOrdinaryTimelineCore.Attach(stage,ffprobe,input);
@@ -2019,6 +2015,7 @@ namespace FilmGrainStudioPreview
             var args=new List<string>(encode);int f=args.LastIndexOf("-f");
             if(f!=args.Count-3 || args[f+1]!="ivf")throw new InvalidOperationException("AV1 output boundary changed");
             args.RemoveRange(f,3);
+            int overwrite=args.IndexOf("-y");if(overwrite>=0)args[overwrite]="-n";
             args.Remove("-an");args.Remove("-sn");args.Remove("-dn");
             args.AddRange(new[]{"-map","0:a?"});
             if(mkv)args.AddRange(new[]{"-map","0:s?","-map","0:t?","-map","0:d?"});

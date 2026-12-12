@@ -175,12 +175,14 @@ namespace FilmGrainStudioPreview
                 if(later.Count>0 && !info.IsHdr && !info.IsInterlaced && Get(state,"FG_SVP_INTERPOLATE")!="1" && Av1RouteOptimizationCore.Enabled())
                     Av1IsoStrengthCore.Attach(apply,later,request.ToolPath,grav,job,clean,grain,strength,model,percent,temps);
                 stages.Add(apply);stages.AddRange(later);
-                var mux=new List<string>{"-hide_banner","-nostdin","-y","-copyts","-avoid_negative_ts","disabled","-i",later.Count>0?strength:grain,"-i",clean,
+                var mux=new List<string>{"-hide_banner","-nostdin","-n","-copyts","-avoid_negative_ts","disabled","-i",later.Count>0?strength:grain,"-i",clean,
                     "-map","0:v:0","-map","1:a?"};
                 if(Eq(state,"FG_CONTAINER","MKV"))mux.AddRange(new[]{"-map","1:s?","-map","1:t?"});
                 mux.AddRange(new[]{"-map_metadata","1","-map_chapters","1","-c","copy"});
                 if(Eq(state,"FG_CONTAINER","MP4"))Mp4FaststartCore.Add(mux,state);
-                string staged=workshop?Path.Combine(Path.GetDirectoryName(output),"__FGS_GW_SVT_"+Guid.NewGuid().ToString("N")+".pending.mkv"):output;
+                string staged=MediaOutputPath.Temporary(Path.GetDirectoryName(output),"__FGS_SVT_",Path.GetExtension(output));
+                if(!workshop){request.PreviewFinalStagingPath=staged;
+                    request.PostRunCommit=delegate{MediaOutputPath.CommitNew(staged,output);};}
                 mux.Add(staged);
                 var finalize=MakeStage(request.ToolPath,job,mux,request.ProgressDurationSeconds,0,0,"SVT final container / stream copy, audio from clean encode");
                 finalize.BeforeRunPreparation=delegate {
@@ -212,7 +214,9 @@ namespace FilmGrainStudioPreview
                 }
                 Av1GrainStrengthCore.NumberStages(stages);
                 request.DirectStages=stages;request.OutputFiles=new List<string>{output};
+                string effectiveBitrate;request.Environment.TryGetValue("FG_BITRATE",out effectiveBitrate);
                 request.Environment=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                if(effectiveBitrate!=null)request.Environment["FG_BITRATE"]=effectiveBitrate;
                 request.ExecutionNotice=(request.ExecutionNotice??"").Replace("颗粒：关闭 / Grain: disabled (no grain removal)","颗粒：开启 / Grain: enabled (external AV1 model)").Replace("pixel grain baked before encoding","external parameter grain applied after encoding").Replace("no added pixel grain","external parameter grain applied after encoding")+Environment.NewLine+
                     "[SVT parameter grain] external "+mode+" / "+percent+"%; internal film-grain=0; no pixel-grain filter. One CPU encode -> clean MKV -> model apply -> final copy mux. Audio encoded/copied once. ISO fallback may require an extra model rewrite; no retry after full apply failure.";
                 prepared=baseline;return true;
@@ -518,10 +522,14 @@ namespace FilmGrainStudioPreview
                 request.WorkingDirectory = workingDirectory;
                 request.InputFiles = requestInputs;
                 request.Environment = new Dictionary<string,string>(state, StringComparer.OrdinalIgnoreCase);
+                if(!(newCpu&&CpuEncoderCore.IsCrf(state)))request.Environment["FG_BITRATE"]=bitrate.ToString(CultureInfo.InvariantCulture);
                 if (svp && !EchoBackendCore.Enabled(state) && File.Exists(Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig", "vapoursynth", "vapoursynth.toml")))
                     request.Environment["APPDATA"] = Path.Combine(appRoot, "_OpenSVPFlow", "_UserConfig");
                 request.DirectProcess = true;
                 request.OutputFiles = new List<string>{ output };
+                // The nested metadata encode owns an isolated job directory and retargets its output itself.
+                string stagedOutput=planOutput==null?MediaOutputPath.Temporary(outDir,"__FGS_CPU_",extension):output;
+                if(planOutput==null){request.PreviewFinalStagingPath=stagedOutput;request.PostRunCommit=delegate{MediaOutputPath.CommitNew(stagedOutput,output);};}
                 request.ProgressDurationSeconds = durationSeconds > 0.0 ? durationSeconds : 0.0;
 
                 string encodeInput = input;
@@ -567,7 +575,7 @@ namespace FilmGrainStudioPreview
                 }
                 if (passMode == "VBR1")
                 {
-                    List<string> args = BuildEncodeArgs(encodeInput, grainInput, filter, output, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, autoFps, high10, mkv, deinterlace, 0, "", true, svp && !shareInterpolation, grainEnabled, state, info,filmBorder);
+                    List<string> args = BuildEncodeArgs(encodeInput, grainInput, filter, stagedOutput, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, autoFps, high10, mkv, deinterlace, 0, "", true, svp && !shareInterpolation, grainEnabled, state, info,filmBorder);
                     request.PixelGrainEncodeArguments = args;
                     // Even a single ordinary grain encode must have a stage: shared timeline
                     // binding at the shared request entry requires stages, never a bare command.
@@ -580,10 +588,10 @@ namespace FilmGrainStudioPreview
                     if (!TryResolveTempRoot(input, state, out tempRoot, out reason)) return false;
                     passlog = Path.Combine(tempRoot, (plateMode ? "__FGS_X264_" : fgsimMode ? "__FGS_X264_FGSIM_" : "__FGS_X264_PROC_") + Guid.NewGuid().ToString("N"));
                     AddPasslogTemps(temporaryFiles, passlog);
-                    stages.Add(MakeStage(ffmpeg, workingDirectory, BuildEncodeArgs(encodeInput, grainInput, filter, output, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, autoFps, high10, mkv, deinterlace, 1, passlog, false, svp && !shareInterpolation, grainEnabled, state, info,filmBorder), durationSeconds, stageOffset + 1, stageTotal, !grainEnabled ? "pass 1: analysis / 颗粒：关闭" : plateMode ? "pass 1: Grain Plate analysis" : fgsimMode ? "pass 1: FGSIM analysis" : "pass 1: Digital Grain analysis"));
+                    stages.Add(MakeStage(ffmpeg, workingDirectory, BuildEncodeArgs(encodeInput, grainInput, filter, stagedOutput, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, autoFps, high10, mkv, deinterlace, 1, passlog, false, svp && !shareInterpolation, grainEnabled, state, info,filmBorder), durationSeconds, stageOffset + 1, stageTotal, !grainEnabled ? "pass 1: analysis / 颗粒：关闭" : plateMode ? "pass 1: Grain Plate analysis" : fgsimMode ? "pass 1: FGSIM analysis" : "pass 1: Digital Grain analysis"));
                     if (passMode == "3PASS")
-                        stages.Add(MakeStage(ffmpeg, workingDirectory, BuildEncodeArgs(encodeInput, grainInput, filter, output, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, autoFps, high10, mkv, deinterlace, 3, passlog, false, svp && !shareInterpolation, grainEnabled, state, info,filmBorder), durationSeconds, stageOffset + 2, stageTotal, "pass 3: stats refinement"));
-                    stages.Add(MakeStage(ffmpeg, workingDirectory, BuildEncodeArgs(encodeInput, grainInput, filter, output, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, autoFps, high10, mkv, deinterlace, 2, passlog, true, svp && !shareInterpolation, grainEnabled, state, info,filmBorder), durationSeconds, stageTotal, stageTotal, !grainEnabled ? "pass 2: final encode / 颗粒：关闭" : plateMode ? "pass 2: Grain Plate final encode" : fgsimMode ? "pass 2: FGSIM final encode" : "pass 2: Digital Grain final encode"));
+                        stages.Add(MakeStage(ffmpeg, workingDirectory, BuildEncodeArgs(encodeInput, grainInput, filter, stagedOutput, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, autoFps, high10, mkv, deinterlace, 3, passlog, false, svp && !shareInterpolation, grainEnabled, state, info,filmBorder), durationSeconds, stageOffset + 2, stageTotal, "pass 3: stats refinement"));
+                    stages.Add(MakeStage(ffmpeg, workingDirectory, BuildEncodeArgs(encodeInput, grainInput, filter, stagedOutput, preset, highMotion, bitrate, max, buf, fps, duration, plateMode, autoFps, high10, mkv, deinterlace, 2, passlog, true, svp && !shareInterpolation, grainEnabled, state, info,filmBorder), durationSeconds, stageTotal, stageTotal, !grainEnabled ? "pass 2: final encode / 颗粒：关闭" : plateMode ? "pass 2: Grain Plate final encode" : fgsimMode ? "pass 2: FGSIM final encode" : "pass 2: Digital Grain final encode"));
                     request.DirectStages = stages;
                 }
 
@@ -760,7 +768,7 @@ namespace FilmGrainStudioPreview
 
         private static List<string> BuildEncodeArgs(string input, string grainInput, string filter, string output, string preset, bool highMotion, long bitrate, long max, long buf, string fps, string duration, bool plateMode, bool autoFps, bool high10, bool mkv, bool deinterlace, int passNumber, string passlog, bool finalOutput, bool svp, bool grainEnabled, IDictionary<string,string> audioState, MediaProbeInfo audioInfo, FilmBorderEncodingCore.Plan filmBorder=null)
         {
-            List<string> a = new List<string>{"-hide_banner","-stats","-progress","pipe:2","-stats_period","0.5","-y"};
+            List<string> a = new List<string>{"-hide_banner","-stats","-progress","pipe:2","-stats_period","0.5",finalOutput?"-n":"-y"};
             if (plateMode || filter.Contains("libplacebo=") || filter.Contains("fruc_vulkan=")) { a.Add("-init_hw_device"); a.Add(VulkanDevicePolicy.Spec("vk")); a.Add("-filter_hw_device"); a.Add("vk"); }
             else if (filter.Contains("bwdif_vulkan=")) { a.Add("-init_hw_device"); a.Add(VulkanDevicePolicy.Spec("deintvk")); a.Add("-filter_hw_device"); a.Add("deintvk"); }
             a.Add("-i"); a.Add(input);
@@ -1228,7 +1236,7 @@ namespace FilmGrainStudioPreview
                 return "["+encoder+" HDR] 设置源静态信息参数，缺失值不编造；一次原编码，无额外媒体文件。";
             });
             var prior=request.PostRunValidation;
-            request.PostRunValidation=delegate {string error=prior==null?null:prior();if(!string.IsNullOrEmpty(error))return error;proof.Verify(request.ToolPath,request.OutputFiles[0]);return null;};
+            request.PostRunValidation=delegate {string error=prior==null?null:prior();if(!string.IsNullOrEmpty(error))return error;proof.Verify(request.ToolPath,request.PreviewFinalStagingPath??request.OutputFiles[0]);return null;};
             request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"["+encoder+" HDR] 默认保留源HDR，不因硬解、源编码/位深/采样、帧率、画幅、缩放或静态metadata缺失而阻止。仅实际色彩冲突报错；不增加编码或整片中间文件。";
         }
         private static string Describe(Dictionary<string,long> values)

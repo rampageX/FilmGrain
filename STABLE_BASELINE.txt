@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.3.1
+v5.3.2
 Supersedes:
-v5.3.0
+v5.3.1
 
 GitHub Release asset:
-FilmGrain_Studio_v5.3.1_Stable.zip
+FilmGrain_Studio_v5.3.2_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.3.1_Source.zip
+FilmGrain_Studio_v5.3.2_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -76,3 +76,5 @@ v5.2.18: portable OpenSVPFlow accepted T600 SDR/PQ/HLG, CPU10/GPU16 and relocati
 
 RIFE physical candidate 092ae2e80271214185b03c337046a494c54e5781, CI 48967777395; RTX 4080 28 PASS / 1 N/A, UI 2/2 PASS. See dotnet/RifeWorker/P04F_ACCEPTANCE.md. SM75 deferred.
 TrueHDR v5.3.1: default MaxCLL=1000, MaxFALL=300 (preset, not measured); user confirmed HEVC Main10 HDR10 MediaInfo on 2026-12-12. Shared HEVC/AV1 command audit and legacy regression suite passed Windows CI 48981805946 at 7f657662cd4944527cb80e0a8fd51b1e17d657fc. No new AV1 physical output check claimed. RIFE worker and hardware qualification unchanged.
+
+v5.3.2 accepted A7K9 local source dc7278e9b01901241af9248357ca74851760ae10; user confirmed testing on 2026-12-13 and authorized release. Classic SHA256 419a4b208f01b9671741c9684510021974d3e9eb87db1fd9f12132f7402261d5; Compact SHA256 74550201f64454e65f35f8f098567d57b49e656c91e32d5a5e1eca3d25969162. Both compiled with Microsoft Framework 4.8 reference assemblies, API audit passed. Formal Windows CI rebuilds the accepted sources with release metadata.

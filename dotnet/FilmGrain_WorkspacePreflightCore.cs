@@ -37,6 +37,16 @@ namespace FilmGrainStudioPreview
             return Fit(directory, fileName.Substring(0, fileName.Length - extension.Length), extension);
         }
 
+        internal static void CommitNew(string staging, string output)
+        {
+            try { File.Move(staging, output); }
+            catch (IOException ex) {
+                if (File.Exists(output) || Directory.Exists(output))
+                    throw new IOException("Native output already exists: " + output, ex);
+                throw;
+            }
+        }
+
         internal static string Temporary(string directory, string prefix, string extension)
         {
             return Fit(directory, prefix + Guid.NewGuid().ToString("N"), extension);
@@ -71,7 +81,7 @@ namespace FilmGrainStudioPreview
             issue = null;
             if (inputs == null || tasks == null || inputs.Count != tasks.Count || confirm == null)
             { issue = new WorkspacePreflightIssue { Key = "error.temp_unavailable", Detail = "Workspace plan/input count mismatch." }; return false; }
-            var tempRequirements = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var peakRequirements = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             var outputRequirements = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             for (int index = 0; index < inputs.Count; index++)
             {
@@ -106,7 +116,7 @@ namespace FilmGrainStudioPreview
                     // Preview initially holds only a keyframe-clip stage. Its actual
                     // encoder plan is constructed later by ContinueAfterStages;
                     // until then do not assume a direct route and risk underbudget.
-                    if (plan.ContinueAfterStages != null && !task.NoReencode &&
+                    if (plan.ContinueAfterStages != null && !task.NoReencode && !RifeHevcCore.Selected(state) &&
                         string.Equals(mode, "AV1", StringComparison.OrdinalIgnoreCase) &&
                         Get(state, "FG_SVP_INTERPOLATE") == "1")
                     {
@@ -120,7 +130,7 @@ namespace FilmGrainStudioPreview
                         required += EstimateFrucWorkfileBytes(info, Get(state, "FG_INTERPOLATION_TARGET_FPS"), requestedSeconds + 2.0);
                     }
                     double previous;
-                    if (!tempRequirements.TryGetValue(tempRoot, out previous) || required > previous) tempRequirements[tempRoot] = required;
+                    string tempVolume=Path.GetPathRoot(Path.GetFullPath(tempRoot));
                     // Use the actual planned output path, rather than assuming that
                     // a queued file uses the current global output-directory setting.
                     // A few workflows (e.g. AV1 bake) register their final
@@ -134,8 +144,16 @@ namespace FilmGrainStudioPreview
                         outputRoot = Path.GetDirectoryName(output);
                         VerifyWritable(outputRoot);
                         double outputRequired = Math.Max(512.0 * 1024 * 1024, Math.Ceiling(fileSize * 1.2));
-                        outputRequirements.TryGetValue(outputRoot, out previous);
-                        outputRequirements[outputRoot] = previous + outputRequired;
+                        string volume=Path.GetPathRoot(Path.GetFullPath(outputRoot));
+                        outputRequirements.TryGetValue(volume, out previous);
+                        outputRequirements[volume] = previous + outputRequired;
+                    }
+                    outputRequirements.TryGetValue(tempVolume,out previous);
+                    double peak; peakRequirements.TryGetValue(tempVolume,out peak);
+                    peakRequirements[tempVolume]=Math.Max(peak,previous+required);
+                    foreach(var volume in outputRequirements) {
+                        peakRequirements.TryGetValue(volume.Key,out peak);
+                        peakRequirements[volume.Key]=Math.Max(peak,volume.Value);
                     }
                 }
                 catch (Exception ex)
@@ -145,16 +163,10 @@ namespace FilmGrainStudioPreview
                     return false;
                 }
             }
-            foreach (var pair in tempRequirements)
+            foreach (var pair in peakRequirements)
             {
                 WorkspaceSpaceWarning warning;
                 if (!CheckDrive(pair.Key, pair.Value, false, out warning, out issue)) return false;
-                if (warning != null && !confirm(warning)) return false;
-            }
-            foreach (var pair in outputRequirements)
-            {
-                WorkspaceSpaceWarning warning;
-                if (!CheckDrive(pair.Key, pair.Value, true, out warning, out issue)) return false;
                 if (warning != null && !confirm(warning)) return false;
             }
             return true;

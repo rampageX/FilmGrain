@@ -122,8 +122,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.3.1";
-        internal const string FileReleaseVersion = "5.3.1.0";
+        internal const string ReleaseVersion = "5.3.2";
+        internal const string FileReleaseVersion = "5.3.2.0";
 #if FGS_COMPACT
         internal const string BuildLabel = "Compact";
 #else
@@ -414,6 +414,8 @@ namespace FilmGrainStudioPreview
         private readonly Stopwatch queueClock = new Stopwatch();
         private string queueClockStatus = "";
         private bool preparingQueue;
+        private volatile bool cancelQueuePreparation;
+        private readonly Dictionary<string,string> rifePreparationHashes = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         private Label lblRunMetric;
         private ThemeListView log;
         private FullLogFileCore fullLog;
@@ -4247,17 +4249,20 @@ namespace FilmGrainStudioPreview
             encodingMonitor.SetQueueElapsed(text);
         }
 
-        private void StartBridgeExecution()
+        private async void StartBridgeExecution()
         {
             if (preparingQueue || bridgeTaskCoordinator == null || bridgeTaskCoordinator.IsActive) return;
             preparingQueue = true;
+            cancelQueuePreparation=false;
+            rifePreparationHashes.Clear();
             System.Threading.Interlocked.Exchange(ref fgb02RuntimeFailure, null);
             queueHistory = new QueueCompletionHistory(chkQueueHistory != null && chkQueueHistory.Checked, independentFiles);
             lock (queueClockSync) { queueClock.Restart(); queueClockStatus = ""; }
             UpdateQueueElapsedLabel();
-            try { StartBridgeExecutionCore(); }
+            try { await StartBridgeExecutionCore(); }
             finally {
                 preparingQueue = false;
+                rifePreparationHashes.Clear();
                 lock (queueClockSync) {
                     if (!bridgeTaskCoordinator.IsActive && queueClock.IsRunning) {
                         queueClock.Stop(); queueClockStatus = UiText("未启动", "Not started");
@@ -4267,7 +4272,7 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        private void StartBridgeExecutionCore()
+        private async System.Threading.Tasks.Task StartBridgeExecutionCore()
         {
             if (bridgeTaskCoordinator == null || bridgeTaskCoordinator.IsActive) return;
             ClearExistingOutputNotice();
@@ -4286,9 +4291,9 @@ namespace FilmGrainStudioPreview
                 FgsMessageBox.Show(this, UiText("颗粒列表正在加载；完成后请重试。", "Loading the grain catalog; retry when ready."));
                 return;
             }
-            if(PendingQueueInputs().Count==0){FgsMessageBox.Show(this,UiText("当前列表已全部完成；如需重新处理，请移除后重新添加文件。","All listed files are complete. Remove and re-add a file to process it again."),Text);return;}
+            if(PendingQueueInputs().Count==0){FgsMessageBox.Show(this,UiText("全部完成。双击文件可重做该项，点击重置可重做全部。已有输出不会被覆盖。","All items complete. Double-click a file to redo it, or Reset to redo all. Existing outputs will not be overwritten."),Text);return;}
             if(!QueueMediaReadyForStart())return;
-            if(independentFiles) {StartIndependentQueue();return;}
+            if(independentFiles) {await StartIndependentQueue();return;}
             if (!ValidateHardwareForSelectedCodec()) return;
 
             if (chkEncodePreview.Checked && !numPreviewDuration.ValidateInput()) return;
@@ -4333,13 +4338,16 @@ namespace FilmGrainStudioPreview
 
             if (inputs.Count > 1)
             {
-                StartSharedQueue(inputs, state, noReencode);
+                await StartSharedQueue(inputs, state, noReencode);
                 return;
             }
             BridgePreparedExecution prepared;
             MediaProbeInfo nativeInfo;mediaProbeCache.TryGetValue(inputs[0],out nativeInfo);
             string nativeReason;
-            if(!NativeExecutionPreparationCore.TryPrepare(appRoot,inputs[0],nativeInfo,state,hardwareCaps,noReencode,out prepared,out nativeReason))
+            var singlePlan=await PrepareQueueItem(inputs[0],nativeInfo,state,hardwareCaps,noReencode);
+            prepared=singlePlan.Item1;nativeReason=singlePlan.Item2;
+            if(cancelQueuePreparation){BridgeExecutionCore.CleanupTemporaryFiles(prepared==null?null:prepared.ExecutionRequest);return;}
+            if(prepared==null)
             {
                 ShowExistingOutputNotice(FindExistingOutputPath(nativeReason));
                 AppendTaskLog("[Native boundary] stopped: "+nativeReason+Environment.NewLine);
@@ -4420,7 +4428,7 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        private void StartSharedQueue(List<string> inputs, SortedDictionary<string, string> capturedState, bool noReencode, IDictionary<string,SortedDictionary<string,string>> fileStates = null)
+        private async System.Threading.Tasks.Task StartSharedQueue(List<string> inputs, SortedDictionary<string, string> capturedState, bool noReencode, IDictionary<string,SortedDictionary<string,string>> fileStates = null)
         {
             List<BridgeTaskRequest> tasks = new List<BridgeTaskRequest>();
             HashSet<string> outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -4446,7 +4454,10 @@ namespace FilmGrainStudioPreview
                     SortedDictionary<string,string> itemState = new SortedDictionary<string,string>(capturedState, StringComparer.OrdinalIgnoreCase);
                     if (noReencode) itemState["FG_MODE"] = "AV1";
                     string reason;
-                    if(!NativeExecutionPreparationCore.TryPrepare(appRoot,input,info,itemState,hardwareCaps==null?null:hardwareCaps.Clone(),noReencode,out prepared,out reason))
+                    var candidate=await PrepareQueueItem(input,info,itemState,hardwareCaps,noReencode);
+                    prepared=candidate.Item1;reason=candidate.Item2;
+                    if(cancelQueuePreparation)throw new OperationCanceledException("Queue preparation cancelled.");
+                    if(prepared==null)
                         throw new InvalidOperationException("Native queue preparation stopped: "+input+" : "+reason);
                     if (prepared.ExecutionRequest.OutputFiles != null)
                         foreach (string output in prepared.ExecutionRequest.OutputFiles)
@@ -4482,12 +4493,59 @@ namespace FilmGrainStudioPreview
                 ShowExistingOutputNotice(FindExistingOutputPath(ex.Message));
                 AppendTaskLog("[Queue] preparation/start failed: " + ex + Environment.NewLine);
                 if (lblRunStage != null) lblRunStage.Text = UiText("队列未启动", "Queue not started");
-                FgsMessageBox.Show(this, Fgb02FriendlyReason(ex.Message), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if(!cancelQueuePreparation) FgsMessageBox.Show(this, Fgb02FriendlyReason(ex.Message), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
+        // Only RIFE preparation does large pinned-file reads and synchronous external probes.
+        // Freeze its inputs before leaving the UI thread; disable editors, not the window itself.
+        private void SuspendPreparationControls(Control host, List<Control> suspended)
+        {
+            foreach(Control child in host.Controls) {
+                if(child==btnCancelTask)continue;
+                if(child.Contains(btnCancelTask)){SuspendPreparationControls(child,suspended);continue;}
+                if(child.Enabled){child.Enabled=false;suspended.Add(child);}
+            }
+        }
+        private async System.Threading.Tasks.Task<Tuple<BridgePreparedExecution,string>> PrepareQueueItem(string input,MediaProbeInfo info,IDictionary<string,string> state,HardwareCapabilitySnapshot caps,bool noReencode)
+        {
+            if(!RifeHevcCore.Selected(state)) {
+                BridgePreparedExecution result;string reason;
+                NativeExecutionPreparationCore.TryPrepare(appRoot,input,info,state,caps,noReencode,out result,out reason);
+                return Tuple.Create(result,reason);
+            }
+            var frozen=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+            var media=info==null?null:info.InterpolationPlanningView();
+            var hardware=caps==null?null:caps.Clone();
+            string root=appRoot;
+            var suspended=new List<Control>();
+            SuspendPreparationControls(this,suspended);
+            btnCancelTask.Enabled=true;
+            FormClosingEventHandler closing=delegate(object sender,FormClosingEventArgs e){cancelQueuePreparation=true;e.Cancel=true;};
+            FormClosing+=closing;
+            try {
+                return await System.Threading.Tasks.Task.Factory.StartNew(delegate {
+                    BridgePreparedExecution result=null;string reason="";
+                    RifeHevcCore.BeginPreparationHashScope(rifePreparationHashes,delegate{return cancelQueuePreparation;});
+                    try {
+                        if(!cancelQueuePreparation)
+                            NativeExecutionPreparationCore.TryPrepare(root,input,media,frozen,hardware,noReencode,out result,out reason);
+                        return Tuple.Create(result,reason);
+                    } finally {RifeHevcCore.EndPreparationHashScope();}
+                }, CancellationToken.None,System.Threading.Tasks.TaskCreationOptions.None,System.Threading.Tasks.TaskScheduler.Default);
+            } finally {
+                FormClosing-=closing;
+                foreach(var control in suspended)if(!control.IsDisposed)control.Enabled=true;
+                btnCancelTask.Enabled=false;
+            }
+        }
         private void CancelBridgeExecution()
         {
+            if(preparingQueue && (bridgeTaskCoordinator==null||!bridgeTaskCoordinator.IsActive)){
+                cancelQueuePreparation=true;
+                if(btnCancelTask!=null)btnCancelTask.Enabled=false;
+                return;
+            }
             if (bridgeTaskCoordinator == null || !bridgeTaskCoordinator.IsActive) return;
             bridgeTaskCoordinator.Cancel();
         }
@@ -4683,15 +4741,16 @@ namespace FilmGrainStudioPreview
             if(bridgeTaskCoordinator==null||bridgeTaskCoordinator.State!=BridgeTaskState.Running)return;
                     if (stage != null && stage.HasStage && lblRunStage != null)
                     {
-                        bool cpuAlert = stage.StageText.StartsWith(CpuRouteStageAlertCore.Marker, StringComparison.Ordinal);
+                        string queuePrefix, stageTitle = SplitQueueStage(stage.StageText, out queuePrefix);
+                        bool cpuAlert = stageTitle.StartsWith(CpuRouteStageAlertCore.Marker, StringComparison.Ordinal);
                         lblRunStage.ForeColor = cpuAlert ? Color.FromArgb(191, 99, 18) : SystemColors.ControlText;
                         string stagePrefix = UiText("阶段 ", "Stage ") + stage.StageCurrent.ToString(CultureInfo.InvariantCulture) + "/" + stage.StageTotal.ToString(CultureInfo.InvariantCulture);
-                        string alertText = cpuAlert ? stage.StageText.Substring(CpuRouteStageAlertCore.Marker.Length) : "";
+                        string alertText = cpuAlert ? stageTitle.Substring(CpuRouteStageAlertCore.Marker.Length) : "";
                         int alertEnd = alertText.IndexOf(" · ", StringComparison.Ordinal);
                         string alertReason = alertEnd < 0 ? alertText : alertText.Substring(0, alertEnd);
                         string alertStage = alertEnd < 0 ? "" : alertText.Substring(alertEnd + 3);
                         lblRunStage.Text = cpuAlert
-                            ? "⚠ CPU · " + alertReason + " · " + stagePrefix + (alertStage.Length == 0 ? "" : " · " + alertStage)
+                            ? queuePrefix + "⚠ CPU · " + alertReason + " · " + stagePrefix + (alertStage.Length == 0 ? "" : " · " + alertStage)
                             : (activeRunNativeBackend ? "Native .NET " + (string.IsNullOrWhiteSpace(activeRunCodecName) ? "" : activeRunCodecName + " · ") : "") +
                               stagePrefix + " · " + stage.StageText;
                         if(encodingMonitor!=null)encodingMonitor.SetStage(stage.StageText);
@@ -4817,6 +4876,15 @@ namespace FilmGrainStudioPreview
             timelineStageTitle=prefix+UiText("执行任务","Executing task");
             timelineStageRow=AddTimelineRow(timelineStageTitle,TimelineActive);
         }
+        private static string SplitQueueStage(string title,out string queue)
+        {
+            queue="";
+            if(title.StartsWith("[Queue ",StringComparison.Ordinal)){
+                int end=title.IndexOf("] ",StringComparison.Ordinal);
+                if(end>=0){queue=title.Substring(0,end+2);title=title.Substring(end+2);}
+            }
+            return title;
+        }
         private static string TimelineStageKey(BridgeProgressEventArgs e)
         {return e.StageCurrent.ToString(CultureInfo.InvariantCulture)+"/"+e.StageTotal.ToString(CultureInfo.InvariantCulture)+"|"+e.StageText;}
         private void RecordTimelineStage(BridgeProgressEventArgs stage)
@@ -4826,12 +4894,7 @@ namespace FilmGrainStudioPreview
             RemoveTimelineProgress();
             if(timelineStageRow!=null&&timelineStageRow.ListView==log)timelineStageRow.ForeColor=ColorMuted;
             timelineStageKey=key;
-            string title=stage.StageText;
-            string queue="";
-            if(title.StartsWith("[Queue ",StringComparison.Ordinal)){
-                int end=title.IndexOf("] ",StringComparison.Ordinal);
-                if(end>=0){queue=title.Substring(0,end+2);title=title.Substring(end+2);}
-            }
+            string queue, title=SplitQueueStage(stage.StageText,out queue);
             bool warning=title.StartsWith(CpuRouteStageAlertCore.Marker,StringComparison.Ordinal);
             if(warning)title="CPU · "+title.Substring(CpuRouteStageAlertCore.Marker.Length);
             if(title=="Post-run validation")title=UiText("输出校验","Output validation");
@@ -4948,7 +5011,7 @@ namespace FilmGrainStudioPreview
             string detailedRecord = history == null ? "" : history.Finish(queueElapsed, e.Result);
             string completion = (e.Result.Exception == null ? "" : "[runner] exception=" + e.Result.Exception.ToString() + Environment.NewLine) +
                 "[runner] exit_code=" + e.Result.ExitCode.ToString(CultureInfo.InvariantCulture) + " cancelled=" + (e.Result.Cancelled ? "1" : "0") + Environment.NewLine +
-                "[Task] " + UiText("末项耗时：", "Last item elapsed: ") + FormatTaskElapsed(e.Result.TotalElapsed) + Environment.NewLine +
+                "[Task] " + UiText("末项耗时：", "Last item elapsed: ") + FormatTaskElapsed(e.LastItemElapsed??e.Result.TotalElapsed) + Environment.NewLine +
                 "[Queue] " + UiText("全队列总耗时：", "Total queue elapsed: ") + FormatTaskElapsed(queueElapsed) + Environment.NewLine +
                 "============================================================" + Environment.NewLine;
             FullLogFileCore completedLog = taskLog;
@@ -5865,12 +5928,12 @@ namespace FilmGrainStudioPreview
             WorkshopTemporaryTables.RemoveUnreferenced(retained);
         }
 
-        private void ClearCompletedWorkshopTable(string input)
+        private void ClearCompletedWorkshopTable(string input, string consumedTable)
         {
             FileEditorSettings editor;
             if (!fileSettings.TryGetValue(input, out editor)) return;
             string table = editor.Fields["selectedAv1GrainTable"] as string;
-            if (!WorkshopTemporaryTables.IsTemporary(table)) return;
+            if (!WorkshopTemporaryTables.IsTemporary(table) || !string.Equals(table, consumedTable, StringComparison.OrdinalIgnoreCase)) return;
             editor.Fields["selectedAv1GrainTable"] = "";
             if (string.Equals(input, editingFile, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(selectedAv1GrainTable, table, StringComparison.OrdinalIgnoreCase))
