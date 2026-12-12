@@ -524,11 +524,15 @@ namespace FilmGrainStudioPreview
                 DeletePreviewSpool();
                 if(!string.IsNullOrEmpty(request.RifeOwnedWorkDirectory))
                 {
-                    foreach(string name in new[]{"Decode.log","EncodedRemux.log","Launcher.log","Stage.log","Metrics.txt"})
+                    var rifeReports=new List<string>{request.RifeOwnedWorkDirectory};
+                    try {if(Directory.Exists(request.RifeOwnedWorkDirectory))rifeReports.AddRange(Directory.GetDirectories(request.RifeOwnedWorkDirectory,"ipc-*"));}
+                    catch(Exception ex){RaiseLog(BridgeLogStream.System,"[RIFE diagnostic] "+ex.Message);}
+                    foreach(string report in rifeReports)
+                    foreach(string name in new[]{"Decode.log","EncodedRemux.log","Launcher.log","Stage.log","Metrics.txt","GPU.log"})
                     {
                         try
                         {
-                            string path=Path.Combine(request.RifeOwnedWorkDirectory,name);
+                            string path=Path.Combine(report,name);
                             if(!File.Exists(path))continue;
                             using(var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
                             {

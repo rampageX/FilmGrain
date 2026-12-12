@@ -206,6 +206,7 @@ namespace FilmGrainStudioPreview
 
     internal sealed class MediaProbeInfo
     {
+        internal MediaProbeInfo InterpolationPlanningView() { return (MediaProbeInfo)MemberwiseClone(); }
         internal MediaProbeIdentity Identity;
         public string PathValue = "";
         public string FormatName = "";

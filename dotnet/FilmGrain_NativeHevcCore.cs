@@ -175,6 +175,7 @@ namespace FilmGrainStudioPreview
             }
 
             else if (autoFps && !TryResolveAutoFps(fps, out fps, out fpsFilter, out fpsSuffix)) { reason = "invalid automatic FPS"; return false; }
+            if(RifeFilteredCore.Planning(state))fpsSuffix=Get(state,RifeFilteredCore.PlanKey);
 
             string deinterlaceFilter = deinterlace ? SharedHdrPreprocessCore.DeinterlaceFilter(Get(state,"FG_DEINT_METHOD"),info) : "";
 
@@ -3297,6 +3298,350 @@ vec4 hook() {
 
 namespace FilmGrainStudioPreview
 {
+    // The filtered route reuses the ordinary encode graph with a virtual
+    // post-interpolation media view (cadence/field/color only). The actual
+    // source remains the sole video input. At execution splice the qualified
+    // GPU bridge ahead of that graph, never run a lossless video workfile or
+    // a second encoder. Direct RIFE remains unchanged for the simple route.
+    internal static class RifeFilteredCore
+    {
+        internal const string PlanKey="FG_RIFE_GRAPH_SUFFIX";
+        static string Get(IDictionary<string,string> s,string k){string v;return s!=null&&s.TryGetValue(k,out v)?(v??""):"";}
+        internal static bool Planning(IDictionary<string,string> s){return Get(s,PlanKey).Length!=0;}
+        internal static bool ToSdr(MediaProbeInfo m,IDictionary<string,string> s)
+        {
+            if(m==null||!m.IsHdr)return false;
+            string policy=Get(s,"FG_HDR_POLICY");
+            return policy!="PRESERVE"&&(policy=="SDR"||Get(s,"FG_MODE")=="H264"||SharedGrainCore.Engine(s)=="FGSIM");
+        }
+        internal static bool Required(MediaProbeInfo m,IDictionary<string,string> s)
+        {
+            if(m==null)return false;
+            bool pixel=SharedGrainCore.IsEnabled(s)&&!(Get(s,"FG_MODE")=="AV1"&&SharedGrainCore.Engine(s)=="NATIVE");
+            return m.IsInterlaced||ToSdr(m,s)||pixel||PreprocessingCore.Enabled(s)||ResizeCore.Enabled(s)||
+                Get(s,"FG_CINEMATIC_FRAME")=="1"||Get(s,CinematicFrameCore.CinematicBarsEnvironment)=="1"||
+                (Get(s,"FG_FILM_BORDER_MODE")!=""&&Get(s,"FG_FILM_BORDER_MODE")!="OFF")||Get(s,"FG_SUBTITLE")=="1"||
+                Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||Get(s,"FG_LUT_PATH")!="";
+        }
+        internal static string Admission(MediaProbeInfo info,IDictionary<string,string> s,HardwareCapabilitySnapshot caps,bool copy)
+        {
+            string codec=Get(s,"FG_MODE");
+            if(copy||(codec!="HEVC"&&codec!="H264"&&codec!="AV1"))return "RIFE filtered route requires one hardware video encode.";
+            if(info==null||!info.HasVideo||info.Width<2||info.Height<2||info.Width>16384||info.Height>16384||((info.Width|info.Height)&1)!=0)
+                return "RIFE GPU bridge requires even valid frame geometry.";
+            if(info.PixelFormat!="yuv420p"&&info.PixelFormat!="yuvj420p"&&info.PixelFormat!="yuv420p10le")
+                return "RIFE GPU bridge currently supports native 8/10-bit 4:2:0 CUDA frames.";
+            if(info.IsInterlaced&&Get(s,"FG_DEINTERLACE")!="AUTO")return "RIFE needs progressive pictures; enable the selected deinterlacer.";
+            if(Get(s,"FG_ENCODE_PREVIEW")=="1")return "RIFE preview orchestration is P04-E.";
+            if(info.IsHdr&&codec=="H264"&&!ToSdr(info,s))return "H.264 8-bit cannot preserve HDR.";
+            if(caps==null||!caps.Ready||!(codec=="HEVC"?caps.HevcAvailable:codec=="H264"?caps.H264Available:caps.Av1Available))return "Requested hardware encoder unavailable.";
+            if((Get(s,"FG_RIFE_BACKEND")!=""&&Get(s,"FG_RIFE_BACKEND")!="TensorRT")||
+               (Get(s,"FG_RIFE_OUTPUT_MODE")!=""&&Get(s,"FG_RIFE_OUTPUT_MODE")!="GpuInput"))return "RIFE graph requires TensorRT; no experimental fallback.";
+            try{RifeSignalCore.Resolve(info);}catch(Exception ex){return ex.Message;}
+            InterpolationFrameRate target;string error;
+            if(!InterpolationFrameRateCore.TryParse(Get(s,"FG_INTERPOLATION_TARGET_FPS"),info.AvgFrameRate,out target,out error))return error;
+            if(target.Fps<=0||target.Fps>240)return "Invalid RIFE target FPS.";
+            double source=BitrateRecommendationCore.ParseMediaFps(info)*(info.IsInterlaced?2:1);
+            if(source>0&&target.Fps<=source)return "RIFE target FPS must exceed the progressive/field-rate source.";
+            if(Get(s,"FG_CONTAINER")!="MKV"&&Get(s,"FG_CONTAINER")!="MP4")return "RIFE requires MKV/MP4.";
+            return "";
+        }
+        static readonly object supportLock=new object();
+        static readonly HashSet<string> support=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static void RequireCandidate(string ff)
+        {
+            var f=new FileInfo(ff);if(!f.Exists)throw new FileNotFoundException("RIFE FFmpeg candidate missing",ff);
+            string key=f.FullName+"|"+f.Length+"|"+f.LastWriteTimeUtc.Ticks;
+            lock(supportLock){
+                if(support.Contains(key))return;
+                string output,error;
+                if(!SharedFrucCore.Run(ff,"-hide_banner -h filter=rife_gpu",10000,out output,out error)||!output.Contains("Filter rife_gpu"))
+                    throw new InvalidDataException("Configured RIFE FFmpeg lacks the independent rife_gpu filter: "+error+" / "+output);
+                support.Add(key);
+            }
+        }
+        static string Tags(RifeSignalCore s)
+        {return "setparams=range="+(s.Full?"full":"limited")+":color_primaries="+s.Primaries+":color_trc="+s.Transfer+":colorspace="+s.Matrix;}
+        static string FieldToken(string method,MediaProbeInfo info)
+        {
+            string filter=SharedHdrPreprocessCore.DeinterlaceFilter(method,info);
+            if(method=="W3FDIF")return filter.TrimEnd(',');
+            int start=filter.IndexOf(method=="BWDIF_CUDA"?"bwdif_cuda=":"bwdif_vulkan=",StringComparison.Ordinal);
+            int end=filter.IndexOf(",hwdownload",StringComparison.Ordinal);
+            if(start<0||end<=start)throw new InvalidDataException("Existing GPU field filter boundary changed.");
+            return filter.Substring(start,end-start)+",setfield=prog";
+        }
+        // Prefix always finishes in Vulkan NV12/P010; GPU bob and GPU HDR
+        // mapping never round-trip through host memory. W3FDIF/CPU curves
+        // explicitly retain their selected existing software algorithms.
+        internal static string InputPrefix(MediaProbeInfo info,IDictionary<string,string> s,string target,string ff,out string format,out bool cpu)
+        {
+            var signal=RifeSignalCore.Resolve(info);
+            string sourceFmt=info.PixelFormat=="yuv420p10le"?"p010le":"nv12";
+            bool deint=info.IsInterlaced,hdrSdr=ToSdr(info,s);string method=Get(s,"FG_DEINT_METHOD");
+            bool gpuBob=deint&&(method=="BWDIF_CUDA"||method=="BWDIF_VULKAN");
+            format=gpuBob||hdrSdr?"p010le":sourceFmt;
+            // scale_cuda is also the hardware-input guard: a software
+            // decoder fallback cannot feed this filter.
+            var a=new List<string>{"scale_cuda=format="+(gpuBob||hdrSdr?"p010le":sourceFmt),Tags(signal)};
+            string domain="cuda";cpu=false;
+            if(deint)
+            {
+                if(method=="BWDIF_CUDA")a.Add(FieldToken(method,info));
+                else if(method=="BWDIF_VULKAN"){a.Add("hwupload");domain="vulkan";a.Add(FieldToken(method,info));}
+                else if(method=="W3FDIF")
+                {
+                    a.Add("hwdownload");a.Add("format="+(hdrSdr?"p010le":sourceFmt));domain="cpu";cpu=true;a.Add(FieldToken(method,info));
+                }
+                else throw new InvalidDataException("Unsupported selected deinterlacer.");
+            }
+            if(hdrSdr)
+            {
+                string curve=HdrToneSettings.Normalize(Get(s,"FG_TONEMAP_ALGO")),settings=Get(s,"FG_TONEMAP_OPTIONS");
+                bool gpu=curve=="hable"||HdrToneSettings.RequiresVulkan(curve);
+                var tone=SharedHdrPreprocessCore.BuildTunedToSdr(info.PathValue,"unused-rife.mkv",info,curve,false,"",settings);
+                if(gpu&&!HdrToneSettings.RequiresVulkan(curve))tone=SharedHdrPreprocessCore.BuildTunedGpuArguments(tone,settings,curve);
+                int at=tone.IndexOf("-vf");if(at<0)throw new InvalidDataException("HDR tone-map filter missing.");
+                string graph=tone[at+1];
+                if(gpu)
+                {
+                    if(HdrToneSettings.RequiresVulkan(curve)&&graph.Contains(":tonemapping_"))
+                    {
+                        string help,error;
+                        if(!SharedFrucCore.Run(ff,"-hide_banner -h filter=libplacebo",5000,out help,out error))throw new InvalidDataException(error);
+                        graph=SharedHdrPreprocessCore.ResolveCurveParameters(graph,help);
+                    }
+                    const string head="format=p010le,hwupload,libplacebo=",tail=",hwdownload,format=p010le,";
+                    int start=graph.IndexOf(head,StringComparison.Ordinal),end=graph.IndexOf(tail,StringComparison.Ordinal);
+                    if(start<0||end<start)throw new InvalidDataException("Existing Vulkan tone-map layout changed.");
+                    if(domain=="cpu")a.Add("format=p010le");
+                    if(domain!="vulkan")a.Add("hwupload");
+                    a.Add("libplacebo="+graph.Substring(start+head.Length,end-start-head.Length));
+                    a.Add(graph.Substring(end+tail.Length));domain="vulkan";
+                }
+                else
+                {
+                    if(domain!="cpu"){a.Add("hwdownload");a.Add("format=p010le");}
+                    a.Add(graph);domain="cpu";cpu=true;
+                }
+            }
+            if(domain=="cpu")a.Add("format="+format);
+            if(domain!="vulkan")a.Add("hwupload");
+            a.Add("rife_gpu=fps="+target);
+            return string.Join(",",a.ToArray());
+        }
+        // Keep metadata-only filters in hardware and remove a matching
+        // upload boundary. For software picture filters, the existing graph
+        // receives the same semiplanar samples in-process, never a CPU pipe.
+        static string AdaptTail(string tail,string fmt,out bool host)
+        {
+            host=false;
+            var m=System.Text.RegularExpressions.Regex.Match(tail,@"^(?:(?:setparams|setpts|settb|setfield)=[^,;\[]+,)*(?:format=(?:pix_fmts=)?"+fmt+@",)?hwupload(?=,|\[)");
+            if(m.Success)
+            {
+                string metadata=m.Value.Substring(0,m.Value.Length-"hwupload".Length).Replace("format="+fmt+",","").Replace("format=pix_fmts="+fmt+",","");
+                string rest=tail.Substring(m.Length);
+                if(rest.StartsWith(",",StringComparison.Ordinal))rest=rest.Substring(1);
+                if(rest.StartsWith("[",StringComparison.Ordinal))return metadata+"null"+rest;
+                return metadata+rest;
+            }
+            host=true;return "hwdownload,format="+fmt+","+tail;
+        }
+        static bool SimpleTail(string tail)
+        {
+            if(!tail.EndsWith("[vout]",StringComparison.Ordinal))return false;
+            string body=tail.Substring(0,tail.Length-6).TrimEnd(',');
+            foreach(string token in body.Split(','))
+                if(token!="null"&&!token.StartsWith("format=",StringComparison.Ordinal)&&
+                    !token.StartsWith("setparams=",StringComparison.Ordinal)&&!token.StartsWith("setpts=",StringComparison.Ordinal)&&
+                    !token.StartsWith("settb=",StringComparison.Ordinal))return false;
+            return true;
+        }
+        internal static List<string> SpliceGraph(IList<string> command,string input,string prefix,string format,string target,string codec,out bool hostTail)
+        {
+            var a=new List<string>(command);
+            int graph=a.IndexOf("-filter_complex"),first=a.IndexOf("-i");
+            if(first<0||first+1>=a.Count||a[first+1]!=input||graph<0||graph+1>=a.Count)throw new InvalidDataException("Existing FGS graph/source changed.");
+            string original=a[graph+1];
+            const string marker="[0:v:0]";
+            var parts=original.Split(new[]{marker},StringSplitOptions.None);
+            if(parts.Length<2)throw new InvalidDataException("FGS graph does not have a source picture boundary.");
+            hostTail=false;bool finalCuda=false;
+            if(parts.Length==2&&parts[0]==""&&SimpleTail(parts[1]))
+            {
+                string body=parts[1].Substring(0,parts[1].Length-6);
+                var filters=new List<string>();
+                foreach(string f in body.Split(','))if(f.Length>0&&f!="null"&&!f.StartsWith("format=",StringComparison.Ordinal))filters.Add(f);
+                filters.Add("hwupload=derive_device=cuda");filters.Add("scale_cuda=format="+(codec=="H264"?"nv12":"p010le"));
+                a[graph+1]=marker+prefix+","+string.Join(",",filters.ToArray())+"[vout]";finalCuda=true;
+            }
+            else
+            {
+                var builder=new StringBuilder(marker+prefix);
+                int count=parts.Length-1;if(count>1)builder.Append(",split="+count.ToString(CultureInfo.InvariantCulture));
+                for(int i=0;i<count;i++)builder.Append("[fgsrife"+i+"]");
+                builder.Append(";").Append(parts[0]);
+                for(int i=1;i<parts.Length;i++)
+                {
+                    bool host;string tail=AdaptTail(parts[i],format,out host);hostTail|=host;
+                    builder.Append("[fgsrife"+(i-1)+"]").Append(tail);
+                }
+                a[graph+1]=builder.ToString();
+            }
+            // Preserve the original negotiated graph, except for its source
+            // hardware contract and exact interpolated output clock.
+            for(int i=graph+2;i<a.Count-1;i++)
+            {
+                if(a[i]=="-r"||a[i]=="-fps_mode"||a[i]=="-fps_mode:v"||a[i]=="-enc_time_base"||a[i]=="-enc_time_base:v"||
+                   (finalCuda&&a[i]=="-pix_fmt")){a.RemoveRange(i,2);i--;}
+            }
+            string[] fps=target.Split('/');string clock=(fps.Length==2?fps[1]:"1")+"/"+fps[0];
+            int end=a.LastIndexOf("-f");if(end<graph)end=a.Count-1;
+            a.InsertRange(end,new[]{"-fps_mode:v","passthrough","-enc_time_base:v",clock});
+            bool vk=false;first=a.IndexOf("-i");
+            for(int i=0;i<first;i++)
+            {
+                if(a[i]=="-init_hw_device"&&i+1<first&&a[i+1].StartsWith("vulkan=vk:",StringComparison.Ordinal))
+                {
+                    if(vk)throw new InvalidDataException("Multiple Vulkan filter contexts.");
+                    vk=true;if(!a[i+1].Contains("disable_multiplane="))a[i+1]+=",disable_multiplane=1";
+                    if(!a[i+1].Contains("disable_host_image_copy="))a[i+1]+=",disable_host_image_copy=1";
+                }
+                else if(a[i]=="-filter_hw_device"||a[i]=="-hwaccel"||a[i]=="-hwaccel_output_format"||a[i]=="-hwaccel_device")
+                {a.RemoveRange(i,2);first-=2;i--;}
+            }
+            if(!vk){a.InsertRange(first,new[]{"-init_hw_device",VulkanDevicePolicy.Spec("vk")+G04cLutCore.DirectDeviceFlags});first+=2;}
+            a.InsertRange(first,new[]{"-filter_hw_device","vk","-hwaccel","cuda","-hwaccel_output_format","cuda"});
+            return a;
+        }
+        internal static string MetricsPath(string work)
+        {
+            string direct=Path.Combine(work,"Metrics.txt");if(File.Exists(direct))return direct;
+            string[] dirs=Directory.GetDirectories(work,"ipc-*");if(dirs.Length!=1)throw new InvalidDataException("RIFE GPU graph expected one supervised worker.");
+            return Path.Combine(dirs[0],"Metrics.txt");
+        }
+        static void ValidateWorker(string work)
+        {
+            var values=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(string line in File.ReadAllLines(MetricsPath(work))){int i=line.IndexOf('=');if(i>0)values[line.Substring(0,i)]=line.Substring(i+1);}
+            long n;
+            if(Get(values,"output_mode")!="GpuIpc"||Get(values,"fullres_host_pixel_bytes")!="0"||
+               !Get(values,"backend").StartsWith("TensorRT on ",StringComparison.Ordinal)||Get(values,"model")!="rife-v4.6"||
+               !long.TryParse(Get(values,"output_frames"),out n)||n<=0)
+                throw new InvalidDataException("RIFE GPU graph worker residency/frame proof missing.");
+        }
+        internal static bool TryPrepare(string root,string input,MediaProbeInfo info,IDictionary<string,string> s,HardwareCapabilitySnapshot caps,out BridgePreparedExecution prepared,out string reason)
+        {
+            prepared=null;reason=Admission(info,s,caps,false);if(reason.Length!=0)return false;
+            BridgePreparedExecution tail=null;
+            try
+            {
+                InterpolationFrameRate dst;
+                if(!InterpolationFrameRateCore.TryParse(Get(s,"FG_INTERPOLATION_TARGET_FPS"),info.AvgFrameRate,out dst,out reason))return false;
+                string codec=Get(s,"FG_MODE");bool av1=codec=="AV1",hdrSdr=ToSdr(info,s),workshop=av1&&WorkshopTaskTable.Selected(s);
+                var cfg=new FgsConfig(root,null);cfg.Load();
+                string normal=Path.GetFullPath(Path.Combine(cfg.Get("FFMPEG_DIR"),"ffmpeg.exe")),probe=Path.Combine(Path.GetDirectoryName(normal),"ffprobe.exe");
+                string ff=Get(s,"FG_RIFE_FFMPEG");ff=Path.GetFullPath(ff.Length==0?normal:ff);RequireCandidate(ff);
+                string runtime=Get(s,"FG_RIFE_WORKER_DIR");runtime=Path.GetFullPath(runtime.Length==0?Path.Combine(root,"_RifeWorker"):runtime);
+                string trt=Get(s,"FG_RIFE_TRT_DIR");if(trt.Length==0)throw new InvalidDataException("Explicit TensorRT runtime required.");trt=Path.GetFullPath(trt);
+                string models=Path.Combine(runtime,"models"),bridge=Path.Combine(runtime,"FGS_RifeGpuBridge.dll");
+                foreach(string p in new[]{bridge,Path.Combine(runtime,"FGS_RifeSupervisor.exe"),Path.Combine(runtime,"AIVideoFrameGeneration.Capture.exe"),Path.Combine(runtime,"AIVideoFrameGeneration.Capture.dll")})
+                    if(!File.Exists(p))throw new FileNotFoundException("RIFE GPU bridge dependency missing",p);
+                RifeHevcCore.RequireSha(Path.Combine(runtime,"InterpolatIt.Core.dll"),"7bad7065cb24daed6938c002b21826125260cfaf31b8886ceb88d702a5c0f429");
+                RifeHevcCore.RequireSha(Path.Combine(models,"rife-v4.6-flow-fp16.onnx"),"bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9");
+                RifeHevcCore.RequireSha(Path.Combine(trt,"nvinfer_10.dll"),"19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80");
+                RifeHevcCore.RequireSha(Path.Combine(trt,"nvonnxparser_10.dll"),"702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8");
+                string fmt;bool cpu;string prefix=InputPrefix(info,s,dst.Rational,ff,out fmt,out cpu);
+                var view=info.InterpolationPlanningView();view.AvgFrameRate=dst.Rational;view.FieldOrder="progressive";view.ContainerFieldOrder="progressive";
+                view.PixelFormat=fmt=="p010le"?"yuv420p10le":"yuv420p";
+                if(hdrSdr){view.ColorRange="tv";view.ColorSpace=view.ColorTransfer=view.ColorPrimaries="bt709";}
+                var plan=new Dictionary<string,string>(s,StringComparer.OrdinalIgnoreCase);
+                plan["FG_SVP_INTERPOLATE"]="0";plan["FG_INTERPOLATION_ENGINE"]="";plan["FG_FPS_MODE"]="SOURCE";plan["FG_DEINTERLACE"]="OFF";
+                plan["FG_GPU_DECODE"]="0";plan.Remove("FG_HWD_PLAN");plan.Remove("FG_HWD_BACKEND");plan.Remove("FG_HWD_SOURCE");
+                plan[PlanKey]="_RIFE"+dst.Label+"p"+(info.IsInterlaced?"_DI_"+Get(s,"FG_DEINT_METHOD"):"")+(hdrSdr?"_SDR_"+HdrToneSettings.DisplayName(HdrToneSettings.Normalize(Get(s,"FG_TONEMAP_ALGO"))):"");
+                if(workshop)plan["FG_AV1_GRAIN_STRENGTH"]="100";
+                bool ok=av1?NativeAv1Core.TryPrepare(root,input,view,plan,caps,out tail,out reason):NativeHevcCore.TryPrepare(root,input,view,plan,caps,out tail,out reason);
+                if(!ok)return false;
+                var req=tail.ExecutionRequest;
+                BridgeExecutionStage enc=null;
+                foreach(var stage in req.DirectStages)
+                {
+                    var args=stage.OriginalArguments??HardwareDecodeCore.SplitArguments(stage.DirectArguments);
+                    int at=args.IndexOf("-c:v");
+                    if(at>=0&&at+1<args.Count&&args[at+1]==(av1?"av1_nvenc":codec=="H264"?"h264_nvenc":"hevc_nvenc"))
+                    {if(enc!=null)throw new InvalidDataException("Multiple video encoders in RIFE graph.");enc=stage;}
+                    else if(args.Contains("-c:v")&&at>=0&&args[at+1]!="copy")throw new InvalidDataException("RIFE graph cannot use a separate video preprocess encode.");
+                }
+                if(enc==null||req.DirectStages[0]!=enc||!string.IsNullOrEmpty(enc.PipeProducerPath))throw new InvalidDataException("RIFE graph requires existing single-stage picture encoder.");
+                string raw=enc.OriginalArguments[enc.OriginalArguments.Count-1];
+                if(!av1)SharedOrdinaryTimelineCore.Attach(enc,probe,input);
+                string work=Path.Combine(Path.GetDirectoryName(req.OutputFiles[0]),"__FGS_RIFE_WORK_"+Guid.NewGuid().ToString("N"));
+                if(new DriveInfo(Path.GetPathRoot(work)).DriveType!=DriveType.Fixed||Path.GetPathRoot(work).Equals(@"Z:\",StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("RIFE graph work requires a fixed physical disk.");
+                req.Environment["FGS_RIFE_GPU_BRIDGE"]=bridge;req.Environment["AFG_GPU_IPC_RUNTIME"]=runtime;req.Environment["AFG_OUTPUT"]=work;
+                req.Environment["AFG_BACKEND"]="TensorRT";req.Environment["AFG_MODEL"]="rife-v4.6";req.Environment["AFG_MODELS"]=models;req.Environment["AFG_TRT"]=trt;
+                req.Environment["AFG_FLOW_W"]="832";req.Environment["AFG_FLOW_H"]="448";req.Environment["AFG_CUT"]="1";
+                req.Environment["AFG_STARTUP_PROBE"]="0";req.Environment["AFG_GPU_IPC_PIPE"]="";req.Environment["AFG_OUTPUT_MODE"]="GpuIpc";
+                enc.ToolPath=ff;req.SkipPreviewSpool=true;
+                var prior=enc.BeforeRunPreparation;
+                enc.BeforeRunPreparation=delegate{
+                    string notice=prior==null?"":prior();
+                    if(Directory.Exists(work)||File.Exists(req.OutputFiles[0]))throw new IOException("RIFE graph work/output collision.");
+                    Directory.CreateDirectory(work);req.RifeOwnedWorkDirectory=work;
+                    bool host;var args=SpliceGraph(HardwareDecodeCore.SplitArguments(enc.DirectArguments),input,prefix,fmt,dst.Rational,codec,out host);
+                    enc.DirectArguments=SharedFrucCore.JoinArguments(args);
+                    return notice+"\n[RIFE GPU graph] "+(cpu||host?"selected existing software filter boundary inside FFmpeg (no pixel IPC)":"GPU-resident prefix and tail")+"; "+work;
+                };
+                RifeHdrMetadata hdr=null;
+                if(info.IsHdr&&!hdrSdr)
+                {
+                    if(info.VideoCodec!="hevc"&&info.VideoCodec!="av1")throw new InvalidDataException("RIFE HDR static prefix supports HEVC/AV1 source.");
+                    hdr=RifeHdrMetadata.Read(SvtHdr10Core.Trace(normal,input),info.VideoCodec=="av1");
+                    string side,error;if(!SharedFrucCore.Run(probe,SharedFrucCore.JoinArguments(new[]{"-v","error","-select_streams","v:0","-show_entries","stream_side_data","-of","json",input}),15000,out side,out error))throw new InvalidDataException(error);
+                    hdr.MergeContainer(side);
+                }
+                if(av1)
+                {
+                    var mux=req.DirectStages[req.DirectStages.Count-1];
+                    var muxOriginal=HardwareDecodeCore.SplitArguments(mux.DirectArguments);
+                    int m=muxOriginal.IndexOf("-i");if(m<0)throw new InvalidDataException("AV1 mux boundary missing.");
+                    string coded=muxOriginal[m+1];
+                    if(workshop)
+                    {
+                        BridgeExecutionStage apply=null;
+                        foreach(var stage in req.DirectStages)if(stage.StageText.StartsWith("AV1 Film Grain metadata",StringComparison.Ordinal)){apply=stage;break;}
+                        if(apply==null)throw new InvalidDataException("RIFE Workshop metadata stage missing.");
+                        var args=HardwareDecodeCore.SplitArguments(apply.DirectArguments);
+                        WorkshopTaskTable.AttachRife(apply,args,normal,Get(s,"FG_AV1_GRAIN_TABLE"),raw,coded,work,info,checked((int)dst.Numerator),checked((int)dst.Denominator),Av1GrainStrengthCore.Read(s),mux);
+                    }
+                    else if(coded!=raw)WorkshopTaskTable.AttachRifeClockVerification(mux,raw,coded,work,checked((int)dst.Numerator),checked((int)dst.Denominator));
+                    var oldMux=mux.BeforeRunPreparation;
+                    mux.BeforeRunPreparation=delegate{
+                        ValidateWorker(work);string notice=oldMux==null?"":oldMux();
+                        if(hdr!=null&&hdr.Present)
+                        {
+                            var a=HardwareDecodeCore.SplitArguments(mux.DirectArguments);
+                            int index=a.IndexOf("-i");if(index<0||a[index+1]!=coded)throw new InvalidDataException("RIFE HDR IVF mux input changed.");
+                            a[index+1]="pipe:0";mux.DirectArguments=SharedFrucCore.JoinArguments(a);mux.PipeProducerPath=typeof(Program).Assembly.Location;
+                            mux.PipeProducerArguments=SharedFrucCore.JoinArguments(new[]{"--av1-hdr-ivf-stream",coded,hdr.Av1Config()});
+                        }
+                        return notice;
+                    };
+                }
+                var validation=req.PostRunValidation;
+                req.PostRunValidation=delegate{
+                    ValidateWorker(work);
+                    string error=validation==null?"":validation();if(!string.IsNullOrEmpty(error))return error;
+                    if(hdr!=null)hdr.Verify(SvtHdr10Core.Trace(normal,req.PreviewFinalStagingPath??req.OutputFiles[0]),av1);
+                    return "";
+                };
+                req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode.";
+                prepared=tail;return true;
+            }
+            catch(Exception ex){if(tail!=null)BridgeExecutionCore.CleanupTemporaryFiles(tail.ExecutionRequest);reason="RIFE filtered graph: "+ex.Message;return false;}
+        }
+    }
+
     // H.273 non-constant luminance color matrices. Keep transfer-encoded RGB
     // for the accepted RIFE model; no implicit conversion to BT.709 or linear light.
     internal sealed class RifeSignalCore
@@ -3706,7 +4051,7 @@ namespace FilmGrainStudioPreview
             }
             catch(Exception ex){reason="RIFE P04-B: "+ex.Message;return false;}
         }
-        private static void RequireSha(string path,string expected)
+        internal static void RequireSha(string path,string expected)
         {
             using(var sha=System.Security.Cryptography.SHA256.Create())
             using(var stream=File.OpenRead(path))
@@ -3749,7 +4094,7 @@ namespace FilmGrainStudioPreview
         internal static long OutputFrameCount(string work)
         {
             long frames=0;int count=0;
-            foreach(string line in File.ReadAllLines(Path.Combine(work,"Metrics.txt")))
+            foreach(string line in File.ReadAllLines(RifeFilteredCore.MetricsPath(work)))
                 if(line.StartsWith("output_frames=",StringComparison.Ordinal))
                 {if(!long.TryParse(line.Substring(14),NumberStyles.None,CultureInfo.InvariantCulture,out frames)||frames<=0)throw new InvalidDataException("RIFE output frame count invalid.");count++;}
             if(count!=1)throw new InvalidDataException("RIFE output frame count missing or ambiguous.");

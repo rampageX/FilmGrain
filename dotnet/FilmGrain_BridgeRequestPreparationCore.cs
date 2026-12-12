@@ -235,12 +235,14 @@ namespace FilmGrainStudioPreview
             if(state==null){reason="missing execution state";return false;}
             if(RifeHevcCore.Selected(state))
             {
-                reason=RifeHevcCore.Admission(info,state,caps,noReencode);
+                bool filtered=RifeFilteredCore.Required(info,state);
+                reason=filtered?RifeFilteredCore.Admission(info,state,caps,noReencode):RifeHevcCore.Admission(info,state,caps,noReencode);
                 if(reason.Length!=0)return false;
                 try
                 {
                     AudioOutputCore.EstimateMissing(input,currentProbe,info,state);
-                    if(!NativeHevcCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason))return false;
+                    bool success=filtered?RifeFilteredCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason):NativeHevcCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason);
+                    if(!success)return false;
                     prepared.ExecutionRequest.SourceIdentity=info.Identity;
                     prepared.ExecutionRequest.SourceConfigRoot=appRoot;
                     info.Identity.RequireCurrent();

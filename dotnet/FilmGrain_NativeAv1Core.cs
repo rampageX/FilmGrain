@@ -218,6 +218,7 @@ namespace FilmGrainStudioPreview
                 else if (Math.Abs(outputFps - 24.0) <= 0.03) fpsSuffix = "_24p";
             }
             if (interpolate) fpsSuffix = (NvencInterpolationCore.Enabled(state) ? (Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI")?"_NVAI":"_NVFRUC") : fruc ? "_FRUC" : EchoBackendCore.FilePrefix(state)) + frucRate.Label + (svp && !fruc && !NvencInterpolationCore.Enabled(state) ? SharedSvpCore.BackendFileSuffix(state) : "");
+            if(RifeFilteredCore.Planning(state))fpsSuffix=Get(state,RifeFilteredCore.PlanKey);
             string outputStem = Path.GetFileNameWithoutExtension(input) + "_AV1_" + speed + "_" + NvencRateControlCore.FileToken(state,bitrate) + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + (grainEnabled ? (plateGrain?"_FG_":"_GS_") + grainTag : "") + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subtitleSuffix + (filmBorder==null?"":filmBorder.FileSuffix) + HardwareDecodeCore.FileSuffix(state);
             string output = MediaOutputPath.Fit(outputDirectory, outputStem, extension);
             if (File.Exists(output)) { reason = "native output already exists: " + output; return false; }
@@ -242,7 +243,7 @@ namespace FilmGrainStudioPreview
             if (fruc && !SharedFrucCore.TryPreflight(frucFfmpeg, frucPerf, frucGrid, out reason)) return false;
             if (fruc && hdrPreserve && !SharedFrucCore.TryPreflight10(frucFfmpeg, frucPerf, frucGrid, out reason)) return false;
             bool simpleRoute=!interpolate && Av1RouteOptimizationCore.SimpleSource(input,info,state,sfeEngines);
-            bool directOutput=simpleRoute && !interpolate && !grainEnabled && filmBorder==null;
+            bool directOutput=!RifeFilteredCore.Planning(state)&&simpleRoute && !interpolate && !grainEnabled && filmBorder==null;
             // Encoding through FRUC is independent of SimpleSource's MOV/direct-container proof.
             // Only the calibrated SDR Digital Grain tail (including its qualified LUT
             // prefix) may bypass the FFV1 stage. Other pixel effects keep existing admission.
@@ -533,7 +534,7 @@ namespace FilmGrainStudioPreview
                     reason="cannot prepare AV1 film border: "+ex.Message;return false;
                 }
             }
-            bool hdrStaticStream=hdrPreserve && NvencHdr10StreamCore.HasSourceHdr10(info);
+            bool hdrStaticStream=!RifeFilteredCore.Planning(state)&&hdrPreserve && NvencHdr10StreamCore.HasSourceHdr10(info);
             bool hdrOrdinaryStream=hdrPreserve && !interpolate && !deinterlace && !resize.Enabled && preprocessing.Length==0 && colorFilter.Length==0 && frame.Filter.Length==0 && (string.IsNullOrEmpty(lutCompatName)||av1HdrGpuLut) && string.IsNullOrEmpty(subtitleAss) && (!grainEnabled||metadataGrain||plateGrain) && (NvencHdr10StreamCore.Eligible(info,state)||(plateGrain&&info.ColorTransfer=="smpte2084"&&PlateHdrLutSourceEligible(info,state)));
             // grav1synth inspect derives model event times from nominal FPS; retain its old clock for the existing HDR ISO-strength fallback.
             bool hdrOrdinaryClock=hdrOrdinaryStream && !(metadataGrain && Eq(state,"FG_AV1_GRAIN_MODE","ISO") && Av1GrainStrengthCore.Read(state)!=100);
@@ -573,7 +574,7 @@ namespace FilmGrainStudioPreview
             if(!plateGrain&&!av1GpuLut&&!av1S4GpuBorder&&(!digitalDirect||filmBorder!=null))Add(encode,"-pix_fmt","p010le");
             Add(encode,"-highbitdepth","1");
             AppendAv1NvencDefaults(encode,state,caps,bitrate,maxRate,bufferSize,aqStrength,sfeEngines,preset,tune,highMotionEncoderProfile);
-            bool ivfMatroska = !directOutput && container == "MKV";
+            bool ivfMatroska = !directOutput && (container == "MKV" || RifeFilteredCore.Planning(state));
             if(svp && !NvencInterpolationCore.Enabled(state) && !av1PlateGpuBorder)SharedInterpolationEncodeCore.NormalizeRenderedCadence(encode,fpsText);
             if (interpolate) Add(encode, "-enc_time_base:v",fpsText.Contains("/")?fpsText.Split('/')[1]+"/"+fpsText.Split('/')[0]:"1/"+fpsText,"-fps_mode:v", "passthrough");
             else if(hdrOrdinaryClock || (plateGrain&&!deinterlace&&(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP")))) Add(encode,"-enc_time_base:v","demux","-fps_mode:v","passthrough");
@@ -792,7 +793,7 @@ namespace FilmGrainStudioPreview
             foreach (BridgeExecutionStage stage in directStages)
                     if (stage.StageText.StartsWith("AV1 container remux", StringComparison.Ordinal))
                     {
-                        stage.RejectMatroskaTimestampJump = ivfMatroska;
+                        stage.RejectMatroskaTimestampJump = ivfMatroska&&container=="MKV";
                         SharedFrucCore.AttachAv1RemuxTimeline(stage, ffprobe, remuxVideo, input, remux, !interpolate ? "ordinary" : fruc ? "FRUC" : EchoBackendCore.ProducerLabel(state));
                     }
             if (postScale) Av1GrainStrengthCore.NumberStages(directStages);
@@ -801,7 +802,7 @@ namespace FilmGrainStudioPreview
             if (fgsimGrain) FgsimTextureCore.AttachVerifiedDevice(request, fgsimHook, hdrPreserve);
             if(hdrStaticStream)
                 NvencHdr10StreamCore.Attach(request,input,info,remuxVideo,hdrOrdinaryClock);
-            if(hdrPreserve&&!hdrStaticStream)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[HDR metadata] 当前源格式未接入静态信息提取；现有输出校验仅核对颜色标记，不代表 mastering-display/CLLI 已保留。";
+            if(hdrPreserve&&!hdrStaticStream&&!RifeFilteredCore.Planning(state))request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[HDR metadata] 当前源格式未接入静态信息提取；现有输出校验仅核对颜色标记，不代表 mastering-display/CLLI 已保留。";
             if(hdrOrdinaryStream)request.ExecutionNotice+=Environment.NewLine+(hdrOrdinaryClock?"[NVENC HDR10 cadence] ordinary SOURCE/KEEP: demux time base and passthrough; original video-only origin normalization and final A/V clock binding retained.":"[NVENC HDR10 cadence] ISO non100% uses the existing nominal-FPS model-inspect fallback and retains legacy CFR; variable source cadence is not preserved by this combination. This combination is outside the R7 cadence fix.");
             HdrColorProcessingCore.Notice(request,info,state,hdrPreserve);
             if(grainEnabled&&proceduralGrain){

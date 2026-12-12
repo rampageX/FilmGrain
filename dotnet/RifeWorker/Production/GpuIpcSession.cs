@@ -88,7 +88,7 @@ internal sealed class GpuIpcSession : IDisposable
     void End(int resources)
     {
         var ctx=gpu!.Context;
-        ctx.PSUnsetShaderResources(0,resources);ctx.OMSetRenderTargets(0,[],null!);
+        ctx.PSUnsetShaderResources(0,checked((uint)resources));ctx.OMSetRenderTargets(0,[],null!);
     }
     public bool Read(ID3D11RenderTargetView target,out long pts,out long duration)
     {

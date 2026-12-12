@@ -125,6 +125,32 @@ public static class RifeP04BAudit
         Set(media,"ColorSpace","unknown");Set(media,"ColorTransfer","unknown");Set(media,"ColorPrimaries","unknown");Set(media,"ColorRange","unknown");
         Must(((string)Invoke(Call("RifeSignalCore","Resolve",media),"Config",new object[]{null})).StartsWith("1,1,1,0,"),"SDR missing tags default individually");
         Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");Set(media,"ColorRange","tv");
+        // Shared graph insertion is verified separately from the native worker
+        // direct admission. It establishes a single RIFE bridge before effects.
+        var graphState=new Dictionary<string,string>(state);
+        graphState["FG_COLOR_ENABLED"]="1";
+        Must((bool)Call("RifeFilteredCore","Required",media,graphState),"filtered RIFE selection");
+        Must((string)Call("RifeFilteredCore","Admission",media,graphState,caps,false)=="","filtered graph admitted");
+        string sourceFile=@"C:\fixture.mkv";
+        var argsGraph=new List<string>{"-i",sourceFile,"-filter_complex","[0:v:0]format=p010le[vout]","-map","[vout]","-c:v","hevc_nvenc","-pix_fmt","p010le","-r","24","out.mkv"};
+        object[] prefixArgs={media,graphState,"60/1","ffmpeg.exe",null,false};
+        string prefix=(string)Call("RifeFilteredCore","InputPrefix",prefixArgs);
+        Must(prefix.Contains("scale_cuda=format=nv12")&&prefix.EndsWith("hwupload,rife_gpu=fps=60/1")&&!(bool)prefixArgs[5],"GPU source prefix");
+        object[] graphArgs={argsGraph,sourceFile,prefix,(string)prefixArgs[4],"60/1","HEVC",false};
+        var cmd=(List<string>)Call("RifeFilteredCore","SpliceGraph",graphArgs);
+        string g=Value(cmd,"-filter_complex");
+        Must(g.Contains("rife_gpu=fps=60/1,hwupload=derive_device=cuda,scale_cuda=format=p010le")&&!g.Contains("hwdownload")&&!cmd.Contains("-pix_fmt")&&!cmd.Contains("-r")&&Value(cmd,"-enc_time_base:v")=="1/60","direct filtered encode boundary");
+        argsGraph[argsGraph.IndexOf("-filter_complex")+1]="[0:v:0]format=nv12,hwupload,libplacebo=w=1280:h=720,hwupload=derive_device=cuda[vout]";
+        cmd=(List<string>)Call("RifeFilteredCore","SpliceGraph",graphArgs);
+        Must(!Value(cmd,"-filter_complex").Contains("hwdownload")&&!(bool)graphArgs[6],"preserve existing Vulkan tail");
+        argsGraph[argsGraph.IndexOf("-filter_complex")+1]="[0:v:0]format=p010le,lut3d=file='test.cube'[vout]";
+        cmd=(List<string>)Call("RifeFilteredCore","SpliceGraph",graphArgs);
+        Must(Value(cmd,"-filter_complex").Contains("rife_gpu=fps=60/1[fgsrife0];[fgsrife0]hwdownload,format=nv12,format=p010le,lut3d=")&&(bool)graphArgs[6],"explicit original CPU filter boundary");
+        Set(media,"PixelFormat","yuv420p10le");Set(media,"ColorSpace","bt2020nc");Set(media,"ColorTransfer","smpte2084");Set(media,"ColorPrimaries","bt2020");Set(media,"FieldOrder","tt");
+        graphState["FG_HDR_POLICY"]="SDR";graphState["FG_DEINT_METHOD"]="BWDIF_CUDA";graphState["FG_DEINTERLACE"]="AUTO";graphState["FG_TONEMAP_ALGO"]="hable";
+        prefix=(string)Call("RifeFilteredCore","InputPrefix",prefixArgs);
+        Must(prefix.IndexOf("bwdif_cuda=")<prefix.IndexOf("libplacebo=tonemapping=hable")&&prefix.IndexOf("libplacebo=tonemapping=hable")<prefix.IndexOf("rife_gpu=")&&!prefix.Contains("hwdownload"),"GPU bob -> existing tone map -> RIFE");
+        Set(media,"PixelFormat","yuv420p");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");Set(media,"FieldOrder","progressive");
         string trace="";
         foreach(var pair in new Dictionary<string,int>{{"display_primaries_x[0]",8500},{"display_primaries_y[0]",39850},{"display_primaries_x[1]",6550},{"display_primaries_y[1]",2300},
             {"display_primaries_x[2]",35400},{"display_primaries_y[2]",14600},{"white_point_x",15635},{"white_point_y",16450},

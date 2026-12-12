@@ -62,7 +62,7 @@ try {
     Remove-Item -LiteralPath $unpack -Recurse -Force
     RequireHash (Join-Path $runtime 'InterpolatIt.Core.dll') $lock.upstream.coreSha256
     RequireHash (Join-Path (Join-Path $runtime 'models') $lock.upstream.model) $lock.upstream.modelSha256
-    foreach ($file in @(($name+'.dll'),'FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll')) {
+    foreach ($file in @(($name+'.dll'),'FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll')) {
         Copy-Item -LiteralPath (Join-Path (Join-Path $root 'WorkerBinaries') $file) -Destination $runtime -Force
     }
     # Convert the original WinGUI apphost to the already validated console subsystem.
