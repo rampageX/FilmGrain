@@ -560,7 +560,7 @@ $RuntimeFiles = @(
     'Utils/_FilmGrainSimplified/THIRD_PARTY_LICENSE_FilmGrainSimplified.txt',
     '_LUT_Tools/LUT_Reference_Default.jpg'
 )
-$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_EchoFG', 'GpuAdvancedPreview', '_GrainWorkshop')
+$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_EchoFG', 'GpuAdvancedPreview', '_GrainWorkshop', '_RifeSetup')
 
 function Get-RuntimeRelativeFiles {
     param([string]$Directory, [string]$Prefix = '')
@@ -656,6 +656,12 @@ function Test-ZipContent {
         if ($requiredBorderFiles.Count -ne 60) { throw ('Expected 60 preinstalled border files; got ' + $requiredBorderFiles.Count) }
         foreach ($relative in $requiredBorderFiles) {
             if ($entries -notcontains $relative) { throw ('Stable ZIP is missing required film-border asset: ' + $relative) }
+        }
+        foreach ($relative in @('_RifeSetup/INSTALL_RIFE.cmd','_RifeSetup/Install_RifeWorker.ps1','_RifeSetup/rife-lock.json','_RifeSetup/rife-distribution-lock.json','_RifeSetup/SHA256SUMS.txt')) {
+            if ($entries -notcontains $relative) { throw ('Stable ZIP is missing RIFE setup file: ' + $relative) }
+        }
+        if (@($entries | Where-Object { $_ -match '^_RifeWorker/|^_RifeSetup/.*(?:nvinfer|nvonnxparser|onnxruntime|DirectML|ffmpeg|ffprobe)[^/]*[.]dll$|^_RifeSetup/.*[.]onnx$' }).Count) {
+            throw 'External RIFE runtime leaked into Stable ZIP.'
         }
         if (@($entries | Where-Object { $_ -match '^(dotnet|Legacy|images|benchmark|[.]github)/' }).Count) { throw 'Developer content found in runtime ZIP.' }
         foreach ($entry in $archive.Entries) {
@@ -773,6 +779,12 @@ try {
     Build-DotNetPreview -StageRoot $stageRoot -ReleaseVersion $Version
     Build-GpuAdvancedPreview -StageRoot $stageRoot
     Install-GrainWorkshopRuntime -SourceRoot $RepositoryRoot -StageRoot $stageRoot
+    # Reuse the exact verified worker binaries, never upstream portable or TensorRT.
+    $rifeInput = $env:FGS_RIFE_WORKER_AUDIT_DIR
+    if (-not $rifeInput) { $rifeInput = Join-Path $RepositoryRoot '_RifeSetup' }
+    if (-not (Test-Path -LiteralPath $rifeInput -PathType Container)) { throw 'RIFE worker set missing: supply accepted artifact directory or an exact previous _RifeSetup.' }
+    & (Join-Path $stageRoot 'dotnet\RifeWorker\Build_RifeSetupKit.ps1') -ArtifactRoot $rifeInput -Destination (Join-Path $stageRoot '_RifeSetup')
+    if (-not $?) { throw 'RIFE setup kit validation failed.' }
     & (Join-Path $stageRoot 'experiments\EchoFG\Build_Runtime.ps1') -DestinationRoot (Join-Path $stageRoot '_EchoFG')
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot

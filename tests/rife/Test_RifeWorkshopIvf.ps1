@@ -3,7 +3,10 @@ $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2.0
 $null=[IO.Directory]::CreateDirectory($Root)
 $zip=Join-Path $Root 'ffmpeg-9.1-essentials_build.zip'
-Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip' -OutFile $zip
+if(!(Test-Path -LiteralPath $zip)){
+    & curl.exe --fail --location --retry 2 --silent --show-error --output $zip 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
+    if($LASTEXITCODE -ne 0){throw 'Fixture FFmpeg download failed'}
+}
 if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'){throw 'Fixture FFmpeg digest mismatch'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory($zip,(Join-Path $Root 'ffmpeg'))
@@ -27,7 +30,7 @@ foreach($case in @(
     if($LASTEXITCODE -ne 0){throw 'Real AV1 fixture encode failed'}
     $srcHash=(Get-FileHash -LiteralPath $src).Hash
     $srcMd5=Join-Path $fixture ($case.Id+'.md5')
-    & $ff -hide_banner -v error -c:v libdav1d -filmgrain 0 -i $src -an -f framemd5 $srcMd5
+    & $ff -hide_banner -v error -c:v libdav1d -export_side_data +film_grain -i $src -an -f framemd5 $srcMd5
     if($LASTEXITCODE -ne 0){throw 'Reference pixel decode failed'}
     foreach($exe in $Exes){
         $dst=Join-Path $fixture ($case.Id+'-'+[IO.Path]::GetFileNameWithoutExtension($exe)+'.ivf')
@@ -35,7 +38,7 @@ foreach($case in @(
         if($result -notmatch 'displayed=96 hidden=(\d+) reused=(\d+) full_grain_fields=([1-9]\d*)'){throw 'Incomplete actual reference proof'}
         if($case.Hidden -and ([int]$Matches[1] -lt 1 -or [int]$Matches[2] -lt 1)){throw 'Fixture did not exercise hidden/reused GOP'}
         $md5=$dst+'.md5'
-        & $ff -hide_banner -v error -c:v libdav1d -filmgrain 0 -i $dst -an -f framemd5 $md5
+        & $ff -hide_banner -v error -c:v libdav1d -export_side_data +film_grain -i $dst -an -f framemd5 $md5
         if($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $md5).Hash -ne (Get-FileHash -LiteralPath $srcMd5).Hash){throw 'Grain-off decoded pixels or clock changed'}
         if((Get-FileHash -LiteralPath $src).Hash -ne $srcHash){throw 'Source IVF changed'}
         $proof="$($case.Id) / $([IO.Path]::GetFileName($exe)): $result / grain-off decoded pixel and clock MD5 identical"

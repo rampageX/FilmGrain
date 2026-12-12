@@ -1,0 +1,79 @@
+# RIFE initial release distribution
+
+Initial physical scope: RTX 4080 / SM89. T600 and other GPU architectures
+remain explicitly deferred. Classic and Compact share the same installed worker.
+
+## Install / update
+
+The optional _RifeSetup kit contains only the five FGS worker binaries
+from the exact second-round candidate, local installers, provenance and
+notices. It is not the 182745334-byte upstream portable runtime. Existing
+FGS users who already have the exact verified _RifeWorker need not install
+again. Start INSTALL_RIFE.cmd in _RifeSetup for a fresh installation (or
+to verify an existing one). Provide the original AiFrameGenerator v1.0.2
+portable ZIP and the separately obtained locked TensorRT 10.14.1.48 SM89
+directory. Both are verified by SHA256. No network download, AppData,
+driver delivery or silent overwrite. The installed folder is _RifeWorker.
+An existing incompatible installation is not overwritten. Close FGS and
+use a separate fresh FGS directory for a clean installation if necessary.
+
+Stable FFmpeg remains official. Select the pinned Special Master/Nightly
+FFmpeg build only for FGS-patched features; no FFmpeg binary is included
+in this kit. Direct RIFE Workshop uses the FGS in-process reference-slot
+metadata writer and ordinary official FFmpeg trace_headers. Other
+grav1synth routes remain unchanged.
+
+## Provenance and licensing audit (2026-12-12)
+
+- All five worker hashes in rife-distribution-lock.json independently
+  match the exact tested second-round installed manifest and CI artifact
+  16601769183 (run 48939963042, commit 1e441ed91d96). The outer artifact
+  SHA256 also matches GitHub. No worker rebuild or architecture change.
+- FGS worker source and build scripts are in dotnet/RifeWorker at that
+  commit; the source continuity check compares Source, Production,
+  pinned lock and original build/installer against it. FGS is MIT.
+- AI Video Frame Generation, Interpolate-it, RIFE weights and associated
+  upstream MIT notices are retained in Notices. The original external
+  portable archive and its actual license/runtime files remain external;
+  the existing installer copies its original notices locally.
+  No redistribution of Windows ML Runtime, ONNX/DirectML runtime,
+  upstream .NET runtime, NVIDIA TensorRT or driver DLLs by this kit.
+- NVIDIA NVENC/NVDEC interface headers carry the included MIT-style
+  notice. Native PE imports were inspected: Windows system UCRT/kernel,
+  plus D3D11/DXGI/OLE for the GPU bridge; NVIDIA components are loaded
+  externally. No FFmpeg or third-party runtime DLL copied into the kit.
+- All four native PEs contain GCC 16.2.0 MSYS2 Rev7 and MinGW/winpthreads
+  symbols. The GCC runtime exception 3.1 applies to eligible independent
+  code compiled with GCC; full GPLv3 and runtime exception texts are
+  retained. MSYS2 GCC release identity: 16.2.0-7,
+  https://packages.msys2.org/package/mingw-w64-ucrt-x86_64-gcc
+  and corresponding source
+  https://mirror.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst .
+  GCC texts from https://github.com/gcc-mirror/gcc/tree/releases/gcc-16.2.0 .
+- MinGW-w64 CRT and winpthreads published MSYS2 packages available before
+  the accepted build: 14.0.0.r777.g38da246f8-2 (2026-12-07).
+  Original package license files extracted from the CRT archive
+  SHA256 70e07cad0db01e5f2d8a84a8c30df1704a7e9e470af3eb887d08cdb6648ef8a5
+  and winpthreads archive SHA256
+  69f8c86b48ef19de90537423be321ce315bb0342213532b448330a48d1408f79.
+  Their source-only packages are:
+  https://mirror.msys2.org/mingw/sources/mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst
+  and https://mirror.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst .
+  The old CI records compiler version, not complete pacman inventory.
+  The dependency package versions are corroborating same-date evidence,
+  not retroactive package hashes for the accepted build. Future native
+  rebuilds must record full toolchain package/notice inventory.
+- Special FFmpeg is distributed separately by its own project; the FGS
+  ZIP does not redistribute that binary. Preserve its corresponding
+  source and GPL notices in the FFmpeg distribution, not the FGS kit.
+
+The kit holds no upstream runtime, model binary or third-party standalone
+DLL, and does not change existing GPU execution. It is assembled from
+the exact accepted worker binary set; the original archive or a prior
+identical _RifeSetup directory may be used as the input to
+Build_RifeSetupKit.ps1. Keep the worker lock updated if worker source
+changes; do not silently rebuild and reuse old GPU acceptance.
+
+This is an engineering distribution audit, not a new commercial license
+or a claim of physical RTX acceptance. First release remains gated on
+F04 and the user's explicit publication authorization.

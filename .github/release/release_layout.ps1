@@ -66,6 +66,13 @@ $RequiredPackageFiles = @(
     'dotnet\GrainWorkshop\GrainTable.cs',
     'dotnet\GrainWorkshop\GrainReferenceVerifier.cs',
     'dotnet\GrainWorkshop\RifeIvfReferenceWriter.cs',
+    'dotnet\RifeWorker\Build_RifeSetupKit.ps1',
+    'dotnet\RifeWorker\Install_RifeWorker.ps1',
+    'dotnet\RifeWorker\Install_RifeFromKit.ps1',
+    'dotnet\RifeWorker\INSTALL_RIFE.cmd',
+    'dotnet\RifeWorker\rife-lock.json',
+    'dotnet\RifeWorker\rife-distribution-lock.json',
+    'dotnet\RifeWorker\RIFE_DISTRIBUTION.md',
     'dotnet\FilmGrain_HardwareCapabilityCore.cs',
     'dotnet\FilmGrain_InterpolationFrameRateCore.cs',
     'dotnet\FilmGrain_LanguagePack.cs',
@@ -191,6 +198,7 @@ $ReleaseSourceItems = @(
     '.github/release/ACCEPTANCE_v5.0.33.md',
     'dotnet/*.cs',
     'dotnet/GrainWorkshop',
+    'dotnet/RifeWorker',
     'dotnet/BuildTools',
     'experiments/GpuSingleFrame',
     'experiments/EchoFG',
@@ -245,6 +253,9 @@ $RetiredSourceFiles = @(
     'dotnet/Setup_Dependencies.ps1'
 )
 $ExcludedSourcePaths = @(
+    '_RifeWorker',
+    '_RifeSetup',
+    'dotnet/RifeWorker/.work',
     '_GrainWorkshop',
     'Verify_Preprocessing_K7M4VX',
     'Tests_LutGallery_M8Q4VP',
@@ -298,6 +309,8 @@ $ExcludedSourcePaths = @(
     'FilmGrain_Studio.exe'
 )
 $ExcludedPackagePaths = @(
+    '_RifeWorker',
+    'dotnet/RifeWorker/.work',
     'Verify_Preprocessing_K7M4VX',
     'Tests_LutGallery_M8Q4VP',
     'Tests_LutGallery_C6R9WN',

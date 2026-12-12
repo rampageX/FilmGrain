@@ -9,3 +9,6 @@
 
 # Bash build scripts must retain LF on Windows, including core.autocrlf=true.
 *.sh text eol=lf
+
+# Pinned license notice bytes are audited by SHA256.
+dotnet/RifeWorker/Notices/NativeRuntime/* text eol=lf whitespace=-blank-at-eol,-blank-at-eof

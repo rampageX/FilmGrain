@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "acceptedFGSCommit": "1e441ed91d96dca860774d85ecf0eb892cce7bb7",
+  "acceptedCI": 48939963042,
+  "artifactId": 16601769183,
+  "artifactName": "Rife_P04F_Retest_1e441ed91d96dca860774d85ecf0eb892cce7bb7",
+  "artifactSHA256": "cb83eb1470a08f14ae497cf357b5085d2b7a4d158cf4626f58756a812e76a545",
+  "workerSHA256": {
+    "AIVideoFrameGeneration.Capture.dll": "5c010902b2fdfac23a19e4e8c060ae4c106678c4751ab525044b3f5f8b589668",
+    "FGS_RifeGpuBridge.dll": "b5d5c712f74d10695a3f4bb44f75842c631f4444f5be15d541d03b44b277ff3a",
+    "FGS_RifeNvdec.dll": "49aa3fa90d871ab580d4ce7cad2a26cd51f0ab6bedce7e0b8e81b24607466171",
+    "FGS_RifeNvenc.dll": "065fcaae57500306a3ff983a234d603148e04132f7e7ad10edc82fc2fd5ddd72",
+    "FGS_RifeSupervisor.exe": "8b98135ac938651787e45332e1e4f302df90610c59984bb081b51f3f1cddfe23"
+  },
+  "nativeNoticesSHA256": {
+    "NVIDIA-headers.txt": "72b60be67644d841bfd54a042875b5846294d357040dd7ac8e38bde20d9e8f97",
+    "crt-COPYING": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+    "crt-COPYING.MinGW-w64-runtime.txt": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+    "crt-COPYING.MinGW-w64.txt": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+    "gcc-COPYING.RUNTIME": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+    "gcc-COPYING3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "winpthreads-COPYING": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+  }
+}

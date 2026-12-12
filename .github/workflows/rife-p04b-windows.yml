@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   candidate:
@@ -64,6 +65,29 @@ jobs:
           git diff --exit-code $base HEAD -- dotnet/RifeWorker/Source dotnet/RifeWorker/Production dotnet/RifeWorker/Build_RifeWorker.ps1 dotnet/RifeWorker/Install_RifeWorker.ps1 dotnet/RifeWorker/rife-lock.json
           if($LASTEXITCODE -ne 0){throw 'Frozen worker source changed: do not reuse binaries'}
           @('AcceptedFGS='+$base,'WorkerCI=48939963042','Reuse exact previously installed worker files; verify second-round manifest on target.','No upstream portable/TensorRT download in this incremental build.') | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeFrozenWorker.txt') -Encoding ascii
+      - name: Retrieve exact accepted worker set (small artifact only)
+        uses: actions/download-artifact@v4
+        with:
+          name: Rife_P04F_Retest_1e441ed91d96dca860774d85ecf0eb892cce7bb7
+          run-id: 48939963042
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/RifeAcceptedWorker
+      - name: Validate optional formal runtime setup kit
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $kit=Join-Path $env:RUNNER_TEMP 'Rife setup & ( ) ^ % ! 中文'
+          & .\dotnet\RifeWorker\Build_RifeSetupKit.ps1 -ArtifactRoot (Join-Path $env:RUNNER_TEMP 'RifeAcceptedWorker') -Destination $kit
+          if(-not $?){throw 'RIFE setup distribution audit failed'}
+          foreach($file in Get-ChildItem -LiteralPath $kit -Filter '*.ps1' -File){
+            $tokens=$null;$errors=$null
+            $null=[Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($errors | Out-String)}
+          }
+          $bins=@(Get-ChildItem -LiteralPath (Join-Path $kit 'WorkerBinaries') -File)
+          if($bins.Count -ne 5){throw 'Unexpected runtime redistribution'}
+          if(@(Get-ChildItem -LiteralPath $kit -Recurse -File | Where-Object {$_.Name -match '^(nvinfer|nvonnxparser|onnxruntime|DirectML|ffmpeg|ffprobe)' -or $_.Extension -eq '.onnx'}).Count){throw 'External runtime leaked into kit'}
+          Copy-Item -LiteralPath (Join-Path $kit 'SHA256SUMS.txt') -Destination (Join-Path $env:RUNNER_TEMP 'RifeKitSHA256.txt')
       - name: Resolve pinned Special FFmpeg candidate artifact
         shell: powershell
         run: |
@@ -104,7 +128,7 @@ jobs:
           $start=[IO.File]::ReadAllBytes((Join-Path $stage 'START.cmd'))
           if($start[0] -ne 64 -or $start[1] -ne 101){throw 'START.cmd must start with @echo off and have no BOM'}
           if(@(Get-ChildItem -LiteralPath $stage -File).Count -ne 1){throw 'Expected a single root launcher'}
-          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeWorkshopReference\WorkshopReferenceTests.txt'),(Join-Path $env:RUNNER_TEMP 'RifeFrozenWorker.txt') -Destination $evidence
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeWorkshopReference\WorkshopReferenceTests.txt'),(Join-Path $env:RUNNER_TEMP 'RifeFrozenWorker.txt'),(Join-Path $env:RUNNER_TEMP 'RifeKitSHA256.txt') -Destination $evidence
           $info=@(('Commit='+$env:GITHUB_SHA),('Run='+$env:GITHUB_RUN_ID),'PriorFGSCommit=1e441ed91d96dca860774d85ecf0eb892cce7bb7','PriorSpecialCommit=c04e024ef68acfef6d07b18f76cfff335e28beed')
           $info+=@(Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeSpecialLock.txt'))
           $info+='Incremental: reuse exact previously installed assets and locked external runtime; GPU NOT_RUN in CI.'

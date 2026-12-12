@@ -96,6 +96,45 @@ jobs:
           }
           ('FGS_GRAIN_ANALYZER_DIR=' + $audit) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Retrieve accepted RIFE worker for optional local setup kit
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $lock=Get-Content -LiteralPath .\dotnet\RifeWorker\rife-distribution-lock.json -Raw | ConvertFrom-Json
+          $base=[string]$lock.acceptedFGSCommit
+          git fetch --depth=1 origin $base
+          if($LASTEXITCODE -ne 0){throw 'Accepted RIFE source baseline missing'}
+          git diff --exit-code $base HEAD -- dotnet/RifeWorker/Source dotnet/RifeWorker/Production dotnet/RifeWorker/Build_RifeWorker.ps1 dotnet/RifeWorker/Install_RifeWorker.ps1 dotnet/RifeWorker/rife-lock.json
+          if($LASTEXITCODE -ne 0){throw 'RIFE worker changed; update distribution lock after physical qualification'}
+          $dir=Join-Path $env:RUNNER_TEMP 'RifeAcceptedWorker'
+          $null=[IO.Directory]::CreateDirectory($dir)
+          gh run download ([string]$lock.acceptedCI) --repo $env:GITHUB_REPOSITORY --name ([string]$lock.artifactName) --dir $dir
+          if($LASTEXITCODE -ne 0){
+            # Once the initial artifact expires, a previously published Stable
+            # may supply the same five immutable files; the kit builder checks hashes.
+            $prior=Join-Path $env:RUNNER_TEMP 'RifePriorStable'
+            $null=[IO.Directory]::CreateDirectory($prior)
+            gh release download --repo $env:GITHUB_REPOSITORY --pattern 'FilmGrain_Studio_v*_Stable.zip' --dir $prior
+            if($LASTEXITCODE -ne 0){throw 'Accepted worker artifact expired and prior Stable not available'}
+            $zip=@(Get-ChildItem -LiteralPath $prior -File -Filter '*_Stable.zip')
+            if($zip.Count -ne 1){throw 'Expected one previous Stable'}
+            $unpacked=Join-Path $prior 'unpacked'
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $z=[IO.Compression.ZipFile]::OpenRead($zip[0].FullName)
+            try{
+              foreach($entry in $z.Entries){
+                if(!$entry.Name -or $entry.FullName.Replace('\','/') -notlike '_RifeSetup/WorkerBinaries/*'){continue}
+                $target=Join-Path (Join-Path $unpacked 'WorkerBinaries') $entry.Name
+                $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$target,$false)
+              }
+            }finally{$z.Dispose()}
+            $dir=$unpacked
+          }
+          ('FGS_RIFE_WORKER_AUDIT_DIR=' + $dir) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build and validate formal package
         id: build
         shell: powershell

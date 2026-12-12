@@ -187,3 +187,49 @@ work; no additional SM75 development or physical testing in this phase.
 Formal merge/release still requires explicit authorization. This decision
 supersedes the earlier sequence that placed SM75 qualification immediately
 after closing the RTX 4080 gate.
+
+
+## Third-round candidate (2026-12-12)
+
+F04 source investigation: second-round grav1synth binary SHA256
+e9fc3c05280c5d30a5f08d37c38d6d5e35372a3324efaad70963056727330630
+matches the released v0.2.3 asset (ZIP SHA256
+ac137d6ef47dbfdb3fa870354a294e7b1f53f054884aa14fd2aff983f0c8fc91,
+source 95b1717d09181f456a0939f3f5a7b736d60d7634). It uses a packet
+timestamp for all coded headers in the packet and mutates the selected
+segment seed. Second-round F05 header trace shows hidden reference and
+shown frame in one packet, then show-existing of the hidden reference.
+F04 itself did not retain its raw IVF; do not claim the exact original
+trigger is proved.
+
+Candidate F04 repair: the explicit FGS in-process RIFE bound Workshop
+writer maps the hidden coded frame to its actual subsequent displayed
+PTS using reference slots. FFmpeg trace_headers is bound to the raw sized
+IVF OBUs; preserve all original non-grain bits, tile payload, geometry,
+packet order and rational clock. Write the selected model/seed once in
+the actual coded header. Reused frames inherit the referenced header;
+unpresented frames have disabled grain. No re-encode, B-frame change,
+fallback, new tool/runtime, or change to ordinary grav1synth/SVT/copy.
+Independent full effective grain-model/reference topology proof on the
+result; reject unknown/ambiguous or unsupported structures with bounded
+diagnostic trace. Both direct and filtered RIFE share this implementation.
+Local actual 8-bit/10-bit random-access and 10-bit all-intra CPU fixtures
+passed exact topology/full grain syntax and grain-off decoded frame MD5
+identity (including non-100% strength, disabled spans and chroma models).
+These are CPU bitstream proofs, not NVENC physical evidence.
+
+HDR display root cause: shared editor/preview AUTO used legacy SVP
+fallback and UI interlace bypass despite the production RIFE planner.
+The UI/preview now uses the actual RIFE ToSdr decision and keeps
+RIFE field processing; persist AUTO/PRESERVE/SDR unchanged. PQ/HLG/SDR
+and HEVC/AV1/H264 shared planning and config retention are CI contracts.
+
+Incremental package pins the complete second-round report, preserves
+all 26 PASS and one N/A with original provenance, and runs only the
+direct F04, then the representative filtered F04, and HDR AUTO
+Classic/Compact UI confirmations. Reuse the exact locked installed
+worker and Special binary; no original portable, TensorRT or Special
+archive download, no T600. Windows 9.1 fixture grain-off decoding uses
+-export_side_data +film_grain (not the removed -filmgrain option).
+See RIFE_DISTRIBUTION.md for the optional release kit and license audit.
+No physical pass or formal release authorization is implied.
