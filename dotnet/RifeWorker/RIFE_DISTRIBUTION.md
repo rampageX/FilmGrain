@@ -59,10 +59,13 @@ grav1synth routes remain unchanged.
   Their source-only packages are:
   https://mirror.msys2.org/mingw/sources/mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst
   and https://mirror.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst .
-  The old CI records compiler version, not complete pacman inventory.
-  The dependency package versions are corroborating same-date evidence,
-  not retroactive package hashes for the accepted build. Future native
-  rebuilds must record full toolchain package/notice inventory.
+  The original Windows CI job 150522253474 installation log at
+  2026-12-12T06:09:32Z explicitly lists these exact CRT, headers,
+  winpthreads/libwinpthread and GCC/libgcc/libstdc++ package versions.
+  The PE compiler strings corroborate it. The package archive digests
+  above are the independently retrieved exact-version notice archives;
+  the original runner recorded package versions, not downloaded archive
+  hashes. Future native rebuilds must retain the full package inventory.
 - Special FFmpeg is distributed separately by its own project; the FGS
   ZIP does not redistribute that binary. Preserve its corresponding
   source and GPL notices in the FFmpeg distribution, not the FGS kit.

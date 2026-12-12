@@ -2,17 +2,20 @@
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2.0
 $null=[IO.Directory]::CreateDirectory($Root)
-$zip=Join-Path $Root 'ffmpeg-9.1-essentials_build.zip'
+$zip=Join-Path $Root 'ffmpeg-9.1-full_build.7z'
 if(!(Test-Path -LiteralPath $zip)){
-    & curl.exe --fail --location --retry 2 --silent --show-error --output $zip 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip'
+    & curl.exe --fail --location --retry 2 --silent --show-error --output $zip 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build.7z'
     if($LASTEXITCODE -ne 0){throw 'Fixture FFmpeg download failed'}
 }
-if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'){throw 'Fixture FFmpeg digest mismatch'}
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory($zip,(Join-Path $Root 'ffmpeg'))
+if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine '1a86f2c8b51b4990ae9a0b0f8bd4f345f5c79389d293ac3fda128a58ec507b16'){throw 'Fixture FFmpeg digest mismatch'}
+$seven=Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+if(!(Test-Path -LiteralPath $seven)){$seven=(Get-Command 7z.exe -ErrorAction Stop).Source}
+& $seven x -y $zip ('-o'+(Join-Path $Root 'ffmpeg')) | Out-Null
+if($LASTEXITCODE -ne 0){throw 'Official Full build extraction failed'}
 $ff=@(Get-ChildItem -LiteralPath (Join-Path $Root 'ffmpeg') -Recurse -File -Filter ffmpeg.exe)
 if($ff.Count -ne 1){throw 'Expected one official fixture ffmpeg'}
 $ff=$ff[0].FullName
+if((Get-FileHash -LiteralPath $ff -Algorithm SHA256).Hash -ine '3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf'){throw 'Full build executable differs from second-round Stable'}
 $fixture=Join-Path $Root 'fixture & ( ) ^ % ! 中文';$null=[IO.Directory]::CreateDirectory($fixture)
 $report=Join-Path $Root 'WorkshopReferenceTests.txt'
 & $ff -version | Set-Content -LiteralPath $report -Encoding UTF8

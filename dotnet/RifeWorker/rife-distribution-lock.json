@@ -20,5 +20,18 @@
     "gcc-COPYING.RUNTIME": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
     "gcc-COPYING3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
     "winpthreads-COPYING": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177"
+  },
+  "nativeToolchain": {
+    "ciJob": 150522253474,
+    "packageLogTimestamp": "2026-12-12T06:09:32.4580750Z",
+    "gcc": "16.2.0-7",
+    "libgcc": "16.2.0-7",
+    "libstdc++": "16.2.0-7",
+    "crt": "14.0.0.r777.g38da246f8-2",
+    "headers": "14.0.0.r777.g38da246f8-2",
+    "winpthreads": "14.0.0.r777.g38da246f8-2",
+    "libwinpthread": "14.0.0.r777.g38da246f8-2",
+    "crtNoticePackageSHA256": "70e07cad0db01e5f2d8a84a8c30df1704a7e9e470af3eb887d08cdb6648ef8a5",
+    "winpthreadsNoticePackageSHA256": "69f8c86b48ef19de90537423be321ce315bb0342213532b448330a48d1408f79"
   }
 }

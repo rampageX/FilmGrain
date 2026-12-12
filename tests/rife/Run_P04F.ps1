@@ -452,7 +452,7 @@ try{
     $rtx=$gpu -match 'RTX 4080';$t600=$gpu -match '\bT600\b'
     if($rtx -eq $t600){throw "Expected one RTX 4080 or T600 machine: $gpu"};$summary.GPU=$gpu
     if(!$rtx){throw 'This incremental package is for the original RTX 4080 report; SM75 qualification is separate.'}
-    $previousRun=AskPath 'Previous P04-F Run-* directory (contains FGS and Report)' -Directory
+    $previousRun=AskPath 'SECOND-round P04-F Run-* directory (the most recent, contains FGS and Report)' -Directory
     $previousReport=Join-Path $previousRun 'Report'
     $priorLock=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'P04F_PreviousLock.json') -Raw | ConvertFrom-Json
     $prior=Get-Content -LiteralPath (PriorEvidence 'Summary.json') -Raw | ConvertFrom-Json
