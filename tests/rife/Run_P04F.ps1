@@ -110,6 +110,10 @@ function ValidateMedia($case,$src,$dst,[string]$task,[int]$index,[string]$stable
     }
     if($case.Id -eq 'F03' -and $dv.pix_fmt -notin @('yuv420p','yuvj420p')){throw 'H.264 SDR output not 8-bit'}
     if($case.Rife -and (Prop $dv 'field_order' 'unknown') -notin @('progressive','unknown')){throw 'RIFE output not progressive'}
+    if($case.Id -in @('F01','F01-BASE','F02','F03','F04','F05')){
+        $metric=[regex]::Matches($task,'(?m)\boutput_frames=(\d+)')
+        if(!$metric.Count -or [long]$metric[$metric.Count-1].Groups[1].Value -ne $q.Count){throw 'Worker output frame count differs from decoded output'}
+    }
     $sa=@($src.Info.streams | Where-Object {$_.codec_type -eq 'audio'});$da=@($dst.Info.streams | Where-Object {$_.codec_type -eq 'audio'})
     if($sa.Count -ne $da.Count){throw 'Audio track count changed'}
     $audio=@()
@@ -127,11 +131,11 @@ function ValidateMedia($case,$src,$dst,[string]$task,[int]$index,[string]$stable
             }else{if($da[$i].codec_name -ne 'aac'){throw 'Unexpected audio conversion'};$audio+='AAC_ENDPOINT_PASS'}
         }else{$audio+='PREVIEW_TRACK_PRESENT'}
     }
-    if($case.Id -in @('F01','F03','F04','F05','F09')){
+    if($case.Id -in @('F01','F01-BASE','F03','F04','F05','F09')){
         $trace=HeaderTrace $stable $dst.File (Join-Path $dest 'OutputHeaders.txt')
         if($case.Id -eq 'F04' -and ($trace -notmatch 'film_grain_params_present.*=\s*1' -or $trace -notmatch 'apply_grain.*=\s*1')){throw 'AV1 grain header evidence missing'}
         if($case.Id -eq 'F03' -and $trace -match '(display_primaries_x\[|max_content_light_level|max_cll)\s+[01]+\s+=\s*[1-9]'){throw 'Unexpected HDR static metadata on SDR output'}
-        if($case.Id -in @('F01','F05','F09')){
+        if($case.Id -in @('F01','F01-BASE','F05','F09')){
             $before=HeaderTrace $stable $src.File (Join-Path $dest 'SourceHeaders.txt')
             if($before -notmatch '(display_primaries_x|mastering_display|mastering display|max_content_light_level|max_cll)'){throw 'Source static HDR metadata not proved by sample'}
             if($trace -notmatch '(display_primaries_x|mastering_display|mastering display|max_content_light_level|max_cll)'){throw 'Output static HDR metadata evidence missing'}
@@ -149,7 +153,17 @@ function RunCase($case,[string]$app,[string]$stable,[string]$special,[string]$wo
     $id=$case.Id;$row=[ordered]@{Id=$id;Status='FAIL';Visual='NOT_REQUIRED';Reason='';Outputs=@();Layout=$case.Layout;Automatic='NOT_RUN'}
     $rows.Add($row);$caseById[$id]=$row
     if($case.Skip){$row.Status='NOT_RUN';$row.Reason=$case.Skip;return}
-    if($case.Depends -and (!$caseById.ContainsKey($case.Depends) -or $caseById[$case.Depends].Status -ne 'PASS')){$row.Status='NOT_RUN';$row.Reason='Representative dependency did not pass: '+$case.Depends;return}
+    if($id -eq 'F01-BASE'){
+        $first=$caseById['F01']
+        if($first.Status -eq 'PASS'){$row.Status='NOT_APPLICABLE';$row.Reason='Full combination passed; no repeated baseline';return}
+        $firstLog=Join-Path (Join-Path (Join-Path $work 'Cases') 'F01') 'Task.log'
+        if(!(Test-Path -LiteralPath $firstLog) -or [IO.File]::ReadAllText($firstLog) -match '(?m)^\[Process\] args='){$row.Status='NOT_RUN';$row.Reason='Full combination reached execution or source preflight failed; no automatic repeat';return}
+    }
+    if($case.Depends){
+        $pass=$caseById.ContainsKey($case.Depends) -and $caseById[$case.Depends].Status -eq 'PASS'
+        if($case.Depends -eq 'F01' -and $caseById.ContainsKey('F01-BASE') -and $caseById['F01-BASE'].Status -eq 'PASS'){$pass=$true}
+        if(!$pass){$row.Status='NOT_RUN';$row.Reason='Representative dependency did not pass: '+$case.Depends;return}
+    }
     if($id -eq 'F07-FRUCPLATE' -and $caps.ContainsKey('FrucAvailable') -and $caps.FrucAvailable -eq 'False'){$row.Status='NOT_APPLICABLE';$row.Reason='Real FRUC capability absent: '+$caps.FrucReason;return}
     if($id -eq 'F10-AV1' -and $caps.ContainsKey('Av1Available') -and $caps.Av1Available -eq 'True'){$row.Status='NOT_RUN';$row.Reason='Actual GPU reports AV1 available';return}
     $dir=Join-Path (Join-Path $work 'Cases') $id;$dest=Join-Path $report $id;$null=[IO.Directory]::CreateDirectory($dest)
@@ -182,9 +196,16 @@ function RunCase($case,[string]$app,[string]$stable,[string]$special,[string]$wo
         }
         if($id -in @('F07-HEVC','F07-AV1','F07-H264') -and 'Special' -in $channels){throw 'Ordinary route selected Special'}
         foreach($token in $case.Tokens){if($task.IndexOf($token,[StringComparison]::OrdinalIgnoreCase) -lt 0){throw "Missing production evidence: $token"}}
-        if($id -in @('F01','F02','F03','F05')){
+        if($id -in @('F01','F01-BASE','F02','F03','F05')){
             if($task -notmatch 'output_mode=GpuIpc' -or $task -notmatch 'fullres_host_pixel_bytes=0'){throw 'GPU IPC residency metrics missing'}
-            if($task -notmatch 'GPU-resident prefix and tail'){throw 'Combined route did not remain GPU-resident; see explicit boundary log'}
+            $mixed=$task -match 'selected existing software filter boundary inside FFmpeg \(no pixel IPC\)'
+            $resident=$task -match 'GPU-resident prefix and tail'
+            if(!$mixed -and !$resident){throw 'Missing explicit graph boundary classification'}
+            # HDR LUT/legacy digital grain and explicit ordinary resize remain software filters in-process.
+            # F03 and actual field-only F02 have no selected CPU picture filter.
+            $allowMixed=$id -in @('F01','F01-BASE','F05') -or ($id -eq 'F02' -and $case.Settings.ContainsKey('FG_RESIZE_MODE'))
+            if($mixed -and !$allowMixed){throw 'Unexpected host picture boundary in GPU-only case'}
+            $row['Residency']=if($mixed){'RIFE GPU IPC zero; existing software filter in FFmpeg'}else{'GPU-resident prefix and tail'}
             if($id -eq 'F02' -and (Prop $sources[0].Video 'field_order') -in @('tt','bb','tb','bt') -and $task -notmatch 'bwdif_vulkan='){throw 'Actual field source bypassed Vulkan BWDIF'}
             if($id -eq 'F03' -and (Prop $sources[0].Video 'field_order') -in @('tt','bb','tb','bt') -and $task -notmatch 'bwdif_cuda='){throw 'Actual field source bypassed CUDA BWDIF'}
         }
@@ -252,7 +273,7 @@ try{
     [IO.File]::WriteAllLines((Join-Path $app 'FilmGrain_Config.ini'),[string[]]$config,[Text.UTF8Encoding]::new($false))
     & (Join-Path $PSScriptRoot 'Install_Bundled_FilmBorders.ps1') -SourceRoot $app -DestinationRoot $app
     $sdr=AskPath 'SDR progressive CFR source (20-60s, preferably 23.976/29.97 fps, audio)'
-    $pq=AskPath 'PQ HDR10 HEVC source with static metadata/audio (4K preferred, 20-60s)' -Optional:(-not $rtx)
+    $pq=AskPath 'Progressive PQ HDR10 HEVC with static metadata/audio (4K preferred, 20-60s)' -Optional:(-not $rtx)
     $hlg='';$field=''
     if($rtx){
         $hlg=AskPath 'HLG source, interlaced if available (Enter=unavailable)' -Optional
@@ -265,13 +286,18 @@ try{
     $sd=GetSource $sdr $probe
     if((Prop $sd.Video 'color_transfer') -in @('smpte2084','arib-std-b67') -or (Prop $sd.Video 'field_order') -in @('tt','bb','tb','bt')){throw 'SDR reference must be progressive SDR'}
     if((Prop $sd.Video 'avg_frame_rate') -notmatch '/1001$'){$summary.MissingCoverage+='F08 fractional source cadence not supplied.'}
-    if($pq){$p=GetSource $pq $probe;if((Prop $p.Video 'color_transfer') -ne 'smpte2084' -or $p.Video.codec_name -ne 'hevc'){throw 'PQ reference must be HDR10 HEVC'};if($p.Video.width -lt 3840){$summary.MissingCoverage+='F01 input not 4K.'}}
+    if($pq){$p=GetSource $pq $probe;if((Prop $p.Video 'color_transfer') -ne 'smpte2084' -or $p.Video.codec_name -ne 'hevc'){throw 'PQ reference must be HDR10 HEVC'};if($rtx -and $p.Video.width -lt 3840){$summary.MissingCoverage+='F01 input not 4K.'}}
+    if($rtx -and (@($sd.Info.streams | Where-Object {$_.codec_type -eq 'audio'}).Count -eq 0 -or @($p.Info.streams | Where-Object {$_.codec_type -eq 'audio'}).Count -eq 0)){$summary.MissingCoverage+='Required SDR/PQ reference audio not supplied.'}
     if($rtx){
         if($hlg){$h=GetSource $hlg $probe;if((Prop $h.Video 'color_transfer') -ne 'arib-std-b67'){throw 'HLG reference is not HLG'};if((Prop $h.Video 'field_order') -notin @('tt','bb','tb','bt')){$summary.MissingCoverage+='F02 interlaced HLG not supplied.'}}
         if($field){$f=GetSource $field $probe;if((Prop $f.Video 'color_transfer') -notin @('smpte2084','arib-std-b67') -or (Prop $f.Video 'field_order') -notin @('tt','bb','tb','bt')){throw 'Field reference must be interlaced HDR'}}
         elseif(!$hlg -or (Prop $h.Video 'field_order') -notin @('tt','bb','tb','bt')){$summary.MissingCoverage+='F03 interlaced HDR not supplied.'}
     }
     $plan=@(Get-Matrix $rtx $sdr $pq $hlg $field $plate $table $hdrLut $sdrLut $stable $work)
+    if($rtx -and $hlg -and (Prop $h.Video 'field_order') -in @('tt','bb','tb','bt')){
+        $fieldCase=@($plan | Where-Object {$_.Id -eq 'F02'})[0]
+        $fieldCase.Settings.Remove('FG_RESIZE_MODE');$fieldCase.Settings.Remove('FG_RESIZE_ALGORITHM')
+    }
     WriteJson (Join-Path $report 'Matrix.json') $plan
     foreach($case in $plan){RunCase $case $app $stable $special $worker $trt $grav $probe;Write-Host "$($case.Id): $($caseById[$case.Id].Status)"}
     foreach($entry in $summary.Sources.Values){if((Hash $entry.Path) -ne $entry.SHA256){throw "Source changed: $($entry.Path)"}}
