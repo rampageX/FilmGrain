@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.3.0
+v5.3.1
 Supersedes:
-v5.2.22
+v5.3.0
 
 GitHub Release asset:
-FilmGrain_Studio_v5.3.0_Stable.zip
+FilmGrain_Studio_v5.3.1_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.3.0_Source.zip
+FilmGrain_Studio_v5.3.1_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -75,3 +75,4 @@ v5.2.17 accepted modal minimize/restore fix 5075b63179092f746a10d164cc7dbe512ce2
 v5.2.18: portable OpenSVPFlow accepted T600 SDR/PQ/HLG, CPU10/GPU16 and relocation; same-build reconstructed R82 and BestSource R21, signed MSYS2 corresponding sources and complete internal ZIP verified by Windows CI 48542752140. User explicitly waived duplicate RTX 4080 testing. Formal release rebuild must repeat package correspondence and native dependency checks.
 
 RIFE physical candidate 092ae2e80271214185b03c337046a494c54e5781, CI 48967777395; RTX 4080 28 PASS / 1 N/A, UI 2/2 PASS. See dotnet/RifeWorker/P04F_ACCEPTANCE.md. SM75 deferred.
+TrueHDR v5.3.1: default MaxCLL=1000, MaxFALL=300 (preset, not measured); user confirmed HEVC Main10 HDR10 MediaInfo on 2026-12-12. Shared HEVC/AV1 command audit and legacy regression suite passed Windows CI 48981805946 at 7f657662cd4944527cb80e0a8fd51b1e17d657fc. No new AV1 physical output check claimed. RIFE worker and hardware qualification unchanged.

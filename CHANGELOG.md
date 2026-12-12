@@ -1,6 +1,8 @@
-## 未发布
+## v5.3.1 — TrueHDR 静态元数据完善（2026-12-12）
 
 - SDR → TrueHDR：HEVC／AV1 输出补充 MaxCLL 1000、MaxFALL 300 默认静态元数据（非实测值），不改变色彩转换、峰值设置或 HDR 保留路线。
+
+- HEVC 实机 MediaInfo 验证通过；HEVC／AV1 参数契约、旧 FRUC／NVEncC AI／Bilateral 回归及 Windows 专项 CI 通过。RIFE Worker 不变。
 
 ## v5.3.0 — RIFE GPU 插帧（2026-12-12）
 
