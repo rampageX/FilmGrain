@@ -255,9 +255,9 @@ namespace FilmGrainStudioPreview
                         if(whole)prepared.ExecutionRequest.ExecutionNotice="[Preview] Source shorter than requested clip; encoding the whole source.\n"+(prepared.ExecutionRequest.ExecutionNotice??"");
                         return whole;
                     }
-                    bool preview=SharedEncodePreviewCore.TryPrepare(appRoot,input,info,state,caps,noReencode,out prepared,out reason);
-                    if(preview){prepared.ExecutionRequest.SourceIdentity=info.Identity;prepared.ExecutionRequest.SourceConfigRoot=appRoot;prepared.ExecutionRequest.SkipPreviewSpool=true;}
-                    return preview;
+                    bool previewOk=SharedEncodePreviewCore.TryPrepare(appRoot,input,info,state,caps,noReencode,out prepared,out reason);
+                    if(previewOk){prepared.ExecutionRequest.SourceIdentity=info.Identity;prepared.ExecutionRequest.SourceConfigRoot=appRoot;prepared.ExecutionRequest.SkipPreviewSpool=true;}
+                    return previewOk;
                 }
                 reason=filtered?RifeFilteredCore.Admission(info,state,caps,noReencode):RifeHevcCore.Admission(info,state,caps,noReencode);
                 if(reason.Length!=0)return false;
