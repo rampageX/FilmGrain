@@ -68,6 +68,12 @@ public static class RifeP04BAudit
     static string Value(List<string> args,string key){int at=args.IndexOf(key);return at<0?"":args[at+1];}
     public static void Contract(string exe,string root){
         asm=Assembly.LoadFrom(exe);logPath=null;
+        string main=Path.Combine(root,"Stable","ffmpeg.exe"),special=Path.Combine(root,"Master &=() 中文","ffmpeg.exe");
+        Must((string)Call("FgsConfig","ResolveSpecialFfmpeg",main,"1",special)==Path.GetFullPath(main),"captured main selection");
+        Must((string)Call("FgsConfig","ResolveSpecialFfmpeg",main,"0",special)==Path.GetFullPath(special),"captured special selection");
+        bool missing=false;
+        try{Call("FgsConfig","ResolveSpecialFfmpeg",main,"0","");}catch(TargetInvocationException ex){missing=ex.InnerException is InvalidDataException;}
+        Must(missing,"empty special selection never falls back to Stable");
         var state=State();object media=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
         Set(media,"HasVideo",true);Set(media,"Width",1920);Set(media,"Height",1080);Set(media,"VideoCodec","h264");
         Set(media,"FieldOrder","progressive");Set(media,"PixelFormat","yuv420p");Set(media,"AvgFrameRate","24/1");

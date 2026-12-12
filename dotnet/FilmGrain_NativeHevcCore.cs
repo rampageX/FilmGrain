@@ -3548,6 +3548,8 @@ namespace FilmGrainStudioPreview
             string g=args[i+1];const string output="[vout]";
             int at=g.LastIndexOf(output,StringComparison.Ordinal);
             if(at<0||g.IndexOf(output,StringComparison.Ordinal)!=at)throw new InvalidDataException("RIFE final HDR graph output ambiguous.");
+            // fgs_hdr_static is an FGS Master patch; replace only after upstream
+            // can attach the same source-proven static metadata at the final boundary.
             // AV1 uses its exact compressed metadata writer after grain application;
             // SDR must never retain source HDR global or per-frame side data.
             string filter=hdr!=null&&!av1?",fgs_hdr_static=values="+hdr.HevcFilterConfig():
@@ -3581,7 +3583,15 @@ namespace FilmGrainStudioPreview
                 string codec=Get(s,"FG_MODE");bool av1=codec=="AV1",hdrSdr=ToSdr(info,s),workshop=av1&&WorkshopTaskTable.Selected(s);
                 var cfg=new FgsConfig(root,null);cfg.Load();
                 string normal=Path.GetFullPath(Path.Combine(cfg.Get("FFMPEG_DIR"),"ffmpeg.exe")),probe=Path.Combine(Path.GetDirectoryName(normal),"ffprobe.exe");
-                string ff=Get(s,"FG_RIFE_FFMPEG");ff=Path.GetFullPath(ff.Length==0?normal:ff);RequireCandidate(ff);
+                // Master/Nightly carries rife_gpu and fgs_hdr_static until upstream
+                // provides equivalent GPU interpolation and source-proven metadata.
+                // Use the existing captured special FFmpeg option, not a third UI path.
+                string useMain=Get(s,"FG_FRUC_USE_MAIN_FFMPEG"),selected=Get(s,"FG_FRUC_FFMPEG_PATH");
+                if(useMain.Length==0){useMain=cfg.FrucUsesMainFfmpeg()?"1":"0";selected=cfg.Get("FRUC_FFMPEG_PATH");}
+                // Explicit development-candidate override for the P04 audit only.
+                string candidate=Get(s,"FG_RIFE_FFMPEG");
+                string ff=candidate.Length==0?FgsConfig.ResolveSpecialFfmpeg(normal,useMain,selected):Path.GetFullPath(candidate);
+                RequireCandidate(ff);
                 string runtime=Get(s,"FG_RIFE_WORKER_DIR");runtime=Path.GetFullPath(runtime.Length==0?Path.Combine(root,"_RifeWorker"):runtime);
                 string trt=Get(s,"FG_RIFE_TRT_DIR");if(trt.Length==0)throw new InvalidDataException("Explicit TensorRT runtime required.");trt=Path.GetFullPath(trt);
                 string models=Path.Combine(runtime,"models"),bridge=Path.Combine(runtime,"FGS_RifeGpuBridge.dll");
@@ -3688,7 +3698,7 @@ namespace FilmGrainStudioPreview
                         return "RIFE HDR-to-SDR output retained stale HDR static metadata.";
                     return "";
                 };
-                req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode.";
+                req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode.\n[RIFE] Special FFmpeg: "+ff;
                 prepared=tail;return true;
             }
             catch(Exception ex){if(tail!=null)BridgeExecutionCore.CleanupTemporaryFiles(tail.ExecutionRequest);reason="RIFE filtered graph: "+ex.Message;return false;}

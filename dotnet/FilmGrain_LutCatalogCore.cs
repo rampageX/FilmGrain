@@ -113,6 +113,8 @@ namespace FilmGrainStudioPreview
         internal const string ConfigKey="LUT_PROCESSING_MODE", StateKey="FG_LUT_PROCESSING_MODE";
         internal const string Signal="setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
         internal const string Download=",hwdownload,format=p010le", Direct=",hwupload=derive_device=cuda";
+        // disable_host_image_copy is the FGS Master Vulkan interop patch.
+        // Keep it until an upstream equivalent passes the CUDA/Vulkan handoff audit.
         internal const string DirectDeviceFlags=",disable_multiplane=1,disable_host_image_copy=1";
         private static string Get(IDictionary<string,string> s,string k)
         {string v;return s!=null&&s.TryGetValue(k,out v)?v??"":"";}

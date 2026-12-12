@@ -307,14 +307,14 @@ namespace FilmGrainStudioPreview
 
             string ffmpeg = Path.Combine(GetFfmpegDir(appRoot), "ffmpeg.exe");
             string ffprobe = Path.Combine(GetFfmpegDir(appRoot), "ffprobe.exe");
-            // FRUC always uses the main FFmpeg. The legacy CPU SVT special binary cannot
-            // execute main-FFmpeg FRUC in the same single-process encode graph.
+            // SVT-AV1-HDR uses the shared special build until upstream SVT provides
+            // the required HDR parameters. Preserve the existing combination gate
+            // until the unified special build has passed real graph acceptance.
             if (fruc && Eq(state,"FG_MODE","SVT") && Get(state,"FG_FRUC_USE_MAIN_FFMPEG")=="0")
             { reason="SVT-AV1-HDR 独立特殊版暂不能与正式版 FRUC Vulkan 共用编码图；请关闭 FRUC，或让特殊版使用正式 FFmpeg。 / Separate SVT-AV1-HDR and main-FFmpeg FRUC cannot run in one CPU encode graph."; return false; }
             if(Eq(state,"FG_MODE","SVT") && Get(state,"FG_FRUC_USE_MAIN_FFMPEG")=="0") {
-                string selected=Get(state,"FG_FRUC_FFMPEG_PATH");
-                if(string.IsNullOrWhiteSpace(selected)){reason="SVT special FFmpeg path is empty";return false;}
-                ffmpeg=selected;
+                try { ffmpeg=FgsConfig.ResolveSpecialFfmpeg(ffmpeg,"0",Get(state,"FG_FRUC_FFMPEG_PATH")); }
+                catch(Exception ex){reason=ex.Message;return false;}
             }
             if (!File.Exists(ffmpeg)) { reason = "ffmpeg.exe not found: " + ffmpeg; return false; }
             if (fruc && !SharedFrucCore.TryPreflight(ffmpeg, Get(state, "FG_FRUC_PERF").ToLowerInvariant(), Get(state, "FG_FRUC_GRID").ToLowerInvariant(), out reason)) return false;

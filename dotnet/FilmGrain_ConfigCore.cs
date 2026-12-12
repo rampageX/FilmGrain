@@ -315,6 +315,18 @@ defaults["CPU_X265_CQ_AUTO"] = "false";
             return string.IsNullOrWhiteSpace(Get("FRUC_FFMPEG_PATH"));
         }
 
+        // The historical FRUC settings are also the shared special FFmpeg selector.
+        // Keep the selected executable explicit; never silently fall back to Stable.
+        internal static string ResolveSpecialFfmpeg(string main, string useMain, string selected)
+        {
+            if (useMain != "0" && useMain != "1")
+                throw new InvalidDataException("Invalid captured special FFmpeg selection.");
+            string path = useMain == "1" ? main : selected;
+            if (string.IsNullOrWhiteSpace(path))
+                throw new InvalidDataException("Selected special FFmpeg path is empty.");
+            return Path.GetFullPath(path);
+        }
+
         public string GetDefault(string key)
         {
             string value;

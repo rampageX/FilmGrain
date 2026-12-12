@@ -22,3 +22,7 @@ The user authorized the independent FFmpeg fork test branch `rampageX/FFmpeg:tes
 ## Remaining verification
 
 Windows compile and non-GPU shader/clock/graph contracts do not establish physical GPU interop, visual quality, color/noise accuracy, performance or successful arbitrary filter combinations. F must verify a representative real GPU graph first (CUDA and Vulkan field paths, PQ/HLG, HDR->SDR, LUT+resize+grain/frame, AV1 bound table and tail/cancellation), then the meaningful variations. Existing genuinely unsupported formats and dynamic HDR preserve are rejected, not silently substituted. Do not claim all combinations verified by CI.
+
+## E/F FFmpeg channel policy (2026-12-12)
+
+Stable must use unpatched official FFmpeg and ordinary SVT-AV1. Master/Nightly must combine the host-image-copy and overlay-vulkan-timebase patches, RIFE GPU bridge/HDR static filter patch and SVT-AV1-HDR. Filtered RIFE now resolves the captured existing special FFmpeg setting, checks required filters, logs the selected executable, and retains only the explicit development override. The native direct RIFE route remains on the ordinary executable. Existing SVT selection uses the same path resolver. The legacy Vulkan interop/overlay routes and capability probes still require migration before switching the published Stable build. GUI/CLI, preview, runtime packaging and real GPU acceptance remain open.
