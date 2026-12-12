@@ -210,6 +210,17 @@ function ToolText([string]$exe,[string[]]$arguments,[string]$file){
     if($code -ne 0){throw "Tool exit $code : $exe; $file"}
     $text
 }
+function TestFieldCuda([string]$path,[string]$stable,[string]$dest){
+    # A software decoder cannot feed scale_cuda. Probe the actual source and
+    # GPU rather than assuming the H.264 High10 input has NVDEC support.
+    try{
+        $null=ToolText $stable @('-hide_banner','-nostdin','-v','warning','-xerror','-hwaccel','cuda','-hwaccel_output_format','cuda','-i',$path,'-map','0:v:0','-vf','scale_cuda=format=p010le','-frames:v','4','-an','-f','null','NUL') $dest
+        return $true
+    }catch{
+        Write-Host "Field sample CUDA qualification failed: $path ($_)"
+        return $false
+    }
+}
 function Media([string]$file,[string]$dest,[string]$probe){
     $null=[IO.Directory]::CreateDirectory($dest)
     $p=ToolText $probe @('-v','error','-show_streams','-show_format','-show_chapters','-of','json',$file) (Join-Path $dest 'Media.json') | ConvertFrom-Json
@@ -500,7 +511,8 @@ try{
     $artifactId=[string]$buildInfo.SpecialFFmpegArtifact
     $lockHash=[string]$buildInfo.SpecialFFmpegArtifactSHA256
     if($artifactId -notmatch '^\d+$' -or $lockHash -notmatch '^[a-fA-F0-9]{64}$'){throw 'Missing verified new Special provenance'}
-    $archive=AskPath "New Special FFmpeg Actions artifact ZIP $artifactId (do not extract)"
+    $bundledSpecial=Join-Path $root 'Special\SpecialFFmpegCandidate.zip'
+    $archive=if(Test-Path -LiteralPath $bundledSpecial -PathType Leaf){NeedFile $bundledSpecial}else{AskPath "New Special FFmpeg Actions artifact ZIP $artifactId (do not extract)"}
     if((Hash $archive) -ne $lockHash){throw 'Special Actions artifact digest mismatch'}
     $outer=Join-Path $work 'SpecialArtifact';[IO.Compression.ZipFile]::ExtractToDirectory($archive,$outer)
     $inner=NeedFile (Join-Path $outer 'FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip')
@@ -543,7 +555,24 @@ try{
         if($field){$f=GetSource $field $probe;if((Prop $f.Video 'color_transfer') -notin @('smpte2084','arib-std-b67') -or (Prop $f.Video 'field_order') -notin @('tt','bb','tb','bt')){throw 'Field reference must be interlaced HDR'}}
         elseif(!$hlg -or (Prop $h.Video 'field_order') -notin @('tt','bb','tb','bt')){$summary.MissingCoverage+='F03 interlaced HDR not supplied.'}
     }
-    $plan=@(Get-Matrix $rtx $sdr $pq $hlg $field $plate $table $hdrLut $sdrLut $stable $work)
+    # F03 needs actual GPU decode + CUDA bob. The first report's PQ field
+    # sample is H.264 High10, which may be unsupported by NVDEC; re-use
+    # the supplied HLG field sample if its measured decode capability passes.
+    $fieldForF03='';$fieldEvidence=@()
+    $fieldCandidates=@(@($field,$hlg) | Where-Object {$_} | Select-Object -Unique)
+    foreach($candidate in $fieldCandidates){
+        $proofFile='F03-CudaDecode-'+($fieldEvidence.Count+1)+'.txt'
+        $supported=TestFieldCuda $candidate $stable (Join-Path $report $proofFile)
+        $fieldEvidence+=@{Path=$candidate;GpuDecode=$supported;Log=$proofFile}
+        if($supported){$fieldForF03=$candidate;break}
+    }
+    $summary['F03FieldQualification']=@{Selected=$fieldForF03;Candidates=$fieldEvidence}
+    $plan=@(Get-Matrix $rtx $sdr $pq $hlg $fieldForF03 $plate $table $hdrLut $sdrLut $stable $work)
+    if(!$fieldForF03){
+        $summary.MissingCoverage+='No CUDA-decode-qualified HDR field sample for F03.'
+        $f03=@($plan | Where-Object {$_.Id -eq 'F03'})[0]
+        $f03.Skip='No CUDA-decode-qualified HDR field sample; no CPU fallback.'
+    }
     if($rtx -and $hlg -and (Prop $h.Video 'field_order') -in @('tt','bb','tb','bt')){
         $fieldCase=@($plan | Where-Object {$_.Id -eq 'F02'})[0]
         $fieldCase.Settings.Remove('FG_RESIZE_MODE');$fieldCase.Settings.Remove('FG_RESIZE_ALGORITHM')

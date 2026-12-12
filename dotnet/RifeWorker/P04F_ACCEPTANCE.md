@@ -94,7 +94,11 @@ binary/GPU evidence.
   test; interactive editor review remains real-machine-only.
 - Incremental package includes both main EXEs, changed worker binaries,
   scripts and build evidence only. START.cmd prompts for the original
-  Run-* directory and the new Special archive. Verify the pinned report,
+  Run-* directory and locates a bundled Special archive if present; otherwise
+  prompts for the verified new archive. F03 first qualifies the actual
+  supplied HDR field source with a short CUDA decode + scale_cuda check; if
+  the H.264 High10 sample is unsupported, use the already supplied HLG field
+  reference only if its GPU probe succeeds, never CPU decode fallback. Verify the pinned report,
   prior Candidate assets, installed runtime, border resources, unchanged
   source and tool SHA256s; stage a separate local run and overlay the new
   binaries there. No portable/TensorRT redownload, no live installation or
