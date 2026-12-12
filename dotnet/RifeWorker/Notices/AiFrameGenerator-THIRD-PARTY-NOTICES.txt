@@ -1,0 +1,74 @@
+AI Video Frame Generation - third-party notices
+================================================
+
+This application contains the work listed below. The text of the MIT License follows once at the end and applies to
+every item marked MIT, with the copyright line given for it. Longer license files are in runtime\FrameGeneration\licenses.
+
+RIFE networks (all versions in the model list)
+  Practical-RIFE, https://github.com/hzwer/Practical-RIFE
+  MIT, Copyright (c) 2021 hzwer
+  The authors state that the linked model weights are under the same MIT License. The ONNX files in this package were
+  converted from those weights, obtained from the mirror of vs-rife. They return motion and a blend mask instead of a
+  finished picture.
+
+vs-rife (network definitions used for the conversion, weight mirror)
+  https://github.com/HolyWu/vs-rife
+  MIT, Copyright (c) 2021 HolyWu
+
+Interpolate-it (window capture, pipeline, frame pacing, overlay)
+  https://github.com/Erik84/Interpolate-it
+  MIT, Copyright (c) 2026 Erik Robberts
+  Modified for this application.
+
+ONNX Runtime (onnxruntime.dll, Microsoft.ML.OnnxRuntime.dll)
+  https://github.com/microsoft/onnxruntime
+  MIT, Copyright (c) Microsoft Corporation
+
+Windows ML Runtime with DirectML (Microsoft.Windows.AI.MachineLearning*.dll, DirectML.dll, and the build of ONNX Runtime above)
+  Microsoft Software License Terms, not an open-source license. Distributed unmodified.
+  licenses\Windows-ML-Runtime-license.txt, licenses\Windows-ML-Runtime-ThirdPartyNotices.txt
+
+.NET Runtime and Windows Presentation Foundation, including D3DCompiler_47_cor3.dll and vcruntime140_cor3.dll
+  https://github.com/dotnet/runtime, https://github.com/dotnet/wpf
+  MIT, Copyright (c) .NET Foundation and Contributors
+  The two Microsoft native libraries named above are passed on as part of the .NET desktop runtime.
+  licenses\dotnet-LICENSE.txt, licenses\dotnet-ThirdPartyNotices.txt
+
+C#/WinRT and the Windows SDK projection (WinRT.Runtime.dll, Microsoft.Windows.SDK.NET.dll)
+  https://github.com/microsoft/CsWinRT
+  MIT, Copyright (c) Microsoft Corporation
+
+Vortice.Windows and Vortice.Mathematics (Vortice.*.dll)
+  https://github.com/amerkoleci/Vortice.Windows
+  MIT, Copyright (c) Amer Koleci and Contributors
+
+SharpGenTools runtime (SharpGen.Runtime*.dll)
+  https://github.com/SharpGenTools/SharpGenTools
+  MIT, Copyright (c) 2010-2017 Alexandre Mutel, 2017-2023 Jeremy Koritzinsky, 2023-2024 Amer Koleci
+
+Not part of this package
+  NVIDIA TensorRT is proprietary software. It is downloaded from NVIDIA only when the user asks for it, and NVIDIA's
+  license is saved next to it in data\tensorrt. The layout of its interfaces was taken from the headers in
+  https://github.com/NVIDIA/TensorRT, Apache License 2.0, Copyright (c) NVIDIA CORPORATION & AFFILIATES.
+
+
+MIT License
+-----------
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

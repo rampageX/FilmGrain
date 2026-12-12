@@ -58,15 +58,18 @@ function ToolText([string]$exe,[string[]]$arguments,[string]$file){
 }
 function Media([string]$file,[string]$dest,[string]$probe){
     $null=[IO.Directory]::CreateDirectory($dest)
-    $p=ToolText $probe @('-v','error','-show_streams','-show_format','-show_chapters','-count_frames','-of','json',$file) (Join-Path $dest 'Media.json') | ConvertFrom-Json
+    $p=ToolText $probe @('-v','error','-show_streams','-show_format','-show_chapters','-of','json',$file) (Join-Path $dest 'Media.json') | ConvertFrom-Json
     $v=@($p.streams | Where-Object {$_.codec_type -eq 'video'})[0]
+    # AV1 may contain hidden/reused frames. Verify the actual decoded presentation
+    # clock, not an assumed one-packet/one-frame correspondence.
+    $frames=ToolText $probe @('-v','error','-select_streams','v:0','-show_frames','-show_entries','frame=best_effort_timestamp_time,duration_time','-of','json',$file) (Join-Path $dest 'VideoFrames.json') | ConvertFrom-Json
     $vp=ToolText $probe @('-v','error','-select_streams','v:0','-show_packets','-show_entries','packet=pts_time,duration_time,flags','-of','json',$file) (Join-Path $dest 'VideoPackets.json') | ConvertFrom-Json
     $ap=ToolText $probe @('-v','error','-select_streams','a','-show_packets','-show_data_hash','sha256','-show_entries','packet=stream_index,pts_time,duration_time,data_hash','-of','json',$file) (Join-Path $dest 'AudioPackets.json') | ConvertFrom-Json
-    $pts=@($vp.packets | Where-Object {$null -ne $_ -and $_.PSObject.Properties['pts_time']} | ForEach-Object {[double]::Parse([string]$_.pts_time,$inv)} | Sort-Object)
-    if($pts.Count -lt 2){throw "Insufficient video PTS: $file"}
-    for($i=1;$i -lt $pts.Count;$i++){if($pts[$i] -le $pts[$i-1]){throw "Duplicate video PTS: $file"}}
-    if(!$v.PSObject.Properties['nb_read_frames'] -or [long]$v.nb_read_frames -ne $pts.Count){throw "Decoded frame/packet count mismatch: $file"}
-    @{Info=$p;Video=$v;Pts=$pts;Audio=@($ap.packets | Where-Object {$null -ne $_});File=$file}
+    $pts=@($frames.frames | ForEach-Object {if(!$_.PSObject.Properties['best_effort_timestamp_time']){throw 'Decoded frame has no presentation timestamp'};[double]::Parse([string]$_.best_effort_timestamp_time,$inv)})
+    if($pts.Count -lt 2){throw "Insufficient decoded video PTS: $file"}
+    for($i=1;$i -lt $pts.Count;$i++){if($pts[$i] -le $pts[$i-1]){throw "Duplicate or reordered decoded video PTS: $file"}}
+    $audio=@();if($ap.PSObject.Properties['packets']){$audio=@($ap.packets | Where-Object {$null -ne $_})}
+    @{Info=$p;Video=$v;Pts=$pts;VideoPackets=@($vp.packets);Audio=$audio;File=$file}
 }
 function GetSource([string]$file,[string]$probe){
     if(!$sourceProof.ContainsKey($file)){
@@ -163,6 +166,9 @@ function RunCase($case,[string]$app,[string]$stable,[string]$special,[string]$wo
         $pass=$caseById.ContainsKey($case.Depends) -and $caseById[$case.Depends].Status -eq 'PASS'
         if($case.Depends -eq 'F01' -and $caseById.ContainsKey('F01-BASE') -and $caseById['F01-BASE'].Status -eq 'PASS'){$pass=$true}
         if(!$pass){$row.Status='NOT_RUN';$row.Reason='Representative dependency did not pass: '+$case.Depends;return}
+    }
+    if($summary.GPU -match '\bT600\b' -and $id -in @('F07-LUTCC','F07-DIGITAL','F07-PLATE','F07-HDRSDR','F08-OVERLAY','F08-EXPAND-STATIC','F08-EXPAND-DYNAMIC') -and $caps.ContainsKey('VulkanP010CudaHevcAvailable') -and $caps.VulkanP010CudaHevcAvailable -eq 'False'){
+        $row.Status='NOT_APPLICABLE';$row.Reason='Real T600 Vulkan/P010/CUDA capability probe unavailable';return
     }
     if($id -eq 'F07-FRUCPLATE' -and $caps.ContainsKey('FrucAvailable') -and $caps.FrucAvailable -eq 'False'){$row.Status='NOT_APPLICABLE';$row.Reason='Real FRUC capability absent: '+$caps.FrucReason;return}
     if($id -eq 'F10-AV1' -and $caps.ContainsKey('Av1Available') -and $caps.Av1Available -eq 'True'){$row.Status='NOT_RUN';$row.Reason='Actual GPU reports AV1 available';return}
