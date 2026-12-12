@@ -113,6 +113,7 @@ namespace FilmGrainStudioPreview
     {
         internal string SpecialFfmpegReason { get; set; }
         internal bool RejectMatroskaTimestampJump { get; set; }
+        internal bool RejectNonMonotonicDts { get; set; }
         public Func<string> BeforeRunPreparation { get; set; }
         internal Action PreparedObserver { get; set; }
         internal Func<Func<bool>, string> PrepareWithCancellation { get; set; }
@@ -424,7 +425,7 @@ namespace FilmGrainStudioPreview
                         RaiseLog(BridgeLogStream.System, stagePrefix + stage.StageCurrent.ToString(CultureInfo.InvariantCulture) + "/" + stage.StageTotal.ToString(CultureInfo.InvariantCulture) + " - " + (stage.StageText ?? ""));
                         request.ValidateSource();
                         exitCode = string.IsNullOrEmpty(stage.PipeProducerPath)
-                            ? RunProcess(BuildStartInfo(request, stage), stage.ToolPath, out failure, stage.RejectMatroskaTimestampJump)
+                            ? RunProcess(BuildStartInfo(request, stage), stage.ToolPath, out failure, stage.RejectMatroskaTimestampJump, stage.RejectNonMonotonicDts)
                             : RunPipedProcess(request, stage, out failure);
                         if (stageTimer != null) RaiseLog(BridgeLogStream.System, (request.Environment != null && request.Environment.ContainsKey("FG_MODE") && request.Environment["FG_MODE"] == "AV1BAKE" ? "[AV1 Bake]" : "[AV1 Copy]") + " stage_seconds=" + stageTimer.Elapsed.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " stage=" + stage.StageText);
                         if (failure != null || exitCode != 0 || cancelRequested) break;
@@ -566,7 +567,7 @@ namespace FilmGrainStudioPreview
 
         private const string MatroskaTimestampJump = "Starting new cluster due to backward timestamp jump";
 
-        private int RunProcess(ProcessStartInfo psi, string toolPath, out Exception failure, bool rejectMatroskaTimestampJump = false)
+        private int RunProcess(ProcessStartInfo psi, string toolPath, out Exception failure, bool rejectMatroskaTimestampJump = false, bool rejectNonMonotonicDts = false)
         {
             failure = null;
             Process process = null;
@@ -593,8 +594,9 @@ namespace FilmGrainStudioPreview
                     else
                     {
                         RaiseLog(BridgeLogStream.StandardError, e.Data);
-                        if (rejectMatroskaTimestampJump &&
-                            e.Data.IndexOf(MatroskaTimestampJump, StringComparison.OrdinalIgnoreCase) >= 0)
+                        if ((rejectMatroskaTimestampJump &&
+                            e.Data.IndexOf(MatroskaTimestampJump, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                            (rejectNonMonotonicDts && e.Data.IndexOf("Non-monotonic DTS",StringComparison.OrdinalIgnoreCase)>=0))
                             Interlocked.CompareExchange(ref timestampJump, e.Data, null);
                         HandleProcessLine(e.Data);
                     }
@@ -622,7 +624,7 @@ namespace FilmGrainStudioPreview
                 if (exitCode == 0 && !cancelRequested && timestampJump != null)
                 {
                     exitCode = -1;
-                    throw new InvalidDataException("MKV mux rejected: " + timestampJump);
+                    throw new InvalidDataException((rejectNonMonotonicDts?"Preview stream-copy DTS rejected: ":"MKV mux rejected: ") + timestampJump);
                 }
             }
             catch (Exception ex)

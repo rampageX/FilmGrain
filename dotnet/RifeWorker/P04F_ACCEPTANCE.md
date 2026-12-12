@@ -46,3 +46,54 @@ Use the exact outer Actions artifact 16595675510 as the sole Special FFmpeg arch
 F01 and F05 preserve the existing HDR code-domain LUT and digital-grain path rather than treating the SDR normalized LUT as an HDR LUT. Their RIFE worker must remain GPU-resident (zero pixel IPC); an explicitly logged in-process software picture-filter boundary is expected/allowed for these selected effects. F03 and real field-only F02 require GPU-only picture boundaries. If F01 is rejected before execution, a single simpler HDR LUT/resize case is attempted without concealing the original result. F07 exercises the actual GPU Normalized LUT/CC route. F08 uses the qualified HDR or Grain Plate GPU Overlay rather than mislabeling ordinary CPU SDR no-grain Overlay. No production admission changes.
 
 The acceptance package now includes the pinned upstream MIT license and both original third-party notices independently of the user-supplied portable ZIP. Decoded presentation timestamps are measured directly (not assuming AV1 packets equal displayed frames). T600 unsupported Vulkan/P010/CUDA cases are reported from actual capability evidence, not emulated or claimed successful.
+
+## First real RTX 4080 report and incremental retest
+
+First report: FGS d4193571a5b3, Special 6d819fa3e175, RTX 4080 driver 617.14,
+11 PASS / 10 FAIL / 4 NOT_RUN. Summary, matrix, prior runtime and per-case
+evidence digests are pinned in tests/rife/P04F_PreviousLock.json. No private
+source paths or media are committed. Do not treat prior passes as new
+binary/GPU evidence.
+
+- F01 reached Vulkan/CUDA/D3D11 RIFE and failed waiting on an imported CUDA
+  semaphore. The original Vulkan frame cache held the imports of the first
+  CUDA context even when a different context of the same GPU used that frame.
+  The Master-only context-local import patch (Special c04e024ef68a, run
+  48937095489) keeps independent imports, checks UUIDs and releases in the
+  owning context. Timeline type and values remain unchanged, no pixel
+  download added. Real cross-context GPU proof remains pending.
+- F04 and F06 queue hit an isolated hole at SDR source display frame 1450:
+  60.435 -> 60.519 seconds with 24000/1001 nominal cadence. Direct NVDEC
+  accepts only isolated single missing nominal ticks with millisecond
+  rounding, retains that time in the output and logs the hole. Nonmonotonic,
+  off-lattice, larger or repeated gaps still fail. Worker and FGS verify
+  source decoded count, elapsed clock ticks and exact rational output count.
+- F06 preview uses a compressed preroll probe to recover key DTS (a seeked
+  MKV key may have DTS=N/A), source-relative DTS output seek with copyts,
+  rejects nonmonotonic DTS, and identifies the actual copied key via source
+  packet hash. No video pre-encode or spool. Ordinary preview path unchanged.
+- F07 AV1 had one explicit CFR duplicate, not a lost frame: exactly fills
+  the 1451-frame source's 1452-tick span. The oracle requires the nominal
+  lattice, count and duplication evidence; no arbitrary +/-1 tolerance.
+  Ordinary Plate, HDR-to-SDR and FRUC+Plate used stock Stable because the
+  executed graph had no patched features. Validate the old committed
+  outputs without encoding; additionally exercise their intended direct
+  GPU tails with GPU decode disabled. The combined LUT/CC case uses the
+  already-admitted composed grade + Plate path with GPU decode disabled.
+  Classic Overlay uses libplacebo=inputs=2, not overlay_vulkan; the actual
+  filter graph and patched options determine which binary is mandatory.
+- Both real GUI-subsystem EXEs now have explicit redirected startup
+  subprocess pipes in the acceptance tool, including a non-GPU Windows CI
+  test; interactive editor review remains real-machine-only.
+- Incremental package includes both main EXEs, changed worker binaries,
+  scripts and build evidence only. START.cmd prompts for the original
+  Run-* directory and the new Special archive. Verify the pinned report,
+  prior Candidate assets, installed runtime, border resources, unchanged
+  source and tool SHA256s; stage a separate local run and overlay the new
+  binaries there. No portable/TensorRT redownload, no live installation or
+  AppData changes. Revalidate eligible prior outputs by their recorded
+  SHA256, frame/packet and route evidence, otherwise execute once. Frozen
+  PASS results retain their original proof and commit identity. Re-run
+  failures and previously gated RIFE cases together, then CLI/UI proof.
+  Full FGS source and GPU variants remain on the authorized test branches;
+  no formal release or merge. RTX 4080 first, SM75 later.

@@ -73,6 +73,9 @@ public static class RifeP04BAudit
         Must((string)Call("RifeHevcCore","TensorRtDirectory",root,new Dictionary<string,string>())==Path.GetFullPath(Path.Combine(root,"_RifeWorker","TensorRT")),"portable external runtime path");
         object startup=Call("NativeStartupCore","Parse",new string[]{"--interpolation=rife"},root);
         Must((bool)Read(startup,"RifeInterpolation")&&!(bool)Read(startup,"EchoInterpolation"),"RIFE CLI startup selection");
+        string clipArgs=(string)Call("SharedEncodePreviewCore","RifeClipArguments",@"C:\Tester & ( ) ^ % ! -=\中文.mkv",@"C:\out & ( ).mkv",1.585,1.459,5);
+        Must(clipArgs.Contains("-copyts -start_at_zero")&&clipArgs.Contains("-i ")&&clipArgs.Contains("-ss 1.457")&&clipArgs.Contains("-c copy")&&clipArgs.Contains("-xerror"),"RIFE preview DTS seek and compressed-only clip");
+
         string main=Path.Combine(root,"Stable","ffmpeg.exe"),special=Path.Combine(root,"Master &=() 中文","ffmpeg.exe");
         Must((string)Call("FgsConfig","ResolveSpecialFfmpeg",main,"1",special)==Path.GetFullPath(main),"captured main selection");
         Must((string)Call("FgsConfig","ResolveSpecialFfmpeg",main,"0",special)==Path.GetFullPath(special),"captured special selection");
@@ -248,7 +251,8 @@ public static class RifeP04BAudit
             Must(duplicate,"IVF duplicate presentation index accepted");
             string fake=Path.Combine(work,"coded.mkv");File.WriteAllText(fake,"contract only");
             var lines=new[]{"backend=TensorRT on test GPU","model=rife-v4.6","output_mode=GpuInput","gpu_input_backend=NVDEC D3D11 interop","output_frames=10","direct_nvenc_completed_frames=10",
-                "fullres_decoded_bgra_bytes=0","fullres_source_upload_bytes=0","fullres_synthesis_readback_bytes=0","fullres_encoder_cpu_pipe_bytes=0","gpu_input_shared_fence_releases=0"};
+                "fullres_decoded_bgra_bytes=0","fullres_source_upload_bytes=0","fullres_synthesis_readback_bytes=0","fullres_encoder_cpu_pipe_bytes=0","gpu_input_shared_fence_releases=0",
+                "source_frames=3","source_clock_ticks=4","source_missing_ticks=1","source_rate=24000/1001","target_rate=60000/1001"};
             string metrics=Path.Combine(work,"Metrics.txt");File.WriteAllLines(metrics,lines);
             Call("RifeHevcCore","ValidateMetrics",work,fake);
             Must((long)Call("RifeHevcCore","OutputFrameCount",work)==10,"frame metric parsing");

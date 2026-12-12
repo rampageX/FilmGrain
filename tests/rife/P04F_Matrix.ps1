@@ -30,19 +30,32 @@ function Get-Matrix([bool]$rtx,[string]$sdr,[string]$pq,[string]$hlg,[string]$fi
     New-Case F07-HEVC HEVC @($sdr) @{} Main -Signal SDR
     if($rtx){New-Case F07-AV1 AV1 @($sdr) @{} Main -Signal SDR}
     else{New-Case F07-H264 H264 @($sdr) @{} Main -Signal SDR}
-    New-Case F07-LUTCC HEVC @($sdr) @{FG_GPU_DECODE='1';FG_LUT_PATH=$sdrLut;FG_LUT_STRENGTH='75';FG_COLOR_ENABLED='1';FG_COLOR_GRADE='4,0,0,0,0,0,0,0,0,0,0,0'} Special @('libplacebo=','[G04c] LUT=GPU Normalized') -Signal SDR
+    # Active CC uses the qualified composed-grade + Plate GPU path (not the
+    # standalone CPU grade path); explicit GPU decode disqualifies that route.
+    $lutcc=$plateState.Clone();$lutcc.FG_GPU_DECODE='0'
+    $lutcc.FG_LUT_PATH=$sdrLut;$lutcc.FG_LUT_STRENGTH='75';$lutcc.FG_COLOR_ENABLED='1'
+    $lutcc.FG_COLOR_GRADE='4,0,0,0,0,0,0,0,0,0,0,0'
+    New-Case F07-LUTCC HEVC @($sdr) $lutcc Special @('libplacebo=','[G04c] LUT=GPU Normalized','hwupload=derive_device=cuda') -Signal SDR -Skip $plateSkip
     $digital=$grain.Clone();$digital.FG_GPU_DECODE='1'
     New-Case F07-DIGITAL HEVC @($sdr) $digital Special @('[G05d] Digital Grain=GPU') -Signal SDR
-    New-Case F07-PLATE HEVC @($sdr) $plateState Special @('Plate transport=Vulkan -> CUDA') -Signal SDR -Skip $plateSkip
-    New-Case F07-HDRSDR HEVC @($pq) @{FG_GPU_DECODE='1';FG_HDR_POLICY='SDR';FG_TONEMAP_ALGO='hable'} Special @('libplacebo=') -Signal SDR -Skip $(if(!$pq){'PQ source unavailable'}else{''})
+    New-Case F07-PLATE HEVC @($sdr) $plateState '' @('blend_vulkan=') -Signal SDR -Skip $plateSkip
+    New-Case F07-HDRSDR HEVC @($pq) @{FG_GPU_DECODE='1';FG_HDR_POLICY='SDR';FG_TONEMAP_ALGO='hable'} '' @('libplacebo=') -Signal SDR -Skip $(if(!$pq){'PQ source unavailable'}else{''})
     $fruc=$plateState.Clone();$fruc.FG_SVP_INTERPOLATE='1';$fruc.FG_INTERPOLATION_ENGINE='FRUC';$fruc.FG_INTERPOLATION_TARGET_FPS='2x';$fruc.FG_FPS_MODE='AUTO'
-    New-Case F07-FRUCPLATE HEVC @($sdr) $fruc Special @('fruc_vulkan') -Signal SDR -Skip $plateSkip
+    New-Case F07-FRUCPLATE HEVC @($sdr) $fruc '' @('fruc_vulkan','blend_vulkan=') -Signal SDR -Skip $plateSkip
+    # Exercise the previously intended direct tails with their actual
+    # qualified settings. The existing GPU-decode routes above remain valid
+    # and can be revalidated from their prior committed outputs.
+    $directPlate=$plateState.Clone();$directPlate.FG_GPU_DECODE='0'
+    New-Case F07-PLATE-DIRECT HEVC @($sdr) $directPlate Special @('blend_vulkan=','hwupload=derive_device=cuda') -Signal SDR -Skip $plateSkip
+    New-Case F07-HDRSDR-DIRECT HEVC @($pq) @{FG_GPU_DECODE='0';FG_HDR_POLICY='SDR';FG_TONEMAP_ALGO='hable'} Special @('libplacebo=','hwupload=derive_device=cuda') -Signal SDR -Skip $(if(!$pq){'PQ source unavailable'}else{''})
+    $directFruc=$fruc.Clone();$directFruc.FG_GPU_DECODE='0'
+    New-Case F07-FRUCPLATE-DIRECT HEVC @($sdr) $directFruc Special @('fruc_vulkan','blend_vulkan=','hwupload=derive_device=cuda') -Signal SDR -Skip $plateSkip
     # Plain SDR no-grain Overlay is a known CPU route; use the qualified Plate or HDR GPU route.
     $overlay=if($plate){$plateState.Clone()}else{@{FG_GPU_DECODE='1'}}
     $overlay.FG_FILM_BORDER_MODE='CLASSIC_STATIC';$overlay.FG_FILM_BORDER_EXPAND_PX='0'
     $overlaySource=if($plate){$sdr}else{$pq}
     $overlaySignal=if($plate){'SDR'}else{'HDR'}
-    New-Case F08-OVERLAY HEVC @($overlaySource) $overlay Special @('overlay_vulkan=') -Signal $overlaySignal -Visual -Skip $(if(!$overlaySource){'No qualified Plate or HDR Overlay source'}else{''})
+    New-Case F08-OVERLAY HEVC @($overlaySource) $overlay Special @('libplacebo=inputs=2:','hwupload=derive_device=cuda') -Signal $overlaySignal -Visual -Skip $(if(!$overlaySource){'No qualified Plate or HDR Overlay source'}else{''})
     New-Case F08-EXPAND-STATIC HEVC @($sdr) @{FG_GPU_DECODE='1';FG_FILM_BORDER_MODE='CLASSIC_STATIC';FG_FILM_BORDER_EXPAND_PX='48'} Special @('overlay_vulkan=') -Signal SDR
     New-Case F08-EXPAND-DYNAMIC HEVC @($sdr) @{FG_GPU_DECODE='1';FG_FILM_BORDER_MODE='CLASSIC_WEAVE';FG_FILM_BORDER_EXPAND_PX='48'} Special @('overlay_vulkan=') -Signal SDR -Visual -Depends F08-EXPAND-STATIC
     if($rtx){New-Case F09 SVT @($pq) @{FG_CPU_SVT_PRESET='12';FG_CPU_SVT_TUNING='FGS';FG_NVENC_CQ='30'} Special @('SVT-AV1-HDR','hbd-mds=1') -Signal HDR}

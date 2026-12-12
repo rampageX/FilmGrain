@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$SelfTest)
+param([switch]$SelfTest,[string]$StartupExe="")
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2.0
 $root=Split-Path -Parent $PSScriptRoot
@@ -19,6 +19,65 @@ function Rate([string]$s){
     if($s -match '^([0-9]+(?:\.[0-9]+)?)/([0-9]+)$'){if([double]$Matches[2] -eq 0){throw "Invalid rate $s"};return ([double]$Matches[1]/[double]$Matches[2])}
     [double]::Parse($s,$inv)
 }
+# Actual WinExe stdout is not reliably captured by Windows PowerShell's
+# direct GUI application invocation. Explicit pipes and a wait are required.
+function StartupText([string]$exe,[string]$inputFile,[string]$file){
+    $psi=[Diagnostics.ProcessStartInfo]::new($exe,('--startup-check --interpolation=rife "'+$inputFile+'"'))
+    $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true
+    $psi.WorkingDirectory=[IO.Path]::GetDirectoryName($exe)
+    $psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
+    $psi.StandardOutputEncoding=[Text.UTF8Encoding]::new($false)
+    $psi.StandardErrorEncoding=[Text.UTF8Encoding]::new($false)
+    $process=[Diagnostics.Process]::Start($psi)
+    try{
+        $stdout=$process.StandardOutput.ReadToEndAsync();$stderr=$process.StandardError.ReadToEndAsync()
+        if(!$process.WaitForExit(30000)){$process.Kill();$process.WaitForExit();throw 'RIFE startup check timeout'}
+        $cli=$stdout.GetAwaiter().GetResult();$err=$stderr.GetAwaiter().GetResult()
+        [IO.File]::WriteAllText($file,$cli,[Text.UTF8Encoding]::new($false))
+        if($process.ExitCode -ne 0){throw "RIFE CLI startup exit $($process.ExitCode): $err"}
+        $data=$cli | ConvertFrom-Json
+        if($data.interpolation -ne 'RIFE' -or @($data.inputs).Count -ne 1 -or [string]$data.inputs[0] -ine $inputFile -or @($data.notices).Count){throw 'RIFE CLI startup JSON mismatch'}
+        $cli
+    }finally{$process.Dispose()}
+}
+# The nominal lattice, not an arbitrary extra-frame tolerance, proves CFR
+# insertion across isolated missing ticks. Unexplained changes still fail.
+function CfrSpan($p,[double]$rate,[double]$tol){
+    $last=-1;$lastGap=-1;$gaps=0
+    foreach($v in $p){
+        $relative=$v-$p[0];$tick=[long][Math]::Round($relative*$rate,0,[MidpointRounding]::AwayFromZero)
+        if([Math]::Abs($relative-$tick/$rate) -gt $tol -or $tick -le $last -or $tick-$last -gt 2){throw 'Source not an isolated-gap CFR clock'}
+        if($tick-$last -eq 2){
+            if($lastGap -ge 0 -and ($tick-$lastGap)/$rate -lt 1){throw 'Source clock has repeated gaps'}
+            $gaps++;$lastGap=$tick
+        }
+        $last=$tick
+    }
+    @{Count=($last+1);Gaps=$gaps}
+}
+function IsPatchedGraph([string]$command){
+    $command -match '(?i)disable_host_image_copy=1|rife_gpu=|fgs_hdr_static=|overlay_vulkan=|hbd-mds=1'
+}
+function ValidateChannels($case,[string]$task,[string]$stable,[string]$special){
+    $channels=@();$role='';$graphs=0
+    foreach($line in ($task -split '\r?\n')){
+        if($line -match '^\[FFmpeg\] Channel: (Main|Special) / Path: (.*?) / Version: '){
+            $role=$Matches[1];$executable=$Matches[2];$channels+=$role
+            $wanted=if($role -eq 'Main'){$stable}else{$special}
+            if($executable -ine $wanted){throw "Wrong executable for channel $role : $executable"}
+        }elseif($line -match '^\[Process\] args=(.*)$'){
+            $command=$Matches[1]
+            if(IsPatchedGraph $command){
+                $graphs++
+                if($role -ne 'Special'){throw 'FGS-patched graph did not execute on Special'}
+            }
+        }
+    }
+    if($case.Channel -and $case.Channel -notin $channels){throw "Expected FFmpeg channel $($case.Channel) not executed"}
+    if($case.Channel -eq 'Special' -and !$graphs){throw 'Special expected but no executed patched filter/encoder arguments'}
+    if($case.Id -in @('F07-HEVC','F07-AV1','F07-H264') -and 'Special' -in $channels){throw 'Ordinary route selected Special'}
+    foreach($token in $case.Tokens){if($task.IndexOf($token,[StringComparison]::OrdinalIgnoreCase) -lt 0){throw "Missing production evidence: $token"}}
+}
 if($SelfTest){
     $a=@(Get-Matrix $true 'sdr' 'pq' 'hlg' 'field' 'plate' 'table' 'hdr.cube' 'sdr.cube' 'stable.exe' $root)
     $b=@(Get-Matrix $false 'sdr' 'pq' '' '' 'plate' '' 'hdr.cube' 'sdr.cube' 'stable.exe' $root)
@@ -26,7 +85,17 @@ if($SelfTest){
     foreach($i in 1..10){$id='F{0:D2}' -f $i;if(!@($a | Where-Object {$_.Id.StartsWith($id)}).Count){throw "Missing $id"}}
     if([Math]::Abs((Rate '60000/1001')-59.94005994) -gt 0.00001){throw 'Rate arithmetic'}
     if(@($a | Where-Object {$_.Queue -and $_.CancelMs -gt 0 -and $_.Layout -eq 'Compact'}).Count -ne 1){throw 'Queue contract'}
-    Write-Host 'PASS F01-F10 matrix and T600 exclusions; GPU NOT_RUN';return
+    $p=@(0.0,0.042,0.083,0.167)
+    $c=CfrSpan $p (24000.0/1001) 0.00101
+    if($c.Count -ne 5 -or $c.Gaps -ne 1){throw 'Isolated CFR gap contract'}
+    if(!(IsPatchedGraph '[v]overlay_vulkan=x=0:y=0') -or (IsPatchedGraph 'libplacebo=inputs=2:format=p010le,hwdownload')){throw 'Actual graph channel contract'}
+    if($StartupExe){
+        $fixture=Join-Path $env:TEMP ('FGS startup & ( ) ^ % ! 中文 '+[guid]::NewGuid().ToString('N')+'.mkv')
+        $proof=$fixture+'.json'
+        try{[IO.File]::WriteAllBytes($fixture,[byte[]]@(0));$null=StartupText ([IO.Path]::GetFullPath($StartupExe)) $fixture $proof}
+        finally{Remove-Item -LiteralPath $fixture,$proof -ErrorAction SilentlyContinue}
+    }
+    Write-Host 'PASS F01-F10 matrix, CFR/channel/CLI contracts; GPU NOT_RUN';return
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -38,7 +107,7 @@ $null=[IO.Directory]::CreateDirectory($report);$null=[IO.Directory]::CreateDirec
 $oldTemp=$env:TEMP;$oldTmp=$env:TMP;$env:TEMP=$tmp;$env:TMP=$tmp
 $summary=[ordered]@{Schema=1;Status='FAIL';GPU='UNKNOWN';Cases=@();MissingCoverage=@();Sources=@{};Tools=@{};UI=@{};Error=''}
 $rows=[System.Collections.Generic.List[object]]::new()
-$sourceProof=@{};$caseById=@{};$caps=@{}
+$sourceProof=@{};$caseById=@{};$caps=@{};$prior=$null;$previousReport='';$priorLock=$null
 function CopyEvidence([string]$dir,[string]$dest){
     if(!(Test-Path -LiteralPath $dir -PathType Container)){return}
     $null=[IO.Directory]::CreateDirectory($dest)
@@ -47,6 +116,84 @@ function CopyEvidence([string]$dir,[string]$dest){
         $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
         Copy-Item -LiteralPath $f.FullName -Destination $target -Force
     }
+}
+function VerifyManifest([string]$manifest,[string]$base,[string]$prefix=''){
+    $basePrefix=[IO.Path]::GetFullPath($base).TrimEnd('\')+'\'
+    $count=0
+    foreach($line in Get-Content -LiteralPath $manifest){
+        if($line -notmatch '^([0-9a-fA-F]{64})  (.+)$'){throw 'Invalid SHA256 manifest'}
+        $expected=$Matches[1];$relative=$Matches[2]
+        if($prefix){
+            if(!$relative.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){continue}
+            $relative=$relative.Substring($prefix.Length)
+        }
+        $file=[IO.Path]::GetFullPath((Join-Path $base $relative))
+        if(!$file.StartsWith($basePrefix,[StringComparison]::OrdinalIgnoreCase) -or (Hash (NeedFile $file)) -ine $expected){throw "Hash mismatch: $file"}
+        $count++
+    }
+    if(!$count){throw 'Empty manifest selection'}
+}
+function ReusePath([string]$label,[string]$path,[string]$expected=''){
+    $resolved=if(Test-Path -LiteralPath $path -PathType Leaf){NeedFile $path}else{AskPath $label $path}
+    if($expected -and (Hash $resolved) -ine $expected){throw "Prior source/tool changed: $resolved"}
+    $resolved
+}
+function PriorEvidence([string]$relative){
+    $record=$priorLock.Files.PSObject.Properties[$relative]
+    if(!$record){throw "Prior evidence not pinned: $relative"}
+    $file=NeedFile (Join-Path $previousReport $relative.Replace('/','\'))
+    if((Hash $file) -ine [string]$record.Value){throw "Prior report evidence digest changed: $relative"}
+    $file
+}
+function CopyPriorEvidence([string]$id,[string]$dest){
+    $from=Join-Path $dest 'PriorEvidence';$null=[IO.Directory]::CreateDirectory($from)
+    foreach($name in @('Case.json','Task.log','Result.json')){
+        $relative=$id+'/'+$name
+        if($priorLock.Files.PSObject.Properties[$relative]){
+            Copy-Item -LiteralPath (PriorEvidence $relative) -Destination (Join-Path $from $name)
+        }
+    }
+}
+function VerifyPriorBorderAssets([string]$app){
+    $manifest=Join-Path $app 'Utils\_FilmBorders\FGS_Bundled_15.manifest.txt'
+    $borderRoot=Join-Path $app 'Utils\_FilmBorders\User'
+    foreach($line in [IO.File]::ReadAllLines($manifest)){
+        if(!$line.Trim() -or $line.StartsWith('#')){continue}
+        if($line -notmatch '^([0-9a-fA-F]{64})  ([A-F0-9]{32}\.(?:png|raw|label|aperture))$'){throw 'Invalid prior border manifest'}
+        $expected=$Matches[1];$file=Join-Path $borderRoot $Matches[2]
+        if((Hash (NeedFile $file)) -ine $expected){throw "Prior border asset hash changed: $file"}
+    }
+}
+function InstallIncrement([string]$oldApp,[string]$app,[string]$worker){
+    # Verify exact previously delivered assets and runtime BEFORE copying. No
+    # changes to old Run directory; no portable download or AppData access.
+    VerifyManifest (PriorEvidence 'Provenance/SHA256.txt') $oldApp 'Candidate\'
+    VerifyManifest (PriorEvidence 'InstalledSHA256.txt') (Join-Path $oldApp '_RifeWorker')
+    VerifyPriorBorderAssets $oldApp
+    Copy-Item -LiteralPath $oldApp -Destination $app -Recurse -Force
+    foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+        Copy-Item -LiteralPath (NeedFile (Join-Path (Join-Path $root 'Candidate') $name)) -Destination (Join-Path $app $name) -Force
+    }
+    foreach($name in @('AIVideoFrameGeneration.Capture.dll','FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll')){
+        Copy-Item -LiteralPath (NeedFile (Join-Path (Join-Path $root 'WorkerBinaries') $name)) -Destination (Join-Path $worker $name) -Force
+    }
+    $startup=Join-Path $report 'WorkerStartup';$null=[IO.Directory]::CreateDirectory($startup)
+    $oldOutput=$env:AFG_OUTPUT;$oldProbe=$env:AFG_STARTUP_PROBE
+    try{
+        $env:AFG_OUTPUT=$startup;$env:AFG_STARTUP_PROBE='2'
+        $supervisor=Join-Path $worker 'FGS_RifeSupervisor.exe'
+        $apphost=Join-Path $worker 'AIVideoFrameGeneration.Capture.exe'
+        Push-Location -LiteralPath $worker
+        try{& $supervisor $apphost $worker $startup ([string]$PID) '-';$code=$LASTEXITCODE}finally{Pop-Location}
+        $log=Join-Path $startup 'Stage.log'
+        if($code -ne 0 -or !(Select-String -LiteralPath $log -Pattern 'color-shader-contract-success-no-gpu' -Quiet) -or !(Select-String -LiteralPath $log -Pattern 'startup-probe-success-no-gpu' -Quiet)){throw 'Incremental worker startup contract failed'}
+    }finally{$env:AFG_OUTPUT=$oldOutput;$env:AFG_STARTUP_PROBE=$oldProbe}
+    $manifest=Join-Path $worker 'InstalledSHA256.txt'
+    $lines=@(Get-ChildItem -LiteralPath $worker -Recurse -File -Force | Where-Object {$_.FullName -ine $manifest} | Sort-Object FullName | ForEach-Object {
+        (Hash $_.FullName)+'  '+$_.FullName.Substring($worker.Length+1)
+    })
+    $lines | Set-Content -LiteralPath $manifest -Encoding UTF8
+    Copy-Item -LiteralPath $manifest -Destination (Join-Path $report 'InstalledSHA256.txt')
 }
 function ToolText([string]$exe,[string[]]$arguments,[string]$file){
     $old=$ErrorActionPreference
@@ -99,21 +246,39 @@ function ValidateMedia($case,$src,$dst,[string]$task,[int]$index,[string]$stable
             if([Math]::Abs($durationOut-$duration) -gt [Math]::Max(0.10,2/(Rate $sv.avg_frame_rate))){throw 'Output duration diverges from source'}
         }
     }elseif(!$case.Preview){
-        if($p.Count -ne $q.Count){throw 'Ordinary route changed frame count'}
-        for($i=0;$i -lt $q.Count;$i++){$worst=[Math]::Max($worst,[Math]::Abs(($p[$i]-$p[0])-($q[$i]-$q[0])))}
-        if($worst -gt [Math]::Max($tol,2*(Rate $sv.time_base))){throw "Ordinary relative PTS changed: $worst"}
+        if($p.Count -eq $q.Count){
+            for($i=0;$i -lt $q.Count;$i++){$worst=[Math]::Max($worst,[Math]::Abs(($p[$i]-$p[0])-($q[$i]-$q[0])))}
+            if($worst -gt [Math]::Max($tol,2*(Rate $sv.time_base))){throw "Ordinary relative PTS changed: $worst"}
+        }elseif(($case.Id -eq 'F07-AV1' -and $task -match 'dup=([0-9]+) drop=0' -and $task -match '-fps_mode:v" "cfr') -or
+                 ($case.Id -eq 'F08-OVERLAY' -and $task -match 'fps=[0-9]+/[0-9]+')){
+            $nominal=Rate $sv.avg_frame_rate;$span=CfrSpan $p $nominal ([Math]::Max(0.00101,(Rate $sv.time_base)*1.01))
+            if($q.Count -ne $span.Count -or $q.Count-$p.Count -ne $span.Gaps){throw 'Unexpected CFR fill count'}
+            if($case.Id -eq 'F07-AV1' -and $task -notmatch ('dup='+$span.Gaps+' drop=0')){throw 'AV1 CFR fill counters missing'}
+            for($i=0;$i -lt $q.Count;$i++){$worst=[Math]::Max($worst,[Math]::Abs(($q[$i]-$q[0])-$i/$nominal))}
+            if($worst -gt $tol){throw 'CFR filled output is not on the source lattice'}
+        }else{throw 'Ordinary route unexpectedly changed frame count'}
+    }
+    $previewOffset=0.0
+    if($case.Preview){
+        $m=[regex]::Match($task,'original_video_offset_seconds=([0-9.]+); clip_video_lead_seconds=([-0-9.]+)')
+        if(!$m.Success){throw 'Missing verified preview source offset'}
+        $previewOffset=[double]::Parse($m.Groups[1].Value,$inv)
+        if($task -match 'Non-monotonic DTS' -or $previewOffset -ge $p[-1]+1/(Rate $sv.avg_frame_rate)){throw 'Preview source timing invalid'}
+        $expectedPreview=[Math]::Min([double]$case.Settings.FG_PREVIEW_SECONDS,($p[-1]-$p[0])+1/(Rate $sv.avg_frame_rate)-$previewOffset)
+        $actualPreview=$q[-1]-$q[0]+1/$target
+        if([Math]::Abs($actualPreview-$expectedPreview) -gt 0.35){throw "Preview duration mismatch: $actualPreview vs $expectedPreview"}
     }
     $transfer=Prop $dv 'color_transfer' 'unknown'
     if($case.Signal -in @('HDR','HLG')){
         if($transfer -ne (Prop $sv 'color_transfer') -or $transfer -notin @('smpte2084','arib-std-b67') -or $dv.pix_fmt -ne 'yuv420p10le' -or (Prop $dv 'color_space') -ne (Prop $sv 'color_space') -or (Prop $dv 'color_primaries') -ne (Prop $sv 'color_primaries')){throw 'HDR signal/depth not preserved'}
         if((Prop $sv 'color_range') -in @('tv','pc') -and (Prop $dv 'color_range') -ne (Prop $sv 'color_range')){throw 'HDR range changed'}
     }elseif($case.Signal -eq 'SDR' -and $transfer -in @('smpte2084','arib-std-b67')){throw 'Expected SDR output'}
-    if($case.Id -in @('F03','F07-HDRSDR')){
+    if($case.Id -in @('F03','F07-HDRSDR','F07-HDRSDR-DIRECT')){
         if($transfer -ne 'bt709' -or (Prop $dv 'color_space') -ne 'bt709' -or (Prop $dv 'color_primaries') -ne 'bt709' -or (Prop $dv 'color_range') -ne 'tv'){throw 'HDR-to-SDR signal not BT.709 TV'}
     }
     if($case.Id -eq 'F03' -and $dv.pix_fmt -notin @('yuv420p','yuvj420p')){throw 'H.264 SDR output not 8-bit'}
     if($case.Rife -and (Prop $dv 'field_order' 'unknown') -notin @('progressive','unknown')){throw 'RIFE output not progressive'}
-    if($case.Id -in @('F01','F01-BASE','F02','F03','F04','F05')){
+    if($case.Id -in @('F01','F01-BASE','F02','F03','F04','F05','F06-PREVIEW')){
         $metric=[regex]::Matches($task,'(?m)\boutput_frames=(\d+)')
         if(!$metric.Count -or [long]$metric[$metric.Count-1].Groups[1].Value -ne $q.Count){throw 'Worker output frame count differs from decoded output'}
     }
@@ -132,7 +297,21 @@ function ValidateMedia($case,$src,$dst,[string]$task,[int]$index,[string]$stable
                 for($j=0;$j -lt $x.Count;$j++){if((Prop $x[$j] 'data_hash') -ne (Prop $y[$j] 'data_hash') -or !(Prop $y[$j] 'data_hash')){throw 'Copied audio payload changed'}}
                 $audio+='COPY_PASS'
             }else{if($da[$i].codec_name -ne 'aac'){throw 'Unexpected audio conversion'};$audio+='AAC_ENDPOINT_PASS'}
-        }else{$audio+='PREVIEW_TRACK_PRESENT'}
+        }else{
+            if($sa[$i].codec_name -ne $da[$i].codec_name){throw 'Preview unexpectedly transcoded audio'}
+            $first=[double]$y[0].pts_time-$q[0]+$previewOffset+$p[0]
+            $match=-1
+            for($j=0;$j -lt $x.Count;$j++){
+                if([Math]::Abs([double]$x[$j].pts_time-$first) -le 0.12 -and (Prop $x[$j] 'data_hash') -eq (Prop $y[0] 'data_hash')){$match=$j;break}
+            }
+            if($match -lt 0 -or $match+$y.Count -gt $x.Count){throw 'Preview audio start cannot be matched to source'}
+            for($j=0;$j -lt $y.Count;$j++){
+                if((Prop $x[$match+$j] 'data_hash') -ne (Prop $y[$j] 'data_hash')){throw 'Preview copied audio payload changed'}
+            }
+            $tail=[Math]::Abs(([double]$x[$match+$y.Count-1].pts_time-$p[0]-$previewOffset)-([double]$y[-1].pts_time-$q[0]))
+            if($tail -gt 0.12){throw "Preview audio endpoint drift: $tail"}
+            $audio+='PREVIEW_COPY_PASS'
+        }
     }
     if($case.Id -in @('F01','F01-BASE','F03','F04','F05','F09')){
         $trace=HeaderTrace $stable $dst.File (Join-Path $dest 'OutputHeaders.txt')
@@ -152,9 +331,55 @@ function ConfirmVisual([string]$id,[string]$file){
     $answer=(Read-Host 'Picture/flash montage, color and audio sync normal? Y/N (Enter=not reviewed)').Trim().ToUpperInvariant()
     if($answer -eq 'Y'){'PASS'}elseif($answer -eq 'N'){'FAIL'}else{'NOT_RUN'}
 }
+function TryPriorCase($case,$row,[string]$probe,[string]$stable,[string]$dest){
+    if(!$prior){return $false}
+    $id=$case.Id;$previous=@($prior.Cases | Where-Object {$_.Id -eq $id})
+    if($previous.Count -ne 1){return $false}
+    $previous=$previous[0]
+    $frozen=$id -in @('F07-HEVC','F07-DIGITAL','F08-EXPAND-STATIC','F08-EXPAND-DYNAMIC','F09','F10-MISSING-SPECIAL','F10-WRONG-SPECIAL','F10-MISSING-WORKER','F10-MISSING-TRT','F10-BAD-CODEC','F10-BAD-FPS')
+    if($frozen -and $previous.Status -eq 'PASS'){
+        $null=[IO.Directory]::CreateDirectory($dest)
+        CopyPriorEvidence $id $dest
+        foreach($property in $previous.PSObject.Properties){$row[$property.Name]=$property.Value}
+        $row['ReusedFrom']=$priorLock.PriorFGSCommit
+        $row['EvidenceKind']='FROZEN_PASS'
+        WriteJson (Join-Path $dest 'Result.json') $row
+        Write-Host "Prior PASS retained: $id"
+        return $true
+    }
+    if($id -notin @('F07-AV1','F07-PLATE','F07-HDRSDR','F07-FRUCPLATE','F08-OVERLAY') -or @($previous.Outputs).Count -ne @($case.Inputs).Count){return $false}
+    try{
+        $null=[IO.Directory]::CreateDirectory($dest)
+        CopyPriorEvidence $id $dest
+        $task=[IO.File]::ReadAllText((PriorEvidence ($id+'/Task.log')))
+        ValidateChannels $case $task ([string]$prior.Tools.Stable) ([string]$prior.Tools.Special)
+        $verified=@()
+        for($i=0;$i -lt @($previous.Outputs).Count;$i++){
+            $output=$previous.Outputs[$i]
+            $file=NeedFile $output.Path
+            if((Hash $file) -ine $output.SHA256){throw 'Prior result media digest mismatch'}
+            $outDir=Join-Path $dest ('Output'+($i+1))
+            $dst=Media $file $outDir $probe;$src=GetSource $case.Inputs[$i] $probe
+            $verified+=,(ValidateMedia $case $src $dst $task $i $stable $outDir)
+        }
+        $row.Outputs=$verified;$row.Automatic='PASS';$row['ReusedFrom']=$priorLock.PriorFGSCommit;$row['EvidenceKind']='REVALIDATED_OUTPUT'
+        if($case.Visual){$row.Visual=ConfirmVisual $id $verified[0].Path}
+        $row.Status=if($row.Visual -in @('PASS','NOT_REQUIRED')){'PASS'}else{$row.Visual}
+        if($row.Status -ne 'PASS'){$row.Reason='Visual confirmation missing or failed'}
+        WriteJson (Join-Path $dest 'Result.json') $row
+        Write-Host "Prior output revalidated without encoding: $id"
+        return $true
+    }catch{
+        $row['PriorRevalidationFailure']=$_.ToString()
+        Write-Host "Prior result not reusable; execute once: $id ($_)"
+        return $false
+    }
+}
 function RunCase($case,[string]$app,[string]$stable,[string]$special,[string]$worker,[string]$trt,[string]$grav,[string]$probe){
     $id=$case.Id;$row=[ordered]@{Id=$id;Status='FAIL';Visual='NOT_REQUIRED';Reason='';Outputs=@();Layout=$case.Layout;Automatic='NOT_RUN'}
     $rows.Add($row);$caseById[$id]=$row
+    $dir=Join-Path (Join-Path $work 'Cases') $id;$dest=Join-Path $report $id
+    if(TryPriorCase $case $row $probe $stable $dest){return}
     if($case.Skip){$row.Status='NOT_RUN';$row.Reason=$case.Skip;return}
     if($id -eq 'F01-BASE'){
         $first=$caseById['F01']
@@ -167,12 +392,12 @@ function RunCase($case,[string]$app,[string]$stable,[string]$special,[string]$wo
         if($case.Depends -eq 'F01' -and $caseById.ContainsKey('F01-BASE') -and $caseById['F01-BASE'].Status -eq 'PASS'){$pass=$true}
         if(!$pass){$row.Status='NOT_RUN';$row.Reason='Representative dependency did not pass: '+$case.Depends;return}
     }
-    if($summary.GPU -match '\bT600\b' -and $id -in @('F07-LUTCC','F07-DIGITAL','F07-PLATE','F07-HDRSDR','F08-OVERLAY','F08-EXPAND-STATIC','F08-EXPAND-DYNAMIC') -and $caps.ContainsKey('VulkanP010CudaHevcAvailable') -and $caps.VulkanP010CudaHevcAvailable -eq 'False'){
+    if($summary.GPU -match '\bT600\b' -and $id -in @('F07-LUTCC','F07-DIGITAL','F07-PLATE','F07-HDRSDR','F07-PLATE-DIRECT','F07-HDRSDR-DIRECT','F07-FRUCPLATE-DIRECT','F08-OVERLAY','F08-EXPAND-STATIC','F08-EXPAND-DYNAMIC') -and $caps.ContainsKey('VulkanP010CudaHevcAvailable') -and $caps.VulkanP010CudaHevcAvailable -eq 'False'){
         $row.Status='NOT_APPLICABLE';$row.Reason='Real T600 Vulkan/P010/CUDA capability probe unavailable';return
     }
-    if($id -eq 'F07-FRUCPLATE' -and $caps.ContainsKey('FrucAvailable') -and $caps.FrucAvailable -eq 'False'){$row.Status='NOT_APPLICABLE';$row.Reason='Real FRUC capability absent: '+$caps.FrucReason;return}
+    if($id -like 'F07-FRUCPLATE*' -and $caps.ContainsKey('FrucAvailable') -and $caps.FrucAvailable -eq 'False'){$row.Status='NOT_APPLICABLE';$row.Reason='Real FRUC capability absent: '+$caps.FrucReason;return}
     if($id -eq 'F10-AV1' -and $caps.ContainsKey('Av1Available') -and $caps.Av1Available -eq 'True'){$row.Status='NOT_RUN';$row.Reason='Actual GPU reports AV1 available';return}
-    $dir=Join-Path (Join-Path $work 'Cases') $id;$dest=Join-Path $report $id;$null=[IO.Directory]::CreateDirectory($dest)
+    $null=[IO.Directory]::CreateDirectory($dest)
     try{
         Write-Host "=== $id ===" -ForegroundColor Cyan
         $exe=Join-Path $app $(if($case.Layout -eq 'Compact'){'FilmGrain_Studio_Compact.exe'}else{'FilmGrain_Studio.exe'})
@@ -194,14 +419,7 @@ function RunCase($case,[string]$app,[string]$stable,[string]$special,[string]$wo
             $row.Automatic='PASS';$row.Status='PASS';return
         }
         if($files.Count -ne $case.Inputs.Count){throw 'Committed output count differs'}
-        $channels=@([regex]::Matches($task,'(?m)^\[FFmpeg\] Channel: (Main|Special) / Path: (.*?) / Version: ([^\r\n]+)') | ForEach-Object {$_.Groups[1].Value})
-        if($case.Channel -and $case.Channel -notin $channels){throw "Expected FFmpeg channel $($case.Channel) not executed"}
-        foreach($m in [regex]::Matches($task,'(?m)^\[FFmpeg\] Channel: (Main|Special) / Path: (.*?) / Version: ([^\r\n]+)')){
-            $wanted=if($m.Groups[1].Value -eq 'Main'){$stable}else{$special}
-            if($m.Groups[2].Value -ine $wanted){throw "Wrong executable for logged channel: $($m.Value)"}
-        }
-        if($id -in @('F07-HEVC','F07-AV1','F07-H264') -and 'Special' -in $channels){throw 'Ordinary route selected Special'}
-        foreach($token in $case.Tokens){if($task.IndexOf($token,[StringComparison]::OrdinalIgnoreCase) -lt 0){throw "Missing production evidence: $token"}}
+        ValidateChannels $case $task $stable $special
         if($id -in @('F01','F01-BASE','F02','F03','F05')){
             if($task -notmatch 'output_mode=GpuIpc' -or $task -notmatch 'fullres_host_pixel_bytes=0'){throw 'GPU IPC residency metrics missing'}
             $mixed=$task -match 'selected existing software filter boundary inside FFmpeg \(no pixel IPC\)'
@@ -243,15 +461,39 @@ try{
     $gpu=ToolText $smi.Source @('--query-gpu=name,driver_version,compute_cap','--format=csv,noheader') (Join-Path $report 'GPU.txt')
     $rtx=$gpu -match 'RTX 4080';$t600=$gpu -match '\bT600\b'
     if($rtx -eq $t600){throw "Expected one RTX 4080 or T600 machine: $gpu"};$summary.GPU=$gpu
-    $stable=AskPath 'Unmodified official Stable ffmpeg.exe (not old patched Stable)' 'E:\EnCoder\FFMpeg\x64\bin\ffmpeg.exe'
+    if(!$rtx){throw 'This incremental package is for the original RTX 4080 report; SM75 qualification is separate.'}
+    $previousRun=AskPath 'Previous P04-F Run-* directory (contains FGS and Report)' -Directory
+    $previousReport=Join-Path $previousRun 'Report'
+    $priorLock=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'P04F_PreviousLock.json') -Raw | ConvertFrom-Json
+    $prior=Get-Content -LiteralPath (PriorEvidence 'Summary.json') -Raw | ConvertFrom-Json
+    $priorMatrix=Get-Content -LiteralPath (PriorEvidence 'Matrix.json') -Raw | ConvertFrom-Json
+    $priorRecord=Join-Path $report 'PriorReport';$null=[IO.Directory]::CreateDirectory($priorRecord)
+    foreach($name in @('Summary.json','Matrix.json','InstalledSHA256.txt')){
+        Copy-Item -LiteralPath (PriorEvidence $name) -Destination $priorRecord
+    }
+    $null=[IO.Directory]::CreateDirectory((Join-Path $priorRecord 'Provenance'))
+    foreach($name in @('BUILD_INFO.txt','SHA256.txt')){
+        Copy-Item -LiteralPath (PriorEvidence ('Provenance/'+$name)) -Destination (Join-Path $priorRecord 'Provenance')
+    }
+    $summary['PriorFGSCommit']=$priorLock.PriorFGSCommit
+    $summary['PriorSpecialCommit']=$priorLock.PriorSpecialCommit
+    $summary['PriorReportSHA256']=Hash (PriorEvidence 'Summary.json')
+    $stable=ReusePath 'Original official Stable ffmpeg.exe' ([string]$prior.Tools.Stable) ([string]$prior.Tools.StableSHA256)
     $probe=NeedFile (Join-Path ([IO.Path]::GetDirectoryName($stable)) 'ffprobe.exe')
+    if((Hash $probe) -ine $prior.Tools.StableProbeSHA256){throw 'Original Stable probe hash changed'}
     $version=ToolText $stable @('-version') (Join-Path $report 'StableVersion.txt')
     $filters=ToolText $stable @('-hide_banner','-filters') (Join-Path $report 'StableFilters.txt')
     if($version -match '(?im)^ffmpeg version .*FGS' -or $filters -match '\b(rife_gpu|fgs_hdr_static)\b'){throw 'Stable is not the official unmodified control build'}
     $svt=ToolText $stable @('-hide_banner','-nostdin','-v','info','-f','lavfi','-i','testsrc2=size=64x64:rate=24','-frames:v','2','-an','-pix_fmt','yuv420p10le','-c:v','libsvtav1','-preset','12','-f','null','-') (Join-Path $report 'StableSvt.txt')
     if($svt -match 'SVT-AV1-HDR'){throw 'Stable contains the special SVT-AV1-HDR fork'}
-    $archive=AskPath 'Original GitHub Actions artifact ZIP 16595675510 (do not extract)'
-    $lockHash='fc1fb96aef5c79cafad963ee35af51c07c0eec849c85c9ea9c8da05d458edc6f'
+    $buildInfo=@{}
+    foreach($line in Get-Content -LiteralPath (Join-Path $proof 'BUILD_INFO.txt')){
+        if($line -match '^([A-Za-z0-9]+)=(.+)$'){$buildInfo[$Matches[1]]=$Matches[2]}
+    }
+    $artifactId=[string]$buildInfo.SpecialFFmpegArtifact
+    $lockHash=[string]$buildInfo.SpecialFFmpegArtifactSHA256
+    if($artifactId -notmatch '^\d+$' -or $lockHash -notmatch '^[a-fA-F0-9]{64}$'){throw 'Missing verified new Special provenance'}
+    $archive=AskPath "New Special FFmpeg Actions artifact ZIP $artifactId (do not extract)"
     if((Hash $archive) -ne $lockHash){throw 'Special Actions artifact digest mismatch'}
     $outer=Join-Path $work 'SpecialArtifact';[IO.Compression.ZipFile]::ExtractToDirectory($archive,$outer)
     $inner=NeedFile (Join-Path $outer 'FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip')
@@ -267,29 +509,22 @@ try{
     if($f -notmatch '\brife_gpu\b' -or $f -notmatch '\bfgs_hdr_static\b'){throw 'Special filter capability missing'}
     foreach($name in @('FGS-FFmpeg-Master-BUILD.txt','FGS-FFmpeg-Master-Applied-Patches.diff','FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip.sha256')){Copy-Item -LiteralPath (Join-Path $outer $name) -Destination $report}
     $summary.Tools=@{Stable=$stable;StableSHA256=(Hash $stable);StableProbeSHA256=(Hash $probe);Special=$special;SpecialSHA256=(Hash $special);SpecialProbeSHA256=(Hash $specialProbe);SpecialArtifactSHA256=$lockHash;SpecialInnerSHA256=(Hash $inner)}
-    $app=Join-Path $work 'FGS';Copy-Item -LiteralPath (Join-Path $root 'Candidate') -Destination $app -Recurse
-    $grav=AskPath 'grav1synth.exe' 'E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe';$summary.Tools.GravSHA256=Hash $grav;$summary.Tools.Grav=$grav
-    $worker=Join-Path $app '_RifeWorker';$trt=Join-Path $worker 'TensorRT'
-    if($rtx){
-        $portable=AskPath 'Original AiFrameGenerator v1.0.2 portable ZIP'
-        $external=AskPath 'Locked TensorRT 10.14.1.48 SM89 directory' -Directory
-        & (Join-Path $root 'RifeWorker\Install_RifeWorker.ps1') -PortableZip $portable -WorkerBinaries (Join-Path $root 'WorkerBinaries') -Destination $worker -TensorRTDirectory $external
-        Copy-Item -LiteralPath (Join-Path $worker 'InstallEvidence') -Destination (Join-Path $report 'WorkerStartup') -Recurse
-        Copy-Item -LiteralPath (Join-Path $worker 'InstalledSHA256.txt') -Destination $report
-    }else{$summary.MissingCoverage+='SM75 TensorRT not qualified; RIFE GPU execution not attempted on T600.'}
+    $app=Join-Path $work 'FGS';$worker=Join-Path $app '_RifeWorker';$trt=Join-Path $worker 'TensorRT'
+    $grav=ReusePath 'Previous grav1synth.exe' ([string]$prior.Tools.Grav) ([string]$prior.Tools.GravSHA256)
+    $summary.Tools.GravSHA256=Hash $grav;$summary.Tools.Grav=$grav
+    InstallIncrement (Join-Path $previousRun 'FGS') $app $worker
     $config=@(('FFMPEG_DIR='+[IO.Path]::GetDirectoryName($stable)),'FRUC_FFMPEG_SAME_AS_MAIN=false',('FRUC_FFMPEG_PATH='+$special),('GRAV1SYNTH='+$grav),'TEMP_MODE=CUSTOM',('TEMP_CUSTOM_DIR='+$tmp),'OUTPUT_MODE=CUSTOM',('OUTPUT_CUSTOM_DIR='+(Join-Path $work 'UiOutput')),'SETUP_VERSION=2')
     [IO.File]::WriteAllLines((Join-Path $app 'FilmGrain_Config.ini'),[string[]]$config,[Text.UTF8Encoding]::new($false))
-    & (Join-Path $PSScriptRoot 'Install_Bundled_FilmBorders.ps1') -SourceRoot $app -DestinationRoot $app
-    $sdr=AskPath 'SDR progressive CFR source (20-60s, preferably 23.976/29.97 fps, audio)'
-    $pq=AskPath 'Progressive PQ HDR10 HEVC with static metadata/audio (4K preferred, 20-60s)' -Optional:(-not $rtx)
-    $hlg='';$field=''
-    if($rtx){
-        $hlg=AskPath 'HLG source, interlaced if available (Enter=unavailable)' -Optional
-        $field=AskPath 'Optional interlaced HDR source for CUDA BWDIF (Enter=use HLG/PQ)' -Optional
-    }
-    $plate=AskPath 'Existing Grain Plate video (Enter=not available)' -Optional
-    $table=''
-    if($rtx){$table=AskPath 'Reference grain table (loop generated locally)' (Join-Path $app '_AV1_Grain_Tables\1080p\Star_Trek_TNG_medium_grain_1080p.tbl')}
+    $sdr=ReusePath 'Original SDR reference' ([string]$prior.Sources.Source1.Path) ([string]$prior.Sources.Source1.SHA256)
+    $pq=ReusePath 'Original PQ reference' ([string]$prior.Sources.Source2.Path) ([string]$prior.Sources.Source2.SHA256)
+    $hlg=ReusePath 'Original HLG field reference' ([string]$prior.Sources.Source3.Path) ([string]$prior.Sources.Source3.SHA256)
+    $field=ReusePath 'Original PQ field reference' ([string]$prior.Sources.Source4.Path) ([string]$prior.Sources.Source4.SHA256)
+    $plateCase=@($priorMatrix | Where-Object {$_.Id -eq 'F07-PLATE'})[0]
+    $plate=ReusePath 'Original grain plate' ([string]$plateCase.Settings.FG_HEVC_GRAIN_PATH)
+    $tableCase=@($priorMatrix | Where-Object {$_.Id -eq 'F04'})[0]
+    $table=ReusePath 'Original reference grain table' ([string]$tableCase.Table)
+    $oldF04=[IO.File]::ReadAllText((PriorEvidence 'F04/Task.log'))
+    if($oldF04 -match 'donor_sha256=([a-fA-F0-9]{64})' -and (Hash $table) -ine $Matches[1]){throw 'Original Workshop donor table changed'}
     $hdrLut=NeedFile (Join-Path $PSScriptRoot 'HDR10_Curved_Reference.cube');$sdrLut=NeedFile (Join-Path $PSScriptRoot 'R28_Reference_LUT.cube')
     $sd=GetSource $sdr $probe
     if((Prop $sd.Video 'color_transfer') -in @('smpte2084','arib-std-b67') -or (Prop $sd.Video 'field_order') -in @('tt','bb','tb','bt')){throw 'SDR reference must be progressive SDR'}
@@ -311,8 +546,7 @@ try{
     foreach($entry in $summary.Sources.Values){if((Hash $entry.Path) -ne $entry.SHA256){throw "Source changed: $($entry.Path)"}}
     foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
         $exe=Join-Path $app $name
-        $cli=ToolText $exe @('--startup-check','--interpolation=rife',$sdr) (Join-Path $report ($name+'.startup.txt'))
-        if($cli -notmatch '"interpolation"\s*:\s*"RIFE"'){throw "RIFE CLI startup mismatch: $name"}
+        $cli=StartupText $exe $sdr (Join-Path $report ($name+'.startup.txt'))
         if($rtx){
             Write-Host "UI $name : verify imported HDR input, RIFE selected, HDR route tooltip and target-rate display; close without encoding."
             $launch=[Diagnostics.ProcessStartInfo]::new($exe,('--interpolation=rife "'+$pq+'"'))

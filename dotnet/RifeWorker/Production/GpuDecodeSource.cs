@@ -13,6 +13,48 @@ using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 
+// The compressed Matroska pipe rounds display PTS to milliseconds. Preserve
+// a nominal rational cadence, including isolated missing source ticks, instead
+// of shrinking the whole output timeline or admitting arbitrary VFR.
+internal sealed class RifeSourceCadence
+{
+    readonly long num,den;
+    long origin,lastPts,lastGap=-1;
+    internal long Index {get;private set;}
+    internal long MissingTicks {get;private set;}
+    internal double MaxErrorMs {get;private set;}
+    internal RifeSourceCadence(long num,long den){this.num=num;this.den=den;}
+    internal void Accept(long pts,long frame)
+    {
+        if(frame==0){origin=lastPts=pts;return;}
+        decimal elapsed=((decimal)pts-origin)/10000000;
+        long tick=checked((long)decimal.Round(elapsed*num/den,0,MidpointRounding.AwayFromZero));
+        double error=Math.Abs((double)((elapsed-(decimal)tick*den/num)*1000));
+        long step=tick-Index;
+        // A one-tick hole on an otherwise exact CFR lattice is distinct from
+        // unconstrained VFR. Limit gaps to isolated single ticks (at least
+        // one second of nominal cadence between holes).
+        if(pts<=lastPts||error>1.01||step<1||step>2||
+           (step==2&&lastGap>=0&&(decimal)(tick-lastGap)*den<num))
+            throw new InvalidOperationException($"NVDEC source PTS mismatch at {frame}: tick {tick}, step {step}, {error:F3} ms from CFR; only isolated one-tick gaps are supported.");
+        if(step==2){MissingTicks++;lastGap=tick;
+            Console.WriteLine($"[RIFE clock] isolated missing source tick {tick-1}; preserving source duration.");}
+        Index=tick;lastPts=pts;MaxErrorMs=Math.Max(MaxErrorMs,error);
+    }
+    internal static void Contract()
+    {
+        var c=new RifeSourceCadence(24000,1001);
+        for(long i=0;i<1450;i++)c.Accept((long)decimal.Round(i*1001m/24000*1000)*10000,i);
+        c.Accept(605190000,1450);
+        if(c.Index!=1451||c.MissingTicks!=1||c.MaxErrorMs>1.01)throw new Exception("RIFE report tail clock");
+        var d=new RifeSourceCadence(24,1);d.Accept(1000000,0);d.Accept(1420000,1);
+        void Reject(long pts,long i){try{d.Accept(pts,i);}catch(InvalidOperationException){return;}throw new Exception("Invalid VFR admitted");}
+        Reject(1420000,2);Reject(1500000,2);Reject(2670000,2);
+        d.Accept(2250000,2);Reject(3080000,3);
+        if(d.Index!=3||d.MissingTicks!=1)throw new Exception("RIFE gap contract");
+    }
+}
+
 internal sealed class GpuDecodeSource:IDisposable
 {
     const string Dll="FGS_RifeNvdec.dll";
@@ -56,7 +98,9 @@ internal sealed class GpuDecodeSource:IDisposable
     public long SharedFenceReleases {get;private set;}
     readonly int width,height,bitDepth;
     readonly long rateNum,rateDen,limit;
-    long originPts;
+    readonly RifeSourceCadence cadence;
+    public long ClockIndex=>cadence.Index;
+    public long MissingSourceTicks=>cadence.MissingTicks;
     readonly Stream input;
     readonly Action abortRemux;
     readonly Slot?[] slots=new Slot?[Depth];
@@ -74,7 +118,7 @@ internal sealed class GpuDecodeSource:IDisposable
     public double WaitMs {get;private set;}
     public double ConversionSubmitMs {get;private set;}
     public double ConversionFenceMs {get;private set;}
-    public double MaxPtsErrorMs {get;private set;}
+    public double MaxPtsErrorMs=>cadence.MaxErrorMs;
     public Stats Result {get;private set;}
     public bool IntentionalClipStop {get;private set;}
     static double Ms(long t)=>Stopwatch.GetElapsedTime(t).TotalMilliseconds;
@@ -146,6 +190,7 @@ float4 main(float4 pos : SV_Position) : SV_Target {{
         int sourceDepth,bool fullRange,string codec,long n,long d,string duration,SignalOptions signal,bool deferRelease=false)
     {
         gpu=device;input=compressed;abortRemux=abort;width=w;height=h;bitDepth=sourceDepth;rateNum=n;rateDen=d;this.deferRelease=deferRelease;
+        cadence=new RifeSourceCadence(n,d);
         decimal seconds=decimal.Parse(duration,CultureInfo.InvariantCulture);
         limit=seconds==0?long.MaxValue:checked((long)decimal.Ceiling(seconds*n/d));
         if(limit<1)throw new ArgumentException("Empty GPU decode selection");
@@ -214,18 +259,9 @@ float4 main(float4 pos : SV_Position) : SV_Target {{
         }
         try
         {
-            // Initial B1 supports CFR/zero start only. Validate every real display PTS,
-            // rather than blindly treating decode order or guessed packet times as CFR.
-            // Matroska demux pipe uses a millisecond timebase. Normalize the
-            // actual first video PTS, not the audio/container origin; FGS
-            // restores the A/V delay at final remux. A full frame of tolerance
-            // would silently normalize near-CFR VFR, so bound rounding to 1 ms.
-            if(expectedIndex==0)originPts=pts;
-            decimal elapsed=((decimal)pts-originPts)/10000000;
-            decimal expected=(decimal)expectedIndex*rateDen/rateNum;
-            double errorMs=Math.Abs((double)((elapsed-expected)*1000));
-            if(errorMs>1.01)throw new InvalidOperationException($"NVDEC source PTS mismatch at {expectedIndex}: {errorMs:F3} ms from CFR; VFR normalization unavailable.");
-            MaxPtsErrorMs=Math.Max(MaxPtsErrorMs,errorMs);
+            // Real display PTS retain source holes and never use decode order
+            // as a substitute for timestamps.
+            cadence.Accept(pts,expectedIndex);
             var slot=slots[i]!;
             var ctx=gpu.Context;
             t=Stopwatch.GetTimestamp();

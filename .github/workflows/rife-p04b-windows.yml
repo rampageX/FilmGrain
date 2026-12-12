@@ -11,7 +11,7 @@ permissions:
 jobs:
   candidate:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Build Classic and Compact
@@ -43,8 +43,10 @@ jobs:
             $b=[IO.File]::ReadAllBytes($path)
             if($b[0] -ne 239 -or $b[1] -ne 187 -or $b[2] -ne 191){throw "PS1 must use UTF-8 BOM: $name"}
           }
-          & .\tests\rife\Run_P04F.ps1 -SelfTest
-          if (-not $?) { throw 'F-stage launcher contract failed' }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & .\tests\rife\Run_P04F.ps1 -SelfTest -StartupExe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if (-not $?) { throw 'F-stage launcher/real WinExe startup contract failed' }
+          }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.404'
@@ -68,27 +70,44 @@ jobs:
           $gxx = Join-Path $env:FGS_MSYS2_ROOT 'ucrt64\bin\g++.exe'
           & .\dotnet\RifeWorker\Build_RifeWorker.ps1 -PortableZip $zip -DotnetExe $dotnet -GxxExe $gxx -StartupProbe -WorkRoot (Join-Path $env:RUNNER_TEMP 'RifeBuild')
           if (-not $?) { throw 'Frozen worker build/startup failed' }
-      - name: Package local acceptance inputs (no proprietary runtime)
+      - name: Resolve pinned Special FFmpeg candidate artifact
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $specialRun = 48937095489
+          $specialCommit = 'c04e024ef68acfef6d07b18f76cfff335e28beed'
+          $api = "https://api.github.com/repos/rampageX/FFmpeg/actions/runs/$specialRun"
+          $headers = @{'User-Agent'='FGS-P04F-candidate';'Accept'='application/vnd.github+json'}
+          $deadline = [DateTime]::UtcNow.AddMinutes(25)
+          do {
+            $run = Invoke-RestMethod -Headers $headers -Uri $api
+            if($run.head_sha -ne $specialCommit -or $run.head_branch -ne 'test/rife-gpu-bridge'){throw 'Unexpected Special candidate identity'}
+            if($run.status -eq 'completed'){break}
+            Write-Host "Waiting for pinned Special build $specialRun"
+            Start-Sleep -Seconds 45
+          }while([DateTime]::UtcNow -lt $deadline)
+          if($run.status -ne 'completed' -or $run.conclusion -ne 'success'){throw "Special build did not pass: $($run.status) / $($run.conclusion)"}
+          $artifacts = Invoke-RestMethod -Headers $headers -Uri ($api+'/artifacts')
+          $specialArtifacts = @($artifacts.artifacts | Where-Object {$_.name -eq 'FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static'})
+          if($specialArtifacts.Count -ne 1 -or $specialArtifacts[0].expired -or $specialArtifacts[0].workflow_run.head_sha -ne $specialCommit -or $specialArtifacts[0].digest -notmatch '^sha256:([a-fA-F0-9]{64})$'){throw 'Exact Special artifact/digest missing'}
+          $digest = ([string]$specialArtifacts[0].digest).Substring(7)
+          @("SpecialFFmpegCommit=$specialCommit","SpecialFFmpegRun=$specialRun",("SpecialFFmpegArtifact="+$specialArtifacts[0].id),"SpecialFFmpegArtifactSHA256=$digest") | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeSpecialLock.txt') -Encoding ascii
+      - name: Package incremental P04-F retest (reuse previous installed assets/runtime)
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $bundle = Join-Path $env:RUNNER_TEMP 'RifeP04F'
-          $stage = Join-Path $bundle ('FGS_P04F_Acceptance_'+[guid]::NewGuid().ToString('N').Substring(0,8).ToUpperInvariant())
+          $stage = Join-Path $bundle ('FGS_P04F_Retest_'+[guid]::NewGuid().ToString('N').Substring(0,8).ToUpperInvariant())
           $candidate=Join-Path $stage 'Candidate'
           $tests=Join-Path $stage 'Tools'
           $binaries=Join-Path $stage 'WorkerBinaries'
           $evidence=Join-Path $stage 'BuildEvidence'
           $proof=Join-Path $stage 'Provenance'
           $null=New-Item -ItemType Directory -Path $candidate,$tests,$binaries,$evidence,$proof -Force
-          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe','FilmGrain_Config.default.ini','LICENSE')) { Copy-Item -LiteralPath $name -Destination $candidate }
-          foreach ($name in @('Utils','Lang','Presets','_LUT_Tools','_AV1_Grain_Tables')) { Copy-Item -LiteralPath $name -Destination $candidate -Recurse }
-          Copy-Item -LiteralPath .\tests\rife\RifeP04BAudit.cs,.\tests\rife\Run_P04F.ps1,.\tests\rife\Run_P04F_Case.ps1,.\tests\rife\P04F_Matrix.ps1 -Destination $tests
-          Copy-Item -LiteralPath .\tests\route_liberation\HDR10_Curved_Reference.cube,.\tests\route_liberation\R28_Reference_LUT.cube,.\dotnet\BuildTools\Install_Bundled_FilmBorders.ps1 -Destination $tests
-          Copy-Item -LiteralPath .\dotnet\RifeWorker -Destination (Join-Path $stage 'RifeWorker') -Recurse
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) { Copy-Item -LiteralPath $name -Destination $candidate }
+          Copy-Item -LiteralPath .\tests\rife\RifeP04BAudit.cs,.\tests\rife\Run_P04F.ps1,.\tests\rife\Run_P04F_Case.ps1,.\tests\rife\P04F_Matrix.ps1,.\tests\rife\P04F_PreviousLock.json -Destination $tests
+          Copy-Item -LiteralPath .\tests\route_liberation\HDR10_Curved_Reference.cube,.\tests\route_liberation\R28_Reference_LUT.cube -Destination $tests
           Copy-Item -LiteralPath .\tests\rife\START_F.cmd -Destination (Join-Path $stage 'START.cmd')
-          $sourceZip=Join-Path $proof 'FGS_Source.zip'
-          & git archive --format=zip "--output=$sourceZip" $env:GITHUB_SHA
-          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
           $start=[IO.File]::ReadAllBytes((Join-Path $stage 'START.cmd'))
           if($start[0] -ne 64 -or $start[1] -ne 101){throw 'START.cmd must start with @echo off and have no BOM'}
           if(@(Get-ChildItem -LiteralPath $stage -File).Count -ne 1){throw 'Expected a single root launcher'}
@@ -108,7 +127,10 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $install 'InstallEvidence') -Destination (Join-Path $evidence 'PortableInstall') -Recurse
           Copy-Item -LiteralPath (Join-Path $install 'InstalledSHA256.txt') -Destination $evidence
           Remove-Item -LiteralPath $install -Recurse -Force
-          @(('Commit='+$env:GITHUB_SHA),('Run='+$env:GITHUB_RUN_ID),'SpecialFFmpegCommit=6d819fa3e175b6491a62771f0e2ae39c359bbc5a','SpecialFFmpegArtifact=16595675510','SpecialFFmpegArtifactSHA256=fc1fb96aef5c79cafad963ee35af51c07c0eec849c85c9ea9c8da05d458edc6f','Original portable and TensorRT are verified external inputs; GPU NOT_RUN in CI.') | Set-Content -LiteralPath (Join-Path $proof 'BUILD_INFO.txt') -Encoding ascii
+          $info=@(('Commit='+$env:GITHUB_SHA),('Run='+$env:GITHUB_RUN_ID),'PriorFGSCommit=d4193571a5b3e4167c31b4490c190758b9b9aa52','PriorSpecialCommit=6d819fa3e175b6491a62771f0e2ae39c359bbc5a')
+          $info+=@(Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeSpecialLock.txt'))
+          $info+='Incremental: reuse exact previously installed assets and locked external runtime; GPU NOT_RUN in CI.'
+          $info | Set-Content -LiteralPath (Join-Path $proof 'BUILD_INFO.txt') -Encoding ascii
           $manifest=@(Get-ChildItem -LiteralPath $stage -Recurse -File -Force | Sort-Object FullName | ForEach-Object {
             ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($stage.Length+1))
           })
@@ -117,7 +139,7 @@ jobs:
           if(-not $?){throw 'Packaged launcher self-test failed'}
       - uses: actions/upload-artifact@v4
         with:
-          name: Rife_P04F_Acceptance_${{ github.sha }}
+          name: Rife_P04F_Retest_${{ github.sha }}
           path: ${{ runner.temp }}/RifeP04F/
           # Preserve staged dotfiles included in the package SHA256 manifest.
           include-hidden-files: true

@@ -93,6 +93,7 @@ internal static partial class VideoPrototype
                 {
                     SignalOptions.CompileContract();
                     RifeGpuClock.Contract();
+                    RifeSourceCadence.Contract();
                     Stage("color-shader-contract-success-no-gpu");
                 }
                 Stage("startup-probe-success-no-gpu");
@@ -175,7 +176,7 @@ internal static partial class VideoPrototype
             var compressedArgs=new[]{"-hide_banner","-loglevel","warning","-xerror","-nostdin","-i",input,"-map","0:v:0","-an","-sn","-dn","-c:v","copy","-avoid_negative_ts","disabled","-f","matroska","-live","1","-cluster_time_limit","100","-write_crc32","0","pipe:1"};
             var encArgs=new[]{"-hide_banner","-loglevel","warning","-nostdin","-y","-f","rawvideo","-pixel_format","bgra","-video_size",$"{w}x{h}","-framerate",dst.ToString(),"-i","pipe:0","-map","0:v:0","-an","-vf","scale=out_color_matrix=bt709:out_range=tv,format=yuv420p","-c:v","hevc_nvenc","-gpu","0","-preset","p4","-tune","hq","-rc","constqp","-qp","0","-pix_fmt","yuv420p","-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-fps_mode","passthrough",staged};
             // NVENC uses its own adapter index; single NVIDIA GPU is required by this prototype.
-            long decoded=0,k=0,generated=0,original=0,snapped=0,cutCopies=0,tail=0,cuts=0;
+            long decoded=0,k=0,generated=0,original=0,snapped=0,cutCopies=0,tail=0,cuts=0,sourceClockEnd=0,missingTicks=0;
             long sourceBytes=0,pipeBytes=0,readbackBytes=0;
             double gpuMs=0,readMs=0,analysisMs=0,writeMs=0,decodeWaitMs=0,uploadMs=0,inferMs=0,maskMs=0,uploadFieldMs=0,synthSubmitMs=0,legacyFenceMs=0,encoderDrainMs=0,decodeDrainMs=0,decodeWorkerMs=0;
             double directInitMs=0,directAcquireMs=0,directConversionMs=0,directFenceMs=0,directSubmitMs=0,directFinishMs=0,tsMuxSeconds=0;
@@ -276,6 +277,7 @@ internal static partial class VideoPrototype
                         old=ReadImage(a,null);
                         if(old==null)throw new Exception("No decoded frames in selected interval.");
                         decoded=1;
+                        long oldClock=0;
                         Stage("first-frame-analyze");
                         Analyze(old);an.AcceptAndCheckCut();
                         Stage("video-loop");
@@ -285,11 +287,11 @@ internal static partial class VideoPrototype
                             Image? newer=ReadImage(b,spare);
                             if(newer==null)break;
                             spare=null;
-                            long i=decoded-1;decoded++;
+                            long newClock=gpuInput?.ClockIndex??decoded;decoded++;
                             try
                             {
                                 Analyze(newer);bool cut=an.AcceptAndCheckCut()&&cutGuard;if(cut)cuts++;
-                                decimal left=Boundary(i,src,dst),right=Boundary(i+1,src,dst);bool mask=false;
+                                decimal left=Boundary(oldClock,src,dst),right=Boundary(newClock,src,dst);bool mask=false;
                                 while(Position(k,src,dst)<right)
                                 {
                                     decimal pos=Position(k,src,dst);if(pos<left)throw new InvalidOperationException("Timeline invariant failed.");
@@ -310,13 +312,16 @@ internal static partial class VideoPrototype
                                 }
                                 FinishPair();
                                 if(direct)spare=old;else old.Dispose();
-                                old=newer;newer=null;(a,b)=(b,a);
+                                old=newer;newer=null;oldClock=newClock;(a,b)=(b,a);
                             }
                             finally{newer?.Dispose();}
                             if(progress.Elapsed.TotalSeconds>=2){Console.WriteLine($"Source {decoded} frames, output {k}, AI {generated}, cuts {cuts}, {k/Math.Max(0.001,watch.Elapsed.TotalSeconds):F1} output fps");Console.Out.Flush();progress.Restart();}
                         }
-                        decimal end=Boundary(decoded,src,dst);
-                        while(Position(k,src,dst)<end){if(Position(k,src,dst)==Boundary(decoded-1,src,dst))original++;else tail++;Emit(old,a);}
+                        sourceClockEnd=checked(oldClock+1);
+                        missingTicks=gpuInput?.MissingSourceTicks??0;
+                        if(sourceClockEnd!=decoded+missingTicks)throw new Exception("Source timeline counter mismatch.");
+                        decimal end=Boundary(sourceClockEnd,src,dst);
+                        while(Position(k,src,dst)<end){if(Position(k,src,dst)==Boundary(oldClock,src,dst))original++;else tail++;Emit(old,a);}
                         FinishPair();
                     }
                     finally{spare?.Dispose();old?.Dispose();}
@@ -373,7 +378,7 @@ internal static partial class VideoPrototype
                 }
                 watch.Stop();double elapsed=watch.Elapsed.TotalSeconds;decimal outputSeconds=(decimal)k*dst.Den/dst.Num;
                 if(k!=original+generated+snapped+cutCopies+tail)throw new Exception("Output counter mismatch.");
-                if((decimal)k!=decimal.Ceiling((decimal)decoded*src.Den*dst.Num/(src.Num*(decimal)dst.Den)))throw new Exception("Frame count mismatch.");
+                if((decimal)k!=decimal.Ceiling((decimal)sourceClockEnd*src.Den*dst.Num/(src.Num*(decimal)dst.Den)))throw new Exception("Frame count mismatch.");
                 if(generated==0)Console.WriteLine("WARNING: no AI-generated frames (check cut guard/source/target).");
                 double muxSeconds=0;
                 if(audio)
@@ -385,7 +390,7 @@ internal static partial class VideoPrototype
                 }
                 else File.Move(staged,result);
                 using var currentProcess=Process.GetCurrentProcess();
-                string[] summary={"backend="+s.BackendName,"model="+id,$"resolution={w}x{h}",$"flow={iw}x{ih}","source_rate="+src,"target_rate="+dst,"source_start="+start,"requested_duration="+duration,"output_duration_s="+F(outputSeconds),"source_frames="+decoded,"output_frames="+k,"ai_frames="+generated,"original_frames="+original,"near_endpoint_copies="+snapped,"cut_copies="+cutCopies,"tail_copies="+tail,"scene_cuts="+cuts,"session_ms="+F(initMs),"video_wall_s="+F(elapsed),"output_fps="+F(k/Math.Max(.001,elapsed)),
+                string[] summary={"backend="+s.BackendName,"model="+id,$"resolution={w}x{h}",$"flow={iw}x{ih}","source_rate="+src,"target_rate="+dst,"source_start="+start,"requested_duration="+duration,"output_duration_s="+F(outputSeconds),"source_frames="+decoded,"source_clock_ticks="+sourceClockEnd,"source_missing_ticks="+missingTicks,"output_frames="+k,"ai_frames="+generated,"original_frames="+original,"near_endpoint_copies="+snapped,"cut_copies="+cutCopies,"tail_copies="+tail,"scene_cuts="+cuts,"session_ms="+F(initMs),"video_wall_s="+F(elapsed),"output_fps="+F(k/Math.Max(.001,elapsed)),
                     "output_mode="+outputMode,
                     "direct_nv12_fence_count="+directFenceCount,
                     "direct_peak_unsubmitted="+directPeakUnsubmitted,

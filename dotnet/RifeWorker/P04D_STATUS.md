@@ -44,3 +44,13 @@ Candidate installer uses the locked original user-supplied ZIP and current CI-bu
 ### E/F final admission review
 
 Shared RIFE target validation now rejects targets at or below the progressive/field rate in the editor and production paths, including the existing 240 fps ceiling. Multipliers retain the source-stream reference. HDR route tooltips identify the RIFE signal/field and special-tool requirements without claiming GPU readiness. Filtered RIFE uses the common special executable and matching ffprobe preflight. Post-preparation identity/policy failure cleans the prepared request before discarding it. Windows CI and actual hardware acceptance remain required.
+
+### P04-F first physical report corrections (candidate)
+
+Direct CFR handling normalizes only millisecond rounding and isolated one-tick
+holes on the same nominal lattice, retaining elapsed source time. Other VFR
+deviations remain rejected. RIFE preview uses compressed DTS-safe clipping
+with proven key packet origin. Master-only Vulkan/CUDA imports are keyed by CUDA
+context, not by device alone; Stable remains unpatched. See P04F_ACCEPTANCE.md
+for original report provenance and consolidated repeat test. GPU acceptance
+is not established by these source fixes or Windows CI.

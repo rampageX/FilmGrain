@@ -4210,6 +4210,17 @@ namespace FilmGrainStudioPreview
                 !long.TryParse(Get(metrics,"output_frames"),out frames) || frames<=0 ||
                 !long.TryParse(Get(metrics,"direct_nvenc_completed_frames"),out encoded)||encoded!=frames)
                 throw new InvalidDataException("RIFE worker route/frame-count invariant failed.");
+            long sourceFrames,clockTicks,missingTicks;string clockReason;
+            InterpolationFrameRate src,dst;
+            if(!long.TryParse(Get(metrics,"source_frames"),out sourceFrames)||sourceFrames<=0||
+                !long.TryParse(Get(metrics,"source_clock_ticks"),out clockTicks)||
+                !long.TryParse(Get(metrics,"source_missing_ticks"),out missingTicks)||missingTicks<0||
+                clockTicks!=sourceFrames+missingTicks||
+                !InterpolationFrameRateCore.TryParse(Get(metrics,"source_rate"),Get(metrics,"source_rate"),out src,out clockReason)||
+                !InterpolationFrameRateCore.TryParse(Get(metrics,"target_rate"),Get(metrics,"source_rate"),out dst,out clockReason)||
+                (decimal)frames!=decimal.Ceiling((decimal)clockTicks*src.Denominator*dst.Numerator/(src.Numerator*(decimal)dst.Denominator)))
+                throw new InvalidDataException("RIFE worker source/target clock proof failed.");
+
         }
     }
 }
