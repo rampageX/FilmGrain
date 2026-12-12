@@ -158,3 +158,17 @@ T600 lacks AV1 hardware encoding and is not an SM89 equivalence test.
 When RTX 4080 acceptance closes, qualify actual SM75 runtime and device,
 then representative supported HEVC/H.264 routes, capability rejection,
 and existing Special GPU paths only. No new branch, PR, merge or release.
+
+SM75 upstream preparation verified: the exact pinned AiFrameGenerator
+commit bc1553f85b4fdef4f0d5b1e0b3b423e2f69f4268, file
+engine/src/InterpolatIt.Core/Inference/TensorRtInstallation.cs, explicitly
+lists capability 75 for TensorRT 10.14.1.48, CUDA 12 Windows wheel:
+https://pypi.nvidia.com/tensorrt-cu12-libs/tensorrt_cu12_libs-10.14.1.48-py2.py3-none-win_amd64.whl
+The three common license/parser/runtime hashes match the existing SM89
+lock. The SM75-specific nvinfer_builder_resource_sm75_10.dll is 157635696
+bytes; expected SHA256
+92a1928ff0715a8eca415cba4c39dd58e82abf168761c16c88c092e521523be8.
+Reuse common verified files, obtain only the missing architecture-specific
+resource if possible. This is source-proven provenance, not a locally
+verified binary or proof of T600 execution. Architecture-specific installer
+and admission changes are deferred until the RTX 4080 gate closes.
