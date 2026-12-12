@@ -106,7 +106,7 @@ internal sealed class GpuDecodeSource:IDisposable
     // NVDEC P016 carries the 10-bit code in the top ten bits. Full-res output
     // uses BGRA8 for 8-bit and RGBA16 UNORM for 10-bit.
     // Different rounding/dither from swscale is unavoidable; A/B acceptance checks it.
-    static string ColorSource(int depth,bool full,SignalOptions signal)
+    internal static string ColorSource(int depth,bool full,SignalOptions signal)
     {
         string scale=depth==8?"255.0":"(65535.0 / 64.0)";
         string yMin=full?"0.0":(depth==8?"16.0":"64.0");

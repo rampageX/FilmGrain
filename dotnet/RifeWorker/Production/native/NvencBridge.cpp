@@ -222,6 +222,9 @@ public:
                 int value=0;check(api.nvEncGetEncodeCaps(session,codecGuid,&p,&value),"nvEncGetEncodeCaps");
                 return value;
             };
+            if(w>uint32_t(capability(NV_ENC_CAPS_WIDTH_MAX))||h>uint32_t(capability(NV_ENC_CAPS_HEIGHT_MAX))||
+               w<uint32_t(capability(NV_ENC_CAPS_WIDTH_MIN))||h<uint32_t(capability(NV_ENC_CAPS_HEIGHT_MIN)))
+                throw std::runtime_error("Requested NVENC resolution unsupported by selected GPU (no fallback)");
             if(codec!=2&&!capability(NV_ENC_CAPS_SUPPORT_10BIT_ENCODE))throw std::runtime_error("Requested 10-bit NVENC codec unsupported by selected GPU");
             if(opt.split>=2&&opt.split<=4&&capability(NV_ENC_CAPS_NUM_ENCODER_ENGINES)<int(opt.split))throw std::runtime_error("Requested split encoding engines unavailable");
             const GUID presetGuid=opt.preset==7?NV_ENC_PRESET_P7_GUID:opt.preset==4?NV_ENC_PRESET_P4_GUID:NV_ENC_PRESET_P5_GUID;

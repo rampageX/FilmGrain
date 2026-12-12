@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using InterpolatIt.Core.Gpu;
 
 // Independent from the unchanged encoder-parameter ABI. ISO H.273 IDs.
 // RGB remains transfer-encoded throughout interpolation; no EOTF/OETF is inserted.
@@ -34,6 +35,23 @@ internal struct SignalOptions
     public string GreenCb=>Matrix==1?"0.187324":F(2*Kb*(1-Kb)/Kg);
     public string GreenCr=>Matrix==1?"0.468124":F(2*Kr*(1-Kr)/Kg);
     string Weights=>Matrix==1?"0.2126, 0.7152, 0.0722":F(Kr)+", "+F(Kg)+", "+F(Kb);
+    // Compile every generated color shader with the real D3DCompiler in
+    // Windows CI. No D3D11 device, inference session or encoder is created.
+    public static void CompileContract()
+    {
+        string source=ShaderLibrary.LoadSource("ToNv12.hlsl");
+        foreach(uint matrix in new uint[]{1,4,5,6,7,9})
+        foreach(uint full in new uint[]{0,1})
+        foreach(int depth in new[]{8,10})
+        {
+            var signal=new SignalOptions{Matrix=matrix,Primaries=1,Transfer=1,Full=full};
+            string name="RifeColor_"+matrix+"_"+full+"_"+depth;
+            ShaderLibrary.CompileSource(GpuDecodeSource.ColorSource(depth,full==1,signal),name+"_input.hlsl","main","ps_5_0");
+            string output=signal.OutputShader(source,depth==10);
+            ShaderLibrary.CompileSource(output,name+"_output.hlsl","Luma","ps_5_0");
+            ShaderLibrary.CompileSource(output,name+"_output.hlsl","Chroma","ps_5_0");
+        }
+    }
     public string OutputShader(string shader,bool tenBit)
     {
         const string l8="(16.0 + 219.0 * dot(c, float3(0.2126, 0.7152, 0.0722))) / 255.0";

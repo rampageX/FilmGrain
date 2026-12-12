@@ -3466,8 +3466,8 @@ namespace FilmGrainStudioPreview
                 return "RIFE NVDEC route requires progressive input; deinterlace graph interop is not connected.";
             if(info.VideoCodec!="h264" && info.VideoCodec!="hevc" && info.VideoCodec!="av1")return "RIFE NVDEC requires H.264, HEVC or AV1.";
             if(info.PixelFormat!="yuv420p" && info.PixelFormat!="yuvj420p" && info.PixelFormat!="yuv420p10le")return "RIFE P04-B requires 8/10-bit 4:2:0 source.";
-            if(info.Width<2 || info.Height<2 || info.Width>4096 || info.Height>2160 || (info.Width&1)!=0 || (info.Height&1)!=0)
-                return "RIFE frozen worker requires even dimensions within its 4096x2160 implementation limit.";
+            if(info.Width<2 || info.Height<2 || info.Width>16384 || info.Height>16384 || (info.Width&1)!=0 || (info.Height&1)!=0)
+                return "RIFE D3D11 feature-level 11 requires even dimensions within 16384x16384; NVDEC/NVENC enforce actual GPU caps.";
             if(!OffOrDefault(info.SampleAspectRatio,"1:1") && info.SampleAspectRatio!="N/A" && info.SampleAspectRatio!="0:1")
                 return "RIFE P04-B does not yet preserve non-square pixel aspect ratio.";
             try { RifeSignalCore.Resolve(info); } catch(Exception ex){return ex.Message;}

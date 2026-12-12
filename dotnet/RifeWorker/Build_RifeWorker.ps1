@@ -170,12 +170,13 @@ try {
         $report = [IO.Path]::Combine($work,'StartupProbe')
         $null = [IO.Directory]::CreateDirectory($report)
         $env:AFG_OUTPUT = $report
-        $env:AFG_STARTUP_PROBE = '1'
+        $env:AFG_STARTUP_PROBE = if ($FrozenPrototype) { '1' } else { '2' }
         $supervisor = [IO.Path]::Combine($clone,'FGS_RifeSupervisor.exe')
         Push-Location -LiteralPath $clone
         try { & $supervisor $exe $clone $report ([string]$PID) '-'; $probeCode=$LASTEXITCODE } finally { Pop-Location }
         if ($probeCode -ne 0) { throw 'Supervised startup probe failed.' }
         if (-not (Select-String -LiteralPath ([IO.Path]::Combine($report,'Stage.log')) -Pattern 'startup-probe-success-no-gpu' -Quiet)) { throw 'Startup marker missing.' }
+        if (-not $FrozenPrototype -and -not (Select-String -LiteralPath ([IO.Path]::Combine($report,'Stage.log')) -Pattern 'color-shader-contract-success-no-gpu' -Quiet)) { throw 'Color shader compile contract marker missing.' }
     }
     Get-ChildItem -LiteralPath $clone -File | ForEach-Object { Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 } | Select-Object Path,Hash | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath ([IO.Path]::Combine($work,'WorkerHashes.json')) -Encoding UTF8
     if ($FrozenPrototype) { Write-Host "Frozen-source prototype built: $clone" } else { Write-Host "Production development worker built: $clone" }

@@ -85,10 +85,15 @@ internal static class VideoPrototype
         {
             // Very first managed instruction, before loading any GPU model/device.
             Stage("managed-main");
-            if(Environment.GetEnvironmentVariable("AFG_STARTUP_PROBE")=="1")
+            if(Environment.GetEnvironmentVariable("AFG_STARTUP_PROBE") is "1" or "2")
             {
                 // Do not call Run(), enumerate devices, load models, invoke any
                 // native graphics bridge, or launch FFmpeg in this diagnostic.
+                if(Environment.GetEnvironmentVariable("AFG_STARTUP_PROBE")=="2")
+                {
+                    SignalOptions.CompileContract();
+                    Stage("color-shader-contract-success-no-gpu");
+                }
                 Stage("startup-probe-success-no-gpu");
                 return 0;
             }
@@ -111,6 +116,7 @@ internal static class VideoPrototype
         if(outputMode!="GpuInput"||backend!="TensorRT")throw new ArgumentException("Production requires GpuInput + TensorRT; no fallback");
         int sourceDepth=int.Parse(E("AFG_SOURCE_DEPTH"));
         if(sourceDepth!=8&&sourceDepth!=10)throw new ArgumentException("Production requires an 8/10-bit decoded source.");
+        if(E("AFG_SOURCE_FULL")!=(signal.Full==1?"1":"0"))throw new ArgumentException("Source/encoder range contract mismatch.");
         bool highPrecision=sourceDepth==10;
         string synthesisTexture=highPrecision?"R16G16B16A16_UNorm":"B8G8R8A8_UNorm";
         bool batchMode=outputMode=="GpuInputBatch";
@@ -119,7 +125,7 @@ internal static class VideoPrototype
         if(dst.Value<=src.Value)throw new ArgumentException("Target must exceed normalized source rate.");
         if(hardwareInput&&!System.Text.RegularExpressions.Regex.IsMatch(start,@"^0+(?::00:00)?(?:\.0+)?$"))
             throw new ArgumentException("P03-B1 only supports zero start/CFR; use Direct explicitly for other selections.");
-        if(w<2||h<2||w>4096||h>2160||(w&1)!=0||(h&1)!=0)throw new ArgumentException("Only even dimensions up to 4096x2160.");
+        if(w<2||h<2||w>16384||h>16384||(w&1)!=0||(h&1)!=0)throw new ArgumentException("D3D11 feature-level 11 texture requires even dimensions up to 16384; actual NVDEC/NVENC caps checked separately.");
         Stage("model-registry");
         var registry=ModelRegistry.Load(E("AFG_MODELS"));var model=registry.Find(id,"fp16");
         Stage("enumerate-d3d11-adapters");
