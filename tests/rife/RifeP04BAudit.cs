@@ -68,6 +68,11 @@ public static class RifeP04BAudit
     static string Value(List<string> args,string key){int at=args.IndexOf(key);return at<0?"":args[at+1];}
     public static void Contract(string exe,string root){
         asm=Assembly.LoadFrom(exe);logPath=null;
+        Must((int)Call("NvencInterpolationCore","StoredIndex",5)==6&&(int)Call("NvencInterpolationCore","DisplayIndex",6)==5,"RIFE editor index");
+        Must((string)Call("NvencInterpolationCore","Engine",6)=="RIFE","RIFE shared selection");
+        Must((string)Call("RifeHevcCore","TensorRtDirectory",root,new Dictionary<string,string>())==Path.GetFullPath(Path.Combine(root,"_RifeWorker","TensorRT")),"portable external runtime path");
+        object startup=Call("NativeStartupCore","Parse",new string[]{"--interpolation=rife"},root);
+        Must((bool)Read(startup,"RifeInterpolation")&&!(bool)Read(startup,"EchoInterpolation"),"RIFE CLI startup selection");
         string main=Path.Combine(root,"Stable","ffmpeg.exe"),special=Path.Combine(root,"Master &=() 中文","ffmpeg.exe");
         Must((string)Call("FgsConfig","ResolveSpecialFfmpeg",main,"1",special)==Path.GetFullPath(main),"captured main selection");
         Must((string)Call("FgsConfig","ResolveSpecialFfmpeg",main,"0",special)==Path.GetFullPath(special),"captured special selection");

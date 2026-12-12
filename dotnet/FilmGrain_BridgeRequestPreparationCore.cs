@@ -236,6 +236,29 @@ namespace FilmGrainStudioPreview
             if(RifeHevcCore.Selected(state))
             {
                 bool filtered=RifeFilteredCore.Required(info,state);
+                string previewFlag;
+                if(state.TryGetValue("FG_ENCODE_PREVIEW",out previewFlag)&&previewFlag=="1")
+                {
+                    // Reuse the shared compressed keyframe clip and re-probe. No intermediate video encode.
+                    // A bound Workshop table refers to the original identity/time axis; never silently rebind it.
+                    if(WorkshopTaskTable.Selected(state)){reason="RIFE Workshop bound-table preview requires the original timeline; use full-source encoding.";return false;}
+                    var captured=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                    captured["FG_ENCODE_PREVIEW"]="0";
+                    reason=filtered?RifeFilteredCore.Admission(info,captured,caps,noReencode):RifeHevcCore.Admission(info,captured,caps,noReencode);
+                    if(reason.Length!=0)return false;
+                    string secondsText,startText;int seconds;double start;
+                    if(state.TryGetValue("FG_PREVIEW_SECONDS",out secondsText)&&int.TryParse(secondsText,out seconds)&&
+                        state.TryGetValue("FG_PREVIEW_START",out startText)&&SharedEncodePreviewCore.TryParseStart(startText,out start)&&
+                        SharedEncodePreviewCore.UseWholeSource(info.Duration,seconds))
+                    {
+                        bool whole=TryPrepareCore(appRoot,input,info,captured,caps,noReencode,out prepared,out reason);
+                        if(whole)prepared.ExecutionRequest.ExecutionNotice="[Preview] Source shorter than requested clip; encoding the whole source.\n"+(prepared.ExecutionRequest.ExecutionNotice??"");
+                        return whole;
+                    }
+                    bool preview=SharedEncodePreviewCore.TryPrepare(appRoot,input,info,state,caps,noReencode,out prepared,out reason);
+                    if(preview){prepared.ExecutionRequest.SourceIdentity=info.Identity;prepared.ExecutionRequest.SourceConfigRoot=appRoot;prepared.ExecutionRequest.SkipPreviewSpool=true;}
+                    return preview;
+                }
                 reason=filtered?RifeFilteredCore.Admission(info,state,caps,noReencode):RifeHevcCore.Admission(info,state,caps,noReencode);
                 if(reason.Length!=0)return false;
                 try

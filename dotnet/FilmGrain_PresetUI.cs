@@ -107,7 +107,7 @@ namespace FilmGrainStudioPreview
                 string resource=(string)value.Fields[SelectedGrainResource(value)];
                 if(string.IsNullOrEmpty(resource))throw new InvalidDataException("所选颗粒算法缺少资源引用");
             }
-            string error;if(interpolation!="5"&&!SharedSvpCore.TryValidateOptions(value.Config["SVP_SPEED"],value.Config["SVP_TUNING"],value.Config["SVP_BLOCK_SIZE"],value.Config["SVP_ANALYSE"],out error))throw new InvalidDataException(error);
+            string error;if(interpolation!="5"&&interpolation!="6"&&!SharedSvpCore.TryValidateOptions(value.Config["SVP_SPEED"],value.Config["SVP_TUNING"],value.Config["SVP_BLOCK_SIZE"],value.Config["SVP_ANALYSE"],out error))throw new InvalidDataException(error);
             ValidatePresetHardware(value);return value;
         }
         private static string SelectedGrainResource(FileEditorSettings value)

@@ -3598,8 +3598,8 @@ namespace FilmGrainStudioPreview
                 string candidate=Get(s,"FG_RIFE_FFMPEG");
                 string ff=candidate.Length==0?FgsConfig.ResolveSpecialFfmpeg(normal,useMain,selected):Path.GetFullPath(candidate);
                 RequireCandidate(ff);
-                string runtime=Get(s,"FG_RIFE_WORKER_DIR");runtime=Path.GetFullPath(runtime.Length==0?Path.Combine(root,"_RifeWorker"):runtime);
-                string trt=Get(s,"FG_RIFE_TRT_DIR");if(trt.Length==0)throw new InvalidDataException("Explicit TensorRT runtime required.");trt=Path.GetFullPath(trt);
+                string runtime=RifeHevcCore.WorkerDirectory(root,s);
+                string trt=RifeHevcCore.TensorRtDirectory(root,s);
                 string models=Path.Combine(runtime,"models"),bridge=Path.Combine(runtime,"FGS_RifeGpuBridge.dll");
                 foreach(string p in new[]{bridge,Path.Combine(runtime,"FGS_RifeSupervisor.exe"),Path.Combine(runtime,"AIVideoFrameGeneration.Capture.exe"),Path.Combine(runtime,"AIVideoFrameGeneration.Capture.dll")})
                     if(!File.Exists(p))throw new FileNotFoundException("RIFE GPU bridge dependency missing",p);
@@ -3867,6 +3867,23 @@ namespace FilmGrainStudioPreview
         { string v; return s!=null && s.TryGetValue(k,out v) ? (v??"") : ""; }
         internal static bool Selected(IDictionary<string,string> s)
         { return Get(s,"FG_SVP_INTERPOLATE")=="1" && string.Equals(Get(s,"FG_INTERPOLATION_ENGINE"),Engine,StringComparison.OrdinalIgnoreCase); }
+        internal static string WorkerDirectory(string root,IDictionary<string,string> state)
+        { string v=Get(state,"FG_RIFE_WORKER_DIR");return Path.GetFullPath(v.Length==0?Path.Combine(root,"_RifeWorker"):v); }
+        internal static string TensorRtDirectory(string root,IDictionary<string,string> state)
+        { string v=Get(state,"FG_RIFE_TRT_DIR");return Path.GetFullPath(v.Length==0?Path.Combine(WorkerDirectory(root,state),"TensorRT"):v); }
+        // UI readiness is a cheap presence check, not a claim of GPU/TensorRT support.
+        // Actual worker startup and pinned hashes remain mandatory for execution.
+        internal static string DependencyReason(string root,HardwareCapabilitySnapshot caps)
+        {
+            if(caps==null||!caps.Ready)return "RIFE: hardware detection pending.";
+            if(!caps.HevcAvailable&&!caps.H264Available&&!caps.Av1Available)return "RIFE: no supported hardware encoder.";
+            string worker=WorkerDirectory(root,null),trt=TensorRtDirectory(root,null);
+            foreach(string name in new[]{"FGS_RifeSupervisor.exe","AIVideoFrameGeneration.Capture.exe","AIVideoFrameGeneration.Capture.dll","FGS_RifeNvdec.dll","FGS_RifeNvenc.dll","FGS_RifeGpuBridge.dll","InterpolatIt.Core.dll","models/rife-v4.6-flow-fp16.onnx"})
+                if(!File.Exists(Path.Combine(worker,name)))return "RIFE dependency missing: "+Path.Combine(worker,name);
+            foreach(string name in new[]{"nvinfer_10.dll","nvonnxparser_10.dll"})
+                if(!File.Exists(Path.Combine(trt,name)))return "RIFE external TensorRT 10.14.1.48 missing: "+Path.Combine(trt,name);
+            return "";
+        }
         private static bool OffOrDefault(string s,string expected)
         { return s.Length==0 || string.Equals(s,expected,StringComparison.OrdinalIgnoreCase); }
         private static string Number(double value) { return value.ToString("0.#########",CultureInfo.InvariantCulture); }
@@ -3957,11 +3974,8 @@ namespace FilmGrainStudioPreview
                     throw new InvalidDataException("RIFE requires a known positive source duration.");
                 var cfg=new FgsConfig(root,null);cfg.Load();
                 string ff=Path.GetFullPath(Path.Combine(cfg.Get("FFMPEG_DIR"),"ffmpeg.exe")),probe=Path.Combine(Path.GetDirectoryName(ff),"ffprobe.exe");
-                string runtime=Get(state,"FG_RIFE_WORKER_DIR");
-                runtime=Path.GetFullPath(runtime.Length==0?Path.Combine(root,"_RifeWorker"):runtime);
-                string trt=Get(state,"FG_RIFE_TRT_DIR");
-                if(string.IsNullOrWhiteSpace(trt))throw new InvalidDataException("RIFE requires an explicit external TensorRT runtime directory.");
-                trt=Path.GetFullPath(trt);
+                string runtime=WorkerDirectory(root,state);
+                string trt=TensorRtDirectory(root,state);
                 string supervisor=Path.Combine(runtime,"FGS_RifeSupervisor.exe"),worker=Path.Combine(runtime,"AIVideoFrameGeneration.Capture.exe"),models=Path.Combine(runtime,"models");
                 foreach(string p in new[]{ff,probe,supervisor,worker,Path.ChangeExtension(worker,".dll"),Path.Combine(runtime,"FGS_RifeNvenc.dll"),
                     Path.Combine(runtime,"FGS_RifeNvdec.dll"),Path.Combine(runtime,"InterpolatIt.Core.dll"),Path.Combine(models,"rife-v4.6-flow-fp16.onnx"),

@@ -149,7 +149,7 @@ namespace FilmGrainStudioPreview
                 try
                 {
                     string root = NativeStartupCore.FindAppRoot(AppDomain.CurrentDomain.BaseDirectory);
-                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, interpolation = startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
+                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, interpolation = startup.RifeInterpolation?"RIFE":startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
                     Environment.ExitCode = startup.Notices.Count == 0 ? 0 : 2;
                 }
                 catch (AppRootNotFoundException ex)
@@ -1340,7 +1340,7 @@ namespace FilmGrainStudioPreview
             interp.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
             interp.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkInterpolation = Check(lang.T("encode.enable"), false); chkInterpolation.Dock = DockStyle.Fill;
-            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "NVEncC FRUC" }, 0);
+            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "NVEncC FRUC", "RIFE 4.6 · HDR" }, 0);
             cmbInterpolationMode.Dock = DockStyle.Fill;
             cmbInterpolationMode.DrawMode = DrawMode.OwnerDrawFixed;
             cmbInterpolationMode.DrawItem += delegate(object sender, DrawItemEventArgs e)
@@ -1369,7 +1369,7 @@ namespace FilmGrainStudioPreview
                 if(stored>=3) {
                     string unavailable=NvencOptionReason(stored);
                     if(unavailable.Length>0) {
-                        if(stored==5){
+                        if(stored==5||stored==6){
                             // Keep the explicit selection. Missing EchoFG is reported
                             // by the shared preparation core, never replaced with SVP.
                             FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);
@@ -3045,7 +3045,11 @@ namespace FilmGrainStudioPreview
         {
             StartupTiming.Mark("startup.inputs", "count=" + startup.Inputs.Count);
             foreach (string notice in startup.Notices) AppendLog("[Startup] " + notice + Environment.NewLine);
-            if(startup.EchoInterpolation){
+            if(startup.RifeInterpolation){
+                cmbInterpolationMode.SelectedIndex=NvencInterpolationCore.DisplayIndex(6);
+                chkInterpolation.Checked=true;
+                AppendLog("[Startup] RIFE selected; files are imported without starting encoding."+Environment.NewLine);
+            } else if(startup.EchoInterpolation){
                 cmbInterpolationMode.SelectedIndex=NvencInterpolationCore.DisplayIndex(5);
                 chkInterpolation.Checked=true;
                 AppendLog("[Startup] EchoFG selected; files are imported without starting encoding."+Environment.NewLine);
@@ -3633,7 +3637,8 @@ namespace FilmGrainStudioPreview
 
         private bool HasNativeInterpolationBypass(MediaProbeInfo info)
         {
-            return chkInterpolation != null && chkInterpolation.Checked && info != null && info.IsInterlaced;
+            return chkInterpolation != null && chkInterpolation.Checked && info != null && info.IsInterlaced &&
+                NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)!=6;
         }
 
         private bool BypassesQueuedInterpolation(string input, IDictionary<string,string> state)
@@ -4446,7 +4451,7 @@ namespace FilmGrainStudioPreview
                             if (!outputs.Add(Path.GetFullPath(output))) throw new InvalidOperationException("Queue output collision: " + output);
                     BridgeTaskRequest task = BridgeRequestPreparationCore.CreateTask(prepared, fileStates==null?GetRecommendedOutputFps(info):double.Parse(capturedState["FG_QUEUE_OUTPUT_FPS"],CultureInfo.InvariantCulture));
                     task.NativeBackend = true;
-                    task.ExecutionRequest.SkipPreviewSpool = !config.GetBool("OUTPUT_PREVIEW_AUTO_OPEN") && outputPreviewWindow == null;
+                    task.ExecutionRequest.SkipPreviewSpool = task.ExecutionRequest.SkipPreviewSpool || (!config.GetBool("OUTPUT_PREVIEW_AUTO_OPEN") && outputPreviewWindow == null);
                     tasks.Add(task);
                     prepared = null;
                     AppendTaskLog("[Queue] prepared " + tasks.Count + "/" + inputs.Count + " backend=Native" + " input=" + input + Environment.NewLine);
@@ -6709,6 +6714,7 @@ namespace FilmGrainStudioPreview {
         private bool nvencInspectRunning;
         private string NvencOptionReason(int index) {
             if(index==5)return EchoBackendCore.DependencyReason(appRoot);
+            if(index==6)return RifeHevcCore.DependencyReason(appRoot,hardwareCaps);
             return NvencInterpolationCore.Availability(appRoot,config.Get("NVENC_DIR"),NvencInterpolationCore.Engine(index),hardwareCaps==null?"":hardwareCaps.GpuName);
         }
         private void BeginNvencInspection(bool force=false) {
