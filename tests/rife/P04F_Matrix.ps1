@@ -30,8 +30,8 @@ function Get-Matrix([bool]$rtx,[string]$sdr,[string]$pq,[string]$hlg,[string]$fi
     else{New-Case F07-H264 H264 @($sdr) @{} Main -Signal SDR}
     New-Case F07-LUTCC HEVC @($sdr) @{FG_GPU_DECODE='1';FG_LUT_PATH=$sdrLut;FG_LUT_STRENGTH='75';FG_COLOR_ENABLED='1';FG_COLOR_GRADE='4,0,0,0,0,0,0,0,0,0,0,0'} Special @('libplacebo=') -Signal SDR
     $digital=$grain.Clone();$digital.FG_GPU_DECODE='1'
-    New-Case F07-DIGITAL HEVC @($sdr) $digital -Signal SDR
-    New-Case F07-PLATE HEVC @($sdr) $plateState -Signal SDR -Skip $plateSkip
+    New-Case F07-DIGITAL HEVC @($sdr) $digital Special @('[G05d] Digital Grain=GPU') -Signal SDR
+    New-Case F07-PLATE HEVC @($sdr) $plateState Special @('Plate transport=Vulkan -> CUDA') -Signal SDR -Skip $plateSkip
     New-Case F07-HDRSDR HEVC @($pq) @{FG_GPU_DECODE='1';FG_HDR_POLICY='SDR';FG_TONEMAP_ALGO='hable'} Special @('libplacebo=') -Signal SDR -Skip $(if(!$pq){'PQ source unavailable'}else{''})
     $fruc=$plateState.Clone();$fruc.FG_SVP_INTERPOLATE='1';$fruc.FG_INTERPOLATION_ENGINE='FRUC';$fruc.FG_INTERPOLATION_TARGET_FPS='2x';$fruc.FG_FPS_MODE='AUTO'
     New-Case F07-FRUCPLATE HEVC @($sdr) $fruc Special @('fruc_vulkan') -Signal SDR -Skip $plateSkip

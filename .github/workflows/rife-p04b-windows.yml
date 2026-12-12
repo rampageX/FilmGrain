@@ -1,4 +1,4 @@
-name: RIFE P04-B Windows candidate
+name: RIFE P04-F Windows acceptance candidate
 
 on:
   push:
@@ -31,6 +31,20 @@ jobs:
             & .\dotnet\BuildTools\Test_InterpolationTimelineStart.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
             if (-not $?) { throw 'Shared timeline regression' }
           }
+      - name: Validate consolidated acceptance launcher
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('Run_P04F.ps1','Run_P04F_Case.ps1','P04F_Matrix.ps1')) {
+            $path=Join-Path (Join-Path $env:GITHUB_WORKSPACE 'tests\rife') $name
+            $tokens=$null; $errors=$null
+            $null=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw ($errors | Out-String)}
+            $b=[IO.File]::ReadAllBytes($path)
+            if($b[0] -ne 239 -or $b[1] -ne 187 -or $b[2] -ne 191){throw "PS1 must use UTF-8 BOM: $name"}
+          }
+          & .\tests\rife\Run_P04F.ps1 -SelfTest
+          if (-not $?) { throw 'F-stage launcher contract failed' }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.404'
@@ -58,16 +72,26 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $stage = Join-Path $env:RUNNER_TEMP 'RifeP04B'
-          $null = New-Item -ItemType Directory -Path $stage -Force
-          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) { Copy-Item -LiteralPath $name -Destination $stage }
-          $tests = Join-Path $stage 'tests'
-          $binaries = Join-Path $stage 'WorkerBinaries'
-          $evidence = Join-Path $stage 'BuildEvidence'
-          $null = New-Item -ItemType Directory -Path $tests,$binaries,$evidence -Force
-          Copy-Item -LiteralPath .\tests\rife\RifeP04BAudit.cs,.\tests\rife\Test_RifeP04B.ps1 -Destination $tests
+          $bundle = Join-Path $env:RUNNER_TEMP 'RifeP04F'
+          $stage = Join-Path $bundle ('FGS_P04F_Acceptance_'+[guid]::NewGuid().ToString('N').Substring(0,8).ToUpperInvariant())
+          $candidate=Join-Path $stage 'Candidate'
+          $tests=Join-Path $stage 'Tools'
+          $binaries=Join-Path $stage 'WorkerBinaries'
+          $evidence=Join-Path $stage 'BuildEvidence'
+          $proof=Join-Path $stage 'Provenance'
+          $null=New-Item -ItemType Directory -Path $candidate,$tests,$binaries,$evidence,$proof -Force
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe','FilmGrain_Config.default.ini','LICENSE')) { Copy-Item -LiteralPath $name -Destination $candidate }
+          foreach ($name in @('Utils','Lang','Presets','_LUT_Tools','_AV1_Grain_Tables')) { Copy-Item -LiteralPath $name -Destination $candidate -Recurse }
+          Copy-Item -LiteralPath .\tests\rife\RifeP04BAudit.cs,.\tests\rife\Run_P04F.ps1,.\tests\rife\Run_P04F_Case.ps1,.\tests\rife\P04F_Matrix.ps1 -Destination $tests
+          Copy-Item -LiteralPath .\tests\route_liberation\HDR10_Curved_Reference.cube,.\tests\route_liberation\R28_Reference_LUT.cube,.\dotnet\BuildTools\Install_Bundled_FilmBorders.ps1 -Destination $tests
           Copy-Item -LiteralPath .\dotnet\RifeWorker -Destination (Join-Path $stage 'RifeWorker') -Recurse
-          Copy-Item -LiteralPath .\tests\rife\START.cmd,.\tests\rife\Run_P04B.ps1 -Destination $stage
+          Copy-Item -LiteralPath .\tests\rife\START_F.cmd -Destination (Join-Path $stage 'START.cmd')
+          $sourceZip=Join-Path $proof 'FGS_Source.zip'
+          & git archive --format=zip "--output=$sourceZip" $env:GITHUB_SHA
+          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
+          $start=[IO.File]::ReadAllBytes((Join-Path $stage 'START.cmd'))
+          if($start[0] -ne 64 -or $start[1] -ne 101){throw 'START.cmd must start with @echo off and have no BOM'}
+          if(@(Get-ChildItem -LiteralPath $stage -File).Count -ne 1){throw 'Expected a single root launcher'}
           $builds = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeBuild') -Filter 'build-*' -Directory)
           if ($builds.Count -ne 1) { throw 'Expected one verified worker build' }
           $build = $builds[0].FullName
@@ -84,14 +108,17 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $install 'InstallEvidence') -Destination (Join-Path $evidence 'PortableInstall') -Recurse
           Copy-Item -LiteralPath (Join-Path $install 'InstalledSHA256.txt') -Destination $evidence
           Remove-Item -LiteralPath $install -Recurse -Force
-          @('Commit='+$env:GITHUB_SHA,'Verified worker binaries only; original locked portable and TensorRT remain external inputs.') | Set-Content -LiteralPath (Join-Path $stage 'BUILD_INFO.txt') -Encoding ascii
-          Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
+          @(('Commit='+$env:GITHUB_SHA),('Run='+$env:GITHUB_RUN_ID),'SpecialFFmpegCommit=6d819fa3e175b6491a62771f0e2ae39c359bbc5a','SpecialFFmpegArtifact=16595675510','SpecialFFmpegArtifactSHA256=fc1fb96aef5c79cafad963ee35af51c07c0eec849c85c9ea9c8da05d458edc6f','Original portable and TensorRT are verified external inputs; GPU NOT_RUN in CI.') | Set-Content -LiteralPath (Join-Path $proof 'BUILD_INFO.txt') -Encoding ascii
+          $manifest=@(Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
             ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($stage.Length+1))
-          } | Set-Content -LiteralPath (Join-Path $stage 'SHA256.txt') -Encoding UTF8
+          })
+          $manifest | Set-Content -LiteralPath (Join-Path $proof 'SHA256.txt') -Encoding UTF8
+          & (Join-Path $tests 'Run_P04F.ps1') -SelfTest
+          if(-not $?){throw 'Packaged launcher self-test failed'}
       - uses: actions/upload-artifact@v4
         with:
-          name: Rife_P04B_Acceptance_${{ github.sha }}
-          path: ${{ runner.temp }}/RifeP04B/
+          name: Rife_P04F_Acceptance_${{ github.sha }}
+          path: ${{ runner.temp }}/RifeP04F/
           if-no-files-found: error
       - name: Upload worker build evidence
         if: always()

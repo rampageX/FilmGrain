@@ -248,7 +248,7 @@ try{
         Copy-Item -LiteralPath (Join-Path $worker 'InstallEvidence') -Destination (Join-Path $report 'WorkerStartup') -Recurse
         Copy-Item -LiteralPath (Join-Path $worker 'InstalledSHA256.txt') -Destination $report
     }else{$summary.MissingCoverage+='SM75 TensorRT not qualified; RIFE GPU execution not attempted on T600.'}
-    $config=@('FFMPEG_DIR='+[IO.Path]::GetDirectoryName($stable),'FRUC_FFMPEG_SAME_AS_MAIN=false','FRUC_FFMPEG_PATH='+$special,'GRAV1SYNTH='+$grav,'TEMP_MODE=CUSTOM','TEMP_CUSTOM_DIR='+$tmp,'OUTPUT_MODE=CUSTOM','OUTPUT_CUSTOM_DIR='+(Join-Path $work 'UiOutput'),'SETUP_VERSION=2')
+    $config=@(('FFMPEG_DIR='+[IO.Path]::GetDirectoryName($stable)),'FRUC_FFMPEG_SAME_AS_MAIN=false',('FRUC_FFMPEG_PATH='+$special),('GRAV1SYNTH='+$grav),'TEMP_MODE=CUSTOM',('TEMP_CUSTOM_DIR='+$tmp),'OUTPUT_MODE=CUSTOM',('OUTPUT_CUSTOM_DIR='+(Join-Path $work 'UiOutput')),'SETUP_VERSION=2')
     [IO.File]::WriteAllLines((Join-Path $app 'FilmGrain_Config.ini'),[string[]]$config,[Text.UTF8Encoding]::new($false))
     & (Join-Path $PSScriptRoot 'Install_Bundled_FilmBorders.ps1') -SourceRoot $app -DestinationRoot $app
     $sdr=AskPath 'SDR progressive CFR source (20-60s, preferably 23.976/29.97 fps, audio)'
@@ -289,7 +289,8 @@ try{
             $summary.UI[$name]=if($yes -eq 'Y'){'PASS'}elseif($yes -eq 'N'){'FAIL'}else{'NOT_RUN'}
         }
     }
-    if(@($rows | Where-Object {$_.Status -notin @('PASS','NOT_APPLICABLE')}).Count -eq 0 -and @($summary.UI.Values | Where-Object {$_ -ne 'PASS'}).Count -eq 0){$summary.Status='REVIEWED_CASES_PASS'}else{$summary.Status='INCOMPLETE_OR_FAIL'}
+    $missingRequired=@($summary.MissingCoverage | Where-Object {$_ -notlike 'SM75 TensorRT*'})
+    if(@($rows | Where-Object {$_.Status -notin @('PASS','NOT_APPLICABLE')}).Count -eq 0 -and @($summary.UI.Values | Where-Object {$_ -ne 'PASS'}).Count -eq 0 -and $missingRequired.Count -eq 0){$summary.Status='REVIEWED_CASES_PASS'}else{$summary.Status='INCOMPLETE_OR_FAIL'}
 }catch{$summary.Error=$_.ToString();Write-Host $summary.Error -ForegroundColor Red}
 finally{
     $summary.Cases=@($rows.ToArray())
