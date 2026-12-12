@@ -99,7 +99,8 @@ internal static class CommandAudit
         var invoke = new object[] { input, output, options, source, new Dictionary<string, string>() };
         var command = (IList<string>)build.Invoke(null, invoke);
         Require(Option(command, "--vpp-ngx-truehdr") == "contrast=125,saturation=75,middlegray=44,maxluminance=1000", "Picture defaults");
-        Require(command.Count(v => v.StartsWith("--vpp", StringComparison.Ordinal)) == 1 && !command.Contains("--max-cll"), "Only TrueHDR and no fabricated content light levels");
+        Require(command.Count(v => v.StartsWith("--vpp", StringComparison.Ordinal)) == 1, "Only TrueHDR effect");
+        Require(command.Count(v => v == "--max-cll") == 1 && Option(command, "--max-cll") == "1000,300", "HEVC default HDR10 content light metadata");
         Require(Option(command, "--colormatrix") == "bt2020nc" && Option(command, "--colorprim") == "bt2020" &&
             Option(command, "--transfer") == "smpte2084" && Option(command, "--output-depth") == "10", "HDR10 output");
         Require(Option(command, "-i") == input && Option(command, "-o") == output && Option(command, "--audio-copy") == "1", "Paths and audio");
@@ -132,7 +133,7 @@ internal static class CommandAudit
             Option(pipe, "--seek") == "65" && Option(pipe, "--seekto") == "95", "SDR AI pipe producer");
         Require(Option(command, "-i") == "-" && !command.Contains("--seek") &&
             command.Contains("--vpp-ngx-truehdr") && !command.Contains("--vpp-nvvfx-framegen") &&
-            Option(command, "--output-depth") == "10", "TrueHDR pipe consumer");
+            Option(command, "--output-depth") == "10" && Option(command, "--max-cll") == "1000,300" && !pipe.Contains("--max-cll"), "TrueHDR pipe consumer");
         Require(Math.Abs((double)core.GetMethod("OutputFps", Flags).Invoke(null, new object[] { source, true }) -
             48000.0 / 1001) < 0.000001, "AI doubles output rate");
         Field(source, "FieldOrder", "tt");
@@ -185,6 +186,15 @@ internal static class CommandAudit
         Require(Option(command, "--codec") == "av1" && Option(command, "--profile") == "main" &&
             Option(command, "--vbr") == "0" && Option(command, "--vbr-quality") == "25.5", "AV1 CQ output");
         Require(Option(command, "--master-display").Contains("L(20000000,1)"), "Mastering luminance follows target");
+        Require(command.Count(v => v == "--max-cll") == 1 && Option(command, "--max-cll") == "1000,300", "AV1 default HDR10 content light metadata");
+        Set(options, "Mp4", true);
+        foreach (string codec in new[] { "HEVC", "AV1" })
+        {
+            Set(options, "Codec", codec);
+            var mp4 = (IList<string>)build.Invoke(null, invoke);
+            Require(mp4.Count(v => v == "--max-cll") == 1 && Option(mp4, "--max-cll") == "1000,300", "MP4 default HDR10 content light metadata: " + codec);
+        }
+        Set(options, "Mp4", false);
         Set(options, "Picture", new[] { -1, 200, 10, 2000 });
         RequireRejected(build, invoke, "Picture range");
         Set(options, "Picture", new[] { 0, 200, 10, 2000 });

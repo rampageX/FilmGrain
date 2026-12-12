@@ -5,6 +5,12 @@ on:
     branches:
       - test/truehdr
       - test/v5.2.1-small-fixes
+      - master
+    paths:
+      - '.github/workflows/truehdr-windows.yml'
+      - 'dotnet/FilmGrain_TrueHdr*.cs'
+      - 'dotnet/FilmGrain_MediaProbeCore.cs'
+      - 'tests/truehdr/**'
   pull_request:
     paths:
       - '.github/workflows/truehdr-windows.yml'

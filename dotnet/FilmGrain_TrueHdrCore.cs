@@ -294,13 +294,14 @@ namespace FilmGrainStudioPreview
             string picture = PictureArgument(options.Picture);
             // The avsw reader passes the source VUI to NGX. These color options signal the output.
             // Preserve the source range through NGX's internal colorspace conversion.
+            // User-approved HDR10 content-light defaults (not measured from the output).
             var args = new List<string> { "--avsw", "--video-track", "1", "--avsync", "vfr", "--log-opt", "color=off", "-i", input,
                 "--codec", hevc ? "hevc" : "av1", "--profile", hevc ? "main10" : "main",
                 "--preset", options.Preset, "--output-depth", "10", "--output-csp", "yuv420",
                 "--vpp-ngx-truehdr", picture, "--colorprim", "bt2020", "--transfer", "smpte2084",
                 "--colormatrix", "bt2020nc", "--colorrange", "auto", "--master-display",
                 "G(8500,39850)B(6550,2300)R(35400,14600)WP(15635,16450)L(" + Number(options.Picture[3] * 10000) + ",1)",
-                "--vbr", Number(Bitrate(options, source)) };
+                "--max-cll", "1000,300", "--vbr", Number(Bitrate(options, source)) };
             AddDeinterlace(args, source.IsInterlaced);
             if (options.AiInterpolation)
             {

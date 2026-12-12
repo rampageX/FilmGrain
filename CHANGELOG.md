@@ -1,3 +1,7 @@
+## 未发布
+
+- SDR → TrueHDR：HEVC／AV1 输出补充 MaxCLL 1000、MaxFALL 300 默认静态元数据（非实测值），不改变色彩转换、峰值设置或 HDR 保留路线。
+
 ## v5.3.0 — RIFE GPU 插帧（2026-12-12）
 
 - 新增 RIFE 4.6 TensorRT GPU 插帧，Direct / Filtered 路线接入 HEVC、H.264、AV1 NVENC 编码参数、预览及队列。
