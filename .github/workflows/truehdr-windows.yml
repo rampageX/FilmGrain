@@ -11,12 +11,14 @@ on:
       - 'dotnet/FilmGrain_TrueHdr*.cs'
       - 'dotnet/FilmGrain_MediaProbeCore.cs'
       - 'tests/truehdr/**'
+      - 'dotnet/BuildTools/Test_R04b_NvencAiAv1.ps1'
   pull_request:
     paths:
       - '.github/workflows/truehdr-windows.yml'
       - 'dotnet/FilmGrain_TrueHdr*.cs'
       - 'dotnet/FilmGrain_MediaProbeCore.cs'
       - 'tests/truehdr/**'
+      - 'dotnet/BuildTools/Test_R04b_NvencAiAv1.ps1'
   workflow_dispatch:
 
 permissions:
