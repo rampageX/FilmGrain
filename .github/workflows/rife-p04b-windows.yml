@@ -109,7 +109,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $install 'InstalledSHA256.txt') -Destination $evidence
           Remove-Item -LiteralPath $install -Recurse -Force
           @(('Commit='+$env:GITHUB_SHA),('Run='+$env:GITHUB_RUN_ID),'SpecialFFmpegCommit=6d819fa3e175b6491a62771f0e2ae39c359bbc5a','SpecialFFmpegArtifact=16595675510','SpecialFFmpegArtifactSHA256=fc1fb96aef5c79cafad963ee35af51c07c0eec849c85c9ea9c8da05d458edc6f','Original portable and TensorRT are verified external inputs; GPU NOT_RUN in CI.') | Set-Content -LiteralPath (Join-Path $proof 'BUILD_INFO.txt') -Encoding ascii
-          $manifest=@(Get-ChildItem -LiteralPath $stage -Recurse -File | Sort-Object FullName | ForEach-Object {
+          $manifest=@(Get-ChildItem -LiteralPath $stage -Recurse -File -Force | Sort-Object FullName | ForEach-Object {
             ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($stage.Length+1))
           })
           $manifest | Set-Content -LiteralPath (Join-Path $proof 'SHA256.txt') -Encoding UTF8
@@ -119,6 +119,8 @@ jobs:
         with:
           name: Rife_P04F_Acceptance_${{ github.sha }}
           path: ${{ runner.temp }}/RifeP04F/
+          # Preserve staged dotfiles included in the package SHA256 manifest.
+          include-hidden-files: true
           if-no-files-found: error
       - name: Upload worker build evidence
         if: always()
