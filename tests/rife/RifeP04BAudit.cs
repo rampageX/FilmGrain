@@ -73,8 +73,13 @@ public static class RifeP04BAudit
         Must((string)Call("RifeHevcCore","TensorRtDirectory",root,new Dictionary<string,string>())==Path.GetFullPath(Path.Combine(root,"_RifeWorker","TensorRT")),"portable external runtime path");
         object startup=Call("NativeStartupCore","Parse",new string[]{"--interpolation=rife"},root);
         Must((bool)Read(startup,"RifeInterpolation")&&!(bool)Read(startup,"EchoInterpolation"),"RIFE CLI startup selection");
-        string clipArgs=(string)Call("SharedEncodePreviewCore","RifeClipArguments",@"C:\Tester & ( ) ^ % ! -=\中文.mkv",@"C:\out & ( ).mkv",1.585,1.459,5);
-        Must(clipArgs.Contains("-copyts -start_at_zero")&&clipArgs.Contains("-i ")&&clipArgs.Contains("-ss 1.457")&&clipArgs.Contains("-c copy")&&clipArgs.Contains("-xerror"),"RIFE preview DTS seek and compressed-only clip");
+        string clipArgs=(string)Call("SharedEncodePreviewCore","RifeClipArguments",@"C:\Tester & ( ) ^ % ! -=\中文.mkv",@"C:\out & ( ).mkv",1.585,1.459,6.585,6.50);
+        Must(clipArgs.Contains("-copyts -start_at_zero")&&clipArgs.Contains("-i ")&&clipArgs.Contains("-ss 1.457")&&clipArgs.Contains("-c copy")&&clipArgs.Contains("-xerror")&&clipArgs.Contains("noise=amount=0:drop='gte(dts*tb,5.043)'"),"RIFE preview DTS seek and compressed-only tail gate");
+        double[] pp={0,.12,.04,.08,.24,.16,.20},dd={-.08,-.04,0,.04,.08,.12,.16};
+        var packets=new object[pp.Length];
+        for(int i=0;i<pp.Length;i++)packets[i]=new Dictionary<string,object>{{"pts_time",pp[i].ToString(CultureInfo.InvariantCulture)},{"dts_time",dd[i].ToString(CultureInfo.InvariantCulture)}};
+        object[] tailArgs={packets,.16,.04,0.0,false,0.0,0.0};
+        Must((bool)Call("SharedEncodePreviewCore","TryRifeTail",tailArgs)&&Math.Abs((double)tailArgs[5]-.16)<.000001&&Math.Abs((double)tailArgs[6]-.06)<.000001,"B-frame complete decode-prefix oracle");
 
         string main=Path.Combine(root,"Stable","ffmpeg.exe"),special=Path.Combine(root,"Master &=() 中文","ffmpeg.exe");
         Must((string)Call("FgsConfig","ResolveSpecialFfmpeg",main,"1",special)==Path.GetFullPath(main),"captured main selection");

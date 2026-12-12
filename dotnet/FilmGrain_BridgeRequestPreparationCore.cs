@@ -551,7 +551,19 @@ namespace FilmGrainStudioPreview
                                 throw new InvalidDataException("RIFE preview keyframe has no reconstructable decode timestamp.");
                         }else decodeStart=origin;
                     }
-                    cut.DirectArguments=RifeClipArguments(input,clip,alignedStart,decodeStart-origin,length);
+                    InterpolationFrameRate nominal;string rateReason;
+                    if(!InterpolationFrameRateCore.TryParse(info.AvgFrameRate,info.AvgFrameRate,out nominal,out rateReason))
+                        throw new InvalidDataException("RIFE preview needs a nominal video period: "+rateReason);
+                    double desiredEnd=origin+alignedStart+length;
+                    double tailFrom=Math.Max(formatStart,desiredEnd-30),tailUntil=desiredEnd+10;
+                    var tailRoot=parser.DeserializeObject(RunTool(ffprobe,
+                        RifeKeyframeProbeArguments(input,tailFrom,tailUntil-1),cancelled,30000)) as Dictionary<string,object>;
+                    var tailPackets=tailRoot!=null&&tailRoot.TryGetValue("packets",out raw)?raw as object[]:null;
+                    double presentationEnd,decodeCut;
+                    bool eof=sourceDuration>0&&tailUntil>=origin+sourceDuration;
+                    if(!TryRifeTail(tailPackets,desiredEnd,1.0/nominal.Fps,origin+alignedStart,eof,out presentationEnd,out decodeCut))
+                        throw new InvalidDataException("RIFE preview has no complete presentation-clock packet prefix near requested end.");
+                    cut.DirectArguments=RifeClipArguments(input,clip,alignedStart,decodeStart-origin,presentationEnd-origin,decodeCut-origin);
                     // Do not let a damaged compressed clip reach NVDEC. The
                     // original stream-copy seek was based on PTS while MKV
                     // index/codec reorder uses DTS; can start in the prior GOP.
@@ -595,6 +607,7 @@ namespace FilmGrainStudioPreview
                         var original = value as Dictionary<string,object>; object hash, timestamp;
                         if (original != null && original.TryGetValue("data_hash",out hash) && Convert.ToString(hash) == Convert.ToString(firstHash) && original.TryGetValue("pts_time",out timestamp)) {
                             double actualStart=Math.Max(0,ParseNumber(Convert.ToString(timestamp))-sourceOrigin);
+                            if(rifePreview&&Math.Abs(actualStart-alignedStart)>0.002)continue;
                             if(externalSubtitle)captured["FG_PREVIEW_SUB_OFFSET"] = Number(Math.Max(0,actualStart-videoLead));
                             if(rifePreview)alignedStart=actualStart;
                             matched = true; break;
@@ -644,21 +657,60 @@ namespace FilmGrainStudioPreview
             return "-v error -select_streams v:0 -read_intervals "+Quote(Number(from)+"%"+Number(timestamp+1))+
                 " -show_packets -show_entries packet=pts_time,dts_time,flags:format=start_time -of json "+Quote(input);
         }
-        internal static string RifeClipArguments(string input,string clip,double alignedPts,double keyDts,int length)
+        // A stream-copy -t cuts in decode order. With B frames this can leave
+        // a future reference frame but omit preceding display frames. A safe
+        // prefix ends only when all remaining packet PTS are greater than the
+        // maximum already included; choose the closest such presentation end.
+        internal static bool TryRifeTail(object[] packets,double desiredEnd,double period,double firstPts,bool eof,out double presentationEnd,out double decodeCut)
         {
-            if(double.IsNaN(keyDts)||double.IsInfinity(keyDts)||keyDts>alignedPts+0.002)
-                throw new InvalidDataException("RIFE preview invalid keyframe decode timestamp.");
+            presentationEnd=0;decodeCut=double.NaN;
+            if(packets==null||packets.Length<2||period<=0)return false;
+            int n=packets.Length;var pts=new double[n];var dts=new double[n];var suffix=new double[n+1];
+            suffix[n]=double.PositiveInfinity;
+            for(int i=n-1;i>=0;i--){
+                var p=packets[i] as Dictionary<string,object>;object v;
+                if(p==null||!p.TryGetValue("pts_time",out v)||!double.TryParse(Convert.ToString(v),NumberStyles.Float,CultureInfo.InvariantCulture,out pts[i])||
+                    double.IsNaN(pts[i])||double.IsInfinity(pts[i]))return false;
+                if(!p.TryGetValue("dts_time",out v)||!double.TryParse(Convert.ToString(v),NumberStyles.Float,CultureInfo.InvariantCulture,out dts[i]))dts[i]=double.NaN;
+                suffix[i]=Math.Min(pts[i],suffix[i+1]);
+            }
+            double prefix=double.NegativeInfinity,best=double.PositiveInfinity;
+            for(int i=0;i<n;i++){
+                prefix=Math.Max(prefix,pts[i]);
+                if(prefix+0.000001>=suffix[i+1]||prefix<firstPts)continue;
+                double end=prefix+period,stop=double.NaN;
+                if(i<n-1){
+                    if(double.IsNaN(dts[i])||double.IsNaN(dts[i+1])||double.IsInfinity(dts[i])||double.IsInfinity(dts[i+1])||dts[i+1]<=dts[i])continue;
+                    stop=dts[i]+(dts[i+1]-dts[i])/2;
+                }else if(!eof)continue;
+                double error=Math.Abs(end-desiredEnd);
+                if(error<best){best=error;presentationEnd=end;decodeCut=stop;}
+            }
+            return !double.IsInfinity(best);
+        }
+        internal static string RifeClipArguments(string input,string clip,double alignedPts,double keyDts,double presentationEnd,double decodeCut)
+        {
+            if(double.IsNaN(keyDts)||double.IsInfinity(keyDts)||keyDts>alignedPts+0.002||
+                double.IsNaN(presentationEnd)||double.IsInfinity(presentationEnd)||presentationEnd<=alignedPts)
+                throw new InvalidDataException("RIFE preview invalid keyframe or presentation endpoint.");
             // Retain compressed preroll for demuxer DTS reconstruction; gate
-            // the actual output on the chosen key's decode clock, not its PTS.
-            // With copyts/start_at_zero the second seek uses source-relative DTS,
-            // even if the first input seek was rounded to an earlier cluster.
+            // actual output on the chosen key's decode clock, not its PTS.
             double cutAt=Math.Max(0,keyDts-0.002),readFrom=Math.Max(0,cutAt-30);
             string pre="-hide_banner -nostdin -xerror -n -copyts -start_at_zero";
             if(readFrom>0)pre+=" -noaccurate_seek -ss "+Number(readFrom);
             pre+=" -i "+Quote(input);
             if(cutAt>0)pre+=" -ss "+Number(cutAt);
-            return pre+" -t "+Number(length+Math.Max(0,alignedPts-cutAt))+
-                " -map 0 -map -0:d? -c copy -avoid_negative_ts make_zero "+Quote(clip);
+            string gate="";
+            if(!double.IsNaN(decodeCut)){
+                if(double.IsInfinity(decodeCut)||decodeCut<=cutAt)throw new InvalidDataException("RIFE preview invalid decode cutoff.");
+                // FFmpeg's stock noise BSF with amount=0 NEVER changes bytes:
+                // use only its packet-drop expression on the rebased DTS.
+                // This permits full audio through presentationEnd while video
+                // stops at a complete decode prefix (no orphaned reference).
+                gate=" -bsf:v:0 "+Quote("noise=amount=0:drop='gte(dts*tb,"+Number(decodeCut-cutAt)+")'");
+            }
+            return pre+" -t "+Number(presentationEnd-cutAt)+
+                " -map 0 -map -0:d? -c copy"+gate+" -avoid_negative_ts make_zero "+Quote(clip);
         }
         internal static string KeyframeProbeArguments(string input,double start)
         {

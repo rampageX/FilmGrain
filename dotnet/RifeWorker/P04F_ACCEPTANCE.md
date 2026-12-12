@@ -71,7 +71,11 @@ binary/GPU evidence.
 - F06 preview uses a compressed preroll probe to recover key DTS (a seeked
   MKV key may have DTS=N/A), source-relative DTS output seek with copyts,
   rejects nonmonotonic DTS, and identifies the actual copied key via source
-  packet hash. No video pre-encode or spool. Ordinary preview path unchanged.
+  packet hash. A compressed packet prefix must also be complete in presentation
+  order: a stock amount=0 packet-drop BSF gates video by DTS while audio is
+  copied through the selected presentation end. This avoids orphaned future
+  reference frames at the preview tail. No video pre-encode or spool.
+  Ordinary preview path unchanged.
 - F07 AV1 had one explicit CFR duplicate, not a lost frame: exactly fills
   the 1451-frame source's 1452-tick span. The oracle requires the nominal
   lattice, count and duplication evidence; no arbitrary +/-1 tolerance.
