@@ -1410,19 +1410,19 @@ namespace FilmGrainStudioPreview
         {
             if(caps==null||!caps.Ready||!caps.Av1Available)throw new InvalidOperationException("AV1 NVENC unavailable.");
             string speed=Get(state,"FG_SPEED").ToUpperInvariant();
-            if(speed=="UHQ")throw new InvalidOperationException("AV1 UHQ requires NVENC SDK 13.0; the RIFE worker currently uses 12.2.");
-            if(speed!="FAST"&&speed!="STANDARD")throw new InvalidDataException("Unsupported AV1 speed: "+speed);
+            if(speed=="UHQ"&&!caps.Av1UhqAvailable)throw new InvalidOperationException("AV1 UHQ unavailable on the current GPU/driver.");
+            if(speed!="FAST"&&speed!="STANDARD"&&speed!="UHQ")throw new InvalidDataException("Unsupported AV1 speed: "+speed);
             string aq=Get(state,"FG_HEVC_SPATIAL_AQ");if(aq.Length==0)aq="8";
             if(aq!="0"&&aq!="4"&&aq!="8"&&aq!="10"&&aq!="12"&&aq!="15")throw new InvalidDataException("Invalid AV1 AQ strength.");
             if(aq!="0"&&!caps.Av1SpatialAq)throw new InvalidOperationException("AV1 spatial AQ unavailable.");
-            if(Get(state,"FG_HEVC_TEMPORAL_AQ")=="1"&&!caps.Av1TemporalAq)throw new InvalidOperationException("AV1 temporal AQ unavailable.");
+            if(speed!="UHQ"&&Get(state,"FG_HEVC_TEMPORAL_AQ")=="1"&&!caps.Av1TemporalAq)throw new InvalidOperationException("AV1 temporal AQ unavailable.");
             if(!NvencRateControlCore.IsCq(state)&&bitrate<=0)throw new InvalidDataException("Invalid AV1 bitrate.");
             int sfe=0;string split=Get(state,"FG_SFE_ENGINES");
             if(split.Length!=0&&!int.TryParse(split,out sfe))throw new InvalidDataException("Invalid AV1 SFE.");
             if(sfe<0||(sfe>0&&(sfe<2||sfe>caps.Av1SplitEncodeMaxEngines||speed=="FAST"||(SharedGrainCore.IsEnabled(state)&&!caps.Grav1synthSfeCompatible))))
                 throw new InvalidOperationException("AV1 split encoding is unavailable for this configuration.");
             var args=new List<string>();
-            AppendAv1NvencDefaults(args,state,caps,bitrate,checked(bitrate*3L),checked(bitrate*6L),aq,sfe,speed=="STANDARD"?"p7":"p5","hq",Get(state,"FG_HIGH_MOTION")=="1");
+            AppendAv1NvencDefaults(args,state,caps,bitrate,checked(bitrate*3L),checked(bitrate*6L),aq,sfe,speed=="STANDARD"?"p7":speed=="UHQ"?"p4":"p5",speed=="UHQ"?"uhq":"hq",Get(state,"FG_HIGH_MOTION")=="1"&&speed!="UHQ");
             NvencRateControlCore.Apply(args,state);NvencMultipassCore.Apply(args,state,"AV1",caps);
             return args;
         }

@@ -1519,8 +1519,9 @@ namespace FilmGrainStudioPreview
                 if(factor==0)throw new InvalidDataException("Invalid NVENC bitrate unit: "+value);
                 return checked(number(value.Substring(0,value.Length-1))*factor);
             };
-            string preset=get("-preset",""),rc=get("-rc","");
-            if((preset!="p5"&&preset!="p7")||rc!="vbr"||get("-tune","")!="hq")throw new InvalidDataException("Unsupported RIFE NVENC preset/tune/RC.");
+            string preset=get("-preset",""),rc=get("-rc",""),tune=get("-tune","");
+            bool uhq=codec=="AV1"&&preset=="p4"&&tune=="uhq";
+            if((!uhq&&((preset!="p5"&&preset!="p7")||tune!="hq"))||rc!="vbr")throw new InvalidDataException("Unsupported RIFE NVENC preset/tune/RC.");
             string cq=get("-cq","0");
             uint quality=(uint)(float.Parse(cq,CultureInfo.InvariantCulture)*256.0f);
             uint average=rate(get("-b:v","0")),maximum=rate(get("-maxrate",get("-maxrate:v","0"))),buffer=rate(get("-bufsize",get("-bufsize:v","0")));
@@ -1530,12 +1531,15 @@ namespace FilmGrainStudioPreview
             string mp=get("-multipass","disabled"),br=get("-b_ref_mode","disabled"),split=get("-split_encode_mode","0");
             if(mp!="disabled"&&mp!="qres"&&mp!="fullres")throw new InvalidDataException("Unmapped multipass.");
             if(br!="disabled"&&br!="middle")throw new InvalidDataException("Unmapped B reference.");
-            if(split!="0"&&split!="2"&&split!="3"&&split!="disabled")throw new InvalidDataException("Requested split encoding exceeds the worker SDK 12.2 ABI.");
+            if(split!="0"&&split!="2"&&split!="3"&&split!="4"&&split!="disabled")throw new InvalidDataException("Requested split encoding exceeds the worker SDK 13.0 ABI.");
             uint codecId=codec=="HEVC"?1u:codec=="H264"?2u:codec=="AV1"?3u:0u;
             if(codecId==0)throw new InvalidDataException("Invalid RIFE encoder codec.");
-            uint[] config={2,preset=="p7"?7u:5u,average,maximum,buffer,quality,number(get("-bf","0")),br=="middle"?2u:0u,
-                number(get("-rc-lookahead","0")),get("-spatial-aq","0")=="1"?number(get("-aq-strength","8")):0u,number(get("-temporal-aq","0")),
-                mp=="fullres"?2u:mp=="qres"?1u:0u,number(get("-b_adapt","1")),get("-no-scenecut","0")=="1"?0u:1u,split=="disabled"?15u:number(split),codecId};
+            uint[] config={3,preset=="p7"?7u:preset=="p4"?4u:5u,average,maximum,buffer,quality,
+                uhq&&!values.ContainsKey("-bf")?uint.MaxValue:number(get("-bf","0")),
+                uhq&&!values.ContainsKey("-b_ref_mode")?uint.MaxValue:br=="middle"?2u:0u,
+                uhq&&!values.ContainsKey("-rc-lookahead")?uint.MaxValue:number(get("-rc-lookahead","0")),get("-spatial-aq","0")=="1"?number(get("-aq-strength","8")):0u,
+                uhq&&!values.ContainsKey("-temporal-aq")?uint.MaxValue:number(get("-temporal-aq","0")),
+                mp=="fullres"?2u:mp=="qres"?1u:0u,number(get("-b_adapt","1")),get("-no-scenecut","0")=="1"?0u:1u,split=="disabled"?15u:number(split),codecId,uhq?5u:1u};
             var tokens=new List<string>();foreach(uint n in config)tokens.Add(n.ToString(CultureInfo.InvariantCulture));
             return string.Join(",",tokens.ToArray());
         }
@@ -3440,7 +3444,8 @@ namespace FilmGrainStudioPreview
                 long bitrate=ResolveBitrate(info,state,dst);
                 var encoderArgs=NativeHevcCore.BuildRifeEncoderOptions(state,caps,bitrate);
                 string encoderConfig=NativeHevcCore.SerializeRifeEncoderOptions(encoderArgs,codec);
-                string speed=Get(state,"FG_SPEED").ToUpperInvariant()=="STANDARD"?"STD":"FAST";
+                string selection=Get(state,"FG_SPEED").ToUpperInvariant();
+                string speed=selection=="STANDARD"?"STD":selection=="UHQ"?"UHQ":"FAST";
                 string output=MediaOutputPath.FromFileName(outDir,Path.GetFileNameWithoutExtension(source)+"_"+(isH264?"H264_NVENC":codec)+"_"+speed+"_"+NvencRateControlCore.FileToken(state,bitrate)+"_RIFE"+dst.Label+"p"+(metadataGrain?"_GS_"+grainTag:"")+ext);
                 if(File.Exists(output))throw new IOException("Native output already exists: "+output);
                 string staging=MediaOutputPath.Temporary(outDir,"__FGS_RIFE_",ext);
@@ -3542,11 +3547,14 @@ namespace FilmGrainStudioPreview
             {int eq=line.IndexOf('=');if(eq>0)values[line.Substring(0,eq)]=line.Substring(eq+1);}
             if(Get(values,"encoder_config")!=expected)throw new InvalidDataException("RIFE encoder config mismatch.");
             string[] config=expected.Split(',');
-            int b=int.Parse(config[6],CultureInfo.InvariantCulture),requested=int.Parse(config[8],CultureInfo.InvariantCulture);
-            int effective=Math.Min(requested,31-b),slots=Math.Max(8,Math.Max(4*(b+1),effective+b+6));
-            if(Get(values,"encoder_lookahead_effective")!=effective.ToString(CultureInfo.InvariantCulture)||
-                Get(values,"encoder_pool_slots")!=slots.ToString(CultureInfo.InvariantCulture))
-                throw new InvalidDataException("RIFE encoder pool/lookahead metrics mismatch.");
+            uint requestedB=uint.Parse(config[6],CultureInfo.InvariantCulture),requestedRef=uint.Parse(config[7],CultureInfo.InvariantCulture),requestedLa=uint.Parse(config[8],CultureInfo.InvariantCulture);
+            uint b,refMode,la,slots;
+            if(!uint.TryParse(Get(values,"encoder_bframes_effective"),out b)||!uint.TryParse(Get(values,"encoder_bref_effective"),out refMode)||
+                !uint.TryParse(Get(values,"encoder_lookahead_effective"),out la)||!uint.TryParse(Get(values,"encoder_pool_slots"),out slots)||
+                b>31||refMode>2||la>31-b||slots!=Math.Max(8u,Math.Max(4u*(b+1u),la+b+6u))||
+                (requestedB!=uint.MaxValue&&b!=requestedB)||(requestedRef!=uint.MaxValue&&refMode!=requestedRef)||
+                (requestedLa!=uint.MaxValue&&la!=Math.Min(requestedLa,31u-b)))
+                throw new InvalidDataException("RIFE encoder pool/reorder/lookahead metrics mismatch.");
         }
         internal static void ValidateMetrics(string work,string coded)
         {

@@ -163,6 +163,7 @@ internal static class VideoPrototype
             double directInitMs=0,directAcquireMs=0,directConversionMs=0,directFenceMs=0,directSubmitMs=0,directFinishMs=0,tsMuxSeconds=0;
             long cpuQueueBytes=0,gpuPoolBytes=0;
             GpuNvencOutput.Stats directStats=default;
+            ResolvedEncoderOptions effectiveEncoder=default;
             GpuDecodeSource.Stats inputStats=default;
             long inputConsumed=0,inputCompressedPipeBytes=0,inputPoolBytes=0;
             double inputConversionSubmitMs=0,inputConversionFenceMs=0,inputMaxPtsErrorMs=0,inputInitMs=0;
@@ -328,7 +329,7 @@ internal static class VideoPrototype
                     drain=Stopwatch.GetTimestamp();
                     if(gpuOut!=null)
                     {
-                        gpuOut.Finish(k);directStats=gpuOut.Result;gpuPoolBytes=gpuOut.PoolPixelBytes;
+                        gpuOut.Finish(k);directStats=gpuOut.Result;gpuPoolBytes=gpuOut.PoolPixelBytes;effectiveEncoder=gpuOut.Effective;
                         directAcquireMs=gpuOut.AcquireMs;directConversionMs=gpuOut.ConversionSubmitMs;directFenceMs=gpuOut.FenceMs;
                         directSubmitMs=gpuOut.NvencSubmitMs;directFinishMs=gpuOut.FinishMs;
                         directFenceCount=gpuOut.FenceCount;directPeakUnsubmitted=gpuOut.PeakUnsubmitted;
@@ -405,7 +406,7 @@ internal static class VideoPrototype
                     "process_peak_working_set_bytes="+currentProcess.PeakWorkingSet64,
                     "process_private_bytes_at_end="+currentProcess.PrivateMemorySize64,
                     "encoder="+encoderOptions.Name+"_nvenc "+(encoderOptions.TenBit?"10-bit P010":"8-bit NV12")+" VBR/CQ, RIFE BGRA8 internal",
-                    "encoder_config="+encoderConfig,"encoder_lookahead_effective="+encoderOptions.EffectiveLookahead,"encoder_pool_slots="+encoderOptions.PoolSize,
+                    "encoder_config="+encoderConfig,"encoder_bframes_effective="+effectiveEncoder.BFrames,"encoder_bref_effective="+effectiveEncoder.BRef,"encoder_lookahead_effective="+effectiveEncoder.Lookahead,"encoder_pool_slots="+effectiveEncoder.Slots,
                     "audio="+(audio?"first stream AAC if present":"disabled"),
                     "timings_note=Main-thread substeps nested where specified; decoder/NVENC worker times overlap wall time; byte counts are logical payload, not PCIe bus counters."};
                 File.WriteAllLines(Path.Combine(report,"Metrics.txt"),summary);foreach(var l in summary)Console.WriteLine(l);Console.WriteLine("Output: "+result);

@@ -30,7 +30,7 @@ internal sealed class GpuNvencOutput : IDisposable
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
     static extern IntPtr fgs_error();
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true, CharSet=CharSet.Unicode)]
-    static extern int fgs_create_v2(IntPtr device,uint w,uint h,uint n,uint d,in EncoderOptions options,[MarshalAs(UnmanagedType.LPWStr)] string path,out IntPtr handle,out uint count);
+    static extern int fgs_create_v3(IntPtr device,uint w,uint h,uint n,uint d,in EncoderOptions options,[MarshalAs(UnmanagedType.LPWStr)] string path,out IntPtr handle,out ResolvedEncoderOptions effective);
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
     static extern int fgs_register(IntPtr handle,uint index,IntPtr resource);
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
@@ -56,6 +56,7 @@ internal sealed class GpuNvencOutput : IDisposable
     public double NvencSubmitMs { get; private set; }
     public double FinishMs { get; private set; }
     public Stats Result { get; private set; }
+    public ResolvedEncoderOptions Effective { get; private set; }
     public long PoolPixelBytes => (long)slots.Length*width*height*3/(tenBit?1:2);
     static double Ms(long t)=>Stopwatch.GetElapsedTime(t).TotalMilliseconds;
     static void Check(int code)
@@ -98,15 +99,15 @@ internal sealed class GpuNvencOutput : IDisposable
                          .Replace(c8,"round(512.0 + 896.0 * float2(cb, cr)) * (64.0 / 65535.0)");
             luma=gpu.Device.CreatePixelShader(ShaderLibrary.CompileSource(shader,tenBit?"FgsToP010.hlsl":"FgsToNv12.hlsl","Luma","ps_5_0"));
             chroma=gpu.Device.CreatePixelShader(ShaderLibrary.CompileSource(shader,tenBit?"FgsToP010.hlsl":"FgsToNv12.hlsl","Chroma","ps_5_0"));
-            Check(fgs_create_v2(gpu.Device.NativePointer,(uint)w,(uint)h,n,d,in options,path,out handle,out uint count));
-            if(count!=options.PoolSize)throw new InvalidOperationException("Managed/native NVENC pool size mismatch");
+            Check(fgs_create_v3(gpu.Device.NativePointer,(uint)w,(uint)h,n,d,in options,path,out handle,out ResolvedEncoderOptions effective));
+            options.Verify(effective);Effective=effective;uint count=effective.Slots;
             slots=new Slot?[checked((int)count)];
             for(uint i=0;i<count;i++)
             {
                 slots[i]=new Slot(gpu,w,h,tenBit);
                 Check(fgs_register(handle,i,slots[i]!.Texture.NativePointer));
             }
-            Console.WriteLine($"Direct NVENC: {count} {(tenBit?"P010":"NV12")} textures, GPU payload {PoolPixelBytes/1048576.0:F1} MiB, P{options.Preset} HQ VBR/CQ, B={options.BFrames}, lookahead requested={options.Lookahead} effective={options.EffectiveLookahead}; no CPU pixel readback. RIFE internal BGRA8.");
+            Console.WriteLine($"Direct NVENC: {count} {(tenBit?"P010":"NV12")} textures, GPU payload {PoolPixelBytes/1048576.0:F1} MiB, P{options.Preset} {options.TuneName} VBR/CQ, B={effective.BFrames}, B-ref={effective.BRef}, lookahead requested={(options.Lookahead==EncoderOptions.Auto?"preset":options.Lookahead.ToString())} effective={effective.Lookahead}; no CPU pixel readback. RIFE internal BGRA8.");
         }
         catch{Dispose();throw;}
     }

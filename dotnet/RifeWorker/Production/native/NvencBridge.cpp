@@ -1,4 +1,4 @@
-// P03 output bridge, no bundled NVIDIA binaries. Calls the installed driver, SDK 12.2 ABI.
+// P03 output bridge, no bundled NVIDIA binaries. Calls the installed driver, SDK 13.0 ABI.
 #include "nvEncodeAPI.h"
 #include "TsWriter.h"
 #include "EncoderConfig.h"
@@ -73,7 +73,8 @@ class Encoder {
     Event eos=nullptr;
     bool eosRegistered=false;
     std::vector<Slot> slots;
-    uint32_t reorderDepth;
+    uint32_t reorderDepth=0;
+    ResolvedEncoderConfig resolved{};
     uint32_t w,h;
     std::ofstream file;
     std::unique_ptr<TsWriter> ts;
@@ -196,11 +197,10 @@ class Encoder {
     }
 public:
     Encoder(void* device,uint32_t width,uint32_t height,uint32_t n,uint32_t d,const EncoderConfig& opt,const wchar_t* path)
-    :slots(opt.poolSize()),reorderDepth(opt.bframes),w(width),h(height),file(std::filesystem::path(path),std::ios::binary|std::ios::trunc),inputFormat(opt.codec==2?NV_ENC_BUFFER_FORMAT_NV12:NV_ENC_BUFFER_FORMAT_YUV420_10BIT),codec(opt.codec) {
+    :w(width),h(height),file(std::filesystem::path(path),std::ios::binary|std::ios::trunc),inputFormat(opt.codec==2?NV_ENC_BUFFER_FORMAT_NV12:NV_ENC_BUFFER_FORMAT_YUV420_10BIT),codec(opt.codec) {
         try {
             if(!device||!file||!w||!h)throw std::runtime_error("Invalid NVENC bridge arguments or output path");
             if(codec==3)ivf=std::make_unique<IvfWriter>(file,w,h,n,d);
-            else ts=std::make_unique<TsWriter>(file,n,d,opt.bframes,codec==2);
             const GUID codecGuid=codec==1?NV_ENC_CODEC_HEVC_GUID:codec==2?NV_ENC_CODEC_H264_GUID:NV_ENC_CODEC_AV1_GUID;
             library=openDriver();if(!library)throw std::runtime_error("Cannot load system nvEncodeAPI64.dll");
             using MaxVersion=NVENCSTATUS(NVENCAPI*)(uint32_t*);
@@ -209,7 +209,7 @@ public:
             auto ci=reinterpret_cast<CreateInstance>(symbol(library,"NvEncodeAPICreateInstance"));
             if(!mv||!ci)throw std::runtime_error("NVENC API exports missing");
             uint32_t maxVersion=0;check(mv(&maxVersion),"NvEncodeAPIGetMaxSupportedVersion");
-            if(maxVersion<((NVENCAPI_MAJOR_VERSION<<4)|NVENCAPI_MINOR_VERSION))throw std::runtime_error("Driver lacks NVENC SDK 12.2 ABI support");
+            if(maxVersion<((NVENCAPI_MAJOR_VERSION<<4)|NVENCAPI_MINOR_VERSION))throw std::runtime_error("Driver lacks NVENC SDK 13.0 ABI support");
             api.version=NV_ENCODE_API_FUNCTION_LIST_VER;check(ci(&api),"NvEncodeAPICreateInstance");
             NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS op{};op.version=NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
             op.deviceType=NV_ENC_DEVICE_TYPE_DIRECTX;op.device=device;op.apiVersion=NVENCAPI_VERSION;
@@ -220,20 +220,26 @@ public:
                 return value;
             };
             if(codec!=2&&!capability(NV_ENC_CAPS_SUPPORT_10BIT_ENCODE))throw std::runtime_error("Requested 10-bit NVENC codec unsupported by selected GPU");
-            if(opt.bframes>0&&capability(NV_ENC_CAPS_NUM_MAX_BFRAMES)<int(opt.bframes))throw std::runtime_error("Requested NVENC B-frame count unsupported");
-            if(opt.bref&&!(capability(NV_ENC_CAPS_SUPPORT_BFRAME_REF_MODE)&2))throw std::runtime_error("NVENC middle B-reference unsupported");
-            if(opt.lookahead&&!capability(NV_ENC_CAPS_SUPPORT_LOOKAHEAD))throw std::runtime_error("NVENC lookahead unsupported");
-            if(opt.temporal&&!capability(NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ))throw std::runtime_error("NVENC temporal AQ unsupported");
-            if(opt.split>=2&&opt.split<=3&&capability(NV_ENC_CAPS_NUM_ENCODER_ENGINES)<int(opt.split))throw std::runtime_error("Requested split encoding engines unavailable");
-            const GUID presetGuid=opt.preset==7?NV_ENC_PRESET_P7_GUID:NV_ENC_PRESET_P5_GUID;
+            if(opt.split>=2&&opt.split<=4&&capability(NV_ENC_CAPS_NUM_ENCODER_ENGINES)<int(opt.split))throw std::runtime_error("Requested split encoding engines unavailable");
+            const GUID presetGuid=opt.preset==7?NV_ENC_PRESET_P7_GUID:opt.preset==4?NV_ENC_PRESET_P4_GUID:NV_ENC_PRESET_P5_GUID;
+            const auto tune=static_cast<NV_ENC_TUNING_INFO>(opt.tune);
             NV_ENC_PRESET_CONFIG preset{};preset.version=NV_ENC_PRESET_CONFIG_VER;preset.presetCfg.version=NV_ENC_CONFIG_VER;
-            check(api.nvEncGetEncodePresetConfigEx(session,codecGuid,presetGuid,
-                       NV_ENC_TUNING_INFO_HIGH_QUALITY,&preset),"nvEncGetEncodePresetConfigEx");
+            check(api.nvEncGetEncodePresetConfigEx(session,codecGuid,presetGuid,tune,&preset),"nvEncGetEncodePresetConfigEx");
             auto& c=preset.presetCfg;
             c.profileGUID=codec==1?NV_ENC_HEVC_PROFILE_MAIN10_GUID:codec==2?NV_ENC_H264_PROFILE_HIGH_GUID:NV_ENC_AV1_PROFILE_MAIN_GUID;
             c.frameFieldMode=NV_ENC_PARAMS_FRAME_FIELD_MODE_FRAME;
-            c.frameIntervalP=int(opt.bframes+1);
             auto& rc=c.rcParams;
+            const uint32_t presetB=c.frameIntervalP>0?uint32_t(c.frameIntervalP-1):0u;
+            const uint32_t presetRef=codec==3?uint32_t(c.encodeCodecConfig.av1Config.useBFramesAsRef):0u;
+            resolved=opt.resolve(presetB,presetRef,rc.enableLookahead?rc.lookaheadDepth:0u);
+            if(resolved.bframes>0&&capability(NV_ENC_CAPS_NUM_MAX_BFRAMES)<int(resolved.bframes))throw std::runtime_error("Requested NVENC B-frame count unsupported");
+            if(resolved.bref&&!(capability(NV_ENC_CAPS_SUPPORT_BFRAME_REF_MODE)&int(resolved.bref)))throw std::runtime_error("NVENC B-reference mode unsupported");
+            if(resolved.lookahead&&!capability(NV_ENC_CAPS_SUPPORT_LOOKAHEAD))throw std::runtime_error("NVENC lookahead unsupported");
+            if((opt.temporal==EncoderConfig::Auto?rc.enableTemporalAQ:opt.temporal)&&!capability(NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ))throw std::runtime_error("NVENC temporal AQ unsupported");
+            if(opt.bframes!=EncoderConfig::Auto)c.frameIntervalP=int(resolved.bframes+1);
+            reorderDepth=resolved.bframes;
+            slots.resize(resolved.slots);
+            if(codec!=3)ts=std::make_unique<TsWriter>(file,n,d,reorderDepth,codec==2);
             rc.rateControlMode=NV_ENC_PARAMS_RC_VBR;
             rc.averageBitRate=opt.average;rc.maxBitRate=opt.maxrate;rc.vbvBufferSize=opt.buffer;
             rc.vbvInitialDelay=0;
@@ -241,9 +247,9 @@ public:
             rc.enableInitialRCQP=1;rc.initialRCQP.qpInterP=26;
             rc.initialRCQP.qpIntra=21;rc.initialRCQP.qpInterB=34;
             rc.multiPass=static_cast<NV_ENC_MULTI_PASS>(opt.multipass);
-            rc.enableLookahead=opt.effectiveLookahead()!=0;rc.lookaheadDepth=uint16_t(opt.effectiveLookahead());
+            rc.enableLookahead=resolved.lookahead!=0;rc.lookaheadDepth=uint16_t(resolved.lookahead);
             rc.disableBadapt=!opt.badapt;rc.disableIadapt=!opt.scenecut;
-            rc.enableAQ=opt.aq!=0;rc.aqStrength=opt.aq;rc.enableTemporalAQ=opt.temporal;
+            rc.enableAQ=opt.aq!=0;rc.aqStrength=opt.aq;if(opt.temporal!=EncoderConfig::Auto)rc.enableTemporalAQ=opt.temporal;
             auto setVui=[](NV_ENC_CONFIG_H264_VUI_PARAMETERS& vui) {
                 vui.videoSignalTypePresentFlag=1;vui.videoFullRangeFlag=0;vui.colourDescriptionPresentFlag=1;
                 vui.colourPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
@@ -255,14 +261,14 @@ public:
                 auto& hevc=c.encodeCodecConfig.hevcConfig;
                 hevc.chromaFormatIDC=1;hevc.idrPeriod=c.gopLength;
                 hevc.inputBitDepth=NV_ENC_BIT_DEPTH_10;hevc.outputBitDepth=NV_ENC_BIT_DEPTH_10;
-                hevc.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(opt.bref);
+                hevc.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(resolved.bref);
                 hevc.disableSPSPPS=0;hevc.repeatSPSPPS=1;hevc.outputAUD=1;hevc.outputPictureTimingSEI=1;
                 setVui(hevc.hevcVUIParameters);
             } else if(codec==2) {
                 auto& h264=c.encodeCodecConfig.h264Config;
                 h264.chromaFormatIDC=1;h264.idrPeriod=c.gopLength;
                 h264.inputBitDepth=NV_ENC_BIT_DEPTH_8;h264.outputBitDepth=NV_ENC_BIT_DEPTH_8;
-                h264.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(opt.bref);
+                h264.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(resolved.bref);
                 h264.disableSPSPPS=0;h264.repeatSPSPPS=1;h264.outputAUD=1;h264.outputPictureTimingSEI=1;
                 h264.entropyCodingMode=NV_ENC_H264_ENTROPY_CODING_MODE_CABAC;
                 setVui(h264.h264VUIParameters);
@@ -270,7 +276,7 @@ public:
                 auto& av1=c.encodeCodecConfig.av1Config;
                 av1.chromaFormatIDC=1;av1.idrPeriod=c.gopLength;
                 av1.inputBitDepth=NV_ENC_BIT_DEPTH_10;av1.outputBitDepth=NV_ENC_BIT_DEPTH_10;
-                av1.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(opt.bref);
+                av1.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(resolved.bref);
                 av1.outputAnnexBFormat=0;av1.disableSeqHdr=0;av1.repeatSeqHdr=1;
                 av1.enableFilmGrainParams=0;av1.filmGrainParams=nullptr;
                 av1.colorPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
@@ -282,7 +288,7 @@ public:
             init.encodeGUID=codecGuid;init.presetGUID=presetGuid;if(codec!=2)init.splitEncodeMode=opt.split;
             init.encodeWidth=init.darWidth=w;init.encodeHeight=init.darHeight=h;
             init.frameRateNum=n;init.frameRateDen=d;init.enableEncodeAsync=1;init.enablePTD=1;
-            init.tuningInfo=NV_ENC_TUNING_INFO_HIGH_QUALITY;init.encodeConfig=&c;
+            init.tuningInfo=tune;init.encodeConfig=&c;
             check(api.nvEncInitializeEncoder(session,&init),"nvEncInitializeEncoder (selected codec VBR/CQ)");
             initialized=true;
             registerEvent(eos,eosRegistered);
@@ -290,6 +296,7 @@ public:
         } catch(...) {clean();throw;}
     }
     ~Encoder() {clean();}
+    ResolvedEncoderConfig configuration() const {return resolved;}
     void registerTexture(uint32_t i,void* texture) {
         if(i>=slots.size()||!texture||slots[i].reg)throw std::runtime_error("Invalid NVENC slot registration");
         auto& s=slots[i];
@@ -351,11 +358,12 @@ template<typename F> int guard(F&& f) noexcept {
 }
 }
 FGS_EXPORT const char* fgs_error() {return lastError.c_str();}
-FGS_EXPORT int fgs_create_v2(void* device,uint32_t w,uint32_t h,uint32_t n,uint32_t d,const EncoderConfig* config,const wchar_t* path,void** result,uint32_t* count) {
+FGS_EXPORT int fgs_create_v3(void* device,uint32_t w,uint32_t h,uint32_t n,uint32_t d,const EncoderConfig* config,const wchar_t* path,void** result,ResolvedEncoderConfig* effective) {
     return guard([&]{
-        if(!result||!count||!config)throw std::invalid_argument("Null NVENC production configuration");
-        *result=nullptr;*count=0;config->validate();
-        *result=new Encoder(device,w,h,n,d,*config,path);*count=config->poolSize();
+        if(!result||!effective||!config)throw std::invalid_argument("Null NVENC production configuration");
+        *result=nullptr;*effective={};config->validate();
+        auto instance=std::make_unique<Encoder>(device,w,h,n,d,*config,path);
+        *effective=instance->configuration();*result=instance.release();
     });
 }
 FGS_EXPORT int fgs_register(void* p,uint32_t i,void* texture) {return guard([&]{static_cast<Encoder*>(p)->registerTexture(i,texture);});}
