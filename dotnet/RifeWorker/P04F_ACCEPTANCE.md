@@ -71,7 +71,10 @@ binary/GPU evidence.
 - F06 preview uses a compressed preroll probe to recover key DTS (a seeked
   MKV key may have DTS=N/A), source-relative DTS output seek with copyts,
   rejects nonmonotonic DTS, and identifies the actual copied key via source
-  packet hash. A compressed packet prefix must also be complete in presentation
+  packet hash. Drop only open-GOP leading packets with display time before
+  that random-access key (not displayable when decoding from the key),
+  avoiding invalid DTS in the worker's second Matroska remux. A compressed
+  packet prefix must also be complete in presentation
   order: a stock amount=0 packet-drop BSF gates video by DTS while audio is
   copied through the selected presentation end. This avoids orphaned future
   reference frames at the preview tail. No video pre-encode or spool.

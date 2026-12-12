@@ -555,6 +555,7 @@ namespace FilmGrainStudioPreview
                     if(!InterpolationFrameRateCore.TryParse(info.AvgFrameRate,info.AvgFrameRate,out nominal,out rateReason))
                         throw new InvalidDataException("RIFE preview needs a nominal video period: "+rateReason);
                     double desiredEnd=origin+alignedStart+length;
+                    if(sourceDuration>0)desiredEnd=Math.Min(desiredEnd,origin+sourceDuration);
                     double tailFrom=Math.Max(formatStart,desiredEnd-30),tailUntil=desiredEnd+10;
                     var tailRoot=parser.DeserializeObject(RunTool(ffprobe,
                         RifeKeyframeProbeArguments(input,tailFrom,tailUntil-1),cancelled,30000)) as Dictionary<string,object>;
@@ -700,15 +701,19 @@ namespace FilmGrainStudioPreview
             if(readFrom>0)pre+=" -noaccurate_seek -ss "+Number(readFrom);
             pre+=" -i "+Quote(input);
             if(cutAt>0)pre+=" -ss "+Number(cutAt);
-            string gate="";
+            // Drop open-GOP leading packets displayed before the selected
+            // random-access key (e.g. HEVC CRA/RASL). They cannot be shown
+            // when decoding from this key; leaving them in the MKV makes
+            // FFmpeg reconstruct invalid DTS on the worker's second remux.
+            // The stock noise BSF with amount=0 does not change retained bytes.
+            string drop="lt(pts*tb,"+Number(alignedPts-cutAt-0.001)+")";
             if(!double.IsNaN(decodeCut)){
                 if(double.IsInfinity(decodeCut)||decodeCut<=cutAt)throw new InvalidDataException("RIFE preview invalid decode cutoff.");
-                // FFmpeg's stock noise BSF with amount=0 NEVER changes bytes:
-                // use only its packet-drop expression on the rebased DTS.
-                // This permits full audio through presentationEnd while video
-                // stops at a complete decode prefix (no orphaned reference).
-                gate=" -bsf:v:0 "+Quote("noise=amount=0:drop='gte(dts*tb,"+Number(decodeCut-cutAt)+")'");
+                // Gate the complete decode prefix independently of audio's
+                // presentation end. No orphaned future reference frame.
+                drop+="+gte(dts*tb,"+Number(decodeCut-cutAt)+")";
             }
+            string gate=" -bsf:v:0 "+Quote("noise=amount=0:drop='"+drop+"'");
             return pre+" -t "+Number(presentationEnd-cutAt)+
                 " -map 0 -map -0:d? -c copy"+gate+" -avoid_negative_ts make_zero "+Quote(clip);
         }

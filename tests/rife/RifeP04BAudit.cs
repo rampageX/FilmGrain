@@ -74,7 +74,7 @@ public static class RifeP04BAudit
         object startup=Call("NativeStartupCore","Parse",new string[]{"--interpolation=rife"},root);
         Must((bool)Read(startup,"RifeInterpolation")&&!(bool)Read(startup,"EchoInterpolation"),"RIFE CLI startup selection");
         string clipArgs=(string)Call("SharedEncodePreviewCore","RifeClipArguments",@"C:\Tester & ( ) ^ % ! -=\中文.mkv",@"C:\out & ( ).mkv",1.585,1.459,6.585,6.50);
-        Must(clipArgs.Contains("-copyts -start_at_zero")&&clipArgs.Contains("-i ")&&clipArgs.Contains("-ss 1.457")&&clipArgs.Contains("-c copy")&&clipArgs.Contains("-xerror")&&clipArgs.Contains("noise=amount=0:drop='gte(dts*tb,5.043)'"),"RIFE preview DTS seek and compressed-only tail gate");
+        Must(clipArgs.Contains("-copyts -start_at_zero")&&clipArgs.Contains("-i ")&&clipArgs.Contains("-ss 1.457")&&clipArgs.Contains("-c copy")&&clipArgs.Contains("-xerror")&&clipArgs.Contains("noise=amount=0:drop='lt(pts*tb,0.127)+gte(dts*tb,5.043)'"),"RIFE preview DTS seek and compressed-only tail gate");
         double[] pp={0,.12,.04,.08,.24,.16,.20},dd={-.08,-.04,0,.04,.08,.12,.16};
         var packets=new object[pp.Length];
         for(int i=0;i<pp.Length;i++)packets[i]=new Dictionary<string,object>{{"pts_time",pp[i].ToString(CultureInfo.InvariantCulture)},{"dts_time",dd[i].ToString(CultureInfo.InvariantCulture)}};
