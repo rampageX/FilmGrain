@@ -36,7 +36,14 @@ function StartupText([string]$exe,[string]$inputFile,[string]$file){
         [IO.File]::WriteAllText($file,$cli,[Text.UTF8Encoding]::new($false))
         if($process.ExitCode -ne 0){throw "RIFE CLI startup exit $($process.ExitCode): $err"}
         $data=$cli | ConvertFrom-Json
-        if($data.interpolation -ne 'RIFE' -or @($data.inputs).Count -ne 1 -or [string]$data.inputs[0] -ine $inputFile -or @($data.notices).Count){throw 'RIFE CLI startup JSON mismatch'}
+        # Expand JSON arrays through the pipeline; Windows PowerShell can
+        # wrap arrays in PSObject, including an empty notices collection.
+        $inputs=@($data.inputs | Where-Object {$null -ne $_} | ForEach-Object {[string]$_})
+        $notices=@($data.notices | Where-Object {$null -ne $_} | ForEach-Object {[string]$_})
+        $actual=if($inputs.Count -eq 1){[IO.Path]::GetFullPath($inputs[0])}else{''}
+        if($data.interpolation -ne 'RIFE' -or $inputs.Count -ne 1 -or $actual -ine [IO.Path]::GetFullPath($inputFile) -or $notices.Count -ne 0){
+            throw "RIFE CLI startup JSON mismatch: mode=$($data.interpolation), inputs=$($inputs.Count), notices=$($notices.Count), actual=$actual; expected=$inputFile; json=$cli"
+        }
         $cli
     }finally{$process.Dispose()}
 }
