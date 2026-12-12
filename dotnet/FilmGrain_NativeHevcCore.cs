@@ -3319,8 +3319,8 @@ namespace FilmGrainStudioPreview
         internal static bool ToSdr(MediaProbeInfo m,IDictionary<string,string> s)
         {
             if(m==null||!m.IsHdr)return false;
-            string policy=Get(s,"FG_HDR_POLICY");
-            return policy!="PRESERVE"&&(policy=="SDR"||Get(s,"FG_MODE")=="H264"||SharedGrainCore.Engine(s)=="FGSIM");
+            string policy=Get(s,"FG_HDR_POLICY").ToUpperInvariant();
+            return policy!="PRESERVE"&&(policy=="SDR"||Get(s,"FG_MODE").ToUpperInvariant()=="H264"||SharedGrainCore.Engine(s)=="FGSIM");
         }
         internal static bool Required(MediaProbeInfo m,IDictionary<string,string> s)
         {

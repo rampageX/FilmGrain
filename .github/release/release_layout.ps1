@@ -65,6 +65,7 @@ $RequiredPackageFiles = @(
     'dotnet\FilmGrain_GrainWorkshopSvtCore.cs',
     'dotnet\GrainWorkshop\GrainTable.cs',
     'dotnet\GrainWorkshop\GrainReferenceVerifier.cs',
+    'dotnet\GrainWorkshop\RifeIvfReferenceWriter.cs',
     'dotnet\FilmGrain_HardwareCapabilityCore.cs',
     'dotnet\FilmGrain_InterpolationFrameRateCore.cs',
     'dotnet\FilmGrain_LanguagePack.cs',

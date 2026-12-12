@@ -787,6 +787,7 @@ namespace FilmGrainStudioPreview
         internal static bool NvencToSdr(MediaProbeInfo info, IDictionary<string,string> state)
         {
             if (info == null || !info.IsHdr) return false;
+            if (RifeHevcCore.Selected(state)) return RifeFilteredCore.ToSdr(info,state);
             string policy = Get(state,"FG_HDR_POLICY");
             if (string.Equals(policy,"PRESERVE",StringComparison.OrdinalIgnoreCase)) return false;
             return string.Equals(policy,"SDR",StringComparison.OrdinalIgnoreCase) ||

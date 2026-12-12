@@ -240,28 +240,74 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        // Target-bound styles sample the exact output clock. For restoration,
-        // inserted pictures inherit the model active at their elapsed time;
-        // this is a temporal model mapping, not restoration of original pixels.
+        // Native RIFE bound tables use an explicit in-process IVF writer.
+        // Ordinary grav1synth and the legacy copy/SVT contracts are unchanged.
+        // The pre-pass validates the raw packet/OBU bit boundaries, and maps
+        // hidden coded headers to the later actual presentation via slots.
+        internal static string WriteRifeReferenceIvf(string ffmpeg,string raw,string output,GrainFrameClock clock,
+            IList<long> order,GrainTable mapped,string cwd,CancellationToken token)
+        {
+            using(var writer=new RifeIvfReferenceWriter(raw,clock,order,mapped,token))
+            using(var before=new GrainReferenceVerifier(clock,null,order))
+            {
+                RunRifeReferenceTrace(ffmpeg,raw,cwd,token,line=>{writer.Feed(line);before.Feed(line);});
+                writer.Complete();string topology=before.Finish();
+                writer.Write(output);
+                return topology;
+            }
+        }
+        private static void RunRifeReferenceTrace(string ffmpeg,string path,string cwd,CancellationToken token,Action<string> feed)
+        {
+            Exception failure=null;var sync=new object();var diagnostic=new Queue<string>();
+            int code=NativeLibraryTools.RunProcess(ffmpeg,new[]{"-hide_banner","-nostdin","-nostats","-loglevel","info","-copyts","-i",path,
+                "-map","0:v:0","-c","copy","-bsf:v","trace_headers","-f","null","-"},cwd,token,line=>{
+                lock(sync){
+                    if(failure!=null)return;
+                    if(line.IndexOf("[trace_headers @",StringComparison.Ordinal)>=0 &&
+                        (line.Contains("Packet:")||line.Contains("Frame Header")||line.Contains("show_frame")||line.Contains("show_existing_frame")||
+                         line.Contains("frame_to_show_map_idx")||line.Contains("refresh_frame_flags")||line.Contains("order_hint")||line.Contains("apply_grain"))){
+                        if(diagnostic.Count==32)diagnostic.Dequeue();diagnostic.Enqueue(line.Substring(0,Math.Min(line.Length,256)));
+                    }
+                    try{feed(line);}catch(Exception ex){failure=ex;}
+                }
+            });
+            if(failure!=null)throw new InvalidDataException(failure.Message+"\n[RIFE Workshop bounded trace] "+string.Join(" | ",diagnostic.ToArray()),failure);
+            if(code!=0)throw new IOException("RIFE Workshop trace_headers failed: "+code+"\n[RIFE Workshop bounded trace] "+string.Join(" | ",diagnostic.ToArray()));
+            token.ThrowIfCancellationRequested();
+        }
+        internal static string VerifyRifeReferenceIvf(string ffmpeg,string path,GrainFrameClock clock,IList<long> order,
+            GrainTable mapped,string topology,string cwd,CancellationToken token)
+        {
+            using(var after=new GrainReferenceVerifier(clock,mapped,order)){
+                RunRifeReferenceTrace(ffmpeg,path,cwd,token,after.Feed);
+                if(after.Finish()!=topology)throw new InvalidDataException("RIFE Workshop reference topology changed.");
+                return "displayed="+after.Shown+" hidden="+after.Hidden+" reused="+after.Reused+" full_grain_fields="+after.SyntaxFields;
+            }
+        }
         internal static void AttachRife(BridgeExecutionStage apply,IList<string> args,
             string ffmpeg,string resource,string rawIvf,string grainIvf,string work,MediaProbeInfo info,
             int numerator,int denominator,int percent,BridgeExecutionStage mux)
         {
             GrainFrameClock clock=null;GrainTable mapped=null;List<long> originalOrder=null;long frames=0;
-            string path=Path.Combine(work,"workshop-mapped.tbl");
+            string topology=null;
+            // This is a deliberate, narrowly scoped writer selection, not an
+            // implicit fallback after grav1synth has failed.
+            apply.ToolPath=ffmpeg;apply.StageText="RIFE / AV1 Workshop reference-slot metadata";
+            apply.ShouldRun=delegate{return false;};
+            var validateEncode=apply.BeforeRunPreparation;apply.BeforeRunPreparation=null;
             apply.PrepareWithCancellation=delegate(Func<bool> cancelled){return Cancellable(cancelled,token=>{
+                string notice=validateEncode==null?"":validateEncode();
                 var bound=Load(resource,info.Identity);
                 frames=RifeHevcCore.OutputFrameCount(work);
                 clock=ReadRifeIvfClock(rawIvf,frames,numerator,denominator,token,out originalOrder);
-                TraceVisibleOrdered(ffmpeg,rawIvf,clock,null,work,token,originalOrder);
                 mapped=bound.Table.MapStyleClock(clock,0).Scale(percent);
                 bool active=false;foreach(GrainEvent e in mapped.Events)if(e.Enabled){active=true;break;}
                 if(!active)throw new InvalidDataException("RIFE Workshop output contains no active grain models.");
-                WorkshopCore.SaveNew(mapped,path,token);
                 int at=args.IndexOf("--grain");
-                if(at<0||args[at+1]!=resource)throw new InvalidDataException("RIFE Workshop table argument boundary changed.");
-                args[at+1]=path;apply.DirectArguments=SharedFrucCore.JoinArguments(args);
-                return "[RIFE Workshop] "+bound.Mode+" mapped on "+frames+" actual output presentation indices; strength "+percent+"% once.";
+                if(at<0||at+1>=args.Count||args[at+1]!=resource)throw new InvalidDataException("RIFE Workshop table argument boundary changed.");
+                topology=WriteRifeReferenceIvf(ffmpeg,rawIvf,grainIvf,clock,originalOrder,mapped,work,token);
+                return notice+"\n[RIFE Workshop] FGS reference-slot IVF metadata writer (not grav1synth); "+bound.Mode+" mapped on "+frames+
+                    " actual output presentation indices; strength "+percent+"% once; no pixel re-encode.";
             });};
             mux.PrepareWithCancellation=delegate(Func<bool> cancelled){return Cancellable(cancelled,token=>{
                 List<long> order;
@@ -269,9 +315,9 @@ namespace FilmGrainStudioPreview
                 EqualFullClock(clock,actual);
                 if(order.Count!=originalOrder.Count)throw new InvalidDataException("RIFE Workshop packet order changed.");
                 for(int i=0;i<order.Count;i++)if(order[i]!=originalOrder[i])throw new InvalidDataException("RIFE Workshop packet PTS changed.");
-                TraceVisibleOrdered(ffmpeg,grainIvf,actual,mapped,work,token,order);
+                string proof=VerifyRifeReferenceIvf(ffmpeg,grainIvf,actual,order,mapped,topology,work,token);
                 info.Identity.RequireCurrent();
-                return "[RIFE Workshop] exact encoded clock and visible grain enable/seed verified.";
+                return "[RIFE Workshop] exact encoded clock, reference topology and full effective displayed grain model/seed verified; "+proof;
             });};
         }
         internal static void AttachRifeClockVerification(BridgeExecutionStage mux,string rawIvf,string grainIvf,string work,int numerator,int denominator)

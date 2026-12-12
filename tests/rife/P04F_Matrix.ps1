@@ -22,7 +22,8 @@ function Get-Matrix([bool]$rtx,[string]$sdr,[string]$pq,[string]$hlg,[string]$fi
         New-Case F02 HEVC @($hlg) @{FG_DEINTERLACE='AUTO';FG_DEINT_METHOD='BWDIF_VULKAN';FG_RESIZE_MODE='1080';FG_RESIZE_ALGORITHM='LANCZOS'} Special @('rife_gpu=fps=') -Rife -Visual -Depends F01 -Signal HLG -Skip $hSkip
         $f=if($field){$field}elseif($hlg){$hlg}else{$pq}
         New-Case F03 H264 @($f) @{FG_HDR_POLICY='SDR';FG_DEINTERLACE='AUTO';FG_DEINT_METHOD='BWDIF_CUDA';FG_TONEMAP_ALGO='hable'} Special @('rife_gpu=fps=','libplacebo=') -Rife -Visual -Depends F01 -Signal SDR
-        New-Case F04 AV1 @($sdr) @{} Main @('[RIFE Workshop]','output_mode=GpuInput') -Rife -Visual -Table $table -Skip $(if(!$table){'No grain table available'}else{''})
+        New-Case F04 AV1 @($sdr) @{} Main @('[RIFE Workshop] FGS reference-slot IVF metadata writer','output_mode=GpuInput','full effective displayed grain model/seed verified') -Rife -Visual -Table $table -Skip $(if(!$table){'No grain table available'}else{''})
+        New-Case F04-FILTERED AV1 @($sdr) @{FG_RESIZE_MODE='720';FG_RESIZE_ALGORITHM='LANCZOS'} Special @('rife_gpu=fps=','[RIFE Workshop] FGS reference-slot IVF metadata writer','full effective displayed grain model/seed verified') -Rife -Visual -Depends F04 -Table $table -Skip $(if(!$table){'No grain table available'}else{''})
         New-Case F05 AV1 @($pq) @{FG_LUT_PATH=$hdrLut;FG_LUT_STRENGTH='75';FG_LUT_PROCESSING_MODE='CPU';FG_RESIZE_MODE='1080';FG_RESIZE_ALGORITHM='LANCZOS';FG_CONTAINER='MP4'} Special @('rife_gpu=fps=','lut3d=') -Rife -Visual -Depends F01 -Signal HDR
         New-Case F06-PREVIEW HEVC @($sdr) @{FG_ENCODE_PREVIEW='1';FG_PREVIEW_START='00:00:02';FG_PREVIEW_SECONDS='5'} Main @('keyframe stream copy','actual_clip_seconds=') -Rife -Visual -Preview
         New-Case F06-QUEUE HEVC @($sdr,$pq) @{} Main @('RETRY_AFTER_CANCELLATION','[Queue] item 2/2') -Rife -Queue -CancelMs 1500 -Layout Compact

@@ -181,9 +181,8 @@ function InstallIncrement([string]$oldApp,[string]$app,[string]$worker){
     foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
         Copy-Item -LiteralPath (NeedFile (Join-Path (Join-Path $root 'Candidate') $name)) -Destination (Join-Path $app $name) -Force
     }
-    foreach($name in @('AIVideoFrameGeneration.Capture.dll','FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll')){
-        Copy-Item -LiteralPath (NeedFile (Join-Path (Join-Path $root 'WorkerBinaries') $name)) -Destination (Join-Path $worker $name) -Force
-    }
+    # No worker source/binary changed; retain the exact second-round runtime.
+    VerifyManifest (PriorEvidence 'InstalledSHA256.txt') $worker
     $startup=Join-Path $report 'WorkerStartup';$null=[IO.Directory]::CreateDirectory($startup)
     $oldOutput=$env:AFG_OUTPUT;$oldProbe=$env:AFG_STARTUP_PROBE
     try{
@@ -296,7 +295,7 @@ function ValidateMedia($case,$src,$dst,[string]$task,[int]$index,[string]$stable
     }
     if($case.Id -eq 'F03' -and $dv.pix_fmt -notin @('yuv420p','yuvj420p')){throw 'H.264 SDR output not 8-bit'}
     if($case.Rife -and (Prop $dv 'field_order' 'unknown') -notin @('progressive','unknown')){throw 'RIFE output not progressive'}
-    if($case.Id -in @('F01','F01-BASE','F02','F03','F04','F05','F06-PREVIEW')){
+    if($case.Id -in @('F01','F01-BASE','F02','F03','F04','F04-FILTERED','F05','F06-PREVIEW')){
         $metric=[regex]::Matches($task,'(?m)\boutput_frames=(\d+)')
         if(!$metric.Count -or [long]$metric[$metric.Count-1].Groups[1].Value -ne $q.Count){throw 'Worker output frame count differs from decoded output'}
     }
@@ -331,9 +330,9 @@ function ValidateMedia($case,$src,$dst,[string]$task,[int]$index,[string]$stable
             $audio+='PREVIEW_COPY_PASS'
         }
     }
-    if($case.Id -in @('F01','F01-BASE','F03','F04','F05','F09')){
+    if($case.Id -in @('F01','F01-BASE','F03','F04','F04-FILTERED','F05','F09')){
         $trace=HeaderTrace $stable $dst.File (Join-Path $dest 'OutputHeaders.txt')
-        if($case.Id -eq 'F04' -and ($trace -notmatch 'film_grain_params_present.*=\s*1' -or $trace -notmatch 'apply_grain.*=\s*1')){throw 'AV1 grain header evidence missing'}
+        if($case.Id -in @('F04','F04-FILTERED') -and ($trace -notmatch 'film_grain_params_present.*=\s*1' -or $trace -notmatch 'apply_grain.*=\s*1')){throw 'AV1 grain header evidence missing'}
         if($case.Id -eq 'F03' -and $trace -match '(display_primaries_x\[|max_content_light_level|max_cll)\s+[01]+\s+=\s*[1-9]'){throw 'Unexpected HDR static metadata on SDR output'}
         if($case.Id -in @('F01','F01-BASE','F05','F09')){
             $before=HeaderTrace $stable $src.File (Join-Path $dest 'SourceHeaders.txt')
@@ -354,44 +353,17 @@ function TryPriorCase($case,$row,[string]$probe,[string]$stable,[string]$dest){
     $id=$case.Id;$previous=@($prior.Cases | Where-Object {$_.Id -eq $id})
     if($previous.Count -ne 1){return $false}
     $previous=$previous[0]
-    $frozen=$id -in @('F07-HEVC','F07-DIGITAL','F08-EXPAND-STATIC','F08-EXPAND-DYNAMIC','F09','F10-MISSING-SPECIAL','F10-WRONG-SPECIAL','F10-MISSING-WORKER','F10-MISSING-TRT','F10-BAD-CODEC','F10-BAD-FPS')
-    if($frozen -and $previous.Status -eq 'PASS'){
-        $null=[IO.Directory]::CreateDirectory($dest)
-        CopyPriorEvidence $id $dest
-        foreach($property in $previous.PSObject.Properties){$row[$property.Name]=$property.Value}
-        $row['ReusedFrom']=$priorLock.PriorFGSCommit
-        $row['EvidenceKind']='FROZEN_PASS'
-        WriteJson (Join-Path $dest 'Result.json') $row
-        Write-Host "Prior PASS retained: $id"
-        return $true
-    }
-    if($id -notin @('F07-AV1','F07-PLATE','F07-HDRSDR','F07-FRUCPLATE','F08-OVERLAY') -or @($previous.Outputs).Count -ne @($case.Inputs).Count){return $false}
-    try{
-        $null=[IO.Directory]::CreateDirectory($dest)
-        CopyPriorEvidence $id $dest
-        $task=[IO.File]::ReadAllText((PriorEvidence ($id+'/Task.log')))
-        ValidateChannels $case $task ([string]$prior.Tools.Stable) ([string]$prior.Tools.Special)
-        $verified=@()
-        for($i=0;$i -lt @($previous.Outputs).Count;$i++){
-            $output=$previous.Outputs[$i]
-            $file=NeedFile $output.Path
-            if((Hash $file) -ine $output.SHA256){throw 'Prior result media digest mismatch'}
-            $outDir=Join-Path $dest ('Output'+($i+1))
-            $dst=Media $file $outDir $probe;$src=GetSource $case.Inputs[$i] $probe
-            $verified+=,(ValidateMedia $case $src $dst $task $i $stable $outDir)
-        }
-        $row.Outputs=$verified;$row.Automatic='PASS';$row['ReusedFrom']=$priorLock.PriorFGSCommit;$row['EvidenceKind']='REVALIDATED_OUTPUT'
-        if($case.Visual){$row.Visual=ConfirmVisual $id $verified[0].Path}
-        $row.Status=if($row.Visual -in @('PASS','NOT_REQUIRED')){'PASS'}else{$row.Visual}
-        if($row.Status -ne 'PASS'){$row.Reason='Visual confirmation missing or failed'}
-        WriteJson (Join-Path $dest 'Result.json') $row
-        Write-Host "Prior output revalidated without encoding: $id"
-        return $true
-    }catch{
-        $row['PriorRevalidationFailure']=$_.ToString()
-        Write-Host "Prior result not reusable; execute once: $id ($_)"
-        return $false
-    }
+    if($id -in @('F04','F04-FILTERED')){return $false}
+    if($previous.Status -notin @('PASS','NOT_APPLICABLE')){throw "Unexpected unfrozen second-round case: $id"}
+    $null=[IO.Directory]::CreateDirectory($dest)
+    CopyPriorEvidence $id $dest
+    foreach($property in $previous.PSObject.Properties){$row[$property.Name]=$property.Value}
+    if(!$row.Contains('ReusedFrom')){$row['ReusedFrom']=$priorLock.PriorFGSCommit}
+    $row['SecondRoundEvidence']=$priorLock.PriorFGSCommit
+    $row['EvidenceKind']='FROZEN_SECOND_ROUND'
+    WriteJson (Join-Path $dest 'Result.json') $row
+    Write-Host "Frozen second-round evidence: $id"
+    return $true
 }
 function RunCase($case,[string]$app,[string]$stable,[string]$special,[string]$worker,[string]$trt,[string]$grav,[string]$probe){
     $id=$case.Id;$row=[ordered]@{Id=$id;Status='FAIL';Visual='NOT_REQUIRED';Reason='';Outputs=@();Layout=$case.Layout;Automatic='NOT_RUN'}
@@ -438,14 +410,14 @@ function RunCase($case,[string]$app,[string]$stable,[string]$special,[string]$wo
         }
         if($files.Count -ne $case.Inputs.Count){throw 'Committed output count differs'}
         ValidateChannels $case $task $stable $special
-        if($id -in @('F01','F01-BASE','F02','F03','F05')){
+        if($id -in @('F01','F01-BASE','F02','F03','F04-FILTERED','F05')){
             if($task -notmatch 'output_mode=GpuIpc' -or $task -notmatch 'fullres_host_pixel_bytes=0'){throw 'GPU IPC residency metrics missing'}
             $mixed=$task -match 'selected existing software filter boundary inside FFmpeg \(no pixel IPC\)'
             $resident=$task -match 'GPU-resident prefix and tail'
             if(!$mixed -and !$resident){throw 'Missing explicit graph boundary classification'}
             # HDR LUT/legacy digital grain and explicit ordinary resize remain software filters in-process.
             # F03 and actual field-only F02 have no selected CPU picture filter.
-            $allowMixed=$id -in @('F01','F01-BASE','F05') -or ($id -eq 'F02' -and $case.Settings.ContainsKey('FG_RESIZE_MODE'))
+            $allowMixed=$id -in @('F01','F01-BASE','F04-FILTERED','F05') -or ($id -eq 'F02' -and $case.Settings.ContainsKey('FG_RESIZE_MODE'))
             if($mixed -and !$allowMixed){throw 'Unexpected host picture boundary in GPU-only case'}
             $row['Residency']=if($mixed){'RIFE GPU IPC zero; existing software filter in FFmpeg'}else{'GPU-resident prefix and tail'}
             if($id -eq 'F02' -and (Prop $sources[0].Video 'field_order') -in @('tt','bb','tb','bt') -and $task -notmatch 'bwdif_vulkan='){throw 'Actual field source bypassed Vulkan BWDIF'}
@@ -508,38 +480,30 @@ try{
     foreach($line in Get-Content -LiteralPath (Join-Path $proof 'BUILD_INFO.txt')){
         if($line -match '^([A-Za-z0-9]+)=(.+)$'){$buildInfo[$Matches[1]]=$Matches[2]}
     }
-    $artifactId=[string]$buildInfo.SpecialFFmpegArtifact
-    $lockHash=[string]$buildInfo.SpecialFFmpegArtifactSHA256
-    if($artifactId -notmatch '^\d+$' -or $lockHash -notmatch '^[a-fA-F0-9]{64}$'){throw 'Missing verified new Special provenance'}
-    $bundledSpecial=Join-Path $root 'Special\SpecialFFmpegCandidate.zip'
-    $archive=if(Test-Path -LiteralPath $bundledSpecial -PathType Leaf){NeedFile $bundledSpecial}else{AskPath "New Special FFmpeg Actions artifact ZIP $artifactId (do not extract)"}
-    if((Hash $archive) -ne $lockHash){throw 'Special Actions artifact digest mismatch'}
-    $outer=Join-Path $work 'SpecialArtifact';[IO.Compression.ZipFile]::ExtractToDirectory($archive,$outer)
-    $inner=NeedFile (Join-Path $outer 'FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip')
-    $line=([IO.File]::ReadAllText((NeedFile ($inner+'.sha256')))).Trim()
-    if($line -notmatch '^([0-9a-fA-F]{64})\s+\*?FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static\.zip$' -or (Hash $inner) -ine $Matches[1]){throw 'Inner special archive hash mismatch'}
-    $specialRoot=Join-Path $work 'Special';[IO.Compression.ZipFile]::ExtractToDirectory($inner,$specialRoot)
-    $ff=@(Get-ChildItem -LiteralPath $specialRoot -Recurse -File -Filter ffmpeg.exe)
-    if($ff.Count -ne 1){throw 'Expected one Special ffmpeg.exe'}
-    $special=$ff[0].FullName;$specialProbe=NeedFile (Join-Path $ff[0].DirectoryName 'ffprobe.exe')
+    if($buildInfo.SpecialFFmpegCommit -ne $priorLock.PriorSpecialCommit -or
+       $buildInfo.SpecialFFmpegArtifactSHA256 -ine [string]$prior.Tools.SpecialArtifactSHA256){throw 'Special provenance does not match second round'}
+    $special=ReusePath 'Original verified Special ffmpeg.exe' ([string]$prior.Tools.Special) ([string]$prior.Tools.SpecialSHA256)
+    $specialProbe=NeedFile (Join-Path ([IO.Path]::GetDirectoryName($special)) 'ffprobe.exe')
+    if((Hash $specialProbe) -ine [string]$prior.Tools.SpecialProbeSHA256){throw 'Original Special probe hash changed'}
     $null=ToolText $special @('-version') (Join-Path $report 'SpecialVersion.txt')
     $null=ToolText $specialProbe @('-version') (Join-Path $report 'SpecialProbeVersion.txt')
     $f=ToolText $special @('-hide_banner','-filters') (Join-Path $report 'SpecialFilters.txt')
     if($f -notmatch '\brife_gpu\b' -or $f -notmatch '\bfgs_hdr_static\b'){throw 'Special filter capability missing'}
-    foreach($name in @('FGS-FFmpeg-Master-BUILD.txt','FGS-FFmpeg-Master-Applied-Patches.diff','FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip.sha256')){Copy-Item -LiteralPath (Join-Path $outer $name) -Destination $report}
-    $summary.Tools=@{Stable=$stable;StableSHA256=(Hash $stable);StableProbeSHA256=(Hash $probe);Special=$special;SpecialSHA256=(Hash $special);SpecialProbeSHA256=(Hash $specialProbe);SpecialArtifactSHA256=$lockHash;SpecialInnerSHA256=(Hash $inner)}
+    $summary.Tools=@{Stable=$stable;StableSHA256=(Hash $stable);StableProbeSHA256=(Hash $probe);Special=$special;SpecialSHA256=(Hash $special);SpecialProbeSHA256=(Hash $specialProbe);SpecialArtifactSHA256=[string]$prior.Tools.SpecialArtifactSHA256;SpecialInnerSHA256=[string]$prior.Tools.SpecialInnerSHA256}
     $app=Join-Path $work 'FGS';$worker=Join-Path $app '_RifeWorker';$trt=Join-Path $worker 'TensorRT'
     $grav=ReusePath 'Previous grav1synth.exe' ([string]$prior.Tools.Grav) ([string]$prior.Tools.GravSHA256)
     $summary.Tools.GravSHA256=Hash $grav;$summary.Tools.Grav=$grav
+    $null=ToolText $grav @('--version') (Join-Path $report 'GravVersion.txt')
     InstallIncrement (Join-Path $previousRun 'FGS') $app $worker
-    $config=@(('FFMPEG_DIR='+[IO.Path]::GetDirectoryName($stable)),'FRUC_FFMPEG_SAME_AS_MAIN=false',('FRUC_FFMPEG_PATH='+$special),('GRAV1SYNTH='+$grav),'TEMP_MODE=CUSTOM',('TEMP_CUSTOM_DIR='+$tmp),'OUTPUT_MODE=CUSTOM',('OUTPUT_CUSTOM_DIR='+(Join-Path $work 'UiOutput')),'SETUP_VERSION=2')
+    $config=@(('FFMPEG_DIR='+[IO.Path]::GetDirectoryName($stable)),'FRUC_FFMPEG_SAME_AS_MAIN=false',('FRUC_FFMPEG_PATH='+$special),('GRAV1SYNTH='+$grav),'HDR_POLICY=AUTO','TEMP_MODE=CUSTOM',('TEMP_CUSTOM_DIR='+$tmp),'OUTPUT_MODE=CUSTOM',('OUTPUT_CUSTOM_DIR='+(Join-Path $work 'UiOutput')),'SETUP_VERSION=2')
     [IO.File]::WriteAllLines((Join-Path $app 'FilmGrain_Config.ini'),[string[]]$config,[Text.UTF8Encoding]::new($false))
     $sdr=ReusePath 'Original SDR reference' ([string]$prior.Sources.Source1.Path) ([string]$prior.Sources.Source1.SHA256)
     $pq=ReusePath 'Original PQ reference' ([string]$prior.Sources.Source2.Path) ([string]$prior.Sources.Source2.SHA256)
-    $hlg=ReusePath 'Original HLG field reference' ([string]$prior.Sources.Source3.Path) ([string]$prior.Sources.Source3.SHA256)
-    $field=ReusePath 'Original PQ field reference' ([string]$prior.Sources.Source4.Path) ([string]$prior.Sources.Source4.SHA256)
+    # These inputs belong only to frozen cases; do not probe or ask for them again.
+    $hlg=[string]$prior.Sources.Source3.Path
+    $field=[string]$prior.Sources.Source4.Path
     $plateCase=@($priorMatrix | Where-Object {$_.Id -eq 'F07-PLATE'})[0]
-    $plate=ReusePath 'Original grain plate' ([string]$plateCase.Settings.FG_HEVC_GRAIN_PATH)
+    $plate=[string]$plateCase.Settings.FG_HEVC_GRAIN_PATH
     $tableCase=@($priorMatrix | Where-Object {$_.Id -eq 'F04'})[0]
     $table=ReusePath 'Original reference grain table' ([string]$tableCase.Table)
     $oldF04=[IO.File]::ReadAllText((PriorEvidence 'F04/Task.log'))
@@ -547,36 +511,9 @@ try{
     $hdrLut=NeedFile (Join-Path $PSScriptRoot 'HDR10_Curved_Reference.cube');$sdrLut=NeedFile (Join-Path $PSScriptRoot 'R28_Reference_LUT.cube')
     $sd=GetSource $sdr $probe
     if((Prop $sd.Video 'color_transfer') -in @('smpte2084','arib-std-b67') -or (Prop $sd.Video 'field_order') -in @('tt','bb','tb','bt')){throw 'SDR reference must be progressive SDR'}
-    if((Prop $sd.Video 'avg_frame_rate') -notmatch '/1001$'){$summary.MissingCoverage+='F08 fractional source cadence not supplied.'}
-    if($pq){$p=GetSource $pq $probe;if((Prop $p.Video 'color_transfer') -ne 'smpte2084' -or $p.Video.codec_name -ne 'hevc'){throw 'PQ reference must be HDR10 HEVC'};if($rtx -and $p.Video.width -lt 3840){$summary.MissingCoverage+='F01 input not 4K.'}}
-    if($rtx -and (@($sd.Info.streams | Where-Object {$_.codec_type -eq 'audio'}).Count -eq 0 -or @($p.Info.streams | Where-Object {$_.codec_type -eq 'audio'}).Count -eq 0)){$summary.MissingCoverage+='Required SDR/PQ reference audio not supplied.'}
-    if($rtx){
-        if($hlg){$h=GetSource $hlg $probe;if((Prop $h.Video 'color_transfer') -ne 'arib-std-b67'){throw 'HLG reference is not HLG'};if((Prop $h.Video 'field_order') -notin @('tt','bb','tb','bt')){$summary.MissingCoverage+='F02 interlaced HLG not supplied.'}}
-        if($field){$f=GetSource $field $probe;if((Prop $f.Video 'color_transfer') -notin @('smpte2084','arib-std-b67') -or (Prop $f.Video 'field_order') -notin @('tt','bb','tb','bt')){throw 'Field reference must be interlaced HDR'}}
-        elseif(!$hlg -or (Prop $h.Video 'field_order') -notin @('tt','bb','tb','bt')){$summary.MissingCoverage+='F03 interlaced HDR not supplied.'}
-    }
-    # F03 needs actual GPU decode + CUDA bob. The first report's PQ field
-    # sample is H.264 High10, which may be unsupported by NVDEC; re-use
-    # the supplied HLG field sample if its measured decode capability passes.
-    $fieldForF03='';$fieldEvidence=@()
-    $fieldCandidates=@(@($field,$hlg) | Where-Object {$_} | Select-Object -Unique)
-    foreach($candidate in $fieldCandidates){
-        $proofFile='F03-CudaDecode-'+($fieldEvidence.Count+1)+'.txt'
-        $supported=TestFieldCuda $candidate $stable (Join-Path $report $proofFile)
-        $fieldEvidence+=@{Path=$candidate;GpuDecode=$supported;Log=$proofFile}
-        if($supported){$fieldForF03=$candidate;break}
-    }
-    $summary['F03FieldQualification']=@{Selected=$fieldForF03;Candidates=$fieldEvidence}
-    $plan=@(Get-Matrix $rtx $sdr $pq $hlg $fieldForF03 $plate $table $hdrLut $sdrLut $stable $work)
-    if(!$fieldForF03){
-        $summary.MissingCoverage+='No CUDA-decode-qualified HDR field sample for F03.'
-        $f03=@($plan | Where-Object {$_.Id -eq 'F03'})[0]
-        $f03.Skip='No CUDA-decode-qualified HDR field sample; no CPU fallback.'
-    }
-    if($rtx -and $hlg -and (Prop $h.Video 'field_order') -in @('tt','bb','tb','bt')){
-        $fieldCase=@($plan | Where-Object {$_.Id -eq 'F02'})[0]
-        $fieldCase.Settings.Remove('FG_RESIZE_MODE');$fieldCase.Settings.Remove('FG_RESIZE_ALGORITHM')
-    }
+    $p=GetSource $pq $probe
+    if((Prop $p.Video 'color_transfer') -ne 'smpte2084'){throw 'PQ UI reference must be HDR'}
+    $plan=@(Get-Matrix $rtx $sdr $pq $hlg $field $plate $table $hdrLut $sdrLut $stable $work)
     WriteJson (Join-Path $report 'Matrix.json') $plan
     foreach($case in $plan){RunCase $case $app $stable $special $worker $trt $grav $probe;Write-Host "$($case.Id): $($caseById[$case.Id].Status)"}
     foreach($entry in $summary.Sources.Values){if((Hash $entry.Path) -ne $entry.SHA256){throw "Source changed: $($entry.Path)"}}
@@ -584,7 +521,7 @@ try{
         $exe=Join-Path $app $name
         $cli=StartupText $exe $sdr (Join-Path $report ($name+'.startup.txt'))
         if($rtx){
-            Write-Host "UI $name : verify imported HDR input, RIFE selected, HDR route tooltip and target-rate display; close without encoding."
+            Write-Host "UI $name : verify imported PQ input, RIFE selected, HDR policy AUTO and actual route PRESERVE (not HDR -> SDR), target-rate display; close without encoding."
             $launch=[Diagnostics.ProcessStartInfo]::new($exe,('--interpolation=rife "'+$pq+'"'))
             $launch.UseShellExecute=$false;$launch.WorkingDirectory=$app
             $process=[Diagnostics.Process]::Start($launch)

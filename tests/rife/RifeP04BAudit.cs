@@ -150,6 +150,22 @@ public static class RifeP04BAudit
         object hlg=Call("RifeSignalCore","Resolve",media);
         Must(((string)Invoke(hlg,"Config",new object[]{null})).StartsWith("9,9,18,1,"),"HLG PC signal config");
         state["FG_HDR_POLICY"]="AUTO";Must(Admit(media,state,caps)=="","RIFE AUTO must preserve 10-bit HDR");
+        foreach(string signal in new[]{"smpte2084","arib-std-b67","bt709"})
+        foreach(string codec in new[]{"HEVC","AV1","H264"})
+        foreach(string policy in new[]{"AUTO","PRESERVE","SDR"}){
+            Set(media,"ColorTransfer",signal);
+            var route=new Dictionary<string,string>(state);route["FG_MODE"]=codec;route["FG_HDR_POLICY"]=policy;
+            bool expected=signal!="bt709"&&policy!="PRESERVE"&&(policy=="SDR"||codec=="H264");
+            Must((bool)Call("HdrColorProcessingCore","NvencToSdr",media,route)==expected&&
+                 (bool)Call("RifeFilteredCore","ToSdr",media,route)==expected,"UI/production HDR divergence: "+signal+"/"+codec+"/"+policy);
+            Set(media,"FieldOrder","tt");
+            Must(!(bool)Call("SharedInterpolationBypassCore","BypassesInterlacedInput",media,route),"RIFE UI queue falsely bypassed fields");
+            object[] resolved={media,route,null,"",""};
+            bool ok=(bool)Call("SharedInterpolationBypassCore","TryResolve",resolved);
+            Must(ok==(signal=="bt709"||codec!="H264"||policy!="PRESERVE")&&resolved[2]==null,"RIFE UI resolution disagrees with policy");
+            Set(media,"FieldOrder","progressive");
+        }
+        Set(media,"ColorTransfer","arib-std-b67");
         state["FG_HDR_POLICY"]="SDR";Must(Admit(media,state,caps).Contains("tone-map"),"HDR-to-SDR silently bypassed");
         state.Remove("FG_HDR_POLICY");Set(media,"ColorRange","tv");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");
         Set(media,"FieldOrder","tt");Must(Admit(media,state,caps)!="","interlaced admitted");Set(media,"FieldOrder","progressive");
@@ -246,6 +262,13 @@ public static class RifeP04BAudit
         Must(Value(mp4,"-c:v")=="copy"&&Value(mp4,"-tag:v")=="hvc1"&&Value(mp4,"-c:a")=="aac"&&mp4.Contains("+faststart")&&!mp4.Contains("1:s?"),"MP4 policy");
         string work=Path.Combine(root,"contract-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(work);
         try{
+            var cfg=Activator.CreateInstance(T("FgsConfig"),I,null,new object[]{work,null},CultureInfo.InvariantCulture);
+            Must((string)Invoke(cfg,"Get","HDR_POLICY")=="AUTO","default HDR policy changed");
+            foreach(string value in new[]{"PRESERVE","SDR","AUTO"}){
+                Invoke(cfg,"SaveValue","HDR_POLICY",value);
+                var reopened=Activator.CreateInstance(T("FgsConfig"),I,null,new object[]{work,null},CultureInfo.InvariantCulture);
+                Must((string)Invoke(reopened,"Get","HDR_POLICY")==value,"persisted HDR policy mismatch");
+            }
             string ivf=Path.Combine(work,"clock.ivf");
             WriteIvf(ivf,new long[]{0,2,1,3});
             object[] clockArgs={ivf,4L,60000,1001,CancellationToken.None,null};
@@ -283,6 +306,34 @@ public static class RifeP04BAudit
         }finally{Directory.Delete(work,true);}
         MatrixContract(root);
         Log("PASS P04-B admission, shared entry, MKV/MP4 mapping and residency metrics contracts");
+    }
+    // Real compressed CPU fixtures exercise the exact production entry on
+    // both WinExe builds, including different models and disabled intervals.
+    public static string WorkshopIvf(string exe,string ff,string input,string output,string table)
+    {
+        asm=Assembly.LoadFrom(exe);
+        uint num,den,count;
+        using(var r=new BinaryReader(File.OpenRead(input))){
+            r.BaseStream.Position=16;num=r.ReadUInt32();den=r.ReadUInt32();count=r.ReadUInt32();
+        }
+        object[] before={input,(long)count,(int)num,(int)den,CancellationToken.None,null};
+        object clock=Call("WorkshopTaskTable","ReadRifeIvfClock",before);
+        var order=(List<long>)before[5];
+        object source=Call("WorkshopCore","Read",table);
+        var mapped=Invoke(Invoke(source,"MapStyleClock",clock,0UL),"Scale",65);
+        string cwd=Path.GetDirectoryName(output);
+        string topology=(string)Call("WorkshopTaskTable","WriteRifeReferenceIvf",ff,input,output,clock,order,mapped,cwd,CancellationToken.None);
+        object[] after={output,(long)count,(int)num,(int)den,CancellationToken.None,null};
+        object actual=Call("WorkshopTaskTable","ReadRifeIvfClock",after);
+        var a=(List<long>)after[5];
+        Must(a.Count==order.Count,"writer packet count changed");
+        for(int i=0;i<a.Count;i++)Must(a[i]==order[i],"writer packet PTS changed");
+        string proof=(string)Call("WorkshopTaskTable","VerifyRifeReferenceIvf",ff,output,actual,a,mapped,topology,cwd,CancellationToken.None);
+        bool protectedOutput=false;
+        try{Call("WorkshopTaskTable","WriteRifeReferenceIvf",ff,input,output,clock,order,mapped,cwd,CancellationToken.None);}
+        catch(TargetInvocationException e){protectedOutput=e.InnerException is IOException;}
+        Must(protectedOutput,"writer overwrote existing file");
+        return topology+" "+proof;
     }
     static void WriteIvf(string path,long[] pts)
     {

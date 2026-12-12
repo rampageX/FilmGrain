@@ -35,7 +35,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($name in @('Run_P04F.ps1','Run_P04F_Case.ps1','P04F_Matrix.ps1')) {
+          foreach ($name in @('Run_P04F.ps1','Run_P04F_Case.ps1','P04F_Matrix.ps1','Test_RifeWorkshopIvf.ps1')) {
             $path=Join-Path (Join-Path $env:GITHUB_WORKSPACE 'tests\rife') $name
             $tokens=$null; $errors=$null
             $null=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
@@ -47,29 +47,23 @@ jobs:
             & .\tests\rife\Run_P04F.ps1 -SelfTest -StartupExe (Join-Path $env:GITHUB_WORKSPACE $name)
             if (-not $?) { throw 'F-stage launcher/real WinExe startup contract failed' }
           }
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.404'
-      - uses: msys2/setup-msys2@v2
-        id: msys2
-        with:
-          msystem: UCRT64
-          release: false
-          update: true
-          install: mingw-w64-ucrt-x86_64-gcc
-      - name: Verify committed-source build and supervised startup
+      - name: Real AV1 reference-slot/metadata regression on both EXEs
         shell: powershell
-        env:
-          FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $lock = Get-Content -LiteralPath .\dotnet\RifeWorker\rife-lock.json -Raw | ConvertFrom-Json
-          $zip = Join-Path $env:RUNNER_TEMP ($lock.upstream.portableUrl.Split('/')[-1])
-          Invoke-WebRequest -UseBasicParsing -Uri $lock.upstream.portableUrl -OutFile $zip
-          $dotnet = (Get-Command dotnet.exe).Source
-          $gxx = Join-Path $env:FGS_MSYS2_ROOT 'ucrt64\bin\g++.exe'
-          & .\dotnet\RifeWorker\Build_RifeWorker.ps1 -PortableZip $zip -DotnetExe $dotnet -GxxExe $gxx -StartupProbe -WorkRoot (Join-Path $env:RUNNER_TEMP 'RifeBuild')
-          if (-not $?) { throw 'Frozen worker build/startup failed' }
+          $exes=@('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe') | ForEach-Object { Join-Path $env:GITHUB_WORKSPACE $_ }
+          & .\tests\rife\Test_RifeWorkshopIvf.ps1 -Root (Join-Path $env:RUNNER_TEMP 'RifeWorkshopReference') -Exes $exes
+          if (-not $?) { throw 'Real AV1 reference-slot regression failed' }
+      - name: Prove unchanged frozen worker and installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='1e441ed91d96dca860774d85ecf0eb892cce7bb7'
+          git fetch --depth=1 origin $base
+          if($LASTEXITCODE -ne 0){throw 'Accepted worker source baseline not available'}
+          git diff --exit-code $base HEAD -- dotnet/RifeWorker/Source dotnet/RifeWorker/Production dotnet/RifeWorker/Build_RifeWorker.ps1 dotnet/RifeWorker/Install_RifeWorker.ps1 dotnet/RifeWorker/rife-lock.json
+          if($LASTEXITCODE -ne 0){throw 'Frozen worker source changed: do not reuse binaries'}
+          @('AcceptedFGS='+$base,'WorkerCI=48939963042','Reuse exact previously installed worker files; verify second-round manifest on target.','No upstream portable/TensorRT download in this incremental build.') | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeFrozenWorker.txt') -Encoding ascii
       - name: Resolve pinned Special FFmpeg candidate artifact
         shell: powershell
         run: |
@@ -100,10 +94,9 @@ jobs:
           $stage = Join-Path $bundle ('FGS_P04F_Retest_'+[guid]::NewGuid().ToString('N').Substring(0,8).ToUpperInvariant())
           $candidate=Join-Path $stage 'Candidate'
           $tests=Join-Path $stage 'Tools'
-          $binaries=Join-Path $stage 'WorkerBinaries'
           $evidence=Join-Path $stage 'BuildEvidence'
           $proof=Join-Path $stage 'Provenance'
-          $null=New-Item -ItemType Directory -Path $candidate,$tests,$binaries,$evidence,$proof -Force
+          $null=New-Item -ItemType Directory -Path $candidate,$tests,$evidence,$proof -Force
           foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) { Copy-Item -LiteralPath $name -Destination $candidate }
           Copy-Item -LiteralPath .\tests\rife\RifeP04BAudit.cs,.\tests\rife\Run_P04F.ps1,.\tests\rife\Run_P04F_Case.ps1,.\tests\rife\P04F_Matrix.ps1,.\tests\rife\P04F_PreviousLock.json -Destination $tests
           Copy-Item -LiteralPath .\tests\route_liberation\HDR10_Curved_Reference.cube,.\tests\route_liberation\R28_Reference_LUT.cube -Destination $tests
@@ -111,23 +104,8 @@ jobs:
           $start=[IO.File]::ReadAllBytes((Join-Path $stage 'START.cmd'))
           if($start[0] -ne 64 -or $start[1] -ne 101){throw 'START.cmd must start with @echo off and have no BOM'}
           if(@(Get-ChildItem -LiteralPath $stage -File).Count -ne 1){throw 'Expected a single root launcher'}
-          $builds = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeBuild') -Filter 'build-*' -Directory)
-          if ($builds.Count -ne 1) { throw 'Expected one verified worker build' }
-          $build = $builds[0].FullName
-          foreach ($name in @('AIVideoFrameGeneration.Capture.dll','FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll')) {
-            Copy-Item -LiteralPath (Join-Path (Join-Path $build 'worker') $name) -Destination $binaries
-          }
-          foreach ($file in @(Get-ChildItem -LiteralPath $build -File | Where-Object {$_.Extension -in @('.log','.txt','.json')})) {
-            Copy-Item -LiteralPath $file.FullName -Destination $evidence
-          }
-          Copy-Item -LiteralPath (Join-Path $build 'StartupProbe') -Destination $evidence -Recurse
-          $zip = Join-Path $env:RUNNER_TEMP ((Get-Content -LiteralPath .\dotnet\RifeWorker\rife-lock.json -Raw | ConvertFrom-Json).upstream.portableUrl.Split('/')[-1])
-          $install = Join-Path $env:RUNNER_TEMP 'Rife install & ( ) ^ % ! 中文'
-          & .\dotnet\RifeWorker\Install_RifeWorker.ps1 -PortableZip $zip -WorkerBinaries $binaries -Destination $install -WorkerOnly
-          Copy-Item -LiteralPath (Join-Path $install 'InstallEvidence') -Destination (Join-Path $evidence 'PortableInstall') -Recurse
-          Copy-Item -LiteralPath (Join-Path $install 'InstalledSHA256.txt') -Destination $evidence
-          Remove-Item -LiteralPath $install -Recurse -Force
-          $info=@(('Commit='+$env:GITHUB_SHA),('Run='+$env:GITHUB_RUN_ID),'PriorFGSCommit=d4193571a5b3e4167c31b4490c190758b9b9aa52','PriorSpecialCommit=6d819fa3e175b6491a62771f0e2ae39c359bbc5a')
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeWorkshopReference\WorkshopReferenceTests.txt'),(Join-Path $env:RUNNER_TEMP 'RifeFrozenWorker.txt') -Destination $evidence
+          $info=@(('Commit='+$env:GITHUB_SHA),('Run='+$env:GITHUB_RUN_ID),'PriorFGSCommit=1e441ed91d96dca860774d85ecf0eb892cce7bb7','PriorSpecialCommit=c04e024ef68acfef6d07b18f76cfff335e28beed')
           $info+=@(Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeSpecialLock.txt'))
           $info+='Incremental: reuse exact previously installed assets and locked external runtime; GPU NOT_RUN in CI.'
           $info | Set-Content -LiteralPath (Join-Path $proof 'BUILD_INFO.txt') -Encoding ascii
@@ -144,14 +122,10 @@ jobs:
           # Preserve staged dotfiles included in the package SHA256 manifest.
           include-hidden-files: true
           if-no-files-found: error
-      - name: Upload worker build evidence
+      - name: Upload AV1 reference regression evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Rife_P04B_Build_Evidence_${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/RifeBuild/*/*.log
-            ${{ runner.temp }}/RifeBuild/*/*.txt
-            ${{ runner.temp }}/RifeBuild/*/*.json
-            ${{ runner.temp }}/RifeBuild/*/StartupProbe/*.log
+          name: Rife_Workshop_Reference_Evidence_${{ github.sha }}
+          path: ${{ runner.temp }}/RifeWorkshopReference/WorkshopReferenceTests.txt
           if-no-files-found: warn

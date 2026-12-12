@@ -34,6 +34,7 @@ namespace Fgs.GrainWorkshop
         private readonly GrainFrameClock clock;
         private readonly IList<ulong> ticks;
         private readonly GrainTable table;
+        private readonly IList<long> packetOrder;
         private readonly Coded[] slots=new Coded[8];
         private readonly SHA256 digest=SHA256.Create();
         private Dictionary<string,int> section;
@@ -43,10 +44,12 @@ namespace Fgs.GrainWorkshop
         internal int Shown,Hidden,Reused;
         internal long SyntaxFields;
 
-        internal GrainReferenceVerifier(GrainFrameClock clock,GrainTable expected)
+        internal GrainReferenceVerifier(GrainFrameClock clock,GrainTable expected) : this(clock,expected,null) {}
+        internal GrainReferenceVerifier(GrainFrameClock clock,GrainTable expected,IList<long> packetOrder)
         {
             if(clock==null)throw new ArgumentNullException("clock");
-            this.clock=clock;table=expected;ticks=clock.Boundaries();
+            this.clock=clock;table=expected;ticks=clock.Boundaries();this.packetOrder=packetOrder;
+            Need(packetOrder==null||packetOrder.Count==clock.Pts.Count,"packet order length mismatch");
         }
         private static void Need(bool ok,string message)
         {if(!ok)throw new InvalidDataException("Workshop reference proof: "+message);}
@@ -97,7 +100,7 @@ namespace Fgs.GrainWorkshop
                 EndSection();EndPacket();packet++;visible=0;
                 var m=Packet.Match(body);Need(m.Success,"missing packet PTS");
                 long pts=long.Parse(m.Groups[1].Value,Inv);
-                Need(packet<clock.Pts.Count&&pts==clock.Pts[packet],"trace/decoded PTS mismatch at "+packet);
+                Need(packet<clock.Pts.Count&&pts==(packetOrder==null?clock.Pts[packet]:packetOrder[packet]),"trace/decoded PTS mismatch at "+packet);
                 Hash("P "+pts.ToString(Inv));return;
             }
             if(body=="Sequence Header"){Start("S");return;}
@@ -154,7 +157,9 @@ namespace Fgs.GrainWorkshop
             Need(visible==0&&!f.Presented&&packet>=0&&packet<clock.Pts.Count,"invalid presentation");
             visible++;Shown++;f.Presented=true;
             if(table==null)return;
-            var expected=Expected(table.At(ticks[packet]),f.Type,f.Range==0);
+            int display=packetOrder==null?packet:checked((int)packetOrder[packet]);
+            Need(display>=0&&display<clock.Pts.Count,"display index out of bounds");
+            var expected=Expected(table.At(ticks[display]),f.Type,f.Range==0);
             SyntaxFields+=expected.Count;
             foreach(var kv in expected){
                 int actual;bool found=f.Fields.TryGetValue(kv.Key,out actual);

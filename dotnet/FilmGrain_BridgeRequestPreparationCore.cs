@@ -31,7 +31,7 @@ namespace FilmGrainStudioPreview
 
         internal static bool BypassesInterlacedInput(MediaProbeInfo info, IDictionary<string,string> state)
         {
-            return info != null && info.IsInterlaced && state != null && Get(state,"FG_SVP_INTERPOLATE") == "1";
+            return info != null && info.IsInterlaced && state != null && Get(state,"FG_SVP_INTERPOLATE") == "1" && !RifeHevcCore.Selected(state);
         }
 
         private static bool AutoSvpPreservesHdr(MediaProbeInfo info, IDictionary<string,string> state)
