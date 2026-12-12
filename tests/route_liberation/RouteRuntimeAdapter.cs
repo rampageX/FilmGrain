@@ -144,6 +144,7 @@ public static class RouteRuntimeAdapter {
         Directory.CreateDirectory(root);
         try{
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            ConfigureSpecialProbeFixture(root);
             string input=Path.Combine(root,"input.mp4"),probe=Path.Combine(root,"ffprobe.exe");
             File.WriteAllText(input,"contract only");File.WriteAllText(probe,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");
             Set(media,"Identity",Static("MediaProbeIdentity","Capture",2).Invoke(null,new object[]{input,probe}));
@@ -167,6 +168,33 @@ public static class RouteRuntimeAdapter {
         }finally{Directory.Delete(root,true);}
         Console.WriteLine("PASS RL-R02b shared HDR policy, real preparation rejection, preview and AV1 copy planning (no GPU)");
     }
+    // Non-GPU planning fixture: only the exact Vulkan option probe succeeds.
+    // Main FFmpeg remains unchanged; never simulate encoding or accept arbitrary arguments.
+    static string ConfigureSpecialProbeFixture(string root){
+        string dir=Path.Combine(root,"Special Probe Fixture");Directory.CreateDirectory(dir);
+        string special=Path.Combine(dir,"ffmpeg.exe");
+        using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
+            var cp=new System.CodeDom.Compiler.CompilerParameters();
+            cp.GenerateExecutable=true;cp.GenerateInMemory=false;cp.OutputAssembly=special;
+            var result=provider.CompileAssemblyFromSource(cp,@"using System;
+public static class SpecialProbeFixture {
+    public static int Main(string[] a) {
+        int d=Array.IndexOf(a,""-init_hw_device"");
+        int i=Array.IndexOf(a,""-i"");
+        int n=Array.IndexOf(a,""-frames:v"");
+        return d>=0 && d+1<a.Length && a[d+1].StartsWith(""vulkan="") &&
+            a[d+1].EndsWith("",disable_multiplane=1,disable_host_image_copy=1"",StringComparison.Ordinal) &&
+            i>=0 && i+1<a.Length && a[i+1]==""color=c=black:s=16x16:r=1"" &&
+            n>=0 && n+1<a.Length && a[n+1]==""1"" && Array.IndexOf(a,""lavfi"")>=0 &&
+            a.Length>1 && a[a.Length-2]==""null"" && a[a.Length-1]==""NUL"" ? 0 : 1;
+    }
+}");
+            if(result.Errors.HasErrors)throw new Exception("Special FFmpeg plan-only fixture compile failed: "+result.Errors[0]);
+        }
+        File.WriteAllText(Path.Combine(dir,"ffprobe.exe"),"plan only");
+        File.AppendAllText(Path.Combine(root,"FilmGrain_Config.ini"),"\nFRUC_FFMPEG_SAME_AS_MAIN=false\nFRUC_FFMPEG_PATH="+special+"\n");
+        return special;
+    }
     static void BorderSdrContract(string exe){
         string root=Path.Combine(Path.GetTempPath(),"FGS_R02d & ( ) ^ % ! "+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -175,6 +203,7 @@ public static class RouteRuntimeAdapter {
             Directory.CreateDirectory(Path.Combine(root,"Utils","_FilmBorders"));
             File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),asset),Path.Combine(root,asset));
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            ConfigureSpecialProbeFixture(root);
             string input=Path.Combine(root,"input.mp4");
             File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");
             File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
@@ -304,6 +333,7 @@ public static class RouteRuntimeAdapter {
             Directory.CreateDirectory(Path.Combine(root,"Utils","_FilmBorders"));
             File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),asset),Path.Combine(root,asset));
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            ConfigureSpecialProbeFixture(root);
             string input=Path.Combine(root,"input.mp4");
             File.WriteAllText(input,"contract only");
             // Contract fixture only: exercise actual Resize/LUT preflight invocations, never encoding.
@@ -1021,6 +1051,7 @@ public static class RouteRuntimeAdapter {
             File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),asset),Path.Combine(root,asset));
             using(var f=File.Create(Path.Combine(root,"Utils","_FilmBorders","cinema35_dark_1920x1080_rgba.raw")))f.SetLength(1920L*1080*4);
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            ConfigureSpecialProbeFixture(root);
             string input=Path.Combine(root,"input.mp4");
             File.WriteAllText(input,"contract only");
             // Only simulate zscale capability discovery; never simulate encoding or GPU execution.
@@ -1136,6 +1167,7 @@ public static class RouteRuntimeAdapter {
             File.WriteAllText(Path.Combine(scripts,"vspipe.exe"),"contract only");
             File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),"_OpenSVPFlow","FilmGrain_OpenSVPFlow.vpy"),Path.Combine(svp,"FilmGrain_OpenSVPFlow.vpy"));
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            ConfigureSpecialProbeFixture(root);
             string input=Path.Combine(root,"input.mp4");
             File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
             object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
@@ -1271,6 +1303,7 @@ public static class RouteRuntimeAdapter {
             File.Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe)),asset),Path.Combine(root,asset));
             using(var f=File.Create(Path.Combine(root,"Utils","_FilmBorders","cinema35_dark_1920x1080_rgba.raw")))f.SetLength(1920L*1080*4);
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root);
+            ConfigureSpecialProbeFixture(root);
             string input=Path.Combine(root,"input.mp4");
             File.WriteAllText(input,"contract only");File.WriteAllText(Path.Combine(root,"ffmpeg.exe"),"contract only");File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
             object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
@@ -1479,6 +1512,7 @@ public static class RouteRuntimeAdapter {
             File.WriteAllText(input,"contract only");
             File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root+"\r\nGRAV1SYNTH="+Path.Combine(root,"grav1synth.exe")+"\r\n");
+            ConfigureSpecialProbeFixture(root);
             File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
             File.WriteAllText(Path.Combine(root,"grav1synth.exe"),"contract only");
             using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){

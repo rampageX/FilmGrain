@@ -15,6 +15,33 @@ public static class Av1PlateAudit {
     static void Prop(object o,string n,object v){o.GetType().GetProperty(n,M).SetValue(o,v,null);}
     static object Read(object o,string n){return o.GetType().GetProperty(n,M).GetValue(o,null);}
     static void Must(bool ok,string msg){if(!ok)throw new Exception(msg);}
+    // Non-GPU planning fixture: only the exact Vulkan option probe succeeds.
+    // Main FFmpeg remains unchanged; never simulate encoding or accept arbitrary arguments.
+    static string ConfigureSpecialProbeFixture(string root){
+        string dir=Path.Combine(root,"Special Probe Fixture");Directory.CreateDirectory(dir);
+        string special=Path.Combine(dir,"ffmpeg.exe");
+        using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
+            var cp=new System.CodeDom.Compiler.CompilerParameters();
+            cp.GenerateExecutable=true;cp.GenerateInMemory=false;cp.OutputAssembly=special;
+            var result=provider.CompileAssemblyFromSource(cp,@"using System;
+public static class SpecialProbeFixture {
+    public static int Main(string[] a) {
+        int d=Array.IndexOf(a,""-init_hw_device"");
+        int i=Array.IndexOf(a,""-i"");
+        int n=Array.IndexOf(a,""-frames:v"");
+        return d>=0 && d+1<a.Length && a[d+1].StartsWith(""vulkan="") &&
+            a[d+1].EndsWith("",disable_multiplane=1,disable_host_image_copy=1"",StringComparison.Ordinal) &&
+            i>=0 && i+1<a.Length && a[i+1]==""color=c=black:s=16x16:r=1"" &&
+            n>=0 && n+1<a.Length && a[n+1]==""1"" && Array.IndexOf(a,""lavfi"")>=0 &&
+            a.Length>1 && a[a.Length-2]==""null"" && a[a.Length-1]==""NUL"" ? 0 : 1;
+    }
+}");
+            if(result.Errors.HasErrors)throw new Exception("Special FFmpeg plan-only fixture compile failed: "+result.Errors[0]);
+        }
+        File.WriteAllText(Path.Combine(dir,"ffprobe.exe"),"plan only");
+        File.AppendAllText(Path.Combine(root,"FilmGrain_Config.ini"),"\nFRUC_FFMPEG_SAME_AS_MAIN=false\nFRUC_FFMPEG_PATH="+special+"\n");
+        return special;
+    }
     public static void Run(string exe){
         a=Assembly.LoadFrom(exe);
         object m=New("MediaProbeInfo"),c=New("HardwareCapabilitySnapshot");
@@ -65,12 +92,21 @@ public static class Av1PlateAudit {
                 Must(!compiled.Errors.HasErrors,"plan-only LUT validator stub compile");
             }
             File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"plan only");
+            string special=ConfigureSpecialProbeFixture(root);
             string input=Path.Combine(root,"source & ( ) ^ % ! \u6d4b\u8bd5.mp4");File.WriteAllText(input,"plan only");
             string plate=Path.Combine(root,"grain & ( ) ^ % ! \u6d4b\u8bd5.mov");File.WriteAllText(plate,"plan only");
             s["FG_HEVC_GRAIN_PATH"]=plate;s["FG_HEVC_GRAIN_TAG"]="TestPlate";
             object[] p={root,input,m,s,c,null,""};
+            // A stock-like main fixture must fail the new real admission, then the configured special must pass.
+            s["FG_FRUC_USE_MAIN_FFMPEG"]="1";
+            Must(!(bool)t.GetMethod("TryPrepare",S).Invoke(null,p)&&((string)p[6]).Contains("host-copy option"),"unpatched main must reject interop");
+            s["FG_FRUC_USE_MAIN_FFMPEG"]="0";s["FG_FRUC_FFMPEG_PATH"]=special;
+            p=new object[]{root,input,m,s,c,null,""};
             Must((bool)t.GetMethod("TryPrepare",S).Invoke(null,p),"Native prepare: "+p[6]);
             object req=Read(p[5],"ExecutionRequest");
+            var firstStages=(System.Collections.IList)Read(req,"DirectStages");
+            Must(String.Equals((string)Read(firstStages[0],"ToolPath"),special,StringComparison.OrdinalIgnoreCase),"interop must use selected Special FFmpeg");
+            Must(String.Equals((string)Read(firstStages[firstStages.Count-1],"ToolPath"),Path.Combine(root,"ffmpeg.exe"),StringComparison.OrdinalIgnoreCase),"ordinary remux must use main FFmpeg");
             var args=(IList<string>)Read(req,"PixelGrainEncodeArguments");
             string graph=args[args.IndexOf("-filter_complex")+1];
             Must(graph.Contains("[1:v:0]fps=24000/1001")&&graph.Contains("blend_vulkan=all_mode=overlay:all_opacity=0.80")&&graph.Contains("prev_selected_pts")&&graph.Contains("hwupload=derive_device=cuda")&&!graph.Contains("hwdownload"),"production Vulkan Plate graph");
