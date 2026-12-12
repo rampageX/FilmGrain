@@ -571,27 +571,9 @@ namespace FilmGrainStudioPreview
             else Add(encode, "-map", "0:v:0");
             Add(encode, "-an", "-sn", "-dn", "-c:v", "av1_nvenc", "-gpu", "0");
             if(!plateGrain&&!av1GpuLut&&!av1S4GpuBorder&&(!digitalDirect||filmBorder!=null))Add(encode,"-pix_fmt","p010le");
-            Add(encode, "-highbitdepth", "1", "-preset", preset, "-tune", tune, "-rc", "vbr", "-b:v", bitrate.ToString(CultureInfo.InvariantCulture) + "k",
-                "-maxrate:v", maxRate.ToString(CultureInfo.InvariantCulture) + "k", "-bufsize:v", bufferSize.ToString(CultureInfo.InvariantCulture) + "k");
-            if (highMotionEncoderProfile && caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
-            else if (Eq(state, "FG_SPEED", "FAST"))
-            {
-                if (caps.Av1MultipassQres) Add(encode, "-multipass", "qres");
-            }
-            else if (caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
-            else if (caps.Av1MultipassQres) Add(encode, "-multipass", "qres");
-            if (caps.Av1SpatialAq && aqStrength != "0") Add(encode, "-spatial-aq", "1", "-aq-strength", aqStrength);
+            Add(encode,"-highbitdepth","1");
+            AppendAv1NvencDefaults(encode,state,caps,bitrate,maxRate,bufferSize,aqStrength,sfeEngines,preset,tune,highMotionEncoderProfile);
             bool ivfMatroska = !directOutput && container == "MKV";
-            if (!Eq(state, "FG_SPEED", "UHQ"))
-            {
-                if (caps.Av1BFrames) Add(encode, "-bf", "4");
-                if (caps.Av1BFrames && caps.Av1BReference) Add(encode, "-b_ref_mode", "middle");
-                if (caps.Av1TemporalAq && Get(state, "FG_HEVC_TEMPORAL_AQ") == "1") Add(encode, "-temporal-aq", "1");
-                if (caps.Av1Lookahead) Add(encode, "-rc-lookahead", highMotionEncoderProfile ? "32" : Eq(state, "FG_SPEED", "FAST") ? "16" : "27");
-                if (highMotionEncoderProfile && caps.Av1AdaptiveB) Add(encode, "-b_adapt", "1");
-                if (highMotionEncoderProfile && caps.Av1SceneCut) Add(encode, "-no-scenecut", "0");
-            }
-            if (sfeEngines >= 2) Add(encode, "-split_encode_mode", sfeEngines.ToString(CultureInfo.InvariantCulture));
             if(svp && !NvencInterpolationCore.Enabled(state) && !av1PlateGpuBorder)SharedInterpolationEncodeCore.NormalizeRenderedCadence(encode,fpsText);
             if (interpolate) Add(encode, "-enc_time_base:v",fpsText.Contains("/")?fpsText.Split('/')[1]+"/"+fpsText.Split('/')[0]:"1/"+fpsText,"-fps_mode:v", "passthrough");
             else if(hdrOrdinaryClock || (plateGrain&&!deinterlace&&(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP")))) Add(encode,"-enc_time_base:v","demux","-fps_mode:v","passthrough");
@@ -1398,6 +1380,51 @@ namespace FilmGrainStudioPreview
             StringBuilder b = new StringBuilder();
             foreach (string x in args) { if (b.Length > 0) b.Append(' '); b.Append(Quote(x ?? "")); }
             return b.ToString();
+        }
+
+        private static void AppendAv1NvencDefaults(List<string> encode,IDictionary<string,string> state,HardwareCapabilitySnapshot caps,long bitrate,long maxRate,long bufferSize,string aqStrength,int sfeEngines,string preset,string tune,bool highMotionEncoderProfile)
+        {
+            Add(encode, "-preset", preset, "-tune", tune, "-rc", "vbr", "-b:v", bitrate.ToString(CultureInfo.InvariantCulture) + "k",
+                "-maxrate:v", maxRate.ToString(CultureInfo.InvariantCulture) + "k", "-bufsize:v", bufferSize.ToString(CultureInfo.InvariantCulture) + "k");
+            if (highMotionEncoderProfile && caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
+            else if (Eq(state, "FG_SPEED", "FAST"))
+            {
+                if (caps.Av1MultipassQres) Add(encode, "-multipass", "qres");
+            }
+            else if (caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
+            else if (caps.Av1MultipassQres) Add(encode, "-multipass", "qres");
+            if (caps.Av1SpatialAq && aqStrength != "0") Add(encode, "-spatial-aq", "1", "-aq-strength", aqStrength);
+            if (!Eq(state, "FG_SPEED", "UHQ"))
+            {
+                if (caps.Av1BFrames) Add(encode, "-bf", "4");
+                if (caps.Av1BFrames && caps.Av1BReference) Add(encode, "-b_ref_mode", "middle");
+                if (caps.Av1TemporalAq && Get(state, "FG_HEVC_TEMPORAL_AQ") == "1") Add(encode, "-temporal-aq", "1");
+                if (caps.Av1Lookahead) Add(encode, "-rc-lookahead", highMotionEncoderProfile ? "32" : Eq(state, "FG_SPEED", "FAST") ? "16" : "27");
+                if (highMotionEncoderProfile && caps.Av1AdaptiveB) Add(encode, "-b_adapt", "1");
+                if (highMotionEncoderProfile && caps.Av1SceneCut) Add(encode, "-no-scenecut", "0");
+            }
+            if (sfeEngines >= 2) Add(encode, "-split_encode_mode", sfeEngines.ToString(CultureInfo.InvariantCulture));
+        }
+
+        internal static List<string> BuildRifeAv1EncoderOptions(IDictionary<string,string> state,HardwareCapabilitySnapshot caps,long bitrate)
+        {
+            if(caps==null||!caps.Ready||!caps.Av1Available)throw new InvalidOperationException("AV1 NVENC unavailable.");
+            string speed=Get(state,"FG_SPEED").ToUpperInvariant();
+            if(speed=="UHQ")throw new InvalidOperationException("AV1 UHQ requires NVENC SDK 13.0; the RIFE worker currently uses 12.2.");
+            if(speed!="FAST"&&speed!="STANDARD")throw new InvalidDataException("Unsupported AV1 speed: "+speed);
+            string aq=Get(state,"FG_HEVC_SPATIAL_AQ");if(aq.Length==0)aq="8";
+            if(aq!="0"&&aq!="4"&&aq!="8"&&aq!="10"&&aq!="12"&&aq!="15")throw new InvalidDataException("Invalid AV1 AQ strength.");
+            if(aq!="0"&&!caps.Av1SpatialAq)throw new InvalidOperationException("AV1 spatial AQ unavailable.");
+            if(Get(state,"FG_HEVC_TEMPORAL_AQ")=="1"&&!caps.Av1TemporalAq)throw new InvalidOperationException("AV1 temporal AQ unavailable.");
+            if(!NvencRateControlCore.IsCq(state)&&bitrate<=0)throw new InvalidDataException("Invalid AV1 bitrate.");
+            int sfe=0;string split=Get(state,"FG_SFE_ENGINES");
+            if(split.Length!=0&&!int.TryParse(split,out sfe))throw new InvalidDataException("Invalid AV1 SFE.");
+            if(sfe<0||(sfe>0&&(sfe<2||sfe>caps.Av1SplitEncodeMaxEngines||speed=="FAST"||(SharedGrainCore.IsEnabled(state)&&!caps.Grav1synthSfeCompatible))))
+                throw new InvalidOperationException("AV1 split encoding is unavailable for this configuration.");
+            var args=new List<string>();
+            AppendAv1NvencDefaults(args,state,caps,bitrate,checked(bitrate*3L),checked(bitrate*6L),aq,sfe,speed=="STANDARD"?"p7":"p5","hq",Get(state,"FG_HIGH_MOTION")=="1");
+            NvencRateControlCore.Apply(args,state);NvencMultipassCore.Apply(args,state,"AV1",caps);
+            return args;
         }
 
         private static bool TryBuildGrainArgs(string mode, IDictionary<string, string> state,

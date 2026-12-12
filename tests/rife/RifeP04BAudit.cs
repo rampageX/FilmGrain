@@ -88,8 +88,8 @@ public static class RifeP04BAudit
         opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,0L);
         Must(Value(opts,"-preset")=="p7"&&Value(opts,"-rc")=="vbr"&&Value(opts,"-cq")=="22.5"&&Value(opts,"-b:v")=="0"&&Value(opts,"-maxrate")=="30M"&&Value(opts,"-bufsize")=="60M","STD CQ rate control");
         Must(Value(opts,"-multipass")=="fullres"&&Value(opts,"-rc-lookahead")=="27","STD defaults");
-        string encoded=(string)Call("NativeHevcCore","SerializeRifeEncoderOptions",opts);
-        Must(encoded=="1,7,0,30000000,0,5760,4,2,27,8,1,2,1,1,0","CQ native ABI and effective VBV semantics: "+encoded);
+        string encoded=(string)Call("NativeHevcCore","SerializeRifeEncoderOptions",opts,"HEVC");
+        Must(encoded=="2,7,0,30000000,0,5760,4,2,27,8,1,2,1,1,0,1","CQ native ABI and effective VBV semantics: "+encoded);
         controls["FG_HIGH_MOTION"]="1";controls["FG_HEVC_MULTIPASS"]="DISABLED";controls["FG_HEVC_LOOKAHEAD"]="0";controls["FG_HEVC_BFRAMES"]="0";
         opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,0L);
         Must(Value(opts,"-multipass")=="disabled"&&Value(opts,"-rc-lookahead")=="0"&&Value(opts,"-bf")=="0"&&!opts.Contains("-b_ref_mode")&&!opts.Contains("-b_adapt")&&!opts.Contains("-no-scenecut"),"Explicit encoder overrides");
@@ -109,6 +109,18 @@ public static class RifeP04BAudit
         Set(media,"FieldOrder","tt");Must(Admit(media,state,caps)!="","interlaced admitted");Set(media,"FieldOrder","progressive");
         Set(media,"ColorSpace","smpte170m");Must(Admit(media,state,caps)!="","BT.601 admitted");Set(media,"ColorSpace","bt709");
         Set(media,"PixelFormat","yuv420p10le");Must(Admit(media,state,caps)=="","valid 10-bit input rejected");Set(media,"PixelFormat","yuv420p");
+        var h264=new Dictionary<string,string>(state);h264["FG_MODE"]="H264";
+        Set(caps,"H264Available",true);Set(caps,"H264SpatialAq",true);
+        Must(Admit(media,h264,caps)=="","H264 admission: "+Admit(media,h264,caps));
+        opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",h264,caps,0L);
+        Must(((string)Call("NativeHevcCore","SerializeRifeEncoderOptions",opts,"H264")).EndsWith(",2"),"H264 native ABI");
+        var av1=new Dictionary<string,string>(state);av1["FG_MODE"]="AV1";av1["FG_NVENC_CQ"]="63";
+        Set(caps,"Av1Available",true);Set(caps,"Av1SpatialAq",true);
+        Must(Admit(media,av1,caps)=="","AV1 admission: "+Admit(media,av1,caps));
+        opts=(List<string>)Call("NativeHevcCore","BuildRifeEncoderOptions",av1,caps,0L);
+        Must(((string)Call("NativeHevcCore","SerializeRifeEncoderOptions",opts,"AV1")).EndsWith(",3"),"AV1 native ABI");
+        av1["FG_SPEED"]="UHQ";Must(Admit(media,av1,caps).Contains("SDK 13.0"),"Unsupported AV1 UHQ admitted");
+        Set(caps,"Av1Available",false);Must(Admit(media,av1,caps)!="","Unavailable AV1 admitted");
         Set(caps,"HevcAvailable",false);Must(Admit(media,state,caps)!="","unavailable hardware admitted");Set(caps,"HevcAvailable",true);
         string coded=@"C:\Tester & ( ) ^ % ! -=\coded.mkv",source=@"C:\Tester & ( ) ^ % ! -=\source.mkv";
         var mkv=(List<string>)Call("RifeHevcCore","BuildMux",coded,source,@"C:\out.mkv",state,media);
@@ -167,7 +179,7 @@ public static class RifeP04BAudit
         string output=((IList<string>)Read(req,"OutputFiles"))[0];
         var env=(IDictionary<string,string>)Read(req,"Environment");
         string owned=env["AFG_OUTPUT"];Must(!Directory.Exists(owned),"Work was created during planning");
-        Must(env["AFG_OUTPUT_MODE"]=="GpuInput"&&env["AFG_BACKEND"]=="TensorRT"&&env["AFG_AUDIO"]=="0"&&env["AFG_STARTUP_PROBE"]=="0"&&env["AFG_ENCODER_CONFIG"].StartsWith("1,7,0,"),"Worker launch contract");
+        Must(env["AFG_OUTPUT_MODE"]=="GpuInput"&&env["AFG_BACKEND"]=="TensorRT"&&env["AFG_AUDIO"]=="0"&&env["AFG_STARTUP_PROBE"]=="0"&&env["AFG_ENCODER_CONFIG"].StartsWith("2,7,0,"),"Worker launch contract");
         Log(Convert.ToString(Read(req,"ExecutionNotice")));Log("PLANNED_OUTPUT="+output);
         using(var core=(IDisposable)New("BridgeExecutionCore")){
             var evt=core.GetType().GetEvent("LogLine",I);

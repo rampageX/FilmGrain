@@ -3,8 +3,7 @@
 Status: P04-A accepted. The shared HEVC route, remux/timeline, supervisor,
 cleanup, both EXE builds and frozen worker startup have passed non-GPU
 candidate CI. The previous P4/CQP-only candidate is superseded; do not ask
-the user to run it. Real GPU acceptance of the new production route remains
-pending. Existing branch test/rife-integration, baseline 54d559f6365113c5de158bdea1f6befae77b1c43;
+the user to run it. Full HEVC production source and Windows CI passed at 69dc8c623a27 (run 48830373605). Real GPU acceptance remains pending, consolidated in F. Existing branch test/rife-integration, baseline 54d559f6365113c5de158bdea1f6befae77b1c43;
 verify live HEAD before work.
 
 ## Scope

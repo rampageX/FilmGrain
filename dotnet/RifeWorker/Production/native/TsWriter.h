@@ -14,6 +14,7 @@ class TsWriter {
     static constexpr unsigned pmtPid=0x1000, videoPid=0x100;
     std::ostream& out;
     uint32_t num, den, reorder;
+    uint8_t streamType;
     unsigned patCC=0,pmtCC=0,videoCC=0;
     uint64_t frames=0, bytes=0;
     static uint32_t crc(const std::vector<uint8_t>& v) {
@@ -40,7 +41,7 @@ class TsWriter {
     void tables() {
         psi(0,patCC,{0x00,0xb0,0x0d,0x00,0x01,0xc1,0x00,0x00,0x00,0x01,0xf0,0x00});
         // HEVC stream type 0x24, program 1, PCR/video PID 0x100.
-        psi(pmtPid,pmtCC,{0x02,0xb0,0x12,0x00,0x01,0xc1,0x00,0x00,0xe1,0x00,0xf0,0x00,0x24,0xe1,0x00,0xf0,0x00});
+        psi(pmtPid,pmtCC,{0x02,0xb0,0x12,0x00,0x01,0xc1,0x00,0x00,0xe1,0x00,0xf0,0x00,streamType,0xe1,0x00,0xf0,0x00});
     }
     uint64_t clock(uint64_t frame) const {
         // GCC (including x64 UCRT64) provides a wide intermediate; no cumulative rounding.
@@ -60,7 +61,7 @@ class TsWriter {
         p[4]=uint8_t(((t&1)<<7)|0x7e);p[5]=0;
     }
 public:
-    TsWriter(std::ostream& output,uint32_t n,uint32_t d,uint32_t reorderFrames=2):out(output),num(n),den(d),reorder(reorderFrames) {
+    TsWriter(std::ostream& output,uint32_t n,uint32_t d,uint32_t reorderFrames=2,bool h264=false):out(output),num(n),den(d),reorder(reorderFrames),streamType(h264?0x1b:0x24) {
         if(!n||!d||n>100000000||d>100000000||reorder>4) throw std::invalid_argument("Invalid TS rate");
     }
     uint64_t count() const {return frames;}

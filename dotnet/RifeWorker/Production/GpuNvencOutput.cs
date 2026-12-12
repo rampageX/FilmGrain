@@ -30,7 +30,7 @@ internal sealed class GpuNvencOutput : IDisposable
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
     static extern IntPtr fgs_error();
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true, CharSet=CharSet.Unicode)]
-    static extern int fgs_create_v1(IntPtr device,uint w,uint h,uint n,uint d,in EncoderOptions options,[MarshalAs(UnmanagedType.LPWStr)] string path,out IntPtr handle,out uint count);
+    static extern int fgs_create_v2(IntPtr device,uint w,uint h,uint n,uint d,in EncoderOptions options,[MarshalAs(UnmanagedType.LPWStr)] string path,out IntPtr handle,out uint count);
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
     static extern int fgs_register(IntPtr handle,uint index,IntPtr resource);
     [DllImport(Dll, CallingConvention=CallingConvention.Cdecl, ExactSpelling=true)]
@@ -44,6 +44,7 @@ internal sealed class GpuNvencOutput : IDisposable
 
     readonly GpuDevice gpu;
     readonly int width,height;
+    readonly bool tenBit;
     Slot?[] slots=Array.Empty<Slot?>();
     ID3D11VertexShader? vs;
     ID3D11PixelShader? luma,chroma;
@@ -55,7 +56,7 @@ internal sealed class GpuNvencOutput : IDisposable
     public double NvencSubmitMs { get; private set; }
     public double FinishMs { get; private set; }
     public Stats Result { get; private set; }
-    public long PoolPixelBytes => (long)slots.Length*width*height*3;
+    public long PoolPixelBytes => (long)slots.Length*width*height*3/(tenBit?1:2);
     static double Ms(long t)=>Stopwatch.GetElapsedTime(t).TotalMilliseconds;
     static void Check(int code)
     {
@@ -65,13 +66,13 @@ internal sealed class GpuNvencOutput : IDisposable
     {
         public readonly ID3D11Texture2D Texture;
         public readonly ID3D11RenderTargetView? Luma,Chroma;
-        public Slot(GpuDevice gpu,int w,int h)
+        public Slot(GpuDevice gpu,int w,int h,bool tenBit)
         {
-            Texture=gpu.Device.CreateTexture2D(new Texture2DDescription(Format.P010,(uint)w,(uint)h,1,1,BindFlags.RenderTarget|BindFlags.ShaderResource));
+            Texture=gpu.Device.CreateTexture2D(new Texture2DDescription(tenBit?Format.P010:Format.NV12,(uint)w,(uint)h,1,1,BindFlags.RenderTarget|BindFlags.ShaderResource));
             try
             {
-                Luma=gpu.Device.CreateRenderTargetView(Texture,new RenderTargetViewDescription(Texture,RenderTargetViewDimension.Texture2D,Format.R16_UNorm));
-                Chroma=gpu.Device.CreateRenderTargetView(Texture,new RenderTargetViewDescription(Texture,RenderTargetViewDimension.Texture2D,Format.R16G16_UNorm));
+                Luma=gpu.Device.CreateRenderTargetView(Texture,new RenderTargetViewDescription(Texture,RenderTargetViewDimension.Texture2D,tenBit?Format.R16_UNorm:Format.R8_UNorm));
+                Chroma=gpu.Device.CreateRenderTargetView(Texture,new RenderTargetViewDescription(Texture,RenderTargetViewDimension.Texture2D,tenBit?Format.R16G16_UNorm:Format.R8G8_UNorm));
             }
             catch{Dispose();throw;}
         }
@@ -80,11 +81,11 @@ internal sealed class GpuNvencOutput : IDisposable
 
     public GpuNvencOutput(GpuDevice device,int w,int h,uint n,uint d,EncoderOptions options,string path,bool batch=false)
     {
-        gpu=device;width=w;height=h;this.batch=batch;
+        gpu=device;width=w;height=h;this.batch=batch;tenBit=options.TenBit;
         try
         {
-            if((gpu.Device.CheckFormatSupport(Format.P010)&FormatSupport.RenderTarget)==0)
-                throw new InvalidOperationException("GPU cannot render P010 plane views (no fallback).");
+            if((gpu.Device.CheckFormatSupport(tenBit?Format.P010:Format.NV12)&FormatSupport.RenderTarget)==0)
+                throw new InvalidOperationException("GPU cannot render required NV12/P010 plane views (no fallback).");
             vs=gpu.Device.CreateVertexShader(ShaderLibrary.Compile("Fullscreen.hlsl","main","vs_5_0"));
             // Reuse the accepted BT.709 matrix and centered chroma sampling.
             // Only the output quantizer changes: 10-bit legal range in the
@@ -93,19 +94,19 @@ internal sealed class GpuNvencOutput : IDisposable
             const string l8="(16.0 + 219.0 * dot(c, float3(0.2126, 0.7152, 0.0722))) / 255.0";
             const string c8="(128.0 + 224.0 * float2(cb, cr)) / 255.0";
             if(!shader.Contains(l8)||!shader.Contains(c8))throw new InvalidOperationException("Unexpected pinned NV12 shader source");
-            shader=shader.Replace(l8,"round(64.0 + 876.0 * dot(c, float3(0.2126, 0.7152, 0.0722))) * (64.0 / 65535.0)")
+            if(tenBit)shader=shader.Replace(l8,"round(64.0 + 876.0 * dot(c, float3(0.2126, 0.7152, 0.0722))) * (64.0 / 65535.0)")
                          .Replace(c8,"round(512.0 + 896.0 * float2(cb, cr)) * (64.0 / 65535.0)");
-            luma=gpu.Device.CreatePixelShader(ShaderLibrary.CompileSource(shader,"FgsToP010.hlsl","Luma","ps_5_0"));
-            chroma=gpu.Device.CreatePixelShader(ShaderLibrary.CompileSource(shader,"FgsToP010.hlsl","Chroma","ps_5_0"));
-            Check(fgs_create_v1(gpu.Device.NativePointer,(uint)w,(uint)h,n,d,in options,path,out handle,out uint count));
+            luma=gpu.Device.CreatePixelShader(ShaderLibrary.CompileSource(shader,tenBit?"FgsToP010.hlsl":"FgsToNv12.hlsl","Luma","ps_5_0"));
+            chroma=gpu.Device.CreatePixelShader(ShaderLibrary.CompileSource(shader,tenBit?"FgsToP010.hlsl":"FgsToNv12.hlsl","Chroma","ps_5_0"));
+            Check(fgs_create_v2(gpu.Device.NativePointer,(uint)w,(uint)h,n,d,in options,path,out handle,out uint count));
             if(count!=options.PoolSize)throw new InvalidOperationException("Managed/native NVENC pool size mismatch");
             slots=new Slot?[checked((int)count)];
             for(uint i=0;i<count;i++)
             {
-                slots[i]=new Slot(gpu,w,h);
+                slots[i]=new Slot(gpu,w,h,tenBit);
                 Check(fgs_register(handle,i,slots[i]!.Texture.NativePointer));
             }
-            Console.WriteLine($"Direct NVENC: {count} P010 textures, GPU payload {PoolPixelBytes/1048576.0:F1} MiB, P{options.Preset} HQ VBR/CQ, B={options.BFrames}, lookahead requested={options.Lookahead} effective={options.EffectiveLookahead}; no CPU pixel readback. RIFE internal BGRA8.");
+            Console.WriteLine($"Direct NVENC: {count} {(tenBit?"P010":"NV12")} textures, GPU payload {PoolPixelBytes/1048576.0:F1} MiB, P{options.Preset} HQ VBR/CQ, B={options.BFrames}, lookahead requested={options.Lookahead} effective={options.EffectiveLookahead}; no CPU pixel readback. RIFE internal BGRA8.");
         }
         catch{Dispose();throw;}
     }

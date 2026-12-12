@@ -123,7 +123,7 @@ internal static class VideoPrototype
         Stage("create-d3d11-device");
         using var gpu=GpuDevice.Create(info.Luid);long luid=GpuDevice.LuidToInt64(gpu.Adapter.Luid);
         Console.WriteLine($"GPU: {gpu.Adapter.Description}; LUID={luid}; VRAM={info.VramBytes}");
-        Console.WriteLine($"{backend} {id}, {w}x{h} via {iw}x{ih}, source CFR {src}, target {dst}, HEVC Main10 NVENC config {encoderConfig}, cut guard {cutGuard}");
+        Console.WriteLine($"{backend} {id}, {w}x{h} via {iw}x{ih}, source CFR {src}, target {dst}, {encoderOptions.Name} NVENC config {encoderConfig}, cut guard {cutGuard}");
         TensorRtBackend? trt=null;
         try
         {
@@ -148,7 +148,7 @@ internal static class VideoPrototype
             using var an=new FrameAnalyzer(gpu);using var sy=new Synthesizer(gpu);using var tensor=new NativeBuffer(3L*iw*ih*2);
             an.Configure(iw,ih);sy.Configure(iw,ih);using var dest=new Image(gpu,w,h,null);
             string staged=Path.Combine(Path.GetDirectoryName(result)!,"video-only.partial.mkv"), muxed=Path.Combine(Path.GetDirectoryName(result)!,"mux.partial.mkv");
-            string ts=Path.Combine(Path.GetDirectoryName(result)!,"video-only.partial.ts");
+            string ts=Path.Combine(Path.GetDirectoryName(result)!,encoderOptions.Av1?"video-only.partial.ivf":"video-only.partial.ts");
             var decArgs=new List<string>{"-hide_banner","-loglevel","warning","-xerror","-nostdin","-ss",start,"-noautorotate","-i",input,"-map","0:v:0","-an","-sn","-dn"};
             if(duration!="0")decArgs.AddRange(new[]{"-t",duration});
             // Normalize timestamps to explicit source CFR before interpolation; no screen refresh involvement.
@@ -338,12 +338,17 @@ internal static class VideoPrototype
                 }
                 // Include the lossless encoded-stream remux in direct-mode wall time.
                 // The TS bridge carries exact presentation indices, including reordered B frames.
-                if(direct)
+                if(encoderOptions.Av1)
                 {
-                    Stage("remux-encoded-hevc");
+                    if(audio)throw new InvalidOperationException("AV1 worker produces video-only IVF; shared FGS owns the final mux.");
+                    File.Move(ts,staged);
+                }
+                else if(direct)
+                {
+                    Stage("remux-encoded-video");
                     var m=Stopwatch.StartNew();
                     var args=new[]{"-hide_banner","-loglevel","warning","-xerror","-nostdin","-y","-i",ts,"-map","0:v:0","-c:v","copy","-r",dst.ToString(),"-fps_mode","passthrough",staged};
-                    using(var remux=new Child(ff,args,Path.Combine(report,"EncodedRemux.log")))remux.End("HEVC TS remux");
+                    using(var remux=new Child(ff,args,Path.Combine(report,"EncodedRemux.log")))remux.End("Encoded TS remux");
                     tsMuxSeconds=m.Elapsed.TotalSeconds;
                     File.Delete(ts);
                 }
@@ -385,7 +390,7 @@ internal static class VideoPrototype
                     "direct_nvenc_worker_wait_ms="+F(directStats.WorkerWaitMs),"direct_nvenc_worker_write_ms="+F(directStats.WorkerWriteMs),
                     "direct_nvenc_completed_frames="+directStats.Frames,"direct_nvenc_peak_pending="+directStats.MaxPending,
                     "direct_hevc_bitstream_bytes="+directStats.BitstreamBytes,"direct_ts_bytes="+directStats.TsBytes,
-                    "direct_p010_pool_nominal_bytes="+gpuPoolBytes,"direct_decode_pool_bytes="+cpuQueueBytes,
+                    "direct_encoder_pool_nominal_bytes="+gpuPoolBytes,"direct_decode_pool_bytes="+cpuQueueBytes,
                     "gpu_input_backend="+(hardwareInput?"NVDEC D3D11 interop":"disabled"),
                     "gpu_input_init_ms="+F(inputInitMs),"gpu_input_consumed_frames="+inputConsumed,
                     "gpu_input_native_packets="+inputStats.Packets,"gpu_input_native_compressed_bytes="+inputStats.CompressedBytes,
@@ -399,7 +404,7 @@ internal static class VideoPrototype
                     "direct_ts_remux_s="+F(tsMuxSeconds),"audio_mux_s="+F(muxSeconds),
                     "process_peak_working_set_bytes="+currentProcess.PeakWorkingSet64,
                     "process_private_bytes_at_end="+currentProcess.PrivateMemorySize64,
-                    "encoder=hevc_nvenc HEVC Main10 P010 VBR/CQ, RIFE BGRA8 internal",
+                    "encoder="+encoderOptions.Name+"_nvenc "+(encoderOptions.TenBit?"10-bit P010":"8-bit NV12")+" VBR/CQ, RIFE BGRA8 internal",
                     "encoder_config="+encoderConfig,"encoder_lookahead_effective="+encoderOptions.EffectiveLookahead,"encoder_pool_slots="+encoderOptions.PoolSize,
                     "audio="+(audio?"first stream AAC if present":"disabled"),
                     "timings_note=Main-thread substeps nested where specified; decoder/NVENC worker times overlap wall time; byte counts are logical payload, not PCIe bus counters."};

@@ -2,6 +2,7 @@
 #include "nvEncodeAPI.h"
 #include "TsWriter.h"
 #include "EncoderConfig.h"
+#include "IvfWriter.h"
 #include <vector>
 #include <atomic>
 #include <array>
@@ -75,7 +76,10 @@ class Encoder {
     uint32_t reorderDepth;
     uint32_t w,h;
     std::ofstream file;
-    TsWriter writer;
+    std::unique_ptr<TsWriter> ts;
+    std::unique_ptr<IvfWriter> ivf;
+    NV_ENC_BUFFER_FORMAT inputFormat;
+    uint32_t codec;
     std::mutex m;
     std::condition_variable cv;
     std::deque<uint32_t> queued;
@@ -123,8 +127,10 @@ class Encoder {
                 while(reordered.erase(nextDisplay))++nextDisplay;
             }
             t=Clock::now();
-            writer.write(static_cast<const uint8_t*>(b.bitstreamBufferPtr),b.bitstreamSizeInBytes,b.outputTimeStamp,
-                         b.pictureType==NV_ENC_PIC_TYPE_IDR||b.pictureType==NV_ENC_PIC_TYPE_I);
+            const auto* data=static_cast<const uint8_t*>(b.bitstreamBufferPtr);
+            bool key=b.pictureType==NV_ENC_PIC_TYPE_IDR||b.pictureType==NV_ENC_PIC_TYPE_I;
+            if(ivf)ivf->write(data,b.bitstreamSizeInBytes,b.outputTimeStamp,key);
+            else ts->write(data,b.bitstreamSizeInBytes,b.outputTimeStamp,key);
             streamBytes+=b.bitstreamSizeInBytes;writeMs+=ms(Clock::now()-t);
         } catch(...) {api.nvEncUnlockBitstream(session,s.bits);throw;}
         check(api.nvEncUnlockBitstream(session,s.bits),"nvEncUnlockBitstream");
@@ -190,9 +196,12 @@ class Encoder {
     }
 public:
     Encoder(void* device,uint32_t width,uint32_t height,uint32_t n,uint32_t d,const EncoderConfig& opt,const wchar_t* path)
-    :slots(opt.poolSize()),reorderDepth(opt.bframes),w(width),h(height),file(std::filesystem::path(path),std::ios::binary|std::ios::trunc),writer(file,n,d,opt.bframes) {
+    :slots(opt.poolSize()),reorderDepth(opt.bframes),w(width),h(height),file(std::filesystem::path(path),std::ios::binary|std::ios::trunc),inputFormat(opt.codec==2?NV_ENC_BUFFER_FORMAT_NV12:NV_ENC_BUFFER_FORMAT_YUV420_10BIT),codec(opt.codec) {
         try {
             if(!device||!file||!w||!h)throw std::runtime_error("Invalid NVENC bridge arguments or output path");
+            if(codec==3)ivf=std::make_unique<IvfWriter>(file,w,h,n,d);
+            else ts=std::make_unique<TsWriter>(file,n,d,opt.bframes,codec==2);
+            const GUID codecGuid=codec==1?NV_ENC_CODEC_HEVC_GUID:codec==2?NV_ENC_CODEC_H264_GUID:NV_ENC_CODEC_AV1_GUID;
             library=openDriver();if(!library)throw std::runtime_error("Cannot load system nvEncodeAPI64.dll");
             using MaxVersion=NVENCSTATUS(NVENCAPI*)(uint32_t*);
             using CreateInstance=NVENCSTATUS(NVENCAPI*)(NV_ENCODE_API_FUNCTION_LIST*);
@@ -207,21 +216,21 @@ public:
             check(api.nvEncOpenEncodeSessionEx(&op,&session),"nvEncOpenEncodeSessionEx (D3D11)");
             auto capability=[&](NV_ENC_CAPS which) {
                 NV_ENC_CAPS_PARAM p{};p.version=NV_ENC_CAPS_PARAM_VER;p.capsToQuery=which;
-                int value=0;check(api.nvEncGetEncodeCaps(session,NV_ENC_CODEC_HEVC_GUID,&p,&value),"nvEncGetEncodeCaps");
+                int value=0;check(api.nvEncGetEncodeCaps(session,codecGuid,&p,&value),"nvEncGetEncodeCaps");
                 return value;
             };
-            if(!capability(NV_ENC_CAPS_SUPPORT_10BIT_ENCODE))throw std::runtime_error("HEVC Main10 is not supported by the selected GPU");
-            if(opt.bframes>0&&capability(NV_ENC_CAPS_NUM_MAX_BFRAMES)<int(opt.bframes))throw std::runtime_error("Requested HEVC B-frame count unsupported");
-            if(opt.bref&&!(capability(NV_ENC_CAPS_SUPPORT_BFRAME_REF_MODE)&2))throw std::runtime_error("HEVC middle B-reference unsupported");
-            if(opt.lookahead&&!capability(NV_ENC_CAPS_SUPPORT_LOOKAHEAD))throw std::runtime_error("HEVC lookahead unsupported");
-            if(opt.temporal&&!capability(NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ))throw std::runtime_error("HEVC temporal AQ unsupported");
+            if(codec!=2&&!capability(NV_ENC_CAPS_SUPPORT_10BIT_ENCODE))throw std::runtime_error("Requested 10-bit NVENC codec unsupported by selected GPU");
+            if(opt.bframes>0&&capability(NV_ENC_CAPS_NUM_MAX_BFRAMES)<int(opt.bframes))throw std::runtime_error("Requested NVENC B-frame count unsupported");
+            if(opt.bref&&!(capability(NV_ENC_CAPS_SUPPORT_BFRAME_REF_MODE)&2))throw std::runtime_error("NVENC middle B-reference unsupported");
+            if(opt.lookahead&&!capability(NV_ENC_CAPS_SUPPORT_LOOKAHEAD))throw std::runtime_error("NVENC lookahead unsupported");
+            if(opt.temporal&&!capability(NV_ENC_CAPS_SUPPORT_TEMPORAL_AQ))throw std::runtime_error("NVENC temporal AQ unsupported");
             if(opt.split>=2&&opt.split<=3&&capability(NV_ENC_CAPS_NUM_ENCODER_ENGINES)<int(opt.split))throw std::runtime_error("Requested split encoding engines unavailable");
             const GUID presetGuid=opt.preset==7?NV_ENC_PRESET_P7_GUID:NV_ENC_PRESET_P5_GUID;
             NV_ENC_PRESET_CONFIG preset{};preset.version=NV_ENC_PRESET_CONFIG_VER;preset.presetCfg.version=NV_ENC_CONFIG_VER;
-            check(api.nvEncGetEncodePresetConfigEx(session,NV_ENC_CODEC_HEVC_GUID,presetGuid,
+            check(api.nvEncGetEncodePresetConfigEx(session,codecGuid,presetGuid,
                        NV_ENC_TUNING_INFO_HIGH_QUALITY,&preset),"nvEncGetEncodePresetConfigEx");
             auto& c=preset.presetCfg;
-            c.profileGUID=NV_ENC_HEVC_PROFILE_MAIN10_GUID;
+            c.profileGUID=codec==1?NV_ENC_HEVC_PROFILE_MAIN10_GUID:codec==2?NV_ENC_H264_PROFILE_HIGH_GUID:NV_ENC_AV1_PROFILE_MAIN_GUID;
             c.frameFieldMode=NV_ENC_PARAMS_FRAME_FIELD_MODE_FRAME;
             c.frameIntervalP=int(opt.bframes+1);
             auto& rc=c.rcParams;
@@ -235,25 +244,46 @@ public:
             rc.enableLookahead=opt.effectiveLookahead()!=0;rc.lookaheadDepth=uint16_t(opt.effectiveLookahead());
             rc.disableBadapt=!opt.badapt;rc.disableIadapt=!opt.scenecut;
             rc.enableAQ=opt.aq!=0;rc.aqStrength=opt.aq;rc.enableTemporalAQ=opt.temporal;
-            auto& hevc=c.encodeCodecConfig.hevcConfig;
-            hevc.chromaFormatIDC=1;hevc.idrPeriod=c.gopLength;
-            hevc.inputBitDepth=NV_ENC_BIT_DEPTH_10;hevc.outputBitDepth=NV_ENC_BIT_DEPTH_10;
-            hevc.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(opt.bref);
-            hevc.disableSPSPPS=0;hevc.repeatSPSPPS=1;hevc.outputAUD=1;
-            hevc.outputPictureTimingSEI=1;
-            auto& vui=hevc.hevcVUIParameters;
-            vui.videoSignalTypePresentFlag=1;vui.videoFullRangeFlag=0;vui.colourDescriptionPresentFlag=1;
-            vui.colourPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
-            vui.transferCharacteristics=NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
-            vui.colourMatrix=NV_ENC_VUI_MATRIX_COEFFS_BT709;
-            // Upstream ToNv12 shader uses 2x2 mean, i.e. centered chroma samples.
-            vui.chromaSampleLocationFlag=1;vui.chromaSampleLocationTop=1;vui.chromaSampleLocationBot=1;
+            auto setVui=[](NV_ENC_CONFIG_H264_VUI_PARAMETERS& vui) {
+                vui.videoSignalTypePresentFlag=1;vui.videoFullRangeFlag=0;vui.colourDescriptionPresentFlag=1;
+                vui.colourPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+                vui.transferCharacteristics=NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
+                vui.colourMatrix=NV_ENC_VUI_MATRIX_COEFFS_BT709;
+                vui.chromaSampleLocationFlag=1;vui.chromaSampleLocationTop=1;vui.chromaSampleLocationBot=1;
+            };
+            if(codec==1) {
+                auto& hevc=c.encodeCodecConfig.hevcConfig;
+                hevc.chromaFormatIDC=1;hevc.idrPeriod=c.gopLength;
+                hevc.inputBitDepth=NV_ENC_BIT_DEPTH_10;hevc.outputBitDepth=NV_ENC_BIT_DEPTH_10;
+                hevc.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(opt.bref);
+                hevc.disableSPSPPS=0;hevc.repeatSPSPPS=1;hevc.outputAUD=1;hevc.outputPictureTimingSEI=1;
+                setVui(hevc.hevcVUIParameters);
+            } else if(codec==2) {
+                auto& h264=c.encodeCodecConfig.h264Config;
+                h264.chromaFormatIDC=1;h264.idrPeriod=c.gopLength;
+                h264.inputBitDepth=NV_ENC_BIT_DEPTH_8;h264.outputBitDepth=NV_ENC_BIT_DEPTH_8;
+                h264.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(opt.bref);
+                h264.disableSPSPPS=0;h264.repeatSPSPPS=1;h264.outputAUD=1;h264.outputPictureTimingSEI=1;
+                h264.entropyCodingMode=NV_ENC_H264_ENTROPY_CODING_MODE_CABAC;
+                setVui(h264.h264VUIParameters);
+            } else {
+                auto& av1=c.encodeCodecConfig.av1Config;
+                av1.chromaFormatIDC=1;av1.idrPeriod=c.gopLength;
+                av1.inputBitDepth=NV_ENC_BIT_DEPTH_10;av1.outputBitDepth=NV_ENC_BIT_DEPTH_10;
+                av1.useBFramesAsRef=static_cast<NV_ENC_BFRAME_REF_MODE>(opt.bref);
+                av1.outputAnnexBFormat=0;av1.disableSeqHdr=0;av1.repeatSeqHdr=1;
+                av1.enableFilmGrainParams=0;av1.filmGrainParams=nullptr;
+                av1.colorPrimaries=NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+                av1.transferCharacteristics=NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
+                av1.matrixCoefficients=NV_ENC_VUI_MATRIX_COEFFS_BT709;
+                av1.colorRange=0;av1.chromaSamplePosition=0; // AV1 cannot signal centered chroma explicitly.
+            }
             NV_ENC_INITIALIZE_PARAMS init{};init.version=NV_ENC_INITIALIZE_PARAMS_VER;
-            init.encodeGUID=NV_ENC_CODEC_HEVC_GUID;init.presetGUID=presetGuid;init.splitEncodeMode=opt.split;
+            init.encodeGUID=codecGuid;init.presetGUID=presetGuid;if(codec!=2)init.splitEncodeMode=opt.split;
             init.encodeWidth=init.darWidth=w;init.encodeHeight=init.darHeight=h;
             init.frameRateNum=n;init.frameRateDen=d;init.enableEncodeAsync=1;init.enablePTD=1;
             init.tuningInfo=NV_ENC_TUNING_INFO_HIGH_QUALITY;init.encodeConfig=&c;
-            check(api.nvEncInitializeEncoder(session,&init),"nvEncInitializeEncoder (HEVC Main10 VBR/CQ)");
+            check(api.nvEncInitializeEncoder(session,&init),"nvEncInitializeEncoder (selected codec VBR/CQ)");
             initialized=true;
             registerEvent(eos,eosRegistered);
             worker=std::thread([this]{run();});
@@ -265,8 +295,8 @@ public:
         auto& s=slots[i];
         NV_ENC_REGISTER_RESOURCE r{};r.version=NV_ENC_REGISTER_RESOURCE_VER;
         r.resourceType=NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX;r.width=w;r.height=h;
-        r.resourceToRegister=texture;r.bufferFormat=NV_ENC_BUFFER_FORMAT_YUV420_10BIT;r.bufferUsage=NV_ENC_INPUT_IMAGE;
-        check(api.nvEncRegisterResource(session,&r),"nvEncRegisterResource (D3D11 P010)");s.reg=r.registeredResource;
+        r.resourceToRegister=texture;r.bufferFormat=inputFormat;r.bufferUsage=NV_ENC_INPUT_IMAGE;
+        check(api.nvEncRegisterResource(session,&r),"nvEncRegisterResource (D3D11 NV12/P010)");s.reg=r.registeredResource;
         NV_ENC_CREATE_BITSTREAM_BUFFER b{};b.version=NV_ENC_CREATE_BITSTREAM_BUFFER_VER;
         check(api.nvEncCreateBitstreamBuffer(session,&b),"nvEncCreateBitstreamBuffer");s.bits=b.bitstreamBuffer;
         registerEvent(s.event,s.eventRegistered);
@@ -289,7 +319,7 @@ public:
         auto& s=slots[i];
         NV_ENC_MAP_INPUT_RESOURCE map{};map.version=NV_ENC_MAP_INPUT_RESOURCE_VER;map.registeredResource=s.reg;
         check(api.nvEncMapInputResource(session,&map),"nvEncMapInputResource");s.mapped=map.mappedResource;
-        NV_ENC_PIC_PARAMS p{};p.version=NV_ENC_PIC_PARAMS_VER;p.inputWidth=w;p.inputHeight=h;p.inputPitch=w*2;
+        NV_ENC_PIC_PARAMS p{};p.version=NV_ENC_PIC_PARAMS_VER;p.inputWidth=w;p.inputHeight=h;p.inputPitch=codec==2?w:w*2;
         p.inputTimeStamp=pts;p.inputDuration=1;p.frameIdx=uint32_t(pts);p.inputBuffer=s.mapped;p.outputBitstream=s.bits;
         p.bufferFmt=map.mappedBufferFmt;p.pictureStruct=NV_ENC_PIC_STRUCT_FRAME;p.completionEvent=s.event;
         // A previous slot's output may carry this frame's PTS as soon as the
@@ -307,12 +337,13 @@ public:
         if(worker.joinable())worker.join();
         {std::lock_guard<std::mutex> lock(m);checkFailureLocked();}
         waitCompletion(eos);
-        if(completed!=submitted||writer.count()!=submitted||nextDisplay!=submitted||!reordered.empty())
+        if(completed!=submitted||(ivf?ivf->count():ts->count())!=submitted||nextDisplay!=submitted||!reordered.empty())
             throw std::runtime_error("NVENC output frame/PTS count mismatch");
+        if(ivf)ivf->finish();
         file.flush();if(!file)throw std::runtime_error("Final TS flush failed");
         file.close();if(!file)throw std::runtime_error("Final TS close failed");
         finished=true;
-        return {completed,writer.size(),streamBytes,maxPending,waitMs,writeMs};
+        return {completed,(ivf?ivf->size():ts->size()),streamBytes,maxPending,waitMs,writeMs};
     }
 };
 template<typename F> int guard(F&& f) noexcept {
@@ -320,7 +351,7 @@ template<typename F> int guard(F&& f) noexcept {
 }
 }
 FGS_EXPORT const char* fgs_error() {return lastError.c_str();}
-FGS_EXPORT int fgs_create_v1(void* device,uint32_t w,uint32_t h,uint32_t n,uint32_t d,const EncoderConfig* config,const wchar_t* path,void** result,uint32_t* count) {
+FGS_EXPORT int fgs_create_v2(void* device,uint32_t w,uint32_t h,uint32_t n,uint32_t d,const EncoderConfig* config,const wchar_t* path,void** result,uint32_t* count) {
     return guard([&]{
         if(!result||!count||!config)throw std::invalid_argument("Null NVENC production configuration");
         *result=nullptr;*count=0;config->validate();

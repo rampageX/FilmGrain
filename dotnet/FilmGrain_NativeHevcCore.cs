@@ -1481,23 +1481,26 @@ namespace FilmGrainStudioPreview
 
         internal static List<string> BuildRifeEncoderOptions(IDictionary<string,string> state,HardwareCapabilitySnapshot caps,long bitrate)
         {
-            if(caps==null || !caps.Ready || !caps.HevcAvailable)throw new InvalidOperationException("HEVC NVENC unavailable.");
+            string codec=Get(state,"FG_MODE");
+            if(codec=="AV1")return NativeAv1Core.BuildRifeAv1EncoderOptions(state,caps,bitrate);
+            bool h264=codec=="H264";
+            if(caps==null || !caps.Ready || !(h264?caps.H264Available:caps.HevcAvailable))throw new InvalidOperationException(codec+" NVENC unavailable.");
             string speed=Get(state,"FG_SPEED").ToUpperInvariant();
             if(speed!="FAST" && speed!="STANDARD")throw new InvalidDataException("Unsupported HEVC speed: "+speed);
             string aq=Get(state,"FG_HEVC_SPATIAL_AQ");
             if(aq!="0" && aq!="4" && aq!="8" && aq!="10" && aq!="12" && aq!="15")throw new InvalidDataException("Unsupported spatial AQ strength.");
-            if(aq!="0" && !caps.HevcSpatialAq)throw new InvalidOperationException("HEVC spatial AQ unavailable.");
-            if(Get(state,"FG_HEVC_TEMPORAL_AQ")=="1" && !caps.HevcTemporalAq)throw new InvalidOperationException("HEVC temporal AQ unavailable.");
+            if(aq!="0" && !(h264?caps.H264SpatialAq:caps.HevcSpatialAq))throw new InvalidOperationException("HEVC spatial AQ unavailable.");
+            if(Get(state,"FG_HEVC_TEMPORAL_AQ")=="1" && !(h264?caps.H264TemporalAq:caps.HevcTemporalAq))throw new InvalidOperationException("HEVC temporal AQ unavailable.");
             if(!NvencRateControlCore.IsCq(state) && bitrate<=0)throw new InvalidDataException("Invalid HEVC bitrate.");
             var args=new List<string>();
-            AppendNvencDefaults(args,speed=="STANDARD"?"p7":"p5",Get(state,"FG_HIGH_MOTION")=="1",bitrate,checked(bitrate*3L),checked(bitrate*6L),false,caps,state);
+            AppendNvencDefaults(args,speed=="STANDARD"?"p7":"p5",Get(state,"FG_HIGH_MOTION")=="1",bitrate,checked(bitrate*3L),checked(bitrate*6L),h264,caps,state);
             NvencRateControlCore.Apply(args,state);
-            NvencMultipassCore.Apply(args,state,"HEVC",caps);
-            NvencMainOptionsCore.Apply(args,state,"HEVC",caps);
+            NvencMultipassCore.Apply(args,state,codec,caps);
+            NvencMainOptionsCore.Apply(args,state,codec,caps);
             return args;
         }
 
-        internal static string SerializeRifeEncoderOptions(List<string> args)
+        internal static string SerializeRifeEncoderOptions(List<string> args,string codec)
         {
             var values=new Dictionary<string,string>(StringComparer.Ordinal);
             if(args.Count%2!=0)throw new InvalidDataException("Invalid encoder argument list.");
@@ -1528,9 +1531,11 @@ namespace FilmGrainStudioPreview
             if(mp!="disabled"&&mp!="qres"&&mp!="fullres")throw new InvalidDataException("Unmapped multipass.");
             if(br!="disabled"&&br!="middle")throw new InvalidDataException("Unmapped B reference.");
             if(split!="0"&&split!="2"&&split!="3"&&split!="disabled")throw new InvalidDataException("Requested split encoding exceeds the worker SDK 12.2 ABI.");
-            uint[] config={1,preset=="p7"?7u:5u,average,maximum,buffer,quality,number(get("-bf","0")),br=="middle"?2u:0u,
+            uint codecId=codec=="HEVC"?1u:codec=="H264"?2u:codec=="AV1"?3u:0u;
+            if(codecId==0)throw new InvalidDataException("Invalid RIFE encoder codec.");
+            uint[] config={2,preset=="p7"?7u:5u,average,maximum,buffer,quality,number(get("-bf","0")),br=="middle"?2u:0u,
                 number(get("-rc-lookahead","0")),get("-spatial-aq","0")=="1"?number(get("-aq-strength","8")):0u,number(get("-temporal-aq","0")),
-                mp=="fullres"?2u:mp=="qres"?1u:0u,number(get("-b_adapt","1")),get("-no-scenecut","0")=="1"?0u:1u,split=="disabled"?15u:number(split)};
+                mp=="fullres"?2u:mp=="qres"?1u:0u,number(get("-b_adapt","1")),get("-no-scenecut","0")=="1"?0u:1u,split=="disabled"?15u:number(split),codecId};
             var tokens=new List<string>();foreach(uint n in config)tokens.Add(n.ToString(CultureInfo.InvariantCulture));
             return string.Join(",",tokens.ToArray());
         }
@@ -3304,7 +3309,15 @@ namespace FilmGrainStudioPreview
         private static string Number(double value) { return value.ToString("0.#########",CultureInfo.InvariantCulture); }
         internal static string Admission(MediaProbeInfo info,IDictionary<string,string> state,HardwareCapabilitySnapshot caps,bool noReencode)
         {
-            if(noReencode || Get(state,"FG_MODE")!="HEVC")return "RIFE P04-B requires HEVC re-encoding; other codecs are not enabled.";
+            string codec=Get(state,"FG_MODE");
+            if(noReencode || (codec!="HEVC"&&codec!="H264"&&codec!="AV1"))return "RIFE requires hardware H.264/HEVC/AV1 re-encoding.";
+            bool metadataGrain=codec=="AV1"&&SharedGrainCore.IsEnabled(state)&&SharedGrainCore.Engine(state)=="NATIVE";
+            if(metadataGrain)
+            {
+                if(WorkshopTaskTable.Selected(state))return "Workshop target-bound grain requires output-clock remapping; use an ordinary exported table in this route.";
+                string tag,error;var grain=new List<string>();
+                if(!NativeAv1GrainReplaceCore.TryBuildGrainArgs(Get(state,"FG_AV1_GRAIN_MODE"),state,grain,out tag,out error))return error;
+            }
             if(Get(state,"FG_ENCODE_PREVIEW")=="1")return "RIFE P04-B supports whole-source encoding only; preview is P04-E.";
             if(info==null || !info.HasVideo || info.IsHdr || info.IsInterlaced ||
                 (info.FieldOrder!="" && info.FieldOrder!="unknown" && info.FieldOrder!="progressive"))
@@ -3319,20 +3332,21 @@ namespace FilmGrainStudioPreview
                 return "RIFE frozen worker uses BT.709; other tagged SDR signals require P04-D.";
             if(info.ColorRange!="" && info.ColorRange!="unknown" && info.ColorRange!="unspecified" && info.ColorRange!="tv" && info.ColorRange!="pc")
                 return "Unsupported RIFE source range.";
-            if(SharedGrainCore.IsEnabled(state) || PreprocessingCore.Enabled(state) || ResizeCore.Enabled(state) ||
+            if((SharedGrainCore.IsEnabled(state)&&!metadataGrain) || PreprocessingCore.Enabled(state) || ResizeCore.Enabled(state) ||
                 Get(state,"FG_CINEMATIC_FRAME")=="1" || Get(state,CinematicFrameCore.CinematicBarsEnvironment)=="1" ||
                 !OffOrDefault(Get(state,"FG_FILM_BORDER_MODE"),"OFF") || Get(state,"FG_SUBTITLE")=="1" ||
                 Get(state,"FG_COLOR_ENABLED")=="1" || ColorGrade.Parse(Get(state,ColorGrade.StateKey)).IsActive ||
                 !string.IsNullOrEmpty(Get(state,"FG_LUT_PATH")))
-                return "RIFE P04-B does not admit picture filters, grain or subtitle burn-in; copied MKV subtitles are supported.";
-            if(caps==null || !caps.Ready || !caps.HevcAvailable)return "RIFE requires a ready HEVC hardware capability result.";
+                return "RIFE does not yet admit pixel filters, pixel grain or subtitle burn-in; copied MKV subtitles are supported.";
+            if(caps==null || !caps.Ready || !(codec=="AV1"?caps.Av1Available:codec=="H264"?caps.H264Available:caps.HevcAvailable))
+                return "RIFE requires a ready "+codec+" hardware capability result.";
             try
             {
                 InterpolationFrameRate target;
                 string error;
                 if(!InterpolationFrameRateCore.TryParse(Get(state,"FG_INTERPOLATION_TARGET_FPS"),info.AvgFrameRate,out target,out error))return error;
                 long bitrate=ResolveBitrate(info,state,target);
-                NativeHevcCore.SerializeRifeEncoderOptions(NativeHevcCore.BuildRifeEncoderOptions(state,caps,bitrate));
+                NativeHevcCore.SerializeRifeEncoderOptions(NativeHevcCore.BuildRifeEncoderOptions(state,caps,bitrate),codec);
             }
             catch(Exception ex){return ex.Message;}
             if(!OffOrDefault(Get(state,"FG_RIFE_OUTPUT_MODE"),"GpuInput") || !OffOrDefault(Get(state,"FG_RIFE_BACKEND"),"TensorRT"))
@@ -3347,7 +3361,7 @@ namespace FilmGrainStudioPreview
             if(!long.TryParse(Get(state,"FG_BITRATE"),NumberStyles.Integer,CultureInfo.InvariantCulture,out bitrate)||bitrate<=0)
                 throw new InvalidDataException("Invalid HEVC bitrate.");
             if(Get(state,"FG_BITRATE_MODE")=="AUTO")
-                bitrate=BitrateRecommendationCore.GetRecommendedBitrate(1,info.Width,info.Height,target.Fps,Get(state,"FG_HIGH_MOTION")=="1");
+                bitrate=BitrateRecommendationCore.GetRecommendedBitrate(Get(state,"FG_MODE")=="AV1"?0:1,info.Width,info.Height,target.Fps,Get(state,"FG_HIGH_MOTION")=="1");
             return bitrate;
         }
         internal static List<string> BuildMux(string coded,string source,string output,IDictionary<string,string> state,MediaProbeInfo info)
@@ -3356,7 +3370,7 @@ namespace FilmGrainStudioPreview
             var args=new List<string>{"-hide_banner","-nostdin","-xerror","-stats","-progress","pipe:2","-stats_period","0.5","-n",
                 "-i",coded,"-i",source,"-map","0:v:0","-map","1:a?","-map_metadata","1","-map_chapters","1","-c:v","copy"};
             if(mkv)args.AddRange(new[]{"-map","1:s?","-map","1:t?","-c:a","copy","-c:s","copy","-c:t","copy"});
-            else {args.AddRange(new[]{"-c:a","aac","-b:a","256k","-tag:v","hvc1"});Mp4FaststartCore.Add(args,state);}
+            else {args.AddRange(new[]{"-c:a","aac","-b:a","256k"});if(Get(state,"FG_MODE")=="HEVC")args.AddRange(new[]{"-tag:v","hvc1"});Mp4FaststartCore.Add(args,state);}
             args.Add(output);
             AudioOutputCore.Apply(args,state,info,mkv,false,false);
             return args;
@@ -3409,15 +3423,29 @@ namespace FilmGrainStudioPreview
                 if(string.Equals(drive,@"Z:\",StringComparison.OrdinalIgnoreCase) || new DriveInfo(drive).DriveType!=DriveType.Fixed)
                     throw new InvalidDataException("RIFE temporary work requires a fixed physical disk.");
                 string ext=Get(state,"FG_CONTAINER")=="MKV"?".mkv":".mp4";
+                string codec=Get(state,"FG_MODE");
+                bool isAv1=codec=="AV1",isH264=codec=="H264";
+                var grainArgs=new List<string>();string grainTag="",grainMode=Get(state,"FG_AV1_GRAIN_MODE");
+                bool metadataGrain=isAv1&&SharedGrainCore.IsEnabled(state);
+                string grav="";
+                int grainPercent=100;
+                if(metadataGrain)
+                {
+                    if(!NativeAv1GrainReplaceCore.TryBuildGrainArgs(grainMode,state,grainArgs,out grainTag,out reason))return false;
+                    grainPercent=Av1GrainStrengthCore.Read(state);
+                    if(grainPercent!=100)grainTag+="_GS"+grainPercent.ToString(CultureInfo.InvariantCulture);
+                    grav=Path.GetFullPath(cfg.Get("GRAV1SYNTH"));
+                    if(!File.Exists(grav))throw new FileNotFoundException("RIFE AV1 grain tool missing: "+grav);
+                }
                 long bitrate=ResolveBitrate(info,state,dst);
                 var encoderArgs=NativeHevcCore.BuildRifeEncoderOptions(state,caps,bitrate);
-                string encoderConfig=NativeHevcCore.SerializeRifeEncoderOptions(encoderArgs);
+                string encoderConfig=NativeHevcCore.SerializeRifeEncoderOptions(encoderArgs,codec);
                 string speed=Get(state,"FG_SPEED").ToUpperInvariant()=="STANDARD"?"STD":"FAST";
-                string output=MediaOutputPath.FromFileName(outDir,Path.GetFileNameWithoutExtension(source)+"_HEVC_"+speed+"_"+NvencRateControlCore.FileToken(state,bitrate)+"_RIFE"+dst.Label+"p"+ext);
+                string output=MediaOutputPath.FromFileName(outDir,Path.GetFileNameWithoutExtension(source)+"_"+(isH264?"H264_NVENC":codec)+"_"+speed+"_"+NvencRateControlCore.FileToken(state,bitrate)+"_RIFE"+dst.Label+"p"+(metadataGrain?"_GS_"+grainTag:"")+ext);
                 if(File.Exists(output))throw new IOException("Native output already exists: "+output);
                 string staging=MediaOutputPath.Temporary(outDir,"__FGS_RIFE_",ext);
                 string work=Path.Combine(outDir,"__FGS_RIFE_WORK_"+Guid.NewGuid().ToString("N"));
-                string coded=Path.Combine(work,"coded.mkv"),cache=Path.Combine(work,"cache");
+                string coded=Path.Combine(work,isAv1?"coded.ivf":"coded.mkv"),cache=Path.Combine(work,"cache");
                 var environment=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                 // Never inherit prototype mode or startup-probe settings from the parent.
                 var fixedEnv=new Dictionary<string,string>{
@@ -3432,7 +3460,7 @@ namespace FilmGrainStudioPreview
                 var request=new BridgeExecutionRequest{
                     ToolPath=supervisor,WorkingDirectory=runtime,InputFiles=new List<string>{source},OutputFiles=new List<string>{output},
                     Environment=environment,DirectProcess=true,ProgressDurationSeconds=duration,PreviewFinalStagingPath=staging,SkipPreviewSpool=true,
-                    ExecutionNotice="[RIFE P04-B] NVDEC -> RIFE 4.6 TensorRT (BGRA8 internal, not true high-depth synthesis) -> NVENC HEVC Main10 P010 BT.709 TV; "+SharedFrucCore.JoinArguments(encoderArgs)+
+                    ExecutionNotice="[RIFE P04-B] NVDEC -> RIFE 4.6 TensorRT (BGRA8 internal, not true high-depth synthesis) -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" BT.709 TV; "+SharedFrucCore.JoinArguments(encoderArgs)+
                         "; source "+src.Rational+" -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
                 };
                 var first=new BridgeExecutionStage{ToolPath=supervisor,WorkingDirectory=runtime,
@@ -3445,27 +3473,53 @@ namespace FilmGrainStudioPreview
                     Directory.CreateDirectory(cache);
                     return "[RIFE] task-local work/cache: "+work;
                 };
-                var muxArgs=BuildMux(coded,source,staging,state,info);
+                var stages=new List<BridgeExecutionStage>{first};
+                string muxVideo=coded;
+                if(metadataGrain)
+                {
+                    string grainFile=Path.Combine(work,"grain.ivf"),strengthFile=Path.Combine(work,"grain-strength.ivf");
+                    var applyArgs=new List<string>{"apply",coded,"-o",grainFile};
+                    applyArgs.AddRange(grainArgs);applyArgs.AddRange(new[]{"--replace","-y"});
+                    var apply=new BridgeExecutionStage{ToolPath=grav,WorkingDirectory=work,DirectArguments=SharedFrucCore.JoinArguments(applyArgs),ProgressDurationSeconds=duration,StageText="RIFE / AV1 Film Grain metadata"};
+                    request.TemporaryFiles=new List<string>();
+                    bool tableScale=grainPercent!=100&&grainMode=="TABLE",presetScale=grainPercent!=100&&grainMode=="PRESET";
+                    if(tableScale)Av1GrainStrengthCore.AttachTableScale(apply,applyArgs,Get(state,"FG_AV1_GRAIN_TABLE"),Path.Combine(work,"scaled.tbl"),grainPercent,request.TemporaryFiles);
+                    if(presetScale)Av1GrainStrengthCore.AttachPresetScale(apply,applyArgs,Path.Combine(work,"preset-scaled.tbl"),grainPercent,request.TemporaryFiles);
+                    var prior=apply.BeforeRunPreparation;
+                    apply.BeforeRunPreparation=delegate {
+                        ValidateMetrics(work,coded);ValidateEncoderMetrics(work,encoderConfig);
+                        return prior==null?"":prior();
+                    };
+                    stages.Add(apply);muxVideo=grainFile;
+                    if(grainPercent!=100&&!tableScale&&!presetScale)
+                    {
+                        stages.AddRange(Av1GrainStrengthCore.Stages(grav,work,delegate{return grainFile;},strengthFile,grainPercent,request.TemporaryFiles));
+                        muxVideo=strengthFile;
+                    }
+                }
+                var muxArgs=BuildMux(muxVideo,source,staging,state,info);
                 var second=new BridgeExecutionStage{ToolPath=ff,WorkingDirectory=outDir,DirectArguments=SharedFrucCore.JoinArguments(muxArgs),
-                    ProgressDurationSeconds=duration,StageCurrent=2,StageTotal=2,StageText="RIFE / HEVC stream-copy mux",RejectMatroskaTimestampJump=ext==".mkv"};
-                SharedFrucCore.AttachEncodedRemuxTimeline(second,probe,coded,source,muxArgs,"RIFE");
+                    ProgressDurationSeconds=duration,StageCurrent=2,StageTotal=2,StageText="RIFE / "+codec+" stream-copy mux",RejectMatroskaTimestampJump=ext==".mkv"};
+                SharedFrucCore.AttachEncodedRemuxTimeline(second,probe,muxVideo,source,muxArgs,"RIFE");
                 var timeline=second.BeforeRunPreparation;
                 second.BeforeRunPreparation=delegate{
                     ValidateMetrics(work,coded);
                     ValidateEncoderMetrics(work,encoderConfig);
                     return timeline();
                 };
-                request.DirectStages=new List<BridgeExecutionStage>{first,second};
+                stages.Add(second);
+                for(int i=0;i<stages.Count;i++){stages[i].StageCurrent=i+1;stages[i].StageTotal=stages.Count;}
+                request.DirectStages=stages;
                 request.PostRunValidation=delegate{
                     string data,error;
                     if(!SharedFrucCore.Run(probe,SharedFrucCore.JoinArguments(new[]{"-v","error","-show_entries",MediaProbeInfo.ProbeEntries,"-of","json",staging}),15000,out data,out error))
                         return "RIFE final output probe failed: "+error;
                     var actual=MediaProbeInfo.Parse(staging,data);
-                    if(!actual.HasVideo || actual.VideoCodec!="hevc" || actual.Width!=info.Width || actual.Height!=info.Height ||
-                        actual.PixelFormat!="yuv420p10le" || actual.ColorRange!="tv" || actual.ColorSpace!="bt709" ||
+                    if(!actual.HasVideo || actual.VideoCodec!=codec.ToLowerInvariant() || actual.Width!=info.Width || actual.Height!=info.Height ||
+                        actual.PixelFormat!=(isH264?"yuv420p":"yuv420p10le") || actual.ColorRange!="tv" || actual.ColorSpace!="bt709" ||
                         actual.ColorTransfer!="bt709" || actual.ColorPrimaries!="bt709" ||
                         AudioOutputCore.Tracks(actual).Count!=AudioOutputCore.Tracks(info).Count)
-                        return "RIFE final HEVC signal, dimensions or audio-track count mismatch.";
+                        return "RIFE final codec, signal, dimensions or audio-track count mismatch.";
                     return "";
                 };
                 request.PostRunCommit=delegate{File.Move(staging,output);};
