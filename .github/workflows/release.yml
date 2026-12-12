@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - test/rife-integration
     paths:
       - '.github/release/version.txt'
   workflow_dispatch:
@@ -468,6 +469,11 @@ jobs:
           } elseif ($version -eq '5.2.22') {
             $ref = 'heads/test/dual-ui'
             $expected = '0859eed1a046082c13fef4f88fce46cb372e8e1e'
+          } elseif ($version -eq '5.3.0') {
+            $ref = 'heads/test/rife-integration'
+            $expected = $env:GITHUB_SHA
+            git merge-base --is-ancestor 092ae2e80271214185b03c337046a494c54e5781 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted RIFE candidate missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

@@ -262,6 +262,10 @@ Film Grain Studio 支持独立配置运行时临时文件位置与最终输出�
 
 [rampageX / grav1synth Releases](https://github.com/rampageX/grav1synth/releases/latest)
 
+## 可选 RIFE 运行环境
+
+RIFE 4.6 TensorRT 为可选引擎，首发仅验证 RTX 4080 / SM89。新安装运行 _RifeSetup/INSTALL_RIFE.cmd，提供锁定的 AiFrameGenerator v1.0.2 原始 portable ZIP 与 TensorRT 10.14.1.48 SM89 目录；完全相同的已安装 _RifeWorker 可复用。特殊 GPU 滤镜另行配置已验证的 Special FFmpeg Master/Nightly。Stable FFmpeg 保持官方构建；T600/SM75 和其他架构尚未验收。详见 dotnet/RifeWorker/RIFE_DISTRIBUTION.md。
+
 ## 插帧工作空间预检
 
 v5.0.92 起，**工作空间预检**依据实际执行计划识别需要生成的整片 FFV1 工作文件：FRUC Vulkan、OpenSVPFlow Y4M 和 NVEncC AI NUT 等 AV1 直连路径不再因“AV1＋插帧”被额外预留整片 FFV1；仍需 FFV1 的回退路径继续按实际计划收费。保留输出、颗粒/预览缓存、安全保留量与多文件队列临时峰值/输出累计量。上游 OpenSVPFlow HDR 59.94→60、NVEncC FRUC raw EOF 异常不在 R05 改动范围。

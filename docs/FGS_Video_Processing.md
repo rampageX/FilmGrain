@@ -345,6 +345,10 @@ FGS 的 auto 采用速度优先策略：检测当前设备支持集合后，选�
 
 **EchoFG · HDR** 与 OpenSVPFlow 为同级、独立插帧引擎，菜单位于 OpenSVPFlow · HDR 下方。使用 Direct3D 11 GPU 光流和帧合成，复用现有 Y4M 编码消费者及 HDR 输出策略，无需 VapourSynth/SVP 插件。`_EchoFG` 随 Windows 构建提供两个 EXE、25 个 Shader 和 MIT 许可证；高级/快捷设置可调整切镜阈值（0–100，默认 10）及分析缩放（2/4，默认 2）。选择 EchoFG 不改变 OpenSVPFlow 预设；输出文件名使用 `_EchoFG<fps>`。高级 GPU 预览显示源帧，不播放生成帧；实际插帧效果使用预览编码查看。当前生产准入以真实信号、格式和处理图为准，SDR P8 BT.709、PQ/HLG 4:2:0 P10/P12（P12 明确范围）；P12 硬解、HDR→SDR 联合硬解及其它尚未验证的组合不自动放开，不静默切换引擎或转软编。E9 HLG 保留与转 SDR、E10 4K SDR/H.264、PC/P12 PQ/HEVC 及 GUI PQ/AV1 预览均已实机及视觉验收。独立 PQ/AV1 测试器曾误拒绝正式 AV1 HDR 封装的第二个生产者，已有 GUI 实际编码证据，无需重测。E10b 已恢复 SDR Y4M 的 BT.709 标签，修复前后解码像素 SHA256 一致。原作者仓库删除后采用 MPCVR-Plus MIT 核心快照，来源及无法复核的原 revision 见 `experiments/EchoFG/UPSTREAM.txt`。本地源码可在 MSYS2 UCRT64 终端执行 `bash experiments/EchoFG/build_ucrt64.sh` 生成 `_EchoFG`（目标目录不得已存在）；不需要 VS2022。正式发布仍使用 Windows MSVC 构建。
 
+## RIFE 4.6 TensorRT GPU 插帧
+
+Direct NVDEC 和 Special FFmpeg Filtered GPU 图共用生产核心，接入现有 H.264/HEVC/AV1 NVENC 参数、预览及队列。按实际图决定 GPU 驻留；已验收的 HDR 代码域效果允许明确记录的软件滤镜边界。支持已准入的 SDR、PQ/HLG 保留及 HDR→SDR；HDR AUTO 与实际生产判断一致。AV1 颗粒工坊使用参考槽元数据写入器映射实际显示帧，强度一次应用，无额外像素编码；普通 grav1synth 不变。仅 RTX 4080 / SM89 实机已验收，不自动降级插帧或硬件编码。安装见 [安装与工作流](FGS_Usage_and_Setup.md)。
+
 ## NVEncC AI 的 HDR 支持
 
 NVEncC AI 插帧支持通过 RTX 4080 测试的 10-bit HDR10(PQ)/HLG 路线：逐行 4:2:0、BT.2020 NCL、TV(Limited) 范围，HEVC/AV1 输出，Low/Medium/High 与整数 2–8 倍。依赖包含上游 [#811](https://github.com/rigaya/NVEnc/pull/811) HDR VFG 和 [#813 修复](https://github.com/rigaya/NVEnc/commit/36a0efba40a74b452351fcf88eaa92dc19b9c7d9) 的最新 NVEncC 构建；不再扫描 EXE 私有诊断字符串，也不为旧构建保留兼容分支。明确 PC(Full) 的 10-bit BT.2020 4:2:0 PQ/HLG 已扩展 VFG HDR 准入，实际能力与输出范围按生产路线判定；真正 12-bit/4:4:4 等不兼容输入仍按 HDR 输出策略处理，显式 PRESERVE 不转 SDR。已验证素材通过，不代表所有 HDR 静态 SEI 与音画时序组合均已验证。

@@ -1,6 +1,6 @@
 # RIFE P04 integration
 
-Status: P04-A complete. P04-B shared-core foundation and Windows candidate CI passed; P4/CQP-only candidate superseded by the [revised P04-B contract](P04B_CONTRACT.md). HEVC production encoder parameter integration passed Windows candidate CI at 69dc8c623a27 (run 48830373605). P04-C H.264/AV1, AV1 metadata grain and UHQ passed Windows candidate CI at 7424977ab8b5 (run 48906660603); GPU verification remains pending. P04-D direct signal candidate adds full-resolution 10-bit RGBA16 UNORM synthesis for SDR/PQ/HLG, matrix/range-aware input and output, source-prefix static HDR metadata, and target-bound Workshop output-clock mapping. Windows build and GPU acceptance are distinct; see P04D_STATUS.md. The filtered route uses the independent FFmpeg rife_gpu filter and supervised GPU shared-plane bridge; no full-resolution CPU frame IPC or intermediate video encode. GPU hardware acceptance is still pending. E-stage shared UI/CLI and compressed preview candidate are implemented; see P04D_STATUS.md. No release.
+Status: P04-A through P04-F completed for RTX 4080 / SM89. Physical evidence: 28 PASS / 1 N/A and both HDR AUTO UI PASS. See P04F_ACCEPTANCE.md. Windows formal release build remains a separate gate. Preserve frozen sources, tests and SM75 provenance for later qualification; see RIFE_DISTRIBUTION.md.
 
 ## Frozen source and evidence
 
