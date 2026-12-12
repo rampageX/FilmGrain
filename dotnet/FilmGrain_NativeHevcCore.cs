@@ -26,7 +26,9 @@ namespace FilmGrainStudioPreview
             reason = "";
 
             if (state == null || info == null) { reason = "missing state/media probe"; return false; }
-            if (RifeHevcCore.Selected(state)) return RifeHevcCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason);
+            if (RifeHevcCore.Selected(state)) return RifeFilteredCore.Required(info,state)
+                ?RifeFilteredCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason)
+                :RifeHevcCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason);
 
             if (!Eq(state, "FG_MODE", "HEVC") && !Eq(state,"FG_MODE","H264")) { reason = "codec is not HEVC"; return false; }
             IDictionary<string,string> normalized; string bypassNotice;
@@ -3425,6 +3427,9 @@ namespace FilmGrainStudioPreview
                     a.Add(graph);domain="cpu";cpu=true;
                 }
             }
+            if(hdrSdr)
+                foreach(string type in new[]{"DYNAMIC_HDR_PLUS","DOVI_RPU_BUFFER","DOVI_METADATA","DYNAMIC_HDR_VIVID"})
+                    a.Add("sidedata=mode=delete:type="+type);
             if(domain=="cpu")a.Add("format="+format);
             if(domain!="vulkan")a.Add("hwupload");
             a.Add("rife_gpu=fps="+target);
@@ -3435,15 +3440,34 @@ namespace FilmGrainStudioPreview
         // receives the same semiplanar samples in-process, never a CPU pipe.
         static string AdaptTail(string tail,string fmt,out bool host)
         {
-            host=false;
-            var m=System.Text.RegularExpressions.Regex.Match(tail,@"^(?:(?:setparams|setpts|settb|setfield)=[^,;\[]+,)*(?:format=(?:pix_fmts=)?"+fmt+@",)?hwupload(?=,|\[)");
-            if(m.Success)
+            host=false;var tokens=new List<string>();string desired=fmt;int at=0;
+            while(at<tail.Length)
             {
-                string metadata=m.Value.Substring(0,m.Value.Length-"hwupload".Length).Replace("format="+fmt+",","").Replace("format=pix_fmts="+fmt+",","");
-                string rest=tail.Substring(m.Length);
-                if(rest.StartsWith(",",StringComparison.Ordinal))rest=rest.Substring(1);
-                if(rest.StartsWith("[",StringComparison.Ordinal))return metadata+"null"+rest;
-                return metadata+rest;
+                var m=System.Text.RegularExpressions.Regex.Match(tail.Substring(at),@"^([^,;\[]+)(,|(?=\[))");
+                if(!m.Success)break;
+                string token=m.Groups[1].Value;string upload=token=="hwupload"?"vulkan":token=="hwupload=derive_device=cuda"?"cuda":"";
+                if(upload.Length>0)
+                {
+                    string rest=tail.Substring(at+m.Length);
+                    if(upload=="cuda"||desired!=fmt)
+                    {
+                        tokens.Add("hwupload=derive_device=cuda");
+                        if(desired!=fmt)tokens.Add("scale_cuda=format="+desired);
+                        if(upload=="vulkan")tokens.Add("hwupload");
+                    }
+                    if(rest.StartsWith("[",StringComparison.Ordinal)&&tokens.Count==0)tokens.Add("null");
+                    return (tokens.Count==0?"":string.Join(",",tokens.ToArray())+(rest.StartsWith("[",StringComparison.Ordinal)?"":","))+rest;
+                }
+                if(token.StartsWith("format=",StringComparison.Ordinal))
+                {
+                    desired=token.Substring(7);if(desired.StartsWith("pix_fmts=",StringComparison.Ordinal))desired=desired.Substring(9);
+                    if(desired!="nv12"&&desired!="p010le"&&desired!="yuv420p"&&desired!="yuv420p10le")break;
+                }
+                else if(token.StartsWith("setparams=",StringComparison.Ordinal)||token.StartsWith("setpts=",StringComparison.Ordinal)||
+                    token.StartsWith("settb=",StringComparison.Ordinal)||token.StartsWith("setfield=",StringComparison.Ordinal)||
+                    token.StartsWith("setsar=",StringComparison.Ordinal)||token.StartsWith("setdar=",StringComparison.Ordinal))tokens.Add(token);
+                else break;
+                at+=m.Length;
             }
             host=true;return "hwdownload,format="+fmt+","+tail;
         }
@@ -3454,7 +3478,7 @@ namespace FilmGrainStudioPreview
             foreach(string token in body.Split(','))
                 if(token!="null"&&!token.StartsWith("format=",StringComparison.Ordinal)&&
                     !token.StartsWith("setparams=",StringComparison.Ordinal)&&!token.StartsWith("setpts=",StringComparison.Ordinal)&&
-                    !token.StartsWith("settb=",StringComparison.Ordinal))return false;
+                    !token.StartsWith("settb=",StringComparison.Ordinal)&&!token.StartsWith("setsar=",StringComparison.Ordinal)&&!token.StartsWith("setdar=",StringComparison.Ordinal))return false;
             return true;
         }
         internal static List<string> SpliceGraph(IList<string> command,string input,string prefix,string format,string target,string codec,out bool hostTail)
@@ -3614,7 +3638,7 @@ namespace FilmGrainStudioPreview
                         var args=HardwareDecodeCore.SplitArguments(apply.DirectArguments);
                         WorkshopTaskTable.AttachRife(apply,args,normal,Get(s,"FG_AV1_GRAIN_TABLE"),raw,coded,work,info,checked((int)dst.Numerator),checked((int)dst.Denominator),Av1GrainStrengthCore.Read(s),mux);
                     }
-                    else if(coded!=raw)WorkshopTaskTable.AttachRifeClockVerification(mux,raw,coded,work,checked((int)dst.Numerator),checked((int)dst.Denominator));
+                    else WorkshopTaskTable.AttachRifeClockVerification(mux,raw,coded,work,checked((int)dst.Numerator),checked((int)dst.Denominator));
                     var oldMux=mux.BeforeRunPreparation;
                     mux.BeforeRunPreparation=delegate{
                         ValidateWorker(work);string notice=oldMux==null?"":oldMux();
@@ -3632,7 +3656,19 @@ namespace FilmGrainStudioPreview
                 req.PostRunValidation=delegate{
                     ValidateWorker(work);
                     string error=validation==null?"":validation();if(!string.IsNullOrEmpty(error))return error;
-                    if(hdr!=null)hdr.Verify(SvtHdr10Core.Trace(normal,req.PreviewFinalStagingPath??req.OutputFiles[0]),av1);
+                    string final=req.PreviewFinalStagingPath??req.OutputFiles[0],json,detail;
+                    if(!SharedFrucCore.Run(probe,SharedFrucCore.JoinArguments(new[]{"-v","error","-show_entries",MediaProbeInfo.ProbeEntries,"-of","json",final}),15000,out json,out detail))
+                        return "RIFE filtered final probe failed: "+detail;
+                    var actual=MediaProbeInfo.Parse(final,json);
+                    if(actual.VideoCodec!=codec.ToLowerInvariant()||AudioOutputCore.Tracks(actual).Count!=AudioOutputCore.Tracks(info).Count)
+                        return "RIFE filtered final codec/audio-track mismatch.";
+                    if(codec=="H264"?(actual.PixelFormat!="yuv420p"&&actual.PixelFormat!="yuvj420p"):actual.PixelFormat!="yuv420p10le")
+                        return "RIFE filtered final bit depth mismatch.";
+                    if(hdrSdr&&(actual.ColorTransfer!="bt709"||actual.ColorPrimaries!="bt709"||actual.ColorSpace!="bt709"||actual.ColorRange!="tv"))
+                        return "RIFE filtered HDR-to-SDR output color signal mismatch.";
+                    if(hdr!=null)hdr.Verify(SvtHdr10Core.Trace(normal,final),av1);
+                    if(hdrSdr&&RifeHdrMetadata.Read(SvtHdr10Core.Trace(normal,final),av1).Present)
+                        return "RIFE HDR-to-SDR output retained stale HDR static metadata.";
                     return "";
                 };
                 req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode.";

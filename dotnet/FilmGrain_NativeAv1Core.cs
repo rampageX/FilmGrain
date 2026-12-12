@@ -20,6 +20,9 @@ namespace FilmGrainStudioPreview
             reason = "";
             if (state == null || info == null) { reason = "missing state/media probe"; return false; }
             if (!Eq(state, "FG_MODE", "AV1")) { reason = "codec is not AV1"; return false; }
+            if(RifeHevcCore.Selected(state))return RifeFilteredCore.Required(info,state)
+                ?RifeFilteredCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason)
+                :RifeHevcCore.TryPrepare(appRoot,input,info,state,caps,out prepared,out reason);
             IDictionary<string,string> normalized; string bypassNotice;
             if (!SharedInterpolationBypassCore.TryResolve(info,state,out normalized,out bypassNotice,out reason)) return false;
             if (normalized != null)
@@ -160,6 +163,7 @@ namespace FilmGrainStudioPreview
                 : BitrateRecommendationCore.GetRecommendedOutputFps(info, false, false));
             if (outputFps <= 0.0 || double.IsNaN(outputFps) || double.IsInfinity(outputFps)) { reason = "invalid output FPS"; return false; }
             string fpsText = outputFps.ToString("0.######", CultureInfo.InvariantCulture);
+            if(RifeFilteredCore.Planning(state))fpsText=info.AvgFrameRate;
             if (deinterlace && !TryDoubleSourceFps(info.AvgFrameRate, out fpsText))
             { reason = "invalid field-rate FPS"; return false; }
 

@@ -61,7 +61,8 @@ std::wstring quote(const std::wstring& s){
 }
 std::wstring guid(){
     GUID g{};hr(CoCreateGuid(&g),"CoCreateGuid");wchar_t b[40]{};
-    if(!StringFromGUID2(g,b,40))fail("GUID conversion");return b;
+    if(!StringFromGUID2(g,b,40))fail("GUID conversion");
+    return b;
 }
 struct Less {bool operator()(const std::wstring& a,const std::wstring& b)const{return _wcsicmp(a.c_str(),b.c_str())<0;}};
 std::vector<wchar_t> environment(const std::wstring& pipe,const std::wstring& work){
@@ -132,7 +133,8 @@ struct Pipe {
         OVERLAPPED o{};o.hEvent=e;
         if(ConnectNamedPipe(h,&o))return;
         DWORD ec=GetLastError();if(ec==ERROR_PIPE_CONNECTED)return;
-        if(ec!=ERROR_IO_PENDING)win("ConnectNamedPipe");wait(o);
+        if(ec!=ERROR_IO_PENDING)win("ConnectNamedPipe");
+        wait(o);
         DWORD n=0;if(!GetOverlappedResult(h,&o,&n,FALSE))win("Connect result");
     }
     void bytes(void* buf,DWORD len,bool write){
@@ -195,7 +197,8 @@ class Server {
         dc->End(fence);dc->Flush();
         auto end=std::chrono::steady_clock::now()+std::chrono::milliseconds(waitMs);
         for(;;){HRESULT r=dc->GetData(fence,nullptr,0,0);if(r==S_OK)return;hr(r,"D3D11 event query");
-            if(std::chrono::steady_clock::now()>=end)fail("D3D11 fence timeout");Sleep(1);}
+            if(std::chrono::steady_clock::now()>=end)fail("D3D11 fence timeout");
+            Sleep(1);}
     }
     void cudaCopy(void* y,int yp,void* uv,int uvp,bool toD3d){
         size_t width=size_t(cfg.width)*(cfg.depth==10?2:1);

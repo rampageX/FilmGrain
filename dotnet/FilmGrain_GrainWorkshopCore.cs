@@ -279,6 +279,8 @@ namespace FilmGrainStudioPreview
             mux.PrepareWithCancellation=delegate(Func<bool> cancelled){return Cancellable(cancelled,token=>{
                 long frames=RifeHevcCore.OutputFrameCount(work);List<long> sourceOrder,outputOrder;
                 var source=ReadRifeIvfClock(rawIvf,frames,numerator,denominator,token,out sourceOrder);
+                if(string.Equals(rawIvf,grainIvf,StringComparison.OrdinalIgnoreCase))
+                    return "[RIFE AV1] exact encoded frame count, presentation indices and rational clock verified.";
                 var output=ReadRifeIvfClock(grainIvf,frames,numerator,denominator,token,out outputOrder);
                 EqualFullClock(source,output);
                 for(int i=0;i<sourceOrder.Count;i++)if(sourceOrder[i]!=outputOrder[i])

@@ -143,6 +143,9 @@ public static class RifeP04BAudit
         argsGraph[argsGraph.IndexOf("-filter_complex")+1]="[0:v:0]format=nv12,hwupload,libplacebo=w=1280:h=720,hwupload=derive_device=cuda[vout]";
         cmd=(List<string>)Call("RifeFilteredCore","SpliceGraph",graphArgs);
         Must(!Value(cmd,"-filter_complex").Contains("hwdownload")&&!(bool)graphArgs[6],"preserve existing Vulkan tail");
+        argsGraph[argsGraph.IndexOf("-filter_complex")+1]="[0:v:0]format=p010le,hwupload,libplacebo=w=1280:h=720,hwupload=derive_device=cuda[vout]";
+        cmd=(List<string>)Call("RifeFilteredCore","SpliceGraph",graphArgs);
+        Must(!Value(cmd,"-filter_complex").Contains("hwdownload")&&Value(cmd,"-filter_complex").Contains("hwupload=derive_device=cuda,scale_cuda=format=p010le,hwupload,libplacebo"),"GPU tail depth conversion");
         argsGraph[argsGraph.IndexOf("-filter_complex")+1]="[0:v:0]format=p010le,lut3d=file='test.cube'[vout]";
         cmd=(List<string>)Call("RifeFilteredCore","SpliceGraph",graphArgs);
         Must(Value(cmd,"-filter_complex").Contains("rife_gpu=fps=60/1[fgsrife0];[fgsrife0]hwdownload,format=nv12,format=p010le,lut3d=")&&(bool)graphArgs[6],"explicit original CPU filter boundary");
