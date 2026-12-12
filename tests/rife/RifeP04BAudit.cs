@@ -141,6 +141,15 @@ public static class RifeP04BAudit
                 "fullres_decoded_bgra_bytes=0","fullres_source_upload_bytes=0","fullres_synthesis_readback_bytes=0","fullres_encoder_cpu_pipe_bytes=0","gpu_input_shared_fence_releases=0"};
             string metrics=Path.Combine(work,"Metrics.txt");File.WriteAllLines(metrics,lines);
             Call("RifeHevcCore","ValidateMetrics",work,fake);
+            File.AppendAllText(metrics,"synthesis_texture=R16G16B16A16_UNorm"+Environment.NewLine);
+            Call("RifeHevcCore","ValidatePrecisionMetrics",work,true);
+            bool precisionRejected=false;try{Call("RifeHevcCore","ValidatePrecisionMetrics",work,false);}catch(TargetInvocationException e){precisionRejected=e.InnerException is InvalidDataException;}
+            Must(precisionRejected,"incorrect synthesis texture admitted");
+            File.WriteAllLines(metrics,lines);
+            precisionRejected=false;try{Call("RifeHevcCore","ValidatePrecisionMetrics",work,true);}catch(TargetInvocationException e){precisionRejected=e.InnerException is InvalidDataException;}
+            Must(precisionRejected,"missing synthesis texture admitted");
+            File.AppendAllText(metrics,"synthesis_texture=B8G8R8A8_UNorm"+Environment.NewLine);
+            Call("RifeHevcCore","ValidatePrecisionMetrics",work,false);
             lines[8]="fullres_synthesis_readback_bytes=1";File.WriteAllLines(metrics,lines);
             bool rejected=false;try{Call("RifeHevcCore","ValidateMetrics",work,fake);}catch(TargetInvocationException e){rejected=e.InnerException is InvalidDataException;}
             Must(rejected,"host transfer metrics admitted");

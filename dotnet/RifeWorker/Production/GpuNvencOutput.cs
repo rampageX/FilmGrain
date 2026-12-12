@@ -107,7 +107,7 @@ internal sealed class GpuNvencOutput : IDisposable
                 slots[i]=new Slot(gpu,w,h,tenBit);
                 Check(fgs_register(handle,i,slots[i]!.Texture.NativePointer));
             }
-            Console.WriteLine($"Direct NVENC: {count} {(tenBit?"P010":"NV12")} textures, GPU payload {PoolPixelBytes/1048576.0:F1} MiB, P{options.Preset} {options.TuneName} VBR/CQ, B={effective.BFrames}, B-ref={effective.BRef}, lookahead requested={(options.Lookahead==EncoderOptions.Auto?"preset":options.Lookahead.ToString())} effective={effective.Lookahead}; no CPU pixel readback. RIFE internal BGRA8.");
+            Console.WriteLine($"Direct NVENC: {count} {(tenBit?"P010":"NV12")} textures, GPU payload {PoolPixelBytes/1048576.0:F1} MiB, P{options.Preset} {options.TuneName} VBR/CQ, B={effective.BFrames}, B-ref={effective.BRef}, lookahead requested={(options.Lookahead==EncoderOptions.Auto?"preset":options.Lookahead.ToString())} effective={effective.Lookahead}; no CPU pixel readback.");
         }
         catch{Dispose();throw;}
     }

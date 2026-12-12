@@ -3465,7 +3465,7 @@ namespace FilmGrainStudioPreview
                 var request=new BridgeExecutionRequest{
                     ToolPath=supervisor,WorkingDirectory=runtime,InputFiles=new List<string>{source},OutputFiles=new List<string>{output},
                     Environment=environment,DirectProcess=true,ProgressDurationSeconds=duration,PreviewFinalStagingPath=staging,SkipPreviewSpool=true,
-                    ExecutionNotice="[RIFE P04-B] NVDEC -> RIFE 4.6 TensorRT (BGRA8 internal, not true high-depth synthesis) -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" BT.709 TV; "+SharedFrucCore.JoinArguments(encoderArgs)+
+                    ExecutionNotice="[RIFE] NVDEC -> RIFE 4.6 TensorRT ("+(info.PixelFormat=="yuv420p10le"?"RGBA16 UNORM full-resolution synthesis":"BGRA8 full-resolution synthesis")+") -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" BT.709 TV; "+SharedFrucCore.JoinArguments(encoderArgs)+
                         "; source "+src.Rational+" -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
                 };
                 var first=new BridgeExecutionStage{ToolPath=supervisor,WorkingDirectory=runtime,
@@ -3492,7 +3492,7 @@ namespace FilmGrainStudioPreview
                     if(presetScale)Av1GrainStrengthCore.AttachPresetScale(apply,applyArgs,Path.Combine(work,"preset-scaled.tbl"),grainPercent,request.TemporaryFiles);
                     var prior=apply.BeforeRunPreparation;
                     apply.BeforeRunPreparation=delegate {
-                        ValidateMetrics(work,coded);ValidateEncoderMetrics(work,encoderConfig);
+                        ValidateMetrics(work,coded);ValidateEncoderMetrics(work,encoderConfig);ValidatePrecisionMetrics(work,info.PixelFormat=="yuv420p10le");
                         return prior==null?"":prior();
                     };
                     stages.Add(apply);muxVideo=grainFile;
@@ -3510,6 +3510,7 @@ namespace FilmGrainStudioPreview
                 second.BeforeRunPreparation=delegate{
                     ValidateMetrics(work,coded);
                     ValidateEncoderMetrics(work,encoderConfig);
+                    ValidatePrecisionMetrics(work,info.PixelFormat=="yuv420p10le");
                     return timeline();
                 };
                 stages.Add(second);
@@ -3539,6 +3540,15 @@ namespace FilmGrainStudioPreview
             using(var stream=File.OpenRead(path))
                 if(!string.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-",""),expected,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("RIFE pinned dependency SHA256 mismatch: "+path);
+        }
+        internal static void ValidatePrecisionMetrics(string work,bool highPrecision)
+        {
+            string expected="synthesis_texture="+(highPrecision?"R16G16B16A16_UNorm":"B8G8R8A8_UNorm");
+            int count=0;
+            foreach(string line in File.ReadAllLines(Path.Combine(work,"Metrics.txt")))
+                if(line.StartsWith("synthesis_texture=",StringComparison.Ordinal))
+                {if(line!=expected)throw new InvalidDataException("RIFE synthesis texture precision mismatch.");count++;}
+            if(count!=1)throw new InvalidDataException("RIFE synthesis texture evidence missing or ambiguous.");
         }
         internal static void ValidateEncoderMetrics(string work,string expected)
         {

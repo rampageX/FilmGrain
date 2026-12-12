@@ -107,6 +107,10 @@ internal static class VideoPrototype
         bool cutGuard=E("AFG_CUT")=="1", audio=E("AFG_AUDIO")=="1";
         string outputMode=E("AFG_OUTPUT_MODE");
         if(outputMode!="GpuInput"||backend!="TensorRT")throw new ArgumentException("Production requires GpuInput + TensorRT; no fallback");
+        int sourceDepth=int.Parse(E("AFG_SOURCE_DEPTH"));
+        if(sourceDepth!=8&&sourceDepth!=10)throw new ArgumentException("Production requires an 8/10-bit decoded source.");
+        bool highPrecision=sourceDepth==10;
+        string synthesisTexture=highPrecision?"R16G16B16A16_UNorm":"B8G8R8A8_UNorm";
         bool batchMode=outputMode=="GpuInputBatch";
         bool hardwareInput=outputMode=="GpuInput"||batchMode,direct=outputMode!="P01";
         Rate src=Rate.Parse(E("AFG_SOURCE_RATE")), dst=Rate.Parse(E("AFG_TARGET_RATE"));
@@ -146,7 +150,8 @@ internal static class VideoPrototype
             Console.WriteLine($"Session ready: {F(initMs)} ms; actual backend: {s.BackendName}");
             Stage("configure-gpu-analyzer-synthesizer");
             using var an=new FrameAnalyzer(gpu);using var sy=new Synthesizer(gpu);using var tensor=new NativeBuffer(3L*iw*ih*2);
-            an.Configure(iw,ih);sy.Configure(iw,ih);using var dest=new Image(gpu,w,h,null);
+            an.Configure(iw,ih);sy.Configure(iw,ih);using var dest=new Image(gpu,w,h,null,highPrecision);
+            Console.WriteLine("Full-resolution synthesis texture: "+synthesisTexture+"; model input remains FP16.");
             string staged=Path.Combine(Path.GetDirectoryName(result)!,"video-only.partial.mkv"), muxed=Path.Combine(Path.GetDirectoryName(result)!,"mux.partial.mkv");
             string ts=Path.Combine(Path.GetDirectoryName(result)!,encoderOptions.Av1?"video-only.partial.ivf":"video-only.partial.ts");
             var decArgs=new List<string>{"-hide_banner","-loglevel","warning","-xerror","-nostdin","-ss",start,"-noautorotate","-i",input,"-map","0:v:0","-an","-sn","-dn"};
@@ -183,7 +188,7 @@ internal static class VideoPrototype
                     if(direct)directInitMs=Ms(setup);
                     Stage(hardwareInput?"create-nvdec-input":"create-reference-input");
                     long inputInit=Stopwatch.GetTimestamp();
-                    using var gpuInput=hardwareInput?new GpuDecodeSource(gpu,dec.Output,dec.Abort,w,h,int.Parse(E("AFG_SOURCE_DEPTH")),E("AFG_SOURCE_FULL")=="1",E("AFG_SOURCE_CODEC"),src.Num,src.Den,duration,batchMode):null;
+                    using var gpuInput=hardwareInput?new GpuDecodeSource(gpu,dec.Output,dec.Abort,w,h,sourceDepth,E("AFG_SOURCE_FULL")=="1",E("AFG_SOURCE_CODEC"),src.Num,src.Den,duration,batchMode):null;
                     if(hardwareInput)inputInitMs=Ms(inputInit);
                     // Keep P01's CPU buffers and texture creation unmodified in reference mode.
                     byte[]? a=direct?null:new byte[checked(w*h*4)],b=direct?null:new byte[checked(w*h*4)];
@@ -243,7 +248,7 @@ internal static class VideoPrototype
                             return pixels==null?null:Upload(pixels,reusable);
                         }
                         bool created=reusable==null;
-                        Image image=reusable??new Image(gpu,w,h,null);
+                        Image image=reusable??new Image(gpu,w,h,null,highPrecision);
                         try
                         {
                             if(gpuInput.ReadInto(image.Target!,decoded))return image;
@@ -405,7 +410,8 @@ internal static class VideoPrototype
                     "direct_ts_remux_s="+F(tsMuxSeconds),"audio_mux_s="+F(muxSeconds),
                     "process_peak_working_set_bytes="+currentProcess.PeakWorkingSet64,
                     "process_private_bytes_at_end="+currentProcess.PrivateMemorySize64,
-                    "encoder="+encoderOptions.Name+"_nvenc "+(encoderOptions.TenBit?"10-bit P010":"8-bit NV12")+" VBR/CQ, RIFE BGRA8 internal",
+                    "encoder="+encoderOptions.Name+"_nvenc "+(encoderOptions.TenBit?"10-bit P010":"8-bit NV12")+" VBR/CQ, RIFE "+synthesisTexture+" internal",
+                    "synthesis_texture="+synthesisTexture,
                     "encoder_config="+encoderConfig,"encoder_bframes_effective="+effectiveEncoder.BFrames,"encoder_bref_effective="+effectiveEncoder.BRef,"encoder_lookahead_effective="+effectiveEncoder.Lookahead,"encoder_pool_slots="+effectiveEncoder.Slots,
                     "audio="+(audio?"first stream AAC if present":"disabled"),
                     "timings_note=Main-thread substeps nested where specified; decoder/NVENC worker times overlap wall time; byte counts are logical payload, not PCIe bus counters."};
@@ -420,9 +426,11 @@ internal static class VideoPrototype
         public ID3D11Texture2D Texture {get;}
         public ID3D11ShaderResourceView View {get;}
         public ID3D11RenderTargetView? Target {get;}
-        public Image(GpuDevice gpu,int w,int h,byte[]? bgra)
+        public Image(GpuDevice gpu,int w,int h,byte[]? bgra,bool highPrecision=false)
         {
-            var d=new Texture2DDescription(Format.B8G8R8A8_UNorm,(uint)w,(uint)h,1,1,bgra==null?BindFlags.ShaderResource|BindFlags.RenderTarget:BindFlags.ShaderResource);
+            if(highPrecision&&bgra!=null)throw new InvalidOperationException("High-depth GPU surfaces do not accept BGRA8 host uploads.");
+            var format=highPrecision?Format.R16G16B16A16_UNorm:Format.B8G8R8A8_UNorm;
+            var d=new Texture2DDescription(format,(uint)w,(uint)h,1,1,bgra==null?BindFlags.ShaderResource|BindFlags.RenderTarget:BindFlags.ShaderResource);
             if(bgra!=null){fixed(byte* p=bgra)Texture=gpu.Device.CreateTexture2D(in d,new SubresourceData((nint)p,(uint)(w*4),0));}
             else Texture=gpu.Device.CreateTexture2D(in d);
             View=gpu.Device.CreateShaderResourceView(Texture);if(bgra==null)Target=gpu.Device.CreateRenderTargetView(Texture);
