@@ -12,6 +12,9 @@ on:
       - 'dotnet/FilmGrain_MediaProbeCore.cs'
       - 'tests/truehdr/**'
       - 'dotnet/BuildTools/Test_R04b_NvencAiAv1.ps1'
+      - 'dotnet/BuildTools/Test_R0*.ps1'
+      - 'dotnet/BuildTools/Test_HLG_GPU_L4Q6.ps1'
+      - 'dotnet/BuildTools/Test_NullLogCallback.ps1'
   pull_request:
     paths:
       - '.github/workflows/truehdr-windows.yml'
@@ -19,6 +22,9 @@ on:
       - 'dotnet/FilmGrain_MediaProbeCore.cs'
       - 'tests/truehdr/**'
       - 'dotnet/BuildTools/Test_R04b_NvencAiAv1.ps1'
+      - 'dotnet/BuildTools/Test_R0*.ps1'
+      - 'dotnet/BuildTools/Test_HLG_GPU_L4Q6.ps1'
+      - 'dotnet/BuildTools/Test_NullLogCallback.ps1'
   workflow_dispatch:
 
 permissions:

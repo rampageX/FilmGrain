@@ -24,10 +24,10 @@ public static class FgsR02Audit
             "R02 conditional GPU border gate missing");
         Require(nativeText.Contains("bool s4SdrPlate = plateMode && !interpolate && !info.IsHdr && !hdrToSdr"),
             "SDR and no-interpolation guard changed");
-        Require(nativeText.Contains("(hdrPreserve || (fgb02 && !info.IsHdr) || s4SdrPlate)"),
+        Require(nativeText.Contains("(hdrPreserve || (fgb02 && (!info.IsHdr || filmBorder.SdrAiOverlay && caps.VulkanP010CudaHevcAvailable)) || s4SdrPlate)"),
             "HDR and FGB02 branch protection changed");
         Require(nativeText.Contains("string.IsNullOrEmpty(subtitleFilter)"), "Subtitle protection changed");
-        Require(nativeText.Contains("(!grainEnabled || plateMode)"), "Non-Plate grain protection changed");
+        Require(nativeText.Contains("(!grainEnabled || plateMode || s4DigitalExpand)"), "Non-Plate grain protection or qualified Digital Expand exception changed");
         Require(nativeText.Contains("colorFilter=preprocessing+resize.Prefix+colorFilter;"),
             "CPU Bilateral must execute before Resize, LUT, Grain Plate");
         Require(nativeText.Contains("+ colorFilter + \"format=p010le,\""),

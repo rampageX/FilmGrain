@@ -25,7 +25,10 @@ public static class FgsR03Audit
         state["FG_FPS_MODE"]="SOURCE";
         string source=File.ReadAllText(sourceFile);
         Require(source.Contains("bool simpleRoute=!interpolate && Av1RouteOptimizationCore.SimpleSource"),"Direct-output gate no longer independent");
-        Require(source.Contains("bool directFruc=fruc && Av1RouteOptimizationCore.FrucEncodeSource"),"Direct FRUC gate missing");
+        Require(source.Contains("bool directFruc=fruc && ((plateGrain&&!hdrToSdr)|| (digitalCandidate?Av1RouteOptimizationCore.DigitalFrucEncodeSource") &&
+            source.Contains(":Av1RouteOptimizationCore.FrucEncodeSource(info,state,sfeEngines,hdrToSdr,grainEnabled && !metadataGrain))) &&") &&
+            source.Contains("string.Equals(Path.GetFullPath(frucFfmpeg),Path.GetFullPath(ffmpeg),StringComparison.OrdinalIgnoreCase);"),
+            "Direct FRUC ordinary/Plate/Digital branches or same-executable guard missing");
         Require(source.Contains("SharedFrucCore.InputFilter(fpsText,frucPerf,frucGrid,hdrPreserve)"),"10-bit FRUC filter selection missing");
         Require(source.Contains("format=\"+frucFormat+\",settb=expr=1/1000,"),"Old FFV1 clock missing");
         Require(source.Contains("if (interpolate && !directFruc && !directSvp && !directNvencAi && !directNvencFruc) request.TemporaryFiles.Add(frucWorkfile);"),"Workfile staging gate changed");
