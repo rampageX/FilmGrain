@@ -234,7 +234,9 @@ try{
         $expected=$Matches[1];$file=[IO.Path]::GetFullPath((Join-Path $root $Matches[2]))
         if(!$file.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or (Hash (NeedFile $file)) -ine $expected){throw "Package hash mismatch: $file"}
     }
-    Copy-Item -LiteralPath (Join-Path $root 'Provenance') -Destination $report -Recurse
+    # The source ZIP is part of the delivery, never a returned report attachment.
+    $proof=Join-Path $report 'Provenance';$null=[IO.Directory]::CreateDirectory($proof)
+    foreach($name in @('BUILD_INFO.txt','SHA256.txt')){Copy-Item -LiteralPath (Join-Path (Join-Path $root 'Provenance') $name) -Destination $proof}
     Copy-Item -LiteralPath (Join-Path $root 'BuildEvidence') -Destination $report -Recurse
     $smi=Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
     if(!$smi){throw 'nvidia-smi.exe missing'}
@@ -266,7 +268,7 @@ try{
     foreach($name in @('FGS-FFmpeg-Master-BUILD.txt','FGS-FFmpeg-Master-Applied-Patches.diff','FGS-FFmpeg-RIFE-Candidate-Windows-x64-Static.zip.sha256')){Copy-Item -LiteralPath (Join-Path $outer $name) -Destination $report}
     $summary.Tools=@{Stable=$stable;StableSHA256=(Hash $stable);StableProbeSHA256=(Hash $probe);Special=$special;SpecialSHA256=(Hash $special);SpecialProbeSHA256=(Hash $specialProbe);SpecialArtifactSHA256=$lockHash;SpecialInnerSHA256=(Hash $inner)}
     $app=Join-Path $work 'FGS';Copy-Item -LiteralPath (Join-Path $root 'Candidate') -Destination $app -Recurse
-    $grav=AskPath 'grav1synth.exe' 'E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe';$summary.Tools.GravSHA256=Hash $grav
+    $grav=AskPath 'grav1synth.exe' 'E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe';$summary.Tools.GravSHA256=Hash $grav;$summary.Tools.Grav=$grav
     $worker=Join-Path $app '_RifeWorker';$trt=Join-Path $worker 'TensorRT'
     if($rtx){
         $portable=AskPath 'Original AiFrameGenerator v1.0.2 portable ZIP'
@@ -333,7 +335,13 @@ finally{
     $z=[IO.Compression.ZipFile]::OpenRead($partial)
     try{
         if(!@($z.Entries | Where-Object {$_.FullName -eq 'Summary.json'}).Count){throw 'Report missing Summary.json'}
-        foreach($e in $z.Entries){$stream=$e.Open();try{$stream.CopyTo([IO.Stream]::Null)}finally{$stream.Dispose()}}
+        foreach($entry in $z.Entries){
+            if(!$entry.Name){continue}
+            $original=Join-Path $report $entry.FullName.Replace('/','\')
+            $stream=$entry.Open();$sha=[Security.Cryptography.SHA256]::Create()
+            try{$actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose();$stream.Dispose()}
+            if($actual -ne (Hash $original)){throw "Report entry digest mismatch: $($entry.FullName)"}
+        }
     }finally{$z.Dispose()}
     [IO.File]::Move($partial,$zip)
     $env:TEMP=$oldTemp;$env:TMP=$oldTmp
