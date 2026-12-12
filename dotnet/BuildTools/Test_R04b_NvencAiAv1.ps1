@@ -25,7 +25,7 @@ public static class FgsR04bAudit
         Must(source.Contains("NvencInterpolationCore.AttachProducer(stage,frucInput,state,fpsText)"),"Existing NVEncC producer not reused");
         Must(source.Contains("SharedFrucCore.AttachAv1RemuxTimeline") && source.Contains("Stage(grav1synth"),"IVF/grain/remux removed");
         Must(source.Contains("NvencHdr10StreamCore.Attach(request,input,info,remuxVideo,hdrOrdinaryClock)"),"AV1 MDCV/CLLI injection hook changed");
-        Must(hdrSource.Contains("setparams=range=limited:color_primaries=bt2020:color_trc="),"HDR producer color-label contract changed");
+        Must(hdrSource.Contains("prefix+=VfgSignal(state)"),"HDR producer must use shared range-aware signal labels");
         Assembly asm=Assembly.LoadFrom(exe);
         Type cls=asm.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
         Type stageType=asm.GetType("FilmGrainStudioPreview.BridgeExecutionStage",true);
@@ -35,6 +35,7 @@ public static class FgsR04bAudit
         Must(!hdrSource.Contains("hdrBuildCache") && !hdrSource.Contains("ContainsNativeLiteral"),"Obsolete native signature scan remains");
         int tested=0;
         foreach(string transfer in new []{"","smpte2084","arib-std-b67"})
+        foreach(string range in (transfer.Length>0?new []{"tv","pc"}:new []{"tv"}))
         {
             object stage=Activator.CreateInstance(stageType,true);
             Set(stageType,stage,"DirectArguments","-copyts -f yuv4mpegpipe -i pipe:0 -filter_complex \"[0:v:0]format=p010le[vout]\" -map [vout]");
@@ -47,6 +48,7 @@ public static class FgsR04bAudit
             state["FG_NVENC_SOURCE_FPS"]="30000/1001";
             state["FG_NVENC_VFG_HDR10"]=transfer.Length>0?"1":"0";
             state["FG_NVENC_VFG_TRANSFER"]=transfer;
+            state["FG_NVENC_VFG_RANGE"]=range;
             attach.Invoke(null,new object[]{stage,"C:\\Input\\clip & test.mkv",state,"60000/1001"});
             string producer=(string)Prop(stageType,stage,"PipeProducerArguments");
             Must(producer.Contains("--vpp-nvvfx-framegen") && producer.Contains("multiplier=2"),"AI factor changed");
@@ -58,11 +60,15 @@ public static class FgsR04bAudit
             string args=(string)Prop(stageType,stage,"DirectArguments");
             Must(args.Contains("-f nut") && !args.Contains("yuv4mpegpipe"),"NUT demux not selected");
             Must(args.Contains("[0:v:0]setpts=PTS-STARTPTS,"),"NUT local origin handling changed");
-            if (transfer.Length>0) Must(args.Contains("setparams=range=limited:color_primaries=bt2020:color_trc="+transfer+":colorspace=bt2020nc,"),"PQ/HLG color labeling missing");
-            else Must(!args.Contains("setparams=range=limited"),"SDR incorrectly stamped as HDR");
+            if (transfer.Length>0) {
+                string label=range=="pc"?"full":"limited";
+                Must(producer.Contains("\"--colorrange\" \""+label+"\""),"PQ/HLG producer range missing");
+                Must(args.Contains("setparams=range="+label+":color_primaries=bt2020:color_trc="+transfer+":colorspace=bt2020nc,"),"PQ/HLG color labeling missing");
+            } else Must(!args.Contains("setparams=range="),"SDR incorrectly stamped as HDR");
             tested++;
         }
-        Console.WriteLine("PASS R04b AI-only/legacy protection and NUT producer 3/3 SDR/PQ/HLG; IVF/grain/remux and MDCV/CLLI hooks unchanged");
+        Must(tested==5,"Expected SDR plus PQ/HLG TV/PC combinations");
+        Console.WriteLine("PASS R04b AI-only/legacy protection and NUT producer 5/5 SDR/PQ/HLG TV/PC; IVF/grain/remux and MDCV/CLLI hooks unchanged");
         Console.WriteLine("NOTE No NVEncC GPU executed in this reflection test.");
     }
 }
