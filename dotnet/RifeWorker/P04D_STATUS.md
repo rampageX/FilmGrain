@@ -40,3 +40,7 @@ RIFE is stored preset index 6/display index 5; existing indices are unchanged. C
 ### E/F: portable staging and resource lifecycle
 
 Candidate installer uses the locked original user-supplied ZIP and current CI-built worker binaries; no redistribution of the full original archive or proprietary TensorRT. New destinations only, transactional sibling staging, startup proof and hash manifest, original notices retained. CI exercises WorkerOnly with a special-character path. RTX 4080 external SM89 runtime copied from the user's verified installation. Other GPU architecture runtime support remains pending. Preview continuation preserves the inner request's no-spool policy, filtered RIFE sets task-local TEMP/TMP, and diagnostics are logged before existing owned-directory cleanup. Physical GPU matrix and final packaging remain outstanding.
+
+### E/F final admission review
+
+Shared RIFE target validation now rejects targets at or below the progressive/field rate in the editor and production paths, including the existing 240 fps ceiling. Multipliers retain the source-stream reference. HDR route tooltips identify the RIFE signal/field and special-tool requirements without claiming GPU readiness. Filtered RIFE uses the common special executable and matching ffprobe preflight. Post-preparation identity/policy failure cleans the prepared request before discarding it. Windows CI and actual hardware acceptance remain required.

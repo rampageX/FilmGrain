@@ -3347,10 +3347,7 @@ namespace FilmGrainStudioPreview
                (Get(s,"FG_RIFE_OUTPUT_MODE")!=""&&Get(s,"FG_RIFE_OUTPUT_MODE")!="GpuInput"))return "RIFE graph requires TensorRT; no experimental fallback.";
             try{RifeSignalCore.Resolve(info);}catch(Exception ex){return ex.Message;}
             InterpolationFrameRate target;string error;
-            if(!InterpolationFrameRateCore.TryParse(Get(s,"FG_INTERPOLATION_TARGET_FPS"),info.AvgFrameRate,out target,out error))return error;
-            if(target.Fps<=0||target.Fps>240)return "Invalid RIFE target FPS.";
-            double source=BitrateRecommendationCore.ParseMediaFps(info)*(info.IsInterlaced?2:1);
-            if(source>0&&target.Fps<=source)return "RIFE target FPS must exceed the progressive/field-rate source.";
+            if(!RifeHevcCore.TryTargetRate(info,Get(s,"FG_INTERPOLATION_TARGET_FPS"),out target,out error))return error;
             if(Get(s,"FG_CONTAINER")!="MKV"&&Get(s,"FG_CONTAINER")!="MP4")return "RIFE requires MKV/MP4.";
             return "";
         }
@@ -3585,18 +3582,16 @@ namespace FilmGrainStudioPreview
             try
             {
                 InterpolationFrameRate dst;
-                if(!InterpolationFrameRateCore.TryParse(Get(s,"FG_INTERPOLATION_TARGET_FPS"),info.AvgFrameRate,out dst,out reason))return false;
+                if(!RifeHevcCore.TryTargetRate(info,Get(s,"FG_INTERPOLATION_TARGET_FPS"),out dst,out reason))return false;
                 string codec=Get(s,"FG_MODE");bool av1=codec=="AV1",hdrSdr=ToSdr(info,s),workshop=av1&&WorkshopTaskTable.Selected(s);
                 var cfg=new FgsConfig(root,null);cfg.Load();
                 string normal=Path.GetFullPath(Path.Combine(cfg.Get("FFMPEG_DIR"),"ffmpeg.exe")),probe=Path.Combine(Path.GetDirectoryName(normal),"ffprobe.exe");
                 // Master/Nightly carries rife_gpu and fgs_hdr_static until upstream
                 // provides equivalent GPU interpolation and source-proven metadata.
                 // Use the existing captured special FFmpeg option, not a third UI path.
-                string useMain=Get(s,"FG_FRUC_USE_MAIN_FFMPEG"),selected=Get(s,"FG_FRUC_FFMPEG_PATH");
-                if(useMain.Length==0){useMain=cfg.FrucUsesMainFfmpeg()?"1":"0";selected=cfg.Get("FRUC_FFMPEG_PATH");}
                 // Explicit development-candidate override for the P04 audit only.
                 string candidate=Get(s,"FG_RIFE_FFMPEG");
-                string ff=candidate.Length==0?FgsConfig.ResolveSpecialFfmpeg(normal,useMain,selected):Path.GetFullPath(candidate);
+                string ff=FgsConfig.SelectGraphFfmpeg(root,s,normal,"RIFE GPU bridge / HDR static metadata",candidate);
                 RequireCandidate(ff);
                 string runtime=RifeHevcCore.WorkerDirectory(root,s);
                 string trt=RifeHevcCore.TensorRtDirectory(root,s);
@@ -3885,6 +3880,16 @@ namespace FilmGrainStudioPreview
                 if(!File.Exists(Path.Combine(trt,name)))return "RIFE external TensorRT 10.14.1.48 missing: "+Path.Combine(trt,name);
             return "";
         }
+        // UI and execution use the same source/field-rate boundary. Multipliers
+        // are still relative to the source stream rate, not the doubled bob rate.
+        internal static bool TryTargetRate(MediaProbeInfo info,string requested,out InterpolationFrameRate target,out string error)
+        {
+            if(!InterpolationFrameRateCore.TryParse(requested,info==null?"":info.AvgFrameRate,out target,out error))return false;
+            if(target.Fps>240){error="Invalid RIFE target FPS (maximum 240).";return false;}
+            double source=info==null?0:BitrateRecommendationCore.ParseMediaFps(info)*(info.IsInterlaced?2:1);
+            if(source>0&&target.Fps<=source){error="RIFE target FPS must exceed the progressive/field-rate source.";return false;}
+            return true;
+        }
         private static bool OffOrDefault(string s,string expected)
         { return s.Length==0 || string.Equals(s,expected,StringComparison.OrdinalIgnoreCase); }
         private static string Number(double value) { return value.ToString("0.#########",CultureInfo.InvariantCulture); }
@@ -3927,7 +3932,7 @@ namespace FilmGrainStudioPreview
             {
                 InterpolationFrameRate target;
                 string error;
-                if(!InterpolationFrameRateCore.TryParse(Get(state,"FG_INTERPOLATION_TARGET_FPS"),info.AvgFrameRate,out target,out error))return error;
+                if(!TryTargetRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),out target,out error))return error;
                 long bitrate=ResolveBitrate(info,state,target);
                 NativeHevcCore.SerializeRifeEncoderOptions(NativeHevcCore.BuildRifeEncoderOptions(state,caps,bitrate),codec);
             }
@@ -3967,7 +3972,7 @@ namespace FilmGrainStudioPreview
             {
                 InterpolationFrameRate src,dst;
                 if(!InterpolationFrameRateCore.TryParse(info.AvgFrameRate,info.AvgFrameRate,out src,out reason) ||
-                   !InterpolationFrameRateCore.TryParse(Get(state,"FG_INTERPOLATION_TARGET_FPS"),info.AvgFrameRate,out dst,out reason))return false;
+                   !TryTargetRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),out dst,out reason))return false;
                 if(dst.Fps<=src.Fps || dst.Fps>240 || src.Fps>240 || src.Numerator>100000000 || src.Denominator>100000000 ||
                     dst.Numerator>100000000 || dst.Denominator>100000000)throw new InvalidDataException("RIFE target must exceed source CFR within the worker's rational-rate limit.");
                 double duration;

@@ -272,7 +272,10 @@ namespace FilmGrainStudioPreview
                     NativeProcessPolicy.ValidateRequest(prepared.ExecutionRequest);
                     return true;
                 }
-                catch(Exception ex){reason="RIFE preparation failed: "+ex.Message;prepared=null;return false;}
+                catch(Exception ex){
+                    if(prepared!=null&&prepared.ExecutionRequest!=null)BridgeExecutionCore.CleanupTemporaryFiles(prepared.ExecutionRequest);
+                    reason="RIFE preparation failed: "+ex.Message;prepared=null;return false;
+                }
             }
             if(!WorkshopTaskTable.Admit(info,state,noReencode,out reason))return false;
             if(!state.ContainsKey(G04cLutCore.StateKey)){

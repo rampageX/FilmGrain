@@ -86,6 +86,18 @@ public static class RifeP04BAudit
         var state=State();object media=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
         Set(media,"HasVideo",true);Set(media,"Width",1920);Set(media,"Height",1080);Set(media,"VideoCodec","h264");
         Set(media,"FieldOrder","progressive");Set(media,"PixelFormat","yuv420p");Set(media,"AvgFrameRate","24/1");
+        object[] rateArgs={media,"60",null,""};
+        Must((bool)Call("RifeHevcCore","TryTargetRate",rateArgs),"RIFE progressive target");
+        rateArgs=new object[]{media,"24",null,""};
+        Must(!(bool)Call("RifeHevcCore","TryTargetRate",rateArgs),"RIFE same-rate target");
+        Set(media,"FieldOrder","tt");
+        rateArgs=new object[]{media,"2x",null,""};
+        Must(!(bool)Call("RifeHevcCore","TryTargetRate",rateArgs)&&((string)rateArgs[3]).Contains("field-rate"),"RIFE bob target must exceed field rate");
+        rateArgs=new object[]{media,"60000/1001",null,""};
+        Must((bool)Call("RifeHevcCore","TryTargetRate",rateArgs),"RIFE rational target above field rate");
+        rateArgs=new object[]{media,"241",null,""};
+        Must(!(bool)Call("RifeHevcCore","TryTargetRate",rateArgs),"RIFE target above worker limit");
+        Set(media,"FieldOrder","progressive");
         Set(media,"ColorRange","tv");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");
         Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);
         // Exercise the shared encoder-option resolver without enabling the

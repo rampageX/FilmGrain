@@ -3654,7 +3654,9 @@ namespace FilmGrainStudioPreview
             {
                 if (HasNativeInterpolationBypass(info)) return BitrateRecommendationCore.ParseMediaFps(info) * (info.IsInterlaced ? 2.0 : 1.0);
                 InterpolationFrameRate parsed; string error;
-                if (!InterpolationFrameRateCore.TryParse(cmbInterpolationFps == null ? config.Get("INTERPOLATION_TARGET_FPS") : cmbInterpolationFps.Text, info == null ? "" : info.AvgFrameRate, out parsed, out error)) return 0.0;
+                string requested=cmbInterpolationFps == null ? config.Get("INTERPOLATION_TARGET_FPS") : cmbInterpolationFps.Text;
+                bool rife=NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==6;
+                if (!(rife?RifeHevcCore.TryTargetRate(info,requested,out parsed,out error):InterpolationFrameRateCore.TryParse(requested,info==null?"":info.AvgFrameRate,out parsed,out error))) return 0.0;
                 return parsed.Fps;
             }
             return BitrateRecommendationCore.GetRecommendedOutputFps(info,
@@ -5135,6 +5137,7 @@ namespace FilmGrainStudioPreview
                 bool interpolate = chkInterpolation != null && chkInterpolation.Checked && !noReencode;
                 int selectedEngine = NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex);
                 bool fruc = interpolate && selectedEngine == 2;
+                bool rife = interpolate && selectedEngine == 6;
                 bool echoHdr = interpolate && selectedEngine == 5;
                 bool svpHdr = interpolate && (selectedEngine == 0||echoHdr);
                 bool nvenc = interpolate && (selectedEngine == 3||selectedEngine == 4);
@@ -5242,6 +5245,13 @@ namespace FilmGrainStudioPreview
                     detail += " " + UiText("调色/LUT使用高位深HDR路线；外部LUT的输入和输出应匹配源HDR色域与传递函数。", "Color/LUT use the high-depth HDR route; external LUT input and output must match the source HDR color domain.");
                 if(preserve && fruc)
                     detail += " " + UiText("FRUC 使用 P010 10-bit 路线；执行前验证当前工具及设备的高位深能力，不降为 8bit。", "FRUC uses the P010 10-bit path; tool/device precision is validated before execution, without 8-bit fallback.");
+                if(rife && !unsupported)
+                {
+                    if(preserve)detail += " " + UiText("RIFE 保留 PQ/HLG 10-bit 信号；执行前验证源信号、静态 HDR 元数据、TensorRT 和实际 GPU 能力。", "RIFE preserves the 10-bit PQ/HLG signal; source signal, static HDR metadata, TensorRT and GPU capability are verified at execution.");
+                    if(toSdr)detail += " " + UiText("RIFE 在现有色调映射之后插帧，需要 Special FFmpeg。", "RIFE interpolates after the existing tone map and requires Special FFmpeg.");
+                    if(info.IsInterlaced)detail += " " + UiText("先反交错，目标帧率须高于场率。", "Deinterlace first; target FPS must exceed the field rate.");
+                    if(info.IsInterlaced||lut||color)detail += " " + UiText("GPU 滤镜桥接需要 Special FFmpeg。", "The GPU filter bridge requires Special FFmpeg.");
+                }
                 text = unsupported ? UiText("HDR：处理条件错误", "HDR: processing error") :
                     (toSdr ? LF("input.hdr_route_tosdr", toneLabel) : lang.T("input.hdr_route_passthrough"));
                 bool hasPreserveBypass = routeNotice.IndexOf(" 已绕过：隔行输入",StringComparison.Ordinal)>=0;
@@ -5290,12 +5300,16 @@ namespace FilmGrainStudioPreview
                         cmbFps.Items[0] = bypassEngine + UiText(" 已绕过 · ", " bypassed · ") + GetRecommendedOutputFps(info).ToString("0.###",CultureInfo.InvariantCulture) + " fps";
                         if (cmbInterpolationFps != null) cmbInterpolationFps.Enabled = false;
                     }
-                    else if (InterpolationFrameRateCore.TryParse(requestedRate, info == null ? "" : info.AvgFrameRate, out targetRate, out rateError))
+                    else if (NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==6
+                        ? RifeHevcCore.TryTargetRate(info,requestedRate,out targetRate,out rateError)
+                        : InterpolationFrameRateCore.TryParse(requestedRate,info==null?"":info.AvgFrameRate,out targetRate,out rateError))
                     {
                         string engineLabel = NvencInterpolationCore.Label(NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)));
                         cmbFps.Items[0] = engineLabel + " · " + targetRate.Fps.ToString("0.###", CultureInfo.InvariantCulture) + " fps";
                     }
-                    else cmbFps.Items[0] = UiText("插帧目标帧率无效", "Invalid interpolation target FPS");
+                    else cmbFps.Items[0] = UiText("插帧目标帧率无效", "Invalid interpolation target FPS") +
+                        (NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==6 && info!=null && info.IsInterlaced
+                            ? " · > "+(BitrateRecommendationCore.ParseMediaFps(info)*2).ToString("0.###",CultureInfo.InvariantCulture)+" fps":"");
                     cmbFps.SelectedIndex = FrameRateChoiceCore.DisplayIndex(ordinaryFpsIndex,true);
                     cmbFps.Enabled = false;
                 }
