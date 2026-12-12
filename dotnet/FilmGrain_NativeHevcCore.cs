@@ -3343,6 +3343,7 @@ namespace FilmGrainStudioPreview
         static readonly string[] Av1Keys={"max_cll","max_fall","primary_chromaticity_x[0]","primary_chromaticity_y[0]","primary_chromaticity_x[1]","primary_chromaticity_y[1]","primary_chromaticity_x[2]","primary_chromaticity_y[2]","white_point_chromaticity_x","white_point_chromaticity_y","luminance_max","luminance_min"};
         static readonly string[] HevcKeys={"max_content_light_level","max_pic_average_light_level","display_primaries_x[2]","display_primaries_y[2]","display_primaries_x[0]","display_primaries_y[0]","display_primaries_x[1]","display_primaries_y[1]","white_point_x","white_point_y","max_display_mastering_luminance","min_display_mastering_luminance"};
         readonly long?[] values;readonly bool av1;
+        readonly decimal?[] container=new decimal?[12];
         RifeHdrMetadata(long?[] v,bool a){values=v;av1=a;}
         static bool Has(string trace,string key)
         {return System.Text.RegularExpressions.Regex.IsMatch(trace,@"(?m)^.*?\]\s+\d+\s+"+System.Text.RegularExpressions.Regex.Escape(key)+@"\s+[01]+\s*=\s*\d+\s*$");}
@@ -3364,24 +3365,70 @@ namespace FilmGrainStudioPreview
             }
             return new RifeHdrMetadata(v,av1);
         }
+        static decimal Units(int n,bool av1)
+        {return n<2?1m:n<10?(av1?65536m:50000m):av1?(n==10?256m:16384m):10000m;}
+        static decimal Rational(object value)
+        {
+            string[] p=Convert.ToString(value,CultureInfo.InvariantCulture).Split('/');
+            decimal a,b=1;
+            if(p.Length>2||!decimal.TryParse(p[0],NumberStyles.Number,CultureInfo.InvariantCulture,out a)||
+                (p.Length==2&&(!decimal.TryParse(p[1],NumberStyles.Number,CultureInfo.InvariantCulture,out b)||b<=0))||a<0)
+                throw new InvalidDataException("Invalid HDR static metadata rational.");
+            return a/b;
+        }
+        // FFprobe exposes container-level MDCV/CLLI as stream side data.
+        // Reconcile both sources. Missing complete groups can be taken from
+        // the container, but contradictory fields must not be silently chosen.
+        internal void MergeContainer(string json)
+        {
+            var doc=new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(json) as Dictionary<string,object>;
+            if(doc==null||!doc.ContainsKey("streams"))throw new InvalidDataException("Invalid HDR stream side-data report.");
+            var streams=doc["streams"] as object[];
+            if(streams==null||streams.Length!=1)throw new InvalidDataException("Missing HDR stream side-data report.");
+            var stream=streams[0] as Dictionary<string,object>;
+            object list;
+            if(stream==null||!stream.TryGetValue("side_data_list",out list))return;
+            var sides=list as object[];
+            if(sides==null)throw new InvalidDataException("Invalid HDR stream side-data list.");
+            foreach(object item in sides)
+            {
+                var side=item as Dictionary<string,object>;object type;
+                if(side==null||!side.TryGetValue("side_data_type",out type))continue;
+                string name=Convert.ToString(type,CultureInfo.InvariantCulture);
+                int first;string[] fields;
+                if(name=="Content light level metadata"){first=0;fields=new[]{"max_content","max_average"};}
+                else if(name=="Mastering display metadata"){first=2;fields=new[]{"red_x","red_y","green_x","green_y","blue_x","blue_y","white_point_x","white_point_y","max_luminance","min_luminance"};}
+                else continue;
+                for(int k=0;k<fields.Length;k++)
+                {
+                    int n=first+k;object raw;
+                    if(!side.TryGetValue(fields[k],out raw))throw new InvalidDataException("Incomplete container HDR metadata: "+fields[k]);
+                    decimal actual=Rational(raw);
+                    if(n>=2&&n<10&&actual>1)throw new InvalidDataException("Container HDR chromaticity out of range.");
+                    if(container[n].HasValue&&container[n].Value!=actual)throw new InvalidDataException("Conflicting container HDR metadata.");
+                    if(values[n].HasValue&&Math.Abs(actual*Units(n,av1)-values[n].Value)>0.5m)
+                        throw new InvalidDataException("Container/bitstream HDR metadata conflict: "+fields[k]);
+                    container[n]=actual;
+                }
+            }
+        }
         long? Value(int n,bool toAv1)
         {
-            if(!values[n].HasValue||av1==toAv1||n<2)return values[n];
-            long hevc=n<10?50000:10000;
-            long av=n<10?65536:n==10?256:16384;
-            long x=checked((long)Math.Round((decimal)values[n].Value*(toAv1?av:hevc)/(toAv1?hevc:av),0,MidpointRounding.AwayFromZero));
-            if(x>(n>=10?(long)uint.MaxValue:toAv1?65535:50000))throw new InvalidDataException("RIFE HDR field cannot be represented in output codec.");
+            if(!values[n].HasValue&&!container[n].HasValue)return null;
+            decimal converted=values[n].HasValue?(decimal)values[n].Value*Units(n,toAv1)/Units(n,av1):container[n].Value*Units(n,toAv1);
+            long x=checked((long)Math.Round(converted,0,MidpointRounding.AwayFromZero));
+            if(x>(n>=10?(long)uint.MaxValue:n<2||toAv1?65535:50000))throw new InvalidDataException("RIFE HDR field cannot be represented in output codec.");
             return x;
         }
         internal void FillHevc(uint[] v)
         {
-            v[4]=values[2].HasValue?1u:0u;v[5]=values[0].HasValue?1u:0u;
+            v[4]=Value(2,false).HasValue?1u:0u;v[5]=Value(0,false).HasValue?1u:0u;
             int[] map={4,5,6,7,2,3,8,9,10,11,0,1};
             for(int i=0;i<map.Length;i++)v[i+6]=checked((uint)(Value(map[i],false)??0));
         }
         internal string Av1Config()
         {return string.Join(",",Array.ConvertAll(new[]{0,1,2,3,4,5,6,7,8,9,10,11},n=>Value(n,true).HasValue?Value(n,true).Value.ToString(CultureInfo.InvariantCulture):"-"));}
-        internal bool Present {get{return values[0].HasValue||values[2].HasValue;}}
+        internal bool Present {get{return Value(0,av1).HasValue||Value(2,av1).HasValue;}}
         internal void Verify(string trace,bool outputAv1)
         {
             var actual=Read(trace,outputAv1);
@@ -3528,6 +3575,10 @@ namespace FilmGrainStudioPreview
                 {
                     if(info.VideoCodec!="hevc"&&info.VideoCodec!="av1")throw new InvalidDataException("RIFE HDR static prefix supports HEVC and AV1 source bitstreams.");
                     hdr=RifeHdrMetadata.Read(SvtHdr10Core.Trace(ff,source),info.VideoCodec=="av1");
+                    string sideData,sideError;
+                    if(!SharedFrucCore.Run(probe,SharedFrucCore.JoinArguments(new[]{"-v","error","-select_streams","v:0","-show_entries","stream_side_data","-of","json",source}),15000,out sideData,out sideError))
+                        throw new InvalidDataException("RIFE HDR stream side data probe failed: "+sideError);
+                    hdr.MergeContainer(sideData);
                 }
                 string signalConfig=signal.Config(isAv1?null:hdr);
                 var grainArgs=new List<string>();string grainTag="",grainMode=Get(state,"FG_AV1_GRAIN_MODE");

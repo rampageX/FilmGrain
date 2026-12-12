@@ -137,6 +137,13 @@ public static class RifeP04BAudit
         Invoke(metadata,"Verify",trace,false);
         var empty=Call("RifeHdrMetadata","Read","",false);
         Must((string)Invoke(empty,"Av1Config")=="-,-,-,-,-,-,-,-,-,-,-,-","absent HDR metadata invented");
+        string container="{\"streams\":[{\"side_data_list\":[{\"side_data_type\":\"Content light level metadata\",\"max_content\":1000,\"max_average\":400}]}]}";
+        Invoke(empty,"MergeContainer",container);
+        Must((string)Invoke(empty,"Av1Config")=="1000,400,-,-,-,-,-,-,-,-,-,-","container-only static metadata not retained");
+        Invoke(metadata,"MergeContainer",container);
+        bool conflict=false;
+        try{Invoke(metadata,"MergeContainer",container.Replace("1000","1001"));}catch(TargetInvocationException e){conflict=e.InnerException is InvalidDataException;}
+        Must(conflict,"container and bitstream metadata conflict ignored");
         bool incomplete=false;
         try{Call("RifeHdrMetadata","Read","[trace_headers @ 0]  1  max_content_light_level  0000 = 1000\n",false);}catch(TargetInvocationException e){incomplete=e.InnerException is InvalidDataException;}
         Must(incomplete,"partial metadata group admitted");
