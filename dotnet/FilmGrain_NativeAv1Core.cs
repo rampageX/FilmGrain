@@ -548,7 +548,7 @@ namespace FilmGrainStudioPreview
             {
                 string device=VulkanDevicePolicy.Spec("vk")+((digitalDirect||plateGrain)?G04cLutCore.DirectDeviceFlags:(av1GpuLut||av1S4GpuBorder)?",disable_multiplane=1":"");
                 Add(encode,"-init_hw_device",device,"-filter_hw_device","vk");
-                if(!plateGrain && !digitalDirect && (av1S4GpuBorder||av1GpuLut) && NativeHevcCore.SupportsHostImageCopyOption(ffmpeg))
+                if(!plateGrain && !digitalDirect && (av1S4GpuBorder||av1GpuLut))
                 {
                     int deviceIndex=encode.IndexOf("-init_hw_device");
                     if(deviceIndex<0 || deviceIndex+1>=encode.Count)throw new InvalidOperationException("AV1 S4 Vulkan device argument is missing.");
@@ -691,9 +691,19 @@ namespace FilmGrainStudioPreview
                 if (hdrToSdr) SharedHdrPreprocessCore.AttachValidation(svpStage,ffprobe,hdrWorkfile,info);
                 directStages.Add(svpStage);
             }
+            // Bind the actual encoder before attaching FRUC/HDR timeline callbacks.
+            // Metadata and ordinary remux stages continue to use the main executable.
+            string specialReason=FgsConfig.SpecialGraphReason(encode,false,av1S4GpuBorder);
+            string encodeTool=FgsConfig.SelectGraphFfmpeg(appRoot,state,ffmpeg,specialReason,RifeFilteredCore.Planning(state)?Get(state,"FG_RIFE_FFMPEG"):"");
+            if(specialReason.Length>0){
+                NvencRateControlCore.RequireSupport(encodeTool,state);
+                if(directFruc&&!SharedFrucCore.TryPreflight(encodeTool,frucPerf,frucGrid,out reason))return false;
+                if(directFruc&&hdrPreserve&&!SharedFrucCore.TryPreflight10(encodeTool,frucPerf,frucGrid,out reason))return false;
+            }
             if (metadataGrain)
             {
-                directStages.Add(Stage(ffmpeg, encodeWorkingDirectory, encode, duration, preStages + 1, totalStages, "AV1 Main10 encode"));
+                directStages.Add(Stage(encodeTool, encodeWorkingDirectory, encode, duration, preStages + 1, totalStages, "AV1 Main10 encode"));
+                directStages[directStages.Count-1].SpecialFfmpegReason=specialReason;
                 var applyGrainStage=Stage(grav1synth, tempRoot, apply, duration, preStages + 2, totalStages, "AV1 Film Grain metadata");
                 if(directTableScale)Av1GrainStrengthCore.AttachTableScale(applyGrainStage,apply,Get(state,"FG_AV1_GRAIN_TABLE"),grainIvf+".scaled.tbl",grainPercent,request.TemporaryFiles);
                 if(directPresetScale)Av1GrainStrengthCore.AttachPresetScale(applyGrainStage,apply,grainIvf+".preset-scaled.tbl",grainPercent,request.TemporaryFiles);
@@ -714,13 +724,15 @@ namespace FilmGrainStudioPreview
             else
             {
                 string grainStage = !grainEnabled ? "AV1 Main10 encode / 颗粒：关闭" : fgsimGrain ? "AV1 FGSIM pixel-grain encode" : plateGrain ? "AV1 Grain Plate Vulkan -> CUDA encode" : "AV1 Digital Grain pixel-grain encode";
-                directStages.Add(Stage(ffmpeg, encodeWorkingDirectory, encode, duration, preStages + 1, totalStages, grainStage+(av1S4GpuBorder?" / S4 Vulkan -> CUDA GPU film border":"")));
+                directStages.Add(Stage(encodeTool, encodeWorkingDirectory, encode, duration, preStages + 1, totalStages, grainStage+(av1S4GpuBorder?" / S4 Vulkan -> CUDA GPU film border":"")));
+                directStages[directStages.Count-1].SpecialFfmpegReason=specialReason;
                 directStages.Add(Stage(ffmpeg, tempRoot, remux, duration, preStages + 2, totalStages, "AV1 container remux"));
             }
             
             if(directOutput) {
                 var direct=Av1RouteOptimizationCore.DirectContainer(encode,output,state,info,container=="MKV");
-                var stage=Stage(ffmpeg,encodeWorkingDirectory,direct,duration,1,1,"AV1 direct container / no IVF");
+                var stage=Stage(encodeTool,encodeWorkingDirectory,direct,duration,1,1,"AV1 direct container / no IVF");
+                stage.SpecialFfmpegReason=specialReason;
                 SharedOrdinaryTimelineCore.Attach(stage,ffprobe,input);
                 directStages.Clear();directStages.Add(stage);
                 request.PixelGrainEncodeArguments=direct;

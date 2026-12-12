@@ -593,12 +593,9 @@ namespace FilmGrainStudioPreview
                         FilmBorderFramingCore.Neutral(filmBorder.FocusX,filmBorder.FocusY,filmBorder.Zoom);
                     FilmBorderEncodingCore.ConfigureGpuGeometry(filmBorder, frame, s4PlateGeometry, cropAfterGrain);
                 }
-                // The independent R3M8P4 Vulkan->CUDA pass used this FFmpeg binary.
-                // Do not silently switch back to a different FFmpeg build for the GPU experiment.
-                string s4GpuFfmpeg = s4GpuBorder ? (Environment.GetEnvironmentVariable("FGS_S4_GPU_FFMPEG") ?? "").Trim().Trim('"') : "";
-                if (s4GpuBorder && s4GpuFfmpeg.Length == 0) s4GpuFfmpeg = ffmpeg;
-                if (s4GpuBorder && (s4GpuFfmpeg.Length == 0 || !File.Exists(s4GpuFfmpeg)))
-                { reason = "S4 GPU route requires FGS_S4_GPU_FFMPEG pointing to the verified FFmpeg build: " + s4GpuFfmpeg; return false; }
+                // Explicit S4 development override only; production shares the special setting.
+                string s4Override = s4GpuBorder ? (Environment.GetEnvironmentVariable("FGS_S4_GPU_FFMPEG") ?? "").Trim().Trim('"') : "";
+                if(RifeFilteredCore.Planning(state))s4Override=Get(state,"FG_RIFE_FFMPEG");
 
                 // Ordinary BT.601 subtitles use the same completed-picture libass boundary as Expand.
                 bool r16cOrdinarySubtitle=filmBorder==null&&FilmBorderEncodingCore.OrdinarySourceGpu601SubtitleEligible(info,caps,state,frame,resize)&&
@@ -1095,8 +1092,9 @@ namespace FilmGrainStudioPreview
                     }
                     if(g04cGpu||g04cDefaultColor||(g05dDirect&&g05dLut&&(g05dDefaults.Length>0||G04cLutCore.RangeCode(g05dMedia)=="pc")))
                         hevcArgs.InsertRange(hevcArgs.Count-1,G04cLutCore.OutputColorArgs(g05dDirect&&g05dLut?g05dMedia:lutMedia));
-                    // Only patched FFmpeg builds accept the host-copy workaround; keep old binaries unchanged.
-                    if (s4GpuBorder && (r27AiPlateExpand||g05dExpand||SupportsHostImageCopyOption(s4GpuFfmpeg)))
+                    // FGS special build: GPU border uses the host-copy workaround.
+                    // Keep the existing graph/time-base guards until upstream equivalence is verified.
+                    if (s4GpuBorder)
                     {
                         int device = hevcArgs.IndexOf("-init_hw_device");
                         if (device < 0 || device + 1 >= hevcArgs.Count)
@@ -1114,7 +1112,15 @@ namespace FilmGrainStudioPreview
 
                         string mainStageText = h264?"H.264 NVENC final encode":"HEVC final encode";
 
-                        BridgeExecutionStage mainStage = MakeStage(s4GpuBorder ? s4GpuFfmpeg : ffmpeg, workingDirectory, hevcArgs, durationSeconds, (needsHdrWorkfile || needsFieldWorkfile ? 2 : 1), totalStages, mainStageText);
+                        string specialReason=FgsConfig.SpecialGraphReason(hevcArgs,g06cDirect||g02cRoute!=G02cFrucPlateCore.Standard,s4GpuBorder);
+                        string encodeTool=FgsConfig.SelectGraphFfmpeg(appRoot,state,ffmpeg,specialReason,s4Override);
+                        if(specialReason.Length>0){
+                            NvencRateControlCore.RequireSupport(encodeTool,state);
+                            if(fruc&&!SharedFrucCore.TryPreflight(encodeTool,Get(state,"FG_FRUC_PERF").ToLowerInvariant(),Get(state,"FG_FRUC_GRID").ToLowerInvariant(),out reason))return false;
+                            if(fruc&&hdrPreserve&&!SharedFrucCore.TryPreflight10(encodeTool,Get(state,"FG_FRUC_PERF").ToLowerInvariant(),Get(state,"FG_FRUC_GRID").ToLowerInvariant(),out reason))return false;
+                        }
+                        BridgeExecutionStage mainStage = MakeStage(encodeTool, workingDirectory, hevcArgs, durationSeconds, (needsHdrWorkfile || needsFieldWorkfile ? 2 : 1), totalStages, mainStageText);
+                        mainStage.SpecialFfmpegReason=specialReason;
                         mainStage.FrucPlateDirectRoute=g02cRoute;
                         if(g05dDirect)mainStage.StageText+=" / G05d Digital Grain GPU -> CUDA";
                         if (s4GpuBorder) mainStage.StageText += (fgb02 ? " / FGB-02 interpolation then " : " / ") + (expand?"S4 Expand Canvas Vulkan-overlay-CUDA":"S4 Vulkan-libplacebo-CUDA GPU film border") + (r17S4SourceDecode && HardwareDecodeCore.ProducerBackend(input,state).Length>0?" / source hardware decode -> software frames":" / software decode");
@@ -3609,6 +3615,7 @@ namespace FilmGrainStudioPreview
                 plan["FG_SVP_INTERPOLATE"]="0";plan["FG_INTERPOLATION_ENGINE"]="";plan["FG_FPS_MODE"]="SOURCE";plan["FG_DEINTERLACE"]="OFF";
                 plan["FG_GPU_DECODE"]="0";plan.Remove("FG_HWD_PLAN");plan.Remove("FG_HWD_BACKEND");plan.Remove("FG_HWD_SOURCE");
                 plan[PlanKey]="_RIFE"+dst.Label+"p"+(info.IsInterlaced?"_DI_"+Get(s,"FG_DEINT_METHOD"):"")+(hdrSdr?"_SDR_"+HdrToneSettings.DisplayName(HdrToneSettings.Normalize(Get(s,"FG_TONEMAP_ALGO"))):"");
+                plan["FG_RIFE_FFMPEG"]=ff; // All special tail preparation uses the same candidate as the final RIFE graph.
                 if(workshop)plan["FG_AV1_GRAIN_STRENGTH"]="100";
                 bool ok=av1?NativeAv1Core.TryPrepare(root,input,view,plan,caps,out tail,out reason):NativeHevcCore.TryPrepare(root,input,view,plan,caps,out tail,out reason);
                 if(!ok)return false;
@@ -3632,7 +3639,7 @@ namespace FilmGrainStudioPreview
                 req.Environment["AFG_BACKEND"]="TensorRT";req.Environment["AFG_MODEL"]="rife-v4.6";req.Environment["AFG_MODELS"]=models;req.Environment["AFG_TRT"]=trt;
                 req.Environment["AFG_FLOW_W"]="832";req.Environment["AFG_FLOW_H"]="448";req.Environment["AFG_CUT"]="1";
                 req.Environment["AFG_STARTUP_PROBE"]="0";req.Environment["AFG_GPU_IPC_PIPE"]="";req.Environment["AFG_OUTPUT_MODE"]="GpuIpc";
-                enc.ToolPath=ff;req.SkipPreviewSpool=true;
+                enc.ToolPath=ff;enc.SpecialFfmpegReason="RIFE GPU bridge / HDR static metadata"+(string.IsNullOrEmpty(enc.SpecialFfmpegReason)?"":"; "+enc.SpecialFfmpegReason);req.SkipPreviewSpool=true;
                 RifeHdrMetadata hdr=null;
                 if(info.IsHdr&&!hdrSdr)
                 {

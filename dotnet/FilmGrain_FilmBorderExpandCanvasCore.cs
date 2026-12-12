@@ -366,7 +366,7 @@ namespace FilmGrainStudioPreview
         private static string GpuGraphSignal(FilmBorderExpandGeometry g,int sarNum,int sarDen,string transfer,string primaries,string matrix,bool fullRange,string moveX,string moveY,bool cuda)
         {
             string w=N(g.CanvasWidth),h=N(g.CanvasHeight);
-            // overlay_vulkan in the current Stable build copies framesync PTS
+            // FGS special FFmpeg carries the overlay timebase patch. Preserve the old\n            // graph guard for compatible builds: unpatched overlay_vulkan copies framesync PTS
             // without rescaling to the output link time base. Align both inputs
             // to AVTB before framesync; this does not force a CFR or change N.
             // T600 R9D2: 720/720 PTS match, 418/471 MiB static/dynamic NVENC.

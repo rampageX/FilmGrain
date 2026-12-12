@@ -111,6 +111,7 @@ namespace FilmGrainStudioPreview
 
     internal sealed class BridgeExecutionStage
     {
+        internal string SpecialFfmpegReason { get; set; }
         internal bool RejectMatroskaTimestampJump { get; set; }
         public Func<string> BeforeRunPreparation { get; set; }
         internal Action PreparedObserver { get; set; }
@@ -386,6 +387,8 @@ namespace FilmGrainStudioPreview
                     {
                         if (cancelRequested) break;
                         request.ValidateSource();
+                        if(!string.IsNullOrWhiteSpace(stage.SpecialFfmpegReason))
+                            RaiseLog(BridgeLogStream.System,"[FFmpeg] Channel: Special / Path: "+stage.ToolPath+" / Reason: "+stage.SpecialFfmpegReason);
                         if (stage.PrepareWithCancellation != null)
                         {
                             RaiseLog(BridgeLogStream.System, stage.PrepareWithCancellation(delegate { return cancelRequested; }));

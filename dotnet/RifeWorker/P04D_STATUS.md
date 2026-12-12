@@ -26,3 +26,7 @@ Windows compile and non-GPU shader/clock/graph contracts do not establish physic
 ## E/F FFmpeg channel policy (2026-12-12)
 
 Stable must use unpatched official FFmpeg and ordinary SVT-AV1. Master/Nightly must combine the host-image-copy and overlay-vulkan-timebase patches, RIFE GPU bridge/HDR static filter patch and SVT-AV1-HDR. Filtered RIFE now resolves the captured existing special FFmpeg setting, checks required filters, logs the selected executable, and retains only the explicit development override. The native direct RIFE route remains on the ordinary executable. Existing SVT selection uses the same path resolver. The legacy Vulkan interop/overlay routes and capability probes still require migration before switching the published Stable build. GUI/CLI, preview, runtime packaging and real GPU acceptance remain open.
+
+### E: GPU route migration
+
+Selected special FFmpeg now owns the P010/Vulkan/CUDA capability probe (both executable stamps invalidate the cached profile) and the HEVC/H264/AV1 encode stages using the host-copy option, GPU border/overlay or planned late HDR/FRUC direct graph rewrite. Existing ordinary stages and remux remain on main. Special stage path/reason is logged before preparation. RIFE tail shares its exact candidate. Physical GPU confirmation is pending; do not remove existing timestamp guards or declare F complete.

@@ -74,6 +74,10 @@ public static class RifeP04BAudit
         bool missing=false;
         try{Call("FgsConfig","ResolveSpecialFfmpeg",main,"0","");}catch(TargetInvocationException ex){missing=ex.InnerException is InvalidDataException;}
         Must(missing,"empty special selection never falls back to Stable");
+        Must((string)Call("FgsConfig","SpecialGraphReason",new List<string>{"-c:v","hevc_nvenc"},false,false)=="","ordinary graph remains Stable");
+        Must(((string)Call("FgsConfig","SpecialGraphReason",new List<string>{"-init_hw_device","vulkan=vk:0,disable_host_image_copy=1"},false,false)).Contains("disable_host_image_copy"),"direct interop uses special");
+        Must(((string)Call("FgsConfig","SpecialGraphReason",new List<string>{"-filter_complex","[a][b]overlay_vulkan=x=0:y=0[vout]"},false,false)).Contains("overlay_vulkan"),"overlay clock patch route");
+        Must(((string)Call("FgsConfig","SpecialGraphReason",new List<string>(),true,false)).Contains("disable_host_image_copy"),"late HDR/FRUC graph uses special before preparation");
         var state=State();object media=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
         Set(media,"HasVideo",true);Set(media,"Width",1920);Set(media,"Height",1080);Set(media,"VideoCodec","h264");
         Set(media,"FieldOrder","progressive");Set(media,"PixelFormat","yuv420p");Set(media,"AvgFrameRate","24/1");

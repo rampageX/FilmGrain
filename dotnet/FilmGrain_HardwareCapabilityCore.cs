@@ -162,11 +162,11 @@ namespace FilmGrainStudioPreview
         }
         // Change only when native probe semantics/required capabilities change, not on product releases.
         // A successful cache write acknowledges the contract; ordinary EXE replacement is irrelevant.
-        internal const string NativeProbeContract = "native-probe-contract-v4-p010-cuda-hevc-640x360";
+        internal const string NativeProbeContract = "native-probe-contract-v5-special-p010-cuda-hevc-640x360";
         private static string NativeBaseKey(HardwareCapabilityRequest r)
         {
             return "full-version-v1|vulkan-selected-gpu-v1|no-x264-startup-probes-v1|" +
-                ToolBundleStamp(r.FfmpegPath) + "|" + ToolStamp(r.Grav1synthPath) + "|" + NativeProbeContract;
+                ToolBundleStamp(r.FfmpegPath) + "|" + ToolBundleStamp(r.SpecialFfmpegPath) + "|" + ToolStamp(r.Grav1synthPath) + "|" + NativeProbeContract;
         }
         internal static string ConfigurationKey(HardwareCapabilityRequest r)
         { return NativeBaseKey(r) + "|FRUC|" + FrucKey(r); }
@@ -1133,8 +1133,12 @@ namespace FilmGrainStudioPreview
                 "-f","lavfi","-i","color=c=black:s=128x128:r=30","-f","lavfi","-i","color=c=gray:s=128x128:r=30",
                 "-filter_complex","[0:v]format=p010le,hwupload[a];[1:v]format=p010le,hwupload[b];[a][b]blend_vulkan=all_mode=overlay:all_opacity=0.5,hwdownload,format=p010le",
                 "-frames:v","1","-f","null",NullOutput});
-            bool p010CudaHevc=(bool)hevc["available"]&&vulkan&&FF(BuildP010CudaHevcProbe());
-            trace.Append("\r\n[Vulkan P010 -> CUDA HEVC] ").Append(p010CudaHevc?"PASS":"UNAVAILABLE");
+            // The FGS-specific Vulkan/CUDA probe must use the selected special build.
+            // Main FFmpeg continues to own ordinary codec and Vulkan probes.
+            string special=request.SpecialFfmpegPath;
+            bool p010CudaHevc=(bool)hevc["available"]&&vulkan&&!string.IsNullOrWhiteSpace(special)&&File.Exists(special)&&
+                Run(special,BuildP010CudaHevcProbe()).Success;
+            trace.Append("\r\n[Vulkan P010 -> CUDA HEVC / Special FFmpeg] ").Append(p010CudaHevc?"PASS":"UNAVAILABLE").Append(" path=").Append(special);
             bool nvdec=false;string file=Path.Combine(Path.GetTempPath(),"FilmGrain_NVDEC_NET_"+Guid.NewGuid().ToString("N")+".mp4");
             try{if((bool)h264["available"]){var args=EncoderBase("h264_nvenc");args.AddRange(new string[]{"-movflags","+faststart","-y",file});
                 if(FF(args))nvdec=FF(new string[]{"-hide_banner","-loglevel","error","-hwaccel","cuda","-hwaccel_device","0","-i",file,"-map","0:v:0","-frames:v","1","-f","null",NullOutput});}}
@@ -1147,7 +1151,7 @@ namespace FilmGrainStudioPreview
         }
         internal static string ProfileSignature(HardwareCapabilityRequest request,string version,string gpuIdentity,string gravVersion)
         {
-            var signature=new StringBuilder("schema=10|Native.NET.Q7H4NV|gpu=0|cuda=0|vulkan-selected-gpu-v1|no-x264-startup-probes-v1|").Append(HardwareCapabilityCore.ToolBundleStamp(request.FfmpegPath)).Append('|').Append(version)
+            var signature=new StringBuilder("schema=10|Native.NET.Q7H4NV|gpu=0|cuda=0|vulkan-selected-gpu-v1|no-x264-startup-probes-v1|").Append(HardwareCapabilityCore.ToolBundleStamp(request.FfmpegPath)).Append('|').Append(HardwareCapabilityCore.ToolBundleStamp(request.SpecialFfmpegPath)).Append('|').Append(version)
                 .Append('|').Append(gpuIdentity).Append('|').Append(Tag(request.Grav1synthPath)).Append('|').Append(gravVersion).Append('|').Append(HardwareCapabilityCore.NativeProbeContract);
             foreach(string rel in new string[]{".venv/Scripts/vspipe.exe","Plugins/svpflow1_vs.dll","Plugins/svpflow2_vs.dll","Check_OpenSVPFlow.vpy",".venv/pyvenv.cfg","_UserConfig/vapoursynth/vapoursynth.toml"})signature.Append('|').Append(Tag(Path.Combine(request.AppRoot,"_OpenSVPFlow",rel)));
             return Hash(signature.ToString());

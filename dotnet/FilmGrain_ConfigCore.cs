@@ -327,6 +327,40 @@ defaults["CPU_X265_CQ_AUTO"] = "false";
             return Path.GetFullPath(path);
         }
 
+        // Shared graph dispatch: only patched features select the configured special build.
+        // Development RIFE/S4 overrides remain explicit; ordinary routes do not consult them.
+        internal static string SpecialGraphReason(IList<string> args, bool plannedInterop, bool gpuBorder)
+        {
+            bool host=plannedInterop||gpuBorder, overlay=false;
+            for(int i=0;args!=null&&i+1<args.Count;i++)
+            {
+                if(args[i]=="-init_hw_device"&&args[i+1].Contains("disable_host_image_copy=1"))host=true;
+                if((args[i]=="-filter_complex"||args[i]=="-vf"||args[i]=="-filter:v")&&args[i+1].Contains("overlay_vulkan="))overlay=true;
+            }
+            return (host?"Vulkan/CUDA interop (disable_host_image_copy)": "")+
+                (overlay?(host?"; ":"")+"overlay_vulkan timestamp fix":"");
+        }
+
+        internal static string SelectGraphFfmpeg(string root,IDictionary<string,string> state,string main,string requirement,string developmentOverride="")
+        {
+            if(requirement.Length==0)return main;
+            string useMain,selected;
+            if(!state.TryGetValue("FG_FRUC_USE_MAIN_FFMPEG",out useMain)||string.IsNullOrEmpty(useMain))
+            {
+                var cfg=new FgsConfig(root,null);cfg.Load();
+                useMain=cfg.FrucUsesMainFfmpeg()?"1":"0";selected=cfg.Get("FRUC_FFMPEG_PATH");
+            }
+            else state.TryGetValue("FG_FRUC_FFMPEG_PATH",out selected);
+            string path=string.IsNullOrWhiteSpace(developmentOverride)?ResolveSpecialFfmpeg(main,useMain,selected):Path.GetFullPath(developmentOverride);
+            if(!File.Exists(path))throw new FileNotFoundException("Special FFmpeg required: "+requirement,path);
+            if(!File.Exists(Path.Combine(Path.GetDirectoryName(path),"ffprobe.exe")))
+                throw new FileNotFoundException("Special FFmpeg requires its matching ffprobe.exe: "+path);
+            // Device initialization tests the actual option; do not identify support by version name.
+            if(requirement.Contains("disable_host_image_copy")&&!NativeHevcCore.SupportsHostImageCopyOption(path))
+                throw new InvalidOperationException("Special FFmpeg lacks working Vulkan/CUDA host-copy option: "+path);
+            return path;
+        }
+
         public string GetDefault(string key)
         {
             string value;
