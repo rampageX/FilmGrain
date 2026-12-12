@@ -272,6 +272,7 @@ public static class RifeP04BAudit
             object[] args={work,fake,media,state,caps,false,null,""};
             Must(!(bool)Call("NativeExecutionPreparationCore","TryPrepare",args)&&args[6]==null&&((string)args[7]).Contains("GpuInput"),"shared entry bypass/fallback");
         }finally{Directory.Delete(work,true);}
+        MatrixContract(root);
         Log("PASS P04-B admission, shared entry, MKV/MP4 mapping and residency metrics contracts");
     }
     static void WriteIvf(string path,long[] pts)
@@ -331,4 +332,206 @@ public static class RifeP04BAudit
         Must(!(bool)Call("NativeExecutionPreparationCore","TryPrepare",args)&&args[6]==null&&((string)args[7]).Contains("already exists"),"Output collision guard");
         Log("PASS P04-B shared production route and output collision");return output;
     }
+    // F-stage adapter: all actual processing goes through the production
+    // preparation/queue/execution cores. No alternate encoder or forced caps.
+    static Dictionary<string,string> MatrixState(string mode,string root,string caseRoot,string special,string worker,string trt,IDictionary<string,string> settings)
+    {
+        object snapshot=New("BridgeEnvironmentSnapshot");
+        Set(snapshot,"Mode",mode);Set(snapshot,"Av1",mode=="AV1");
+        Set(snapshot,"Speed","STANDARD");Set(snapshot,"Container","MKV");
+        Set(snapshot,"BitrateMode","MANUAL");Set(snapshot,"Bitrate",12000L);
+        Set(snapshot,"NvencRateControl","CQ");Set(snapshot,"NvencCq","22");
+        Set(snapshot,"HevcSpatialAq","8");Set(snapshot,"AudioMode","COPY");
+        Set(snapshot,"FpsMode","SOURCE");Set(snapshot,"HdrPolicy","PRESERVE");
+        Set(snapshot,"Deinterlace","OFF");Set(snapshot,"DeintMethod","BWDIF_CUDA");
+        Set(snapshot,"TonemapAlgo","hable");Set(snapshot,"GrainEnabled",false);
+        Set(snapshot,"ColorContrast",1.0);Set(snapshot,"ColorSaturation",1.0);Set(snapshot,"ColorGamma",1.0);
+        Set(snapshot,"TempMode","CUSTOM");Set(snapshot,"TempCustomDir",Path.Combine(caseRoot,"Temp"));
+        Set(snapshot,"OutputMode","CUSTOM");Set(snapshot,"OutputCustomDir",Path.Combine(caseRoot,"Output"));
+        Set(snapshot,"FrucUseMainFfmpeg",false);Set(snapshot,"FrucFfmpegPath",special);
+        var state=new Dictionary<string,string>((IDictionary<string,string>)Call("BridgeEnvironmentCore","Build",snapshot),StringComparer.OrdinalIgnoreCase);
+        state["FG_KEEP_FAILED"]="0";state["FG_ENCODE_PREVIEW"]="0";
+        state["FG_RIFE_WORKER_DIR"]=worker;state["FG_RIFE_TRT_DIR"]=trt;
+        state["FG_LUT_PROCESSING_MODE"]="GPU";
+        foreach(var kv in settings)state[kv.Key]=kv.Value;
+        return state;
+    }
+    static object MatrixMedia(string input,string ffprobe)
+    {
+        using(var p=(IDisposable)New("MediaProbeCore")){
+            var result=Wait(p,new object[]{input,ffprobe},90);
+            object m=Read(result,"Info");
+            Must(m!=null&&(bool)Read(m,"HasVideo"),"Source probe failed: "+Read(result,"FailureMessage"));
+            return m;
+        }
+    }
+    static void MatrixTable(object media,Dictionary<string,string> state,string table,string dir)
+    {
+        object original=Call("WorkshopCore","Read",table);
+        var events=(System.Collections.IList)Read(original,"Events");
+        ulong start=0,end=0;
+        foreach(object e in events)if((bool)Read(e,"Enabled")){start=(ulong)Read(e,"Start");end=(ulong)Read(e,"End");break;}
+        Must(end>start,"Imported table has no active grain interval");
+        ulong limit=(ulong)Read(events[events.Count-1],"End");
+        end=Math.Min(limit,start+20000000UL);
+        double seconds=double.Parse((string)Read(media,"Duration"),CultureInfo.InvariantCulture);
+        ulong duration=checked((ulong)Math.Ceiling((seconds+1.0)*10000000.0));
+        Must(duration>0&&end>start,"Invalid Workshop loop range");
+        string loop=Path.Combine(dir,"LoopUnscaled.tbl"),bound=Path.Combine(dir,"Loop.fgsw.tbl");
+        Call("WorkshopCore","SaveCreative",original,loop,1,start,end,duration,0UL,100,CancellationToken.None);
+        object resource=Call("WorkshopCore","Read",loop);
+        Call("WorkshopTaskTable","Create",bound,"style-loop",resource,Read(media,"Identity"),null,CancellationToken.None);
+        state["FG_GRAIN_ENABLED"]="1";state["FG_GRAIN_ENGINE"]="NATIVE";
+        state["FG_AV1_GRAIN_MODE"]="TABLE";state["FG_AV1_GRAIN_TABLE"]=bound;state["FG_AV1_GRAIN_STRENGTH"]="65";
+        Log("WORKSHOP_LOOP="+start+"/"+end+" target_ticks="+duration+" strength=65; donor_sha256="+Call("WorkshopCore","Hash",table));
+    }
+    static object MatrixPrepare(string root,string input,object media,Dictionary<string,string> state,object caps,string reject)
+    {
+        object[] a={root,input,media,state,caps,false,null,""};
+        bool ok=(bool)Call("NativeExecutionPreparationCore","TryPrepare",a);
+        if(reject.Length>0){
+            if(ok&&a[6]!=null)Call("BridgeExecutionCore","CleanupTemporaryFiles",Read(a[6],"ExecutionRequest"));
+            Must(!ok&&a[6]==null&&((string)a[7]).IndexOf(reject,StringComparison.OrdinalIgnoreCase)>=0,
+                "Expected rejection '"+reject+"', actual: "+a[7]);
+            Log("EXPECTED_REJECTION="+a[7]);return null;
+        }
+        Must(ok&&a[6]!=null,"Production preparation: "+a[7]);
+        object request=Read(a[6],"ExecutionRequest");
+        Log(Convert.ToString(Read(request,"ExecutionNotice")));
+        var env=(IDictionary<string,string>)Read(request,"Environment");
+        string work;if(env!=null&&env.TryGetValue("AFG_OUTPUT",out work))Must(!Directory.Exists(work),"RIFE work created during planning");
+        var outputs=(IList<string>)Read(request,"OutputFiles");
+        if(outputs!=null)foreach(string output in outputs)Log("PLANNED_OUTPUT="+output);
+        return request;
+    }
+    static object MatrixExecute(IList<object> requests,int cancelMs,bool queue)
+    {
+        using(var core=(IDisposable)New(queue?"BridgeTaskCoordinator":"BridgeExecutionCore"))
+        using(var done=new ManualResetEvent(false)){
+            var e=core.GetType().GetEvent("LogLine",I);
+            var h=Handler(e,delegate(object v){Log(Convert.ToString(Read(v,"Line")));});e.AddEventHandler(core,h);
+            var complete=core.GetType().GetEvent("Completed",I);object result=null;
+            var ch=Handler(complete,delegate(object v){result=Read(v,"Result");done.Set();});complete.AddEventHandler(core,ch);
+            try{
+                if(queue){
+                    var tasks=(System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(T("BridgeTaskRequest")));
+                    foreach(object request in requests){
+                        object task=New("BridgeTaskRequest");Set(task,"ExecutionRequest",request);Set(task,"NativeBackend",true);
+                        tasks.Add(task);
+                    }
+                    Set(core,"SkipFailedFiles",false);Invoke(core,"StartQueue",new object[]{tasks});
+                }else{Must(requests.Count==1,"Single request required");Invoke(core,"Start",new[]{requests[0]});}
+                if(cancelMs>0){
+                    Must(!done.WaitOne(cancelMs),"Job ended before the cancellation test");
+                    Invoke(core,"Cancel",new object[0]);
+                }
+                if(!done.WaitOne(TimeSpan.FromHours(2))){
+                    Invoke(core,"Cancel",new object[0]);done.WaitOne(TimeSpan.FromSeconds(30));
+                    throw new TimeoutException("Production task exceeded the test watchdog");
+                }
+                Must(result!=null,"Missing execution result");
+                Log("RESULT exit="+Read(result,"ExitCode")+" cancelled="+Read(result,"Cancelled")+" elapsed="+Read(result,"TotalElapsed"));
+                if(cancelMs>0)Must((bool)Read(result,"Cancelled"),"Cancellation not observed");
+                else Must((int)Read(result,"ExitCode")==0&&!(bool)Read(result,"Cancelled")&&Read(result,"Exception")==null,
+                    "Production execution: "+Read(result,"Exception"));
+                return result;
+            }finally{e.RemoveEventHandler(core,h);complete.RemoveEventHandler(core,ch);}
+        }
+    }
+    static void MatrixClean(string dir)
+    {
+        foreach(string p in Directory.GetDirectories(dir,"*",SearchOption.AllDirectories)){
+            string n=Path.GetFileName(p);
+            Must(!n.StartsWith("__FGS_RIFE_WORK_",StringComparison.OrdinalIgnoreCase)&&
+                !n.StartsWith("__FGPREVIEW_",StringComparison.OrdinalIgnoreCase),"Owned work remains: "+p);
+        }
+    }
+    static string[] MatrixOutputs(string dir)
+    {
+        string output=Path.Combine(dir,"Output");
+        if(!Directory.Exists(output))return new string[0];
+        var result=new List<string>();
+        foreach(string p in Directory.GetFiles(output,"*",SearchOption.AllDirectories)){
+            string ext=Path.GetExtension(p).ToLowerInvariant();
+            if(ext==".mkv"||ext==".mp4")result.Add(p);
+        }
+        return result.ToArray();
+    }
+    public static string[] RunF(string exe,string root,string dir,string[] inputs,string stable,string special,string worker,string trt,string grav,
+        string mode,Dictionary<string,string> settings,string table,string reject,int cancelMs,bool queue)
+    {
+        asm=Assembly.LoadFrom(exe);root=Path.GetFullPath(root);dir=Path.GetFullPath(dir);
+        Must(!Directory.Exists(dir),"Use a new case directory");Directory.CreateDirectory(dir);logPath=Path.Combine(dir,"Task.log");
+        string probe=Path.Combine(Path.GetDirectoryName(stable),"ffprobe.exe");
+        Must(inputs.Length>0&&(!queue||inputs.Length==2),"Invalid matrix inputs");
+        object hw=New("HardwareCapabilityRequest");
+        Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",stable);Set(hw,"FrucFfmpegPath",special);Set(hw,"SpecialFfmpegPath",special);
+        Set(hw,"Grav1synthPath",grav);Set(hw,"FrucPerf","medium");Set(hw,"FrucGrid","auto");Set(hw,"NvencQueryPath",exe);Set(hw,"ForceDetection",false);
+        object caps;
+        using(var detector=(IDisposable)New("HardwareCapabilityCore")){
+            caps=Read(Wait(detector,new[]{hw},300),"Snapshot");
+            Log(Convert.ToString(Read(caps,"Diagnostics")));Must((bool)Read(caps,"Ready"),"Hardware probe not ready: "+Read(caps,"Error"));
+        }
+        foreach(string key in new[]{"GpuName","DriverVersion","CacheState","HevcAvailable","H264Available","Av1Available","Av1UhqAvailable","VulkanP010CudaHevcAvailable","FrucAvailable","FrucReason","SvtHdrAvailable","SvtHdrReason"})Log("CAP "+key+"="+Read(caps,key));
+        var states=new List<Dictionary<string,string>>();var media=new List<object>();
+        for(int i=0;i<inputs.Length;i++){
+            var m=MatrixMedia(inputs[i],probe);media.Add(m);
+            var st=MatrixState(mode,root,dir,special,worker,trt,settings);
+            if(queue)st["FG_OUTPUT_CUSTOM_DIR"]=Path.Combine(dir,"Output","Item"+(i+1));
+            if(st["FG_SVP_INTERPOLATE"]=="1"&&st["FG_INTERPOLATION_ENGINE"]=="RIFE"&&st["FG_INTERPOLATION_TARGET_FPS"]=="AUTO_TEST"){
+                object[] rate={m,"60000/1001",null,""};
+                string target="60000/1001";
+                if(!(bool)Call("RifeHevcCore","TryTargetRate",rate)){rate=new object[]{m,"120",null,""};target="120";}
+                Must((bool)Call("RifeHevcCore","TryTargetRate",rate),"No supported target rate for this test input: "+rate[3]);
+                st["FG_INTERPOLATION_TARGET_FPS"]=target;
+            }
+            if(table.Length>0){Must(inputs.Length==1,"Bound table needs one input");MatrixTable(m,st,table,dir);}
+            foreach(var kv in st)Log("STATE "+i+" "+kv.Key+"="+kv.Value);
+            states.Add(st);
+        }
+        var requests=new List<object>();
+        try{
+            for(int i=0;i<inputs.Length;i++){
+                var req=MatrixPrepare(root,inputs[i],media[i],states[i],caps,reject);
+                if(req!=null)requests.Add(req);
+            }
+            if(reject.Length>0){Must(requests.Count==0,"Negative test prepared a job");MatrixClean(dir);return new string[0];}
+            MatrixExecute(requests,cancelMs,queue);
+            MatrixClean(dir);
+            if(cancelMs>0){
+                Must(MatrixOutputs(dir).Length==0,"Cancelled queue committed an output");
+                requests.Clear();
+                for(int i=0;i<inputs.Length;i++)requests.Add(MatrixPrepare(root,inputs[i],media[i],states[i],caps,""));
+                Log("RETRY_AFTER_CANCELLATION");
+                MatrixExecute(requests,0,queue);MatrixClean(dir);
+            }
+            string[] outputs=MatrixOutputs(dir);
+            Must(outputs.Length==inputs.Length,"Expected "+inputs.Length+" committed output(s), found "+outputs.Length);
+            foreach(string output in outputs)Must(new FileInfo(output).Length>0,"Empty output: "+output);
+            if(!queue&&settings.ContainsKey("FG_SVP_INTERPOLATE")&&settings["FG_SVP_INTERPOLATE"]=="1"&&
+                settings.ContainsKey("FG_INTERPOLATION_ENGINE")&&settings["FG_INTERPOLATION_ENGINE"]=="RIFE"&&
+                states[0]["FG_ENCODE_PREVIEW"]!="1"&&!(bool)Call("RifeFilteredCore","Required",media[0],states[0])){
+                MatrixPrepare(root,inputs[0],media[0],states[0],caps,"already exists");
+                Log("OUTPUT_COLLISION_PROTECTED");
+            }
+            return outputs;
+        }finally{
+            foreach(object req in requests)Call("BridgeExecutionCore","CleanupTemporaryFiles",req);
+        }
+    }
+    static void MatrixContract(string root)
+    {
+        var settings=new Dictionary<string,string>{{"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","RIFE"},{"FG_INTERPOLATION_TARGET_FPS","60000/1001"}};
+        var st=MatrixState("AV1",root,root,Path.Combine(root,"Master","ffmpeg.exe"),Path.Combine(root,"Worker"),Path.Combine(root,"TRT"),settings);
+        Must(st["FG_MODE"]=="AV1"&&st["FG_GRAIN_ENABLED"]=="0"&&st["FG_FRUC_USE_MAIN_FFMPEG"]=="0"&&
+            st["FG_TEMP_MODE"]=="CUSTOM"&&st["FG_OUTPUT_MODE"]=="CUSTOM"&&st["FG_INTERPOLATION_ENGINE"]=="RIFE","F matrix snapshot contract");
+        object m=New("MediaProbeInfo"),caps=New("HardwareCapabilitySnapshot");
+        Set(m,"HasVideo",true);Set(m,"Width",1920);Set(m,"Height",1080);Set(m,"PixelFormat","yuv444p");
+        Set(m,"FieldOrder","progressive");Set(m,"AvgFrameRate","24/1");Set(m,"VideoCodec","hevc");
+        Set(caps,"Ready",true);Set(caps,"Av1Available",true);
+        Must(((string)Call("RifeHevcCore","Admission",m,st,caps,false)).Contains("4:2:0"),"F10 unsupported source format guard");
+        Must(T("BridgeTaskCoordinator").GetMethod("StartQueue",I)!=null,"F06 production queue boundary");
+        Log("PASS F-stage snapshot/negative/queue contracts; GPU NOT_RUN");
+    }
+
 }
