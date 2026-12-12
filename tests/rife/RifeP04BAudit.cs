@@ -161,6 +161,14 @@ public static class RifeP04BAudit
             trace+="[trace_headers @ 0]  1  "+pair.Key+"  0000 = "+pair.Value+"\n";
         var metadata=Call("RifeHdrMetadata","Read",trace,false);
         Must((string)Invoke(pq,"Config",metadata)=="9,9,16,0,1,1,8500,39850,6550,2300,35400,14600,15635,16450,10000000,50,1000,400","HEVC metadata exact native units");
+        string hevcMeta=(string)Invoke(metadata,"HevcFilterConfig");
+        Must(hevcMeta=="1/1/8500/39850/6550/2300/35400/14600/15635/16450/10000000/50/1000/400","exact HEVC graph side-data units");
+        var hdrCmd=new List<string>{"-filter_complex","[0:v]rife_gpu,libplacebo[vout]"};
+        Call("RifeFilteredCore","AttachFinalHdrMetadata",hdrCmd,metadata,false,false);
+        Must(hdrCmd[1].EndsWith(",fgs_hdr_static=values="+hevcMeta+"[vout]"),"final HDR metadata after tail");
+        var avHdrCmd=new List<string>{"-filter_complex","[0:v]rife_gpu,libplacebo[vout]"};
+        Call("RifeFilteredCore","AttachFinalHdrMetadata",avHdrCmd,metadata,true,false);
+        Must(avHdrCmd[1].EndsWith(",sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL[vout]"),"AV1 static metadata only via bitstream writer");
         string avmeta=(string)Invoke(metadata,"Av1Config");
         Must(avmeta.StartsWith("1000,400,46399,19137,")&&avmeta.EndsWith(",256000,82"),"AV1 HDR unit/order conversion: "+avmeta);
         Invoke(metadata,"Verify",trace,false);

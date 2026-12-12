@@ -3359,6 +3359,8 @@ namespace FilmGrainStudioPreview
                 string output,error;
                 if(!SharedFrucCore.Run(ff,"-hide_banner -h filter=rife_gpu",10000,out output,out error)||!output.Contains("Filter rife_gpu"))
                     throw new InvalidDataException("Configured RIFE FFmpeg lacks the independent rife_gpu filter: "+error+" / "+output);
+                if(!SharedFrucCore.Run(ff,"-hide_banner -h filter=fgs_hdr_static",10000,out output,out error)||!output.Contains("Filter fgs_hdr_static"))
+                    throw new InvalidDataException("Configured RIFE FFmpeg lacks the source-proven HDR metadata filter: "+error+" / "+output);
                 support.Add(key);
             }
         }
@@ -3538,6 +3540,20 @@ namespace FilmGrainStudioPreview
             a.InsertRange(first,new[]{"-filter_hw_device","vk","-hwaccel","cuda","-hwaccel_output_format","cuda"});
             return a;
         }
+        internal static void AttachFinalHdrMetadata(List<string> args,RifeHdrMetadata hdr,bool av1,bool hdrSdr)
+        {
+            if(hdr==null&&!hdrSdr)return;
+            int i=args.IndexOf("-filter_complex");
+            if(i<0||i+1>=args.Count)throw new InvalidDataException("RIFE final HDR graph missing.");
+            string g=args[i+1];const string output="[vout]";
+            int at=g.LastIndexOf(output,StringComparison.Ordinal);
+            if(at<0||g.IndexOf(output,StringComparison.Ordinal)!=at)throw new InvalidDataException("RIFE final HDR graph output ambiguous.");
+            // AV1 uses its exact compressed metadata writer after grain application;
+            // SDR must never retain source HDR global or per-frame side data.
+            string filter=hdr!=null&&!av1?",fgs_hdr_static=values="+hdr.HevcFilterConfig():
+                ",sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL";
+            args[i+1]=g.Insert(at,filter);
+        }
         internal static string MetricsPath(string work)
         {
             string direct=Path.Combine(work,"Metrics.txt");if(File.Exists(direct))return direct;
@@ -3607,15 +3623,6 @@ namespace FilmGrainStudioPreview
                 req.Environment["AFG_FLOW_W"]="832";req.Environment["AFG_FLOW_H"]="448";req.Environment["AFG_CUT"]="1";
                 req.Environment["AFG_STARTUP_PROBE"]="0";req.Environment["AFG_GPU_IPC_PIPE"]="";req.Environment["AFG_OUTPUT_MODE"]="GpuIpc";
                 enc.ToolPath=ff;req.SkipPreviewSpool=true;
-                var prior=enc.BeforeRunPreparation;
-                enc.BeforeRunPreparation=delegate{
-                    string notice=prior==null?"":prior();
-                    if(Directory.Exists(work)||File.Exists(req.OutputFiles[0]))throw new IOException("RIFE graph work/output collision.");
-                    Directory.CreateDirectory(work);req.RifeOwnedWorkDirectory=work;
-                    bool host;var args=SpliceGraph(HardwareDecodeCore.SplitArguments(enc.DirectArguments),input,prefix,fmt,dst.Rational,codec,out host);
-                    enc.DirectArguments=SharedFrucCore.JoinArguments(args);
-                    return notice+"\n[RIFE GPU graph] "+(cpu||host?"selected existing software filter boundary inside FFmpeg (no pixel IPC)":"GPU-resident prefix and tail")+"; "+work;
-                };
                 RifeHdrMetadata hdr=null;
                 if(info.IsHdr&&!hdrSdr)
                 {
@@ -3624,6 +3631,16 @@ namespace FilmGrainStudioPreview
                     string side,error;if(!SharedFrucCore.Run(probe,SharedFrucCore.JoinArguments(new[]{"-v","error","-select_streams","v:0","-show_entries","stream_side_data","-of","json",input}),15000,out side,out error))throw new InvalidDataException(error);
                     hdr.MergeContainer(side);
                 }
+                var prior=enc.BeforeRunPreparation;
+                enc.BeforeRunPreparation=delegate{
+                    string notice=prior==null?"":prior();
+                    if(Directory.Exists(work)||File.Exists(req.OutputFiles[0]))throw new IOException("RIFE graph work/output collision.");
+                    Directory.CreateDirectory(work);req.RifeOwnedWorkDirectory=work;
+                    bool host;var args=SpliceGraph(HardwareDecodeCore.SplitArguments(enc.DirectArguments),input,prefix,fmt,dst.Rational,codec,out host);
+                    AttachFinalHdrMetadata(args,hdr,av1,hdrSdr);
+                    enc.DirectArguments=SharedFrucCore.JoinArguments(args);
+                    return notice+"\n[RIFE GPU graph] "+(cpu||host?"selected existing software filter boundary inside FFmpeg (no pixel IPC)":"GPU-resident prefix and tail")+"; "+work;
+                };
                 if(av1)
                 {
                     var mux=req.DirectStages[req.DirectStages.Count-1];
@@ -3806,6 +3823,12 @@ namespace FilmGrainStudioPreview
             v[4]=Value(2,false).HasValue?1u:0u;v[5]=Value(0,false).HasValue?1u:0u;
             int[] map={4,5,6,7,2,3,8,9,10,11,0,1};
             for(int i=0;i<map.Length;i++)v[i+6]=checked((uint)(Value(map[i],false)??0));
+        }
+        internal string HevcFilterConfig()
+        {
+            var v=new uint[18];FillHevc(v);var values=new List<string>();
+            for(int i=4;i<v.Length;i++)values.Add(v[i].ToString(CultureInfo.InvariantCulture));
+            return string.Join("/",values.ToArray());
         }
         internal string Av1Config()
         {return string.Join(",",Array.ConvertAll(new[]{0,1,2,3,4,5,6,7,8,9,10,11},n=>Value(n,true).HasValue?Value(n,true).Value.ToString(CultureInfo.InvariantCulture):"-"));}
