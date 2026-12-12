@@ -93,7 +93,7 @@ try {
     if (-not $FrozenPrototype) {
         $productionRoot = [IO.Path]::Combine($root,'Production')
         $productionEvidence = @()
-        foreach ($relative in @('EncoderOptions.cs','SignalOptions.cs','GpuDecodeSource.cs','GpuNvencOutput.cs','VideoPrototype.cs','native\EncoderConfig.h','native\nvEncodeAPI.h','native\IvfWriter.h','native\NvencBridge.cpp','native\TsWriter.h','native\EncoderConfigTests.cpp')) {
+        foreach ($relative in @('EncoderOptions.cs','SignalOptions.cs','GpuIpcSession.cs','VideoGpuIpc.cs','GpuDecodeSource.cs','GpuNvencOutput.cs','VideoPrototype.cs','native\EncoderConfig.h','native\nvEncodeAPI.h','native\IvfWriter.h','native\NvencBridge.cpp','native\TsWriter.h','native\EncoderConfigTests.cpp','native\RifeGpuBridge.cpp','native\RifeGpuBridgeAbi.h')) {
             $from = ExistingFile ([IO.Path]::Combine($productionRoot,$relative))
             $to = [IO.Path]::Combine($src,$relative)
             [byte[]]$bytes = $latin1.GetBytes($latin1.GetString([IO.File]::ReadAllBytes($from)).Replace("`r`n","`n"))
@@ -127,7 +127,7 @@ try {
     $argsList = @('/nostdlib+','/target:exe','/unsafe+','/optimize+','/nullable:enable','/langversion:latest',('/out:"'+$target+'"'))
     foreach ($r in $refs) { $argsList += ('/reference:"'+$r+'"') }
     foreach ($file in @('VideoPrototype.cs','GpuNvencOutput.cs','FramePrefetch.cs','GpuDecodeSource.cs')) { $argsList += ('"'+[IO.Path]::Combine($src,$file)+'"') }
-    if (-not $FrozenPrototype) { foreach ($file in @('EncoderOptions.cs','SignalOptions.cs')) { $argsList += ('"'+[IO.Path]::Combine($src,$file)+'"') } }
+    if (-not $FrozenPrototype) { foreach ($file in @('EncoderOptions.cs','SignalOptions.cs','GpuIpcSession.cs','VideoGpuIpc.cs')) { $argsList += ('"'+[IO.Path]::Combine($src,$file)+'"') } }
     [IO.File]::WriteAllLines($rsp,[string[]]$argsList,(New-Object Text.UTF8Encoding($true)))
     & $DotnetExe $csc /noconfig ('@'+$rsp) 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'Compile.log'))
     if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($target)) { throw 'Managed compilation failed.' }
@@ -157,6 +157,10 @@ try {
                 & ([IO.Path]::Combine($native,'EncoderConfigTests.exe')) 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'EncoderConfigTests.log'))
                 if ($LASTEXITCODE -ne 0) { throw 'Production encoder contract failed.' }
             }
+            if (-not $FrozenPrototype) {
+                & $GxxExe @common '-D_WIN32_WINNT=0x0A00' '-Wno-cast-function-type' '-shared' 'RifeGpuBridge.cpp' '-o' 'FGS_RifeGpuBridge.dll' '-ld3d11' '-ldxgi' '-lole32' '-luuid' 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,'GpuBridgeCompile.log'))
+                if ($LASTEXITCODE -ne 0) { throw 'RIFE GPU bridge compilation failed.' }
+            }
             foreach ($kind in @('Nvenc','Nvdec')) {
                 & $GxxExe @common '-D_WIN32_WINNT=0x0602' '-Wno-cast-function-type' '-shared' ($kind+'Bridge.cpp') '-o' ('FGS_Rife'+$kind+'.dll') 2>&1 | Tee-Object -FilePath ([IO.Path]::Combine($work,($kind+'Compile.log')))
                 if ($LASTEXITCODE -ne 0) { throw "$kind compilation failed." }
@@ -166,6 +170,7 @@ try {
     foreach ($file in @('FGS_RifeSupervisor.exe','FGS_RifeNvenc.dll','FGS_RifeNvdec.dll')) {
         Copy-Item -LiteralPath ([IO.Path]::Combine($native,$file)) -Destination $clone
     }
+    if (-not $FrozenPrototype) { Copy-Item -LiteralPath ([IO.Path]::Combine($native,'FGS_RifeGpuBridge.dll')) -Destination $clone }
     if ($StartupProbe) {
         $report = [IO.Path]::Combine($work,'StartupProbe')
         $null = [IO.Directory]::CreateDirectory($report)

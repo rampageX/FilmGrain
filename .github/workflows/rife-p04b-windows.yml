@@ -71,7 +71,7 @@ jobs:
           $builds = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeBuild') -Filter 'build-*' -Directory)
           if ($builds.Count -ne 1) { throw 'Expected one verified worker build' }
           $build = $builds[0].FullName
-          foreach ($name in @('AIVideoFrameGeneration.Capture.dll','FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll')) {
+          foreach ($name in @('AIVideoFrameGeneration.Capture.dll','FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll')) {
             Copy-Item -LiteralPath (Join-Path (Join-Path $build 'worker') $name) -Destination $binaries
           }
           foreach ($file in @(Get-ChildItem -LiteralPath $build -File | Where-Object {$_.Extension -in @('.log','.txt','.json')})) {

@@ -12,7 +12,7 @@ using InterpolatIt.Core.Util;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 
-internal static class VideoPrototype
+internal static partial class VideoPrototype
 {
     static string E(string n) => Environment.GetEnvironmentVariable(n) ?? throw new Exception("Missing " + n);
     static string F(decimal n) => n.ToString("0.#########", CultureInfo.InvariantCulture);
@@ -92,13 +92,18 @@ internal static class VideoPrototype
                 if(Environment.GetEnvironmentVariable("AFG_STARTUP_PROBE")=="2")
                 {
                     SignalOptions.CompileContract();
+                    RifeGpuClock.Contract();
                     Stage("color-shader-contract-success-no-gpu");
                 }
                 Stage("startup-probe-success-no-gpu");
                 return 0;
             }
             CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
-            Run();Stage("completed");return 0;
+            string? endpoint=Environment.GetEnvironmentVariable("AFG_GPU_IPC_PIPE");
+            if(Environment.GetEnvironmentVariable("AFG_OUTPUT_MODE")=="GpuIpc")
+                RunGpuIpc(endpoint??throw new InvalidOperationException("Missing GPU IPC endpoint"));
+            else Run();
+            Stage("completed");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);Console.Error.Flush();return 1;}
     }
