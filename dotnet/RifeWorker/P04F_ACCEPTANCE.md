@@ -172,3 +172,18 @@ Reuse common verified files, obtain only the missing architecture-specific
 resource if possible. This is source-proven provenance, not a locally
 verified binary or proof of T600 execution. Architecture-specific installer
 and admission changes are deferred until the RTX 4080 gate closes.
+
+## Release scope decision (2026-12-12)
+
+At the user's direction, T600/SM75 and other unqualified GPU architectures
+are deferred to post-release compatibility work. They are not acceptance
+or release gates for the initial RIFE delivery. Complete F04 and its
+affected-route incremental RTX 4080 retest, resolve the HDR UI observation
+as applicable, and finish the existing distribution/license and Windows
+CI requirements. Preserve the SM89 runtime lock and existing non-RIFE
+hardware support. Do not enable unqualified RIFE architectures or silently
+fall back to another algorithm. Keep the SM75 provenance above for later
+work; no additional SM75 development or physical testing in this phase.
+Formal merge/release still requires explicit authorization. This decision
+supersedes the earlier sequence that placed SM75 qualification immediately
+after closing the RTX 4080 gate.
