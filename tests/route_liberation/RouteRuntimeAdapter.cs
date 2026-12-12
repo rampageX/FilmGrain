@@ -1512,7 +1512,7 @@ public static class SpecialProbeFixture {
             File.WriteAllText(input,"contract only");
             File.WriteAllText(lut,"LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
             File.WriteAllText(Path.Combine(root,"FilmGrain_Config.ini"),"FFMPEG_DIR="+root+"\r\nGRAV1SYNTH="+Path.Combine(root,"grav1synth.exe")+"\r\n");
-            ConfigureSpecialProbeFixture(root);
+            string special=ConfigureSpecialProbeFixture(root);
             File.WriteAllText(Path.Combine(root,"ffprobe.exe"),"contract only");
             File.WriteAllText(Path.Combine(root,"grav1synth.exe"),"contract only");
             using(var provider=new Microsoft.CSharp.CSharpCodeProvider()){
@@ -1691,8 +1691,10 @@ public static class SpecialProbeFixture {
                 Set(snap,"FpsMode","SOURCE");Set(snap,"AudioMode","COPY");Set(snap,"Deinterlace","OFF");Set(snap,"HevcSpatialAq","8");
                 Set(snap,"LutEnabled",true);Set(snap,"LutPath",nonIdentity);Set(snap,"LutStrength",75);
                 ConfigureR28Snapshot(snap,route);
+                Set(snap,"FrucUseMainFfmpeg",false);Set(snap,"FrucFfmpegPath",special);
                 var actualState=(IDictionary<string,string>)Static("BridgeEnvironmentCore","Build",1).Invoke(null,new[]{snap});
                 ConfigureR28State(actualState,route,root);
+                HdrRequire(actualState["FG_FRUC_USE_MAIN_FFMPEG"]=="0"&&actualState["FG_FRUC_FFMPEG_PATH"]==special,"R28 snapshot preserves Special FFmpeg selection");
                 bool opusRetry=route=="r28-sdr-lut-expand-native";
                 if(opusRetry){
                     Set(m,"HasAudio",true);Set(m,"AudioCodec","opus");Set(m,"AudioBitRate","128000");Set(m,"Channels",2);Set(m,"SampleRate","48000");
