@@ -686,8 +686,16 @@ internal static class WorkshopAudit
         var eventType=app.GetType("FilmGrainStudioPreview.BridgeTaskItemCompletedEventArgs",true);
         object request=Activator.CreateInstance(requestType,true),task=Activator.CreateInstance(taskType,true);
         requestType.GetProperty("InputFiles",Instance).SetValue(request,new List<string>{first},null);
-        requestType.GetProperty("Environment",Instance).SetValue(request,new Dictionary<string,string>{{"FG_AV1_GRAIN_TABLE",resource}},null);
+        var state=new Dictionary<string,string>{{"FG_MODE","AV1"},{"FG_GRAIN_ENABLED","1"},{"FG_GRAIN_ENGINE","NATIVE"},{"FG_AV1_GRAIN_MODE","TABLE"},{"FG_AV1_GRAIN_TABLE",resource}};
+        requestType.GetProperty("Environment",Instance).SetValue(request,state,null);
         taskType.GetProperty("ExecutionRequest",Instance).SetValue(task,request,null);
+        // An unrelated shortcut succeeds without consuming the task table.
+        requestType.GetProperty("Environment",Instance).SetValue(request,new Dictionary<string,string>{{"FG_MODE","HDR-to-SDR HEVC"},{"FG_HDR_TO_SDR","1"},{"FG_GRAIN_ENABLED","0"}},null);
+        object shortcutResult=Activator.CreateInstance(resultType,Instance,null,new object[]{0,false,null},null);
+        Call(mainType,"OnQueueItemCompleted",main,null,Activator.CreateInstance(eventType,Instance,null,new object[]{task,shortcutResult},null));
+        Application.DoEvents();Call(mainType,"PruneWorkshopTables",main);
+        Check(File.Exists(resource),"HDR-to-SDR shortcut must retain unused ordinary table");
+        requestType.GetProperty("Environment",Instance).SetValue(request,state,null);
         foreach(int exit in new[]{1,0})
         {
             object result=Activator.CreateInstance(resultType,Instance,null,new object[]{exit,false,null},null);

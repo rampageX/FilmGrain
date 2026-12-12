@@ -615,8 +615,16 @@ namespace FilmGrainStudioPreview
                 if (succeeded && !trueHdrClip)
                 {
                     (hdrToSdr ? hdrToSdrCompletedQueueFiles : completedQueueFiles).Add(path);
-                    if (!hdrToSdr && WorkshopTaskTable.Selected(environment))
-                        ClearCompletedWorkshopTable(path, environment["FG_AV1_GRAIN_TABLE"]);
+                    // Applied creative tables are ordinary .tbl resources, not
+                    // necessarily the source-bound .fgsw.tbl Workshop format.
+                    string table, grainMode, codec;
+                    if (!hdrToSdr && environment != null && SharedGrainCore.IsEnabled(environment) &&
+                        environment.TryGetValue("FG_AV1_GRAIN_MODE", out grainMode) && grainMode == "TABLE" &&
+                        environment.TryGetValue("FG_AV1_GRAIN_TABLE", out table) && WorkshopTemporaryTables.IsTemporary(table) &&
+                        (e.Task.NoReencode || (environment.TryGetValue("FG_MODE", out codec) &&
+                            ((codec == "AV1" && SharedGrainCore.Engine(environment) == "NATIVE") ||
+                             (codec == "SVT" && SharedGrainCore.Engine(environment) == "AV1_METADATA")))))
+                        ClearCompletedWorkshopTable(path, table);
                 }
                 item.SubItems[2].Text = e.Result.Cancelled ? UiText("已取消", "Cancelled") : !succeeded ? UiText("失败", "Failed") :
                     trueHdrClip ? UiText("预览完成", "Preview finished") : UiText("结束", "Finished");
