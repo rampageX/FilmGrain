@@ -3340,7 +3340,7 @@ namespace FilmGrainStudioPreview
             if(info.PixelFormat!="yuv420p"&&info.PixelFormat!="yuvj420p"&&info.PixelFormat!="yuv420p10le")
                 return "RIFE GPU bridge currently supports native 8/10-bit 4:2:0 CUDA frames.";
             if(info.IsInterlaced&&Get(s,"FG_DEINTERLACE")!="AUTO")return "RIFE needs progressive pictures; enable the selected deinterlacer.";
-            if(Get(s,"FG_ENCODE_PREVIEW")=="1")return "RIFE preview orchestration is P04-E.";
+            if(Get(s,"FG_ENCODE_PREVIEW")=="1")return "RIFE graph requires the shared compressed preview preparation first.";
             if(info.IsHdr&&codec=="H264"&&!ToSdr(info,s))return "H.264 8-bit cannot preserve HDR.";
             if(caps==null||!caps.Ready||!(codec=="HEVC"?caps.HevcAvailable:codec=="H264"?caps.H264Available:caps.Av1Available))return "Requested hardware encoder unavailable.";
             if((Get(s,"FG_RIFE_BACKEND")!=""&&Get(s,"FG_RIFE_BACKEND")!="TensorRT")||
@@ -3639,6 +3639,7 @@ namespace FilmGrainStudioPreview
                 req.Environment["AFG_BACKEND"]="TensorRT";req.Environment["AFG_MODEL"]="rife-v4.6";req.Environment["AFG_MODELS"]=models;req.Environment["AFG_TRT"]=trt;
                 req.Environment["AFG_FLOW_W"]="832";req.Environment["AFG_FLOW_H"]="448";req.Environment["AFG_CUT"]="1";
                 req.Environment["AFG_STARTUP_PROBE"]="0";req.Environment["AFG_GPU_IPC_PIPE"]="";req.Environment["AFG_OUTPUT_MODE"]="GpuIpc";
+                req.Environment["TEMP"]=work;req.Environment["TMP"]=work;
                 enc.ToolPath=ff;enc.SpecialFfmpegReason="RIFE GPU bridge / HDR static metadata"+(string.IsNullOrEmpty(enc.SpecialFfmpegReason)?"":"; "+enc.SpecialFfmpegReason);req.SkipPreviewSpool=true;
                 RifeHdrMetadata hdr=null;
                 if(info.IsHdr&&!hdrSdr)
@@ -3898,7 +3899,7 @@ namespace FilmGrainStudioPreview
                 string tag,error;var grain=new List<string>();
                 if(!NativeAv1GrainReplaceCore.TryBuildGrainArgs(Get(state,"FG_AV1_GRAIN_MODE"),state,grain,out tag,out error))return error;
             }
-            if(Get(state,"FG_ENCODE_PREVIEW")=="1")return "RIFE P04-B supports whole-source encoding only; preview is P04-E.";
+            if(Get(state,"FG_ENCODE_PREVIEW")=="1")return "RIFE direct worker requires the shared compressed preview preparation first.";
             if(info==null || !info.HasVideo || info.IsInterlaced ||
                 (info.FieldOrder!="" && info.FieldOrder!="unknown" && info.FieldOrder!="progressive"))
                 return "RIFE NVDEC route requires progressive input; deinterlace graph interop is not connected.";

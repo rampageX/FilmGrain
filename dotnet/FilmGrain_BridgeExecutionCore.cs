@@ -445,7 +445,7 @@ namespace FilmGrainStudioPreview
                     if (next == null) throw new InvalidOperationException("Preview preparation returned no request");
                     request = next;
                     request.PreviewOwner=previewOwners[0];
-                    request.SkipPreviewSpool=request.PreviewOwner.SkipPreviewSpool;
+                    request.SkipPreviewSpool=request.SkipPreviewSpool||request.PreviewOwner.SkipPreviewSpool;
                     NativeProcessPolicy.ValidateRequest(request);
                     lock (sync) { activeRequest = request; }
                     ResetProgressState(request.ProgressDurationSeconds);

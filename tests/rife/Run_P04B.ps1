@@ -50,37 +50,12 @@ try {
     $quality=Ask 'CQ quality [22]' '22'
     $container=(Ask 'Container [MKV]' 'MKV').ToUpperInvariant()
     if ($container -notin @('MKV','MP4')) { throw 'Container must be MKV or MP4' }
-    # Reuse the CI-built FGS worker. Stage the user's exact original runtime locally.
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $unpack=Join-Path $work 'Portable'
-    [IO.Compression.ZipFile]::ExtractToDirectory($portable,$unpack)
-    $name='AIVideoFrameGeneration.Capture'
-    $hosts=@(Get-ChildItem -LiteralPath $unpack -Filter ($name+'.exe') -File -Recurse | Where-Object {$_.Directory.Name -eq 'FrameGeneration' -and $_.Directory.Parent.Name -eq 'runtime'})
-    if ($hosts.Count -ne 1) { throw 'Portable runtime layout mismatch' }
-    $runtime=Join-Path $work 'Worker'
-    Move-Item -LiteralPath $hosts[0].Directory.FullName -Destination $runtime
-    Remove-Item -LiteralPath $unpack -Recurse -Force
-    RequireHash (Join-Path $runtime 'InterpolatIt.Core.dll') $lock.upstream.coreSha256
-    RequireHash (Join-Path (Join-Path $runtime 'models') $lock.upstream.model) $lock.upstream.modelSha256
-    foreach ($file in @(($name+'.dll'),'FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll')) {
-        Copy-Item -LiteralPath (Join-Path (Join-Path $root 'WorkerBinaries') $file) -Destination $runtime -Force
-    }
-    # Convert the original WinGUI apphost to the already validated console subsystem.
-    $apphost=Join-Path $runtime ($name+'.exe')
-    $pe=[IO.File]::ReadAllBytes($apphost)
-    $offset=[BitConverter]::ToInt32($pe,60)+24+68
-    if ([BitConverter]::ToUInt16($pe,$offset) -notin @(2,3)) { throw 'Unexpected apphost subsystem' }
-    $pe[$offset]=3; $pe[$offset+1]=0
-    [IO.File]::WriteAllBytes($apphost,$pe)
-    $startup=Join-Path $report 'LocalStartup'
-    $null=[IO.Directory]::CreateDirectory($startup)
-    $env:AFG_OUTPUT=$startup
-    $env:AFG_STARTUP_PROBE='1'
-    $supervisor=Join-Path $runtime 'FGS_RifeSupervisor.exe'
-    Push-Location -LiteralPath $runtime
-    try { & $supervisor $apphost $runtime $startup ([string]$PID) '-'; $code=$LASTEXITCODE } finally { Pop-Location }
-    if ($code -ne 0 -or -not (Select-String -LiteralPath (Join-Path $startup 'Stage.log') -Pattern 'startup-probe-success-no-gpu' -Quiet)) { throw 'Local worker startup failed' }
-    foreach ($key in @('AFG_OUTPUT','AFG_STARTUP_PROBE')) { [Environment]::SetEnvironmentVariable($key,$old[$key],'Process') }
+    # Use the same portable installer as the candidate installation.
+    $runtime=Join-Path $work '_RifeWorker'
+    & (Join-Path $root 'RifeWorker\Install_RifeWorker.ps1') -PortableZip $portable -WorkerBinaries (Join-Path $root 'WorkerBinaries') -Destination $runtime -TensorRTDirectory $trt
+    $trt=Join-Path $runtime 'TensorRT'
+    Copy-Item -LiteralPath (Join-Path $runtime 'InstallEvidence') -Destination (Join-Path $report 'LocalStartup') -Recurse
+    Copy-Item -LiteralPath (Join-Path $runtime 'InstalledSHA256.txt') -Destination $report
     $test=Join-Path $root 'tests\Test_RifeP04B.ps1'
     & $test -Exe $exe -Root (Join-Path $report 'Contract')
     & $test -Exe $exe -Root (Join-Path $work 'Production') -InputFile $inputFile -Ffmpeg $ff -Worker $runtime -TensorRT $trt -Target $target -Quality $quality -Container $container

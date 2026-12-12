@@ -78,6 +78,12 @@ jobs:
             Copy-Item -LiteralPath $file.FullName -Destination $evidence
           }
           Copy-Item -LiteralPath (Join-Path $build 'StartupProbe') -Destination $evidence -Recurse
+          $zip = Join-Path $env:RUNNER_TEMP ((Get-Content -LiteralPath .\dotnet\RifeWorker\rife-lock.json -Raw | ConvertFrom-Json).upstream.portableUrl.Split('/')[-1])
+          $install = Join-Path $env:RUNNER_TEMP 'Rife install & ( ) ^ % ! 中文'
+          & .\dotnet\RifeWorker\Install_RifeWorker.ps1 -PortableZip $zip -WorkerBinaries $binaries -Destination $install -WorkerOnly
+          Copy-Item -LiteralPath (Join-Path $install 'InstallEvidence') -Destination (Join-Path $evidence 'PortableInstall') -Recurse
+          Copy-Item -LiteralPath (Join-Path $install 'InstalledSHA256.txt') -Destination $evidence
+          Remove-Item -LiteralPath $install -Recurse -Force
           @('Commit='+$env:GITHUB_SHA,'Verified worker binaries only; original locked portable and TensorRT remain external inputs.') | Set-Content -LiteralPath (Join-Path $stage 'BUILD_INFO.txt') -Encoding ascii
           Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
             ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($stage.Length+1))
