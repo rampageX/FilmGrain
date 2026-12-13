@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.3.4
+v5.3.5
 Supersedes:
-v5.3.3
+v5.3.4
 
 GitHub Release asset:
-FilmGrain_Studio_v5.3.4_Stable.zip
+FilmGrain_Studio_v5.3.5_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.3.4_Source.zip
+FilmGrain_Studio_v5.3.5_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -82,3 +82,5 @@ v5.3.2 accepted A7K9 local source dc7278e9b01901241af9248357ca74851760ae10; user
 v5.3.3 accepted V9H2 local source 8aa4de227ce14c7833a93c35ed2815a7a2024dbb; user confirmed on 2026-12-13. Classic SHA256 760630f50c1e9ef689b710d3191542e0bfc737482e2f852bc4471e529115dd2f; Compact SHA256 6237449491bbac9003bc3030c8bc8ae2b6638d8e60e23a942bd6bfff98fd7434. Both compiled against Microsoft Framework 4.8 references; API audit and 50 route tests passed. Delayed/zero first keyframe compressed-copy fixtures passed, user accepted physical preview. Formal Windows release rebuild uses accepted sources plus version metadata.
 
 v5.3.4 accepted Workshop drag/drop commit 135293055ded77848d577ebb2652827a9aec6237, Windows CI 49057513544 PASS; artifact 16652705609 GitHub archive SHA256 67dd574d76343543e997945a353efe635199e6fc2508559bba02905d774515b4. User confirmed physical drag/drop and authorized release on 2026-12-13. No analyzer, GPU preview engine, encoding core or dependency change.
+
+v5.3.5 accepted candidate AE0DAB: ae0dab63d242a9b06e3e0b00fb45380ef55a1e1d, Windows CI 49071162682 PASS, artifact 16657662648 GitHub archive SHA256 94b27c74a092bd33c8e5cebe3baa8790a7faf1e7d95ddbeaca3ba26e65e93aa2. User confirmed online installation, missing-runtime prompt and original AV1 preview correction on 2026-12-13 and authorized formal release. RIFE Worker and qualified GPU scope unchanged. Formal Windows rebuild uses accepted production source plus release metadata.

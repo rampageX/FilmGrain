@@ -11,11 +11,11 @@ The optional _RifeSetup kit contains only the five FGS worker binaries
 from the exact second-round candidate, local installers, provenance and
 notices. It is not the 182745334-byte upstream portable runtime. Existing
 FGS users who already have the exact verified _RifeWorker need not install
-again. Start INSTALL_RIFE.cmd in _RifeSetup for a fresh installation (or
-to verify an existing one). Provide the original AiFrameGenerator v1.0.2
+again. For the offline console alternative, start INSTALL_RIFE.cmd in _RifeSetup
+for a fresh installation (or to verify an existing one). Provide the original AiFrameGenerator v1.0.2
 portable ZIP and the separately obtained locked TensorRT 10.14.1.48 SM89
-directory. Both are verified by SHA256. No network download, AppData,
-driver delivery or silent overwrite. The installed folder is _RifeWorker.
+directory. Both are verified by SHA256. The offline console alternative does not download files. Both installers
+avoid AppData, driver delivery and silent overwrite. The installed folder is _RifeWorker.
 An existing incompatible installation is not overwritten. Close FGS and
 use a separate fresh FGS directory for a clean installation if necessary.
 

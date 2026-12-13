@@ -264,7 +264,7 @@ Film Grain Studio 支持独立配置运行时临时文件位置与最终输出�
 
 ## 可选 RIFE 运行环境
 
-RIFE 4.6 TensorRT 为可选引擎，首发仅验证 RTX 4080 / SM89。新安装运行 _RifeSetup/INSTALL_RIFE.cmd，提供锁定的 AiFrameGenerator v1.0.2 原始 portable ZIP 与 TensorRT 10.14.1.48 SM89 目录；完全相同的已安装 _RifeWorker 可复用。特殊 GPU 滤镜另行配置已验证的 Special FFmpeg Master/Nightly。Stable FFmpeg 保持官方构建；T600/SM75 和其他架构尚未验收。详见 dotnet/RifeWorker/RIFE_DISTRIBUTION.md。
+RIFE 4.6 TensorRT 为可选引擎，首发仅验证 RTX 4080 / SM89。选择 RIFE 后打开相邻高级设置快捷入口，支持在线下载安装、本地安装、校验与修复；也可使用 _RifeSetup/INSTALL_RIFE.cmd 离线安装锁定的 AiFrameGenerator v1.0.2 原始 portable ZIP 与 TensorRT 10.14.1.48 SM89 目录。完整的已安装 _RifeWorker 可复用。特殊 GPU 滤镜另行配置已验证的 Special FFmpeg Master/Nightly。Stable FFmpeg 保持官方构建；T600/SM75 和其他架构尚未验收。详见 dotnet/RifeWorker/RIFE_DISTRIBUTION.md。
 
 ## 插帧工作空间预检
 

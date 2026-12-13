@@ -477,6 +477,9 @@ jobs:
           } elseif ($version -eq '5.3.4') {
             $ref = 'heads/test/workshop-dragdrop'
             $expected = '135293055ded77848d577ebb2652827a9aec6237'
+          } elseif ($version -eq '5.3.5') {
+            $ref = 'heads/test/rife-runtime-installer'
+            $expected = 'ae0dab63d242a9b06e3e0b00fb45380ef55a1e1d'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
