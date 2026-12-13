@@ -262,8 +262,17 @@ namespace FilmGrainStudioPreview
             }
             // Reuse the already-tested grain-preview seek policy: a random,
             // safe timestamp for long or very short clips alike.
-            double seconds = NativeGrainPreviewForm.ChooseInitialSeconds(duration,
-                new Random(Guid.NewGuid().GetHashCode()).NextDouble());
+            double random = new Random(Guid.NewGuid().GetHashCode()).NextDouble();
+            double seconds = NativeGrainPreviewForm.ChooseInitialSeconds(duration,random);
+            if(hasAv1Grain && !string.IsNullOrEmpty(model))
+            {
+                var coverage=GrainTableCoverage.Read(model);
+                if(coverage==null){FgsMessageBox.Show(this,UiText("无法读取颗粒表时间范围，请检查文件。","Cannot read grain-table coverage; check the file."));return;}
+                seconds=coverage.Choose(duration,random);
+                if(seconds<0){FgsMessageBox.Show(this,UiText("颗粒表与输入视频没有重叠时间范围。","The table and input video have no overlapping time range."));return;}
+                // The live seek range must not offer times after the table ends.
+                if(duration>0)duration=coverage.Limit(duration);
+            }
             // Keep source pixels for a genuine 1:1 GPU inspection (up to the prototype limit).
             int width = expandPreview==null ? media.Width & ~1 : expandPreview.Width;
             int height = expandPreview==null ? media.Height & ~1 : expandPreview.Height;

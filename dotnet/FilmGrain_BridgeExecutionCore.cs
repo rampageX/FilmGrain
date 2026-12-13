@@ -255,6 +255,8 @@ namespace FilmGrainStudioPreview
         private string progressSpeedText = "";
         private int currentStage;
         private int currentStageTotal;
+        private string currentStageText = "";
+        private bool rifeWarming;
         private string previewStageOutput;
         private string previewSpoolDirectory;
 
@@ -797,6 +799,8 @@ namespace FilmGrainStudioPreview
                 progressSpeedText = "";
                 currentStage = stageCurrent;
                 currentStageTotal = stageTotal;
+                currentStageText = stage == null ? "" : (stage.StageText ?? "");
+                rifeWarming = false;
             }
             if (stageTotal > 0 && stageCurrent > 0)
             {
@@ -816,6 +820,7 @@ namespace FilmGrainStudioPreview
                 progressSpeedText = "";
                 currentStage = 0;
                 currentStageTotal = 0;
+                currentStageText = ""; rifeWarming = false;
                 previewStageOutput=null;
             }
         }
@@ -909,16 +914,86 @@ namespace FilmGrainStudioPreview
                     }
                 }
 
+                // The frozen RIFE Direct worker reports human-readable frame counts,
+                // not FFmpeg key/value progress. Filtered still uses FFmpeg statistics.
+                bool rife = request != null && (RifeHevcCore.Selected(request.Environment) ||
+                    RifeHevcCore.Selected(request.HistoryEnvironment));
+                if (rife && currentStage > 0 && currentStageTotal > 0)
+                {
+                    string targetRate;
+                    bool direct = request.Environment != null &&
+                        request.Environment.TryGetValue("AFG_TARGET_RATE", out targetRate) && currentStage == 1;
+                    bool warm = line.IndexOf("create-inference-session",StringComparison.OrdinalIgnoreCase)>=0 ||
+                        line.IndexOf("Creating inference session",StringComparison.OrdinalIgnoreCase)>=0 ||
+                        Regex.IsMatch(line,@"\bwarm[ -]?up\b",RegexOptions.IgnoreCase);
+                    bool ready = line.IndexOf("Session ready:",StringComparison.OrdinalIgnoreCase)>=0 ||
+                        (line.StartsWith("[stage]",StringComparison.Ordinal) && line.EndsWith("video-loop",StringComparison.Ordinal)) ||
+                        Regex.IsMatch(line,@"\bwarm[ -]?up\b.*\b(done|complete[d]?|finished|ready)\b",RegexOptions.IgnoreCase);
+                    if(warm && !ready && !rifeWarming)
+                    {
+                        rifeWarming=true;
+                        eventArgs=new BridgeProgressEventArgs(false,0,false,"","","",true,currentStage,currentStageTotal,
+                            currentStageText+" · Warm Up / TensorRT");
+                    }
+                    else if(ready && rifeWarming)
+                    {
+                        rifeWarming=false;
+                        eventArgs=new BridgeProgressEventArgs(false,0,false,"","","",true,currentStage,currentStageTotal,currentStageText);
+                    }
+                    if(direct)
+                    {
+                        double frames,fps,outputRate;
+                        if(TryReadRifeProgress(line,request.Environment["AFG_TARGET_RATE"],out frames,out fps,out outputRate))
+                        {
+                            var metrics=BuildMetricProgressEventNoLock(fps.ToString("0.0",CultureInfo.InvariantCulture),
+                                (fps/outputRate).ToString("0.00",CultureInfo.InvariantCulture),frames/outputRate);
+                            if(metrics!=null)
+                            {
+                                eventArgs=rifeWarming?new BridgeProgressEventArgs(metrics.HasProgress,metrics.ProgressPermille,
+                                    metrics.HasMetrics,metrics.FpsText,metrics.SpeedText,metrics.EtaText,true,currentStage,currentStageTotal,currentStageText):metrics;
+                                rifeWarming=false;
+                            }
+                        }
+                    }
+                    else if(rifeWarming && (line.StartsWith("fps=",StringComparison.OrdinalIgnoreCase) ||
+                        Regex.IsMatch(line,@"^frame=\s*[1-9]\d*.*fps=",RegexOptions.IgnoreCase)))
+                    {
+                        rifeWarming=false;
+                        eventArgs=new BridgeProgressEventArgs(false,0,false,"","","",true,currentStage,currentStageTotal,currentStageText);
+                    }
+                }
+
                 Match statsMatch = Regex.Match(line, @"fps=\s*([0-9.]+).*?time=\s*([0-9]{2}):([0-9]{2}):([0-9]{2}(?:\.[0-9]+)?).*?speed=\s*([0-9.]+)x", RegexOptions.IgnoreCase);
                 if (statsMatch.Success)
                 {
                     double elapsed;
                     if (TryParseClock(statsMatch.Groups[2].Value, statsMatch.Groups[3].Value, statsMatch.Groups[4].Value, out elapsed))
-                        eventArgs = BuildMetricProgressEventNoLock(statsMatch.Groups[1].Value, statsMatch.Groups[5].Value, elapsed);
+                        {
+                        var data=BuildMetricProgressEventNoLock(statsMatch.Groups[1].Value, statsMatch.Groups[5].Value, elapsed);
+                        if(data!=null && eventArgs!=null && eventArgs.HasStage)
+                            data=new BridgeProgressEventArgs(data.HasProgress,data.ProgressPermille,data.HasMetrics,data.FpsText,data.SpeedText,data.EtaText,true,eventArgs.StageCurrent,eventArgs.StageTotal,eventArgs.StageText);
+                        eventArgs=data;
+                    }
                 }
             }
 
             if (eventArgs != null) RaiseProgress(eventArgs);
+        }
+
+        internal static bool TryReadRifeProgress(string line,string targetRate,out double frames,out double fps,out double rate)
+        {
+            frames=fps=rate=0;
+            var match=Regex.Match(line??"",@"^\s*Source \d+ frames, output (\d+), AI \d+, cuts \d+, (\d+(?:\.\d+)?) output fps\s*$",RegexOptions.IgnoreCase);
+            if(!match.Success)return false;
+            string[] parts=(targetRate??"").Split('/');
+            double n,d=1;
+            return (parts.Length==1||parts.Length==2) &&
+                double.TryParse(parts[0],NumberStyles.Float,CultureInfo.InvariantCulture,out n) &&
+                (parts.Length==1||double.TryParse(parts[1],NumberStyles.Float,CultureInfo.InvariantCulture,out d)) &&
+                n>0&&d>0&&!double.IsInfinity(rate=n/d)&&rate>0 &&
+                double.TryParse(match.Groups[1].Value,NumberStyles.None,CultureInfo.InvariantCulture,out frames) &&
+                double.TryParse(match.Groups[2].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out fps) &&
+                !double.IsInfinity(frames)&&!double.IsInfinity(fps)&&fps>=0;
         }
 
         private BridgeProgressEventArgs BuildMetricProgressEventNoLock()

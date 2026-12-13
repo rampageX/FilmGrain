@@ -329,7 +329,7 @@ namespace FilmGrainStudioPreview
             menu.Items.Add(new ToolStripSeparator());
             var resetStatus=new ToolStripMenuItem(UiText("重置状态","Reset status"));
             resetStatus.Click+=delegate{ResetSelectedQueueStatus();};menu.Items.Add(resetStatus);
-            menu.Opening+=delegate{UpdatePresetQueueMenu(menu);resetStatus.Enabled=listFiles.SelectedItems.Count>0&&(bridgeTaskCoordinator==null||!bridgeTaskCoordinator.IsActive);};
+            menu.Opening+=delegate(object sender,System.ComponentModel.CancelEventArgs e){if(preparingQueue){e.Cancel=true;return;}UpdatePresetQueueMenu(menu);resetStatus.Enabled=listFiles.SelectedItems.Count>0&&(bridgeTaskCoordinator==null||!bridgeTaskCoordinator.IsActive);};
             resetStatus.Enabled=listFiles.SelectedItems.Count>0&&(bridgeTaskCoordinator==null||!bridgeTaskCoordinator.IsActive);
             UpdatePresetQueueMenu(menu);
         }

@@ -3354,6 +3354,16 @@ namespace FilmGrainStudioPreview
         }
         static readonly object supportLock=new object();
         static readonly HashSet<string> support=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Config refresh and production admission must use the same positive
+        // filter-help signature; list-table flag layout varies between builds.
+        internal static bool CandidateFilterHelpPresent(string output,string name)
+        {return System.Text.RegularExpressions.Regex.IsMatch(output??"", @"(?m)^\s*Filter\s+"+
+            System.Text.RegularExpressions.Regex.Escape(name)+@"\s*$");}
+        internal static bool ProbeCandidateFilter(string ff,string name,int timeout,out string output,out string error)
+        {
+            return SharedFrucCore.Run(ff,"-hide_banner -h filter="+name,timeout,out output,out error)&&
+                CandidateFilterHelpPresent(output,name);
+        }
         static void RequireCandidate(string ff)
         {
             var f=new FileInfo(ff);if(!f.Exists)throw new FileNotFoundException("RIFE FFmpeg candidate missing",ff);
@@ -3361,9 +3371,9 @@ namespace FilmGrainStudioPreview
             lock(supportLock){
                 if(support.Contains(key))return;
                 string output,error;
-                if(!SharedFrucCore.Run(ff,"-hide_banner -h filter=rife_gpu",10000,out output,out error)||!output.Contains("Filter rife_gpu"))
+                if(!ProbeCandidateFilter(ff,"rife_gpu",10000,out output,out error))
                     throw new InvalidDataException("Configured RIFE FFmpeg lacks the independent rife_gpu filter: "+error+" / "+output);
-                if(!SharedFrucCore.Run(ff,"-hide_banner -h filter=fgs_hdr_static",10000,out output,out error)||!output.Contains("Filter fgs_hdr_static"))
+                if(!ProbeCandidateFilter(ff,"fgs_hdr_static",10000,out output,out error))
                     throw new InvalidDataException("Configured RIFE FFmpeg lacks the source-proven HDR metadata filter: "+error+" / "+output);
                 support.Add(key);
             }

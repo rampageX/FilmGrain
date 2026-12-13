@@ -63,6 +63,9 @@ namespace FilmGrainStudioPreview
             return int.MaxValue;
         }
 
+        internal static bool IsWorkshopPath(string path)
+        {return Regex.IsMatch(path??"", @"[\\/]_AV1_Grain_Tables[\\/]Workshop[\\/]",RegexOptions.IgnoreCase);}
+
         internal static List<string> GetFilteredAv1GrainTables(IEnumerable<string> tablePaths, int sourceWidth, int sourceHeight, bool showAllAv1GrainTables)
         {
             List<string> files = new List<string>(tablePaths);
@@ -77,33 +80,79 @@ namespace FilmGrainStudioPreview
                 });
             }
 
-            if (sourceWidth > 0 && sourceHeight > 0)
+            files.Sort(delegate(string a, string b)
             {
-                Dictionary<string, int> tierOrder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                tierOrder["720p"] = 0; tierOrder["1080p"] = 1; tierOrder["1440p"] = 2; tierOrder["2160p"] = 3; tierOrder[""] = 9;
-                int preferredOrder;
-                if (!tierOrder.TryGetValue(preferredTier, out preferredOrder)) preferredOrder = 9;
-                files.Sort(delegate(string a, string b)
-                {
-                    if (showAllAv1GrainTables)
-                    {
-                        int ao;
-                        int bo;
-                        if (!tierOrder.TryGetValue(GetAv1GrainTableTier(a), out ao)) ao = 9;
-                        if (!tierOrder.TryGetValue(GetAv1GrainTableTier(b), out bo)) bo = 9;
-                        int tierCompare = Math.Abs(ao - preferredOrder).CompareTo(Math.Abs(bo - preferredOrder));
-                        if (tierCompare != 0) return tierCompare;
-                    }
-                    int distanceCompare = GetAv1GrainTableSortDistance(a, sourceWidth, sourceHeight).CompareTo(GetAv1GrainTableSortDistance(b, sourceWidth, sourceHeight));
-                    if (distanceCompare != 0) return distanceCompare;
-                    return StringComparer.OrdinalIgnoreCase.Compare(a, b);
-                });
-            }
-            else files.Sort(StringComparer.OrdinalIgnoreCase);
+                bool aw=IsWorkshopPath(a),bw=IsWorkshopPath(b);
+                if(aw!=bw)return aw?-1:1;
+                return StringComparer.OrdinalIgnoreCase.Compare(a,b);
+            });
 
             return files;
         }
 
+    }
+
+    // TBL timestamps are 100 ns units. Filename is descriptive only:
+    // a Workshop Loop is expanded to its explicitly requested export duration.
+    internal sealed class GrainTableCoverage
+    {
+        internal readonly string Kind;
+        internal readonly ulong First,End;
+        internal bool Unlimited { get { return End >= (ulong)long.MaxValue; } }
+        internal double StartSeconds { get { return First/10000000.0; } }
+        internal double EndSeconds { get { return Unlimited?double.PositiveInfinity:End/10000000.0; } }
+        private GrainTableCoverage(string kind,ulong first,ulong end){Kind=kind;First=first;End=end;}
+        private static bool Event(string line,out ulong start,out ulong end)
+        {
+            start=end=0;
+            if(string.IsNullOrWhiteSpace(line))return false;
+            var t=line.Trim().Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+            return t.Length==6&&t[0]=="E"&&ulong.TryParse(t[1],NumberStyles.None,CultureInfo.InvariantCulture,out start)&&
+                ulong.TryParse(t[2],NumberStyles.None,CultureInfo.InvariantCulture,out end)&&end>start;
+        }
+        internal static GrainTableCoverage Read(string path)
+        {
+            if(string.IsNullOrWhiteSpace(path))return null;
+            try {
+                using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+                {
+                    ulong first=0,end=0,a,b;bool found=false;
+                    using(var reader=new StreamReader(stream,System.Text.Encoding.UTF8,true,4096,true))
+                    {
+                        if((reader.ReadLine()??"").Trim()!="filmgrn1")return null;
+                        string line;
+                        while((line=reader.ReadLine())!=null)if(Event(line,out a,out b)){first=a;end=b;found=true;break;}
+                    }
+                    if(!found)return null;
+                    // Event parameter bodies are small. Read the bounded tail,
+                    // rather than parsing tens of megabytes of model coefficients.
+                    long offset=Math.Max(0,stream.Length-65536);
+                    stream.Position=offset;
+                    using(var reader=new StreamReader(stream,System.Text.Encoding.UTF8,true,4096,true))
+                    {
+                        if(offset>0)reader.ReadLine();
+                        string line;
+                        while((line=reader.ReadLine())!=null)if(Event(line,out a,out b))end=b;
+                    }
+                    if(end<=first)return null;
+                    var m=Regex.Match(Path.GetFileNameWithoutExtension(path),@"(?:^|[_ .-])(Full|Loop|Model)(?:[_ .-]S\d+)?(?:_[a-f0-9]{12})?$",RegexOptions.IgnoreCase);
+                    string kind=m.Success?m.Groups[1].Value.ToUpperInvariant():"";
+                    return new GrainTableCoverage(kind,first,end);
+                }
+            }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}catch(ArgumentException){return null;}
+        }
+        internal double Limit(double sourceDuration)
+        {
+            return Unlimited?sourceDuration:sourceDuration>0?Math.Min(sourceDuration,EndSeconds):EndSeconds;
+        }
+        internal double Choose(double sourceDuration,double random)
+        {
+            double limit=Limit(sourceDuration),start=StartSeconds;
+            if(sourceDuration<=0)return start;
+            if(limit<=start)return -1;
+            double span=limit-start;
+            return start+NativeGrainPreviewForm.ChooseInitialSeconds(span,random);
+        }
     }
 
     // Shared by actual preview and both AV1 metadata output routes. No pixel noise approximation.

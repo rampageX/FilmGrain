@@ -71,19 +71,19 @@ internal static class UIStartupSmoke {
    lines.Add("PASS T600/RTX4080 AV1 backend defaults, common recommended Film Preset/title, shared selection, isolated HEVC choice, saved SVT plate restoration");
    // Old presets store 3 as NVEncC FRUC and 4 as NVEncC AI.
    var interpolationMode=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(form);
-   if(interpolationMode.Items.Count!=6 || interpolationMode.Items[1].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[3].ToString().Contains("AI") || !interpolationMode.Items[4].ToString().Contains("FRUC") || interpolationMode.Items[5].ToString()!="RIFE 4.6 · HDR")throw new Exception("Interpolation display order is incorrect");
+   if(interpolationMode.Items.Count!=6 || interpolationMode.Items[1].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[3].ToString().Contains("AI") || interpolationMode.Items[4].ToString()!="RIFE 4.6 · HDR" || !interpolationMode.Items[5].ToString().Contains("FRUC"))throw new Exception("Interpolation display order is incorrect");
    var interpolationCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
    var map=interpolationCore.GetMethod("StoredIndex",BindingFlags.Static|BindingFlags.NonPublic);
    var engine=interpolationCore.GetMethod("Engine",BindingFlags.Static|BindingFlags.NonPublic);
    for(int display=1;display<=5;display++) {
     int stored=(int)map.Invoke(null,new object[]{display});
-    string expected=new[]{"SVP","ECHOFG","FRUC","NVENC_AI","NVENC_FRUC","RIFE"}[display];
+    string expected=new[]{"SVP","ECHOFG","FRUC","NVENC_AI","RIFE","NVENC_FRUC"}[display];
     if((string)engine.Invoke(null,new object[]{stored})!=expected)throw new Exception("Display engine mapping is incorrect");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=display;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     object editor=type.GetMethod("CaptureFileEditor",flags).Invoke(form,null);
     var controls=(Dictionary<string,string>)editor.GetType().GetField("Controls",flags).GetValue(editor);
-    if(controls["cmbInterpolationMode"]!=new[]{"0","5","2","4","3","6"}[display])throw new Exception("Stored preset index changed meaning");
+    if(controls["cmbInterpolationMode"]!=new[]{"0","5","2","4","6","3"}[display])throw new Exception("Stored preset index changed meaning");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=0;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{editor,false});
@@ -138,6 +138,9 @@ internal static class UIStartupSmoke {
    }
    CheckSvpQuick(form,type,flags,lines);
    CheckEchoQuick(form,type,flags,lines);
+   CheckRifeQuick(form,type,flags,lines);
+   CheckRifePreparationPaint(form,type,flags,lines);
+   CheckGrainTableCoverage(type.Assembly,lines);
    CheckTrueHdr(form,type,flags,lines);
    CheckToolStatusDetails(form,type,flags,lines);
    CheckAqCapabilities(form,type,flags,lines);
@@ -283,6 +286,101 @@ internal static class UIStartupSmoke {
   }finally{
    save.Invoke(config,new object[]{"MAIN_WINDOW",oldClassic});save.Invoke(config,new object[]{"MAIN_WINDOW_COMPACT",oldCompact});
   }
+ }
+ private static void CheckRifePreparationPaint(Form main,Type type,BindingFlags flags,List<string> lines) {
+  var files=(ListView)type.GetField("listFiles",flags).GetValue(main);
+  var log=(ListView)type.GetField("log",flags).GetValue(main);
+  var start=(Button)type.GetField("btnStart",flags).GetValue(main);
+  var suspended=new List<Control>();int enableChanges=0;
+  EventHandler changed=delegate{enableChanges++;};
+  Color filesColor=files.BackColor,logColor=log.BackColor;
+  bool startWasEnabled=start.Enabled;
+  files.EnabledChanged+=changed;log.EnabledChanged+=changed;
+  try {
+   type.GetMethod("SuspendPreparationControls",flags).Invoke(main,new object[]{main,suspended});
+   Application.DoEvents();
+   if(!files.Enabled||!log.Enabled||enableChanges!=0||files.BackColor!=filesColor||log.BackColor!=logColor||start.Enabled)
+       throw new Exception("RIFE background preparation disabled a native list or left the Start button enabled");
+   Capture(main,"RIFE_preparation_dark");
+   var native=files.GetType();
+   var input=native.GetMethod("IsPreparationInput",BindingFlags.Static|BindingFlags.NonPublic);
+   foreach(int message in new[]{0x0100,0x0201,0x0203,0x007b})
+    if(!(bool)input.Invoke(null,new object[]{message}))throw new Exception("RIFE preparation input guard missing");
+   foreach(int message in new[]{0x000f,0x0014,0x020a})
+    if((bool)input.Invoke(null,new object[]{message}))throw new Exception("RIFE preparation blocked painting or scrolling");
+  }finally {
+   foreach(var c in suspended)if(!c.IsDisposed)c.Enabled=true;
+   files.EnabledChanged-=changed;log.EnabledChanged-=changed;
+  }
+  if(!files.Enabled||!log.Enabled||enableChanges!=0||start.Enabled!=startWasEnabled)
+      throw new Exception("RIFE preparation did not restore original editor state");
+  var probe=type.Assembly.GetType("FilmGrainStudioPreview.RifeFilteredCore",true).GetMethod("CandidateFilterHelpPresent",BindingFlags.Static|BindingFlags.NonPublic);
+  foreach(string name in new[]{"rife_gpu","fgs_hdr_static"}) {
+   if(!(bool)probe.Invoke(null,new object[]{"Filter "+name+"\r\n  description\r\n",name})||
+      (bool)probe.Invoke(null,new object[]{"Unknown filter '"+name+"'.",name})||
+      (bool)probe.Invoke(null,new object[]{"Filter "+name+"_other\r\n",name}))
+       throw new Exception("Special FFmpeg exact filter help signature");
+  }
+  lines.Add("PASS RIFE preparation native list/log painting and editor restoration; exact special filter help detection");
+ }
+ private static void CheckRifeQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
+  var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);
+  int old=picker.SelectedIndex;
+  Exception failure=null;bool inspected=false;
+  type.GetField("restoringFileEditor",flags).SetValue(main,true);
+  try{picker.SelectedIndex=4;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try {
+   using(var timer=new Timer{Interval=150}){
+    timer.Tick+=delegate{
+     Form dialog=null;
+     foreach(Form candidate in Application.OpenForms)if(candidate.Name=="PROCESSING_QUICK_DIALOG"){dialog=candidate;break;}
+     if(dialog==null)return;
+     timer.Stop();
+     try{
+      if(!dialog.Text.Contains("RIFE")||dialog.Controls.Find("RIFE_QUICK_INFO",true).Length!=1||
+       ((Button)dialog.Controls.Find("PROCESSING_QUICK_DEFAULTS",false)[0]).Enabled)
+       throw new Exception("RIFE quick scope or fixed settings incorrect");
+      inspected=true;
+      ((Button)dialog.Controls.Find("PROCESSING_QUICK_OK",false)[0]).PerformClick();
+      if(dialog.DialogResult!=DialogResult.OK)throw new Exception("RIFE quick settings failed to close");
+     }catch(Exception ex){failure=ex;}
+     finally{if(dialog.DialogResult!=DialogResult.OK){dialog.DialogResult=DialogResult.Cancel;dialog.Close();}}
+    };
+    timer.Start();type.GetMethod("ShowProcessingQuickSettings",flags).Invoke(main,new object[]{false});
+   }
+  }finally{
+   type.GetField("restoringFileEditor",flags).SetValue(main,true);
+   try{picker.SelectedIndex=old;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  }
+  if(failure!=null||!inspected)throw new Exception("RIFE quick settings regression",failure);
+  lines.Add("PASS RIFE actual shortcut and fixed TensorRT scope");
+ }
+ private static void CheckGrainTableCoverage(Assembly app,List<string> lines) {
+  var type=app.GetType("FilmGrainStudioPreview.GrainTableCoverage",true);
+  var stat=BindingFlags.Static|BindingFlags.NonPublic;var inst=BindingFlags.Instance|BindingFlags.NonPublic;
+  var read=type.GetMethod("Read",stat);var choose=type.GetMethod("Choose",inst);var limit=type.GetMethod("Limit",inst);
+  string root=Path.Combine(Path.GetTempPath(),"FGS table audit & ( ) 中文 "+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+  try {
+   string full=Path.Combine(root,"sample_Full_S100.tbl"),loop=Path.Combine(root,"sample_Loop_S65.tbl"),unlimited=Path.Combine(root,"sample_Model.tbl");
+   File.WriteAllText(full,"filmgrn1\nE 0 600000000 0 0 0\n");
+   File.WriteAllText(loop,"filmgrn1\nE 0 1800000000 0 0 0\n");
+   File.WriteAllText(unlimited,"filmgrn1\nE 0 9223372036854775807 0 0 0\n");
+   var f=read.Invoke(null,new object[]{full});var l=read.Invoke(null,new object[]{loop});var u=read.Invoke(null,new object[]{unlimited});
+   if(f==null||l==null||u==null||(string)type.GetField("Kind",inst).GetValue(f)!="FULL"||
+       (string)type.GetField("Kind",inst).GetValue(l)!="LOOP"||
+       !(bool)type.GetProperty("Unlimited",inst).GetValue(u,null))throw new Exception("Grain table coverage classification");
+   if((double)limit.Invoke(f,new object[]{3600.0})!=60.0||(double)limit.Invoke(l,new object[]{30.0})!=30.0)
+       throw new Exception("Grain table finite limits");
+   for(int i=0;i<=100;i++){
+    double t=(double)choose.Invoke(f,new object[]{3600.0,i/100.0});
+    if(t<0||t>=60)throw new Exception("Random table preview exceeds coverage");
+   }
+   var core=app.GetType("FilmGrainStudioPreview.Av1GrainTableSelectionCore",true);
+   string[] paths={Path.Combine(root,"_AV1_Grain_Tables","2160p","z.tbl"),Path.Combine(root,"_AV1_Grain_Tables","Workshop","a.tbl"),Path.Combine(root,"_AV1_Grain_Tables","1080p","b.tbl")};
+   var sorted=(List<string>)core.GetMethod("GetFilteredAv1GrainTables",stat).Invoke(null,new object[]{paths,3840,2160,true});
+   if(sorted[0]!=paths[1]||sorted[1]!=paths[2])throw new Exception("Workshop and alphabetical table order");
+  }finally{Directory.Delete(root,true);}
+  lines.Add("PASS grain table finite Full/Loop, unlimited endpoint, bounded random seek and Workshop order");
  }
  private static void CheckEchoQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   Exception failure=null;bool inspected=false;

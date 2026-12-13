@@ -1,8 +1,8 @@
-# Film Grain Studio v5.3.2
+# Film Grain Studio v5.3.3
 
-- 修复 AV1／CPU 输出暂存、无覆盖提交及失败／取消时的成品保护。
-- 分离片段预览和全片状态，仅在实际消费颗粒工坊临时表并成功提交后释放绑定。
-- 修复 H.264 NVENC 自动 VBR 档位、插帧倍率筛选和同卷磁盘空间峰值估算。
-- Classic／Compact：修复队列历史、末项耗时、CPU 警示及重置提示；RIFE 耗时准备移至后台并复用同队列的依赖校验。
-- 修复边框和 EchoFG 手动打包工作流缺失锁定依赖的情况。不改变 RIFE Worker 或已验收硬件范围。
-- A7K9 测试版获用户验收；正式包由 Windows runner 重建。
+- RIFE：修复高级设置快捷入口异常，调整插帧菜单顺序，保留原预设存储编号；显示 Warm Up、Direct FPS、Speed 和 ETA。
+- 修复 RIFE 后台准备期间暗色文件列表和日志区域白屏，保持原生绘制启用，同时锁定队列编辑。
+- 特殊 FFmpeg 配置刷新使用与生产准入一致的 rife_gpu、fgs_hdr_static 滤镜帮助检测，并保留 SVT-AV1-HDR 与 Host Copy 检测；overlay_vulkan 时间戳修复不以滤镜存在性代替实测。
+- Grain Table：Workshop 优先，其余按名称排序；提示 Full／Loop／Model 的实际覆盖时长和风险，限制高级预览随机选点及结束范围。
+- 修复 RIFE 零秒预览遇到首视频关键帧 PTS 晚于容器起点的情况，保留 DTS/PTS、无损裁剪及压缩包哈希保护。
+- V9H2 与之前 N6T3 用户验收通过；RIFE Worker 保持不变。

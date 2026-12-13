@@ -68,13 +68,28 @@ public static class RifeP04BAudit
     static string Value(List<string> args,string key){int at=args.IndexOf(key);return at<0?"":args[at+1];}
     public static void Contract(string exe,string root){
         asm=Assembly.LoadFrom(exe);logPath=null;
-        Must((int)Call("NvencInterpolationCore","StoredIndex",5)==6&&(int)Call("NvencInterpolationCore","DisplayIndex",6)==5,"RIFE editor index");
+        Must((int)Call("NvencInterpolationCore","StoredIndex",4)==6&&(int)Call("NvencInterpolationCore","DisplayIndex",6)==4,"RIFE editor index");
         Must((string)Call("NvencInterpolationCore","Engine",6)=="RIFE","RIFE shared selection");
+        Must((int)Call("NvencInterpolationCore","StoredIndex",5)==3&&(int)Call("NvencInterpolationCore","DisplayIndex",3)==5,"NVEncC FRUC stored index unchanged");
+        Must((string)Call("ProcessingQuickSettingsPolicy","Scope",6)=="RIFE","RIFE quick scope");
+        object[] progress={"Source 120 frames, output 240, AI 118, cuts 2, 154.0 output fps","60000/1001",0.0,0.0,0.0};
+        Must((bool)Call("BridgeExecutionCore","TryReadRifeProgress",progress)&&(double)progress[2]==240&&(double)progress[3]==154&&Math.Abs((double)progress[4]-60000.0/1001)<1e-9,"Direct worker output FPS protocol");
+        progress[0]="Source 120 frames, output invalid";Must(!(bool)Call("BridgeExecutionCore","TryReadRifeProgress",progress),"Malformed worker progress rejected");
         Must((string)Call("RifeHevcCore","TensorRtDirectory",root,new Dictionary<string,string>())==Path.GetFullPath(Path.Combine(root,"_RifeWorker","TensorRT")),"portable external runtime path");
         object startup=Call("NativeStartupCore","Parse",new string[]{"--interpolation=rife"},root);
         Must((bool)Read(startup,"RifeInterpolation")&&!(bool)Read(startup,"EchoInterpolation"),"RIFE CLI startup selection");
         string clipArgs=(string)Call("SharedEncodePreviewCore","RifeClipArguments",@"C:\Tester & ( ) ^ % ! -=\中文.mkv",@"C:\out & ( ).mkv",1.585,1.459,6.585,6.50);
         Must(clipArgs.Contains("-copyts -start_at_zero")&&clipArgs.Contains("-i ")&&clipArgs.Contains("-ss 1.457")&&clipArgs.Contains("-c copy")&&clipArgs.Contains("-xerror")&&clipArgs.Contains("noise=amount=0:drop='lt(pts*tb,0.127)+gte(dts*tb,5.043)'"),"RIFE preview DTS seek and compressed-only tail gate");
+        var firstVideoKey=new Dictionary<string,object>{{"pts_time","0.120000"},{"dts_time","0.040000"},{"flags","K__"}};
+        var secondVideoKey=new Dictionary<string,object>{{"pts_time","2.120000"},{"dts_time","2.040000"},{"flags","K__"}};
+        object[] delayedKeys={firstVideoKey,secondVideoKey};
+        Must(Call("SharedEncodePreviewCore","LatestRifeKey",delayedKeys,0.0)==null,"old zero-boundary selection reproduces delayed video start");
+        Must(object.ReferenceEquals(Call("SharedEncodePreviewCore","FirstRifeKey",(object)delayedKeys),firstVideoKey),"zero preview uses first actual key with positive video PTS");
+        Must(object.ReferenceEquals(Call("SharedEncodePreviewCore","LatestRifeKey",delayedKeys,2.5),secondVideoKey),"nonzero preview keeps nearest preceding key");
+        var nonkey=new Dictionary<string,object>{{"pts_time","0.000000"},{"flags","___"}};
+        Must(Call("SharedEncodePreviewCore","FirstRifeKey",(object)new object[]{nonkey})==null,"zero preview never invents a keyframe");
+        string startProbe=(string)Call("SharedEncodePreviewCore","RifeBeginningProbeArguments",@"C:\Tester & ( ) 中文.mp4",true);
+        Must(startProbe.Contains("%+#4096")&&startProbe.Contains("-show_data_hash sha256"),"zero source hash probe starts without seeking");
         double[] pp={0,.12,.04,.08,.24,.16,.20},dd={-.08,-.04,0,.04,.08,.12,.16};
         var packets=new object[pp.Length];
         for(int i=0;i<pp.Length;i++)packets[i]=new Dictionary<string,object>{{"pts_time",pp[i].ToString(CultureInfo.InvariantCulture)},{"dts_time",dd[i].ToString(CultureInfo.InvariantCulture)}};

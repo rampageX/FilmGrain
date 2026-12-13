@@ -122,8 +122,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.3.2";
-        internal const string FileReleaseVersion = "5.3.2.0";
+        internal const string ReleaseVersion = "5.3.3";
+        internal const string FileReleaseVersion = "5.3.3.0";
 #if FGS_COMPACT
         internal const string BuildLabel = "Compact";
 #else
@@ -1342,7 +1342,7 @@ namespace FilmGrainStudioPreview
             interp.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
             interp.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkInterpolation = Check(lang.T("encode.enable"), false); chkInterpolation.Dock = DockStyle.Fill;
-            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "NVEncC FRUC", "RIFE 4.6 · HDR" }, 0);
+            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "RIFE 4.6 · HDR", "NVEncC FRUC" }, 0);
             cmbInterpolationMode.Dock = DockStyle.Fill;
             cmbInterpolationMode.DrawMode = DrawMode.OwnerDrawFixed;
             cmbInterpolationMode.DrawItem += delegate(object sender, DrawItemEventArgs e)
@@ -1960,6 +1960,24 @@ namespace FilmGrainStudioPreview
             return Av1GrainTableSelectionCore.GetFilteredAv1GrainTables(av1GrainTableFiles,w,h,!filterAv1TablesByResolution);
         }
 
+        private string DescribeGrainTableCoverage(string path,MediaProbeInfo source)
+        {
+            if(string.IsNullOrWhiteSpace(path))return "";
+            var coverage=GrainTableCoverage.Read(path);
+            if(coverage==null)return UiText("颗粒表覆盖未知；请核对时间轴。","Unknown table coverage; verify timeline.");
+            string kind=coverage.Kind==""?UiText("原始/未标记","Original/untagged"):coverage.Kind=="FULL"?"Full":coverage.Kind=="LOOP"?"Loop":"Model";
+            if(coverage.Unlimited)return kind+" · "+UiText("末端不限时长","No end-duration limit")+
+                (coverage.First>0?UiText("；起点非零","; nonzero start"):"");
+            string end=new TimeSpan((long)coverage.End).ToString(@"hh\:mm\:ss");
+            if(coverage.EndSeconds>=86400)end=Math.Floor(coverage.EndSeconds/3600).ToString(CultureInfo.InvariantCulture)+"h "+new TimeSpan((long)coverage.End).ToString(@"mm\:ss");
+            double duration=0;
+            if(source!=null)double.TryParse(source.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration);
+            string risk=duration>coverage.EndSeconds||coverage.First>0?
+                UiText("⚠ 覆盖不足；超出范围可能无颗粒","⚠ Partial coverage; grain may be absent outside"):
+                UiText("有限时长；勿用于更长视频","Finite; avoid longer sources");
+            return kind+" · "+end+" · "+risk;
+        }
+
         private void RefreshAv1GrainTableForMedia()
         {
             if (cmbCodec == null || cmbGrainMode == null || grainContent == null) return;
@@ -2019,6 +2037,13 @@ namespace FilmGrainStudioPreview
                 string preferredTier = Av1GrainTableSelectionCore.GetAv1GrainTierFromDimensions(rw,rh);
                 displayedAv1GrainTableFiles.Clear();
                 if (tableCatalog.Ready) displayedAv1GrainTableFiles.AddRange(GetFilteredAv1GrainTables(source));
+                if(independentFiles && !string.IsNullOrEmpty(selectedAv1GrainTable) &&
+                    !displayedAv1GrainTableFiles.Exists(path=>string.Equals(path,selectedAv1GrainTable,StringComparison.OrdinalIgnoreCase)))
+                {
+                    if(WorkshopTemporaryTables.IsTemporary(selectedAv1GrainTable)||WorkshopTaskTable.IsBound(selectedAv1GrainTable))
+                        displayedAv1GrainTableFiles.Insert(0,selectedAv1GrainTable);
+                    else displayedAv1GrainTableFiles.Add(selectedAv1GrainTable);
+                }
 
                 TableLayoutPanel tablePanel = new TableLayoutPanel();
                 tablePanel.Dock = DockStyle.Fill; tablePanel.Margin = Padding.Empty; tablePanel.ColumnCount = 3; tablePanel.RowCount = 1;
@@ -2042,10 +2067,11 @@ namespace FilmGrainStudioPreview
                 for (int i = 0; i < displayedAv1GrainTableFiles.Count; i++)
                 {
                     string path = displayedAv1GrainTableFiles[i];
-                    cmbGrainTable.Items.Add(GrainFileCatalogCore.RelativeDisplayPath(Path.Combine(appRoot, "_AV1_Grain_Tables"), path));
+                    cmbGrainTable.Items.Add(WorkshopTemporaryTables.IsTemporary(path)||WorkshopTaskTable.IsBound(path)?
+                        UiText("工坊任务：","Workshop task: ")+Path.GetFileName(path):
+                        GrainFileCatalogCore.RelativeDisplayPath(Path.Combine(appRoot, "_AV1_Grain_Tables"), path));
                     if (string.Equals(path, selectedAv1GrainTable, StringComparison.OrdinalIgnoreCase)) selectedIndex = i;
                 }
-                if(independentFiles && selectedIndex<0 && !string.IsNullOrEmpty(selectedAv1GrainTable)) {selectedIndex=cmbGrainTable.Items.Count;cmbGrainTable.Items.Add(((WorkshopTaskTable.IsBound(selectedAv1GrainTable)||WorkshopTemporaryTables.IsTemporary(selectedAv1GrainTable))?UiText("工坊任务：","Workshop task: "):UiText("已保存：","Saved: "))+selectedAv1GrainTable);}
                 if (cmbGrainTable.Items.Count == 0)
                 {
                     string emptyText;
@@ -2085,7 +2111,7 @@ namespace FilmGrainStudioPreview
                 chkMatchAv1TableResolution = new ThemeCheckBox(); chkMatchAv1TableResolution.Text = ""; chkMatchAv1TableResolution.Checked = filterAv1TablesByResolution; chkMatchAv1TableResolution.Dock = DockStyle.Fill; chkMatchAv1TableResolution.Margin = new Padding(6, 4, 0, 4);
                 string tableTip = string.IsNullOrEmpty(preferredTier)
                     ? UiText("默认显示全部颗粒表；勾选后按视频分辨率筛选。", "All grain tables are shown by default. Check to filter by video resolution.")
-                    : UiText("当前优先：" + preferredTier + "；勾选后仅显示此档位。", "Current preference: " + preferredTier + "; check to show only this tier.");
+                    : UiText("勾选后筛选 " + preferredTier + "；工坊表始终显示。", "Check to filter to " + preferredTier + "; Workshop tables remain visible.");
                 lutToolTip.SetToolTip(chkMatchAv1TableResolution, tableTip);
                 lutToolTip.SetToolTip(refreshTable, UiText("重新扫描颗粒表", "Rescan grain tables"));
                 // Use the actual path even if the display text is truncated.
@@ -2141,11 +2167,16 @@ namespace FilmGrainStudioPreview
 #endif
                 tablePanel.Controls.Add(cmbGrainTable, 0, 0); tablePanel.Controls.Add(refreshTable, 1, 0); tablePanel.Controls.Add(chkMatchAv1TableResolution, 2, 0);
                 AddLabeledRow(t, 0, "Grain Table", tablePanel);
-                Label note = MutedLabel(!filterAv1TablesByResolution
-                    ? UiText("显示全部分辨率；最接近当前视频的颗粒表优先。", "Showing all resolutions; tables closest to the current video are listed first.")
-                    : (string.IsNullOrEmpty(preferredTier)
-                        ? UiText("选择并完成视频探测后自动按分辨率筛选。", "Select a video and complete probing to filter by resolution automatically.")
-                        : UiText("当前按 " + preferredTier + " 自动筛选。", "Currently filtered automatically to " + preferredTier + ".")));
+                Label note = MutedLabel("");
+                note.Name="GRAIN_TABLE_COVERAGE";
+                Action updateTableCoverage=delegate {
+                    string filter=filterAv1TablesByResolution?UiText("分辨率筛选："+preferredTier,"Filter: "+preferredTier):UiText("全部分辨率 · 工坊优先","All resolutions · Workshop first");
+                    string detail=DescribeGrainTableCoverage(selectedAv1GrainTable,source);
+                    note.Text=detail.Length==0?filter:detail;
+                    lutToolTip.SetToolTip(note,filter+(detail.Length==0?"":Environment.NewLine+detail));
+                };
+                updateTableCoverage();
+                cmbGrainTable.SelectedIndexChanged+=delegate{updateTableCoverage();};
                 t.Controls.Add(note, 0, 1); t.SetColumnSpan(note, 2);
             }
             else if (PlateGrainSelected())
@@ -3033,12 +3064,13 @@ namespace FilmGrainStudioPreview
 
         private void OnDragEnter(object sender, DragEventArgs e)
         {
+            if(preparingQueue){e.Effect=DragDropEffects.None;return;}
             if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy;
         }
 
         private void OnDragDrop(object sender, DragEventArgs e)
         {
-            if (e.Data == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            if (preparingQueue || e.Data == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
             string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (files != null) AddFiles(files);
         }
@@ -4502,8 +4534,12 @@ namespace FilmGrainStudioPreview
         private void SuspendPreparationControls(Control host, List<Control> suspended)
         {
             foreach(Control child in host.Controls) {
-                if(child==btnCancelTask)continue;
-                if(child.Contains(btnCancelTask)){SuspendPreparationControls(child,suspended);continue;}
+                // Native ListView paints its unused client area with the system
+                // window brush when an ancestor is disabled. Keep the list/log
+                // and all their ancestors enabled; lock only queue input.
+                if(child==btnCancelTask||child==listFiles||child==log)continue;
+                if(child.Contains(btnCancelTask)||child.Contains(listFiles)||child.Contains(log))
+                {SuspendPreparationControls(child,suspended);continue;}
                 if(child.Enabled){child.Enabled=false;suspended.Add(child);}
             }
         }
@@ -4519,6 +4555,8 @@ namespace FilmGrainStudioPreview
             var hardware=caps==null?null:caps.Clone();
             string root=appRoot;
             var suspended=new List<Control>();
+            var queueList=(ThemeListView)listFiles;
+            queueList.PreparationInputLocked=true;
             SuspendPreparationControls(this,suspended);
             btnCancelTask.Enabled=true;
             FormClosingEventHandler closing=delegate(object sender,FormClosingEventArgs e){cancelQueuePreparation=true;e.Cancel=true;};
@@ -4536,6 +4574,7 @@ namespace FilmGrainStudioPreview
             } finally {
                 FormClosing-=closing;
                 foreach(var control in suspended)if(!control.IsDisposed)control.Enabled=true;
+                queueList.PreparationInputLocked=false;
                 btnCancelTask.Enabled=false;
             }
         }

@@ -525,7 +525,7 @@ namespace FilmGrainStudioPreview
         private int queueSortColumn=-1,queueSortMode;
         private void SortQueueFiles(int column)
         {
-            if(column<0||column>2||bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)return;
+            if(preparingQueue||column<0||column>2||bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)return;
             queueSortMode=queueSortColumn==column?(queueSortMode+1)%3:1;queueSortColumn=column;
             bool wasChanging=changingFileSelection;changingFileSelection=true;listFiles.BeginUpdate();
             try {
@@ -538,7 +538,7 @@ namespace FilmGrainStudioPreview
         private void ResetSelectedQueueStatus() {ResetQueueStatus(listFiles.SelectedItems);}
         private void ResetQueueStatus(System.Collections.IEnumerable items)
         {
-            if(bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)return;
+            if(preparingQueue||bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)return;
             listFiles.BeginUpdate();
             try {
                 foreach(ListViewItem item in items) {

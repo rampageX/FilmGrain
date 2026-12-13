@@ -503,14 +503,19 @@ namespace FilmGrainStudioPreview
                 // A seeked Matroska key packet often has DTS=N/A until its
                 // reorder queue is warmed. RIFE probes compressed preroll and
                 // selects the actual latest key at or before the requested PTS.
+                bool rifeFromBeginning=rifePreview&&start==0;
                 string json = RunTool(ffprobe, rifePreview
-                    ? RifeKeyframeProbeArguments(input,Math.Max(formatStart,seekTimestamp-30),seekTimestamp)
+                    ? (rifeFromBeginning?RifeBeginningProbeArguments(input,false):
+                        RifeKeyframeProbeArguments(input,Math.Max(formatStart,seekTimestamp-30),seekTimestamp))
                     : KeyframeProbeArguments(input,seekTimestamp), cancelled, 30000);
                 var parser = new System.Web.Script.Serialization.JavaScriptSerializer(); parser.MaxJsonLength = 16777216;
                 var root = parser.DeserializeObject(json) as Dictionary<string,object>;
                 object raw; var packets = root != null && root.TryGetValue("packets",out raw) ? raw as object[] : null;
                 Dictionary<string,object> packet = null;
-                if(rifePreview)packet=LatestRifeKey(packets,seekTimestamp);
+                if(rifePreview){
+                    packet=LatestRifeKey(packets,seekTimestamp);
+                    if(packet==null&&rifeFromBeginning)packet=FirstRifeKey(packets);
+                }
                 else if (packets != null) foreach (object entry in packets) {
                     var candidate = entry as Dictionary<string,object>; object key;
                     if (candidate != null && candidate.TryGetValue("flags",out key) && Convert.ToString(key).IndexOf('K') >= 0) { packet = candidate; break; }
@@ -537,7 +542,9 @@ namespace FilmGrainStudioPreview
                 if(rifePreview){
                     object dts;double decodeStart;
                     if(!packet.TryGetValue("dts_time",out dts)||!double.TryParse(Convert.ToString(dts),NumberStyles.Float,CultureInfo.InvariantCulture,out decodeStart)){
-                        if(alignedStart>0.002){
+                        if(rifeFromBeginning&&packets!=null&&packets.Length>0&&object.ReferenceEquals(packet,packets[0]))
+                            decodeStart=origin; // No seek; the demuxer's first video packet is already a verified key.
+                        else if(alignedStart>0.002){
                             // The previous GOP may exceed the first 30 s window.
                             // Probe from an earlier key without decoding pixels.
                             var priorRoot=parser.DeserializeObject(RunTool(ffprobe,
@@ -599,7 +606,8 @@ namespace FilmGrainStudioPreview
                     object firstFlags;
                     if(rifePreview&&(!firstPacket.TryGetValue("flags",out firstFlags)||Convert.ToString(firstFlags).IndexOf('K')<0))
                         throw new InvalidDataException("RIFE preview did not begin with a copied key packet.");
-                    string originalJson = RunTool(ffprobe, "-v error -select_streams v:0 -read_intervals " + Quote(Number(Math.Max(0,sourceOrigin+alignedStart-30)) + "%" + Number(sourceOrigin+alignedStart+30)) +
+                    string originalJson = RunTool(ffprobe, rifePreview&&start==0?RifeBeginningProbeArguments(input,true):
+                        "-v error -select_streams v:0 -read_intervals " + Quote(Number(Math.Max(0,sourceOrigin+alignedStart-30)) + "%" + Number(sourceOrigin+alignedStart+30)) +
                         " -show_packets -show_data_hash sha256 -show_entries packet=pts_time,data_hash,flags -of json " + Quote(input), cancelled, 30000);
                     var originalRoot = hashes.DeserializeObject(originalJson) as Dictionary<string,object>;
                     var originalPackets = originalRoot != null && originalRoot.TryGetValue("packets",out values) ? values as object[] : null;
@@ -641,6 +649,27 @@ namespace FilmGrainStudioPreview
                 if (result.Info == null || result.ExitCode != 0) throw new InvalidDataException("Preview probe failed: " + result.FailureMessage + " " + result.StandardError);
                 return result.Info;
             }
+        }
+        // At source time zero the first video key may have a positive PTS
+        // relative to the format origin (e.g. an earlier audio track). Probing
+        // without a seek and falling back to the first actual key preserves this case.
+        // Nonzero starts retain the existing latest-at-or-before rule.
+        internal static Dictionary<string,object> FirstRifeKey(object[] packets)
+        {
+            if(packets!=null)foreach(object entry in packets){
+                var p=entry as Dictionary<string,object>;object flags,pts;double time;
+                if(p!=null&&p.TryGetValue("flags",out flags)&&Convert.ToString(flags).IndexOf('K')>=0&&
+                    p.TryGetValue("pts_time",out pts)&&double.TryParse(Convert.ToString(pts),NumberStyles.Float,CultureInfo.InvariantCulture,out time)&&
+                    !double.IsNaN(time)&&!double.IsInfinity(time))return p;
+            }
+            return null;
+        }
+        internal static string RifeBeginningProbeArguments(string input,bool hash)
+        {
+            return "-v error -select_streams v:0 -read_intervals "+Quote("%+#4096")+
+                (hash?" -show_packets -show_data_hash sha256 -show_entries packet=pts_time,data_hash,flags":
+                    " -show_packets -show_entries packet=pts_time,dts_time,flags:format=start_time")+
+                " -of json "+Quote(input);
         }
         private static Dictionary<string,object> LatestRifeKey(object[] packets,double timestamp)
         {

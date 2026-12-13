@@ -460,7 +460,7 @@ namespace FilmGrainStudioPreview
                 table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                 table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
                 table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38));
-                float[] rowHeights = new float[] { 42, 50, 42, 36, 42, 36, 42, 36, 42, 36, 46, 46, 46 };
+                float[] rowHeights = new float[] { 42, 50, 42, 58, 42, 36, 42, 36, 42, 36, 46, 46, 46 };
                 foreach (float h in rowHeights) table.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
                 table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
                 table.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
@@ -639,9 +639,17 @@ namespace FilmGrainStudioPreview
                     bool ok;
                     string version = GetToolVersion(ff, "-version", out ok);
                     var svt=new HardwareCapabilitySnapshot();SvtHdrCapabilityDetection.Detect(ff,svt,null,force);
-                    configTip.SetToolTip(statusFruc,svt.SvtHdrReason);
+                    string help,probeError;
+                    bool rife=ok&&RifeFilteredCore.ProbeCandidateFilter(ff,"rife_gpu",5000,out help,out probeError);
+                    bool hdr=ok&&RifeFilteredCore.ProbeCandidateFilter(ff,"fgs_hdr_static",5000,out help,out probeError);
+                    bool host=ok&&NativeHevcCore.SupportsHostImageCopyOption(ff);
+                    configTip.SetToolTip(statusFruc,svt.SvtHdrReason+Environment.NewLine+
+                        UiText("RIFE / HDR 静态滤镜：仅确认存在。Host Copy：微型设备初始化；overlay_vulkan 时间戳修复不能通过滤镜存在证明，暂不实测。",
+                        "RIFE / HDR static filters: presence only. Host Copy: tiny device-init probe; overlay_vulkan timestamp fix requires a separate runtime test and is not claimed."));
                     statusFruc.Text = "ffmpeg.exe  " + (ok ? "✔ " : "✘ ") + version +
-                        Environment.NewLine+"SVT-AV1-HDR "+(svt.SvtHdrAvailable?"✔":"✘");
+                        Environment.NewLine+"SVT-AV1-HDR "+(svt.SvtHdrAvailable?"✔":"✘")+"   Host Copy "+(host?"✔":"✘")+
+                        "   RIFE GPU "+(rife?"✔":"✘")+"   HDR Static "+(hdr?"✔":"✘")+
+                        Environment.NewLine+"overlay_vulkan PTS · "+UiText("未实测","not tested");
                 };
                 Action updateGrav = delegate
                 {
@@ -1406,7 +1414,7 @@ namespace FilmGrainStudioPreview
                     quickSurface=new Panel {Name="PROCESSING_QUICK_SURFACE",Location=Point.Empty,Size=new Size(width,bodyHeight)};
                     quickSurface.SuspendLayout();
                     dlg.Name="PROCESSING_QUICK_DIALOG";
-                    string title=quickScope=="HDR"?"HDR":quickScope=="SVP"?"OpenSVPFlow":quickScope=="FRUC"?"FRUC Vulkan":quickScope=="NVENC_AI"?"NVEncC AI":quickScope=="ECHOFG"?"EchoFG":"NVEncC FRUC";
+                    string title=quickScope=="HDR"?"HDR":quickScope=="SVP"?"OpenSVPFlow":quickScope=="FRUC"?"FRUC Vulkan":quickScope=="NVENC_AI"?"NVEncC AI":quickScope=="ECHOFG"?"EchoFG":quickScope=="RIFE"?"RIFE 4.6":"NVEncC FRUC";
                     dlg.Text=title+UiText(" 高级设置"," advanced settings");
                     Control[] fields;
                     if(quickScope=="SVP")fields=new Control[]{svpPresetLabel,svpPreset,algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance,peel,peelLimitLabel,peelLimit,svpHdrBackendLabel,svpHdrBackend};
@@ -1434,6 +1442,9 @@ namespace FilmGrainStudioPreview
                         setInterpTip(hdrPolicy,hdrLabel,hdrInfo.Text);
                         setInterpTip(tone,toneLabel,hdrInfo.Text);
                     }
+                    if(quickScope=="RIFE") {
+                        quickSurface.Controls.Add(new ThemeLabel {Name="RIFE_QUICK_INFO",Text=UiText("RIFE 4.6 / TensorRT · 固定 GPU 模型。\n目标帧率在主界面设置；首次运行可能需要预热。","RIFE 4.6 / TensorRT · fixed GPU model.\nSet target FPS in the main window; first run may need warm-up."),Location=new Point(20,16),Size=new Size(316,56)});
+                    }
                     if(quickScope=="NVENC_FRUC") {
                         quickSurface.Controls.Add(new ThemeLabel {Text=UiText("此插帧方式没有独立高级参数。\n目标帧率在主界面设置。","This engine has no separate advanced parameters.\nSet the target frame rate in the main window."),Location=new Point(20,16),Size=new Size(316,50)});
                     }
@@ -1443,7 +1454,7 @@ namespace FilmGrainStudioPreview
                     dlg.ClientSize=new Size(width,bodyHeight+56);
                     ok.Name="PROCESSING_QUICK_OK";cancel.Name="PROCESSING_QUICK_CANCEL";pageDefaults.Name="PROCESSING_QUICK_DEFAULTS";
                     ok.Location=new Point(width-202,bodyHeight+10);cancel.Location=new Point(width-106,bodyHeight+10);pageDefaults.Location=new Point(20,bodyHeight+10);
-                    pageDefaults.Enabled=quickScope!="NVENC_FRUC";
+                    pageDefaults.Enabled=quickScope!="NVENC_FRUC"&&quickScope!="RIFE";
                     updateSvp.Visible=false;
                     if(quickScope=="SVP") {
                         quickSurface.Controls.Add(updateSvp);
@@ -1689,12 +1700,13 @@ namespace FilmGrainStudioPreview
                 case 3:return "NVENC_FRUC";
                 case 4:return "NVENC_AI";
                 case 5:return "ECHOFG";
+                case 6:return "RIFE";
                 default:throw new ArgumentOutOfRangeException("interpolationMode");
             }
         }
         internal static Dictionary<string,string> Select(string scope,IDictionary<string,string> values)
         {
-            if(scope!="SVP"&&scope!="FRUC"&&scope!="NVENC_FRUC"&&scope!="NVENC_AI"&&scope!="ECHOFG"&&scope!="HDR")throw new ArgumentOutOfRangeException("scope");
+            if(scope!="SVP"&&scope!="FRUC"&&scope!="NVENC_FRUC"&&scope!="NVENC_AI"&&scope!="ECHOFG"&&scope!="RIFE"&&scope!="HDR")throw new ArgumentOutOfRangeException("scope");
             var selected=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             foreach(var pair in values) {
                 bool keep=scope=="SVP"?pair.Key.StartsWith("SVP_",StringComparison.OrdinalIgnoreCase):

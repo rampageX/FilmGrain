@@ -1448,6 +1448,16 @@ namespace FilmGrainStudioPreview
     }
     internal sealed class ThemeListView : ListView, IThemeSurface
     {
+        // Keep native painting enabled during background queue preparation.
+        // Suppress only user input; programmatic selection and scrolling stay usable.
+        internal bool PreparationInputLocked;
+        private static bool IsPreparationInput(int message)
+        {
+            return (message>=0x0100&&message<=0x0109) || // keyboard
+                   (message>=0x0201&&message<=0x0209) || // mouse buttons
+                   (message>=0x020B&&message<=0x020D) || // X buttons
+                   message==0x007B; // context menu
+        }
         private Form restoreOwner;
         private bool restorePaintPending;
         internal bool MiddleEllipsisFirstColumn;
@@ -1567,6 +1577,9 @@ namespace FilmGrainStudioPreview
         { UnbindRestoreOwner();restorePaintPending=false;if(header!=null){header.ReleaseHandle();header=null;}base.OnHandleDestroyed(e); }
         protected override void WndProc(ref Message m)
         {
+            if(PreparationInputLocked && IsPreparationInput(m.Msg))
+            {m.Result=IntPtr.Zero;return;}
+
 #if FGS_COMPACT
             if (ImmersiveTimeline && m.Msg == 0x0085) // WM_NCPAINT
             {
@@ -1600,6 +1613,8 @@ namespace FilmGrainStudioPreview
             internal HeaderTailWindow(ThemeListView list){owner=list;}
             protected override void WndProc(ref Message m)
             {
+                if(owner.PreparationInputLocked && IsPreparationInput(m.Msg))
+                {m.Result=IntPtr.Zero;return;}
                 int message=m.Msg;
                 IntPtr position=m.LParam;
                 base.WndProc(ref m);
