@@ -3621,7 +3621,7 @@ namespace FilmGrainStudioPreview
                 var plan=new Dictionary<string,string>(s,StringComparer.OrdinalIgnoreCase);
                 plan["FG_SVP_INTERPOLATE"]="0";plan["FG_INTERPOLATION_ENGINE"]="";plan["FG_FPS_MODE"]="SOURCE";plan["FG_DEINTERLACE"]="OFF";
                 plan["FG_GPU_DECODE"]="0";plan.Remove("FG_HWD_PLAN");plan.Remove("FG_HWD_BACKEND");plan.Remove("FG_HWD_SOURCE");
-                plan[PlanKey]="_RIFE"+dst.Label+"p"+(info.IsInterlaced?"_DI_"+Get(s,"FG_DEINT_METHOD"):"")+(hdrSdr?"_SDR_"+HdrToneSettings.DisplayName(HdrToneSettings.Normalize(Get(s,"FG_TONEMAP_ALGO"))):"");
+                plan[PlanKey]="_RIFE"+dst.Label+"p"+RifeModelCore.FileTag(model)+(info.IsInterlaced?"_DI_"+Get(s,"FG_DEINT_METHOD"):"")+(hdrSdr?"_SDR_"+HdrToneSettings.DisplayName(HdrToneSettings.Normalize(Get(s,"FG_TONEMAP_ALGO"))):"");
                 plan["FG_RIFE_FFMPEG"]=ff; // All special tail preparation uses the same candidate as the final RIFE graph.
                 if(workshop)plan["FG_AV1_GRAIN_STRENGTH"]="100";
                 bool ok=av1?NativeAv1Core.TryPrepare(root,input,view,plan,caps,out tail,out reason):NativeHevcCore.TryPrepare(root,input,view,plan,caps,out tail,out reason);
@@ -3895,6 +3895,7 @@ namespace FilmGrainStudioPreview
         }
         internal static string[] Resolve(IDictionary<string,string> state)
         {string id;return Find(state!=null&&state.TryGetValue(Key,out id)?id:Default);}
+        internal static string FileTag(string[] model){return model[0]==Default?"":"_"+model[0].Substring(5);}
         internal static string FlowWidth(string[] model){return model[4]=="128"?"896":"832";}
         internal static string FlowHeight(string[] model){return model[4]=="128"?"512":"448";}
     }
@@ -3912,12 +3913,13 @@ namespace FilmGrainStudioPreview
         { string v=Get(state,"FG_RIFE_TRT_DIR");return Path.GetFullPath(v.Length==0?Path.Combine(WorkerDirectory(root,state),"TensorRT"):v); }
         // UI readiness is a cheap presence check, not a claim of GPU/TensorRT support.
         // Actual worker startup and pinned hashes remain mandatory for execution.
-        internal static string DependencyReason(string root,HardwareCapabilitySnapshot caps)
+        internal static string DependencyReason(string root,HardwareCapabilitySnapshot caps,string modelId)
         {
             if(caps==null||!caps.Ready)return "RIFE: hardware detection pending.";
             if(!caps.HevcAvailable&&!caps.H264Available&&!caps.Av1Available)return "RIFE: no supported hardware encoder.";
+            string[] model;try{model=RifeModelCore.Find(modelId);}catch(Exception ex){return ex.Message;}
             string worker=WorkerDirectory(root,null),trt=TensorRtDirectory(root,null);
-            foreach(string name in new[]{"FGS_RifeSupervisor.exe","AIVideoFrameGeneration.Capture.exe","AIVideoFrameGeneration.Capture.dll","FGS_RifeNvdec.dll","FGS_RifeNvenc.dll","FGS_RifeGpuBridge.dll","InterpolatIt.Core.dll","models/rife-v4.6-flow-fp16.onnx"})
+            foreach(string name in new[]{"FGS_RifeSupervisor.exe","AIVideoFrameGeneration.Capture.exe","AIVideoFrameGeneration.Capture.dll","FGS_RifeNvdec.dll","FGS_RifeNvenc.dll","FGS_RifeGpuBridge.dll","InterpolatIt.Core.dll","models/"+model[2]})
                 if(!File.Exists(Path.Combine(worker,name)))return "RIFE dependency missing: "+Path.Combine(worker,name);
             foreach(string name in new[]{"nvinfer_10.dll","nvonnxparser_10.dll"})
                 if(!File.Exists(Path.Combine(trt,name)))return "RIFE external TensorRT 10.14.1.48 missing: "+Path.Combine(trt,name);
@@ -4085,7 +4087,7 @@ namespace FilmGrainStudioPreview
                 string encoderConfig=NativeHevcCore.SerializeRifeEncoderOptions(encoderArgs,codec);
                 string selection=Get(state,"FG_SPEED").ToUpperInvariant();
                 string speed=selection=="STANDARD"?"STD":selection=="UHQ"?"UHQ":"FAST";
-                string output=MediaOutputPath.FromFileName(outDir,Path.GetFileNameWithoutExtension(source)+"_"+(isH264?"H264_NVENC":codec)+"_"+speed+"_"+NvencRateControlCore.FileToken(state,bitrate)+"_RIFE"+dst.Label+"p"+(metadataGrain?"_GS_"+grainTag:"")+ext);
+                string output=MediaOutputPath.FromFileName(outDir,Path.GetFileNameWithoutExtension(source)+"_"+(isH264?"H264_NVENC":codec)+"_"+speed+"_"+NvencRateControlCore.FileToken(state,bitrate)+"_RIFE"+dst.Label+"p"+RifeModelCore.FileTag(model)+(metadataGrain?"_GS_"+grainTag:"")+ext);
                 if(File.Exists(output))throw new IOException("Native output already exists: "+output);
                 string staging=MediaOutputPath.Temporary(outDir,"__FGS_RIFE_",ext);
                 string work=Path.Combine(outDir,"__FGS_RIFE_WORK_"+Guid.NewGuid().ToString("N"));

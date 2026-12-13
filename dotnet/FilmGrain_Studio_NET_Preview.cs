@@ -6838,7 +6838,7 @@ namespace FilmGrainStudioPreview {
         }
         private string NvencOptionReason(int index) {
             if(index==5)return EchoBackendCore.DependencyReason(appRoot);
-            if(index==6)return RifeHevcCore.DependencyReason(appRoot,hardwareCaps);
+            if(index==6)return RifeHevcCore.DependencyReason(appRoot,hardwareCaps,config.Get("RIFE_MODEL"));
             return NvencInterpolationCore.Availability(appRoot,config.Get("NVENC_DIR"),NvencInterpolationCore.Engine(index),hardwareCaps==null?"":hardwareCaps.GpuName);
         }
         private void BeginNvencInspection(bool force=false) {

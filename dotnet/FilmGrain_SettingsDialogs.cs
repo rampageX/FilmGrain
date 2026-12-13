@@ -915,7 +915,7 @@ namespace FilmGrainStudioPreview
             var offline=new ThemeButton{Name="RIFE_RUNTIME_OFFLINE",Text=UiText("本地安装","Local install"),Location=new Point(182,141),Size=new Size(154,30)};
             var verify=new ThemeButton{Name="RIFE_RUNTIME_VERIFY",Text=UiText("校验运行环境","Verify runtime"),Location=new Point(20,179),Size=new Size(154,30)};
             var stop=new ThemeButton{Name="RIFE_RUNTIME_STOP",Text=UiText("取消安装","Cancel install"),Location=new Point(182,179),Size=new Size(154,30)};
-            modelPicker.Location=new Point(20,54);modelPicker.Size=new Size(316,28);
+            modelPicker.Location=new Point(20,60);modelPicker.Size=new Size(316,28);
             foreach(Control control in new Control[]{status,progress,online,offline,verify,stop})control.Top+=32;
             surface.Controls.AddRange(new Control[]{info,modelPicker,status,progress,online,offline,verify,stop});
             bool busy=false;string marker=null;
