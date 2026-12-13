@@ -90,6 +90,19 @@ public static class RifeP04BAudit
         Must(Call("SharedEncodePreviewCore","FirstRifeKey",(object)new object[]{nonkey})==null,"zero preview never invents a keyframe");
         string startProbe=(string)Call("SharedEncodePreviewCore","RifeBeginningProbeArguments",@"C:\Tester & ( ) 中文.mp4",true);
         Must(startProbe.Contains("%+#4096")&&startProbe.Contains("-show_data_hash sha256"),"zero source hash probe starts without seeking");
+        byte[] av1Full={0x12,0,0x0a,2,0x11,0x22,0x32,3,0x33,0x44,0x55,0x7a,2,0,0};
+        byte[] av1Mux={0x0a,2,0x11,0x22,0x32,3,0x33,0x44,0x55};
+        Must((bool)Call("SharedEncodePreviewCore","Av1PreviewKeyMatches",av1Full,av1Mux),"AV1 remux removes delimiter/padding without changing coded picture");
+        byte[] changed=(byte[])av1Mux.Clone();changed[changed.Length-1]^=1;
+        Must(!(bool)Call("SharedEncodePreviewCore","Av1PreviewKeyMatches",av1Full,changed),"AV1 changed picture data rejected");
+        Must(!(bool)Call("SharedEncodePreviewCore","Av1PreviewKeyMatches",av1Full,new byte[]{0x32,0x80}),"AV1 malformed packet rejected");
+        Must(!(bool)Call("SharedEncodePreviewCore","Av1PreviewKeyMatches",new byte[]{0x12,0},new byte[]{0x12,0}),"AV1 empty picture rejected");
+        byte[] parsed=(byte[])Call("SharedEncodePreviewCore","ParseAv1PreviewHex","\n00000000: 0a02 1122 3203 3344 55                   ...\n",9);
+        Must(parsed!=null&&Convert.ToBase64String(parsed)==Convert.ToBase64String(av1Mux),"FFprobe packet hex exact bytes");
+        Must(Call("SharedEncodePreviewCore","ParseAv1PreviewHex","\n00000001: 0a02 1122 3203 3344 55  ...\n",9)==null,"FFprobe packet offset mismatch rejected");
+        Must((bool)Call("MainForm","RifeInstallPromptRequired","RIFE dependency missing: C:\\test")&&
+            (bool)Call("MainForm","RifeInstallPromptRequired","RIFE external TensorRT 10.14.1.48 missing: x")&&
+            !(bool)Call("MainForm","RifeInstallPromptRequired","RIFE: hardware detection pending."),"RIFE install prompt only for missing dependencies");
         double[] pp={0,.12,.04,.08,.24,.16,.20},dd={-.08,-.04,0,.04,.08,.12,.16};
         var packets=new object[pp.Length];
         for(int i=0;i<pp.Length;i++)packets[i]=new Dictionary<string,object>{{"pts_time",pp[i].ToString(CultureInfo.InvariantCulture)},{"dts_time",dd[i].ToString(CultureInfo.InvariantCulture)}};

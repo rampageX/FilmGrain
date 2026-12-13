@@ -1371,9 +1371,12 @@ namespace FilmGrainStudioPreview
                 if(stored>=3) {
                     string unavailable=NvencOptionReason(stored);
                     if(unavailable.Length>0) {
-                        if(stored==5||stored==6){
-                            // Keep the explicit selection. Missing EchoFG is reported
-                            // by the shared preparation core, never replaced with SVP.
+                        if(stored==6&&RifeInstallPromptRequired(unavailable)){
+                            if(FgsMessageBox.Show(this,UiText("RIFE AI 运行环境未安装或不完整。","RIFE AI runtime is missing or incomplete.")+"\n\n"+unavailable,
+                                Text,MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button1,UiText("现在安装","Install now"))==DialogResult.OK)
+                                ShowAdvancedSettingsDialog(3,"RIFE");
+                        }else if(stored==5||stored==6){
+                            // Keep the explicit selection; never silently replace the requested engine.
                             FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);
                         }else{BeginNvencInspection();FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);cmbInterpolationMode.SelectedIndex=0;return;}
                     }
@@ -6828,6 +6831,10 @@ namespace FilmGrainStudioPreview {
         }
 
         private bool nvencInspectRunning;
+        internal static bool RifeInstallPromptRequired(string reason) {
+            return reason!=null&&(reason.StartsWith("RIFE dependency missing:",StringComparison.Ordinal)||
+                reason.StartsWith("RIFE external TensorRT 10.14.1.48 missing:",StringComparison.Ordinal));
+        }
         private string NvencOptionReason(int index) {
             if(index==5)return EchoBackendCore.DependencyReason(appRoot);
             if(index==6)return RifeHevcCore.DependencyReason(appRoot,hardwareCaps);

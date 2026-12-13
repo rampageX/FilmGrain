@@ -49,6 +49,12 @@ jobs:
             & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
             if(-not $?){throw ('UI startup failed: '+$name)}
           }
+      - name: Verify RIFE preview packet and production contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\tests\rife\Test_RifeP04B.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe') -Root (Join-Path $env:RUNNER_TEMP 'RifeContract')
+          if(-not $?){throw 'RIFE production contract failed'}
       - name: Package candidate
         shell: powershell
         run: |

@@ -591,6 +591,7 @@ namespace FilmGrainStudioPreview
                 var timingFormat = timingRoot != null && timingRoot.TryGetValue("format",out formatObject) ? formatObject as Dictionary<string,object> : null;
                 double clipOrigin = timingFormat != null && timingFormat.TryGetValue("start_time",out startObject) ? ParseNumber(Convert.ToString(startObject)) : 0;
                 double videoLead = ParseNumber(clipped.VideoStartTime) - clipOrigin;
+                string keyMatchMethod="packet-sha256";
                 bool externalSubtitle=Get(captured,"FG_SUBTITLE") == "1" && Get(captured,"FG_SUB_MODE") == "EXTERNAL";
                 if (rifePreview||externalSubtitle) {
                     // Demuxer cluster seeking can start earlier than the selected packet (notably MKV).
@@ -622,14 +623,40 @@ namespace FilmGrainStudioPreview
                             matched = true; break;
                         }
                     }
-                    if (!matched) throw new InvalidDataException("Cannot match preview keyframe to original source timeline; stopped to avoid incorrect timing.");
+                    // Matroska/MP4 muxers may remove AV1 delimiter, redundant-header and
+                    // padding OBUs on lossless stream copy. Require the same timed source
+                    // key and byte-identical remaining OBUs; never accept time alone.
+                    if(!matched&&rifePreview&&info.VideoCodec=="av1"&&clipped.VideoCodec=="av1"){
+                        var candidates=new List<Dictionary<string,object>>();
+                        if(originalPackets!=null)foreach(object value in originalPackets){
+                            var p=value as Dictionary<string,object>;object timestamp,flags,hash;double pts;
+                            if(p!=null&&p.TryGetValue("flags",out flags)&&Convert.ToString(flags).IndexOf('K')>=0&&
+                                p.TryGetValue("pts_time",out timestamp)&&double.TryParse(Convert.ToString(timestamp),NumberStyles.Float,CultureInfo.InvariantCulture,out pts)&&
+                                !double.IsNaN(pts)&&!double.IsInfinity(pts)&&Math.Abs(Math.Max(0,pts-sourceOrigin)-alignedStart)<=0.002&&
+                                p.TryGetValue("data_hash",out hash)&&!String.IsNullOrEmpty(Convert.ToString(hash)))candidates.Add(p);
+                        }
+                        if(candidates.Count==1){
+                            var sourceKey=candidates[0];
+                            string sourceHash=Convert.ToString(sourceKey["data_hash"]);
+                            double sourcePts=double.Parse(Convert.ToString(sourceKey["pts_time"]),CultureInfo.InvariantCulture);
+                            byte[] copyData=ReadAv1PreviewPacket(ffprobe,clip,"%+#1",Convert.ToString(firstHash),cancelled);
+                            byte[] sourceData=ReadAv1PreviewPacket(ffprobe,input,(start==0?"":Number(sourcePts))+"%+#1",sourceHash,cancelled);
+                            if(sourceData==null)sourceData=ReadAv1PreviewPacket(ffprobe,input,(start==0?"":Number(sourcePts))+"%+#32",sourceHash,cancelled);
+                            if(Av1PreviewKeyMatches(sourceData,copyData)){
+                                double actualStart=Math.Max(0,sourcePts-sourceOrigin);
+                                if(externalSubtitle)captured["FG_PREVIEW_SUB_OFFSET"]=Number(Math.Max(0,actualStart-videoLead));
+                                alignedStart=actualStart;matched=true;keyMatchMethod="av1-mux-obu-equivalence";
+                            }
+                        }
+                    }
+                    if (!matched) throw new InvalidDataException("Cannot match preview keyframe to original source timeline; stopped to avoid incorrect timing. codec="+info.VideoCodec+" aligned_start="+Number(alignedStart)+" clip_first_hash="+Convert.ToString(firstHash));
                 }
                 BridgePreparedExecution next; string error;
                 if (!NativeExecutionPreparationCore.TryPrepare(appRoot, clip, clipped, captured, caps, noReencode, out next, out error))
                     throw new InvalidOperationException("Preview encoding preparation failed: " + error);
                 next.ExecutionRequest.PreviewOriginal=input;
                 next.ExecutionRequest.PreviewOriginalOffset=alignedStart;
-                next.ExecutionRequest.ExecutionNotice = "[Preview] actual_clip_seconds=" + clipped.Duration + (rifePreview?"; original_video_offset_seconds="+Number(alignedStart)+"; clip_video_lead_seconds="+Number(videoLead):"") + Environment.NewLine + (next.ExecutionRequest.ExecutionNotice ?? "");
+                next.ExecutionRequest.ExecutionNotice = "[Preview] actual_clip_seconds=" + clipped.Duration + (rifePreview?"; original_video_offset_seconds="+Number(alignedStart)+"; clip_video_lead_seconds="+Number(videoLead)+"; key_match="+keyMatchMethod:"") + Environment.NewLine + (next.ExecutionRequest.ExecutionNotice ?? "");
                 return next.ExecutionRequest;
             };
             prepared = new BridgePreparedExecution(request, noReencode, ffmpeg, new List<string> { input });
@@ -745,6 +772,92 @@ namespace FilmGrainStudioPreview
             string gate=" -bsf:v:0 "+Quote("noise=amount=0:drop='"+drop+"'");
             return pre+" -t "+Number(presentationEnd-cutAt)+
                 " -map 0 -map -0:d? -c copy"+gate+" -avoid_negative_ts make_zero "+Quote(clip);
+        }
+        // FFprobe emits a hex dump with offsets and a separate ASCII column.
+        // The exact packet hash from the earlier timestamp probe binds this read
+        // to the original candidate, not to whichever key the demuxer seeks to.
+        private static byte[] ReadAv1PreviewPacket(string ffprobe,string path,string interval,string expectedHash,Func<bool> cancelled)
+        {
+            string json=RunTool(ffprobe,"-v error -select_streams v:0 -read_intervals "+Quote(interval)+
+                " -show_packets -show_data -show_data_hash sha256 -show_entries packet=flags,size,data,data_hash -of json "+Quote(path),cancelled,30000);
+            var parser=new System.Web.Script.Serialization.JavaScriptSerializer();parser.MaxJsonLength=67108864;
+            var root=parser.DeserializeObject(json) as Dictionary<string,object>;object raw;
+            var packets=root!=null&&root.TryGetValue("packets",out raw)?raw as object[]:null;
+            if(packets!=null)foreach(object entry in packets){
+                var p=entry as Dictionary<string,object>;object flags,hash,size,data;int count;
+                if(p!=null&&p.TryGetValue("flags",out flags)&&Convert.ToString(flags).IndexOf('K')>=0&&
+                    p.TryGetValue("data_hash",out hash)&&String.Equals(Convert.ToString(hash),expectedHash,StringComparison.OrdinalIgnoreCase)&&
+                    p.TryGetValue("size",out size)&&Int32.TryParse(Convert.ToString(size),out count)&&
+                    p.TryGetValue("data",out data)){
+                    byte[] bytes=ParseAv1PreviewHex(Convert.ToString(data),count);
+                    if(bytes==null)return null;
+                    using(var sha=System.Security.Cryptography.SHA256.Create()){
+                        string actual="SHA256:"+BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","");
+                        if(String.Equals(actual,expectedHash,StringComparison.OrdinalIgnoreCase))return bytes;
+                    }
+                    return null;
+                }
+            }
+            return null;
+        }
+        internal static byte[] ParseAv1PreviewHex(string dump,int size)
+        {
+            if(size<=0||size>8*1024*1024||String.IsNullOrEmpty(dump))return null;
+            var data=new byte[size];int at=0;
+            foreach(string raw in dump.Split('\n')){
+                string line=raw.TrimStart(' ','\t').TrimEnd('\r');
+                if(line.Length==0)continue;
+                int offset;
+                if(line.Length<10||line[8]!=':'||line[9]!=' '||
+                    !Int32.TryParse(line.Substring(0,8),NumberStyles.HexNumber,CultureInfo.InvariantCulture,out offset)||offset!=at||at>=size)return null;
+                int n=Math.Min(16,size-at),pos=10;
+                for(int j=0;j<n;j++){
+                    if(j>0&&(j%2)==0){if(pos>=line.Length||line[pos]!=' ')return null;pos++;}
+                    byte b;if(pos+2>line.Length||!Byte.TryParse(line.Substring(pos,2),NumberStyles.HexNumber,CultureInfo.InvariantCulture,out b))return null;
+                    data[at++]=b;pos+=2;
+                }
+                if(pos>=line.Length||line[pos]!=' ')return null;
+            }
+            return at==size?data:null;
+        }
+        // Compare retained low-overhead AV1 OBUs exactly, including size and
+        // extension fields. Ignore only the non-picture OBU types a muxer may
+        // remove: temporal delimiter (2), redundant frame header (7), padding (15).
+        // TILE_LIST (8), reserved types and malformed/unsized OBUs stay rejected.
+        private static byte[] Av1PreviewCanonical(byte[] data)
+        {
+            if(data==null||data.Length==0)return null;
+            using(var result=new MemoryStream()){
+                int at=0;bool frame=false,tile=false,header=false;
+                while(at<data.Length){
+                    int begin=at,h=data[at++],type=(h>>3)&15;
+                    if((h&0x81)!=0||(h&2)==0||type==0||type==8||(type>=9&&type<=14))return null;
+                    if((h&4)!=0){if(at>=data.Length||(data[at++]&7)!=0)return null;}
+                    long size=0;bool ended=false;
+                    for(int i=0;i<8;i++){
+                        if(at>=data.Length)return null;
+                        int b=data[at++];size|=(long)(b&127)<<(7*i);
+                        if((b&128)==0){ended=true;break;}
+                    }
+                    if(!ended||size>data.Length-at)return null;
+                    if(type==2&&size!=0)return null;
+                    if(type==7&&!header)return null; // redundant header must follow a real frame header
+                    if(type==6){if(size==0)return null;frame=true;}
+                    if(type==3){if(size==0)return null;header=true;}
+                    if(type==4){if(size==0)return null;tile=true;}
+                    at+=(int)size;
+                    if(type!=2&&type!=7&&type!=15)result.Write(data,begin,at-begin);
+                }
+                if(!frame&&!(header&&tile))return null;
+                return result.ToArray();
+            }
+        }
+        internal static bool Av1PreviewKeyMatches(byte[] original,byte[] clipped)
+        {
+            byte[] a=Av1PreviewCanonical(original),b=Av1PreviewCanonical(clipped);
+            if(a==null||b==null||a.Length!=b.Length)return false;
+            for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return false;
+            return true;
         }
         internal static string KeyframeProbeArguments(string input,double start)
         {
