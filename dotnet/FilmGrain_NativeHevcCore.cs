@@ -3615,7 +3615,7 @@ namespace FilmGrainStudioPreview
                 RifeHevcCore.RequireSha(Path.Combine(trt,"nvinfer_10.dll"),"19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80");
                 RifeHevcCore.RequireSha(Path.Combine(trt,"nvonnxparser_10.dll"),"702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8");
                 string fmt;bool cpu;string prefix=InputPrefix(info,s,dst.Rational,ff,out fmt,out cpu);
-                var view=info.InterpolationPlanningView();view.AvgFrameRate=dst.Rational;view.FieldOrder="progressive";view.ContainerFieldOrder="progressive";
+                var view=info.InterpolationPlanningView();view.AvgFrameRate=dst.Rational;view.NominalFrameRate=dst.Rational;view.FieldOrder="progressive";view.ContainerFieldOrder="progressive";
                 view.PixelFormat=fmt=="p010le"?"yuv420p10le":"yuv420p";
                 if(hdrSdr){view.ColorRange="tv";view.ColorSpace=view.ColorTransfer=view.ColorPrimaries="bt709";}
                 var plan=new Dictionary<string,string>(s,StringComparer.OrdinalIgnoreCase);
@@ -3925,13 +3925,39 @@ namespace FilmGrainStudioPreview
                 if(!File.Exists(Path.Combine(trt,name)))return "RIFE external TensorRT 10.14.1.48 missing: "+Path.Combine(trt,name);
             return "";
         }
+        // r_frame_rate is a nominal candidate, not proof of CFR. Prefer it
+        // when the mean differs by at most one picture over the source span
+        // (e.g. a shortened last sample). Otherwise retain the mean for VFR
+        // planning. Direct NVDEC still validates every actual PTS on its
+        // unchanged CFR lattice; the filtered worker uses actual timestamps.
+        internal static bool TrySourceRate(MediaProbeInfo info,out InterpolationFrameRate rate,out string error)
+        {
+            rate=null;error="RIFE source frame rate unavailable.";
+            if(info==null)return false;
+            InterpolationFrameRate mean,nominal;string ignored;
+            bool hasMean=InterpolationFrameRateCore.TryParse(info.AvgFrameRate,"",out mean,out ignored)&&mean.Fps<=240;
+            bool hasNominal=InterpolationFrameRateCore.TryParse(info.NominalFrameRate,"",out nominal,out ignored)&&nominal.Fps<=240;
+            if(hasNominal&&(!hasMean||mean.Rational==nominal.Rational)){rate=nominal;error="";return true;}
+            if(hasNominal&&hasMean)
+            {
+                double duration;
+                if(!double.TryParse(info.VideoDuration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||double.IsInfinity(duration)||double.IsNaN(duration))
+                    double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration);
+                if(duration>0&&!double.IsInfinity(duration)&&!double.IsNaN(duration)&&Math.Abs(nominal.Fps-mean.Fps)*duration<=1.0)
+                {rate=nominal;error="";return true;}
+            }
+            if(hasMean){rate=mean;error="";return true;}
+            return false;
+        }
         // UI and execution use the same source/field-rate boundary. Multipliers
         // are still relative to the source stream rate, not the doubled bob rate.
         internal static bool TryTargetRate(MediaProbeInfo info,string requested,out InterpolationFrameRate target,out string error)
         {
-            if(!InterpolationFrameRateCore.TryParse(requested,info==null?"":info.AvgFrameRate,out target,out error))return false;
+            InterpolationFrameRate sourceRate=null;target=null;
+            if(info!=null&&!TrySourceRate(info,out sourceRate,out error))return false;
+            if(!InterpolationFrameRateCore.TryParse(requested,sourceRate==null?"":sourceRate.Rational,out target,out error))return false;
             if(target.Fps>240){error="Invalid RIFE target FPS (maximum 240).";return false;}
-            double source=info==null?0:BitrateRecommendationCore.ParseMediaFps(info)*(info.IsInterlaced?2:1);
+            double source=sourceRate==null?0:sourceRate.Fps*(info.IsInterlaced?2:1);
             if(source>0&&target.Fps<=source){error="RIFE target FPS must exceed the progressive/field-rate source.";return false;}
             return true;
         }
@@ -4016,7 +4042,7 @@ namespace FilmGrainStudioPreview
             try
             {
                 InterpolationFrameRate src,dst;
-                if(!InterpolationFrameRateCore.TryParse(info.AvgFrameRate,info.AvgFrameRate,out src,out reason) ||
+                if(!TrySourceRate(info,out src,out reason) ||
                    !TryTargetRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),out dst,out reason))return false;
                 if(dst.Fps<=src.Fps || dst.Fps>240 || src.Fps>240 || src.Numerator>100000000 || src.Denominator>100000000 ||
                     dst.Numerator>100000000 || dst.Denominator>100000000)throw new InvalidDataException("RIFE target must exceed source CFR within the worker's rational-rate limit.");
@@ -4108,7 +4134,7 @@ namespace FilmGrainStudioPreview
                     ToolPath=supervisor,WorkingDirectory=runtime,InputFiles=new List<string>{source},OutputFiles=new List<string>{output},
                     Environment=environment,DirectProcess=true,ProgressDurationSeconds=duration,PreviewFinalStagingPath=staging,SkipPreviewSpool=true,
                     ExecutionNotice="[RIFE] NVDEC -> "+model[1]+" TensorRT ("+(info.PixelFormat=="yuv420p10le"?"RGBA16 UNORM full-resolution synthesis":"BGRA8 full-resolution synthesis")+") -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" "+signal+"; "+SharedFrucCore.JoinArguments(encoderArgs)+
-                        "; source "+src.Rational+" -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
+                        "; source "+src.Rational+" (nominal="+info.NominalFrameRate+", average="+info.AvgFrameRate+") -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
                 };
                 var first=new BridgeExecutionStage{ToolPath=supervisor,WorkingDirectory=runtime,
                     DirectArguments=SharedFrucCore.JoinArguments(new[]{worker,runtime,work,Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture),"-"}),

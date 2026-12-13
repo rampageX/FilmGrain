@@ -559,8 +559,11 @@ namespace FilmGrainStudioPreview
                         }else decodeStart=origin;
                     }
                     InterpolationFrameRate nominal;string rateReason;
-                    if(!InterpolationFrameRateCore.TryParse(info.AvgFrameRate,info.AvgFrameRate,out nominal,out rateReason))
+                    if(!RifeHevcCore.TrySourceRate(info,out nominal,out rateReason))
                         throw new InvalidDataException("RIFE preview needs a nominal video period: "+rateReason);
+                    InterpolationFrameRate resolvedTarget;
+                    if(!RifeHevcCore.TryTargetRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),out resolvedTarget,out rateReason))throw new InvalidDataException(rateReason);
+                    captured["FG_INTERPOLATION_TARGET_FPS"]=resolvedTarget.Rational;
                     double desiredEnd=origin+alignedStart+length;
                     if(sourceDuration>0)desiredEnd=Math.Min(desiredEnd,origin+sourceDuration);
                     double tailFrom=Math.Max(formatStart,desiredEnd-30),tailUntil=desiredEnd+10;

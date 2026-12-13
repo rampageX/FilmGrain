@@ -142,6 +142,18 @@ public static class RifeP04BAudit
         Must((bool)Call("RifeHevcCore","TryTargetRate",rateArgs),"RIFE rational target above field rate");
         rateArgs=new object[]{media,"241",null,""};
         Must(!(bool)Call("RifeHevcCore","TryTargetRate",rateArgs),"RIFE target above worker limit");
+        // Exact metadata from the reported MP4; parse through production probe.
+        object reported=Call("MediaProbeInfo","Parse","sample.mp4", "{\"format\":{\"duration\":\"68.510677\"},\"streams\":[{\"codec_type\":\"video\",\"r_frame_rate\":\"30/1\",\"avg_frame_rate\":\"7895040/263081\",\"duration\":\"68.510677\"}]}");
+        var sourceArgs=new object[]{reported,null,""};
+        Must((bool)Call("RifeHevcCore","TrySourceRate",sourceArgs)&&(string)Read(sourceArgs[1],"Rational")=="30/1","RIFE nominal 30 fps source selection");
+        rateArgs=new object[]{reported,"2x",null,""};
+        Must((bool)Call("RifeHevcCore","TryTargetRate",rateArgs)&&(string)Read(rateArgs[2],"Rational")=="60/1","RIFE exact 2x target from nominal source");
+        Set(reported,"AvgFrameRate","25/1");Set(reported,"NominalFrameRate","50/1");
+        sourceArgs=new object[]{reported,null,""};Must((bool)Call("RifeHevcCore","TrySourceRate",sourceArgs)&&(string)Read(sourceArgs[1],"Rational")=="25/1","RIFE VFR mean planning");
+        Set(reported,"AvgFrameRate","24000/1001");Set(reported,"NominalFrameRate","24/1");Set(reported,"VideoDuration","3600");
+        sourceArgs=new object[]{reported,null,""};Must((bool)Call("RifeHevcCore","TrySourceRate",sourceArgs)&&(string)Read(sourceArgs[1],"Rational")=="24000/1001","RIFE preserves distinct NTSC mean");
+        Set(reported,"NominalFrameRate","0/0");
+        sourceArgs=new object[]{reported,null,""};Must((bool)Call("RifeHevcCore","TrySourceRate",sourceArgs)&&(string)Read(sourceArgs[1],"Rational")=="24000/1001","RIFE missing nominal fallback");
         Set(media,"FieldOrder","progressive");
         Set(media,"ColorRange","tv");Set(media,"ColorSpace","bt709");Set(media,"ColorTransfer","bt709");Set(media,"ColorPrimaries","bt709");
         Set(caps,"Ready",true);Set(caps,"HevcAvailable",true);

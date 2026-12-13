@@ -222,6 +222,8 @@ namespace FilmGrainStudioPreview
         public int Height;
         public string SampleAspectRatio = "1:1";
         public string AvgFrameRate = "";
+        public string NominalFrameRate = "";
+        public string VideoDuration = "";
         public string VideoStartTime = "";
         public string FieldOrder = "";
         public string FieldOrderSource = "ffprobe-stream";
@@ -262,7 +264,7 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        internal const string ProbeEntries = "format=format_name,duration,bit_rate,start_time:stream_tags=BPS,BPS-eng:stream=index,codec_type,codec_name,profile,width,height,sample_aspect_ratio,avg_frame_rate,start_time,field_order,bit_rate,channels,channel_layout,sample_rate,pix_fmt,bits_per_raw_sample,color_range,color_space,color_transfer,color_primaries";
+        internal const string ProbeEntries = "format=format_name,duration,bit_rate,start_time:stream_tags=BPS,BPS-eng:stream=index,codec_type,codec_name,profile,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate,duration,start_time,field_order,bit_rate,channels,channel_layout,sample_rate,pix_fmt,bits_per_raw_sample,color_range,color_space,color_transfer,color_primaries";
 
         public static MediaProbeInfo Parse(string path, string json)
         {
@@ -310,6 +312,8 @@ namespace FilmGrainStudioPreview
                             info.Height = GetInt(stream, "height");
                             info.SampleAspectRatio = GetString(stream, "sample_aspect_ratio");
                             info.AvgFrameRate = GetString(stream, "avg_frame_rate");
+                            info.NominalFrameRate = GetString(stream, "r_frame_rate");
+                            info.VideoDuration = GetString(stream, "duration");
                             info.VideoStartTime = GetString(stream, "start_time");
                             info.FieldOrder = GetString(stream, "field_order");
                             info.VideoBitRate = GetString(stream, "bit_rate");

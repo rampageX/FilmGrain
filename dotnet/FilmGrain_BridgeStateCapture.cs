@@ -162,7 +162,7 @@ namespace FilmGrainStudioPreview
                             catch(Exception ex){error=ex.Message;return null;}
                         }
                         InterpolationFrameRate parsedRate; string rateError;
-                        if (!InterpolationFrameRateCore.TryParse(snapshot.InterpolationTargetFps, sourceInfo.AvgFrameRate, out parsedRate, out rateError))
+                        if (!(snapshot.InterpolationEngine=="RIFE" ? RifeHevcCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,out parsedRate,out rateError) : InterpolationFrameRateCore.TryParse(snapshot.InterpolationTargetFps, sourceInfo.AvgFrameRate, out parsedRate, out rateError)))
                         { error = UiText("插帧目标帧率无效：", "Invalid interpolation target frame rate: ") + rateError; return null; }
                     }
                 }

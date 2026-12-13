@@ -24,7 +24,39 @@ jobs:
             & .\tests\rife\Test_RifeP04B.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name) -Root (Join-Path $env:RUNNER_TEMP ($name+'.audit'))
             if(-not $?){throw "RIFE production contract failed: $name"}
           }
+      - name: Determine whether installed candidate Worker can be reused
+        id: worker_source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          git fetch --depth=1 origin f73a86ed7f18770971dbc0d512bd470f74707f4b
+          if($LASTEXITCODE -ne 0){throw 'Candidate worker provenance unavailable'}
+          git diff --quiet f73a86ed7f18770971dbc0d512bd470f74707f4b HEAD -- dotnet/RifeWorker
+          $changed=$LASTEXITCODE
+          if($changed -gt 1){throw 'Worker source comparison failed'}
+          "reuse=$($changed -eq 0)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $global:LASTEXITCODE=0
+      - name: Package verified main EXEs only (reuse installed candidate Worker)
+        if: steps.worker_source.outputs.reuse == 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'RifeRateDelivery'
+          $null=New-Item -ItemType Directory -Path $stage
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){Copy-Item -LiteralPath $name -Destination $stage}
+          $info=Join-Path $stage 'BUILD_INFO.txt'
+          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'Requires unchanged K8N4 runtime (CI 49077845840).') | Set-Content -LiteralPath $info -Encoding UTF8
+          foreach($file in Get-ChildItem -LiteralPath $stage -Filter '*.exe'){
+            ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash+'  '+$file.Name) | Add-Content -LiteralPath $info -Encoding UTF8
+          }
+      - uses: actions/upload-artifact@v4
+        if: steps.worker_source.outputs.reuse == 'true'
+        with:
+          name: FGS_RIFE_RATE_${{ github.sha }}
+          path: ${{ runner.temp }}/RifeRateDelivery/
+          if-no-files-found: error
       - name: Retrieve exact accepted native worker
+        if: steps.worker_source.outputs.reuse != 'true'
         uses: actions/download-artifact@v4
         with:
           name: Rife_P04F_Retest_1e441ed91d96dca860774d85ecf0eb892cce7bb7
@@ -32,9 +64,11 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/RifeAcceptedWorker
       - uses: actions/setup-dotnet@v4
+        if: steps.worker_source.outputs.reuse != 'true'
         with:
           dotnet-version: '10.0.404'
       - name: Build managed worker with pinned dependencies
+        if: steps.worker_source.outputs.reuse != 'true'
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -86,6 +120,7 @@ jobs:
             ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash+'  '+$file.FullName.Substring($stage.Length+1)) | Add-Content -LiteralPath $evidence -Encoding UTF8
           }
       - uses: actions/upload-artifact@v4
+        if: steps.worker_source.outputs.reuse != 'true'
         with:
           name: FGS_RIFE_SM75_${{ github.sha }}
           path: ${{ runner.temp }}/RifeSM75Delivery/
