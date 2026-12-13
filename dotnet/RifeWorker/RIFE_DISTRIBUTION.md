@@ -5,6 +5,8 @@ remain explicitly deferred. Classic and Compact share the same installed worker.
 
 ## Install / update
 
+In Classic or Compact, select RIFE and open its adjacent advanced settings shortcut. Download / Repair retrieves the locked v1.0.2 portable archive and the four locked SM89 TensorRT entries from NVIDIA using HTTP ranges (not the whole wheel). Local install accepts the original ZIP and TensorRT directory. Verify checks pinned component hashes and the installed manifest. A valid existing installation is retained; confirmed repair stages a new verified runtime and retains the old folder as a backup. Downloads, staging and logs remain local to FGS. Cancel is cooperative, including before the final directory swap. The exact worker and original installation script are unchanged. SM75 / DirectML remain deferred. The existing console installer remains an offline alternative.
+
 The optional _RifeSetup kit contains only the five FGS worker binaries
 from the exact second-round candidate, local installers, provenance and
 notices. It is not the 182745334-byte upstream portable runtime. Existing

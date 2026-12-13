@@ -338,6 +338,11 @@ internal static class UIStartupSmoke {
      timer.Stop();
      try{
       if(!dialog.Text.Contains("RIFE")||dialog.Controls.Find("RIFE_QUICK_INFO",true).Length!=1||
+       dialog.Controls.Find("RIFE_RUNTIME_INSTALL",true).Length!=1||
+       dialog.Controls.Find("RIFE_RUNTIME_OFFLINE",true).Length!=1||
+       dialog.Controls.Find("RIFE_RUNTIME_VERIFY",true).Length!=1||
+       dialog.Controls.Find("RIFE_RUNTIME_PROGRESS",true).Length!=1||
+       ((Button)dialog.Controls.Find("RIFE_RUNTIME_STOP",true)[0]).Enabled||
        ((Button)dialog.Controls.Find("PROCESSING_QUICK_DEFAULTS",false)[0]).Enabled)
        throw new Exception("RIFE quick scope or fixed settings incorrect");
       inspected=true;

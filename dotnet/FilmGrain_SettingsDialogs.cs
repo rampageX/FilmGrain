@@ -903,6 +903,110 @@ namespace FilmGrainStudioPreview
             ShowAdvancedSettingsDialog(CurrentEncoderFamilyIndex());
         }
 
+        // Shared Classic/Compact UI; the accepted worker and original installer remain unchanged.
+        private void AddRifeRuntimeInstaller(Form dlg,Panel surface,Button ok,Button close)
+        {
+            string kit=Path.Combine(appRoot,"_RifeSetup"), runtime=Path.Combine(appRoot,"_RifeWorker");
+            string script=Path.Combine(kit,"Install_RifeRuntimeUI.ps1");
+            var info=new ThemeLabel{Name="RIFE_QUICK_INFO",Text=UiText("RIFE 4.6 FP16 / TensorRT 10.14.1.48 · SM89\n目标帧率在主界面设置；首次运行可能需要预热。","RIFE 4.6 FP16 / TensorRT 10.14.1.48 · SM89\nSet target FPS in the main window; first run may need warm-up."),Location=new Point(20,12),Size=new Size(316,45)};
+            var status=new ThemeLabel{Name="RIFE_RUNTIME_STATUS",Location=new Point(20,62),Size=new Size(316,50)};
+            var progress=new ThemeProgressBar{Name="RIFE_RUNTIME_PROGRESS",Location=new Point(20,114),Size=new Size(316,17),Minimum=0,Maximum=100};
+            var online=new ThemeButton{Name="RIFE_RUNTIME_INSTALL",Text=UiText("下载并安装 / 修复","Download / Repair"),Location=new Point(20,141),Size=new Size(154,30)};
+            var offline=new ThemeButton{Name="RIFE_RUNTIME_OFFLINE",Text=UiText("本地安装","Local install"),Location=new Point(182,141),Size=new Size(154,30)};
+            var verify=new ThemeButton{Name="RIFE_RUNTIME_VERIFY",Text=UiText("校验运行环境","Verify runtime"),Location=new Point(20,179),Size=new Size(154,30)};
+            var stop=new ThemeButton{Name="RIFE_RUNTIME_STOP",Text=UiText("取消安装","Cancel install"),Location=new Point(182,179),Size=new Size(154,30)};
+            surface.Controls.AddRange(new Control[]{info,status,progress,online,offline,verify,stop});
+            bool busy=false;string marker=null;
+            Action refresh=delegate{
+                bool hasKit=File.Exists(script)&&File.Exists(Path.Combine(kit,"Install_RifeWorker.ps1"))&&File.Exists(Path.Combine(kit,"rife-lock.json"))&&File.Exists(Path.Combine(kit,"rife-distribution-lock.json"))&&Directory.Exists(Path.Combine(kit,"WorkerBinaries"));
+                bool present=Directory.Exists(runtime);
+                online.Enabled=offline.Enabled=!busy&&hasKit;
+                verify.Enabled=!busy&&hasKit&&present;
+                stop.Enabled=busy;
+                ok.Enabled=close.Enabled=!busy;
+                if(!busy)status.Text=!hasKit?UiText("安装组件缺失，请使用完整 FGS 发行包。","Setup kit missing. Use the complete FGS release package."):
+                    present?UiText("已发现 _RifeWorker，点击校验确认完整性。","_RifeWorker found. Verify to check integrity."):
+                    UiText("未安装 · 下载约 580 MB，安装至 _RifeWorker。","Not installed · about 580 MB download to _RifeWorker.");
+            };
+            Action requestCancel=delegate{
+                if(!busy||String.IsNullOrEmpty(marker))return;
+                try{File.WriteAllText(marker,"cancel");stop.Enabled=false;status.Text=UiText("正在取消；等待当前安全操作结束。","Cancelling; waiting for the current safe operation.");}
+                catch(Exception ex){FgsMessageBox.Show(dlg,ex.Message);}
+            };
+            dlg.FormClosing+=delegate(object sender,FormClosingEventArgs args){if(busy){args.Cancel=true;requestCancel();}};
+            stop.Click+=delegate{requestCancel();};
+            Action<string,string,string> run=delegate(string mode,string portable,string trt){
+                if(busy)return;
+                if(preparingQueue||(bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)){
+                    FgsMessageBox.Show(dlg,UiText("请先结束当前任务。","Finish the active task first."));return;
+                }
+                bool repair=mode!="VERIFY"&&Directory.Exists(runtime);
+                if(mode!="VERIFY"){
+                    string prompt=UiText("将从原作者和 NVIDIA 获取锁定版本的运行库。TensorRT 适用 NVIDIA 自身的许可条款，安装后保留 LICENSE.txt。继续？","Install pinned runtime files from the original author and NVIDIA. TensorRT is subject to NVIDIA's license; LICENSE.txt is retained. Continue?");
+                    if(mode=="OFFLINE")prompt=UiText("将校验并安装所选本地文件。TensorRT 适用 NVIDIA 自身的许可条款。继续？","Verify and install the selected local files. TensorRT is subject to NVIDIA's license. Continue?");
+                    if(repair)prompt+="\n\n"+UiText("如现有环境完整，将直接保留；否则重新安装，并保留旧目录作为备份。","A valid existing runtime is retained; otherwise reinstall and keep the old directory as a backup.");
+                    if(FgsMessageBox.Show(dlg,prompt,"RIFE",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+                }
+                string session=Path.Combine(appRoot,"__FGS_RIFE_UI_CONTROL_"+Guid.NewGuid().ToString("N"));
+                try{Directory.CreateDirectory(session);}catch(Exception ex){FgsMessageBox.Show(dlg,ex.Message);return;}
+                string flag=Path.Combine(session,"cancel");marker=flag;
+                var psi=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell","v1.0","powershell.exe"),"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+"\"");
+                psi.WorkingDirectory=kit;psi.UseShellExecute=false;psi.CreateNoWindow=true;
+                psi.RedirectStandardOutput=true;psi.RedirectStandardError=true;psi.StandardOutputEncoding=Encoding.UTF8;psi.StandardErrorEncoding=Encoding.UTF8;
+                psi.EnvironmentVariables["FGS_RIFE_UI_MODE"]=mode;
+                psi.EnvironmentVariables["FGS_RIFE_UI_CANCEL"]=flag;
+                psi.EnvironmentVariables["FGS_RIFE_UI_PORTABLE"]=portable??"";
+                psi.EnvironmentVariables["FGS_RIFE_UI_TRT"]=trt??"";
+                psi.EnvironmentVariables["FGS_RIFE_UI_REPAIR"]=repair?"1":"0";
+                busy=true;refresh();progress.Value=0;status.Text=UiText("正在校验…","Verifying...");
+                ThreadPool.QueueUserWorkItem(delegate{
+                    int code=1;var output=new StringBuilder();string log=Path.Combine(kit,"RifeInstall_"+DateTime.Now.ToString("yyyyMMdd_HHmmss",CultureInfo.InvariantCulture)+"_"+Guid.NewGuid().ToString("N").Substring(0,6)+".log");
+                    DataReceivedEventHandler record=delegate(object sender,DataReceivedEventArgs args){
+                        string line=args.Data;if(line==null)return;
+                        lock(output){if(output.Length<262144)output.AppendLine(line);}
+                        const string prefix="FGS_RIFE_PROGRESS:";
+                        if(!line.StartsWith(prefix,StringComparison.Ordinal))return;
+                        string[] parts=line.Substring(prefix.Length).Split(':');int value;
+                        if(parts.Length!=2||!Int32.TryParse(parts[0],out value))return;
+                        try{dlg.BeginInvoke((Action)delegate{
+                            if(!busy||File.Exists(flag))return;
+                            progress.Value=Math.Max(0,Math.Min(100,value));
+                            string stage=parts[1];
+                            status.Text=stage=="PORTABLE"?UiText("下载 RIFE 模型及运行库…","Downloading RIFE model and runtime..."):
+                                stage=="TENSORRT"?UiText("下载 TensorRT SM89…","Downloading TensorRT SM89..."):
+                                stage=="INSTALL"?UiText("安装及启动检查…","Installing and checking startup..."):
+                                stage=="READY"?UiText("校验通过","Verified"):UiText("正在校验文件 SHA256…","Verifying file SHA256...");
+                        });}catch(InvalidOperationException){}
+                    };
+                    try{using(var p=new Process{StartInfo=psi}){
+                        p.OutputDataReceived+=record;p.ErrorDataReceived+=record;
+                        if(!p.Start())throw new InvalidOperationException("PowerShell startup failed.");
+                        p.BeginOutputReadLine();p.BeginErrorReadLine();p.WaitForExit();code=p.ExitCode;
+                    }}catch(Exception ex){lock(output)output.AppendLine(ex.ToString());}
+                    string detail;lock(output)detail=output.ToString();
+                    try{File.WriteAllText(log,detail,Encoding.UTF8);}catch{}
+                    try{Directory.Delete(session,true);}catch{}
+                    try{dlg.BeginInvoke((Action)delegate{
+                        busy=false;marker=null;refresh();
+                        if(code==0){progress.Value=100;status.Text=UiText("已安装 · SHA256 校验通过","Installed · SHA256 verified");}
+                        else if(code==2){progress.Value=0;status.Text=UiText("已取消，原运行环境未改动。","Cancelled; previous runtime unchanged.");}
+                        else{progress.Value=0;status.Text=UiText("失败，请查看安装日志。","Failed. See the installation log.");FgsMessageBox.Show(dlg,detail.Length>1200?detail.Substring(detail.Length-1200)+"\n"+log:detail+"\n"+log,"RIFE",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+                        if(cmbInterpolationMode!=null)cmbInterpolationMode.Invalidate();
+                        UpdateMediaDrivenUi(GetSelectedMediaInfo());UpdateBitrateDisplays();
+                    });}catch(InvalidOperationException){}
+                });
+            };
+            online.Click+=delegate{run("ONLINE",null,null);};
+            offline.Click+=delegate{
+                using(var zip=new OpenFileDialog{Title=UiText("选择原始 v1.0.2 portable ZIP","Select original v1.0.2 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true})
+                using(var trt=new FolderBrowserDialog{Description=UiText("选择 TensorRT 10.14.1.48 SM89 目录","Select TensorRT 10.14.1.48 SM89 directory")}){
+                    if(zip.ShowDialog(dlg)==DialogResult.OK&&trt.ShowDialog(dlg)==DialogResult.OK)run("OFFLINE",zip.FileName,trt.SelectedPath);
+                }
+            };
+            verify.Click+=delegate{run("VERIFY",null,null);};
+            refresh();
+        }
+
         private void ShowProcessingQuickSettings(bool hdrOnly)
         {
             string scope=hdrOnly?"HDR":ProcessingQuickSettingsPolicy.Scope(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));
@@ -1410,7 +1514,7 @@ namespace FilmGrainStudioPreview
                 Panel quickSurface=null;
                 if(quickScope!=null) {
                     int width=quickScope=="HDR"?558:356;
-                    int bodyHeight=quickScope=="SVP"?454:quickScope=="ECHOFG"?152:quickScope=="FRUC"?92:quickScope=="HDR"?98+toneEditor.Height:quickScope=="NVENC_AI"?64:82;
+                    int bodyHeight=quickScope=="SVP"?454:quickScope=="ECHOFG"?152:quickScope=="FRUC"?92:quickScope=="HDR"?98+toneEditor.Height:quickScope=="NVENC_AI"?64:quickScope=="RIFE"?240:82;
                     quickSurface=new Panel {Name="PROCESSING_QUICK_SURFACE",Location=Point.Empty,Size=new Size(width,bodyHeight)};
                     quickSurface.SuspendLayout();
                     dlg.Name="PROCESSING_QUICK_DIALOG";
@@ -1442,9 +1546,7 @@ namespace FilmGrainStudioPreview
                         setInterpTip(hdrPolicy,hdrLabel,hdrInfo.Text);
                         setInterpTip(tone,toneLabel,hdrInfo.Text);
                     }
-                    if(quickScope=="RIFE") {
-                        quickSurface.Controls.Add(new ThemeLabel {Name="RIFE_QUICK_INFO",Text=UiText("RIFE 4.6 / TensorRT · 固定 GPU 模型。\n目标帧率在主界面设置；首次运行可能需要预热。","RIFE 4.6 / TensorRT · fixed GPU model.\nSet target FPS in the main window; first run may need warm-up."),Location=new Point(20,16),Size=new Size(316,56)});
-                    }
+                    if(quickScope=="RIFE") AddRifeRuntimeInstaller(dlg,quickSurface,ok,cancel);
                     if(quickScope=="NVENC_FRUC") {
                         quickSurface.Controls.Add(new ThemeLabel {Text=UiText("此插帧方式没有独立高级参数。\n目标帧率在主界面设置。","This engine has no separate advanced parameters.\nSet the target frame rate in the main window."),Location=new Point(20,16),Size=new Size(316,50)});
                     }

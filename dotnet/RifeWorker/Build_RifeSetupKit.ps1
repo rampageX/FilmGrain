@@ -28,7 +28,7 @@ try{
         Copy-Item -LiteralPath (Join-Path $worker $p.Name) -Destination $bin
         RequireHash (Join-Path $bin $p.Name) $p.Value
     }
-    foreach($name in @('Install_RifeWorker.ps1','Install_RifeFromKit.ps1','INSTALL_RIFE.cmd','rife-lock.json','rife-distribution-lock.json','RIFE_DISTRIBUTION.md')){
+    foreach($name in @('Install_RifeWorker.ps1','Install_RifeFromKit.ps1','Install_RifeRuntimeUI.ps1','INSTALL_RIFE.cmd','rife-lock.json','rife-distribution-lock.json','RIFE_DISTRIBUTION.md')){
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $tmp
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Notices') -Destination $tmp -Recurse
