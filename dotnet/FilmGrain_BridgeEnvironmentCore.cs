@@ -42,6 +42,7 @@ namespace FilmGrainStudioPreview
         public bool SvpInterpolate;
         public string InterpolationEngine = "SVP";
         public string InterpolationTargetFps = "60";
+        public string RifeModel=RifeModelCore.Default;
         public string FrucPerf = "medium";
         public string FrucGrid = "auto";
         public string FrucFfmpegPath = "";
@@ -201,6 +202,7 @@ namespace FilmGrainStudioPreview
             state[EchoBackendCore.GrainAwareKey]=snapshot.EchoGrainAware;
             state[EchoBackendCore.BidirectionalKey]=snapshot.EchoBidirectional;
             state["FG_INTERPOLATION_TARGET_FPS"] = snapshot.InterpolationTargetFps;
+            state[RifeModelCore.Key]=snapshot.RifeModel;
             state["FG_FRUC_PERF"] = snapshot.FrucPerf;
             state["FG_FRUC_GRID"] = snapshot.FrucGrid;
             state["FG_FRUC_FFMPEG_PATH"] = snapshot.FrucFfmpegPath;

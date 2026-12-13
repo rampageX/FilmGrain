@@ -20,11 +20,30 @@ function RequireHash([string]$file,[string]$hash){
     CheckCancel
     if(!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine $hash){throw "RIFE SHA256 mismatch or missing: $file"}
 }
+function GetCapability {
+    $smi=Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+    if(!$smi){throw 'NVIDIA compute capability detection unavailable (nvidia-smi.exe).'}
+    $values=@(& $smi.Source --query-gpu=compute_cap --format=csv,noheader,nounits)
+    if($LASTEXITCODE -ne 0 -or $values.Count -ne 1){throw 'RIFE requires exactly one detected NVIDIA GPU.'}
+    $cap=$values[0].Trim().Replace('.','')
+    if($cap -notin @('75','89')){throw "RIFE GPU architecture SM$cap is not admitted by this candidate."}
+    return $cap
+}
+function TensorHashes([string]$cap){
+    $hashes=[ordered]@{}
+    foreach($p in $runtime.upstream.tensorRTExpectedSha256.PSObject.Properties){
+        if($p.Name -notlike 'nvinfer_builder_resource*'){$hashes[$p.Name]=$p.Value}
+    }
+    if($cap -eq '75'){$hashes['nvinfer_builder_resource_sm75_10.dll']=$runtime.upstream.tensorRTSM75Sha256}
+    elseif($cap -eq '89'){$hashes['nvinfer_builder_resource_sm89_10.dll']=$runtime.upstream.tensorRTExpectedSha256.'nvinfer_builder_resource_sm89_10.dll'}
+    else{throw 'Unsupported RIFE compute capability.'}
+    return $hashes
+}
 function VerifyRuntime([string]$dir){
     foreach($p in $lock.workerSHA256.PSObject.Properties){RequireHash (Join-Path $dir $p.Name) $p.Value}
     RequireHash (Join-Path $dir 'InterpolatIt.Core.dll') $runtime.upstream.coreSha256
-    RequireHash (Join-Path (Join-Path $dir 'models') $runtime.upstream.model) $runtime.upstream.modelSha256
-    foreach($p in $runtime.upstream.tensorRTExpectedSha256.PSObject.Properties){RequireHash (Join-Path (Join-Path $dir 'TensorRT') $p.Name) $p.Value}
+    foreach($p in $runtime.upstream.fp16Models.PSObject.Properties){RequireHash (Join-Path (Join-Path $dir 'models') $p.Name) $p.Value}
+    foreach($p in $tensorHashes.GetEnumerator()){RequireHash (Join-Path (Join-Path $dir 'TensorRT') $p.Key) $p.Value}
     $manifest=Join-Path $dir 'InstalledSHA256.txt'
     if(!(Test-Path -LiteralPath $manifest -PathType Leaf)){throw 'Installed runtime manifest is missing.'}
     $prefix=[IO.Path]::GetFullPath($dir).TrimEnd('\')+'\'
@@ -120,15 +139,20 @@ public sealed class FgsRifeRangeStream : Stream {
     try{
         $archive=[IO.Compression.ZipArchive]::new($remote,[IO.Compression.ZipArchiveMode]::Read,$true)
         $null=[IO.Directory]::CreateDirectory($directory)
-        $total=689580917L;$done=0L;$last=-1
-        $sizes=@{'LICENSE.txt'=47141;'nvonnxparser_10.dll'=3069040;'nvinfer_10.dll'=432108144;'nvinfer_builder_resource_sm89_10.dll'=254356592}
+        $done=0L;$last=-1
+        $sizes=@{'LICENSE.txt'=47141;'nvonnxparser_10.dll'=3069040;'nvinfer_10.dll'=432108144;'nvinfer_builder_resource_sm89_10.dll'=254356592;'nvinfer_builder_resource_sm75_10.dll'=157635696}
+        $total=0L;foreach($key in $tensorHashes.Keys){$total+=$sizes[$key]}
         $buffer=New-Object byte[] 1048576
-        foreach($p in $runtime.upstream.tensorRTExpectedSha256.PSObject.Properties){
+        foreach($p in $tensorHashes.GetEnumerator()){
             CheckCancel
-            $entryName=if($p.Name -eq 'LICENSE.txt'){'tensorrt_cu12_libs-10.14.1.48.dist-info/LICENSE.txt'}else{'tensorrt_libs/'+$p.Name}
+            $entryName=if($p.Key -eq 'LICENSE.txt'){'tensorrt_cu12_libs-10.14.1.48.dist-info/LICENSE.txt'}else{'tensorrt_libs/'+$p.Key}
             $entry=$archive.GetEntry($entryName)
-            if(!$entry -or $entry.Length -ne $sizes[$p.Name]){throw "Invalid NVIDIA package entry: $entryName"}
-            $target=Join-Path $directory $p.Name
+            if(!$entry -or $entry.Length -ne $sizes[$p.Key]){throw "Invalid NVIDIA package entry: $entryName"}
+            $target=Join-Path $directory $p.Key
+            $existing=Join-Path (Join-Path $dest 'TensorRT') $p.Key
+            if(Test-Path -LiteralPath $existing -PathType Leaf){
+                if((Get-FileHash -LiteralPath $existing -Algorithm SHA256).Hash -ieq $p.Value){Copy-Item -LiteralPath $existing -Destination $target;$done+=$sizes[$p.Key];continue}
+            }
             $inputStream=$entry.Open();$output=$null
             try{
                 $output=[IO.File]::Create($target)
@@ -150,6 +174,9 @@ try{
     try{$held=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$held=$true}
     if(!$held){throw 'Another RIFE installation is in progress.'}
     Progress 1 'VERIFY'
+    if($mode -eq 'VERIFY' -and !(Test-Path -LiteralPath $dest)){throw 'RIFE runtime is not installed.'}
+    $cap=GetCapability;$tensorHashes=TensorHashes $cap
+    [Console]::WriteLine("RIFE TensorRT target: SM$cap")
     if(Test-Path -LiteralPath $dest){
         try{VerifyRuntime $dest;Progress 100 'READY';exit 0}catch [OperationCanceledException]{throw}catch{if($mode -eq 'VERIFY'){throw};[Console]::WriteLine($_.Exception.Message)}
     }elseif($mode -eq 'VERIFY'){throw 'RIFE runtime is not installed.'}
@@ -170,12 +197,12 @@ try{
     }else{
         $zip=$env:FGS_RIFE_UI_PORTABLE;$trt=$env:FGS_RIFE_UI_TRT
         RequireHash $zip $runtime.upstream.portableSha256
-        foreach($p in $runtime.upstream.tensorRTExpectedSha256.PSObject.Properties){RequireHash (Join-Path $trt $p.Name) $p.Value}
+        foreach($p in $tensorHashes.GetEnumerator()){RequireHash (Join-Path $trt $p.Key) $p.Value}
     }
     CheckCancel
     Progress 76 'INSTALL'
     $staged=Join-Path $work '_RifeWorker'
-    & (Join-Path $kit 'Install_RifeWorker.ps1') -PortableZip $zip -WorkerBinaries $worker -TensorRTDirectory $trt -Destination $staged
+    & (Join-Path $kit 'Install_RifeWorker.ps1') -PortableZip $zip -WorkerBinaries $worker -TensorRTDirectory $trt -Destination $staged -ComputeCapability $cap
     Progress 93 'VERIFY'
     VerifyRuntime $staged
     CheckCancel

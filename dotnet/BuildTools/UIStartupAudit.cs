@@ -71,7 +71,7 @@ internal static class UIStartupSmoke {
    lines.Add("PASS T600/RTX4080 AV1 backend defaults, common recommended Film Preset/title, shared selection, isolated HEVC choice, saved SVT plate restoration");
    // Old presets store 3 as NVEncC FRUC and 4 as NVEncC AI.
    var interpolationMode=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(form);
-   if(interpolationMode.Items.Count!=6 || interpolationMode.Items[1].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[3].ToString().Contains("AI") || interpolationMode.Items[4].ToString()!="RIFE 4.6 · HDR" || !interpolationMode.Items[5].ToString().Contains("FRUC"))throw new Exception("Interpolation display order is incorrect");
+   if(interpolationMode.Items.Count!=6 || interpolationMode.Items[1].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[3].ToString().Contains("AI") || interpolationMode.Items[4].ToString()!="RIFE AI · HDR" || !interpolationMode.Items[5].ToString().Contains("FRUC"))throw new Exception("Interpolation display order is incorrect");
    var interpolationCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
    var map=interpolationCore.GetMethod("StoredIndex",BindingFlags.Static|BindingFlags.NonPublic);
    var engine=interpolationCore.GetMethod("Engine",BindingFlags.Static|BindingFlags.NonPublic);
@@ -338,6 +338,7 @@ internal static class UIStartupSmoke {
      timer.Stop();
      try{
       if(!dialog.Text.Contains("RIFE")||dialog.Controls.Find("RIFE_QUICK_INFO",true).Length!=1||
+       ((ComboBox)dialog.Controls.Find("RIFE_MODEL",true)[0]).Items.Count!=9||
        dialog.Controls.Find("RIFE_RUNTIME_INSTALL",true).Length!=1||
        dialog.Controls.Find("RIFE_RUNTIME_OFFLINE",true).Length!=1||
        dialog.Controls.Find("RIFE_RUNTIME_VERIFY",true).Length!=1||

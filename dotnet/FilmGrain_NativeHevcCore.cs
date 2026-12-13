@@ -3346,7 +3346,7 @@ namespace FilmGrainStudioPreview
             if(caps==null||!caps.Ready||!(codec=="HEVC"?caps.HevcAvailable:codec=="H264"?caps.H264Available:caps.Av1Available))return "Requested hardware encoder unavailable.";
             if((Get(s,"FG_RIFE_BACKEND")!=""&&Get(s,"FG_RIFE_BACKEND")!="TensorRT")||
                (Get(s,"FG_RIFE_OUTPUT_MODE")!=""&&Get(s,"FG_RIFE_OUTPUT_MODE")!="GpuInput"))return "RIFE graph requires TensorRT; no experimental fallback.";
-            try{RifeSignalCore.Resolve(info);}catch(Exception ex){return ex.Message;}
+            try{RifeSignalCore.Resolve(info);RifeModelCore.Resolve(s);}catch(Exception ex){return ex.Message;}
             InterpolationFrameRate target;string error;
             if(!RifeHevcCore.TryTargetRate(info,Get(s,"FG_INTERPOLATION_TARGET_FPS"),out target,out error))return error;
             if(Get(s,"FG_CONTAINER")!="MKV"&&Get(s,"FG_CONTAINER")!="MP4")return "RIFE requires MKV/MP4.";
@@ -3576,13 +3576,13 @@ namespace FilmGrainStudioPreview
             string[] dirs=Directory.GetDirectories(work,"ipc-*");if(dirs.Length!=1)throw new InvalidDataException("RIFE GPU graph expected one supervised worker.");
             return Path.Combine(dirs[0],"Metrics.txt");
         }
-        static void ValidateWorker(string work)
+        static void ValidateWorker(string work,string modelId)
         {
             var values=new Dictionary<string,string>(StringComparer.Ordinal);
             foreach(string line in File.ReadAllLines(MetricsPath(work))){int i=line.IndexOf('=');if(i>0)values[line.Substring(0,i)]=line.Substring(i+1);}
             long n;
             if(Get(values,"output_mode")!="GpuIpc"||Get(values,"fullres_host_pixel_bytes")!="0"||
-               !Get(values,"backend").StartsWith("TensorRT on ",StringComparison.Ordinal)||Get(values,"model")!="rife-v4.6"||
+               !Get(values,"backend").StartsWith("TensorRT on ",StringComparison.Ordinal)||Get(values,"model")!=modelId||
                !long.TryParse(Get(values,"output_frames"),out n)||n<=0)
                 throw new InvalidDataException("RIFE GPU graph worker residency/frame proof missing.");
         }
@@ -3604,13 +3604,14 @@ namespace FilmGrainStudioPreview
                 string candidate=Get(s,"FG_RIFE_FFMPEG");
                 string ff=FgsConfig.SelectGraphFfmpeg(root,s,normal,"RIFE GPU bridge / HDR static metadata",candidate);
                 RequireCandidate(ff);
+                var model=RifeModelCore.Resolve(s);
                 string runtime=RifeHevcCore.WorkerDirectory(root,s);
                 string trt=RifeHevcCore.TensorRtDirectory(root,s);
                 string models=Path.Combine(runtime,"models"),bridge=Path.Combine(runtime,"FGS_RifeGpuBridge.dll");
                 foreach(string p in new[]{bridge,Path.Combine(runtime,"FGS_RifeSupervisor.exe"),Path.Combine(runtime,"AIVideoFrameGeneration.Capture.exe"),Path.Combine(runtime,"AIVideoFrameGeneration.Capture.dll")})
                     if(!File.Exists(p))throw new FileNotFoundException("RIFE GPU bridge dependency missing",p);
                 RifeHevcCore.RequireSha(Path.Combine(runtime,"InterpolatIt.Core.dll"),"7bad7065cb24daed6938c002b21826125260cfaf31b8886ceb88d702a5c0f429");
-                RifeHevcCore.RequireSha(Path.Combine(models,"rife-v4.6-flow-fp16.onnx"),"bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9");
+                RifeHevcCore.RequireSha(Path.Combine(models,model[2]),model[3]);
                 RifeHevcCore.RequireSha(Path.Combine(trt,"nvinfer_10.dll"),"19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80");
                 RifeHevcCore.RequireSha(Path.Combine(trt,"nvonnxparser_10.dll"),"702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8");
                 string fmt;bool cpu;string prefix=InputPrefix(info,s,dst.Rational,ff,out fmt,out cpu);
@@ -3645,8 +3646,8 @@ namespace FilmGrainStudioPreview
                 if(new DriveInfo(Path.GetPathRoot(work)).DriveType!=DriveType.Fixed||Path.GetPathRoot(work).Equals(@"Z:\",StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("RIFE graph work requires a fixed physical disk.");
                 req.Environment["FGS_RIFE_GPU_BRIDGE"]=bridge;req.Environment["AFG_GPU_IPC_RUNTIME"]=runtime;req.Environment["AFG_OUTPUT"]=work;
-                req.Environment["AFG_BACKEND"]="TensorRT";req.Environment["AFG_MODEL"]="rife-v4.6";req.Environment["AFG_MODELS"]=models;req.Environment["AFG_TRT"]=trt;
-                req.Environment["AFG_FLOW_W"]="832";req.Environment["AFG_FLOW_H"]="448";req.Environment["AFG_CUT"]="1";
+                req.Environment["AFG_BACKEND"]="TensorRT";req.Environment["AFG_MODEL"]=model[0];req.Environment["AFG_MODELS"]=models;req.Environment["AFG_TRT"]=trt;
+                req.Environment["AFG_FLOW_W"]=RifeModelCore.FlowWidth(model);req.Environment["AFG_FLOW_H"]=RifeModelCore.FlowHeight(model);req.Environment["AFG_CUT"]="1";
                 req.Environment["AFG_STARTUP_PROBE"]="0";req.Environment["AFG_GPU_IPC_PIPE"]="";req.Environment["AFG_OUTPUT_MODE"]="GpuIpc";
                 req.Environment["TEMP"]=work;req.Environment["TMP"]=work;
                 enc.ToolPath=ff;enc.SpecialFfmpegReason="RIFE GPU bridge / HDR static metadata"+(string.IsNullOrEmpty(enc.SpecialFfmpegReason)?"":"; "+enc.SpecialFfmpegReason);req.SkipPreviewSpool=true;
@@ -3685,7 +3686,7 @@ namespace FilmGrainStudioPreview
                     else WorkshopTaskTable.AttachRifeClockVerification(mux,raw,coded,work,checked((int)dst.Numerator),checked((int)dst.Denominator));
                     var oldMux=mux.BeforeRunPreparation;
                     mux.BeforeRunPreparation=delegate{
-                        ValidateWorker(work);string notice=oldMux==null?"":oldMux();
+                        ValidateWorker(work,model[0]);string notice=oldMux==null?"":oldMux();
                         if(hdr!=null&&hdr.Present)
                         {
                             var a=HardwareDecodeCore.SplitArguments(mux.DirectArguments);
@@ -3698,7 +3699,7 @@ namespace FilmGrainStudioPreview
                 }
                 var validation=req.PostRunValidation;
                 req.PostRunValidation=delegate{
-                    ValidateWorker(work);
+                    ValidateWorker(work,model[0]);
                     string error=validation==null?"":validation();if(!string.IsNullOrEmpty(error))return error;
                     string final=req.PreviewFinalStagingPath??req.OutputFiles[0],json,detail;
                     if(!SharedFrucCore.Run(probe,SharedFrucCore.JoinArguments(new[]{"-v","error","-show_entries",MediaProbeInfo.ProbeEntries,"-of","json",final}),15000,out json,out detail))
@@ -3715,7 +3716,7 @@ namespace FilmGrainStudioPreview
                         return "RIFE HDR-to-SDR output retained stale HDR static metadata.";
                     return "";
                 };
-                req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode.\n[RIFE] Special FFmpeg: "+ff;
+                req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] "+model[1]+" existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode.\n[RIFE] Special FFmpeg: "+ff;
                 prepared=tail;return true;
             }
             catch(Exception ex){if(tail!=null)BridgeExecutionCore.CleanupTemporaryFiles(tail.ExecutionRequest);reason="RIFE filtered graph: "+ex.Message;return false;}
@@ -3870,6 +3871,34 @@ namespace FilmGrainStudioPreview
 
     // P04-B: explicit development production contract. UI/CLI selection is P04-E.
     // The frozen worker consumes compressed packets and returns encoded HEVC only.
+    // FP16 catalog pinned to AiFrameGenerator v1.0.2 ModelRegistry.
+    internal static class RifeModelCore
+    {
+        internal const string Default="rife-v4.6";
+        internal const string Key="FG_RIFE_MODEL";
+        internal static readonly string[][] Models={
+            new[]{"rife-v4.6","RIFE 4.6","rife-v4.6-flow-fp16.onnx","bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9","64"},
+            new[]{"rife-v4.7","RIFE 4.7","rife-v4.7-flow-fp16.onnx","15856a1e119db4f7182578cf01a578dbfacc6db60accbfabf0226551c6be8eae","64"},
+            new[]{"rife-v4.9","RIFE 4.9","rife-v4.9-flow-fp16.onnx","68ce7e2dda3e210df8da14922bd00a18c2f1352c227fb7985e0c5191986e530e","64"},
+            new[]{"rife-v4.10","RIFE 4.10","rife-v4.10-flow-fp16.onnx","d2d954e585987cbaa12ef2624b3136b420c72fa943e1fe03bf0b2a42dc133738","64"},
+            new[]{"rife-v4.22","RIFE 4.22","rife-v4.22-flow-fp16.onnx","8c956a00f23687d2d210d3f91b5e85a91d584fd97c08a00624b82f9c3cd76d08","64"},
+            new[]{"rife-v4.22.lite","RIFE 4.22 lite","rife-v4.22.lite-flow-fp16.onnx","191eddb16285a72f9c6a03fd4c8453272060d8c7bc649347ccd5d3d6f002be79","64"},
+            new[]{"rife-v4.25","RIFE 4.25","rife-v4.25-flow-fp16.onnx","d3230c9a44e296fc48eee80fbc5a2919586bd938a67736d8e5aa4ad78bcb2359","64"},
+            new[]{"rife-v4.25.lite","RIFE 4.25 lite","rife-v4.25.lite-flow-fp16.onnx","d15034ae4418b77fcee22d631da18e79c921b987ef06ba853dc749edee37b1bf","128"},
+            new[]{"rife-v4.26","RIFE 4.26","rife-v4.26-flow-fp16.onnx","e25a4cad9d91987de159de988391ecdae1aa314468c9aa721530d029b779ab6b","64"}
+        };
+        internal static string[] Find(string id)
+        {
+            if(string.IsNullOrEmpty(id))id=Default;
+            foreach(var model in Models)if(model[0]==id)return model;
+            throw new InvalidDataException("Unknown RIFE FP16 model: "+id);
+        }
+        internal static string[] Resolve(IDictionary<string,string> state)
+        {string id;return Find(state!=null&&state.TryGetValue(Key,out id)?id:Default);}
+        internal static string FlowWidth(string[] model){return model[4]=="128"?"896":"832";}
+        internal static string FlowHeight(string[] model){return model[4]=="128"?"512":"448";}
+    }
+
     internal static class RifeHevcCore
     {
         internal const string Engine = "RIFE";
@@ -3928,7 +3957,7 @@ namespace FilmGrainStudioPreview
                 return "RIFE D3D11 feature-level 11 requires even dimensions within 16384x16384; NVDEC/NVENC enforce actual GPU caps.";
             if(!OffOrDefault(info.SampleAspectRatio,"1:1") && info.SampleAspectRatio!="N/A" && info.SampleAspectRatio!="0:1")
                 return "RIFE P04-B does not yet preserve non-square pixel aspect ratio.";
-            try { RifeSignalCore.Resolve(info); } catch(Exception ex){return ex.Message;}
+            try { RifeSignalCore.Resolve(info); RifeModelCore.Resolve(state); } catch(Exception ex){return ex.Message;}
             if(info.IsHdr&&(Get(state,"FG_HDR_POLICY")=="SDR"||(codec=="H264"&&Get(state,"FG_HDR_POLICY")!="PRESERVE")))
                 return "RIFE HDR-to-SDR requires the existing Vulkan tone-map graph interop (not connected).";
             if(info.IsHdr&&codec=="H264")return "HDR preserve requires HEVC/AV1 Main10.";
@@ -3994,15 +4023,16 @@ namespace FilmGrainStudioPreview
                     throw new InvalidDataException("RIFE requires a known positive source duration.");
                 var cfg=new FgsConfig(root,null);cfg.Load();
                 string ff=Path.GetFullPath(Path.Combine(cfg.Get("FFMPEG_DIR"),"ffmpeg.exe")),probe=Path.Combine(Path.GetDirectoryName(ff),"ffprobe.exe");
+                var model=RifeModelCore.Resolve(state);
                 string runtime=WorkerDirectory(root,state);
                 string trt=TensorRtDirectory(root,state);
                 string supervisor=Path.Combine(runtime,"FGS_RifeSupervisor.exe"),worker=Path.Combine(runtime,"AIVideoFrameGeneration.Capture.exe"),models=Path.Combine(runtime,"models");
                 foreach(string p in new[]{ff,probe,supervisor,worker,Path.ChangeExtension(worker,".dll"),Path.Combine(runtime,"FGS_RifeNvenc.dll"),
-                    Path.Combine(runtime,"FGS_RifeNvdec.dll"),Path.Combine(runtime,"InterpolatIt.Core.dll"),Path.Combine(models,"rife-v4.6-flow-fp16.onnx"),
+                    Path.Combine(runtime,"FGS_RifeNvdec.dll"),Path.Combine(runtime,"InterpolatIt.Core.dll"),Path.Combine(models,model[2]),
                     Path.Combine(trt,"nvinfer_10.dll"),Path.Combine(trt,"nvonnxparser_10.dll")})
                     if(!File.Exists(p))throw new FileNotFoundException("RIFE dependency missing (no fallback): "+p);
                 RequireSha(Path.Combine(runtime,"InterpolatIt.Core.dll"),"7bad7065cb24daed6938c002b21826125260cfaf31b8886ceb88d702a5c0f429");
-                RequireSha(Path.Combine(models,"rife-v4.6-flow-fp16.onnx"),"bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9");
+                RequireSha(Path.Combine(models,model[2]),model[3]);
                 RequireSha(Path.Combine(trt,"nvinfer_10.dll"),"19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80");
                 RequireSha(Path.Combine(trt,"nvonnxparser_10.dll"),"702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8");
                 // Rotation metadata would otherwise be dropped by the frozen -noautorotate worker.
@@ -4065,9 +4095,9 @@ namespace FilmGrainStudioPreview
                 // Never inherit prototype mode or startup-probe settings from the parent.
                 var fixedEnv=new Dictionary<string,string>{
                     {"AFG_OUTPUT",work},{"AFG_FFMPEG",ff},{"AFG_VIDEO",source},{"AFG_RESULT",coded},
-                    {"AFG_START","0"},{"AFG_DURATION","0"},{"AFG_BACKEND","TensorRT"},{"AFG_MODEL","rife-v4.6"},
+                    {"AFG_START","0"},{"AFG_DURATION","0"},{"AFG_BACKEND","TensorRT"},{"AFG_MODEL",model[0]},
                     {"AFG_SIGNAL_CONFIG",signalConfig},{"AFG_ENCODER_CONFIG",encoderConfig},{"AFG_QP",""},{"AFG_WIDTH",info.Width.ToString(CultureInfo.InvariantCulture)},{"AFG_HEIGHT",info.Height.ToString(CultureInfo.InvariantCulture)},
-                    {"AFG_FLOW_W","832"},{"AFG_FLOW_H","448"},{"AFG_CUT","1"},{"AFG_AUDIO","0"},{"AFG_OUTPUT_MODE","GpuInput"},
+                    {"AFG_FLOW_W",RifeModelCore.FlowWidth(model)},{"AFG_FLOW_H",RifeModelCore.FlowHeight(model)},{"AFG_CUT","1"},{"AFG_AUDIO","0"},{"AFG_OUTPUT_MODE","GpuInput"},
                     {"AFG_SOURCE_RATE",src.Rational},{"AFG_TARGET_RATE",dst.Rational},{"AFG_MODELS",models},{"AFG_TRT",trt},{"AFG_CACHE",cache},
                     {"AFG_SOURCE_DEPTH",info.PixelFormat=="yuv420p10le"?"10":"8"},{"AFG_SOURCE_FULL",signal.Full?"1":"0"},
                     {"AFG_SOURCE_CODEC",info.VideoCodec},{"AFG_STARTUP_PROBE","0"},{"TEMP",work},{"TMP",work}};
@@ -4075,7 +4105,7 @@ namespace FilmGrainStudioPreview
                 var request=new BridgeExecutionRequest{
                     ToolPath=supervisor,WorkingDirectory=runtime,InputFiles=new List<string>{source},OutputFiles=new List<string>{output},
                     Environment=environment,DirectProcess=true,ProgressDurationSeconds=duration,PreviewFinalStagingPath=staging,SkipPreviewSpool=true,
-                    ExecutionNotice="[RIFE] NVDEC -> RIFE 4.6 TensorRT ("+(info.PixelFormat=="yuv420p10le"?"RGBA16 UNORM full-resolution synthesis":"BGRA8 full-resolution synthesis")+") -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" "+signal+"; "+SharedFrucCore.JoinArguments(encoderArgs)+
+                    ExecutionNotice="[RIFE] NVDEC -> "+model[1]+" TensorRT ("+(info.PixelFormat=="yuv420p10le"?"RGBA16 UNORM full-resolution synthesis":"BGRA8 full-resolution synthesis")+") -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" "+signal+"; "+SharedFrucCore.JoinArguments(encoderArgs)+
                         "; source "+src.Rational+" -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
                 };
                 var first=new BridgeExecutionStage{ToolPath=supervisor,WorkingDirectory=runtime,
@@ -4102,7 +4132,7 @@ namespace FilmGrainStudioPreview
                     if(presetScale)Av1GrainStrengthCore.AttachPresetScale(apply,applyArgs,Path.Combine(work,"preset-scaled.tbl"),grainPercent,request.TemporaryFiles);
                     var prior=apply.BeforeRunPreparation;
                     apply.BeforeRunPreparation=delegate {
-                        ValidateMetrics(work,coded);ValidateEncoderMetrics(work,encoderConfig);ValidateSignalMetrics(work,signalConfig);ValidatePrecisionMetrics(work,info.PixelFormat=="yuv420p10le");
+                        ValidateModelMetrics(work,coded,model[0]);ValidateEncoderMetrics(work,encoderConfig);ValidateSignalMetrics(work,signalConfig);ValidatePrecisionMetrics(work,info.PixelFormat=="yuv420p10le");
                         return prior==null?"":prior();
                     };
                     stages.Add(apply);muxVideo=grainFile;
@@ -4124,7 +4154,7 @@ namespace FilmGrainStudioPreview
                 SharedFrucCore.AttachEncodedRemuxTimeline(second,probe,muxVideo,source,muxArgs,"RIFE");
                 var timeline=second.BeforeRunPreparation;
                 second.BeforeRunPreparation=delegate{
-                    ValidateMetrics(work,coded);
+                    ValidateModelMetrics(work,coded,model[0]);
                     ValidateEncoderMetrics(work,encoderConfig);
                     ValidateSignalMetrics(work,signalConfig);
                     ValidatePrecisionMetrics(work,info.PixelFormat=="yuv420p10le");
@@ -4228,6 +4258,8 @@ namespace FilmGrainStudioPreview
             return frames;
         }
         internal static void ValidateMetrics(string work,string coded)
+        {ValidateModelMetrics(work,coded,RifeModelCore.Default);}
+        internal static void ValidateModelMetrics(string work,string coded,string modelId)
         {
             if(!File.Exists(coded)||new FileInfo(coded).Length==0)throw new InvalidDataException("RIFE video-only output missing.");
             var metrics=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -4236,7 +4268,7 @@ namespace FilmGrainStudioPreview
             foreach(string key in new[]{"fullres_decoded_bgra_bytes","fullres_source_upload_bytes","fullres_synthesis_readback_bytes","fullres_encoder_cpu_pipe_bytes","gpu_input_shared_fence_releases"})
                 if(Get(metrics,key)!="0")throw new InvalidDataException("RIFE GPU residency invariant failed: "+key);
             long frames,encoded;
-            if(!Get(metrics,"backend").StartsWith("TensorRT on ",StringComparison.Ordinal) || Get(metrics,"model")!="rife-v4.6" ||
+            if(!Get(metrics,"backend").StartsWith("TensorRT on ",StringComparison.Ordinal) || Get(metrics,"model")!=modelId ||
                 Get(metrics,"output_mode")!="GpuInput" || Get(metrics,"gpu_input_backend")!="NVDEC D3D11 interop" ||
                 !long.TryParse(Get(metrics,"output_frames"),out frames) || frames<=0 ||
                 !long.TryParse(Get(metrics,"direct_nvenc_completed_frames"),out encoded)||encoded!=frames)

@@ -19,11 +19,13 @@ internal static partial class VideoPrototype
         int w=ipc.Width,h=ipc.Height,iw=int.Parse(E("AFG_FLOW_W")),ih=int.Parse(E("AFG_FLOW_H"));
         bool high=ipc.Depth==10,cutGuard=E("AFG_CUT")=="1";
         string id=E("AFG_MODEL");
-        if(E("AFG_BACKEND")!="TensorRT"||id!="rife-v4.6")throw new InvalidOperationException("RIFE GPU graph requires the pinned TensorRT model");
+        if(E("AFG_BACKEND")!="TensorRT")throw new InvalidOperationException("RIFE GPU graph requires the pinned TensorRT model");
         var adapter=GpuDevice.List().SingleOrDefault(x=>x.IsNvidia&&x.Luid==ipc.Luid)??throw new InvalidOperationException("No D3D11 adapter matching FFmpeg CUDA LUID");
         using var gpu=GpuDevice.Create(adapter.Luid);ipc.Attach(gpu);
         Stage("gpu-ipc-create-inference");
+        RequireTensorArchitecture(GpuDevice.LuidToInt64(gpu.Adapter.Luid));
         var model=ModelRegistry.Load(E("AFG_MODELS")).Find(id,"fp16");
+        if(iw%model.Multiple!=0||ih%model.Multiple!=0)throw new InvalidOperationException("RIFE model geometry is not aligned");
         using var trt=TensorRtBackend.TryCreate(E("AFG_TRT"),E("AFG_CACHE"),ipc.Luid,gpu.Adapter.Description,out string? reason)
             ??throw new InvalidOperationException("TensorRT unavailable: "+reason);
         using var session=trt.CreateSession(model,iw,ih);

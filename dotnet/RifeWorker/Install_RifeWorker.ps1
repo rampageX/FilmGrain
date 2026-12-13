@@ -4,11 +4,16 @@ param(
     [Parameter(Mandatory=$true)][string]$WorkerBinaries,
     [Parameter(Mandatory=$true)][string]$Destination,
     [string]$TensorRTDirectory,
-    [switch]$WorkerOnly
+    [switch]$WorkerOnly,
+    [ValidateSet("75","89")][string]$ComputeCapability="89"
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2.0
 $lock=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'rife-lock.json') -Raw | ConvertFrom-Json
+$tensorHashes=[ordered]@{}
+foreach($p in $lock.upstream.tensorRTExpectedSha256.PSObject.Properties){if($p.Name -notlike 'nvinfer_builder_resource*'){$tensorHashes[$p.Name]=$p.Value}}
+if($ComputeCapability -eq '75'){$tensorHashes['nvinfer_builder_resource_sm75_10.dll']=$lock.upstream.tensorRTSM75Sha256}
+else{$tensorHashes['nvinfer_builder_resource_sm89_10.dll']=$lock.upstream.tensorRTExpectedSha256.'nvinfer_builder_resource_sm89_10.dll'}
 function RequireHash([string]$path,[string]$expected) {
     if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $expected) { throw "SHA256 mismatch: $path" }
 }
@@ -24,8 +29,8 @@ if (-not $WorkerOnly -and [string]::IsNullOrWhiteSpace($TensorRTDirectory)) { th
 RequireHash $PortableZip $lock.upstream.portableSha256
 if (-not $WorkerOnly) {
     $TensorRTDirectory=(Get-Item -LiteralPath $TensorRTDirectory).FullName
-    foreach ($entry in $lock.upstream.tensorRTExpectedSha256.PSObject.Properties) {
-        RequireHash (Join-Path $TensorRTDirectory $entry.Name) $entry.Value
+    foreach ($entry in $tensorHashes.GetEnumerator()) {
+        RequireHash (Join-Path $TensorRTDirectory $entry.Key) $entry.Value
     }
 }
 $null=[IO.Directory]::CreateDirectory($parent)
@@ -46,7 +51,7 @@ try {
     $null=[IO.Directory]::CreateDirectory($runtime)
     foreach ($item in Get-ChildItem -LiteralPath $source -Force) { Copy-Item -LiteralPath $item.FullName -Destination $runtime -Recurse -Force }
     RequireHash (Join-Path $runtime 'InterpolatIt.Core.dll') $lock.upstream.coreSha256
-    RequireHash (Join-Path (Join-Path $runtime 'models') $lock.upstream.model) $lock.upstream.modelSha256
+    foreach($p in $lock.upstream.fp16Models.PSObject.Properties){RequireHash (Join-Path (Join-Path $runtime 'models') $p.Name) $p.Value}
     foreach ($file in @(($name+'.dll'),'FGS_RifeSupervisor.exe','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll')) {
         Copy-Item -LiteralPath (Join-Path $WorkerBinaries $file) -Destination $runtime -Force
     }
@@ -67,9 +72,9 @@ try {
     if (-not $WorkerOnly) {
         $trt=Join-Path $runtime 'TensorRT'
         $null=[IO.Directory]::CreateDirectory($trt)
-        foreach ($entry in $lock.upstream.tensorRTExpectedSha256.PSObject.Properties) {
-            $target=Join-Path $trt $entry.Name
-            Copy-Item -LiteralPath (Join-Path $TensorRTDirectory $entry.Name) -Destination $target
+        foreach ($entry in $tensorHashes.GetEnumerator()) {
+            $target=Join-Path $trt $entry.Key
+            Copy-Item -LiteralPath (Join-Path $TensorRTDirectory $entry.Key) -Destination $target
             RequireHash $target $entry.Value
         }
     }

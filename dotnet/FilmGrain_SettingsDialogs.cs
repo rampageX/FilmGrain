@@ -904,18 +904,20 @@ namespace FilmGrainStudioPreview
         }
 
         // Shared Classic/Compact UI; the accepted worker and original installer remain unchanged.
-        private void AddRifeRuntimeInstaller(Form dlg,Panel surface,Button ok,Button close)
+        private void AddRifeRuntimeInstaller(Form dlg,Panel surface,Button ok,Button close,ComboBox modelPicker)
         {
             string kit=Path.Combine(appRoot,"_RifeSetup"), runtime=Path.Combine(appRoot,"_RifeWorker");
             string script=Path.Combine(kit,"Install_RifeRuntimeUI.ps1");
-            var info=new ThemeLabel{Name="RIFE_QUICK_INFO",Text=UiText("RIFE 4.6 FP16 / TensorRT 10.14.1.48 · SM89\n目标帧率在主界面设置；首次运行可能需要预热。","RIFE 4.6 FP16 / TensorRT 10.14.1.48 · SM89\nSet target FPS in the main window; first run may need warm-up."),Location=new Point(20,12),Size=new Size(316,45)};
+            var info=new ThemeLabel{Name="RIFE_QUICK_INFO",Text=UiText("RIFE AI FP16 / TensorRT 10.14.1.48\n目标帧率在主界面设置；首次运行可能需要预热。","RIFE AI FP16 / TensorRT 10.14.1.48\nSet target FPS in the main window; first run may need warm-up."),Location=new Point(20,12),Size=new Size(316,45)};
             var status=new ThemeLabel{Name="RIFE_RUNTIME_STATUS",Location=new Point(20,62),Size=new Size(316,50)};
             var progress=new ThemeProgressBar{Name="RIFE_RUNTIME_PROGRESS",Location=new Point(20,114),Size=new Size(316,17),Minimum=0,Maximum=100};
             var online=new ThemeButton{Name="RIFE_RUNTIME_INSTALL",Text=UiText("下载并安装 / 修复","Download / Repair"),Location=new Point(20,141),Size=new Size(154,30)};
             var offline=new ThemeButton{Name="RIFE_RUNTIME_OFFLINE",Text=UiText("本地安装","Local install"),Location=new Point(182,141),Size=new Size(154,30)};
             var verify=new ThemeButton{Name="RIFE_RUNTIME_VERIFY",Text=UiText("校验运行环境","Verify runtime"),Location=new Point(20,179),Size=new Size(154,30)};
             var stop=new ThemeButton{Name="RIFE_RUNTIME_STOP",Text=UiText("取消安装","Cancel install"),Location=new Point(182,179),Size=new Size(154,30)};
-            surface.Controls.AddRange(new Control[]{info,status,progress,online,offline,verify,stop});
+            modelPicker.Location=new Point(20,54);modelPicker.Size=new Size(316,28);
+            foreach(Control control in new Control[]{status,progress,online,offline,verify,stop})control.Top+=32;
+            surface.Controls.AddRange(new Control[]{info,modelPicker,status,progress,online,offline,verify,stop});
             bool busy=false;string marker=null;
             Action refresh=delegate{
                 bool hasKit=File.Exists(script)&&File.Exists(Path.Combine(kit,"Install_RifeWorker.ps1"))&&File.Exists(Path.Combine(kit,"rife-lock.json"))&&File.Exists(Path.Combine(kit,"rife-distribution-lock.json"))&&Directory.Exists(Path.Combine(kit,"WorkerBinaries"));
@@ -974,7 +976,7 @@ namespace FilmGrainStudioPreview
                             progress.Value=Math.Max(0,Math.Min(100,value));
                             string stage=parts[1];
                             status.Text=stage=="PORTABLE"?UiText("下载 RIFE 模型及运行库…","Downloading RIFE model and runtime..."):
-                                stage=="TENSORRT"?UiText("下载 TensorRT SM89…","Downloading TensorRT SM89..."):
+                                stage=="TENSORRT"?UiText("下载 TensorRT GPU 运行库…","Downloading TensorRT GPU runtime..."):
                                 stage=="INSTALL"?UiText("安装及启动检查…","Installing and checking startup..."):
                                 stage=="READY"?UiText("校验通过","Verified"):UiText("正在校验文件 SHA256…","Verifying file SHA256...");
                         });}catch(InvalidOperationException){}
@@ -1000,7 +1002,7 @@ namespace FilmGrainStudioPreview
             online.Click+=delegate{run("ONLINE",null,null);};
             offline.Click+=delegate{
                 using(var zip=new OpenFileDialog{Title=UiText("选择原始 v1.0.2 portable ZIP","Select original v1.0.2 portable ZIP"),Filter="ZIP (*.zip)|*.zip",CheckFileExists=true})
-                using(var trt=new FolderBrowserDialog{Description=UiText("选择 TensorRT 10.14.1.48 SM89 目录","Select TensorRT 10.14.1.48 SM89 directory")}){
+                using(var trt=new FolderBrowserDialog{Description=UiText("选择 TensorRT 10.14.1.48 对应显卡目录","Select TensorRT 10.14.1.48 GPU directory")}){
                     if(zip.ShowDialog(dlg)==DialogResult.OK&&trt.ShowDialog(dlg)==DialogResult.OK)run("OFFLINE",zip.FileName,trt.SelectedPath);
                 }
             };
@@ -1184,6 +1186,10 @@ namespace FilmGrainStudioPreview
                 ComboBox aiMode=new ThemeComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(515,350),Size=new Size(150,26)};
                 aiMode.Items.AddRange(new object[]{"low","medium","high"});int aiIndex=aiMode.Items.IndexOf(config.Get("NVENC_AI_MODE"));aiMode.SelectedIndex=aiIndex<0?1:aiIndex;interp.Controls.Add(aiMode);
                 Label echoSceneLabel=new ThemeLabel {Text=UiText("切镜阈值","Scene cut threshold")};
+                var rifePicker=new ThemeComboBox{Name="RIFE_MODEL",DropDownStyle=ComboBoxStyle.DropDownList};
+                foreach(var model in RifeModelCore.Models)rifePicker.Items.Add(model[1]);
+                rifePicker.SelectedIndex=Array.FindIndex(RifeModelCore.Models,m=>m[0]==config.Get("RIFE_MODEL"));
+                if(rifePicker.SelectedIndex<0)rifePicker.SelectedIndex=0;
                 NumericUpDown echoScene=extraNumber("ECHO_SCENE_THRESHOLD",10,100,342);echoScene.Name="ECHO_SCENE_THRESHOLD";
                 ComboBox echoScale=new ThemeComboBox {Name="ECHO_SYNTH_SCALE",DropDownStyle=ComboBoxStyle.DropDownList};
                 Label echoScaleLabel=new ThemeLabel {Text=UiText("分析缩放","Analysis scale")};
@@ -1480,6 +1486,7 @@ namespace FilmGrainStudioPreview
                     updates["SVP_PEEL_LIMIT"] = peelLimit.Value.ToString(CultureInfo.InvariantCulture);
 
                     updates["NVENC_AI_MODE"]=Convert.ToString(aiMode.SelectedItem,CultureInfo.InvariantCulture);
+                    updates["RIFE_MODEL"]=RifeModelCore.Models[Math.Max(0,rifePicker.SelectedIndex)][0];
                     updates["ECHO_SCENE_THRESHOLD"]=echoScene.Value.ToString(CultureInfo.InvariantCulture);
                     updates["ECHO_SYNTH_SCALE"]=Convert.ToString(echoScale.SelectedItem,CultureInfo.InvariantCulture);
                     updates["ECHO_GRAIN_AWARE"]=echoGrain.Checked?"true":"false";
@@ -1515,11 +1522,11 @@ namespace FilmGrainStudioPreview
                 Panel quickSurface=null;
                 if(quickScope!=null) {
                     int width=quickScope=="HDR"?558:356;
-                    int bodyHeight=quickScope=="SVP"?454:quickScope=="ECHOFG"?152:quickScope=="FRUC"?92:quickScope=="HDR"?98+toneEditor.Height:quickScope=="NVENC_AI"?64:quickScope=="RIFE"?240:82;
+                    int bodyHeight=quickScope=="SVP"?454:quickScope=="ECHOFG"?152:quickScope=="FRUC"?92:quickScope=="HDR"?98+toneEditor.Height:quickScope=="NVENC_AI"?64:quickScope=="RIFE"?272:82;
                     quickSurface=new Panel {Name="PROCESSING_QUICK_SURFACE",Location=Point.Empty,Size=new Size(width,bodyHeight)};
                     quickSurface.SuspendLayout();
                     dlg.Name="PROCESSING_QUICK_DIALOG";
-                    string title=quickScope=="HDR"?"HDR":quickScope=="SVP"?"OpenSVPFlow":quickScope=="FRUC"?"FRUC Vulkan":quickScope=="NVENC_AI"?"NVEncC AI":quickScope=="ECHOFG"?"EchoFG":quickScope=="RIFE"?"RIFE 4.6":"NVEncC FRUC";
+                    string title=quickScope=="HDR"?"HDR":quickScope=="SVP"?"OpenSVPFlow":quickScope=="FRUC"?"FRUC Vulkan":quickScope=="NVENC_AI"?"NVEncC AI":quickScope=="ECHOFG"?"EchoFG":quickScope=="RIFE"?"RIFE AI":"NVEncC FRUC";
                     dlg.Text=title+UiText(" 高级设置"," advanced settings");
                     Control[] fields;
                     if(quickScope=="SVP")fields=new Control[]{svpPresetLabel,svpPreset,algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance,peel,peelLimitLabel,peelLimit,svpHdrBackendLabel,svpHdrBackend};
@@ -1547,7 +1554,7 @@ namespace FilmGrainStudioPreview
                         setInterpTip(hdrPolicy,hdrLabel,hdrInfo.Text);
                         setInterpTip(tone,toneLabel,hdrInfo.Text);
                     }
-                    if(quickScope=="RIFE") AddRifeRuntimeInstaller(dlg,quickSurface,ok,cancel);
+                    if(quickScope=="RIFE") AddRifeRuntimeInstaller(dlg,quickSurface,ok,cancel,rifePicker);
                     if(quickScope=="NVENC_FRUC") {
                         quickSurface.Controls.Add(new ThemeLabel {Text=UiText("此插帧方式没有独立高级参数。\n目标帧率在主界面设置。","This engine has no separate advanced parameters.\nSet the target frame rate in the main window."),Location=new Point(20,16),Size=new Size(316,50)});
                     }
@@ -1816,6 +1823,7 @@ namespace FilmGrainStudioPreview
                     scope=="FRUC"?(pair.Key=="FRUC_PERF"||pair.Key=="FRUC_GRID"):
                     scope=="NVENC_AI"?pair.Key=="NVENC_AI_MODE":
                     scope=="ECHOFG"?(pair.Key=="ECHO_SCENE_THRESHOLD"||pair.Key=="ECHO_SYNTH_SCALE"||pair.Key=="ECHO_GRAIN_AWARE"||pair.Key=="ECHO_BIDIRECTIONAL"):
+                    scope=="RIFE"?pair.Key=="RIFE_MODEL":
                     scope=="HDR"?(pair.Key=="HDR_POLICY"||pair.Key=="TONE_MAP_ALGO"||HdrToneSettings.IsValid(pair.Key,pair.Value)):false;
                 if(keep)selected.Add(pair.Key,pair.Value);
             }

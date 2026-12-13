@@ -72,12 +72,21 @@ public static class RifeP04BAudit
         Must((string)Call("NvencInterpolationCore","Engine",6)=="RIFE","RIFE shared selection");
         Must((int)Call("NvencInterpolationCore","StoredIndex",5)==3&&(int)Call("NvencInterpolationCore","DisplayIndex",3)==5,"NVEncC FRUC stored index unchanged");
         Must((string)Call("ProcessingQuickSettingsPolicy","Scope",6)=="RIFE","RIFE quick scope");
+        foreach(string id in new[]{"rife-v4.6","rife-v4.7","rife-v4.9","rife-v4.10","rife-v4.22","rife-v4.22.lite","rife-v4.25","rife-v4.25.lite","rife-v4.26"}){
+            var model=(string[])Call("RifeModelCore","Find",id);
+            int w=int.Parse((string)Call("RifeModelCore","FlowWidth",(object)model)),h=int.Parse((string)Call("RifeModelCore","FlowHeight",(object)model));
+            Must(model[0]==id&&model[3].Length==64&&w%int.Parse(model[4])==0&&h%int.Parse(model[4])==0,"RIFE model catalog: "+id);
+        }
+        var scoped=(Dictionary<string,string>)Call("ProcessingQuickSettingsPolicy","Select","RIFE",new Dictionary<string,string>{{"RIFE_MODEL","rife-v4.25.lite"},{"FRUC_GRID","auto"}});
+        Must(scoped.Count==1&&scoped["RIFE_MODEL"]=="rife-v4.25.lite","RIFE model quick scope");
         object[] progress={"Source 120 frames, output 240, AI 118, cuts 2, 154.0 output fps","60000/1001",0.0,0.0,0.0};
         Must((bool)Call("BridgeExecutionCore","TryReadRifeProgress",progress)&&(double)progress[2]==240&&(double)progress[3]==154&&Math.Abs((double)progress[4]-60000.0/1001)<1e-9,"Direct worker output FPS protocol");
         progress[0]="Source 120 frames, output invalid";Must(!(bool)Call("BridgeExecutionCore","TryReadRifeProgress",progress),"Malformed worker progress rejected");
         Must((string)Call("RifeHevcCore","TensorRtDirectory",root,new Dictionary<string,string>())==Path.GetFullPath(Path.Combine(root,"_RifeWorker","TensorRT")),"portable external runtime path");
         object startup=Call("NativeStartupCore","Parse",new string[]{"--interpolation=rife"},root);
         Must((bool)Read(startup,"RifeInterpolation")&&!(bool)Read(startup,"EchoInterpolation"),"RIFE CLI startup selection");
+        startup=Call("NativeStartupCore","Parse",new string[]{"--rife-model=rife-v4.26"},root);
+        Must((bool)Read(startup,"RifeInterpolation")&&(string)Read(startup,"RifeModel")=="rife-v4.26","RIFE CLI model selection");
         string clipArgs=(string)Call("SharedEncodePreviewCore","RifeClipArguments",@"C:\Tester & ( ) ^ % ! -=\中文.mkv",@"C:\out & ( ).mkv",1.585,1.459,6.585,6.50);
         Must(clipArgs.Contains("-copyts -start_at_zero")&&clipArgs.Contains("-i ")&&clipArgs.Contains("-ss 1.457")&&clipArgs.Contains("-c copy")&&clipArgs.Contains("-xerror")&&clipArgs.Contains("noise=amount=0:drop='lt(pts*tb,0.127)+gte(dts*tb,5.043)'"),"RIFE preview DTS seek and compressed-only tail gate");
         var firstVideoKey=new Dictionary<string,object>{{"pts_time","0.120000"},{"dts_time","0.040000"},{"flags","K__"}};

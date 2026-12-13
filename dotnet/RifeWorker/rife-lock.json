@@ -48,7 +48,19 @@
       "nvonnxparser_10.dll": "702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8",
       "nvinfer_10.dll": "19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80",
       "nvinfer_builder_resource_sm89_10.dll": "cdfce4cdf09b3c1841df90769d75433628848eb26a4cf4737049354a3c2338a7"
-    }
+    },
+    "fp16Models": {
+      "rife-v4.6-flow-fp16.onnx": "bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9",
+      "rife-v4.7-flow-fp16.onnx": "15856a1e119db4f7182578cf01a578dbfacc6db60accbfabf0226551c6be8eae",
+      "rife-v4.9-flow-fp16.onnx": "68ce7e2dda3e210df8da14922bd00a18c2f1352c227fb7985e0c5191986e530e",
+      "rife-v4.10-flow-fp16.onnx": "d2d954e585987cbaa12ef2624b3136b420c72fa943e1fe03bf0b2a42dc133738",
+      "rife-v4.22-flow-fp16.onnx": "8c956a00f23687d2d210d3f91b5e85a91d584fd97c08a00624b82f9c3cd76d08",
+      "rife-v4.22.lite-flow-fp16.onnx": "191eddb16285a72f9c6a03fd4c8453272060d8c7bc649347ccd5d3d6f002be79",
+      "rife-v4.25-flow-fp16.onnx": "d3230c9a44e296fc48eee80fbc5a2919586bd938a67736d8e5aa4ad78bcb2359",
+      "rife-v4.25.lite-flow-fp16.onnx": "d15034ae4418b77fcee22d631da18e79c921b987ef06ba853dc749edee37b1bf",
+      "rife-v4.26-flow-fp16.onnx": "e25a4cad9d91987de159de988391ecdae1aa314468c9aa721530d029b779ab6b"
+    },
+    "tensorRTSM75Sha256": "92a1928ff0715a8eca415cba4c39dd58e82abf168761c16c88c092e521523be8"
   },
   "toolchain": {
     "dotnetSdk": "10.0.404",

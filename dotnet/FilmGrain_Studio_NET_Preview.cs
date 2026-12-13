@@ -149,7 +149,7 @@ namespace FilmGrainStudioPreview
                 try
                 {
                     string root = NativeStartupCore.FindAppRoot(AppDomain.CurrentDomain.BaseDirectory);
-                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, interpolation = startup.RifeInterpolation?"RIFE":startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
+                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, rife_model = startup.RifeModel, interpolation = startup.RifeInterpolation?"RIFE":startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
                     Environment.ExitCode = startup.Notices.Count == 0 ? 0 : 2;
                 }
                 catch (AppRootNotFoundException ex)
@@ -1342,7 +1342,7 @@ namespace FilmGrainStudioPreview
             interp.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
             interp.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkInterpolation = Check(lang.T("encode.enable"), false); chkInterpolation.Dock = DockStyle.Fill;
-            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "RIFE 4.6 · HDR", "NVEncC FRUC" }, 0);
+            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "RIFE AI · HDR", "NVEncC FRUC" }, 0);
             cmbInterpolationMode.Dock = DockStyle.Fill;
             cmbInterpolationMode.DrawMode = DrawMode.OwnerDrawFixed;
             cmbInterpolationMode.DrawItem += delegate(object sender, DrawItemEventArgs e)
@@ -3083,6 +3083,7 @@ namespace FilmGrainStudioPreview
             StartupTiming.Mark("startup.inputs", "count=" + startup.Inputs.Count);
             foreach (string notice in startup.Notices) AppendLog("[Startup] " + notice + Environment.NewLine);
             if(startup.RifeInterpolation){
+                if(!string.IsNullOrEmpty(startup.RifeModel))config.Save(new Dictionary<string,string>{{"RIFE_MODEL",startup.RifeModel}});
                 cmbInterpolationMode.SelectedIndex=NvencInterpolationCore.DisplayIndex(6);
                 chkInterpolation.Checked=true;
                 AppendLog("[Startup] RIFE selected; files are imported without starting encoding."+Environment.NewLine);

@@ -1365,7 +1365,7 @@ namespace FilmGrainStudioPreview
         internal static bool UseHdr10(MediaProbeInfo info,IDictionary<string,string> state) {
             return Hdr10Eligible(info,state) && !HdrColorProcessingCore.NvencToSdr(info,state);
         }
-        internal static string Label(string engine) { return engine==RifeHevcCore.Engine?"RIFE 4.6 · HDR":engine==EchoBackendCore.EngineName?"EchoFG · HDR":engine=="NVENC_AI"?"NVEncC AI":engine=="NVENC_FRUC"?"NVEncC FRUC":engine=="FRUC"?"FRUC Vulkan · HDR":"OpenSVPFlow"; }
+        internal static string Label(string engine) { return engine==RifeHevcCore.Engine?"RIFE AI · HDR":engine==EchoBackendCore.EngineName?"EchoFG · HDR":engine=="NVENC_AI"?"NVEncC AI":engine=="NVENC_FRUC"?"NVEncC FRUC":engine=="FRUC"?"FRUC Vulkan · HDR":"OpenSVPFlow"; }
         internal static string Get(IDictionary<string,string> s,string key) { string v;return s!=null&&s.TryGetValue(key,out v)?v??"":""; }
         internal static string Exe(string directory) { return string.IsNullOrWhiteSpace(directory)?"":Path.Combine(directory,"NVEncC64.exe"); }
         static string Stamp(string directory) {

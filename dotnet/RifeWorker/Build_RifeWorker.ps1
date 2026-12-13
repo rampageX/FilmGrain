@@ -2,7 +2,8 @@
     [string]$PrototypeZip, # Optional legacy archive verification; never used as compilation input.
     [Parameter(Mandatory=$true)][string]$PortableZip,
     [Parameter(Mandatory=$true)][string]$DotnetExe,
-    [Parameter(Mandatory=$true)][string]$GxxExe,
+    [string]$GxxExe,
+    [string]$AcceptedNativeDirectory,
     [string]$WorkRoot,
     [switch]$StartupProbe,
     [switch]$FrozenPrototype
@@ -29,7 +30,7 @@ if (-not [string]::IsNullOrWhiteSpace($PrototypeZip)) {
 }
 $PortableZip = ExistingFile $PortableZip
 $DotnetExe = ExistingFile $DotnetExe
-$GxxExe = ExistingFile $GxxExe
+if(!$AcceptedNativeDirectory){$GxxExe = ExistingFile $GxxExe}elseif($FrozenPrototype){throw "Managed-only build requires production source."}
 RequireHash $PortableZip $lock.upstream.portableSha256
 if ([string]::IsNullOrWhiteSpace($WorkRoot)) { $WorkRoot = [IO.Path]::Combine($root,'.work') }
 $workRoot = [IO.Path]::GetFullPath($WorkRoot)
@@ -49,9 +50,9 @@ try {
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:DOTNET_NOLOGO = '1'
     $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
-    $env:PATH = [IO.Path]::GetDirectoryName($GxxExe)+';'+$old['PATH']
+    if(!$AcceptedNativeDirectory){$env:PATH = [IO.Path]::GetDirectoryName($GxxExe)+';'+$old['PATH']
     $machine = & $GxxExe -dumpmachine
-    if ($LASTEXITCODE -ne 0 -or ($machine -join '') -ne 'x86_64-w64-mingw32') { throw 'Expected x64 MinGW-w64 UCRT64 compiler.' }
+    if ($LASTEXITCODE -ne 0 -or ($machine -join '') -ne 'x86_64-w64-mingw32') { throw 'Expected x64 MinGW-w64 UCRT64 compiler.' }}
     # Resolve the pinned SDK from the actual host location, not a console-decoded path.
     $sdkRoot = [IO.Path]::Combine([IO.Path]::GetDirectoryName($DotnetExe),'sdk',$lock.toolchain.dotnetSdk)
     $csc = [IO.Path]::Combine($sdkRoot,'Roslyn','bincore','csc.dll')
@@ -108,7 +109,7 @@ try {
     if ($hosts.Count -ne 1) { throw 'Portable runtime layout mismatch.' }
     $runtime = $hosts[0].Directory.FullName
     RequireHash ([IO.Path]::Combine($runtime,'InterpolatIt.Core.dll')) $lock.upstream.coreSha256
-    RequireHash ([IO.Path]::Combine($runtime,'models',$lock.upstream.model)) $lock.upstream.modelSha256
+    foreach($p in $lock.upstream.fp16Models.PSObject.Properties){RequireHash (Join-Path (Join-Path $runtime 'models') $p.Name) $p.Value}
     $clone = [IO.Path]::Combine($work,'worker')
     $null = [IO.Directory]::CreateDirectory($clone)
     foreach ($entry in Get-ChildItem -LiteralPath $runtime -Force) {
@@ -137,6 +138,15 @@ try {
     if ([BitConverter]::ToUInt16($pe,$offset) -notin @(2,3)) { throw 'Unexpected apphost subsystem.' }
     $pe[$offset]=3; $pe[$offset+1]=0
     [IO.File]::WriteAllBytes($exe,$pe)
+    if($AcceptedNativeDirectory){
+        $accepted=Get-Content -LiteralPath (Join-Path $root 'rife-distribution-lock.json') -Raw | ConvertFrom-Json
+        foreach($p in $accepted.workerSHA256.PSObject.Properties){
+            if($p.Name -eq 'AIVideoFrameGeneration.Capture.dll'){continue}
+            $from=Join-Path $AcceptedNativeDirectory $p.Name
+            RequireHash $from $p.Value
+            Copy-Item -LiteralPath $from -Destination $clone
+        }
+    }else{
     $native = [IO.Path]::Combine($src,'native')
     & $GxxExe --version | Set-Content -LiteralPath ([IO.Path]::Combine($work,'NativeCompiler.txt')) -Encoding UTF8
     $common = @('-std=c++17','-O2','-DNOMINMAX','-DWIN32_LEAN_AND_MEAN','-Wall','-Wextra','-static-libgcc','-static-libstdc++','-static','-pthread')
@@ -171,6 +181,7 @@ try {
         Copy-Item -LiteralPath ([IO.Path]::Combine($native,$file)) -Destination $clone
     }
     if (-not $FrozenPrototype) { Copy-Item -LiteralPath ([IO.Path]::Combine($native,'FGS_RifeGpuBridge.dll')) -Destination $clone }
+    }
     if ($StartupProbe) {
         $report = [IO.Path]::Combine($work,'StartupProbe')
         $null = [IO.Directory]::CreateDirectory($report)

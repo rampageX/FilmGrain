@@ -11,6 +11,7 @@ namespace FilmGrainStudioPreview
         internal bool CheckOnly;
         internal bool EchoInterpolation;
         internal bool RifeInterpolation;
+        internal string RifeModel;
         internal readonly List<string> Inputs = new List<string>();
         internal readonly List<string> Notices = new List<string>();
     }
@@ -61,6 +62,13 @@ namespace FilmGrainStudioPreview
                 { options.EchoInterpolation = true; options.RifeInterpolation = false; continue; }
                 if (!filesOnly && string.Equals(argument, "--interpolation=rife", StringComparison.OrdinalIgnoreCase))
                 { options.RifeInterpolation = true; options.EchoInterpolation = false; continue; }
+                if (!filesOnly && argument.StartsWith("--rife-model=",StringComparison.OrdinalIgnoreCase))
+                {
+                    string id=argument.Substring("--rife-model=".Length);
+                    try {options.RifeModel=RifeModelCore.Find(id)[0];options.RifeInterpolation=true;options.EchoInterpolation=false;}
+                    catch(InvalidDataException ex){options.Notices.Add(ex.Message);}
+                    continue;
+                }
                 if (!filesOnly && string.Equals(argument, "--startup-check", StringComparison.OrdinalIgnoreCase))
                 { options.CheckOnly = true; continue; }
                 if (!filesOnly && argument.StartsWith("--", StringComparison.Ordinal))

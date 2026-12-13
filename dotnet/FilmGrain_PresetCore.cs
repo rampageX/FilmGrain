@@ -29,7 +29,7 @@ namespace FilmGrainStudioPreview
         internal const string Fields="ordinaryGrainEnabled av1GrainModeIndex pixelGrainModeIndex av1FormatIndex av1StockIndex av1IsoValue av1ChromaEnabled selectedAv1GrainTable proceduralStrength fgsimPresetIndex selectedGrainPlatePath scannedGrainStrengthPercent selectedLutPath colorCorrectionEnabled colorContrast colorBrightness colorSaturation colorGamma colorBlackWhite";
         internal const string Controls="cmbCodec cmbContainer cmbSpeed chkSfe chkCq cmbBitrate chkBitrateAuto chkHighMotion cmbFps chkInterpolation cmbInterpolationMode cmbInterpolationFps cmbDeint cmbDeintMethod chkCinematic cmbFrameMode chkGrainEnabled chkLut trackLutStrength";
         internal const string Styles="FontName FontSize PrimaryHex BorderHex Outline Shadow MarginV";
-        internal const string BasicKeys="NVENC_AI_MODE ECHO_SCENE_THRESHOLD ECHO_SYNTH_SCALE ECHO_GRAIN_AWARE ECHO_BIDIRECTIONAL RESIZE_MODE RESIZE_WIDTH RESIZE_HEIGHT RESIZE_KEEP_ASPECT RESIZE_ALGORITHM RESIZE_FACTOR RESIZE_CROP_AFTER RESIZE_CROP_MARGINS PRE_BILATERAL_ENABLED PRE_BILATERAL_SIGMA_S PRE_BILATERAL_SIGMA_R PRE_BILATERAL_PLANES GRAIN_ENABLED AV1_GRAIN_STRENGTH HDR_POLICY AUDIO_MODE AUDIO_BITRATE INTERPOLATION_TARGET_FPS CINEMATIC_CROP_PER_SIDE CINEMATIC_CROP_HORIZONTAL PRE_CROP_ENABLED PRE_CROP_MODE CINEMATIC_CROP_MARGINS CINEMATIC_NO_CROP COLOR_CORRECTION_ENABLED COLOR_CONTRAST COLOR_BRIGHTNESS COLOR_SATURATION COLOR_GAMMA COLOR_BLACK_WHITE NVENC_AV1_RATE_CONTROL NVENC_AV1_CQ NVENC_AV1_CQ_AUTO NVENC_HEVC_RATE_CONTROL NVENC_HEVC_CQ NVENC_HEVC_CQ_AUTO NVENC_H264_RATE_CONTROL NVENC_H264_CQ NVENC_H264_CQ_AUTO";
+        internal const string BasicKeys="NVENC_AI_MODE RIFE_MODEL ECHO_SCENE_THRESHOLD ECHO_SYNTH_SCALE ECHO_GRAIN_AWARE ECHO_BIDIRECTIONAL RESIZE_MODE RESIZE_WIDTH RESIZE_HEIGHT RESIZE_KEEP_ASPECT RESIZE_ALGORITHM RESIZE_FACTOR RESIZE_CROP_AFTER RESIZE_CROP_MARGINS PRE_BILATERAL_ENABLED PRE_BILATERAL_SIGMA_S PRE_BILATERAL_SIGMA_R PRE_BILATERAL_PLANES GRAIN_ENABLED AV1_GRAIN_STRENGTH HDR_POLICY AUDIO_MODE AUDIO_BITRATE INTERPOLATION_TARGET_FPS CINEMATIC_CROP_PER_SIDE CINEMATIC_CROP_HORIZONTAL PRE_CROP_ENABLED PRE_CROP_MODE CINEMATIC_CROP_MARGINS CINEMATIC_NO_CROP COLOR_CORRECTION_ENABLED COLOR_CONTRAST COLOR_BRIGHTNESS COLOR_SATURATION COLOR_GAMMA COLOR_BLACK_WHITE NVENC_AV1_RATE_CONTROL NVENC_AV1_CQ NVENC_AV1_CQ_AUTO NVENC_HEVC_RATE_CONTROL NVENC_HEVC_CQ NVENC_HEVC_CQ_AUTO NVENC_H264_RATE_CONTROL NVENC_H264_CQ NVENC_H264_CQ_AUTO";
         internal static bool Contains(string list,string key) {return Array.IndexOf(list.Split(' '),key)>=0;}
         internal static bool Includes(string kind,string key) {return FgsConfig.IsTaskKey(key)&&(kind=="Full"||key==ColorGrade.ConfigKey||key=="GPU_DECODE"||key=="CPU_CODEC"||Contains("CPU_SVT_CQ CPU_SVT_CQ_AUTO",key)||key=="CPU_SVT_RATE_CONTROL"||Contains("CPU_X265_CQ CPU_X265_CQ_AUTO",key)||key=="CPU_X265_RATE_CONTROL"||Contains(BasicKeys,key)||key==CinematicCropGeometry.PresetKey);}
         internal static JavaScriptSerializer Serializer() {return new JavaScriptSerializer {MaxJsonLength=262144,RecursionLimit=16};}
@@ -86,6 +86,7 @@ namespace FilmGrainStudioPreview
             case "HDR_POLICY":Choice(v,"AUTO PRESERVE SDR",k);return;
             case "TONE_MAP_ALGO":Choice(v,string.Join(" ",HdrToneSettings.Algorithms),k);return;
             case "NVENC_AI_MODE":Choice(v,"low medium high",k);return;
+            case "RIFE_MODEL":RifeModelCore.Find(v);return;
             case "ECHO_SCENE_THRESHOLD":Number(v,0,100,k);return;
             case "ECHO_SYNTH_SCALE":Choice(v,"2 4",k);return;
             case "ECHO_GRAIN_AWARE":case "ECHO_BIDIRECTIONAL":Choice(v,"true false",k);return;
@@ -128,7 +129,7 @@ namespace FilmGrainStudioPreview
             SafeText(p.Name,"名称",48);Require(!string.IsNullOrWhiteSpace(p.Name),"名称不能为空");
             Require(p.Description!=null&&p.Description.Length<=4000,"说明过长");Choice(p.Kind,"Simple Full","类型");Choice(p.SubtitlePolicy,"OFF AUTO TARGET","字幕策略");
             Require(p.Config!=null&&p.Fields!=null&&p.Controls!=null&&p.SubtitleStyle!=null,"缺少配置对象");
-            foreach(string key in BasicKeys.Split(' '))if(key!="NVENC_AI_MODE"&&!key.StartsWith("ECHO_",StringComparison.Ordinal)&&key!=CinematicFrameCore.MarginsKey&&key!=CinematicFrameCore.CropEnabledKey&&key!=CinematicFrameCore.CropModeKey&&!key.StartsWith("PRE_BILATERAL_")&&!key.StartsWith("RESIZE_"))Require(p.Config.ContainsKey(key),"缺少基础参数: "+key);
+            foreach(string key in BasicKeys.Split(' '))if(key!="NVENC_AI_MODE"&&key!="RIFE_MODEL"&&!key.StartsWith("ECHO_",StringComparison.Ordinal)&&key!=CinematicFrameCore.MarginsKey&&key!=CinematicFrameCore.CropEnabledKey&&key!=CinematicFrameCore.CropModeKey&&!key.StartsWith("PRE_BILATERAL_")&&!key.StartsWith("RESIZE_"))Require(p.Config.ContainsKey(key),"缺少基础参数: "+key);
             foreach(var pair in p.Config){Require(Includes(p.Kind,pair.Key),"不允许的配置字段: "+pair.Key);ValidateConfig(pair.Key,pair.Value);}
             if(p.Config.ContainsKey("SVP_EXACT")&&p.Config.ContainsKey("SVP_LEAN"))
                 Require(p.Config["SVP_EXACT"]!="true"||p.Config["SVP_LEAN"]!="true","精简 Super 必须启用实验性高速分析 (exact=false)");
@@ -243,6 +244,7 @@ namespace FilmGrainStudioPreview
         internal static void CompleteOptionalConfig(IDictionary<string,string> values)
         {
             if(!values.ContainsKey("NVENC_AI_MODE"))values["NVENC_AI_MODE"]="medium";
+            if(!values.ContainsKey("RIFE_MODEL"))values["RIFE_MODEL"]=RifeModelCore.Default;
             if(!values.ContainsKey("ECHO_SCENE_THRESHOLD"))values["ECHO_SCENE_THRESHOLD"]="10";
             if(!values.ContainsKey("ECHO_SYNTH_SCALE"))values["ECHO_SYNTH_SCALE"]="2";
             if(!values.ContainsKey("ECHO_GRAIN_AWARE"))values["ECHO_GRAIN_AWARE"]="false";
@@ -335,7 +337,7 @@ namespace FilmGrainStudioPreview
                 foreach(string k in keys)s.AppendLine(Label(k)+" = "+p.Fields[k]);
             }
             bool interp=p.Controls["chkInterpolation"]=="1";
-            s.AppendLine("插帧："+(interp?new[]{"OpenSVPFlow 平滑","OpenSVPFlow 平衡","FRUC","NVEncC FRUC","NVEncC AI","EchoFG","RIFE 4.6"}[int.Parse(p.Controls["cmbInterpolationMode"])]+" → "+p.Controls["cmbInterpolationFps"]+" fps":"关闭"));
+            s.AppendLine("插帧："+(interp?new[]{"OpenSVPFlow 平滑","OpenSVPFlow 平衡","FRUC","NVEncC FRUC","NVEncC AI","EchoFG","RIFE AI"}[int.Parse(p.Controls["cmbInterpolationMode"])]+" → "+p.Controls["cmbInterpolationFps"]+" fps":"关闭"));
             s.AppendLine("HDR 策略："+(p.Config["HDR_POLICY"]=="AUTO"?"自动（根据输入判断）":p.Config["HDR_POLICY"]=="SDR"?"转 SDR":"保留"));
             bool lut=p.Controls["chkLut"]=="1"&&p.Controls["trackLutStrength"]!="0";
             s.AppendLine("LUT："+(lut?p.Fields["selectedLutPath"]+"；强度 "+int.Parse(p.Controls["trackLutStrength"])+"%":"关闭"));

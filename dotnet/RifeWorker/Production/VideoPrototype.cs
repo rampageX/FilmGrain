@@ -15,6 +15,19 @@ using Vortice.DXGI;
 internal static partial class VideoPrototype
 {
     static string E(string n) => Environment.GetEnvironmentVariable(n) ?? throw new Exception("Missing " + n);
+    // Verify the actual D3D11 CUDA adapter, not a guessed GPU model name.
+    static int RequireTensorArchitecture(long luid)
+    {
+        int cap=TensorRtInstallation.SupportedCapability(luid)??0;
+        if(cap!=75&&cap!=89)throw new InvalidOperationException("RIFE TensorRT candidate supports SM75/SM89; actual SM"+cap);
+        string builder=Path.Combine(E("AFG_TRT"),"nvinfer_builder_resource_sm"+cap+"_10.dll");
+        string expected=cap==75?"92a1928ff0715a8eca415cba4c39dd58e82abf168761c16c88c092e521523be8":"cdfce4cdf09b3c1841df90769d75433628848eb26a4cf4737049354a3c2338a7";
+        using var stream=File.OpenRead(builder);
+        string hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+        if(!hash.Equals(expected,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("RIFE TensorRT builder SHA256 mismatch: "+builder);
+        Console.WriteLine("RIFE TensorRT device: SM"+cap);
+        return cap;
+    }
     static string F(decimal n) => n.ToString("0.#########", CultureInfo.InvariantCulture);
     static string F(double n) => n.ToString("F3", CultureInfo.InvariantCulture);
     static double Ms(long t) => Stopwatch.GetElapsedTime(t).TotalMilliseconds;
@@ -134,6 +147,7 @@ internal static partial class VideoPrototype
         if(w<2||h<2||w>16384||h>16384||(w&1)!=0||(h&1)!=0)throw new ArgumentException("D3D11 feature-level 11 texture requires even dimensions up to 16384; actual NVDEC/NVENC caps checked separately.");
         Stage("model-registry");
         var registry=ModelRegistry.Load(E("AFG_MODELS"));var model=registry.Find(id,"fp16");
+        if(iw%model.Multiple!=0||ih%model.Multiple!=0)throw new InvalidOperationException("RIFE model geometry is not aligned");
         Stage("enumerate-d3d11-adapters");
         var adapters=GpuDevice.List().Where(g=>g.IsNvidia).ToArray();
         if(adapters.Length!=1)throw new Exception("This prototype requires exactly one NVIDIA adapter to match D3D11 and NVENC GPU 0.");
@@ -141,6 +155,9 @@ internal static partial class VideoPrototype
         Stage("create-d3d11-device");
         using var gpu=GpuDevice.Create(info.Luid);long luid=GpuDevice.LuidToInt64(gpu.Adapter.Luid);
         Console.WriteLine($"GPU: {gpu.Adapter.Description}; LUID={luid}; VRAM={info.VramBytes}");
+        int cap=RequireTensorArchitecture(luid);
+        if(cap==75&&E("AFG_SOURCE_CODEC")=="av1")throw new NotSupportedException("SM75 has no AV1 NVDEC; direct RIFE requires hardware decode.");
+        if(cap==75&&encoderOptions.Name.Equals("AV1",StringComparison.OrdinalIgnoreCase))throw new NotSupportedException("SM75 has no AV1 NVENC.");
         Console.WriteLine($"{backend} {id}, {w}x{h} via {iw}x{ih}, source CFR {src}, target {dst}, {encoderOptions.Name} NVENC config {encoderConfig}, cut guard {cutGuard}");
         TensorRtBackend? trt=null;
         try
