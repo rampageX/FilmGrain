@@ -1,7 +1,7 @@
 name: FGS Workshop cold-start UI candidate
 on:
   push:
-    branches: [master, test/workshop-coldstart-flicker]
+    branches: [master, test/workshop-coldstart-flicker, test/workshop-dragdrop]
     paths:
       - 'dotnet/FilmGrain_GrainWorkshop*.cs'
       - 'dotnet/FilmGrain_Theme.cs'

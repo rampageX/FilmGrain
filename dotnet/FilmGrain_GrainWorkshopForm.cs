@@ -469,6 +469,10 @@ namespace FilmGrainStudioPreview
             Control[] actions={logs,save,apply,cancel,close};
             for(int i=0;i<actions.Length;i++){actions[i].AutoSize=false;Stretch(actions[i]);actions[i].Margin=new Padding(4,2,4,2);footer.Controls.Add(actions[i],i+1,0);}
             layout.Controls.Add(footer,0,1);layout.SetColumnSpan(footer,2);
+            EnableVideoDrop(source,SelectSource);EnableVideoDrop(browse,SelectSource);
+            Action<string> dropTarget=delegate(string p){SelectTarget(p,0);};
+            EnableVideoDrop(target,dropTarget);EnableVideoDrop(currentTarget,dropTarget);EnableVideoDrop(chooseTarget,dropTarget);
+            EnableVideoDrop(targetRow,dropTarget,delegate(DragEventArgs e){return currentTarget.Bounds.Contains(targetRow.PointToClient(new Point(e.X,e.Y)));});
             browse.Click+=delegate{ChooseSource();};import.Click+=delegate{Import();};analyze.Click+=delegate{Extract();};
             random.Click+=delegate{TryUi(delegate{RandomPosition();QueuePreview();});};coverage.Seeked+=delegate(ulong value){tick.Text=ClockText(value);QueuePreview();};
             tick.TextChanged+=delegate{UpdatePosition();};mode.SelectedIndexChanged+=delegate{UpdateState();};
@@ -541,10 +545,47 @@ namespace FilmGrainStudioPreview
             using(var d=new OpenFileDialog{Title=title,Filter=filter,CheckFileExists=true,Multiselect=false})
                 return d.ShowDialog(this)==DialogResult.OK?d.FileName:"";
         }
+        private bool CanDropVideo {get{return !busy&&!closing&&!confirmingDiscard&&!closePromptPending;}}
+        private string DroppedVideo(DragEventArgs e)
+        {
+            if(!CanDropVideo||(e.AllowedEffect&DragDropEffects.Copy)==0||e.Data==null||!e.Data.GetDataPresent(DataFormats.FileDrop))return "";
+            var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
+            if(paths==null||paths.Length!=1||!File.Exists(paths[0]))return "";
+            switch(Path.GetExtension(paths[0]).ToLowerInvariant())
+            {
+                case ".mkv":case ".mp4":case ".mov":case ".avi":case ".ts":case ".m2ts":
+                case ".webm":case ".y4m":case ".ivf":case ".vob":case ".m4v":case ".mpg":
+                case ".mpeg":case ".mts":case ".wmv":case ".flv":case ".asf":case ".3gp":
+                case ".mxf":case ".ogv":case ".rm":case ".rmvb":case ".h264":case ".h265":
+                case ".hevc":case ".264":case ".265":case ".av1":return paths[0];
+                default:return "";
+            }
+        }
+        private void EnableVideoDrop(Control control,Action<string> select,Func<DragEventArgs,bool> hit=null)
+        {
+            control.AllowDrop=true;
+            DragEventHandler over=delegate(object sender,DragEventArgs e){
+                e.Effect=(hit==null||hit(e))&&DroppedVideo(e).Length!=0?DragDropEffects.Copy:DragDropEffects.None;
+            };
+            control.DragEnter+=over;control.DragOver+=over;
+            control.DragDrop+=delegate(object sender,DragEventArgs e){
+                string p=hit==null||hit(e)?DroppedVideo(e):"";
+                e.Effect=p.Length!=0?DragDropEffects.Copy:DragDropEffects.None;
+                if(p.Length==0)return;
+                // Finish the OLE drop before opening any unsaved-table dialog.
+                BeginInvoke((MethodInvoker)delegate{
+                    if(!IsDisposed&&!Disposing&&CanDropVideo&&File.Exists(p))TryUi(delegate{select(p);});
+                });
+            };
+        }
         private void ChooseSource()
         {
             string p=PickFile(T("选择颗粒分析素材","Choose analysis source"),T("视频文件","Video files")+"|*.mkv;*.mp4;*.mov;*.avi;*.ts;*.m2ts;*.webm;*.y4m;*.ivf;*.vob|"+T("所有文件","All files")+"|*.*");
             if(p.Length==0)return;
+            SelectSource(p);
+        }
+        private void SelectSource(string p)
+        {
             ConfirmUnsaved(delegate{source.Text=p;start.Text="0";end.Text="";SetModel(null,null,"");});
         }
         internal void SetCurrentTargetStart(ulong value)
