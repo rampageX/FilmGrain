@@ -69,6 +69,7 @@ $RequiredPackageFiles = @(
     'dotnet\RifeWorker\Build_RifeSetupKit.ps1',
     'dotnet\RifeWorker\Install_RifeWorker.ps1',
     'dotnet\RifeWorker\Install_RifeFromKit.ps1',
+    'dotnet\RifeWorker\Install_RifeRuntimeUI.ps1',
     'dotnet\RifeWorker\INSTALL_RIFE.cmd',
     'dotnet\RifeWorker\rife-lock.json',
     'dotnet\RifeWorker\rife-distribution-lock.json',

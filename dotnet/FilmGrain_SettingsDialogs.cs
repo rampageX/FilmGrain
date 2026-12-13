@@ -958,6 +958,7 @@ namespace FilmGrainStudioPreview
                 psi.EnvironmentVariables["FGS_RIFE_UI_PORTABLE"]=portable??"";
                 psi.EnvironmentVariables["FGS_RIFE_UI_TRT"]=trt??"";
                 psi.EnvironmentVariables["FGS_RIFE_UI_REPAIR"]=repair?"1":"0";
+                psi.EnvironmentVariables["FGS_RIFE_UI_OWNER"]=Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture);
                 busy=true;refresh();progress.Value=0;status.Text=UiText("正在校验…","Verifying...");
                 ThreadPool.QueueUserWorkItem(delegate{
                     int code=1;var output=new StringBuilder();string log=Path.Combine(kit,"RifeInstall_"+DateTime.Now.ToString("yyyyMMdd_HHmmss",CultureInfo.InvariantCulture)+"_"+Guid.NewGuid().ToString("N").Substring(0,6)+".log");

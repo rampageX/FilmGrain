@@ -52,7 +52,7 @@ function DownloadPortable([string]$file){
     $response=$null;$stream=$null;$output=$null
     try{
         $response=$request.GetResponse()
-        if($response.ContentLength -ne 182745334){throw 'Unexpected upstream portable length.'}
+        if($response.ContentLength -ge 0 -and $response.ContentLength -ne 182745334){throw 'Unexpected upstream portable length.'}
         $stream=$response.GetResponseStream()
         $output=[IO.File]::Create($file)
         $buffer=New-Object byte[] 1048576
@@ -183,6 +183,7 @@ try{
     if(Test-Path -LiteralPath $dest){
         if($env:FGS_RIFE_UI_REPAIR -ne '1'){throw 'Existing runtime appeared; repair not authorized.'}
         if(@(Get-Process -Name 'FGS_RifeSupervisor' -ErrorAction SilentlyContinue).Count -gt 0){throw 'Close other active RIFE tasks before repair.'}
+        if(@(Get-Process -Name 'FilmGrain_Studio','FilmGrain_Studio_Compact' -ErrorAction SilentlyContinue | Where-Object {$_.Id -ne [int]$env:FGS_RIFE_UI_OWNER}).Count -gt 0){throw 'Close other FGS instances before repair.'}
         $backup=Join-Path $root ('_RifeWorker.backup_'+[guid]::NewGuid().ToString('N').Substring(0,8))
         [IO.Directory]::Move($dest,$backup)
     }

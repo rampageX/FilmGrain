@@ -34,6 +34,8 @@ jobs:
           $code=$LASTEXITCODE;$ErrorActionPreference='Stop'
           if($code -ne 1 -or ($result | Out-String) -notmatch 'not installed'){throw ('Missing runtime must fail verification: '+($result | Out-String))}
           if(Test-Path -LiteralPath (Join-Path $root '_RifeWorker')){throw 'Verify created runtime'}
+          Write-Host 'PASS installer syntax, range stream compile and missing-runtime rejection'
+          $global:LASTEXITCODE=0
       - name: Build both main EXEs
         shell: powershell
         run: |

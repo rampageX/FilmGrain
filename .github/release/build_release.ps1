@@ -657,7 +657,7 @@ function Test-ZipContent {
         foreach ($relative in $requiredBorderFiles) {
             if ($entries -notcontains $relative) { throw ('Stable ZIP is missing required film-border asset: ' + $relative) }
         }
-        foreach ($relative in @('_RifeSetup/INSTALL_RIFE.cmd','_RifeSetup/Install_RifeWorker.ps1','_RifeSetup/rife-lock.json','_RifeSetup/rife-distribution-lock.json','_RifeSetup/SHA256SUMS.txt')) {
+        foreach ($relative in @('_RifeSetup/INSTALL_RIFE.cmd','_RifeSetup/Install_RifeWorker.ps1','_RifeSetup/Install_RifeRuntimeUI.ps1','_RifeSetup/rife-lock.json','_RifeSetup/rife-distribution-lock.json','_RifeSetup/SHA256SUMS.txt')) {
             if ($entries -notcontains $relative) { throw ('Stable ZIP is missing RIFE setup file: ' + $relative) }
         }
         if (@($entries | Where-Object { $_ -match '^_RifeWorker/|^_RifeSetup/.*(?:nvinfer|nvonnxparser|onnxruntime|DirectML|ffmpeg|ffprobe)[^/]*[.]dll$|^_RifeSetup/.*[.]onnx$' }).Count) {
