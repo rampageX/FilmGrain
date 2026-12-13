@@ -474,6 +474,9 @@ jobs:
             $expected = $env:GITHUB_SHA
             git merge-base --is-ancestor 092ae2e80271214185b03c337046a494c54e5781 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted RIFE candidate missing; refusing deletion.' }
+          } elseif ($version -eq '5.3.4') {
+            $ref = 'heads/test/workshop-dragdrop'
+            $expected = '135293055ded77848d577ebb2652827a9aec6237'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

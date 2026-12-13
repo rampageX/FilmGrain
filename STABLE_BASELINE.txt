@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.3.3
+v5.3.4
 Supersedes:
-v5.3.2
+v5.3.3
 
 GitHub Release asset:
-FilmGrain_Studio_v5.3.3_Stable.zip
+FilmGrain_Studio_v5.3.4_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.3.3_Source.zip
+FilmGrain_Studio_v5.3.4_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -80,3 +80,5 @@ TrueHDR v5.3.1: default MaxCLL=1000, MaxFALL=300 (preset, not measured); user co
 v5.3.2 accepted A7K9 local source dc7278e9b01901241af9248357ca74851760ae10; user confirmed testing on 2026-12-13 and authorized release. Classic SHA256 419a4b208f01b9671741c9684510021974d3e9eb87db1fd9f12132f7402261d5; Compact SHA256 74550201f64454e65f35f8f098567d57b49e656c91e32d5a5e1eca3d25969162. Both compiled with Microsoft Framework 4.8 reference assemblies, API audit passed. Formal Windows CI rebuilds the accepted sources with release metadata.
 
 v5.3.3 accepted V9H2 local source 8aa4de227ce14c7833a93c35ed2815a7a2024dbb; user confirmed on 2026-12-13. Classic SHA256 760630f50c1e9ef689b710d3191542e0bfc737482e2f852bc4471e529115dd2f; Compact SHA256 6237449491bbac9003bc3030c8bc8ae2b6638d8e60e23a942bd6bfff98fd7434. Both compiled against Microsoft Framework 4.8 references; API audit and 50 route tests passed. Delayed/zero first keyframe compressed-copy fixtures passed, user accepted physical preview. Formal Windows release rebuild uses accepted sources plus version metadata.
+
+v5.3.4 accepted Workshop drag/drop commit 135293055ded77848d577ebb2652827a9aec6237, Windows CI 49057513544 PASS; artifact 16652705609 GitHub archive SHA256 67dd574d76343543e997945a353efe635199e6fc2508559bba02905d774515b4. User confirmed physical drag/drop and authorized release on 2026-12-13. No analyzer, GPU preview engine, encoding core or dependency change.
