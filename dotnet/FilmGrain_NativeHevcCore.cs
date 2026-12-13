@@ -3925,30 +3925,8 @@ namespace FilmGrainStudioPreview
                 if(!File.Exists(Path.Combine(trt,name)))return "RIFE external TensorRT 10.14.1.48 missing: "+Path.Combine(trt,name);
             return "";
         }
-        // r_frame_rate is a nominal candidate, not proof of CFR. Prefer it
-        // when the mean differs by at most one picture over the source span
-        // (e.g. a shortened last sample). Otherwise retain the mean for VFR
-        // planning. Direct NVDEC still validates every actual PTS on its
-        // unchanged CFR lattice; the filtered worker uses actual timestamps.
         internal static bool TrySourceRate(MediaProbeInfo info,out InterpolationFrameRate rate,out string error)
-        {
-            rate=null;error="RIFE source frame rate unavailable.";
-            if(info==null)return false;
-            InterpolationFrameRate mean,nominal;string ignored;
-            bool hasMean=InterpolationFrameRateCore.TryParse(info.AvgFrameRate,"",out mean,out ignored)&&mean.Fps<=240;
-            bool hasNominal=InterpolationFrameRateCore.TryParse(info.NominalFrameRate,"",out nominal,out ignored)&&nominal.Fps<=240;
-            if(hasNominal&&(!hasMean||mean.Rational==nominal.Rational)){rate=nominal;error="";return true;}
-            if(hasNominal&&hasMean)
-            {
-                double duration;
-                if(!double.TryParse(info.VideoDuration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||double.IsInfinity(duration)||double.IsNaN(duration))
-                    double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration);
-                if(duration>0&&!double.IsInfinity(duration)&&!double.IsNaN(duration)&&Math.Abs(nominal.Fps-mean.Fps)*duration<=1.0)
-                {rate=nominal;error="";return true;}
-            }
-            if(hasMean){rate=mean;error="";return true;}
-            return false;
-        }
+        {return InterpolationFrameRateCore.TryNominalSourceRate(info,240,out rate,out error);}
         // UI and execution use the same source/field-rate boundary. Multipliers
         // are still relative to the source stream rate, not the doubled bob rate.
         internal static bool TryTargetRate(MediaProbeInfo info,string requested,out InterpolationFrameRate target,out string error)

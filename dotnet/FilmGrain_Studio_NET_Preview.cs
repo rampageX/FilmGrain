@@ -3693,8 +3693,8 @@ namespace FilmGrainStudioPreview
                 if (HasNativeInterpolationBypass(info)) return BitrateRecommendationCore.ParseMediaFps(info) * (info.IsInterlaced ? 2.0 : 1.0);
                 InterpolationFrameRate parsed; string error;
                 string requested=cmbInterpolationFps == null ? config.Get("INTERPOLATION_TARGET_FPS") : cmbInterpolationFps.Text;
-                bool rife=NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==6;
-                if (!(rife?RifeHevcCore.TryTargetRate(info,requested,out parsed,out error):InterpolationFrameRateCore.TryParse(requested,info==null?"":info.AvgFrameRate,out parsed,out error))) return 0.0;
+                int engineIndex=NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex);
+                if (!(engineIndex==6?RifeHevcCore.TryTargetRate(info,requested,out parsed,out error):engineIndex==5?EchoBackendCore.TryTargetRate(info,requested,out parsed,out error):InterpolationFrameRateCore.TryParse(requested,info==null?"":info.AvgFrameRate,out parsed,out error))) return 0.0;
                 return parsed.Fps;
             }
             return BitrateRecommendationCore.GetRecommendedOutputFps(info,
@@ -5408,6 +5408,8 @@ namespace FilmGrainStudioPreview
                     }
                     else if (NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==6
                         ? RifeHevcCore.TryTargetRate(info,requestedRate,out targetRate,out rateError)
+                        : NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==5
+                        ? EchoBackendCore.TryTargetRate(info,requestedRate,out targetRate,out rateError)
                         : InterpolationFrameRateCore.TryParse(requestedRate,info==null?"":info.AvgFrameRate,out targetRate,out rateError))
                     {
                         string engineLabel = NvencInterpolationCore.Label(NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)));

@@ -43,6 +43,30 @@ namespace FilmGrainStudioPreview
             return true;
         }
 
+        // r_frame_rate is a nominal candidate, not proof of CFR. Prefer it
+        // when the mean differs by at most one picture over the source span
+        // (e.g. a shortened last sample). Otherwise retain the mean for VFR
+        // planning. Direct NVDEC still validates every actual PTS on its
+        // unchanged CFR lattice; the filtered worker uses actual timestamps.
+        internal static bool TryNominalSourceRate(MediaProbeInfo info,double maxFps,out InterpolationFrameRate rate,out string error)
+        {
+            rate=null;error="Source frame rate unavailable.";
+            if(info==null)return false;
+            InterpolationFrameRate mean,nominal;string ignored;
+            bool hasMean=InterpolationFrameRateCore.TryParse(info.AvgFrameRate,"",out mean,out ignored)&&mean.Fps<=maxFps;
+            bool hasNominal=InterpolationFrameRateCore.TryParse(info.NominalFrameRate,"",out nominal,out ignored)&&nominal.Fps<=maxFps;
+            if(hasNominal&&(!hasMean||mean.Rational==nominal.Rational)){rate=nominal;error="";return true;}
+            if(hasNominal&&hasMean)
+            {
+                double duration;
+                if(!double.TryParse(info.VideoDuration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration)||duration<=0||double.IsInfinity(duration)||double.IsNaN(duration))
+                    double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration);
+                if(duration>0&&!double.IsInfinity(duration)&&!double.IsNaN(duration)&&Math.Abs(nominal.Fps-mean.Fps)*duration<=1.0)
+                {rate=nominal;error="";return true;}
+            }
+            if(hasMean){rate=mean;error="";return true;}
+            return false;
+        }
         private static bool TryRational(string value, out long numerator, out long denominator)
         {
             numerator = 0; denominator = 1;
@@ -954,6 +978,20 @@ namespace FilmGrainStudioPreview
             return found??"";
         }
         static bool Missing(string s){return string.IsNullOrEmpty(s)||s=="unknown"||s=="unspecified";}
+        internal static bool TrySourceRate(MediaProbeInfo info,out InterpolationFrameRate rate,out string error)
+        {
+            if(!InterpolationFrameRateCore.TryNominalSourceRate(info,1000,out rate,out error))return false;
+            if(rate.Numerator>1000000||rate.Denominator>1000000){error="EchoFG clock exceeds native rational contract";return false;}
+            return true;
+        }
+        internal static bool TryTargetRate(MediaProbeInfo info,string requested,out InterpolationFrameRate rate,out string error)
+        {
+            rate=null;InterpolationFrameRate source=null;
+            if(info!=null&&!TrySourceRate(info,out source,out error))return false;
+            if(!InterpolationFrameRateCore.TryParse(requested,source==null?"":source.Rational,out rate,out error))return false;
+            if(rate.Numerator>1000000||rate.Denominator>1000000){error="EchoFG clock exceeds native rational contract";return false;}
+            return true;
+        }
         static string[] Rate(string s)
         {
             InterpolationFrameRate rate;string reason;
@@ -1004,7 +1042,9 @@ namespace FilmGrainStudioPreview
             Require(Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase)&&old.Contains("y4m"),"expected SVP Y4M plan");
             Require(string.Equals(Path.GetFullPath(Option(old,"input")),Path.GetFullPath(source),StringComparison.OrdinalIgnoreCase),"workfile input requires a separate verified contract");
             Require(info!=null&&!info.IsInterlaced,"progressive source required");
-            var sr=Rate(info.AvgFrameRate);
+            InterpolationFrameRate sourceRate;string rateError;
+            Require(TrySourceRate(info,out sourceRate,out rateError),rateError);
+            var sr=Rate(sourceRate.Rational);
             var tr=Rate(Option(old,"target_num")+"/"+Option(old,"target_den"));
             string sig=info.ColorTransfer=="smpte2084"?"PQ":info.ColorTransfer=="arib-std-b67"?"HLG":"SDR";
             string pix=info.PixelFormat??"",depth=pix=="yuv420p"||pix=="yuvj420p"?"P8":pix=="yuv420p10le"?"P10":pix=="yuv420p12le"?"P12":"";

@@ -169,6 +169,16 @@ namespace FilmGrainStudioPreview
                 return success;
             }
             state=EchoBackendCore.NormalizeState(state);
+            if(!noReencode&&info!=null&&!info.IsInterlaced&&EchoBackendCore.Enabled(state))
+            {
+                InterpolationFrameRate target;string rateError;
+                string requestedRate;state.TryGetValue("FG_INTERPOLATION_TARGET_FPS",out requestedRate);
+                if(!EchoBackendCore.TryTargetRate(info,requestedRate,out target,out rateError)){prepared=null;reason=rateError;return false;}
+                // Freeze the exact rational before the shared SVP transport plan
+                // resolves multipliers or a compressed preview is re-probed.
+                state=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                state["FG_INTERPOLATION_TARGET_FPS"]=target.Rational;
+            }
             var timer=System.Diagnostics.Stopwatch.StartNew();
             string previewFlag;state.TryGetValue("FG_ENCODE_PREVIEW",out previewFlag);
             if(!noReencode&&WorkshopTaskTable.Selected(state)&&previewFlag=="1"){

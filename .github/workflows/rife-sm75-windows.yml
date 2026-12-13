@@ -23,6 +23,8 @@ jobs:
             if(-not $?){throw "UI startup failed: $name"}
             & .\tests\rife\Test_RifeP04B.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name) -Root (Join-Path $env:RUNNER_TEMP ($name+'.audit'))
             if(-not $?){throw "RIFE production contract failed: $name"}
+            & .\tests\echofg_e8\Run_E8Contract.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if(-not $?){throw "EchoFG production contract failed: $name"}
           }
       - name: Determine whether installed candidate Worker can be reused
         id: worker_source

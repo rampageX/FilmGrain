@@ -62,6 +62,16 @@ public static class E8Contract
                 Need(a[12]==(backend==""?"cpu":backend),"explicit decode mode");
                 Need(backend==""?a.Count==13:a.Count==14&&a[13]==(hdr?"p010le":"nv12"),"surface binding");
             }
+            var reported=Media("bt709","yuv420p");
+            Set(reported,"AvgFrameRate","7895040/263081");Set(reported,"NominalFrameRate","30/1");Set(reported,"VideoDuration","68.510677");
+            object[] rateArgs={reported,"2x",null,""};
+            Need((bool)Call("EchoBackendCore","TryTargetRate",rateArgs)&&(string)Get(rateArgs[2],"Rational")=="60/1","EchoFG exact nominal 2x target");
+            var recovered=Stage(source,ff,false,"");
+            Call("EchoBackendCore","AttachStage",recovered,root,source,reported,false);
+            var recoveredArgs=Tokens((string)Get(recovered,"PipeProducerArguments"));
+            Need(recoveredArgs[2]=="30"&&recoveredArgs[3]=="1","EchoFG nominal native source clock");
+            Set(reported,"NominalFrameRate","0/0");
+            Reject(()=>Call("EchoBackendCore","AttachStage",Stage(source,ff,false,""),root,source,reported,false),"EchoFG native clock bound silently bypassed");
             var fail=Stage(source,ff,false,"");
             Reject(()=>Call("EchoBackendCore","AttachStage",fail,root,source,Media("bt709","yuv420p"),true),"requested HWD silently fell back");
             var hdrMedia=Media("smpte2084","yuv420p10le");
