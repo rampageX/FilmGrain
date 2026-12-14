@@ -120,7 +120,7 @@ internal sealed class RifePacketClock
         if(token<=0||token>Count)throw new InvalidDataException("NVDEC display token outside source packet clock");
         int i=checked((int)(token-1));var p=packets[i];
         if(displayed[i]||(!p.Discard&&havePrevious&&p.Pts<=previous))
-            throw new InvalidDataException("NVDEC display PTS duplicated or non-increasing");
+            throw new InvalidDataException($"NVDEC display PTS duplicated or non-increasing: token={token} pts={p.Pts} previous={previous} alreadyDisplayed={displayed[i]} timebase={TbNum}/{TbDen}");
         displayed[i]=true;if(!p.Discard){previous=p.Pts;havePrevious=true;}return p;
     }
     internal void Complete()

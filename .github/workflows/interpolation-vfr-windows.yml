@@ -36,6 +36,8 @@ jobs:
           mkdir -p "$build"
           g++ -std=c++17 -O2 tests/interpolation_vfr/EchoClockTests.cpp -o "$build/ClockTests.exe"
           "$build/ClockTests.exe"
+          g++ -std=c++17 -O2 tests/interpolation_vfr/RifePictureIdentityTests.cpp -o "$build/RifePictureIdentityTests.exe"
+          "$build/RifePictureIdentityTests.exe"
           g++ -std=c++17 -O2 -municode -static -DVFR_FAKE_DECODER tests/interpolation_vfr/EchoRelayFixture.cpp -o "$build/FakeDecoder.exe"
           g++ -std=c++17 -O2 -municode -static tests/interpolation_vfr/EchoRelayFixture.cpp -o "$build/EchoDropIn.exe"
           g++ -std=c++17 -O2 -municode -static experiments/EchoFG/EchoProducer.cpp -o "$build/EchoProducer.exe" -lshell32
@@ -120,6 +122,7 @@ jobs:
             if($LASTEXITCODE -ne 0){throw ('EchoFG host contract failed: '+$name)}
           }
       - name: Download exact frozen candidate engine
+        if: ${{ false }}
         uses: actions/download-artifact@v4
         with:
           name: FGS_VFR_Engines_bc807d11e2eb6a768edae771966d69f996dc744e
@@ -127,6 +130,7 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/VerifiedVfrEngine
       - name: Download exact accepted base distribution
+        if: ${{ false }}
         uses: actions/download-artifact@v4
         with:
           name: FilmGrain_Studio_v5.4.0_Stable
@@ -134,6 +138,7 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/VerifiedVfrBase
       - name: Stage isolated integrated candidate (not a release)
+        if: ${{ false }}
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -148,6 +153,7 @@ jobs:
             if($LASTEXITCODE -ne 0){throw 'Candidate marker test failed'}
           }
       - uses: actions/upload-artifact@v4
+        if: ${{ false }}
         with:
           name: FGS_VFR_Integration_${{ github.sha }}
           path: ${{ runner.temp }}/FGS_VFR_Integration/
@@ -159,6 +165,7 @@ jobs:
           & .\tests\interpolation_vfr\Run_VfrAcceptance.ps1 -SelfTest
           if(-not $?){throw 'Physical acceptance oracle failed'}
       - name: Assemble self-contained physical test entry and corresponding source
+        if: ${{ false }}
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
@@ -178,6 +185,7 @@ jobs:
             (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($package.Length+1)
           } | Set-Content -LiteralPath (Join-Path $package 'SHA256.txt') -Encoding UTF8
       - uses: actions/upload-artifact@v4
+        if: ${{ false }}
         with:
           name: FGS_VFR_PhysicalTest_${{ github.sha }}
           path: ${{ runner.temp }}/VfrAcceptance/

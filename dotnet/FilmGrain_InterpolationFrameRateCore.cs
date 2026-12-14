@@ -1228,6 +1228,8 @@ namespace FilmGrainStudioPreview
             copy["FG_SVP_HDR_BACKEND"]="GPU16";
             return copy;
         }
+        internal static bool RequiresExactTransportTimeline(IDictionary<string,string> state)
+        {return VfrCandidateHostCore.Enabled&&Enabled(state);}
         internal static string DependencyReason(string root)
         {
             string dir=Path.Combine(root,"_EchoFG");

@@ -110,6 +110,15 @@ public static class E8Contract
             Console.WriteLine("PASS E8 shared producer selection, hard-decode fail-closed and upstream graph (GPU NOT_RUN)");
             var echo=new Dictionary<string,string>{{"FG_INTERPOLATION_ENGINE","ECHOFG"},{"FG_SVP_INTERPOLATE","1"},{"FG_SVP_HDR_BACKEND","CPU10"},{"FG_SVP_SPEED","invalid-svp-option"},{"FG_ECHO_SCENE_THRESHOLD","12.50"},{"FG_ECHO_SYNTH_SCALE","4"}};
             var normalized=(IDictionary<string,string>)Call("EchoBackendCore","NormalizeState",echo);
+            string previousCandidate=Environment.GetEnvironmentVariable("FGS_VFR_CANDIDATE");
+            try{
+                Environment.SetEnvironmentVariable("FGS_VFR_CANDIDATE","1");
+                Need((bool)Call("EchoBackendCore","RequiresExactTransportTimeline",normalized),"candidate EchoFG must bind ordinary SDR pipe timeline, even when not MPEG-TS");
+                Need(!(bool)Call("EchoBackendCore","RequiresExactTransportTimeline",new Dictionary<string,string>()),"ordinary non-Echo route unchanged");
+                var direct=new List<string>{"-f","yuv4mpegpipe","-i","pipe:0","-i",source,"-filter_complex","[0:v:0]settb=expr=1/60,setpts=N,fps=60/1[vout]","-map","[vout]","-map","1:a?","-r","60/1","-fps_mode:v","cfr","out.mkv"};
+                var aligned=(List<string>)Call("SharedPipeTimelineCore","Build",direct,source,0.0,0.267,false);
+                Need(aligned.Contains("-copyts")&&aligned.Contains("-itsoffset")&&!aligned.Contains("-r")&&aligned[aligned.IndexOf("-fps_mode:v")+1]=="passthrough"&&aligned[aligned.IndexOf("-filter_complex")+1].Contains("setpts=PTS+round(0.267/TB)"),"T600 report: preserve 267 ms source video delay after CFR normalization");
+            }finally{Environment.SetEnvironmentVariable("FGS_VFR_CANDIDATE",previousCandidate);}
             Need(echo["FG_INTERPOLATION_ENGINE"]=="ECHOFG"&&normalized["FG_INTERPOLATION_ENGINE"]=="SVP"&&normalized["FG_INTERPOLATION_BACKEND"]=="EchoFG"&&normalized["FG_SVP_HDR_BACKEND"]=="GPU16","EchoFG state normalization");
             object[] opts={normalized,null,null,null};Need((bool)Call("EchoBackendCore","TryOptions",opts)&&(string)opts[1]=="12.5"&&(string)opts[2]=="4","EchoFG options");
             var invalid=new Dictionary<string,string>(normalized);invalid["FG_ECHO_SCENE_THRESHOLD"]="NaN";

@@ -5,6 +5,7 @@
 #include "nvdec/dynlink_cuviddec.h"
 #include "nvdec/dynlink_nvcuvid.h"
 #include "MkvVideoPackets.h"
+#include "RifePictureIdentity.h"
 #include <array>
 #include <chrono>
 #include <condition_variable>
@@ -139,6 +140,8 @@ class Decoder {
     bool cancelled=false,done=false;
     std::string failure,callbackError;
     DecodeStats stat{};
+    bool exactPictureIdentity=false;
+    fgs::RifePictureIdentity identities;
     static int CUDAAPI onSeq(void* p,CUVIDEOFORMAT* f) noexcept {return static_cast<Decoder*>(p)->callback([&]{return static_cast<Decoder*>(p)->sequence(*f);});}
     static int CUDAAPI onDecode(void* p,CUVIDPICPARAMS* f) noexcept {return static_cast<Decoder*>(p)->callback([&]{return static_cast<Decoder*>(p)->decode(*f);});}
     static int CUDAAPI onDisplay(void* p,CUVIDPARSERDISPINFO* f) noexcept {return static_cast<Decoder*>(p)->callback([&]{return f?static_cast<Decoder*>(p)->display(*f):1;});}
@@ -190,6 +193,7 @@ class Decoder {
     int decode(CUVIDPICPARAMS& f){
         checkCancel();
         if(!decoder)throw std::runtime_error("Decode before sequence");
+        if(exactPictureIdentity)identities.onDecode(f.CurrPicIdx);
         api.check(api.decode(decoder,&f),"cuvidDecodePicture");++stat.decodedPictures;return 1;
     }
     uint32_t acquireFree(){
@@ -210,6 +214,10 @@ class Decoder {
         checkCancel();
         if(!f.progressive_frame||f.repeat_first_field!=0)
             throw std::runtime_error("Interlaced/repeated field display not supported by CFR prototype");
+        const int64_t identity=exactPictureIdentity?identities.onDisplay(f.picture_index):f.timestamp;
+        if(exactPictureIdentity&&stat.displayedFrames<8){
+            std::printf("NVDEC exact display: picture=%d token=%lld parser_timestamp=%lld\n",f.picture_index,(long long)identity,(long long)f.timestamp);std::fflush(stdout);
+        }
         uint32_t i=acquireFree();auto& slot=slots[i];
         unsigned long long ptr=0;unsigned pitch=0;
         bool surfaceMapped=false,graphicsMapped=false;
@@ -240,7 +248,7 @@ class Decoder {
             stat.copyMs+=ms(Clock::now()-t);stat.planeCopyBytes+=widthBytes*h*3/2;
             {std::lock_guard<std::mutex> lock(m);
                 if(cancelled)throw std::runtime_error("GPU decoder stopped");
-                slot.pts=f.timestamp;ready.push_back(i);++stat.displayedFrames;
+                slot.pts=identity;ready.push_back(i);++stat.displayedFrames;
                 stat.peakReady=std::max(stat.peakReady,uint64_t(ready.size()));
             }cv.notify_all();return 1;
         }catch(...){
@@ -301,7 +309,7 @@ public:
         api.check(api.reg(&slots[i].planes[0],y,0),"cuGraphicsD3D11RegisterResource Y");
         api.check(api.reg(&slots[i].planes[1],uv,0),"cuGraphicsD3D11RegisterResource UV");
     }
-    void push(const uint8_t* data,uint32_t len,int64_t pts,bool eof){
+    void push(const uint8_t* data,uint32_t len,int64_t pts,bool eof,int64_t identity=0){
         try{
             checkCancel();ContextGuard ctx(api,context);
             callbackError.clear();CUVIDSOURCEDATAPACKET p{};
@@ -315,9 +323,11 @@ public:
                 p.payload_size=len;p.payload=data;p.timestamp=pts;
                 ++stat.packets;stat.compressedBytes+=len;
             }
+            if(exactPictureIdentity&&!eof)identities.begin(identity);
             auto t=Clock::now();CUresult r=api.parse(parser,&p);stat.pushMs+=ms(Clock::now()-t);
             if(!callbackError.empty())throw std::runtime_error(callbackError);
             api.check(r,"cuvidParseVideoData");
+            if(exactPictureIdentity&&!eof)identities.end();
             if(eof){{std::lock_guard<std::mutex> lock(m);done=true;}cv.notify_all();}
         }catch(const std::exception& e){finishFailure(e.what());throw;}
     }
@@ -341,14 +351,19 @@ public:
     void fail(const char* reason){finishFailure(reason?reason:"Packet reader failure");}
     void feed(fgs::ReadFn read,void* ctx,ClockPacketFn clock=nullptr){
         try{
+            // AVC/HEVC blocks are complete access units. Associate the token
+            // with CurrPicIdx at decode and picture_index at display, while
+            // passing real transport PTS to the parser. Do not depend on
+            // CUVID reproducing an opaque token in its timestamp field.
+            // AV1 may contain invisible/multiple pictures; retain its existing
+            // timestamp ABI pending a real AV1 qualification.
+            exactPictureIdentity=clock&&(codec==cudaVideoCodec_H264||codec==cudaVideoCodec_HEVC);
             fgs::PacketReader reader(read,ctx,static_cast<fgs::Codec>(codec));
             reader.run([&](const uint8_t* p,uint32_t n,int64_t pts){
-                // In exact-clock mode the managed demux manifest binds each
-                // access unit to an opaque, nonzero token. CUVID propagates it
-                // through presentation reordering. The old PTS ABI is intact.
-                if(clock){int64_t token=0;if(clock(ctx,pts,&token)!=0||token<=0)
-                    throw std::runtime_error("Exact packet clock binding failed");pts=token;}
-                push(p,n,pts,false);
+                int64_t token=0;
+                if(clock&&(clock(ctx,pts,&token)!=0||token<=0))
+                    throw std::runtime_error("Exact packet clock binding failed");
+                push(p,n,clock&&!exactPictureIdentity?token:pts,false,token);
             });
             push(nullptr,0,0,true);
         }catch(const std::exception& e){finishFailure(e.what());throw;}
