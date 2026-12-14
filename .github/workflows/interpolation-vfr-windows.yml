@@ -41,7 +41,7 @@ jobs:
           cp "$build/"*.exe "$dest/"
           "$dest/EchoProducer.exe" --self-test
           touch "$dest/input & ( ) ^ % ! 中文.mkv"
-          "$dest/EchoProducer.exe" "$(cygpath -aw "$dest/FakeDecoder.exe")" "$(cygpath -aw "$dest/input & ( ) ^ % ! 中文.mkv")" 60 1 60 1 SDR TV P8 vfr 10 2 2>&1 | tee "$dest/Relay.log"
+          "$dest/EchoProducer.exe" "$(cygpath -aw "$dest/FakeDecoder.exe")" "$(cygpath -aw "$dest/input & ( ) ^ % ! 中文.mkv")" 14987520 266267 60 1 SDR TV P8 vfr 10 2 2>&1 | tee "$dest/Relay.log"
           grep -q 'VFR_RELAY_CONTRACT_PASS input=4 output=7' "$dest/Relay.log"
       - name: Build production RIFE worker with native NVDEC timestamp interface
         shell: powershell

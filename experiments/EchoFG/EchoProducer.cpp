@@ -99,9 +99,10 @@ int wmain(int argc,wchar_t** argv){try{
  const auto ff=std::filesystem::absolute(argv[1]),input=std::filesystem::absolute(argv[2]);
  const auto core=std::filesystem::absolute(argv[0]).parent_path()/L"EchoDropIn.exe";
  if(!std::filesystem::is_regular_file(ff)||!std::filesystem::is_regular_file(input)||!std::filesystem::is_regular_file(core))throw std::runtime_error("Missing producer dependency or input");
- unsigned sn=PositiveU32(argv[3]),sd=PositiveU32(argv[4]),tn=PositiveU32(argv[5]),td=PositiveU32(argv[6]);
  std::wstring sig=argv[7],range=argv[8],depth=argv[9],cadence=argv[10];
  if((sig!=L"SDR"&&sig!=L"PQ"&&sig!=L"HLG")||(range!=L"TV"&&range!=L"PC")||(depth!=L"P8"&&depth!=L"P10"&&depth!=L"P12")||(sig!=L"SDR"&&depth==L"P8")||(cadence!=L"indexed"&&cadence!=L"vfr"))throw std::runtime_error("Invalid producer parameters");
+ auto ratePart=[&](const wchar_t* arg){std::wstring w(arg);return cadence==L"indexed"?PositiveU32(w):ClockRate(std::string(w.begin(),w.end()));};
+ unsigned sn=ratePart(argv[3]),sd=ratePart(argv[4]),tn=ratePart(argv[5]),td=ratePart(argv[6]);
  if(cadence==L"indexed")MakeSteps(sn,sd,tn,td);else if(uint64_t(tn)>240ull*td)throw std::runtime_error("Target rate exceeds 240");
  std::wstring rate=std::to_wstring(sn)+L"/"+std::to_wstring(sd),pix=depth==L"P8"?L"yuv420p":depth==L"P10"?L"yuv420p10le":L"yuv420p12le";
  // Indexed is the legacy CFR transport. VFR preserves each decoded PTS via a sideband; no fps filter.

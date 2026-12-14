@@ -29,7 +29,7 @@ struct EchoTimingLog {
   auto n=ClockInteger(value(line," n:"));
   if(n<0||uint64_t(n)!=count)throw std::runtime_error("Decoded presentation sequence mismatch");
   t.pts=ClockInteger(value(line," pts:"));
-  auto dur=ClockInteger(value(line," duration:"));
+  auto rawDuration=value(line," duration:");auto dur=rawDuration=="N/A"?0:ClockInteger(rawDuration);
   if(dur<0)throw std::runtime_error("Invalid decoded duration");
   t.duration=uint64_t(dur);++count;return 2;
  }

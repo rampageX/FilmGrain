@@ -39,6 +39,15 @@ internal static partial class VideoPrototype
             if(p.Length!=2 || !long.TryParse(p[0],out long n) || !long.TryParse(p[1],out long d) || n<=0 || d<=0 || n>100000000 || d>100000000 || (decimal)n/d>240 || (decimal)n/d<1) throw new ArgumentException("Invalid rate: "+value);
             return new Rate(n,d);
         }
+        // In PTS mode the nominal rate is only a single-frame fallback,
+        // never an admission criterion or the source interpolation lattice.
+        public static Rate ParseNominal(string value)
+        {
+            var p=value.Split('/');
+            if(p.Length!=2||!int.TryParse(p[0],out int n)||!int.TryParse(p[1],out int d)||n<0||d<0||(n>0&&d==0))
+                throw new ArgumentException("Invalid nominal rate: "+value);
+            return new Rate(n,d);
+        }
         public decimal Value => (decimal)Num/Den;
         public override string ToString() => $"{Num}/{Den}";
     }
@@ -141,10 +150,10 @@ internal static partial class VideoPrototype
         string synthesisTexture=highPrecision?"R16G16B16A16_UNorm":"B8G8R8A8_UNorm";
         bool batchMode=outputMode=="GpuInputBatch";
         bool hardwareInput=outputMode=="GpuInput"||batchMode,direct=outputMode!="P01";
-        Rate src=Rate.Parse(E("AFG_SOURCE_RATE")), dst=Rate.Parse(E("AFG_TARGET_RATE"));
         string clockMode=Environment.GetEnvironmentVariable("AFG_SOURCE_CLOCK")??"cfr";
         if(clockMode!="cfr"&&clockMode!="pts")throw new ArgumentException("Unknown RIFE source clock: "+clockMode);
         bool exact=clockMode=="pts";
+        Rate src=exact?Rate.ParseNominal(E("AFG_SOURCE_RATE")):Rate.Parse(E("AFG_SOURCE_RATE")),dst=Rate.Parse(E("AFG_TARGET_RATE"));
         if(!exact&&dst.Value<=src.Value)throw new ArgumentException("Target must exceed normalized source rate.");
         if(exact&&(!hardwareInput||batchMode))throw new ArgumentException("PTS clock requires the production GpuInput route.");
         long clipCount=exact?RifeGpuClock.ClipCount(decimal.Parse(duration,CultureInfo.InvariantCulture),(int)dst.Num,(int)dst.Den):long.MaxValue;

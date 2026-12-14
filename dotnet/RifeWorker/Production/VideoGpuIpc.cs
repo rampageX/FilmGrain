@@ -39,6 +39,7 @@ internal static partial class VideoPrototype
         void Emit(Image x,long props){ipc.Emit(x.View,props);k++;}
         Stage("gpu-ipc-read-first");
         if(!ipc.Read(old.Target!,out long oldPts,out long oldDuration))throw new IOException("No GPU input");
+        long origin=oldPts;
         var clock=new RifeGpuClock(oldPts,ipc.TbNum,ipc.TbDen,ipc.DstNum,ipc.DstDen,ipc.SrcNum,ipc.SrcDen);
         Analyze(old);analyzer.AcceptAndCheckCut();
         Stage("gpu-ipc-video-loop");
@@ -74,7 +75,10 @@ internal static partial class VideoPrototype
             "original_frames="+original,"scene_cuts="+cuts,"near_endpoint_copies="+snapped,"cut_copies="+cutCopies,"tail_copies="+tail,
             "synthesis_texture="+(high?"R16G16B16A16_UNorm":"B8G8R8A8_UNorm"),"source_depth="+ipc.Depth,
             "adapter_luid="+ipc.Luid,"fullres_host_pixel_bytes=0","transport=D3D11 shared plane handles; GPU-only; explicit release",
-            "source_timebase="+ipc.TbNum+"/"+ipc.TbDen,"target_rate="+ipc.DstNum+"/"+ipc.DstDen
+            "source_clock_mode=pts","source_timebase="+ipc.TbNum+"/"+ipc.TbDen,"target_rate="+ipc.DstNum+"/"+ipc.DstDen,
+            "source_first_pts="+origin,"source_last_pts="+oldPts,"source_last_duration="+oldDuration,"source_last_delta="+lastDelta,
+            "source_end_policy="+(oldDuration>0?"frame-duration":lastDelta>0?"previous-display-interval":"nominal-single-frame"),
+            "source_exact_expected_frames="+end
         });
         Stage("gpu-ipc-complete");ipc.Complete();
     }

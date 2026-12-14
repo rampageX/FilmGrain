@@ -117,7 +117,8 @@ int wmain(int argc,wchar_t** argv){try{
  }
  if(argc<7){std::cerr<<"EchoDropIn target_num target_den SDR|PQ|HLG TV|PC scene_threshold synth_scale [--grain-aware] [--bidirectional] [--contract-probe]\n";return 2;}
  const auto options=ParseEchoMotionOptions(argc,argv,7,7,true);
- const auto targetNum=PositiveU32(argv[1]),targetDen=PositiveU32(argv[2]);std::wstring sig=argv[3],range=argv[4];
+ std::wstring tn(argv[1]),td(argv[2]);
+ const auto targetNum=ClockRate(std::string(tn.begin(),tn.end())),targetDen=ClockRate(std::string(td.begin(),td.end()));std::wstring sig=argv[3],range=argv[4];
  double threshold=std::stod(argv[5]);UINT scale=PositiveU32(argv[6]);
  if((sig!=L"SDR"&&sig!=L"PQ"&&sig!=L"HLG")||(range!=L"TV"&&range!=L"PC")||!std::isfinite(threshold)||threshold<0||threshold>100||(scale!=2&&scale!=4))throw std::runtime_error("Unsupported signal/options");
  const bool full=range==L"PC";const UINT enc=sig==L"PQ"?2:sig==L"HLG"?3:0;
@@ -127,6 +128,7 @@ int wmain(int argc,wchar_t** argv){try{
  auto input=ParseY4m(header,full);UINT w=input.w,h=input.h,depth=input.depth,outDepth=depth==12?10:depth;
  if(enc&&depth<10)throw std::runtime_error("HDR requires P10/P12");
  bool timed=input.tbNum!=0;
+ if(!timed&&(targetNum>1000000||targetDen>1000000))throw std::runtime_error("Integer outside legacy CFR contract");
  if(uint64_t(targetNum)>240ull*targetDen)throw std::runtime_error("Target rate exceeds 240");
  auto steps=timed?std::pair<uint64_t,uint64_t>{1,1}:MakeSteps(input.fnum,input.fden,targetNum,targetDen);
  uint64_t src=steps.first,dst=steps.second;
