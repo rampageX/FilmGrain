@@ -911,7 +911,12 @@ namespace FilmGrainStudioPreview
     // routes do not depend on the candidate runtime or its PTS contract.
     internal static class VfrCandidateHostCore
     {
-        internal static bool Enabled { get { return System.Environment.GetEnvironmentVariable("FGS_VFR_CANDIDATE")=="1"; } }
+        internal const string EngineCommit="bc807d11e2eb6a768edae771966d69f996dc744e";
+        internal const string CandidateMarker="FGS_VFR_CANDIDATE.txt";
+        // Only the isolated candidate package contains this marker. Both EXEs
+        // and CLI share it; normal releases never enable the candidate implicitly.
+        static readonly bool PortableCandidate=File.Exists(Path.Combine(Path.GetDirectoryName(typeof(VfrCandidateHostCore).Assembly.Location),CandidateMarker));
+        internal static bool Enabled { get { return PortableCandidate||System.Environment.GetEnvironmentVariable("FGS_VFR_CANDIDATE")=="1"; } }
         internal static string SourceNominal(MediaProbeInfo info,bool allowUnknown)
         {
             foreach(string value in new[]{info==null?"":info.NominalFrameRate,info==null?"":info.AvgFrameRate})
@@ -938,17 +943,17 @@ namespace FilmGrainStudioPreview
         internal static void RequireRifeRuntime(string root)
         {
             foreach(var pin in new[]{
-                new[]{"AIVideoFrameGeneration.Capture.dll","58f1c04c1c443264b72cf1f2b14b3a19124c9771a063a8299661dadafd30ac9b"},
-                new[]{"FGS_RifeNvdec.dll","293b5e88e8c6e36e12d458bc4072e03262002234255a8ae657494abe6f1b9556"},
-                new[]{"FGS_RifeNvenc.dll","6758c5723ef703cfd49c56264bc9728ea73afae03ad5d2e9e1158aea835d4ad9"},
-                new[]{"FGS_RifeGpuBridge.dll","238b33f93faf02a3df6872e027cd87861f59655b47b29dceb8253317cee68532"},
-                new[]{"FGS_RifeSupervisor.exe","e288e614987cc1780620295f440c2b02cfd6e8f9a0917936a1176de49dedf0a3"}})
+                new[]{"AIVideoFrameGeneration.Capture.dll","ea2e81d71ae4471d00ef2b620f0cae09b61a502b3d4f587afad8d1c8ab6d3dde"},
+                new[]{"FGS_RifeNvdec.dll","c654da5c2b5d6f80b5270a36d58a9ec2527e23427d7271027514e71b48743be1"},
+                new[]{"FGS_RifeNvenc.dll","663affc6238001cc46c895f00bb622569ea2af45c663ca0e1c13b382e52edb99"},
+                new[]{"FGS_RifeGpuBridge.dll","c0dbbf397f8879b467b7d39e5d169759b8f7c4e22bd9dcc63b61bcb137d9c2dd"},
+                new[]{"FGS_RifeSupervisor.exe","17ee558ba69b6bbb96dff745c5f0c27dad4ea04b5a7444bb2138ff3ac42a9378"}})
                 RifeHevcCore.RequireSha(Path.Combine(root,pin[0]),pin[1]);
         }
         internal static void RequireEchoRuntime(string root)
         {
-            RifeHevcCore.RequireSha(Path.Combine(root,"EchoProducer.exe"),"716777c9d8ad5d124a65ccfd963557dff11e339b45efd009f64599e187e5cda0");
-            RifeHevcCore.RequireSha(Path.Combine(root,"EchoDropIn.exe"),"6361e7d8379ee54922178572493d8e7dce2648a1820c5005e894dfba647a92f8");
+            RifeHevcCore.RequireSha(Path.Combine(root,"EchoProducer.exe"),"d2c10810ca5acb689cceff4adc5db05ab6d65a18e9d47779519313396950fe99");
+            RifeHevcCore.RequireSha(Path.Combine(root,"EchoDropIn.exe"),"a2bbd002e2d5e05a3bc3a30ac162f0e7163e743edbc126429b333d834744222c");
         }
         static string Value(IDictionary<string,string> m,string k)
         {string v;if(!m.TryGetValue(k,out v)||string.IsNullOrEmpty(v))throw new InvalidDataException("Missing exact-clock metric: "+k);return v;}
@@ -1144,7 +1149,7 @@ namespace FilmGrainStudioPreview
             m["source_clock_mode"]="pts";m["target_rate"]=targetRate;
             m["source_end_policy"]=Integer(m,"source_last_duration")>0?"frame-duration":Integer(m,"source_last_delta")>0?"previous-display-interval":"nominal-single-frame";
             long frames=Integer(m,"source_exact_expected_frames");
-            ValidateFilteredClock(m,frames);
+            ValidateClock(m,frames,true,int.MaxValue);
             return m;
         }
 
@@ -1158,7 +1163,7 @@ namespace FilmGrainStudioPreview
         {
             ValidateClock(m,outputFrames,true);
         }
-        static void ValidateClock(IDictionary<string,string> m,long outputFrames,bool filtered)
+        static void ValidateClock(IDictionary<string,string> m,long outputFrames,bool filtered,int componentLimit=100000000)
         {
             if(Value(m,"source_clock_mode")!="pts")throw new InvalidDataException("RIFE exact-clock mode was not used.");
             long count=Integer(m,"source_frames"),first=Integer(m,"source_first_pts"),last=Integer(m,"source_last_pts"),
@@ -1168,7 +1173,7 @@ namespace FilmGrainStudioPreview
                 (count==1&&(span!=0||delta!=0))||(count>1&&(span<=0||delta<=0||delta>span)))
                 throw new InvalidDataException("Invalid RIFE presentation-clock evidence.");
             int[] tb=Rational(Value(m,"source_timebase"),false),dst=Rational(Value(m,"target_rate"),false);
-            if(dst[0]>100000000||dst[1]>100000000||(long)dst[0]>240L*dst[1]||dst[0]<dst[1])
+            if(dst[0]>componentLimit||dst[1]>componentLimit||(long)dst[0]>240L*dst[1]||dst[0]<dst[1])
                 throw new InvalidDataException("Invalid RIFE exact target rate.");
             var numerator=span*tb[0]*dst[0];
             var denominator=new System.Numerics.BigInteger(tb[1])*dst[1];
@@ -1284,19 +1289,19 @@ namespace FilmGrainStudioPreview
         }
         internal static bool TryTargetRate(MediaProbeInfo info,string requested,out InterpolationFrameRate rate,out string error)
         {
-            if(VfrCandidateHostCore.Enabled)return VfrCandidateHostCore.TryTarget(info,requested,1000000,out rate,out error);
+            if(VfrCandidateHostCore.Enabled)return VfrCandidateHostCore.TryTarget(info,requested,int.MaxValue,out rate,out error);
             rate=null;InterpolationFrameRate source=null;
             if(info!=null&&!TrySourceRate(info,out source,out error))return false;
             if(!InterpolationFrameRateCore.TryParse(requested,source==null?"":source.Rational,out rate,out error))return false;
             if(rate.Numerator>1000000||rate.Denominator>1000000){error="EchoFG clock exceeds native rational contract";return false;}
             return true;
         }
-        static string[] Rate(string s)
+        static string[] Rate(string s,long componentLimit=1000000)
         {
             InterpolationFrameRate rate;string reason;
             if(!InterpolationFrameRateCore.TryParse(s,"",out rate,out reason))
                 throw new InvalidOperationException("EchoFG invalid clock: "+s);
-            if(rate.Numerator>1000000||rate.Denominator>1000000)
+            if(rate.Numerator>componentLimit||rate.Denominator>componentLimit)
                 throw new InvalidOperationException("EchoFG clock exceeds native rational contract");
             return new[]{rate.Numerator.ToString(CultureInfo.InvariantCulture),rate.Denominator.ToString(CultureInfo.InvariantCulture)};
         }
@@ -1350,7 +1355,7 @@ namespace FilmGrainStudioPreview
                 Require(TrySourceRate(info,out sourceRate,out rateError),rateError);
                 sr=Rate(sourceRate.Rational);
             }
-            var tr=Rate(Option(old,"target_num")+"/"+Option(old,"target_den"));
+            var tr=Rate(Option(old,"target_num")+"/"+Option(old,"target_den"),exact?int.MaxValue:1000000);
             string sig=info.ColorTransfer=="smpte2084"?"PQ":info.ColorTransfer=="arib-std-b67"?"HLG":"SDR";
             string pix=info.PixelFormat??"",depth=pix=="yuv420p"||pix=="yuvj420p"?"P8":pix=="yuv420p10le"?"P10":pix=="yuv420p12le"?"P12":"";
             string range=info.ColorRange=="pc"||pix.StartsWith("yuvj",StringComparison.Ordinal)?"PC":"TV";

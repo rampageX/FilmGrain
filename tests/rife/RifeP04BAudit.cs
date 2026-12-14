@@ -117,6 +117,14 @@ public static class RifeP04BAudit
         for(int i=0;i<pp.Length;i++)packets[i]=new Dictionary<string,object>{{"pts_time",pp[i].ToString(CultureInfo.InvariantCulture)},{"dts_time",dd[i].ToString(CultureInfo.InvariantCulture)}};
         object[] tailArgs={packets,.16,.04,0.0,false,0.0,0.0};
         Must((bool)Call("SharedEncodePreviewCore","TryRifeTail",tailArgs)&&Math.Abs((double)tailArgs[5]-.16)<.000001&&Math.Abs((double)tailArgs[6]-.06)<.000001,"B-frame complete decode-prefix oracle");
+        // The maximum display PTS belongs to an earlier decode-order packet;
+        // use its own duration, not a nominal period or the last decoded packet.
+        ((Dictionary<string,object>)packets[1])["duration_time"]="0.07";
+        object[] exactTail={packets,.19,0.0,0.0,false,0.0,0.0};
+        Must((bool)Call("SharedEncodePreviewCore","TryRifeTailPts",exactTail)&&Math.Abs((double)exactTail[5]-.19)<.000001&&Math.Abs((double)exactTail[6]-.06)<.000001,"VFR preview uses presentation duration in decode-prefix oracle");
+        ((Dictionary<string,object>)packets[1]).Remove("duration_time");
+        exactTail=new object[]{packets,.16,0.0,0.0,false,0.0,0.0};
+        Must((bool)Call("SharedEncodePreviewCore","TryRifeTailPts",exactTail)&&Math.Abs((double)exactTail[5]-.16)<.000001,"VFR preview uses previous display delta if duration missing");
 
         string main=Path.Combine(root,"Stable","ffmpeg.exe"),special=Path.Combine(root,"Master &=() 中文","ffmpeg.exe");
         Must((string)Call("FgsConfig","ResolveSpecialFfmpeg",main,"1",special)==Path.GetFullPath(main),"captured main selection");

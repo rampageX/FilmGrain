@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "engineCommit": "bc807d11e2eb6a768edae771966d69f996dc744e",
+  "engineRun": 49215666627,
+  "engineArtifactId": 16719315940,
+  "engineArtifactName": "FGS_VFR_Engines_bc807d11e2eb6a768edae771966d69f996dc744e",
+  "engineArtifactSHA256": "b60820e0998422763b936246ded46e0a1e210f88a69969e7394e13c16d902a18",
+  "engineManifestSHA256": "66102a62c182d46bf00a68eaeac187bd495a1544ac64b4d922801c77edb2299b",
+  "gpuQualification": "NOT_RUN",
+  "baseCommit": "4d671a9d4b4a2adf8d90823d45e300ad23339cbe",
+  "baseRun": 49197407712,
+  "baseArtifactId": 16710714952,
+  "baseStableSHA256": "b3b51c44291fe77e30f87a46ea4b9a6347558d1dedbefcbc4f3e483aa0ef5d7e",
+  "workerSHA256": {
+    "AIVideoFrameGeneration.Capture.dll": "ea2e81d71ae4471d00ef2b620f0cae09b61a502b3d4f587afad8d1c8ab6d3dde",
+    "FGS_RifeNvdec.dll": "c654da5c2b5d6f80b5270a36d58a9ec2527e23427d7271027514e71b48743be1",
+    "FGS_RifeNvenc.dll": "663affc6238001cc46c895f00bb622569ea2af45c663ca0e1c13b382e52edb99",
+    "FGS_RifeGpuBridge.dll": "c0dbbf397f8879b467b7d39e5d169759b8f7c4e22bd9dcc63b61bcb137d9c2dd",
+    "FGS_RifeSupervisor.exe": "17ee558ba69b6bbb96dff745c5f0c27dad4ea04b5a7444bb2138ff3ac42a9378"
+  }
+}

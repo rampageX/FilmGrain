@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   candidate:
     runs-on: windows-2022
@@ -118,3 +119,36 @@ jobs:
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
             if($LASTEXITCODE -ne 0){throw ('EchoFG host contract failed: '+$name)}
           }
+      - name: Download exact frozen candidate engine
+        uses: actions/download-artifact@v4
+        with:
+          name: FGS_VFR_Engines_bc807d11e2eb6a768edae771966d69f996dc744e
+          run-id: 49215666627
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/VerifiedVfrEngine
+      - name: Download exact accepted base distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: FilmGrain_Studio_v5.4.0_Stable
+          run-id: 49197407712
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/VerifiedVfrBase
+      - name: Stage isolated integrated candidate (not a release)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP 'VerifiedVfrBase\FilmGrain_Studio_v5.4.0_Stable.zip'
+          $engine=Join-Path $env:RUNNER_TEMP 'VerifiedVfrEngine'
+          $hostDir=Join-Path $env:GITHUB_WORKSPACE 'dotnet\build'
+          $dest=Join-Path $env:RUNNER_TEMP 'FGS_VFR_Integration'
+          & .\tests\interpolation_vfr\Stage_VfrCandidate.ps1 -BaseArchive $base -EngineDirectory $engine -HostDirectory $hostDir -Destination $dest
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $env:FGS_VFR_AUDIT_EXE=Join-Path $dest $name
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '$a=[Reflection.Assembly]::LoadFrom($env:FGS_VFR_AUDIT_EXE);$t=$a.GetType("FilmGrainStudioPreview.VfrCandidateHostCore",$true);if(!$t.GetProperty("Enabled",[Reflection.BindingFlags]"Static,NonPublic").GetValue($null,$null)){throw "Candidate marker inactive"}'
+            if($LASTEXITCODE -ne 0){throw 'Candidate marker test failed'}
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_VFR_Integration_${{ github.sha }}
+          path: ${{ runner.temp }}/FGS_VFR_Integration/
+          if-no-files-found: error

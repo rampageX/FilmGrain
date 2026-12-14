@@ -569,7 +569,8 @@ namespace FilmGrainStudioPreview
                         }else decodeStart=origin;
                     }
                     InterpolationFrameRate nominal;string rateReason;
-                    if(!RifeHevcCore.TrySourceRate(info,out nominal,out rateReason))
+                    bool actualTail=VfrCandidateHostCore.Enabled&&!info.IsInterlaced;
+                    if(!RifeHevcCore.TrySourceRate(info,out nominal,out rateReason)&&!actualTail)
                         throw new InvalidDataException("RIFE preview needs a nominal video period: "+rateReason);
                     InterpolationFrameRate resolvedTarget;
                     if(!RifeHevcCore.TryTargetRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),out resolvedTarget,out rateReason))throw new InvalidDataException(rateReason);
@@ -582,7 +583,9 @@ namespace FilmGrainStudioPreview
                     var tailPackets=tailRoot!=null&&tailRoot.TryGetValue("packets",out raw)?raw as object[]:null;
                     double presentationEnd,decodeCut;
                     bool eof=sourceDuration>0&&tailUntil>=origin+sourceDuration;
-                    if(!TryRifeTail(tailPackets,desiredEnd,1.0/nominal.Fps,origin+alignedStart,eof,out presentationEnd,out decodeCut))
+                    double nominalPeriod=nominal==null?0:1.0/nominal.Fps;
+                    if(!(actualTail?TryRifeTailPts(tailPackets,desiredEnd,nominalPeriod,origin+alignedStart,eof,out presentationEnd,out decodeCut):
+                        TryRifeTail(tailPackets,desiredEnd,nominalPeriod,origin+alignedStart,eof,out presentationEnd,out decodeCut)))
                         throw new InvalidDataException("RIFE preview has no complete presentation-clock packet prefix near requested end.");
                     cut.DirectArguments=RifeClipArguments(input,clip,alignedStart,decodeStart-origin,presentationEnd-origin,decodeCut-origin);
                     // Do not let a damaged compressed clip reach NVDEC. The
@@ -725,7 +728,7 @@ namespace FilmGrainStudioPreview
         private static string RifeKeyframeProbeArguments(string input,double from,double timestamp)
         {
             return "-v error -select_streams v:0 -read_intervals "+Quote(Number(from)+"%"+Number(timestamp+1))+
-                " -show_packets -show_entries packet=pts_time,dts_time,flags:format=start_time -of json "+Quote(input);
+                " -show_packets -show_entries packet=pts_time,dts_time,duration_time,flags:format=start_time -of json "+Quote(input);
         }
         // A stream-copy -t cuts in decode order. With B frames this can leave
         // a future reference frame but omit preceding display frames. A safe
@@ -733,22 +736,37 @@ namespace FilmGrainStudioPreview
         // maximum already included; choose the closest such presentation end.
         internal static bool TryRifeTail(object[] packets,double desiredEnd,double period,double firstPts,bool eof,out double presentationEnd,out double decodeCut)
         {
+            return TryRifeTailCore(packets,desiredEnd,period,firstPts,eof,false,out presentationEnd,out decodeCut);
+        }
+        internal static bool TryRifeTailPts(object[] packets,double desiredEnd,double period,double firstPts,bool eof,out double presentationEnd,out double decodeCut)
+        {
+            return TryRifeTailCore(packets,desiredEnd,period,firstPts,eof,true,out presentationEnd,out decodeCut);
+        }
+        static bool TryRifeTailCore(object[] packets,double desiredEnd,double period,double firstPts,bool eof,bool actual,out double presentationEnd,out double decodeCut)
+        {
             presentationEnd=0;decodeCut=double.NaN;
-            if(packets==null||packets.Length<2||period<=0)return false;
-            int n=packets.Length;var pts=new double[n];var dts=new double[n];var suffix=new double[n+1];
+            if(packets==null||packets.Length<(actual?1:2)||(!actual&&period<=0))return false;
+            int n=packets.Length;var pts=new double[n];var dts=new double[n];var duration=new double[n];var suffix=new double[n+1];
+            var unique=new HashSet<double>();
             suffix[n]=double.PositiveInfinity;
             for(int i=n-1;i>=0;i--){
                 var p=packets[i] as Dictionary<string,object>;object v;
                 if(p==null||!p.TryGetValue("pts_time",out v)||!double.TryParse(Convert.ToString(v),NumberStyles.Float,CultureInfo.InvariantCulture,out pts[i])||
                     double.IsNaN(pts[i])||double.IsInfinity(pts[i]))return false;
                 if(!p.TryGetValue("dts_time",out v)||!double.TryParse(Convert.ToString(v),NumberStyles.Float,CultureInfo.InvariantCulture,out dts[i]))dts[i]=double.NaN;
+                if(actual&&!unique.Add(pts[i]))return false;
+                if(!p.TryGetValue("duration_time",out v)||!double.TryParse(Convert.ToString(v),NumberStyles.Float,CultureInfo.InvariantCulture,out duration[i])||
+                    duration[i]<=0||double.IsNaN(duration[i])||double.IsInfinity(duration[i]))duration[i]=0;
                 suffix[i]=Math.Min(pts[i],suffix[i+1]);
             }
-            double prefix=double.NegativeInfinity,best=double.PositiveInfinity;
+            double prefix=double.NegativeInfinity,previous=double.NegativeInfinity,prefixDuration=0,best=double.PositiveInfinity;
             for(int i=0;i<n;i++){
-                prefix=Math.Max(prefix,pts[i]);
+                if(pts[i]>prefix){previous=prefix;prefix=pts[i];prefixDuration=duration[i];}
+                else if(pts[i]<prefix&&pts[i]>previous)previous=pts[i];
                 if(prefix+0.000001>=suffix[i+1]||prefix<firstPts)continue;
-                double end=prefix+period,stop=double.NaN;
+                double tail=actual?(prefixDuration>0?prefixDuration:previous>=firstPts?prefix-previous:period):period;
+                if(tail<=0||double.IsNaN(tail)||double.IsInfinity(tail))continue;
+                double end=prefix+tail,stop=double.NaN;
                 if(i<n-1){
                     if(double.IsNaN(dts[i])||double.IsNaN(dts[i+1])||double.IsInfinity(dts[i])||double.IsInfinity(dts[i+1])||dts[i+1]<=dts[i])continue;
                     stop=dts[i]+(dts[i+1]-dts[i])/2;

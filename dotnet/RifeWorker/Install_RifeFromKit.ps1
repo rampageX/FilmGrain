@@ -2,6 +2,13 @@
 Set-StrictMode -Version 2.0
 $kit=$PSScriptRoot
 $lock=Get-Content -LiteralPath (Join-Path $kit 'rife-distribution-lock.json') -Raw | ConvertFrom-Json
+# The accepted lock remains intact. A separately staged internal candidate
+# selects its own validated worker hashes; the normal installer is unchanged.
+$marker=Join-Path (Split-Path -Parent $kit) 'FGS_VFR_CANDIDATE.txt'
+if(Test-Path -LiteralPath $marker -PathType Leaf){
+    $lock=Get-Content -LiteralPath (Join-Path $kit 'rife-vfr-candidate-lock.json') -Raw | ConvertFrom-Json
+    if($lock.schema -ne 1 -or $lock.gpuQualification -ne 'NOT_RUN' -or (Get-Content -LiteralPath $marker -Raw).Trim() -ne $lock.engineCommit){throw 'VFR candidate kit identity mismatch.'}
+}
 $runtime=Get-Content -LiteralPath (Join-Path $kit 'rife-lock.json') -Raw | ConvertFrom-Json
 function RequireHash([string]$path,[string]$expected){
     if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $expected){throw "RIFE digest mismatch: $path"}

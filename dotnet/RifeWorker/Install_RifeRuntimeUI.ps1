@@ -9,6 +9,13 @@ $dest=Join-Path $root '_RifeWorker'
 $mode=$env:FGS_RIFE_UI_MODE
 $cancel=$env:FGS_RIFE_UI_CANCEL
 $lock=Get-Content -LiteralPath (Join-Path $kit 'rife-distribution-lock.json') -Raw | ConvertFrom-Json
+# The accepted lock remains intact. A separately staged internal candidate
+# selects its own validated worker hashes; the normal installer is unchanged.
+$marker=Join-Path (Split-Path -Parent $kit) 'FGS_VFR_CANDIDATE.txt'
+if(Test-Path -LiteralPath $marker -PathType Leaf){
+    $lock=Get-Content -LiteralPath (Join-Path $kit 'rife-vfr-candidate-lock.json') -Raw | ConvertFrom-Json
+    if($lock.schema -ne 1 -or $lock.gpuQualification -ne 'NOT_RUN' -or (Get-Content -LiteralPath $marker -Raw).Trim() -ne $lock.engineCommit){throw 'VFR candidate kit identity mismatch.'}
+}
 $runtime=Get-Content -LiteralPath (Join-Path $kit 'rife-lock.json') -Raw | ConvertFrom-Json
 $worker=Join-Path $kit 'WorkerBinaries'
 $work=Join-Path $root ('__FGS_RIFE_UI_'+[guid]::NewGuid().ToString('N'))
