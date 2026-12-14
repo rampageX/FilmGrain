@@ -31,11 +31,14 @@ jobs:
           set -euo pipefail
           mkdir -p '_Tests_Local/VFR & ( ) ^ % ! 中文'
           dest='_Tests_Local/VFR & ( ) ^ % ! 中文'
-          g++ -std=c++17 -O2 tests/interpolation_vfr/EchoClockTests.cpp -o "$dest/ClockTests.exe"
-          "$dest/ClockTests.exe"
-          g++ -std=c++17 -O2 -municode -static -DVFR_FAKE_DECODER tests/interpolation_vfr/EchoRelayFixture.cpp -o "$dest/FakeDecoder.exe"
-          g++ -std=c++17 -O2 -municode -static tests/interpolation_vfr/EchoRelayFixture.cpp -o "$dest/EchoDropIn.exe"
-          g++ -std=c++17 -O2 -municode -static experiments/EchoFG/EchoProducer.cpp -o "$dest/EchoProducer.exe" -lshell32
+          build='_Tests_Local/VFR_compile'
+          mkdir -p "$build"
+          g++ -std=c++17 -O2 tests/interpolation_vfr/EchoClockTests.cpp -o "$build/ClockTests.exe"
+          "$build/ClockTests.exe"
+          g++ -std=c++17 -O2 -municode -static -DVFR_FAKE_DECODER tests/interpolation_vfr/EchoRelayFixture.cpp -o "$build/FakeDecoder.exe"
+          g++ -std=c++17 -O2 -municode -static tests/interpolation_vfr/EchoRelayFixture.cpp -o "$build/EchoDropIn.exe"
+          g++ -std=c++17 -O2 -municode -static experiments/EchoFG/EchoProducer.cpp -o "$build/EchoProducer.exe" -lshell32
+          cp "$build/"*.exe "$dest/"
           "$dest/EchoProducer.exe" --self-test
           touch "$dest/input & ( ) ^ % ! 中文.mkv"
           "$dest/EchoProducer.exe" "$(cygpath -aw "$dest/FakeDecoder.exe")" "$(cygpath -aw "$dest/input & ( ) ^ % ! 中文.mkv")" 60 1 60 1 SDR TV P8 vfr 10 2 2>&1 | tee "$dest/Relay.log"
