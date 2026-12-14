@@ -91,3 +91,26 @@ jobs:
           name: FGS_VFR_Engines_${{ github.sha }}
           path: ${{ runner.temp }}/VfrEngineCandidate/
           if-no-files-found: error
+
+  host-contract:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build shared host Classic and Compact
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Host build failed'}
+      - name: Host source clock and existing production route contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path $env:GITHUB_WORKSPACE $name
+            & .\tests\rife\Test_RifeP04B.ps1 -Exe $exe -Root (Join-Path $env:RUNNER_TEMP ($name+'.audit'))
+            if(-not $?){throw ('RIFE host contract failed: '+$name)}
+            & .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
+            if(-not $?){throw ('EchoFG host contract failed: '+$name)}
+          }

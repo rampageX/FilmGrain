@@ -333,6 +333,20 @@ public static class RifeP04BAudit
             string metrics=Path.Combine(work,"Metrics.txt");File.WriteAllLines(metrics,lines);
             Call("RifeHevcCore","ValidateMetrics",work,fake);
             Must((long)Call("RifeHevcCore","OutputFrameCount",work)==10,"frame metric parsing");
+            var exactMetrics=new Dictionary<string,string>{
+                {"source_clock_mode","pts"},{"source_frames","4"},{"source_first_pts","-20"},{"source_last_pts","80"},
+                {"source_last_duration","0"},{"source_last_delta","59"},{"source_end_policy","previous-display-interval"},
+                {"source_timebase","1/1000"},{"target_rate","60/1"},{"source_rate","14987520/266267"},{"source_exact_expected_frames","10"}};
+            Call("VfrCandidateHostCore","ValidateDirectClock",exactMetrics,10L);
+            exactMetrics["source_exact_expected_frames"]="9";
+            bool wrongCount=false;try{Call("VfrCandidateHostCore","ValidateDirectClock",exactMetrics,9L);}catch(TargetInvocationException e){wrongCount=e.InnerException is InvalidDataException;}
+            Must(wrongCount,"VFR host accepted a self-consistent but incorrect worker count");
+            exactMetrics["source_frames"]="1";exactMetrics["source_last_pts"]="-20";exactMetrics["source_last_delta"]="0";
+            exactMetrics["source_rate"]="30/1";exactMetrics["source_end_policy"]="nominal-single-frame";exactMetrics["source_exact_expected_frames"]="2";
+            Call("VfrCandidateHostCore","ValidateDirectClock",exactMetrics,2L);
+            exactMetrics["source_clock_mode"]="cfr";
+            bool wrongMode=false;try{Call("VfrCandidateHostCore","ValidateDirectClock",exactMetrics,2L);}catch(TargetInvocationException e){wrongMode=e.InnerException is InvalidDataException;}
+            Must(wrongMode,"VFR host accepted legacy clock");
             File.AppendAllText(metrics,"synthesis_texture=R16G16B16A16_UNorm"+Environment.NewLine);
             Call("RifeHevcCore","ValidatePrecisionMetrics",work,true);
             bool precisionRejected=false;try{Call("RifeHevcCore","ValidatePrecisionMetrics",work,false);}catch(TargetInvocationException e){precisionRejected=e.InnerException is InvalidDataException;}

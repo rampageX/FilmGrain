@@ -45,3 +45,8 @@ For duration D and target n/d, output count is ceil(D*n/d), output PTS k*d/n, en
 - Pending real GPU qualification: actual 30/60 FPS Fractal files, ordinary CFR/VFR, flash montage, HDR, H.264/HEVC/AV1 within hardware decoder support, scene transitions, final encoded CFR duration/count, source-relative audio PTS, peak memory, throughput vs accepted baseline, Filtered real VFR and SM75/SM89. No private media checked in.
 
 Only after internal candidate CI succeeds: hand off GUI/CLI core opt-in and selection policy, FGS metrics verification, preview/queue and runtime install, original audio/subtitles timestamp handling, hardware acceptance and official distribution lock/release to the next model. No release or master merge here.
+
+### Host integration checkpoint (internal opt-in only)
+
+- FGS_VFR_CANDIDATE=1 enables the frozen Direct PTS and ordinary EchoProducer vfr argument bindings in shared host code. Exact Direct validates original integer PTS/duration and independently recomputes the required frame count; the legacy CFR contract remains the default. Exact candidate binaries are pinned separately from the accepted distribution lock. No user acceptance or release is authorized by this checkpoint.
+- Still open: proof-based automatic CFR/VFR selection, exact original A/V origin and final encoded/mux count validation, EchoFG timed HDR-to-SDR relay, Filtered metrics, preview/queue qualification and candidate runtime installation. Do not enable the candidate as the default or deliver it for physical acceptance before these are completed.

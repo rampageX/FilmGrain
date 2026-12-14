@@ -3931,6 +3931,8 @@ namespace FilmGrainStudioPreview
         // are still relative to the source stream rate, not the doubled bob rate.
         internal static bool TryTargetRate(MediaProbeInfo info,string requested,out InterpolationFrameRate target,out string error)
         {
+            if(VfrCandidateHostCore.Enabled&&(info==null||!info.IsInterlaced))
+                return VfrCandidateHostCore.TryTarget(info,requested,100000000,out target,out error);
             InterpolationFrameRate sourceRate=null;target=null;
             if(info!=null&&!TrySourceRate(info,out sourceRate,out error))return false;
             if(!InterpolationFrameRateCore.TryParse(requested,sourceRate==null?"":sourceRate.Rational,out target,out error))return false;
@@ -4019,11 +4021,14 @@ namespace FilmGrainStudioPreview
             if(reason.Length!=0)return false;
             try
             {
-                InterpolationFrameRate src,dst;
-                if(!TrySourceRate(info,out src,out reason) ||
+                bool exact=VfrCandidateHostCore.Enabled;
+                InterpolationFrameRate src=null,dst;
+                if((!exact&&!TrySourceRate(info,out src,out reason)) ||
                    !TryTargetRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),out dst,out reason))return false;
-                if(dst.Fps<=src.Fps || dst.Fps>240 || src.Fps>240 || src.Numerator>100000000 || src.Denominator>100000000 ||
-                    dst.Numerator>100000000 || dst.Denominator>100000000)throw new InvalidDataException("RIFE target must exceed source CFR within the worker's rational-rate limit.");
+                if((!exact&&(dst.Fps<=src.Fps || src.Fps>240 || src.Numerator>100000000 || src.Denominator>100000000)) ||
+                    dst.Fps>240 || dst.Numerator>100000000 || dst.Denominator>100000000)
+                    throw new InvalidDataException("RIFE target exceeds the selected worker clock contract.");
+                string sourceRate=exact?VfrCandidateHostCore.SourceNominal(info,true):src.Rational;
                 double duration;
                 if(!double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration) || double.IsNaN(duration) || double.IsInfinity(duration) || duration<=0)
                     throw new InvalidDataException("RIFE requires a known positive source duration.");
@@ -4041,6 +4046,7 @@ namespace FilmGrainStudioPreview
                 RequireSha(Path.Combine(models,model[2]),model[3]);
                 RequireSha(Path.Combine(trt,"nvinfer_10.dll"),"19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80");
                 RequireSha(Path.Combine(trt,"nvonnxparser_10.dll"),"702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8");
+                if(exact)VfrCandidateHostCore.RequireRifeRuntime(runtime);
                 // Rotation metadata would otherwise be dropped by the frozen -noautorotate worker.
                 string rotation,probeError;
                 if(!SharedFrucCore.Run(probe,SharedFrucCore.JoinArguments(new[]{"-v","error","-select_streams","v:0","-show_entries","stream_side_data=rotation:stream_tags=rotate","-of","default=noprint_wrappers=1",source}),15000,out rotation,out probeError))
@@ -4104,7 +4110,7 @@ namespace FilmGrainStudioPreview
                     {"AFG_START","0"},{"AFG_DURATION","0"},{"AFG_BACKEND","TensorRT"},{"AFG_MODEL",model[0]},
                     {"AFG_SIGNAL_CONFIG",signalConfig},{"AFG_ENCODER_CONFIG",encoderConfig},{"AFG_QP",""},{"AFG_WIDTH",info.Width.ToString(CultureInfo.InvariantCulture)},{"AFG_HEIGHT",info.Height.ToString(CultureInfo.InvariantCulture)},
                     {"AFG_FLOW_W",RifeModelCore.FlowWidth(model)},{"AFG_FLOW_H",RifeModelCore.FlowHeight(model)},{"AFG_CUT","1"},{"AFG_AUDIO","0"},{"AFG_OUTPUT_MODE","GpuInput"},
-                    {"AFG_SOURCE_RATE",src.Rational},{"AFG_TARGET_RATE",dst.Rational},{"AFG_MODELS",models},{"AFG_TRT",trt},{"AFG_CACHE",cache},
+                    {"AFG_SOURCE_RATE",sourceRate},{"AFG_TARGET_RATE",dst.Rational},{"AFG_SOURCE_CLOCK",exact?"pts":"cfr"},{"AFG_FFPROBE",exact?probe:""},{"AFG_MODELS",models},{"AFG_TRT",trt},{"AFG_CACHE",cache},
                     {"AFG_SOURCE_DEPTH",info.PixelFormat=="yuv420p10le"?"10":"8"},{"AFG_SOURCE_FULL",signal.Full?"1":"0"},
                     {"AFG_SOURCE_CODEC",info.VideoCodec},{"AFG_STARTUP_PROBE","0"},{"TEMP",work},{"TMP",work}};
                 foreach(var pair in fixedEnv)environment[pair.Key]=pair.Value;
@@ -4112,7 +4118,7 @@ namespace FilmGrainStudioPreview
                     ToolPath=supervisor,WorkingDirectory=runtime,InputFiles=new List<string>{source},OutputFiles=new List<string>{output},
                     Environment=environment,DirectProcess=true,ProgressDurationSeconds=duration,PreviewFinalStagingPath=staging,SkipPreviewSpool=true,
                     ExecutionNotice="[RIFE] NVDEC -> "+model[1]+" TensorRT ("+(info.PixelFormat=="yuv420p10le"?"RGBA16 UNORM full-resolution synthesis":"BGRA8 full-resolution synthesis")+") -> NVENC "+codec+(isH264?" High NV12":" Main10 P010")+" "+signal+"; "+SharedFrucCore.JoinArguments(encoderArgs)+
-                        "; source "+src.Rational+" (nominal="+info.NominalFrameRate+", average="+info.AvgFrameRate+") -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
+                        "; source "+sourceRate+" (nominal="+info.NominalFrameRate+", average="+info.AvgFrameRate+", clock="+(exact?"pts":"cfr")+") -> "+dst.Rational+"; no fallback or full-resolution host frames; compressed video-only workfile then stream-copy mux."
                 };
                 var first=new BridgeExecutionStage{ToolPath=supervisor,WorkingDirectory=runtime,
                     DirectArguments=SharedFrucCore.JoinArguments(new[]{worker,runtime,work,Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture),"-"}),
@@ -4279,6 +4285,13 @@ namespace FilmGrainStudioPreview
                 !long.TryParse(Get(metrics,"output_frames"),out frames) || frames<=0 ||
                 !long.TryParse(Get(metrics,"direct_nvenc_completed_frames"),out encoded)||encoded!=frames)
                 throw new InvalidDataException("RIFE worker route/frame-count invariant failed.");
+            string clockMode=Get(metrics,"source_clock_mode");
+            if(VfrCandidateHostCore.Enabled)
+            {
+                VfrCandidateHostCore.ValidateDirectClock(metrics,frames);
+                return;
+            }
+            if(clockMode!=""&&clockMode!="cfr")throw new InvalidDataException("Unexpected RIFE source clock mode.");
             long sourceFrames,clockTicks,missingTicks;string clockReason;
             InterpolationFrameRate src,dst;
             if(!long.TryParse(Get(metrics,"source_frames"),out sourceFrames)||sourceFrames<=0||

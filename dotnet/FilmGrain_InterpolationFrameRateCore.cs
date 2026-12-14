@@ -898,6 +898,93 @@ namespace FilmGrainStudioPreview
     // shared clocks remain intact; only the prepared Y4M producer is exchanged.
     // No UI/config exposure until actual GPU validation. Workfile and preview
     // producer contracts not yet qualified here must fail explicitly.
+    // Internal host-integration switch only. The accepted release and CFR
+    // routes do not depend on the candidate runtime or its PTS contract.
+    internal static class VfrCandidateHostCore
+    {
+        internal static bool Enabled { get { return System.Environment.GetEnvironmentVariable("FGS_VFR_CANDIDATE")=="1"; } }
+        internal static string SourceNominal(MediaProbeInfo info,bool allowUnknown)
+        {
+            foreach(string value in new[]{info==null?"":info.NominalFrameRate,info==null?"":info.AvgFrameRate})
+            {
+                string[] p=(value??"").Split('/');int n,d;
+                if(p.Length==2&&int.TryParse(p[0],NumberStyles.None,CultureInfo.InvariantCulture,out n)&&
+                    int.TryParse(p[1],NumberStyles.None,CultureInfo.InvariantCulture,out d)&&n>0&&d>0)
+                    return n.ToString(CultureInfo.InvariantCulture)+"/"+d.ToString(CultureInfo.InvariantCulture);
+            }
+            if(allowUnknown)return "0/0";
+            throw new InvalidDataException("EchoFG VFR transport requires a positive nominal rational.");
+        }
+        internal static bool TryTarget(MediaProbeInfo info,string requested,long componentLimit,out InterpolationFrameRate target,out string error)
+        {
+            target=null;InterpolationFrameRate planning;string ignored;
+            string source=InterpolationFrameRateCore.TryNominalSourceRate(info,1000,out planning,out ignored)?planning.Rational:"";
+            if(!InterpolationFrameRateCore.TryParse(requested,source,out target,out error))return false;
+            if(target.Fps>240||target.Numerator>componentLimit||target.Denominator>componentLimit)
+            {error="VFR target exceeds the worker target-rate contract.";return false;}
+            return true;
+        }
+        // These pins identify the frozen *test* candidate, not an accepted
+        // distribution lock. Old installed worker binaries must not ignore pts.
+        internal static void RequireRifeRuntime(string root)
+        {
+            foreach(var pin in new[]{
+                new[]{"AIVideoFrameGeneration.Capture.dll","58f1c04c1c443264b72cf1f2b14b3a19124c9771a063a8299661dadafd30ac9b"},
+                new[]{"FGS_RifeNvdec.dll","293b5e88e8c6e36e12d458bc4072e03262002234255a8ae657494abe6f1b9556"},
+                new[]{"FGS_RifeNvenc.dll","6758c5723ef703cfd49c56264bc9728ea73afae03ad5d2e9e1158aea835d4ad9"},
+                new[]{"FGS_RifeGpuBridge.dll","238b33f93faf02a3df6872e027cd87861f59655b47b29dceb8253317cee68532"},
+                new[]{"FGS_RifeSupervisor.exe","e288e614987cc1780620295f440c2b02cfd6e8f9a0917936a1176de49dedf0a3"}})
+                RifeHevcCore.RequireSha(Path.Combine(root,pin[0]),pin[1]);
+        }
+        internal static void RequireEchoRuntime(string root)
+        {
+            RifeHevcCore.RequireSha(Path.Combine(root,"EchoProducer.exe"),"716777c9d8ad5d124a65ccfd963557dff11e339b45efd009f64599e187e5cda0");
+            RifeHevcCore.RequireSha(Path.Combine(root,"EchoDropIn.exe"),"6361e7d8379ee54922178572493d8e7dce2648a1820c5005e894dfba647a92f8");
+        }
+        static string Value(IDictionary<string,string> m,string k)
+        {string v;if(!m.TryGetValue(k,out v)||string.IsNullOrEmpty(v))throw new InvalidDataException("Missing exact-clock metric: "+k);return v;}
+        static long Integer(IDictionary<string,string> m,string k)
+        {long v;if(!long.TryParse(Value(m,k),NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out v))throw new InvalidDataException("Invalid exact-clock metric: "+k);return v;}
+        static int[] Rational(string value,bool unknown)
+        {
+            string[] p=value.Split('/');int n,d;
+            if(p.Length!=2||!int.TryParse(p[0],NumberStyles.None,CultureInfo.InvariantCulture,out n)||
+                !int.TryParse(p[1],NumberStyles.None,CultureInfo.InvariantCulture,out d)||n<0||d<0||
+                (!unknown&&(n==0||d==0))||(n>0&&d==0))
+                throw new InvalidDataException("Invalid exact-clock rational: "+value);
+            return new[]{n,d};
+        }
+        // Independent host recomputation. No source average or CFR tick count
+        // participates in the PTS count. A full-source host run never accepts clip.
+        internal static void ValidateDirectClock(IDictionary<string,string> m,long outputFrames)
+        {
+            if(Value(m,"source_clock_mode")!="pts")throw new InvalidDataException("RIFE exact-clock mode was not used.");
+            long count=Integer(m,"source_frames"),first=Integer(m,"source_first_pts"),last=Integer(m,"source_last_pts"),
+                duration=Integer(m,"source_last_duration"),delta=Integer(m,"source_last_delta");
+            var span=new System.Numerics.BigInteger(last)-first;
+            if(count<=0||outputFrames<=0||first==long.MinValue||last==long.MinValue||span<0||duration<0||delta<0||
+                (count==1&&(span!=0||delta!=0))||(count>1&&(span<=0||delta<=0||delta>span)))
+                throw new InvalidDataException("Invalid RIFE presentation-clock evidence.");
+            int[] tb=Rational(Value(m,"source_timebase"),false),dst=Rational(Value(m,"target_rate"),false);
+            if(dst[0]>100000000||dst[1]>100000000||(long)dst[0]>240L*dst[1]||dst[0]<dst[1])
+                throw new InvalidDataException("Invalid RIFE exact target rate.");
+            var numerator=span*tb[0]*dst[0];
+            var denominator=new System.Numerics.BigInteger(tb[1])*dst[1];
+            string policy=Value(m,"source_end_policy");
+            if(duration>0&&policy=="packet-duration")numerator+=new System.Numerics.BigInteger(duration)*tb[0]*dst[0];
+            else if(duration==0&&delta>0&&policy=="previous-display-interval")numerator+=new System.Numerics.BigInteger(delta)*tb[0]*dst[0];
+            else if(count==1&&duration==0&&delta==0&&policy=="nominal-single-frame")
+            {
+                int[] src=Rational(Value(m,"source_rate"),false);
+                numerator=numerator*src[0]+new System.Numerics.BigInteger(src[1])*dst[0]*tb[1];
+                denominator*=src[0];
+            }
+            else throw new InvalidDataException("RIFE exact-clock EOF policy mismatch.");
+            if(numerator<=0||(numerator+denominator-1)/denominator!=outputFrames||Integer(m,"source_exact_expected_frames")!=outputFrames)
+                throw new InvalidDataException("RIFE exact presentation-clock frame-count proof failed.");
+        }
+    }
+
     internal static class EchoBackendCore
     {
         internal const string StateKey="FG_INTERPOLATION_BACKEND";
@@ -986,6 +1073,7 @@ namespace FilmGrainStudioPreview
         }
         internal static bool TryTargetRate(MediaProbeInfo info,string requested,out InterpolationFrameRate rate,out string error)
         {
+            if(VfrCandidateHostCore.Enabled)return VfrCandidateHostCore.TryTarget(info,requested,1000000,out rate,out error);
             rate=null;InterpolationFrameRate source=null;
             if(info!=null&&!TrySourceRate(info,out source,out error))return false;
             if(!InterpolationFrameRateCore.TryParse(requested,source==null?"":source.Rational,out rate,out error))return false;
@@ -1042,9 +1130,15 @@ namespace FilmGrainStudioPreview
             Require(Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase)&&old.Contains("y4m"),"expected SVP Y4M plan");
             Require(string.Equals(Path.GetFullPath(Option(old,"input")),Path.GetFullPath(source),StringComparison.OrdinalIgnoreCase),"workfile input requires a separate verified contract");
             Require(info!=null&&!info.IsInterlaced,"progressive source required");
-            InterpolationFrameRate sourceRate;string rateError;
-            Require(TrySourceRate(info,out sourceRate,out rateError),rateError);
-            var sr=Rate(sourceRate.Rational);
+            bool exact=VfrCandidateHostCore.Enabled;
+            string[] sr;
+            if(exact)sr=VfrCandidateHostCore.SourceNominal(info,false).Split('/');
+            else
+            {
+                InterpolationFrameRate sourceRate;string rateError;
+                Require(TrySourceRate(info,out sourceRate,out rateError),rateError);
+                sr=Rate(sourceRate.Rational);
+            }
             var tr=Rate(Option(old,"target_num")+"/"+Option(old,"target_den"));
             string sig=info.ColorTransfer=="smpte2084"?"PQ":info.ColorTransfer=="arib-std-b67"?"HLG":"SDR";
             string pix=info.PixelFormat??"",depth=pix=="yuv420p"||pix=="yuvj420p"?"P8":pix=="yuv420p10le"?"P10":pix=="yuv420p12le"?"P12":"";
@@ -1059,6 +1153,7 @@ namespace FilmGrainStudioPreview
             Require(File.Exists(core),"missing "+core);
             if(upstream)
             {
+                Require(!exact,"VFR HDR-to-SDR upstream needs a timed relay; indexed fallback is forbidden.");
                 Require(info.IsHdr&&!hdr,"upstream must supply converted SDR");
                 Require(!hardware&&backend.Length==0,"combined upstream hardware decode needs separate qualification");
                 var previous=stage.BeforeRunPreparation;
@@ -1085,7 +1180,7 @@ namespace FilmGrainStudioPreview
                     Require(hdr&&depth!="P8"&&info.ColorSpace=="bt2020nc"&&info.ColorPrimaries=="bt2020","HDR producer signal differs from consumer plan");
                 }
                 Require(Path.GetFileName(stage.ToolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase),"expected FFmpeg consumer tool");
-                var args=new List<string>{stage.ToolPath,source,sr[0],sr[1],tr[0],tr[1],sig,range,depth,"indexed",scene,scale};
+                var args=new List<string>{stage.ToolPath,source,sr[0],sr[1],tr[0],tr[1],sig,range,depth,exact?"vfr":"indexed",scene,scale};
                 if(hardware)
                 {
                     Require(backend=="cuda"||backend=="d3d11va","hardware decode requested but no verified backend; no software fallback");
@@ -1129,6 +1224,7 @@ namespace FilmGrainStudioPreview
             Require(TryOptions(state,out scene,out scale,out reason),reason);
             var motion=MotionArguments(state);
             Require(TryDependencies(root,out reason),reason);
+            if(VfrCandidateHostCore.Enabled)VfrCandidateHostCore.RequireEchoRuntime(Path.Combine(root,"_EchoFG"));
             string hwd;bool hardware=state.TryGetValue("FG_GPU_DECODE",out hwd)&&hwd=="1";
             int count=0;
             if(request.DirectStages!=null)foreach(var stage in request.DirectStages)
