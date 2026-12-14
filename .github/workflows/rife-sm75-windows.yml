@@ -31,16 +31,18 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          git fetch --depth=1 origin f73a86ed7f18770971dbc0d512bd470f74707f4b
+          git fetch --depth=1 origin 9bfcc8ff9bc4f9e7072909c09e6018ab8158f1c0
           if($LASTEXITCODE -ne 0){throw 'Candidate worker provenance unavailable'}
-          git diff --quiet f73a86ed7f18770971dbc0d512bd470f74707f4b HEAD -- dotnet/RifeWorker
+          git diff --quiet 9bfcc8ff9bc4f9e7072909c09e6018ab8158f1c0 HEAD -- dotnet/RifeWorker
           $changed=$LASTEXITCODE
           if($changed -gt 1){throw 'Worker source comparison failed'}
           "reuse=$($changed -eq 0)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          git fetch --depth=1 origin f73a86ed7f18770971dbc0d512bd470f74707f4b
+          if($LASTEXITCODE -ne 0){throw 'K8N4 baseline unavailable'}
           $paths=@(git diff --name-only f73a86ed7f18770971dbc0d512bd470f74707f4b HEAD -- dotnet/RifeWorker)
           if($LASTEXITCODE -ne 0){throw 'Worker source path comparison failed'}
           $allowed=@('dotnet/RifeWorker/Production/native/RifeGpuBridge.cpp','dotnet/RifeWorker/Production/native/RifePeerIdentity.h','dotnet/RifeWorker/Production/native/RifePeerIdentityTests.cpp','dotnet/RifeWorker/Build_RifeWorker.ps1')
-          $bridge=($paths.Count -gt 0 -and @($paths | Where-Object {$_ -notin $allowed}).Count -eq 0)
+          $bridge=($changed -ne 0 -and $paths.Count -gt 0 -and @($paths | Where-Object {$_ -notin $allowed}).Count -eq 0)
           "bridge=$bridge".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           $global:LASTEXITCODE=0
       - name: Package verified main EXEs only (reuse installed candidate Worker)
@@ -52,7 +54,7 @@ jobs:
           $null=New-Item -ItemType Directory -Path $stage
           foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){Copy-Item -LiteralPath $name -Destination $stage}
           $info=Join-Path $stage 'BUILD_INFO.txt'
-          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'Requires unchanged K8N4 runtime (CI 49077845840).') | Set-Content -LiteralPath $info -Encoding UTF8
+          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'Requires unchanged T8K6 runtime (CI 49193827062).') | Set-Content -LiteralPath $info -Encoding UTF8
           foreach($file in Get-ChildItem -LiteralPath $stage -Filter '*.exe'){
             ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash+'  '+$file.Name) | Add-Content -LiteralPath $info -Encoding UTF8
           }

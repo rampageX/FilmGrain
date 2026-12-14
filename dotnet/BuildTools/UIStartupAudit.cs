@@ -775,6 +775,12 @@ internal static class UIStartupSmoke {
 #if FGS_COMPACT
  [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowLongW")]
  private static extern int CompactWindowStyle(IntPtr hwnd,int index);
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SetWindowLongW")]
+ private static extern int CompactSetWindowStyle(IntPtr hwnd,int index,int value);
+ private static void CheckTimelineChrome(ListView timeline,string label){
+  if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0||timeline.ClientSize!=timeline.Size)
+   throw new Exception("Immersive timeline native chrome: "+label+" size="+timeline.Size+" client="+timeline.ClientSize);
+ }
  private static void CheckFullLogCopy(Form form,Type type,BindingFlags flags,List<string> lines){
   var sessionField=type.GetField("fullLog",flags);
   var taskField=type.GetField("taskLog",flags);
@@ -979,11 +985,14 @@ internal static class UIStartupSmoke {
      form.Size=new Size(timelineTestSize.Width+step*27*form.DeviceDpi/96,
       timelineTestSize.Height+step*13*form.DeviceDpi/96);
      form.Location=new Point(timelineTestLocation.X+step*3,timelineTestLocation.Y+step*2);
-     if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
-      throw new Exception("Live resize/move exposed a native timeline scrollbar: "+pass);
+     // Recreate interleaved task-progress list mutations and an attempted
+     // native scrollbar style restore while the window is being dragged.
+     timeline.Items.Add(new ListViewItem(new[]{"00:00:00","RIFE / TensorRT Warm Up / "+new string('X',180)+pass}));
+     timeline.Items[timeline.Items.Count-1].EnsureVisible();
+     CompactSetWindowStyle(timeline.Handle,-16,CompactWindowStyle(timeline.Handle,-16)|0x00300000);
+     CheckTimelineChrome(timeline,"live update "+pass);
      Application.DoEvents();form.Update();Application.DoEvents();
-     if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0)
-      throw new Exception("Settled resize/move exposed a native timeline scrollbar: "+pass);
+     CheckTimelineChrome(timeline,"settled update "+pass);
     }
     form.Size=timelineTestSize;form.Location=timelineTestLocation;
     Application.DoEvents();form.Update();Application.DoEvents();
@@ -992,7 +1001,7 @@ internal static class UIStartupSmoke {
     timeline.Items[0].EnsureVisible();Application.DoEvents();
     if(timeline.Items[0].Bounds.Top<0||timeline.Items[0].Bounds.Bottom>timeline.ClientSize.Height+2)
      throw new Exception("Immersive timeline cannot reveal first row");
-    lines.Add("PASS 12 live move/resize steps without native timeline scrollbar");
+    lines.Add("PASS 12 live move/resize steps with active timeline mutations, forced scrollbar style and no non-client strips");
     timeline.Items[timeline.Items.Count-1].EnsureVisible();Application.DoEvents();
     last=timeline.Items[timeline.Items.Count-1].Bounds;
     if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)

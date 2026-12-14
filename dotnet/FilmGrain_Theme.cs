@@ -851,12 +851,12 @@ namespace FilmGrainStudioPreview
         {
             uiTheme = new UiTheme();
             uiTheme.EnableNativeScrollbars(listFiles);
+            // Theme fallback only; the Compact timeline must remain chrome-free.
+            uiTheme.EnableNativeScrollbars(log);
 #if FGS_COMPACT
             // Timeline has no visible scrollbars; file list and other views keep theirs.
             Control[] compactViewports=Controls.Find("COMPACT_MAIN_VIEWPORT",true);
             if(compactViewports.Length>0)uiTheme.EnableNativeScrollbars(compactViewports[0]);
-#else
-            uiTheme.EnableNativeScrollbars(log);
 #endif
             selectedThemeMode = NormalizeThemeMode(config.Get("UI_THEME"));
             ApplySelectedTheme();
@@ -1501,10 +1501,18 @@ namespace FilmGrainStudioPreview
         {
             Form owner=FindForm();if(restoreOwner==owner)return;
             UnbindRestoreOwner();restoreOwner=owner;
-            if(owner!=null){owner.Activated+=RestoreOwnerChanged;owner.Resize+=RestoreOwnerChanged;}
+            if(owner!=null){owner.Activated+=RestoreOwnerChanged;owner.Resize+=RestoreOwnerChanged;
+#if FGS_COMPACT
+                if(ImmersiveTimeline){owner.Move+=RestoreOwnerChanged;owner.ResizeEnd+=RestoreOwnerChanged;}
+#endif
+            }
         }
         private void UnbindRestoreOwner()
-        {if(restoreOwner!=null){restoreOwner.Activated-=RestoreOwnerChanged;restoreOwner.Resize-=RestoreOwnerChanged;restoreOwner=null;}}
+        {if(restoreOwner!=null){restoreOwner.Activated-=RestoreOwnerChanged;restoreOwner.Resize-=RestoreOwnerChanged;
+#if FGS_COMPACT
+            restoreOwner.Move-=RestoreOwnerChanged;restoreOwner.ResizeEnd-=RestoreOwnerChanged;
+#endif
+            restoreOwner=null;}}
         private void RestoreOwnerChanged(object sender,EventArgs e) { QueueRestorePaint(); }
         protected override void OnVisibleChanged(EventArgs e) {base.OnVisibleChanged(e);if(Visible)QueueRestorePaint();}
         private void QueueRestorePaint()
@@ -1526,6 +1534,9 @@ namespace FilmGrainStudioPreview
                     }
                     SendMessage(Handle,0x1015,IntPtr.Zero,new IntPtr(Items.Count-1)); // LVM_REDRAWITEMS
                 }
+#if FGS_COMPACT
+                HideTimelineScrollbars(afterLayout:true);
+#endif
                 Invalidate(true);
                 if(header!=null)InvalidateRect(header.Handle,IntPtr.Zero,true);
             }));}catch(InvalidOperationException){restorePaintPending=false;}
@@ -1581,13 +1592,19 @@ namespace FilmGrainStudioPreview
             {m.Result=IntPtr.Zero;return;}
 
 #if FGS_COMPACT
-            if (ImmersiveTimeline && m.Msg == 0x0085) // WM_NCPAINT
+            if(ImmersiveTimeline)
             {
-                // The borderless timeline has no visible non-client chrome.
-                // Native layout can briefly restore a scrollbar during a row update.
-                HideTimelineScrollbars();
-                m.Result = IntPtr.Zero;
-                return;
+                // This list is intentionally borderless. Never reserve a native
+                // scrollbar non-client strip, even when a row update races a live resize.
+                if(m.Msg==0x0083) {m.Result=IntPtr.Zero;return;} // WM_NCCALCSIZE
+                if(m.Msg==0x0085) {HideTimelineScrollbars();m.Result=IntPtr.Zero;return;} // WM_NCPAINT
+                if(m.Msg==0x0086) {m.Result=new IntPtr(1);return;} // WM_NCACTIVATE
+                // Mask proposed style bits before the native ListView sees them.
+                if(m.Msg==0x007C&&unchecked((int)m.WParam.ToInt64())==-16&&m.LParam!=IntPtr.Zero)
+                {
+                    int next=System.Runtime.InteropServices.Marshal.ReadInt32(m.LParam,4);
+                    System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam,4,next&~0x00300000);
+                }
             }
 #endif
             base.WndProc(ref m);
@@ -1603,7 +1620,8 @@ namespace FilmGrainStudioPreview
             // Retain normal list navigation, wheel, selection and EnsureVisible.
             if(m.Msg==0x0005||m.Msg==0x0047||m.Msg==0x007d||
                 m.Msg==0x1007||m.Msg==0x104d||m.Msg==0x1008||m.Msg==0x1009||
-                m.Msg==0x1013||m.Msg==0x1014||m.Msg==0x101e||m.Msg==0x020a)
+                m.Msg==0x1013||m.Msg==0x1014||m.Msg==0x101e||m.Msg==0x020a||m.Msg==0x0100||
+                m.Msg==0x0018||m.Msg==0x031a||m.Msg==0x031e)
                 HideTimelineScrollbars();
 #endif
         }
