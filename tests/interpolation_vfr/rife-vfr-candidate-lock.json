@@ -1,21 +1,21 @@
 {
   "schema": 1,
-  "engineCommit": "bc807d11e2eb6a768edae771966d69f996dc744e",
-  "engineRun": 49215666627,
-  "engineArtifactId": 16719315940,
-  "engineArtifactName": "FGS_VFR_Engines_bc807d11e2eb6a768edae771966d69f996dc744e",
-  "engineArtifactSHA256": "b60820e0998422763b936246ded46e0a1e210f88a69969e7394e13c16d902a18",
-  "engineManifestSHA256": "66102a62c182d46bf00a68eaeac187bd495a1544ac64b4d922801c77edb2299b",
+  "engineCommit": "d58330f38e45606f13b4437c9d7bb939a2825537",
+  "engineRun": 49244738093,
+  "engineArtifactId": 16731606771,
+  "engineArtifactName": "FGS_VFR_Engines_d58330f38e45606f13b4437c9d7bb939a2825537",
+  "engineArtifactSHA256": "6e7c043fbca0c448109cabde099bda6df8927622d3473e30c0d303f275d430b1",
+  "engineManifestSHA256": "c0af2a8ac590b80e7c5bc4697019bb6e078930a9503fa1d20e33dc6917332d24",
   "gpuQualification": "NOT_RUN",
   "baseCommit": "4d671a9d4b4a2adf8d90823d45e300ad23339cbe",
   "baseRun": 49197407712,
   "baseArtifactId": 16710714952,
   "baseStableSHA256": "b3b51c44291fe77e30f87a46ea4b9a6347558d1dedbefcbc4f3e483aa0ef5d7e",
   "workerSHA256": {
-    "AIVideoFrameGeneration.Capture.dll": "ea2e81d71ae4471d00ef2b620f0cae09b61a502b3d4f587afad8d1c8ab6d3dde",
-    "FGS_RifeNvdec.dll": "c654da5c2b5d6f80b5270a36d58a9ec2527e23427d7271027514e71b48743be1",
-    "FGS_RifeNvenc.dll": "663affc6238001cc46c895f00bb622569ea2af45c663ca0e1c13b382e52edb99",
-    "FGS_RifeGpuBridge.dll": "c0dbbf397f8879b467b7d39e5d169759b8f7c4e22bd9dcc63b61bcb137d9c2dd",
-    "FGS_RifeSupervisor.exe": "17ee558ba69b6bbb96dff745c5f0c27dad4ea04b5a7444bb2138ff3ac42a9378"
+    "AIVideoFrameGeneration.Capture.dll": "8dcd387a7bb319f7547e83925f9b1027b140956b29c50f841d6534b8e65c700b",
+    "FGS_RifeGpuBridge.dll": "1fe7382fadfaf2c3c845af915ef664fc238aa0a124e43e168578529c6ed23cdc",
+    "FGS_RifeNvdec.dll": "9fb36ecd9a7826fe648f9fbcf0c34e3a7dcf1e4072b5059dace3b5f05f98e691",
+    "FGS_RifeNvenc.dll": "72e98671097ac3319631374e241505a913831007c64f60471ae97e4bb5f4c9ff",
+    "FGS_RifeSupervisor.exe": "4e82a21c38c099eef37bbb01dbd1f303a30d59d304e34a3301dc33e6773eda67"
   }
 }

@@ -911,7 +911,7 @@ namespace FilmGrainStudioPreview
     // routes do not depend on the candidate runtime or its PTS contract.
     internal static class VfrCandidateHostCore
     {
-        internal const string EngineCommit="bc807d11e2eb6a768edae771966d69f996dc744e";
+        internal const string EngineCommit="d58330f38e45606f13b4437c9d7bb939a2825537";
         internal const string CandidateMarker="FGS_VFR_CANDIDATE.txt";
         // Only the isolated candidate package contains this marker. Both EXEs
         // and CLI share it; normal releases never enable the candidate implicitly.
@@ -943,17 +943,17 @@ namespace FilmGrainStudioPreview
         internal static void RequireRifeRuntime(string root)
         {
             foreach(var pin in new[]{
-                new[]{"AIVideoFrameGeneration.Capture.dll","ea2e81d71ae4471d00ef2b620f0cae09b61a502b3d4f587afad8d1c8ab6d3dde"},
-                new[]{"FGS_RifeNvdec.dll","c654da5c2b5d6f80b5270a36d58a9ec2527e23427d7271027514e71b48743be1"},
-                new[]{"FGS_RifeNvenc.dll","663affc6238001cc46c895f00bb622569ea2af45c663ca0e1c13b382e52edb99"},
-                new[]{"FGS_RifeGpuBridge.dll","c0dbbf397f8879b467b7d39e5d169759b8f7c4e22bd9dcc63b61bcb137d9c2dd"},
-                new[]{"FGS_RifeSupervisor.exe","17ee558ba69b6bbb96dff745c5f0c27dad4ea04b5a7444bb2138ff3ac42a9378"}})
+                new[]{"AIVideoFrameGeneration.Capture.dll","8dcd387a7bb319f7547e83925f9b1027b140956b29c50f841d6534b8e65c700b"},
+                new[]{"FGS_RifeNvdec.dll","9fb36ecd9a7826fe648f9fbcf0c34e3a7dcf1e4072b5059dace3b5f05f98e691"},
+                new[]{"FGS_RifeNvenc.dll","72e98671097ac3319631374e241505a913831007c64f60471ae97e4bb5f4c9ff"},
+                new[]{"FGS_RifeGpuBridge.dll","1fe7382fadfaf2c3c845af915ef664fc238aa0a124e43e168578529c6ed23cdc"},
+                new[]{"FGS_RifeSupervisor.exe","4e82a21c38c099eef37bbb01dbd1f303a30d59d304e34a3301dc33e6773eda67"}})
                 RifeHevcCore.RequireSha(Path.Combine(root,pin[0]),pin[1]);
         }
         internal static void RequireEchoRuntime(string root)
         {
-            RifeHevcCore.RequireSha(Path.Combine(root,"EchoProducer.exe"),"d2c10810ca5acb689cceff4adc5db05ab6d65a18e9d47779519313396950fe99");
-            RifeHevcCore.RequireSha(Path.Combine(root,"EchoDropIn.exe"),"a2bbd002e2d5e05a3bc3a30ac162f0e7163e743edbc126429b333d834744222c");
+            RifeHevcCore.RequireSha(Path.Combine(root,"EchoProducer.exe"),"8c4e0cabe2d2ed2995a9380a96adedec923737eb6899438fcfc101a5cf94981a");
+            RifeHevcCore.RequireSha(Path.Combine(root,"EchoDropIn.exe"),"3b994ecc3917b0f568490300d85aca661a1af88387ccdf253bd5365640fe0eaf");
         }
         static string Value(IDictionary<string,string> m,string k)
         {string v;if(!m.TryGetValue(k,out v)||string.IsNullOrEmpty(v))throw new InvalidDataException("Missing exact-clock metric: "+k);return v;}
