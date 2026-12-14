@@ -664,6 +664,7 @@ namespace FilmGrainStudioPreview
             if(inputs.Count==0)return;
             if(taskLog!=null)taskLog.Dispose();taskLog=new FullLogFileCore(appRoot,"Task",GetLogEntryLimit());fullLogErrorReported=false;
             BeginTimelinePreparation(inputs.Count);
+            AppendTaskLog("[Task log] "+taskLog.FilePath+Environment.NewLine+"[Task] started="+DateTime.Now.ToString("o",CultureInfo.InvariantCulture)+" build="+TestBuild+Environment.NewLine);
             AppendTaskLog("[Queue] mode=per-file frozen="+inputs.Count+Environment.NewLine);
             await StartSharedQueue(inputs,states[inputs[0]],states[inputs[0]]["FG_QUEUE_NO_REENCODE"]=="1",states);
         }

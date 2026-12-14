@@ -245,19 +245,29 @@ internal static class UIStartupSmoke {
    write.Invoke(session,new object[]{sessionText});
    sessionField.SetValue(form,session);taskField.SetValue(form,null);
    if((string)read.Invoke(form,null)!=sessionText)throw new Exception("Full log copy did not read the live session file");
-   write.Invoke(task,new object[]{taskText});
+   var mirror=type.GetMethod("WriteTaskLog",flags);
    taskField.SetValue(form,task);
+   type.GetMethod("AppendTaskDiagnosticLog",flags).Invoke(form,new object[]{taskText});
    var timeline=(ListView)type.GetField("log",flags).GetValue(form);
    timeline.Items.Add(new ListViewItem(new[]{"00:00","summary-only fixture"}));
-   if((string)read.Invoke(form,null)!=taskText)throw new Exception("Full log copy did not read the live task file verbatim");
+   if((string)read.Invoke(form,null)!=sessionText+taskText)throw new Exception("Full log lost session or first task");
    type.GetMethod("ClearTimelineRows",flags).Invoke(form,null);
-   if((string)read.Invoke(form,null)!=taskText)throw new Exception("Clearing visible timeline changed complete log copy");
-   string extra="[runner] exit_code=0\r\n";
-   write.Invoke(task,new object[]{extra});
-   if((string)read.Invoke(form,null)!=taskText+extra)throw new Exception("Full log copy omitted newly written raw content");
+   if((string)read.Invoke(form,null)!=sessionText+taskText)throw new Exception("Clearing visible timeline changed complete log copy");
+   string extra="[runner] exit_code=1\r\n";
+   mirror.Invoke(form,new object[]{extra});
+   string firstTask=taskText+extra;
+   if((string)logType.GetMethod("ReadText",flags).Invoke(task,null)!=firstTask)throw new Exception("Independent first task log lost raw content");
    task.Dispose();
-   if((string)read.Invoke(form,null)!=taskText+extra)throw new Exception("Full log copy failed after task writer closed");
-   lines.Add("PASS complete log copy source: live session, live task, Unicode and raw lines, timeline cleared, appended and closed task");
+   if((string)read.Invoke(form,null)!=sessionText+firstTask)throw new Exception("Full log failed after first task closed");
+   using(var second=(IDisposable)Activator.CreateInstance(logType,flags,null,new object[]{fixture,"Task",0},null)){
+    taskField.SetValue(form,second);
+    string secondText="[Task] second\r\n[runner] exit_code=0\r\n";
+    type.GetMethod("AppendTaskLog",flags).Invoke(form,new object[]{secondText});
+    if((string)read.Invoke(form,null)!=sessionText+firstTask+secondText)throw new Exception("Full log lost prior task after starting second task");
+    if((string)logType.GetMethod("ReadText",flags).Invoke(second,null)!=secondText)throw new Exception("Independent second task log contaminated");
+    if((string)logType.GetMethod("ReadText",flags).Invoke(task,null)!=firstTask)throw new Exception("First task log modified by second task");
+   }
+   lines.Add("PASS full session log includes both tasks, raw diagnostics and completion; independent task files retained; clearing timeline preserves transcript");
   }finally{
    sessionField.SetValue(form,oldSession);taskField.SetValue(form,oldTask);
    if(task!=null)task.Dispose();if(session!=null)session.Dispose();
@@ -783,19 +793,29 @@ internal static class UIStartupSmoke {
    write.Invoke(session,new object[]{sessionText});
    sessionField.SetValue(form,session);taskField.SetValue(form,null);
    if((string)read.Invoke(form,null)!=sessionText)throw new Exception("Full log copy did not read the live session file");
-   write.Invoke(task,new object[]{taskText});
+   var mirror=type.GetMethod("WriteTaskLog",flags);
    taskField.SetValue(form,task);
+   type.GetMethod("AppendTaskDiagnosticLog",flags).Invoke(form,new object[]{taskText});
    var timeline=(ListView)type.GetField("log",flags).GetValue(form);
    timeline.Items.Add(new ListViewItem(new[]{"00:00","summary-only fixture"}));
-   if((string)read.Invoke(form,null)!=taskText)throw new Exception("Full log copy did not read the live task file verbatim");
+   if((string)read.Invoke(form,null)!=sessionText+taskText)throw new Exception("Full log lost session or first task");
    type.GetMethod("ClearTimelineRows",flags).Invoke(form,null);
-   if((string)read.Invoke(form,null)!=taskText)throw new Exception("Clearing visible timeline changed complete log copy");
-   string extra="[runner] exit_code=0\r\n";
-   write.Invoke(task,new object[]{extra});
-   if((string)read.Invoke(form,null)!=taskText+extra)throw new Exception("Full log copy omitted newly written raw content");
+   if((string)read.Invoke(form,null)!=sessionText+taskText)throw new Exception("Clearing visible timeline changed complete log copy");
+   string extra="[runner] exit_code=1\r\n";
+   mirror.Invoke(form,new object[]{extra});
+   string firstTask=taskText+extra;
+   if((string)logType.GetMethod("ReadText",flags).Invoke(task,null)!=firstTask)throw new Exception("Independent first task log lost raw content");
    task.Dispose();
-   if((string)read.Invoke(form,null)!=taskText+extra)throw new Exception("Full log copy failed after task writer closed");
-   lines.Add("PASS complete log copy source: live session, live task, Unicode and raw lines, timeline cleared, appended and closed task");
+   if((string)read.Invoke(form,null)!=sessionText+firstTask)throw new Exception("Full log failed after first task closed");
+   using(var second=(IDisposable)Activator.CreateInstance(logType,flags,null,new object[]{fixture,"Task",0},null)){
+    taskField.SetValue(form,second);
+    string secondText="[Task] second\r\n[runner] exit_code=0\r\n";
+    type.GetMethod("AppendTaskLog",flags).Invoke(form,new object[]{secondText});
+    if((string)read.Invoke(form,null)!=sessionText+firstTask+secondText)throw new Exception("Full log lost prior task after starting second task");
+    if((string)logType.GetMethod("ReadText",flags).Invoke(second,null)!=secondText)throw new Exception("Independent second task log contaminated");
+    if((string)logType.GetMethod("ReadText",flags).Invoke(task,null)!=firstTask)throw new Exception("First task log modified by second task");
+   }
+   lines.Add("PASS full session log includes both tasks, raw diagnostics and completion; independent task files retained; clearing timeline preserves transcript");
   }finally{
    sessionField.SetValue(form,oldSession);taskField.SetValue(form,oldTask);
    if(task!=null)task.Dispose();if(session!=null)session.Dispose();

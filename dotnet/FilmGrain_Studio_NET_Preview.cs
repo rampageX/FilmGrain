@@ -4743,7 +4743,7 @@ namespace FilmGrainStudioPreview
             string line=prefix+e.Line+Environment.NewLine;
             QueueCompletionHistory history = queueHistory; if (history != null) history.Log(e.Line);
             if(encodingMonitor!=null)encodingMonitor.Feed(e.Line);
-            FullLogFileCore currentLog=taskLog;if(currentLog!=null)currentLog.Write(line);
+            WriteTaskLog(line);
             // Raw tool output is disk-only; existing monitor/history consumers above are unchanged.
         }
         private void OnBridgeExecutionProgressChanged(object sender, BridgeProgressEventArgs e)
@@ -4824,14 +4824,24 @@ namespace FilmGrainStudioPreview
             if (fullLog != null) fullLog.Write(text);
         }
 
+        // One complete transcript per application session, plus independently
+        // retained task logs for targeted diagnostics. Write raw output and
+        // completion events through the same disk-only path.
+        private void WriteTaskLog(string text)
+        {
+            FullLogFileCore session=fullLog, task=taskLog;
+            if(session!=null)session.Write(text);
+            if(task!=null&&task!=session)task.Write(text);
+        }
+
         private void AppendTaskDiagnosticLog(string text)
         {
-            if (taskLog != null) taskLog.Write(text);
+            WriteTaskLog(text);
         }
 
         private void AppendTaskLog(string text)
         {
-            if (taskLog != null) taskLog.Write(text);
+            WriteTaskLog(text);
             if(text.StartsWith("[Native boundary] stopped:",StringComparison.Ordinal)||
                 text.StartsWith("[Task] start failed:",StringComparison.Ordinal)||
                 text.StartsWith("[Queue] preparation/start failed:",StringComparison.Ordinal))
@@ -4882,7 +4892,7 @@ namespace FilmGrainStudioPreview
         }
         private string ReadFullLogText()
         {
-            FullLogFileCore selected = taskLog ?? fullLog;
+            FullLogFileCore selected = fullLog;
             return selected == null ? "" : selected.ReadText();
         }
         private void CopyFullLog()
@@ -5016,7 +5026,7 @@ namespace FilmGrainStudioPreview
 
         private void OpenFullLog(bool folder)
         {
-            FullLogFileCore selected = taskLog ?? fullLog;
+            FullLogFileCore selected = fullLog;
             if (selected == null) return;
             try
             {
@@ -5057,8 +5067,7 @@ namespace FilmGrainStudioPreview
                 "[Task] " + UiText("末项耗时：", "Last item elapsed: ") + FormatTaskElapsed(e.LastItemElapsed??e.Result.TotalElapsed) + Environment.NewLine +
                 "[Queue] " + UiText("全队列总耗时：", "Total queue elapsed: ") + FormatTaskElapsed(queueElapsed) + Environment.NewLine +
                 "============================================================" + Environment.NewLine;
-            FullLogFileCore completedLog = taskLog;
-            if (completedLog != null) completedLog.Write(completion);
+            WriteTaskLog(completion);
             if (IsDisposed || Disposing || !IsHandleCreated) return;
             try
             {
