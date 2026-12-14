@@ -347,6 +347,22 @@ public static class RifeP04BAudit
             exactMetrics["source_clock_mode"]="cfr";
             bool wrongMode=false;try{Call("VfrCandidateHostCore","ValidateDirectClock",exactMetrics,2L);}catch(TargetInvocationException e){wrongMode=e.InnerException is InvalidDataException;}
             Must(wrongMode,"VFR host accepted legacy clock");
+            exactMetrics["source_clock_mode"]="pts";exactMetrics["source_frames"]="4";exactMetrics["source_last_pts"]="80";
+            exactMetrics["source_last_delta"]="59";exactMetrics["source_last_duration"]="50";exactMetrics["source_end_policy"]="frame-duration";
+            exactMetrics["source_exact_expected_frames"]="9";
+            Call("VfrCandidateHostCore","ValidateFilteredClock",exactMetrics,9L);
+            var rounded=new List<long>{100,150,117,133,167,183};
+            Call("VfrCandidateHostCore","ValidateOutputGrid",rounded,1,1000,6L,60L,1L);
+            rounded[4]=169;
+            bool gridRejected=false;try{Call("VfrCandidateHostCore","ValidateOutputGrid",rounded,1,1000,6L,60L,1L);}catch(TargetInvocationException e){gridRejected=e.InnerException is InvalidDataException;}
+            Must(gridRejected,"VFR final output accepted a displaced PTS");
+            rounded[4]=167;rounded[5]=167;
+            gridRejected=false;try{Call("VfrCandidateHostCore","ValidateOutputGrid",rounded,1,1000,6L,60L,1L);}catch(TargetInvocationException e){gridRejected=e.InnerException is InvalidDataException;}
+            Must(gridRejected,"VFR final output accepted duplicate PTS");
+            object originalTimeline=New("SharedFrucCore+FrucTimeline");
+            Set(originalTimeline,"VideoOrigin",0.0);Set(originalTimeline,"CommonOrigin",0.0);Set(originalTimeline,"AudioOrigins","2.1,2.3");
+            object fixedTimeline=Call("VfrCandidateHostCore","WithDisplayedOrigin",originalTimeline,2.125);
+            Must(Math.Abs((double)Read(fixedTimeline,"VideoDelay")-.025)<1e-8&&(double)Read(originalTimeline,"VideoOrigin")==0.0,"VFR original display origin and audio delay; no cache mutation");
             File.AppendAllText(metrics,"synthesis_texture=R16G16B16A16_UNorm"+Environment.NewLine);
             Call("RifeHevcCore","ValidatePrecisionMetrics",work,true);
             bool precisionRejected=false;try{Call("RifeHevcCore","ValidatePrecisionMetrics",work,false);}catch(TargetInvocationException e){precisionRejected=e.InnerException is InvalidDataException;}

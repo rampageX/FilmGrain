@@ -181,6 +181,7 @@ namespace FilmGrainStudioPreview
         public IList<string> OutputFiles { get; set; }
         public IList<string> TemporaryFiles { get; set; }
         public Func<string> PostRunValidation { get; set; }
+        internal Func<Func<bool>,string> PostRunClockValidation { get; set; }
         public Action PostRunCommit { get; set; }
         public double ProgressDurationSeconds { get; set; }
     }
@@ -467,6 +468,13 @@ namespace FilmGrainStudioPreview
                     string validationError = request.PostRunValidation();
                     if (!string.IsNullOrEmpty(validationError)) throw new InvalidDataException(validationError);
                     RaiseLog(BridgeLogStream.System, "Post-run validation passed");
+                }
+                if(!cancelRequested&&exitCode==0&&failure==null&&request.PostRunClockValidation!=null)
+                {
+                    RaiseProgress(new BridgeProgressEventArgs(false,0,false,"","","",true,
+                        currentStage>0?currentStage:1,currentStageTotal>0?currentStageTotal:1,"Final compressed video clock validation"));
+                    string proof=request.PostRunClockValidation(delegate{return cancelRequested;});
+                    if(!cancelRequested)RaiseLog(BridgeLogStream.System,proof);
                 }
                 if (!cancelRequested && exitCode == 0 && failure == null && request.PostRunCommit != null)
                 {

@@ -3585,6 +3585,7 @@ namespace FilmGrainStudioPreview
                !Get(values,"backend").StartsWith("TensorRT on ",StringComparison.Ordinal)||Get(values,"model")!=modelId||
                !long.TryParse(Get(values,"output_frames"),out n)||n<=0)
                 throw new InvalidDataException("RIFE GPU graph worker residency/frame proof missing.");
+            if(VfrCandidateHostCore.Enabled)VfrCandidateHostCore.ValidateFilteredClock(values,n);
         }
         internal static bool TryPrepare(string root,string input,MediaProbeInfo info,IDictionary<string,string> s,HardwareCapabilitySnapshot caps,out BridgePreparedExecution prepared,out string reason)
         {
@@ -3614,6 +3615,7 @@ namespace FilmGrainStudioPreview
                 RifeHevcCore.RequireSha(Path.Combine(models,model[2]),model[3]);
                 RifeHevcCore.RequireSha(Path.Combine(trt,"nvinfer_10.dll"),"19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80");
                 RifeHevcCore.RequireSha(Path.Combine(trt,"nvonnxparser_10.dll"),"702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8");
+                if(VfrCandidateHostCore.Enabled)VfrCandidateHostCore.RequireRifeRuntime(runtime);
                 string fmt;bool cpu;string prefix=InputPrefix(info,s,dst.Rational,ff,out fmt,out cpu);
                 var view=info.InterpolationPlanningView();view.AvgFrameRate=dst.Rational;view.NominalFrameRate=dst.Rational;view.FieldOrder="progressive";view.ContainerFieldOrder="progressive";
                 view.PixelFormat=fmt=="p010le"?"yuv420p10le":"yuv420p";
@@ -3715,6 +3717,10 @@ namespace FilmGrainStudioPreview
                     if(hdrSdr&&RifeHdrMetadata.Read(SvtHdr10Core.Trace(normal,final),av1).Present)
                         return "RIFE HDR-to-SDR output retained stale HDR static metadata.";
                     return "";
+                };
+                if(VfrCandidateHostCore.Enabled)req.PostRunClockValidation=delegate(Func<bool> cancelled){
+                    string final=req.PreviewFinalStagingPath??req.OutputFiles[0];
+                    return VfrCandidateHostCore.VerifyOutputGrid(probe,final,RifeHevcCore.OutputFrameCount(work),dst,cancelled);
                 };
                 req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] "+model[1]+" existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode.\n[RIFE] Special FFmpeg: "+ff;
                 prepared=tail;return true;
@@ -4163,7 +4169,9 @@ namespace FilmGrainStudioPreview
                         coded,muxVideo,work,info,checked((int)dst.Numerator),checked((int)dst.Denominator),grainPercent,second);
                 if(isAv1&&metadataGrain&&!workshop)
                     WorkshopTaskTable.AttachRifeClockVerification(second,coded,muxVideo,work,checked((int)dst.Numerator),checked((int)dst.Denominator));
-                SharedFrucCore.AttachEncodedRemuxTimeline(second,probe,muxVideo,source,muxArgs,"RIFE");
+                if(exact)SharedFrucCore.AttachExactRemuxTimeline(second,probe,muxVideo,source,muxArgs,"RIFE PTS",
+                    delegate{return VfrCandidateHostCore.DisplayedOrigin(work);});
+                else SharedFrucCore.AttachEncodedRemuxTimeline(second,probe,muxVideo,source,muxArgs,"RIFE");
                 var timeline=second.BeforeRunPreparation;
                 second.BeforeRunPreparation=delegate{
                     ValidateModelMetrics(work,coded,model[0]);
@@ -4197,6 +4205,9 @@ namespace FilmGrainStudioPreview
                         return "RIFE final codec, signal, dimensions or audio-track count mismatch.";
                     if(hdr!=null)hdr.Verify(SvtHdr10Core.Trace(ff,staging),isAv1);
                     return "";
+                };
+                if(exact)request.PostRunClockValidation=delegate(Func<bool> cancelled){
+                    return VfrCandidateHostCore.VerifyOutputGrid(probe,staging,OutputFrameCount(work),dst,cancelled);
                 };
                 request.PostRunCommit=delegate{File.Move(staging,output);};
                 prepared=new BridgePreparedExecution(request,false,supervisor,request.InputFiles);

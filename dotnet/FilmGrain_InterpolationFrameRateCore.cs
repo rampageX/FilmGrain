@@ -739,11 +739,18 @@ namespace FilmGrainStudioPreview
         internal static void AttachEncodedRemuxTimeline(BridgeExecutionStage stage,string ffprobe,
             string video,string original,IList<string> originalArguments,string label)
         {
+            AttachExactRemuxTimeline(stage,ffprobe,video,original,originalArguments,label,null);
+        }
+
+        internal static void AttachExactRemuxTimeline(BridgeExecutionStage stage,string ffprobe,
+            string video,string original,IList<string> originalArguments,string label,Func<double> displayedOrigin)
+        {
             // Encoded workfiles may rebase timestamps. Probe the actual video immediately before mux.
             stage.BeforeRunPreparation = delegate
             {
                 FrucTimeline source = ProbeTimeline(ffprobe, original);
                 FrucTimeline coded = ProbeTimeline(ffprobe, video);
+                if(displayedOrigin!=null)source=VfrCandidateHostCore.WithDisplayedOrigin(source,displayedOrigin());
                 List<string> args = new List<string>(originalArguments);
                 int first = args.IndexOf("-i"), second = -1;
                 for (int i = first + 2; i < args.Count; i++) if (args[i] == "-i") { second = i; break; }
@@ -954,9 +961,129 @@ namespace FilmGrainStudioPreview
                 throw new InvalidDataException("Invalid exact-clock rational: "+value);
             return new[]{n,d};
         }
+        internal static IDictionary<string,string> ReadClockMetrics(string work)
+        {
+            var result=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(string line in File.ReadAllLines(RifeFilteredCore.MetricsPath(work)))
+            {
+                int p=line.IndexOf('=');
+                if(p<=0)continue;
+                string key=line.Substring(0,p);
+                if(result.ContainsKey(key))throw new InvalidDataException("Ambiguous worker metric: "+key);
+                result.Add(key,line.Substring(p+1));
+            }
+            return result;
+        }
+        internal static double DisplayedOrigin(string work)
+        {
+            var m=ReadClockMetrics(work);
+            int[] tb=Rational(Value(m,"source_timebase"),false);
+            return (double)((decimal)Integer(m,"source_first_pts")*tb[0]/tb[1]);
+        }
+        internal static SharedFrucCore.FrucTimeline WithDisplayedOrigin(SharedFrucCore.FrucTimeline original,double video)
+        {
+            if(double.IsNaN(video)||double.IsInfinity(video))throw new InvalidDataException("Invalid displayed video origin.");
+            double common=video;
+            foreach(string raw in (original.AudioOrigins??"").Split(new[]{','},StringSplitOptions.RemoveEmptyEntries))
+            {
+                double stamp;
+                if(!double.TryParse(raw,NumberStyles.Float,CultureInfo.InvariantCulture,out stamp)||double.IsNaN(stamp)||double.IsInfinity(stamp))
+                    throw new InvalidDataException("Invalid source audio origin.");
+                common=Math.Min(common,stamp);
+            }
+            // Do not mutate the shared timeline-probe cache.
+            return new SharedFrucCore.FrucTimeline{VideoOrigin=video,CommonOrigin=common,AudioOrigins=original.AudioOrigins,
+                HasSubtitles=original.HasSubtitles,VideoOriginFromFrame=true};
+        }
+        // Compressed output PTS only. Decode-order packets can be reordered;
+        // validate sorted presentation order without decoding any pictures.
+        internal static void ValidateOutputGrid(IList<long> pts,int tbNum,int tbDen,long frames,long targetNum,long targetDen)
+        {
+            if(pts==null||pts.Count==0||pts.Count!=frames||tbNum<=0||tbDen<=0||targetNum<=0||targetDen<=0)
+                throw new InvalidDataException("RIFE final video packet count/timebase mismatch.");
+            var ordered=new List<long>(pts);ordered.Sort();
+            var step=new System.Numerics.BigInteger(targetDen)*tbDen;
+            var scale=new System.Numerics.BigInteger(tbNum)*targetNum;
+            for(int j=0;j<ordered.Count;j++)
+            {
+                if(ordered[j]==long.MinValue||(j>0&&ordered[j]<=ordered[j-1]))
+                    throw new InvalidDataException("RIFE final video has duplicate or missing PTS.");
+                // Each endpoint can be rounded by half a container clock tick;
+                // their difference may deviate by one tick, but never accumulate.
+                var error=System.Numerics.BigInteger.Abs((new System.Numerics.BigInteger(ordered[j])-ordered[0])*scale-j*step);
+                if(error>scale)throw new InvalidDataException("RIFE final video is not on the requested CFR grid at frame "+j);
+            }
+        }
+        internal static string VerifyOutputGrid(string ffprobe,string path,long frames,InterpolationFrameRate target,Func<bool> cancelled)
+        {
+            var args=new[]{"-v","error","-select_streams","v:0","-show_packets","-show_streams","-show_entries",
+                "packet=pts:stream=time_base","-of","compact=p=1:nk=0",path};
+            var si=new ProcessStartInfo(ffprobe,SharedFrucCore.JoinArguments(args)){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+            var pts=new List<long>();int[] tb=null;
+            using(var p=Process.Start(si))
+            {
+                if(p==null)throw new IOException("Could not start final video packet probe.");
+                var stderr=p.StandardError.ReadToEndAsync();
+                try
+                {
+                    while(true)
+                    {
+                        var read=p.StandardOutput.ReadLineAsync();
+                        var idle=Stopwatch.StartNew();
+                        while(!read.Wait(100))
+                        {
+                            if(cancelled!=null&&cancelled())throw new OperationCanceledException();
+                            if(idle.ElapsedMilliseconds>60000)throw new IOException("Final packet probe produced no output for 60 seconds.");
+                        }
+                        if(cancelled!=null&&cancelled())throw new OperationCanceledException();
+                        string line=read.Result;if(line==null)break;
+                        var fields=line.Split('|');
+                        if(fields[0]=="packet")
+                        {
+                            long stamp=long.MinValue;bool found=false;
+                            foreach(string field in fields)if(field.StartsWith("pts=",StringComparison.Ordinal))
+                            {
+                                if(found||!long.TryParse(field.Substring(4),NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out stamp)||stamp==long.MinValue)
+                                    throw new InvalidDataException("Invalid final video packet PTS.");
+                                found=true;
+                            }
+                            if(!found||pts.Count>=frames)throw new InvalidDataException("Final video has missing or extra packets.");
+                            pts.Add(stamp);
+                        }
+                        else if(fields[0]=="stream")
+                            foreach(string field in fields)if(field.StartsWith("time_base=",StringComparison.Ordinal))
+                            {
+                                if(tb!=null)throw new InvalidDataException("Ambiguous final video timebase.");
+                                tb=Rational(field.Substring(10),false);
+                            }
+                    }
+                    var exit=Stopwatch.StartNew();
+                    while(!p.WaitForExit(100))
+                    {
+                        if(cancelled!=null&&cancelled())throw new OperationCanceledException();
+                        if(exit.ElapsedMilliseconds>60000)throw new IOException("Final packet probe did not exit.");
+                    }
+                    string detail=stderr.GetAwaiter().GetResult();
+                    if(p.ExitCode!=0||!string.IsNullOrWhiteSpace(detail))throw new IOException("Final video packet probe failed: "+detail);
+                }
+                finally{if(!p.HasExited){try{p.Kill();p.WaitForExit();}catch{}}}
+            }
+            if(tb==null)throw new InvalidDataException("Final video packet timebase missing.");
+            ValidateOutputGrid(pts,tb[0],tb[1],frames,target.Numerator,target.Denominator);
+            return "[RIFE exact final clock] video_packets="+pts.Count+" target="+target.Rational+" timebase="+tb[0]+"/"+tb[1]+"; compressed PTS grid verified";
+        }
         // Independent host recomputation. No source average or CFR tick count
         // participates in the PTS count. A full-source host run never accepts clip.
         internal static void ValidateDirectClock(IDictionary<string,string> m,long outputFrames)
+        {
+            ValidateClock(m,outputFrames,false);
+        }
+        internal static void ValidateFilteredClock(IDictionary<string,string> m,long outputFrames)
+        {
+            ValidateClock(m,outputFrames,true);
+        }
+        static void ValidateClock(IDictionary<string,string> m,long outputFrames,bool filtered)
         {
             if(Value(m,"source_clock_mode")!="pts")throw new InvalidDataException("RIFE exact-clock mode was not used.");
             long count=Integer(m,"source_frames"),first=Integer(m,"source_first_pts"),last=Integer(m,"source_last_pts"),
@@ -971,10 +1098,19 @@ namespace FilmGrainStudioPreview
             var numerator=span*tb[0]*dst[0];
             var denominator=new System.Numerics.BigInteger(tb[1])*dst[1];
             string policy=Value(m,"source_end_policy");
-            if(duration>0&&policy=="packet-duration")numerator+=new System.Numerics.BigInteger(duration)*tb[0]*dst[0];
+            if(duration>0&&policy==(filtered?"frame-duration":"packet-duration"))numerator+=new System.Numerics.BigInteger(duration)*tb[0]*dst[0];
             else if(duration==0&&delta>0&&policy=="previous-display-interval")numerator+=new System.Numerics.BigInteger(delta)*tb[0]*dst[0];
             else if(count==1&&duration==0&&delta==0&&policy=="nominal-single-frame")
             {
+                // Old IPC metrics do not publish the graph's nominal source rate.
+                // A single no-duration picture is still checked against the worker's
+                // explicit count and the final encoded PTS grid; no guessed rate.
+                if(filtered&&!m.ContainsKey("source_rate"))
+                {
+                    if(Integer(m,"source_exact_expected_frames")!=outputFrames)
+                        throw new InvalidDataException("Filtered single-frame count mismatch.");
+                    return;
+                }
                 int[] src=Rational(Value(m,"source_rate"),false);
                 numerator=numerator*src[0]+new System.Numerics.BigInteger(src[1])*dst[0]*tb[1];
                 denominator*=src[0];
