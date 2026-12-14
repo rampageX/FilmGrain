@@ -152,3 +152,33 @@ jobs:
           name: FGS_VFR_Integration_${{ github.sha }}
           path: ${{ runner.temp }}/FGS_VFR_Integration/
           if-no-files-found: error
+      - name: Physical acceptance oracle (no GPU)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\tests\interpolation_vfr\Run_VfrAcceptance.ps1 -SelfTest
+          if(-not $?){throw 'Physical acceptance oracle failed'}
+      - name: Assemble self-contained physical test entry and corresponding source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'VfrAcceptance'
+          $name='FGS_VFR_Acceptance_'+$env:GITHUB_SHA.Substring(0,7)+'_'+[guid]::NewGuid().ToString('N').Substring(0,8).ToUpperInvariant()
+          $package=Join-Path $root $name
+          $tools=Join-Path $package 'Tools';$source=Join-Path $package 'Source'
+          $null=New-Item -ItemType Directory -Path $tools,$source
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'FGS_VFR_Integration') -Destination (Join-Path $package 'Candidate') -Recurse
+          foreach($file in @('VfrPhysicalOracle.ps1','Run_VfrAcceptance.ps1')){Copy-Item -LiteralPath (Join-Path 'tests\interpolation_vfr' $file) -Destination $tools}
+          foreach($file in @('Run_P04F_Case.ps1','RifeP04BAudit.cs')){Copy-Item -LiteralPath (Join-Path 'tests\rife' $file) -Destination $tools}
+          Copy-Item -LiteralPath 'tests\interpolation_vfr\START.cmd' -Destination $package
+          git archive --format=zip -o (Join-Path $source 'FGS_Host_Source.zip') HEAD
+          if($LASTEXITCODE -ne 0){throw 'Full corresponding source archive failed.'}
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'VerifiedVfrEngine\EngineSource.zip') -Destination $source
+          Get-ChildItem -LiteralPath $package -Recurse -File | Sort-Object FullName | ForEach-Object {
+            (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($package.Length+1)
+          } | Set-Content -LiteralPath (Join-Path $package 'SHA256.txt') -Encoding UTF8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_VFR_PhysicalTest_${{ github.sha }}
+          path: ${{ runner.temp }}/VfrAcceptance/
+          if-no-files-found: error
