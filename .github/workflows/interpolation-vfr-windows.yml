@@ -107,10 +107,10 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
-            $exe=Join-Path $env:GITHUB_WORKSPACE $name
-            & .\tests\rife\Test_RifeP04B.ps1 -Exe $exe -Root (Join-Path $env:RUNNER_TEMP ($name+'.audit'))
-            if(-not $?){throw ('RIFE host contract failed: '+$name)}
-            & .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
-            if(-not $?){throw ('EchoFG host contract failed: '+$name)}
+          foreach($name in @('FilmGrain_Studio_NET_Preview.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path (Join-Path $env:GITHUB_WORKSPACE 'dotnet\build') $name
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\rife\Test_RifeP04B.ps1 -Exe $exe -Root (Join-Path $env:RUNNER_TEMP ($name+'.audit'))
+            if($LASTEXITCODE -ne 0){throw ('RIFE host contract failed: '+$name)}
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
+            if($LASTEXITCODE -ne 0){throw ('EchoFG host contract failed: '+$name)}
           }
