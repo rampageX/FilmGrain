@@ -86,6 +86,9 @@ public static class E8Contract
                 var adapted=Tokens((string)Call("EchoBackendCore","BuildSdrPipe",Join(pipe),new[]{"24000","1001"}));
                 Need(adapted[adapted.IndexOf("-vf")+1].StartsWith(pipe[pipe.IndexOf("-vf")+1]+",format=yuv420p,")&&adapted[adapted.IndexOf("-pix_fmt")+1]=="yuv420p","upstream filter retained");
                 Need(adapted[adapted.IndexOf("-r")+1]=="24000/1001"&&adapted[adapted.IndexOf("-fps_mode:v")+1]=="cfr"&&adapted.Last()=="pipe:1"&&!adapted.Contains("hevc_nvenc"),"upstream clock/no workfile");
+                var timed=Tokens((string)Call("EchoBackendCore","BuildTimedSdrPipe",Join(pipe)));
+                Need(timed[timed.IndexOf("-vf")+1].EndsWith(",format=yuv420p,setfield=prog,showinfo=checksum=0")&&timed[timed.IndexOf("-pix_fmt")+1]=="yuv420p","timed upstream preserves color graph and emits PTS metadata");
+                Need(timed.Contains("-copyts")&&!timed.Contains("-start_at_zero")&&!timed.Contains("-r")&&!timed.Contains("-progress")&&timed[timed.IndexOf("-fps_mode:v")+1]=="passthrough","timed upstream does not index or rebase PTS");
                 if(hdr==gpu){
                     Set(upstream,"BeforeRunPreparation",new Func<string>(delegate{Set(upstream,"PipeInputArguments",Join(pipe));return "existing Vulkan tone map";}));
                     string before=(string)Get(upstream,"DirectArguments");
@@ -96,6 +99,10 @@ public static class E8Contract
                     Need((string)Get(upstream,"DirectArguments")==before&&Tokens((string)Get(upstream,"PipeInputArguments")).SequenceEqual(adapted),"actual stage upstream adapter");
                 }
             }
+            var clockEvidence=new List<string>{"ECHO_CLOCK source_timebase=1/1000 first_pts=-20","ECHO_CLOCK last_pts=80 last_duration=12 previous_delta=59 tail_frames=1","ECHO_STATS={\"input_frames\":4,\"output_frames\":7}"};
+            Need((long)Call("VfrCandidateHostCore","ValidateEchoClock",clockEvidence,"60/1")==7,"EchoFG independent exact frame count");
+            clockEvidence[2]="ECHO_STATS={\"input_frames\":4,\"output_frames\":6}";
+            Reject(()=>Call("VfrCandidateHostCore","ValidateEchoClock",clockEvidence,"60/1"),"EchoFG rejected false output count");
             var stateDefault=new Dictionary<string,string>();
             Need(!(bool)Call("EchoBackendCore","Enabled",stateDefault),"default backend changed");
             stateDefault["FG_INTERPOLATION_BACKEND"]="EchoFG";

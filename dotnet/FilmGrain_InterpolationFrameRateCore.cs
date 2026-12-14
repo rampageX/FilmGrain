@@ -1014,7 +1014,7 @@ namespace FilmGrainStudioPreview
                 if(error>scale)throw new InvalidDataException("RIFE final video is not on the requested CFR grid at frame "+j);
             }
         }
-        internal static string VerifyOutputGrid(string ffprobe,string path,long frames,InterpolationFrameRate target,Func<bool> cancelled)
+        internal static string VerifyOutputGrid(string ffprobe,string path,long frames,InterpolationFrameRate target,Func<bool> cancelled,string label="RIFE")
         {
             var args=new[]{"-v","error","-select_streams","v:0","-show_packets","-show_streams","-show_entries",
                 "packet=pts:stream=time_base","-of","compact=p=1:nk=0",path};
@@ -1071,8 +1071,47 @@ namespace FilmGrainStudioPreview
             }
             if(tb==null)throw new InvalidDataException("Final video packet timebase missing.");
             ValidateOutputGrid(pts,tb[0],tb[1],frames,target.Numerator,target.Denominator);
-            return "[RIFE exact final clock] video_packets="+pts.Count+" target="+target.Rational+" timebase="+tb[0]+"/"+tb[1]+"; compressed PTS grid verified";
+            return "["+label+" exact final clock] video_packets="+pts.Count+" target="+target.Rational+" timebase="+tb[0]+"/"+tb[1]+"; compressed PTS grid verified";
         }
+        internal static long ValidateEchoClock(IList<string> lines,string targetRate)
+        {
+            var m=new Dictionary<string,string>(StringComparer.Ordinal);
+            string stats=null;int clocks=0;
+            var allowed=new Dictionary<string,string>{{"source_timebase","source_timebase"},{"first_pts","source_first_pts"},
+                {"last_pts","source_last_pts"},{"last_duration","source_last_duration"},{"previous_delta","source_last_delta"}};
+            foreach(string line in lines)
+            {
+                if(line.StartsWith("ECHO_CLOCK ",StringComparison.Ordinal))
+                {
+                    clocks++;
+                    foreach(string field in line.Substring(11).Split(' '))
+                    {
+                        int at=field.IndexOf('=');string key;
+                        if(at>0&&allowed.TryGetValue(field.Substring(0,at),out key))
+                        {
+                            if(m.ContainsKey(key))throw new InvalidDataException("EchoFG ambiguous clock evidence.");
+                            m.Add(key,field.Substring(at+1));
+                        }
+                    }
+                }
+                else if(line.StartsWith("ECHO_STATS=",StringComparison.Ordinal))
+                {
+                    if(stats!=null)throw new InvalidDataException("EchoFG duplicate statistics.");
+                    stats=line.Substring(11);
+                }
+            }
+            if(clocks!=2||stats==null)throw new InvalidDataException("EchoFG exact presentation evidence missing.");
+            var json=new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(stats) as Dictionary<string,object>;
+            if(json==null||!json.ContainsKey("input_frames")||!json.ContainsKey("output_frames"))throw new InvalidDataException("EchoFG exact frame count missing.");
+            m["source_frames"]=Convert.ToString(json["input_frames"],CultureInfo.InvariantCulture);
+            m["source_exact_expected_frames"]=Convert.ToString(json["output_frames"],CultureInfo.InvariantCulture);
+            m["source_clock_mode"]="pts";m["target_rate"]=targetRate;
+            m["source_end_policy"]=Integer(m,"source_last_duration")>0?"frame-duration":Integer(m,"source_last_delta")>0?"previous-display-interval":"nominal-single-frame";
+            long frames=Integer(m,"source_exact_expected_frames");
+            ValidateFilteredClock(m,frames);
+            return frames;
+        }
+
         // Independent host recomputation. No source average or CFR tick count
         // participates in the PTS count. A full-source host run never accepts clip.
         internal static void ValidateDirectClock(IDictionary<string,string> m,long outputFrames)
@@ -1289,19 +1328,38 @@ namespace FilmGrainStudioPreview
             Require(File.Exists(core),"missing "+core);
             if(upstream)
             {
-                Require(!exact,"VFR HDR-to-SDR upstream needs a timed relay; indexed fallback is forbidden.");
                 Require(info.IsHdr&&!hdr,"upstream must supply converted SDR");
                 Require(!hardware&&backend.Length==0,"combined upstream hardware decode needs separate qualification");
                 var previous=stage.BeforeRunPreparation;
                 Require(previous!=null,"missing existing HDR-to-SDR pipe preparation");
-                stage.BeforeRunPreparation=delegate {
-                    string notice=previous();
-                    stage.PipeInputArguments=BuildSdrPipe(stage.PipeInputArguments,sr);
-                    return notice+"\n[EchoFG] HDR-to-SDR upstream Y4M P8 BT.709 TV; no second decode or tone mapping";
-                };
-                stage.PipeProducerPath=core;
-                var args=new List<string>{tr[0],tr[1],"SDR","TV",scene,scale};args.AddRange(motion);
-                stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
+                if(exact)
+                {
+                    Require(File.Exists(producer),"missing "+producer);
+                    var args=new List<string>{stage.ToolPath,source,sr[0],sr[1],tr[0],tr[1],"SDR","TV","P8","vfr",scene,scale,"cpu"};
+                    args.AddRange(motion);
+                    stage.PipeProducerPath=producer;
+                    stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
+                    stage.BeforeRunPreparation=delegate {
+                        string notice=previous();
+                        var selected=new List<string>(args);
+                        selected.Add("--decoder-args");
+                        selected.AddRange(HardwareDecodeCore.SplitArguments(BuildTimedSdrPipe(stage.PipeInputArguments)));
+                        stage.PipeProducerArguments=SharedFrucCore.JoinArguments(selected);
+                        stage.PipeInputArguments=null; // The timed producer supervises the same single decoder itself.
+                        return notice+"\n[EchoFG] HDR-to-SDR -> exact timed Y4M P8 BT.709 TV; original display PTS; no second decode or tone mapping";
+                    };
+                }
+                else
+                {
+                    stage.BeforeRunPreparation=delegate {
+                        string notice=previous();
+                        stage.PipeInputArguments=BuildSdrPipe(stage.PipeInputArguments,sr);
+                        return notice+"\n[EchoFG] HDR-to-SDR upstream Y4M P8 BT.709 TV; no second decode or tone mapping";
+                    };
+                    stage.PipeProducerPath=core;
+                    var args=new List<string>{tr[0],tr[1],"SDR","TV",scene,scale};args.AddRange(motion);
+                    stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
+                }
             }
             else
             {
@@ -1353,6 +1411,28 @@ namespace FilmGrainStudioPreview
             return SharedFrucCore.JoinArguments(p);
         }
 
+        internal static string BuildTimedSdrPipe(string command)
+        {
+            var p=HardwareDecodeCore.SplitArguments(command);
+            int vf=p.IndexOf("-vf"),pix=p.IndexOf("-pix_fmt"),fmt=p.IndexOf("-f"),mode=p.IndexOf("-fps_mode:v");
+            Require(vf>=0&&vf+1<p.Count&&pix>=0&&pix+1<p.Count&&p[pix+1]=="yuv420p10le"&&fmt>=0&&fmt+1<p.Count&&p[fmt+1]=="yuv4mpegpipe"&&
+                mode>=0&&mode+1<p.Count&&p[mode+1]=="passthrough"&&p[p.Count-1]=="pipe:1"&&p.Contains("-copyts"),"unexpected timed SDR pipe command");
+            string graph=p[vf+1];
+            Require(graph.Contains("color_primaries=bt709")&&graph.Contains("color_trc=bt709")&&graph.Contains("colorspace=bt709"),"upstream does not establish BT.709");
+            Require(!graph.Contains("setpts=")&&!graph.Contains("settb=")&&!graph.Contains("fps=")&&!graph.Contains("showinfo")&&!p.Contains("-r"),"upstream rewrites the exact source clock");
+            p[vf+1]+=",format=yuv420p,setfield=prog,showinfo=checksum=0";
+            p[pix+1]="yuv420p";
+            foreach(string key in new[]{"-progress","-stats_period"})
+            {
+                int at=p.IndexOf(key);
+                if(at>=0){Require(at+1<p.Count,"missing pipe option value");p.RemoveRange(at,2);}
+            }
+            p.RemoveAll(x=>x=="-stats"||x=="-start_at_zero"||x=="-y"||x=="-nostats"||x=="-nostdin"||x=="-xerror");
+            Require(!p.Contains("-v")&&!p.Contains("-loglevel")&&!p.Contains("-ss")&&!p.Contains("-t"),"unexpected timed pipe clock/log option");
+            p.InsertRange(0,new[]{"-nostdin","-nostats","-xerror","-v","info"});
+            return SharedFrucCore.JoinArguments(p);
+        }
+
         internal static void AttachPrepared(BridgeExecutionRequest request,string root,string source,MediaProbeInfo info,IDictionary<string,string> state)
         {
             if(!Enabled(state)||info.IsInterlaced)return;
@@ -1362,11 +1442,34 @@ namespace FilmGrainStudioPreview
             Require(TryDependencies(root,out reason),reason);
             if(VfrCandidateHostCore.Enabled)VfrCandidateHostCore.RequireEchoRuntime(Path.Combine(root,"_EchoFG"));
             string hwd;bool hardware=state.TryGetValue("FG_GPU_DECODE",out hwd)&&hwd=="1";
-            int count=0;
+            int count=0;bool exact=VfrCandidateHostCore.Enabled;
+            var evidence=new List<List<string>>();
             if(request.DirectStages!=null)foreach(var stage in request.DirectStages)
                 if(!string.IsNullOrEmpty(stage.PipeProducerPath)&&Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase))
-                {AttachStageWithOptions(stage,root,source,info,hardware,scene,scale,motion);count++;}
+                {
+                    AttachStageWithOptions(stage,root,source,info,hardware,scene,scale,motion);count++;
+                    if(exact){stage.PipeClockEvidence=new List<string>();evidence.Add(stage.PipeClockEvidence);}
+                }
             Require(count>0,"no compatible EchoFG Y4M producer in the selected production graph");
+            if(exact)
+            {
+                InterpolationFrameRate target;string rateError;
+                Require(TryTargetRate(info,Value(state,"FG_INTERPOLATION_TARGET_FPS"),out target,out rateError),rateError);
+                string probe=info.Identity==null?"":info.Identity.Probe;
+                Require(File.Exists(probe),"exact output verification requires FFprobe");
+                var prior=request.PostRunClockValidation;
+                request.PostRunClockValidation=delegate(Func<bool> cancelled){
+                    long frames=0;
+                    foreach(var lines in evidence)
+                    {
+                        long n=VfrCandidateHostCore.ValidateEchoClock(lines,target.Rational);
+                        if(frames!=0&&frames!=n)throw new InvalidDataException("EchoFG producer counts differ.");
+                        frames=n;
+                    }
+                    string notice=prior==null?"":prior(cancelled)+"\n";
+                    return notice+VfrCandidateHostCore.VerifyOutputGrid(probe,request.PreviewFinalStagingPath??request.OutputFiles[0],frames,target,cancelled,"EchoFG");
+                };
+            }
             request.ExecutionNotice=(request.ExecutionNotice??"")+"\n[EchoFG] D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; grain_aware="+(Array.IndexOf(motion,"--grain-aware")>=0?"1":"0")+" bidirectional="+(Array.IndexOf(motion,"--bidirectional")>=0?"1":"0")+"; producers="+count;
             NativeProcessPolicy.ValidateRequest(request);
         }

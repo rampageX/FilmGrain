@@ -125,6 +125,7 @@ namespace FilmGrainStudioPreview
         public string PipeProducerPath { get; set; }
         public string PipeProducerArguments { get; set; }
         internal string PipeInputArguments { get; set; }
+        internal List<string> PipeClockEvidence { get; set; }
         internal IList<string> OriginalArguments { get; set; }
         internal bool OrdinaryTimelineBound { get; set; }
         public string ToolPath { get; set; }
@@ -691,8 +692,18 @@ namespace FilmGrainStudioPreview
                 producer = new Process(); producer.StartInfo = sourceInfo;
                 encoder = new Process(); encoder.StartInfo = BuildStartInfo(request, stage);
                 encoder.StartInfo.RedirectStandardInput = true;
+                var clockLines=stage.PipeClockEvidence;
+                if(clockLines!=null)clockLines.Clear();
                 producer.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
-                { if (e.Data == null) Interlocked.Exchange(ref producerErrorClosed,1); else RaiseLog(BridgeLogStream.StandardError, "[pipe producer] " + e.Data); };
+                {
+                    if(e.Data==null)Interlocked.Exchange(ref producerErrorClosed,1);
+                    else
+                    {
+                        if(clockLines!=null&&(e.Data.StartsWith("ECHO_CLOCK ",StringComparison.Ordinal)||e.Data.StartsWith("ECHO_STATS=",StringComparison.Ordinal)))
+                            lock(clockLines){if(clockLines.Count<4)clockLines.Add(e.Data);}
+                        RaiseLog(BridgeLogStream.StandardError,"[pipe producer] "+e.Data);
+                    }
+                };
                 encoder.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
                 { if (e.Data == null) Interlocked.Exchange(ref encoderOutputClosed,1); else { RaiseLog(BridgeLogStream.StandardOutput, e.Data); HandleProcessLine(e.Data); } };
                 encoder.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)

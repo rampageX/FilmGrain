@@ -95,7 +95,9 @@ void selftest(){
 int wmain(int argc,wchar_t** argv){try{
  if(argc==2&&std::wstring(argv[1])==L"--self-test"){selftest();EchoMotionSelfTest();std::cerr<<"Producer quote and timeline PASS\n";return 0;}
  if(argc<13){std::cerr<<"EchoProducer ffmpeg input src_num src_den target_num target_den SDR|PQ|HLG TV|PC P8|P10|P12 indexed|vfr scene_threshold synth_scale [cpu|cuda|d3d11va [nv12|p010le]] [--grain-aware] [--bidirectional]\n";return 2;}
- const auto options=ParseEchoMotionOptions(argc,argv,13,15,false);
+ int decoderAt=argc;
+ for(int j=13;j<argc;++j)if(std::wstring(argv[j])==L"--decoder-args"){decoderAt=j;break;}
+ const auto options=ParseEchoMotionOptions(decoderAt,argv,13,15,false);
  const auto ff=std::filesystem::absolute(argv[1]),input=std::filesystem::absolute(argv[2]);
  const auto core=std::filesystem::absolute(argv[0]).parent_path()/L"EchoDropIn.exe";
  if(!std::filesystem::is_regular_file(ff)||!std::filesystem::is_regular_file(input)||!std::filesystem::is_regular_file(core))throw std::runtime_error("Missing producer dependency or input");
@@ -119,6 +121,28 @@ int wmain(int argc,wchar_t** argv){try{
  }
  const std::wstring backend=options.positional>=14?argv[13]:L"cpu",surface=options.positional==15?argv[14]:L"";
  bindDecode(decoder,backend,surface,depth);
+ if(decoderAt<argc){
+  if(cadence!=L"vfr"||sig!=L"SDR"||range!=L"TV"||depth!=L"P8"||backend!=L"cpu"||decoderAt+1>=argc)
+   throw std::runtime_error("Prepared HDR-to-SDR decoder requires the timed SDR P8 contract");
+  std::vector<std::wstring> selected={ff.wstring()};
+  for(int j=decoderAt+1;j<argc;++j)selected.emplace_back(argv[j]);
+  auto has=[&](const wchar_t* key){return std::find(selected.begin(),selected.end(),key)!=selected.end();};
+  auto val=[&](const wchar_t* key)->std::wstring{
+   auto it=std::find(selected.begin(),selected.end(),key);
+   if(it==selected.end()||it+1==selected.end()||std::find(it+1,selected.end(),key)!=selected.end())
+    throw std::runtime_error("Prepared decoder missing or ambiguous argument");
+   return *(it+1);
+  };
+  auto graph=val(L"-vf");const std::wstring tail=L",format=yuv420p,setfield=prog,showinfo=checksum=0";
+  if(!has(L"-copyts")||!has(L"-nostdin")||!has(L"-nostats")||!has(L"-xerror")||has(L"-start_at_zero")||has(L"-r")||has(L"-t")||has(L"-ss")||
+     val(L"-v")!=L"info"||val(L"-fps_mode:v")!=L"passthrough"||val(L"-pix_fmt")!=L"yuv420p"||val(L"-f")!=L"yuv4mpegpipe"||
+     std::filesystem::absolute(val(L"-i"))!=input||selected.back()!=L"pipe:1"||
+     graph.size()<tail.size()||graph.compare(graph.size()-tail.size(),tail.size(),tail)!=0||
+     graph.find(L"setpts=")!=std::wstring::npos||graph.find(L"settb=")!=std::wstring::npos||graph.find(L"fps=")!=std::wstring::npos)
+   throw std::runtime_error("Prepared HDR-to-SDR decoder changes the source clock or Y4M boundary");
+  decoder=std::move(selected);
+  std::cerr<<"[EchoProducer] prepared HDR-to-SDR decoder; timed Y4M relay\n";
+ }
  std::wcerr<<L"[EchoProducer] decode_requested="<<backend<<L" surface="<<(surface.empty()?L"none":surface)<<L" (hardware selection evidence in FFmpeg log)\n";
  std::vector<std::wstring> interp={core.wstring(),std::to_wstring(tn),std::to_wstring(td),sig,range,argv[11],argv[12]};
  AppendEchoMotionFlags(interp,options);

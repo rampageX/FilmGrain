@@ -43,6 +43,9 @@ jobs:
           touch "$dest/input & ( ) ^ % ! 中文.mkv"
           "$dest/EchoProducer.exe" "$(cygpath -aw "$dest/FakeDecoder.exe")" "$(cygpath -aw "$dest/input & ( ) ^ % ! 中文.mkv")" 14987520 266267 60 1 SDR TV P8 vfr 10 2 2>&1 | tee "$dest/Relay.log"
           grep -q 'VFR_RELAY_CONTRACT_PASS input=4 output=7' "$dest/Relay.log"
+          input="$(cygpath -aw "$dest/input & ( ) ^ % ! 中文.mkv")"
+          "$dest/EchoProducer.exe" "$(cygpath -aw "$dest/FakeDecoder.exe")" "$input" 14987520 266267 60 1 SDR TV P8 vfr 10 2 cpu --decoder-args -nostdin -nostats -xerror -v info -copyts -i "$input" -vf 'format=p010le,format=yuv420p,setfield=prog,showinfo=checksum=0' -pix_fmt yuv420p -fps_mode:v passthrough -f yuv4mpegpipe pipe:1 2>&1 | tee "$dest/TimedUpstream.log"
+          grep -q 'VFR_RELAY_CONTRACT_PASS input=4 output=7' "$dest/TimedUpstream.log"
       - name: Build production RIFE worker with native NVDEC timestamp interface
         shell: powershell
         env:
@@ -78,6 +81,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'FrozenSourceHashes.json') -Destination $stage
           Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'StartupProbe') -Destination $stage -Recurse
           Copy-Item -LiteralPath '_Tests_Local/VFR & ( ) ^ % ! 中文/Relay.log' -Destination $stage
+          Copy-Item -LiteralPath '_Tests_Local/VFR & ( ) ^ % ! 中文/TimedUpstream.log' -Destination $stage
           git archive --format=zip -o (Join-Path $stage 'EngineSource.zip') HEAD dotnet/RifeWorker experiments/EchoFG tests/interpolation_vfr docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md .github/workflows/interpolation-vfr-windows.yml
           if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
           $files=[ordered]@{}

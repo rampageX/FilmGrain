@@ -14,7 +14,7 @@ int wmain(int argc,wchar_t** argv){
 #ifdef VFR_FAKE_DECODER
   bool passthrough=false,showinfo=false;
   for(int i=1;i<argc;i++){
-   std::wstring a=argv[i];if(a==L"-fps_mode"&&i+1<argc&&std::wstring(argv[i+1])==L"passthrough")passthrough=true;
+   std::wstring a=argv[i];if((a==L"-fps_mode"||a==L"-fps_mode:v")&&i+1<argc&&std::wstring(argv[i+1])==L"passthrough")passthrough=true;
    if(a.find(L"showinfo=checksum=0")!=std::wstring::npos)showinfo=true;
    if(a.find(L"fps=fps=")!=std::wstring::npos)throw std::runtime_error("Forced CFR filter");
   }
