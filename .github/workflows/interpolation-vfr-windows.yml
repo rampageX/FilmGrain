@@ -1,0 +1,90 @@
+name: FGS VFR engine candidate Windows
+on:
+  push:
+    branches: [test/interpolation-vfr]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.404'
+      - name: Exact managed presentation clock and packet identity contract
+        shell: pwsh
+        run: dotnet run --project tests/interpolation_vfr/ManagedClockTests.csproj --configuration Release
+      - name: Install UCRT64 native toolchain
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Native clocks and production EchoFG pipe contract (no GPU)
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p '_Tests_Local/VFR & ( ) ^ % ! 中文'
+          dest='_Tests_Local/VFR & ( ) ^ % ! 中文'
+          g++ -std=c++17 -O2 tests/interpolation_vfr/EchoClockTests.cpp -o "$dest/ClockTests.exe"
+          "$dest/ClockTests.exe"
+          g++ -std=c++17 -O2 -municode -static -DVFR_FAKE_DECODER tests/interpolation_vfr/EchoRelayFixture.cpp -o "$dest/FakeDecoder.exe"
+          g++ -std=c++17 -O2 -municode -static tests/interpolation_vfr/EchoRelayFixture.cpp -o "$dest/EchoDropIn.exe"
+          g++ -std=c++17 -O2 -municode -static experiments/EchoFG/EchoProducer.cpp -o "$dest/EchoProducer.exe" -lshell32
+          "$dest/EchoProducer.exe" --self-test
+          touch "$dest/input & ( ) ^ % ! 中文.mkv"
+          "$dest/EchoProducer.exe" "$(cygpath -aw "$dest/FakeDecoder.exe")" "$(cygpath -aw "$dest/input & ( ) ^ % ! 中文.mkv")" 60 1 60 1 SDR TV P8 vfr 10 2 2>&1 | tee "$dest/Relay.log"
+          grep -q 'VFR_RELAY_CONTRACT_PASS input=4 output=7' "$dest/Relay.log"
+      - name: Build production RIFE worker with native NVDEC timestamp interface
+        shell: powershell
+        env:
+          FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:GITHUB_WORKSPACE 'dotnet\RifeWorker'
+          $lock=Get-Content -LiteralPath (Join-Path $root 'rife-lock.json') -Raw | ConvertFrom-Json
+          $zip=Join-Path $env:RUNNER_TEMP 'RifePortable.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri $lock.upstream.portableUrl -OutFile $zip
+          $gxx=Join-Path $env:FGS_MSYS2_ROOT 'ucrt64\bin\g++.exe'
+          $work=Join-Path $env:RUNNER_TEMP 'VfrRifeBuild'
+          & (Join-Path $root 'Build_RifeWorker.ps1') -PortableZip $zip -DotnetExe (Get-Command dotnet.exe).Source -GxxExe $gxx -WorkRoot $work -StartupProbe
+          if(-not $?){throw 'RIFE build failed'}
+      - name: Build actual EchoFG runtime and run native self-tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\experiments\EchoFG\Build_Runtime.ps1 -DestinationRoot (Join-Path $env:RUNNER_TEMP 'VfrEchoRuntime')
+          if(-not $?){throw 'EchoFG build failed'}
+      - name: Freeze exact candidate source, binaries and SHA256 (not a release)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'VfrEngineCandidate'
+          $bins=Join-Path $stage 'RifeWorker';$null=New-Item -ItemType Directory -Path $stage,$bins
+          $workers=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'VfrRifeBuild') -Directory -Recurse -Filter worker)
+          if($workers.Count -ne 1){throw 'Worker build layout mismatch'}
+          $names=@('AIVideoFrameGeneration.Capture.dll','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll','FGS_RifeSupervisor.exe')
+          foreach($name in $names){Copy-Item -LiteralPath (Join-Path $workers[0].FullName $name) -Destination $bins}
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'VfrEchoRuntime') -Destination (Join-Path $stage 'EchoFG') -Recurse
+          Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'ProductionSourceHashes.json') -Destination $stage
+          Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'FrozenSourceHashes.json') -Destination $stage
+          Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'StartupProbe') -Destination $stage -Recurse
+          Copy-Item -LiteralPath '_Tests_Local/VFR & ( ) ^ % ! 中文/Relay.log' -Destination $stage
+          git archive --format=zip -o (Join-Path $stage 'EngineSource.zip') HEAD dotnet/RifeWorker experiments/EchoFG tests/interpolation_vfr docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md .github/workflows/interpolation-vfr-windows.yml
+          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
+          $files=[ordered]@{}
+          Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
+            $key=$_.FullName.Substring($stage.Length+1).Replace('\','/')
+            $files[$key]=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          [ordered]@{commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;source_clock='pts-v1';gpu='NOT_RUN';files=$files} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stage 'VFR_CANDIDATE_MANIFEST.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_VFR_Engines_${{ github.sha }}
+          path: ${{ runner.temp }}/VfrEngineCandidate/
+          if-no-files-found: error

@@ -67,6 +67,8 @@ internal sealed class GpuDecodeSource:IDisposable
     }
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate int ReadFn(IntPtr context,IntPtr buffer,uint bytes);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate int ClockPacketFn(IntPtr context,long transportPts,out long token);
     [DllImport(Dll,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
     static extern IntPtr fgs_dec_error();
     [DllImport(Dll,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
@@ -75,6 +77,8 @@ internal sealed class GpuDecodeSource:IDisposable
     static extern int fgs_dec_register(IntPtr handle,uint index,IntPtr y,IntPtr uv);
     [DllImport(Dll,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
     static extern int fgs_dec_feed(IntPtr handle,ReadFn reader,IntPtr context);
+    [DllImport(Dll,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+    static extern int fgs_dec_feed_clocked(IntPtr handle,ReadFn reader,IntPtr context,ClockPacketFn clock);
     [DllImport(Dll,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
     static extern int fgs_dec_pop(IntPtr handle,out uint index,out long pts);
     [DllImport(Dll,CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
@@ -99,6 +103,11 @@ internal sealed class GpuDecodeSource:IDisposable
     readonly int width,height,bitDepth;
     readonly long rateNum,rateDen,limit;
     readonly RifeSourceCadence cadence;
+    readonly RifePacketClock? packetClock;
+    internal long PresentationPts {get;private set;}
+    internal long PresentationDuration {get;private set;}
+    bool clipRequested;
+    internal void StopAtClip(){clipRequested=true;}
     public long ClockIndex=>cadence.Index;
     public long MissingSourceTicks=>cadence.MissingTicks;
     readonly Stream input;
@@ -187,12 +196,12 @@ float4 main(float4 pos : SV_Position) : SV_Target {{
 }}";
     }
     public GpuDecodeSource(GpuDevice device,Stream compressed,Action abort,int w,int h,
-        int sourceDepth,bool fullRange,string codec,long n,long d,string duration,SignalOptions signal,bool deferRelease=false)
+        int sourceDepth,bool fullRange,string codec,long n,long d,string duration,SignalOptions signal,bool deferRelease=false,RifePacketClock? packetClock=null)
     {
         gpu=device;input=compressed;abortRemux=abort;width=w;height=h;bitDepth=sourceDepth;rateNum=n;rateDen=d;this.deferRelease=deferRelease;
-        cadence=new RifeSourceCadence(n,d);
+        cadence=new RifeSourceCadence(n,d);this.packetClock=packetClock;
         decimal seconds=decimal.Parse(duration,CultureInfo.InvariantCulture);
-        limit=seconds==0?long.MaxValue:checked((long)decimal.Ceiling(seconds*n/d));
+        limit=packetClock!=null||seconds==0?long.MaxValue:checked((long)decimal.Ceiling(seconds*n/d));
         if(limit<1)throw new ArgumentException("Empty GPU decode selection");
         uint codecId=codec switch {"h264"=>4u,"hevc"=>8u,"av1"=>11u,_=>throw new ArgumentException("Unsupported NVDEC source codec")};
         try
@@ -221,12 +230,20 @@ float4 main(float4 pos : SV_Position) : SV_Target {{
         }
         catch(Exception e){readerError=e;return -1;}
     }
+    int BindPacket(IntPtr unused,long pts,out long token)
+    {
+        token=0;
+        try{token=packetClock!.Bind(pts);return 0;}
+        catch(Exception e){readerError=e;return -1;}
+    }
     void Feed()
     {
         try
         {
             ReadFn reader=ReadCompressed;
-            int code=fgs_dec_feed(handle,reader,IntPtr.Zero);
+            ClockPacketFn clock=BindPacket;
+            int code=packetClock==null?fgs_dec_feed(handle,reader,IntPtr.Zero):fgs_dec_feed_clocked(handle,reader,IntPtr.Zero,clock);
+            GC.KeepAlive(clock);
             GC.KeepAlive(reader);
             if(!stopping&&code!=0)throw new IOException("NVDEC packet worker: "+NativeError(),readerError);
         }
@@ -246,12 +263,21 @@ float4 main(float4 pos : SV_Position) : SV_Target {{
         if(Frames>=limit)return false;
         if(eof)return false;
         if(deferRelease&&heldCount==held.Length)throw new InvalidOperationException("GPU input lease window exhausted");
-        long t=Stopwatch.GetTimestamp();
-        int result=fgs_dec_pop(handle,out uint i,out long pts);
-        WaitMs+=Ms(t);
-        if(result==1){eof=true;return false;}
-        Check(result);
-        if(i>=Depth)throw new InvalidOperationException("Invalid GPU input slot");
+        long t;uint i;long pts;
+        while(true)
+        {
+            t=Stopwatch.GetTimestamp();
+            int result=fgs_dec_pop(handle,out i,out pts);
+            WaitMs+=Ms(t);
+            if(result==1){eof=true;return false;}
+            Check(result);
+            if(i>=Depth)throw new InvalidOperationException("Invalid GPU input slot");
+            if(packetClock==null)break;
+            RifePacketClock.Timing timing;
+            try{timing=packetClock.Display(pts);}catch{Check(fgs_dec_release(handle,i));throw;}
+            if(timing.Discard){Check(fgs_dec_release(handle,i));continue;}
+            PresentationPts=timing.Pts;PresentationDuration=timing.Duration;break;
+        }
         if(deferRelease)
         {
             held[heldCount++]=i;
@@ -261,7 +287,8 @@ float4 main(float4 pos : SV_Position) : SV_Target {{
         {
             // Real display PTS retain source holes and never use decode order
             // as a substitute for timestamps.
-            cadence.Accept(pts,expectedIndex);
+            if(packetClock==null)cadence.Accept(pts,expectedIndex);
+
             var slot=slots[i]!;
             var ctx=gpu.Context;
             t=Stopwatch.GetTimestamp();
@@ -301,7 +328,7 @@ float4 main(float4 pos : SV_Position) : SV_Target {{
     {
         if(completed)return;
         if(heldCount!=0)throw new InvalidOperationException("GPU source leases not drained");
-        if(Frames>=limit&&worker!=null&&!worker.IsCompleted)
+        if((Frames>=limit||clipRequested)&&worker!=null&&!worker.IsCompleted)
         {
             // Cut after the requested CFR frame count, not at a compressed packet
             // boundary (could truncate B-frame/AV1 lookahead).
@@ -312,6 +339,7 @@ float4 main(float4 pos : SV_Position) : SV_Target {{
         if(workerError!=null)throw new IOException("GPU input worker failed",workerError);
         fgs_dec_stats(handle,out Stats stats);
         if(stats.DisplayedFrames<(ulong)Frames)throw new InvalidOperationException("NVDEC source counter mismatch");
+        if(packetClock!=null&&!clipRequested)packetClock.Complete();
         Result=stats;completed=true;
     }
     public void Dispose()

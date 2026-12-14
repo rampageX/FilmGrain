@@ -106,6 +106,7 @@ internal static partial class VideoPrototype
                 {
                     SignalOptions.CompileContract();
                     RifeGpuClock.Contract();
+                    RifePacketClock.Contract();
                     RifeSourceCadence.Contract();
                     Stage("color-shader-contract-success-no-gpu");
                 }
@@ -141,7 +142,19 @@ internal static partial class VideoPrototype
         bool batchMode=outputMode=="GpuInputBatch";
         bool hardwareInput=outputMode=="GpuInput"||batchMode,direct=outputMode!="P01";
         Rate src=Rate.Parse(E("AFG_SOURCE_RATE")), dst=Rate.Parse(E("AFG_TARGET_RATE"));
-        if(dst.Value<=src.Value)throw new ArgumentException("Target must exceed normalized source rate.");
+        string clockMode=Environment.GetEnvironmentVariable("AFG_SOURCE_CLOCK")??"cfr";
+        if(clockMode!="cfr"&&clockMode!="pts")throw new ArgumentException("Unknown RIFE source clock: "+clockMode);
+        bool exact=clockMode=="pts";
+        if(!exact&&dst.Value<=src.Value)throw new ArgumentException("Target must exceed normalized source rate.");
+        if(exact&&(!hardwareInput||batchMode))throw new ArgumentException("PTS clock requires the production GpuInput route.");
+        long clipCount=exact?RifeGpuClock.ClipCount(decimal.Parse(duration,CultureInfo.InvariantCulture),(int)dst.Num,(int)dst.Den):long.MaxValue;
+        if(exact&&audio)throw new ArgumentException("Exact-clock video-only worker requires caller-owned audio/timeline mux.");
+        RifePacketClock? packetClock=null;
+        if(exact)
+        {
+            Stage("probe-exact-packet-clock");
+            packetClock=RifePacketClock.Probe(E("AFG_FFPROBE"),input,report);
+        }
         if(hardwareInput&&!System.Text.RegularExpressions.Regex.IsMatch(start,@"^0+(?::00:00)?(?:\.0+)?$"))
             throw new ArgumentException("P03-B1 only supports zero start/CFR; use Direct explicitly for other selections.");
         if(w<2||h<2||w>16384||h>16384||(w&1)!=0||(h&1)!=0)throw new ArgumentException("D3D11 feature-level 11 texture requires even dimensions up to 16384; actual NVDEC/NVENC caps checked separately.");
@@ -158,7 +171,7 @@ internal static partial class VideoPrototype
         int cap=RequireTensorArchitecture(luid);
         if(cap==75&&E("AFG_SOURCE_CODEC")=="av1")throw new NotSupportedException("SM75 has no AV1 NVDEC; direct RIFE requires hardware decode.");
         if(cap==75&&encoderOptions.Name.Equals("AV1",StringComparison.OrdinalIgnoreCase))throw new NotSupportedException("SM75 has no AV1 NVENC.");
-        Console.WriteLine($"{backend} {id}, {w}x{h} via {iw}x{ih}, source CFR {src}, target {dst}, {encoderOptions.Name} NVENC config {encoderConfig}, cut guard {cutGuard}");
+        Console.WriteLine($"{backend} {id}, {w}x{h} via {iw}x{ih}, source {(exact?"PTS":"CFR")} {src}, target {dst}, {encoderOptions.Name} NVENC config {encoderConfig}, cut guard {cutGuard}");
         TensorRtBackend? trt=null;
         try
         {
@@ -190,11 +203,14 @@ internal static partial class VideoPrototype
             // Normalize timestamps to explicit source CFR before interpolation; no screen refresh involvement.
             decArgs.AddRange(new[]{"-vf",$"fps=fps={src}:start_time=0,scale=in_color_matrix=bt709:out_range=full,format=bgra","-fps_mode","passthrough","-c:v","rawvideo","-threads:v","1","-pix_fmt","bgra","-f","rawvideo","pipe:1"});
             // FFmpeg only remuxes compressed video in GPU input mode. No video decoder/filter is opened.
-            var compressedArgs=new[]{"-hide_banner","-loglevel","warning","-xerror","-nostdin","-i",input,"-map","0:v:0","-an","-sn","-dn","-c:v","copy","-avoid_negative_ts","disabled","-f","matroska","-live","1","-cluster_time_limit","100","-write_crc32","0","pipe:1"};
+            var compressedArgs=new List<string>{"-hide_banner","-loglevel","warning","-xerror","-nostdin","-i",input,"-map","0:v:0","-an","-sn","-dn","-c:v","copy","-avoid_negative_ts","disabled","-f","matroska","-live","1","-cluster_time_limit","100","-write_crc32","0","pipe:1"};
+            if(exact){compressedArgs.Insert(compressedArgs.IndexOf("-i"),"-copyts");compressedArgs.Insert(compressedArgs.IndexOf("-c:v"),"-copyinkf");}
             var encArgs=new[]{"-hide_banner","-loglevel","warning","-nostdin","-y","-f","rawvideo","-pixel_format","bgra","-video_size",$"{w}x{h}","-framerate",dst.ToString(),"-i","pipe:0","-map","0:v:0","-an","-vf","scale=out_color_matrix=bt709:out_range=tv,format=yuv420p","-c:v","hevc_nvenc","-gpu","0","-preset","p4","-tune","hq","-rc","constqp","-qp","0","-pix_fmt","yuv420p","-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-fps_mode","passthrough",staged};
             // NVENC uses its own adapter index; single NVIDIA GPU is required by this prototype.
             long decoded=0,k=0,generated=0,original=0,snapped=0,cutCopies=0,tail=0,cuts=0,sourceClockEnd=0,missingTicks=0;
             long sourceBytes=0,pipeBytes=0,readbackBytes=0;
+            long expectedExactFrames=0,exactOrigin=0,exactLast=0,exactLastDuration=0,exactPriorDelta=0;
+            string finalClock="nominal-cfr";
             double gpuMs=0,readMs=0,analysisMs=0,writeMs=0,decodeWaitMs=0,uploadMs=0,inferMs=0,maskMs=0,uploadFieldMs=0,synthSubmitMs=0,legacyFenceMs=0,encoderDrainMs=0,decodeDrainMs=0,decodeWorkerMs=0;
             double directInitMs=0,directAcquireMs=0,directConversionMs=0,directFenceMs=0,directSubmitMs=0,directFinishMs=0,tsMuxSeconds=0;
             long cpuQueueBytes=0,gpuPoolBytes=0;
@@ -219,7 +235,7 @@ internal static partial class VideoPrototype
                     if(direct)directInitMs=Ms(setup);
                     Stage(hardwareInput?"create-nvdec-input":"create-reference-input");
                     long inputInit=Stopwatch.GetTimestamp();
-                    using var gpuInput=hardwareInput?new GpuDecodeSource(gpu,dec.Output,dec.Abort,w,h,sourceDepth,E("AFG_SOURCE_FULL")=="1",E("AFG_SOURCE_CODEC"),src.Num,src.Den,duration,signal,batchMode):null;
+                    using var gpuInput=hardwareInput?new GpuDecodeSource(gpu,dec.Output,dec.Abort,w,h,sourceDepth,E("AFG_SOURCE_FULL")=="1",E("AFG_SOURCE_CODEC"),src.Num,src.Den,duration,signal,batchMode,packetClock):null;
                     if(hardwareInput)inputInitMs=Ms(inputInit);
                     // Keep P01's CPU buffers and texture creation unmodified in reference mode.
                     byte[]? a=direct?null:new byte[checked(w*h*4)],b=direct?null:new byte[checked(w*h*4)];
@@ -294,7 +310,9 @@ internal static partial class VideoPrototype
                         old=ReadImage(a,null);
                         if(old==null)throw new Exception("No decoded frames in selected interval.");
                         decoded=1;
-                        long oldClock=0;
+                        long oldClock=0,oldPts=gpuInput?.PresentationPts??0,oldDuration=gpuInput?.PresentationDuration??0,lastDelta=0;
+                        RifeGpuClock? ptsClock=exact?new RifeGpuClock(oldPts,packetClock!.TbNum,packetClock.TbDen,(int)dst.Num,(int)dst.Den,(int)src.Num,(int)src.Den):null;
+                        exactOrigin=oldPts;bool clipped=false;
                         Stage("first-frame-analyze");
                         Analyze(old);an.AcceptAndCheckCut();
                         Stage("video-loop");
@@ -304,16 +322,20 @@ internal static partial class VideoPrototype
                             Image? newer=ReadImage(b,spare);
                             if(newer==null)break;
                             spare=null;
-                            long newClock=gpuInput?.ClockIndex??decoded;decoded++;
+                            long newClock=gpuInput?.ClockIndex??decoded,newPts=gpuInput?.PresentationPts??0,newDuration=gpuInput?.PresentationDuration??0;decoded++;
                             try
                             {
                                 Analyze(newer);bool cut=an.AcceptAndCheckCut()&&cutGuard;if(cut)cuts++;
                                 decimal left=Boundary(oldClock,src,dst),right=Boundary(newClock,src,dst);bool mask=false;
-                                while(Position(k,src,dst)<right)
+                                var exactLeft=ptsClock?.At(oldPts)??default;
+                                var exactRight=ptsClock?.At(newPts)??default;
+                                if(exact&&exactRight<=exactLeft)throw new IOException("Non-increasing source presentation PTS");
+                                while(exact?k<clipCount&&ptsClock!.OutputAt(k)<exactRight:Position(k,src,dst)<right)
                                 {
-                                    decimal pos=Position(k,src,dst);if(pos<left)throw new InvalidOperationException("Timeline invariant failed.");
-                                    double t=(double)((pos-left)/(right-left));
-                                    if(pos==left){Emit(old,a);original++;}
+                                    double t;bool endpoint;
+                                    if(exact){var pos=ptsClock!.OutputAt(k);t=RifeGpuClock.Fraction(pos,exactLeft,exactRight);endpoint=pos==exactLeft;}
+                                    else{decimal pos=Position(k,src,dst);if(pos<left)throw new InvalidOperationException("Timeline invariant failed.");t=(double)((pos-left)/(right-left));endpoint=pos==left;}
+                                    if(endpoint){Emit(old,a);original++;}
                                     else if(cut){Emit(old,a);cutCopies++;}
                                     else if(t<model.MinTimestep || t>1-model.MinTimestep){if(t<0.5)Emit(old,a);else Emit(newer,b);snapped++;}
                                     else
@@ -330,15 +352,27 @@ internal static partial class VideoPrototype
                                 FinishPair();
                                 if(direct)spare=old;else old.Dispose();
                                 old=newer;newer=null;oldClock=newClock;(a,b)=(b,a);
+                                if(exact){lastDelta=checked(newPts-oldPts);oldPts=newPts;oldDuration=newDuration;}
                             }
                             finally{newer?.Dispose();}
+                            if(exact&&k>=clipCount){gpuInput!.StopAtClip();clipped=true;break;}
                             if(progress.Elapsed.TotalSeconds>=2){Console.WriteLine($"Source {decoded} frames, output {k}, AI {generated}, cuts {cuts}, {k/Math.Max(0.001,watch.Elapsed.TotalSeconds):F1} output fps");Console.Out.Flush();progress.Restart();}
                         }
-                        sourceClockEnd=checked(oldClock+1);
-                        missingTicks=gpuInput?.MissingSourceTicks??0;
-                        if(sourceClockEnd!=decoded+missingTicks)throw new Exception("Source timeline counter mismatch.");
-                        decimal end=Boundary(sourceClockEnd,src,dst);
-                        while(Position(k,src,dst)<end){if(Position(k,src,dst)==Boundary(oldClock,src,dst))original++;else tail++;Emit(old,a);}
+                        if(exact)
+                        {
+                            exactLast=oldPts;exactLastDuration=oldDuration;exactPriorDelta=lastDelta;
+                            expectedExactFrames=clipped?clipCount:Math.Min(clipCount,ptsClock!.EndCount(oldPts,oldDuration,lastDelta));
+                            finalClock=clipped?"clip":oldDuration>0?"packet-duration":lastDelta>0?"previous-display-interval":"nominal-single-frame";
+                            while(k<expectedExactFrames){if(ptsClock!.OutputAt(k)==ptsClock.At(oldPts))original++;else tail++;Emit(old,a);}
+                        }
+                        else
+                        {
+                            sourceClockEnd=checked(oldClock+1);
+                            missingTicks=gpuInput?.MissingSourceTicks??0;
+                            if(sourceClockEnd!=decoded+missingTicks)throw new Exception("Source timeline counter mismatch.");
+                            decimal end=Boundary(sourceClockEnd,src,dst);
+                            while(Position(k,src,dst)<end){if(Position(k,src,dst)==Boundary(oldClock,src,dst))original++;else tail++;Emit(old,a);}
+                        }
                         FinishPair();
                     }
                     finally{spare?.Dispose();old?.Dispose();}
@@ -395,7 +429,7 @@ internal static partial class VideoPrototype
                 }
                 watch.Stop();double elapsed=watch.Elapsed.TotalSeconds;decimal outputSeconds=(decimal)k*dst.Den/dst.Num;
                 if(k!=original+generated+snapped+cutCopies+tail)throw new Exception("Output counter mismatch.");
-                if((decimal)k!=decimal.Ceiling((decimal)sourceClockEnd*src.Den*dst.Num/(src.Num*(decimal)dst.Den)))throw new Exception("Frame count mismatch.");
+                if(exact?k!=expectedExactFrames:(decimal)k!=decimal.Ceiling((decimal)sourceClockEnd*src.Den*dst.Num/(src.Num*(decimal)dst.Den)))throw new Exception("Frame count mismatch.");
                 if(generated==0)Console.WriteLine("WARNING: no AI-generated frames (check cut guard/source/target).");
                 double muxSeconds=0;
                 if(audio)
@@ -409,6 +443,9 @@ internal static partial class VideoPrototype
                 using var currentProcess=Process.GetCurrentProcess();
                 string[] summary={"backend="+s.BackendName,"model="+id,$"resolution={w}x{h}",$"flow={iw}x{ih}","source_rate="+src,"target_rate="+dst,"source_start="+start,"requested_duration="+duration,"output_duration_s="+F(outputSeconds),"source_frames="+decoded,"source_clock_ticks="+sourceClockEnd,"source_missing_ticks="+missingTicks,"output_frames="+k,"ai_frames="+generated,"original_frames="+original,"near_endpoint_copies="+snapped,"cut_copies="+cutCopies,"tail_copies="+tail,"scene_cuts="+cuts,"session_ms="+F(initMs),"video_wall_s="+F(elapsed),"output_fps="+F(k/Math.Max(.001,elapsed)),
                     "output_mode="+outputMode,
+                    "source_clock_mode="+clockMode,"source_timebase="+(exact?packetClock!.TbNum+"/"+packetClock.TbDen:src.Den+"/"+src.Num),
+                    "source_first_pts="+exactOrigin,"source_last_pts="+exactLast,"source_last_duration="+exactLastDuration,"source_last_delta="+exactPriorDelta,
+                    "source_end_policy="+finalClock,"source_exact_expected_frames="+expectedExactFrames,
                     "direct_nv12_fence_count="+directFenceCount,
                     "direct_peak_unsubmitted="+directPeakUnsubmitted,
                     "gpu_input_shared_fence_releases="+inputSharedFenceReleases,

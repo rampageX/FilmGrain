@@ -11,7 +11,8 @@
 #include <algorithm>
 #include <cwctype>
 #include <limits>
-struct Y4m {unsigned w=0,h=0,fnum=0,fden=0,depth=0;std::string aspect="0:0",chroma;bool centered=false;};
+#include "PresentationClock.h"
+struct Y4m {unsigned w=0,h=0,fnum=0,fden=0,depth=0,tbNum=0,tbDen=0;std::string aspect="0:0",chroma;bool centered=false;};
 inline unsigned PositiveU32(const std::wstring& s){
  if(s.empty()||!std::all_of(s.begin(),s.end(),[](wchar_t c){return c>=L'0'&&c<=L'9';}))throw std::runtime_error("Invalid integer");
  auto n=std::stoull(s);if(!n||n>1000000)throw std::runtime_error("Integer outside contract");return unsigned(n);
@@ -33,13 +34,18 @@ inline Y4m ParseY4m(const std::string& line,bool full){
   switch(t[0]){
    case 'W':if(h.w)throw std::runtime_error("Duplicate W");h.w=PositiveU32(v);break;
    case 'H':if(h.h)throw std::runtime_error("Duplicate H");h.h=PositiveU32(v);break;
-   case 'F':{if(h.fnum)throw std::runtime_error("Duplicate F");auto r=ParseRatio(v);h.fnum=r.first;h.fden=r.second;break;}
+   case 'F':{if(h.fnum)throw std::runtime_error("Duplicate F");auto sep=v.find(':');if(sep==std::string::npos)throw std::runtime_error("Invalid Y4M rate");h.fnum=ClockRate(v.substr(0,sep));h.fden=ClockRate(v.substr(sep+1));break;}
    case 'I':if(interlace||v!="p")throw std::runtime_error("Progressive CFR Y4M required");interlace=true;break;
    case 'A':if(hasA)throw std::runtime_error("Duplicate A");hasA=true;if(v!="0:0")ParseRatio(v);h.aspect=v;break;
    case 'C':if(h.depth)throw std::runtime_error("Duplicate C");h.chroma=v;
     if(v=="420jpeg"){h.depth=8;h.centered=true;}else if(v=="420mpeg2"||v=="420"){h.depth=8;h.centered=false;}
     else if(v=="420p10"){h.depth=10;}else if(v=="420p12"){h.depth=12;}else throw std::runtime_error("Unsupported chroma/depth");break;
-   case 'X':if(t.rfind("XCOLORRANGE=",0)==0){if(hasRange||t!=(full?"XCOLORRANGE=FULL":"XCOLORRANGE=LIMITED"))throw std::runtime_error("Range conflict");hasRange=true;}break;
+   case 'X':if(t.rfind("XCOLORRANGE=",0)==0){if(hasRange||t!=(full?"XCOLORRANGE=FULL":"XCOLORRANGE=LIMITED"))throw std::runtime_error("Range conflict");hasRange=true;}
+    else if(t.rfind("XFGS_PTS=",0)==0){
+     if(h.tbNum||t.rfind("XFGS_PTS=1:",0)!=0)throw std::runtime_error("Unsupported exact presentation protocol");
+     auto sep=t.find(':',11);if(sep==std::string::npos)throw std::runtime_error("Missing source timebase");
+     h.tbNum=ClockRate(t.substr(11,sep-11));h.tbDen=ClockRate(t.substr(sep+1));
+    }break;
    default:throw std::runtime_error("Unknown Y4M token");
   }
  }
@@ -63,6 +69,9 @@ inline unsigned QuantizeP12(unsigned x,bool full,bool chroma){
  return unsigned(std::clamp(512+scaled,0,1023));
 }
 inline void ContractSelfTest(){
+ PresentationSelfTest();
+ auto timed=ParseY4m("YUV4MPEG2 W64 H64 F60:1 Ip C420jpeg XFGS_PTS=1:1:15360",false);
+ if(timed.tbNum!=1||timed.tbDen!=15360)throw std::runtime_error("VFR header contract");
  auto h=ParseY4m("YUV4MPEG2 W1920 H1080 F24000:1001 Ip A1:1 C420p12 XCOLORRANGE=FULL",true);
  auto s=MakeSteps(h.fnum,h.fden,60000,1001);
  if(s.first!=2||s.second!=5||OutputHeader(h,60000,1001,true)!="YUV4MPEG2 W1920 H1080 F60000:1001 Ip A1:1 C420p10 XCOLORRANGE=FULL\n")throw std::runtime_error("Y4M contract test");

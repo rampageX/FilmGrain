@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include "DropInContract.h"
+#include "EchoTimedRelay.h"
 struct Handle {
  HANDLE h=nullptr;
  Handle()=default; explicit Handle(HANDLE x):h(x){}
@@ -89,7 +90,7 @@ void selftest(){
  if(nv12.back()!=L"hwdownload,format=nv12,setpts=N")throw std::runtime_error("NV12 decode contract");
  bool rejected=false;try{auto invalid=cpu;bindDecode(invalid,L"cuda",L"nv12",L"P10");}catch(const std::runtime_error&){rejected=true;}
  if(!rejected)throw std::runtime_error("Invalid surface accepted");
- ContractSelfTest();
+ ContractSelfTest();EchoTimingSelfTest();
 }
 int wmain(int argc,wchar_t** argv){try{
  if(argc==2&&std::wstring(argv[1])==L"--self-test"){selftest();EchoMotionSelfTest();std::cerr<<"Producer quote and timeline PASS\n";return 0;}
@@ -98,14 +99,23 @@ int wmain(int argc,wchar_t** argv){try{
  const auto ff=std::filesystem::absolute(argv[1]),input=std::filesystem::absolute(argv[2]);
  const auto core=std::filesystem::absolute(argv[0]).parent_path()/L"EchoDropIn.exe";
  if(!std::filesystem::is_regular_file(ff)||!std::filesystem::is_regular_file(input)||!std::filesystem::is_regular_file(core))throw std::runtime_error("Missing producer dependency or input");
- unsigned sn=PositiveU32(argv[3]),sd=PositiveU32(argv[4]),tn=PositiveU32(argv[5]),td=PositiveU32(argv[6]);MakeSteps(sn,sd,tn,td);
+ unsigned sn=PositiveU32(argv[3]),sd=PositiveU32(argv[4]),tn=PositiveU32(argv[5]),td=PositiveU32(argv[6]);
  std::wstring sig=argv[7],range=argv[8],depth=argv[9],cadence=argv[10];
  if((sig!=L"SDR"&&sig!=L"PQ"&&sig!=L"HLG")||(range!=L"TV"&&range!=L"PC")||(depth!=L"P8"&&depth!=L"P10"&&depth!=L"P12")||(sig!=L"SDR"&&depth==L"P8")||(cadence!=L"indexed"&&cadence!=L"vfr"))throw std::runtime_error("Invalid producer parameters");
+ if(cadence==L"indexed")MakeSteps(sn,sd,tn,td);else if(uint64_t(tn)>240ull*td)throw std::runtime_error("Target rate exceeds 240");
  std::wstring rate=std::to_wstring(sn)+L"/"+std::to_wstring(sd),pix=depth==L"P8"?L"yuv420p":depth==L"P10"?L"yuv420p10le":L"yuv420p12le";
- // Explicit policy: indexed preserves decoded frame order; vfr normalizes elapsed timestamps.
+ // Indexed is the legacy CFR transport. VFR preserves each decoded PTS via a sideband; no fps filter.
  // Source signal/layout admission is the caller's responsibility; no implicit HDR->SDR or HW fallback.
- std::wstring vf=cadence==L"indexed"?L"settb=expr="+std::to_wstring(sd)+L"/"+std::to_wstring(sn)+L",setpts=N":L"setpts=PTS-STARTPTS,fps=fps="+rate+L":round=near:eof_action=pass";
+ std::wstring vf=cadence==L"indexed"?L"settb=expr="+std::to_wstring(sd)+L"/"+std::to_wstring(sn)+L",setpts=N":L"showinfo=checksum=0";
  std::vector<std::wstring> decoder={ff.wstring(),L"-hide_banner",L"-nostdin",L"-v",L"warning",L"-xerror",L"-i",input.wstring(),L"-map",L"0:v:0",L"-an",L"-sn",L"-dn",L"-vf",vf,L"-r",rate,L"-fps_mode",L"cfr",L"-pix_fmt",pix,L"-color_range",range==L"PC"?L"pc":L"tv",L"-strict",L"-1",L"-f",L"yuv4mpegpipe",L"-"};
+ if(cadence==L"vfr"){
+  // Y4M serializes pixels in display order; do not let FFmpeg duplicate
+  // or drop frames. The nominal Y4M rate is only transport metadata.
+  auto at=std::find(decoder.begin(),decoder.end(),L"-r");decoder.erase(at,at+2);
+  *std::find(decoder.begin(),decoder.end(),L"cfr")=L"passthrough";
+  *std::find(decoder.begin(),decoder.end(),L"warning")=L"info";
+  decoder.insert(std::find(decoder.begin(),decoder.end(),L"-i"),{L"-copyts",L"-nostats"});
+ }
  const std::wstring backend=options.positional>=14?argv[13]:L"cpu",surface=options.positional==15?argv[14]:L"";
  bindDecode(decoder,backend,surface,depth);
  std::wcerr<<L"[EchoProducer] decode_requested="<<backend<<L" surface="<<(surface.empty()?L"none":surface)<<L" (hardware selection evidence in FFmpeg log)\n";
@@ -118,7 +128,30 @@ int wmain(int argc,wchar_t** argv){try{
  duplicate(err,GetStdHandle(STD_ERROR_HANDLE));duplicate(out,GetStdHandle(STD_OUTPUT_HANDLE));
  Handle nul(CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr));
  if(nul.h==INVALID_HANDLE_VALUE)throw std::runtime_error("NUL");
- Child dec,gen;gen.start(interp,read.h,out.h,err.h,job.h);dec.start(decoder,nul.h,write.h,err.h,job.h);
+ Child dec,gen;
+ if(cadence==L"vfr"){
+  HANDLE rawR=nullptr,rawW=nullptr,logR=nullptr,logW=nullptr;
+  ok(CreatePipe(&rawR,&rawW,&sa,1<<20),"Exact video pipe");Handle rawRead(rawR),rawWrite(rawW);
+  ok(CreatePipe(&logR,&logW,&sa,1<<16),"Exact metadata pipe");Handle logRead(logR),logWrite(logW);
+  gen.start(interp,read.h,out.h,err.h,job.h);dec.start(decoder,nul.h,rawWrite.h,logWrite.h,job.h);
+  read.reset();rawWrite.reset();logWrite.reset();out.reset();nul.reset();
+  TimingSideband timing;
+  std::thread logThread([&]{timing.drain(logRead.h,job.h);});
+  try{
+   auto frames=RelayTimedY4m(rawRead.h,write.h,timing,range==L"PC");
+   rawRead.reset();write.reset();
+   if(WaitForSingleObject(dec.process.h,INFINITE)!=WAIT_OBJECT_0||dec.code()!=0)
+    throw std::runtime_error("Exact-clock FFmpeg decode failed");
+   logThread.join();timing.finish(frames);
+   if(WaitForSingleObject(gen.process.h,INFINITE)!=WAIT_OBJECT_0||gen.code()!=0)
+    throw std::runtime_error("Exact-clock interpolation failed");
+   std::cerr<<"[EchoProducer] decoder_exit=0 interpolation_exit=0 cadence=vfr frames="<<frames<<"\n";return 0;
+  }catch(...){
+   TerminateJobObject(job.h,1);write.reset();rawRead.reset();
+   if(logThread.joinable())logThread.join();throw;
+  }
+ }
+ gen.start(interp,read.h,out.h,err.h,job.h);dec.start(decoder,nul.h,write.h,err.h,job.h);
  read.reset();write.reset();out.reset();err.reset();nul.reset();
  HANDLE children[]={dec.process.h,gen.process.h};DWORD first=WaitForMultipleObjects(2,children,FALSE,INFINITE);
  if(first!=WAIT_OBJECT_0&&first!=WAIT_OBJECT_0+1)throw std::runtime_error("Producer wait failed");

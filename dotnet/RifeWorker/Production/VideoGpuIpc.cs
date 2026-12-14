@@ -47,11 +47,11 @@ internal static partial class VideoPrototype
             if(newPts<=oldPts)throw new IOException("Non-increasing source GPU timestamp");
             long i=ipc.Inputs-2;
             Analyze(newer);bool cut=analyzer.AcceptAndCheckCut()&&cutGuard;if(cut)cuts++;
-            decimal left=clock.At(oldPts),right=clock.At(newPts);bool mask=false;
+            var left=clock.At(oldPts);var right=clock.At(newPts);bool mask=false;
             while(clock.OutputAt(k)<right)
             {
-                decimal pos=clock.OutputAt(k);if(pos<left)throw new IOException("GPU timeline invariant");
-                double t=(double)((pos-left)/(right-left));
+                var pos=clock.OutputAt(k);
+                double t=RifeGpuClock.Fraction(pos,left,right);
                 if(pos==left){Emit(old,i);original++;}
                 else if(cut){Emit(old,i);cutCopies++;}
                 else if(t<model.MinTimestep||t>1-model.MinTimestep){if(t<0.5)Emit(old,i);else Emit(newer,i+1);snapped++;}
@@ -66,9 +66,9 @@ internal static partial class VideoPrototype
             lastDelta=checked(newPts-oldPts);oldPts=newPts;oldDuration=newDuration;(old,newer)=(newer,old);
             if(timer.Elapsed.TotalSeconds>=2){Console.WriteLine($"GPU IPC source {ipc.Inputs}, output {k}, AI {generated}, cuts {cuts}");Console.Out.Flush();timer.Restart();}
         }
-        decimal end=clock.End(oldPts,oldDuration,lastDelta);
-        while(clock.OutputAt(k)<end){if(clock.OutputAt(k)==clock.At(oldPts))original++;else tail++;Emit(old,ipc.Inputs-1);}
-        if(k!=ipc.Outputs||k!=generated+original+snapped+tail+cutCopies)throw new IOException("GPU IPC frame count mismatch");
+        long end=clock.EndCount(oldPts,oldDuration,lastDelta);
+        while(k<end){if(clock.OutputAt(k)==clock.At(oldPts))original++;else tail++;Emit(old,ipc.Inputs-1);}
+        if(k!=end||k!=ipc.Outputs||k!=generated+original+snapped+tail+cutCopies)throw new IOException("GPU IPC frame count mismatch");
         File.WriteAllLines(Path.Combine(E("AFG_OUTPUT"),"Metrics.txt"),new[]{
             "output_mode=GpuIpc","backend="+session.BackendName,"model="+id,"source_frames="+ipc.Inputs,"output_frames="+k,"ai_frames="+generated,
             "original_frames="+original,"scene_cuts="+cuts,"near_endpoint_copies="+snapped,"cut_copies="+cutCopies,"tail_copies="+tail,

@@ -87,9 +87,10 @@ double mafd(const Bytes& a,const Bytes& b,UINT w,UINT h,UINT depth){
  return 100.0*double(sum)/(double(n)*(1u<<depth));
 }
 double score(double now,double prev){return std::min(now,std::abs(now-prev));}
-bool readFrame(Bytes& b){
+bool readFrame(Bytes& b,bool timed,FrameTiming& time){
  std::string line;if(!ReadY4mLine(stdin,line,true))return false;
- if(line!="FRAME")throw std::runtime_error("Unsupported Y4M frame header (per-frame properties not accepted)");
+ if(timed)time=ParseTimedFrame(line);
+ else if(line!="FRAME")throw std::runtime_error("Unsupported Y4M frame header (per-frame properties not accepted)");
  size_t n=fread(b.data(),1,b.size(),stdin);
  if(n!=b.size())throw std::runtime_error("Partial or failed input frame");return true;
 }
@@ -125,7 +126,9 @@ int wmain(int argc,wchar_t** argv){try{
  std::string header;ReadY4mLine(stdin,header,false);
  auto input=ParseY4m(header,full);UINT w=input.w,h=input.h,depth=input.depth,outDepth=depth==12?10:depth;
  if(enc&&depth<10)throw std::runtime_error("HDR requires P10/P12");
- auto steps=MakeSteps(input.fnum,input.fden,targetNum,targetDen);
+ bool timed=input.tbNum!=0;
+ if(uint64_t(targetNum)>240ull*targetDen)throw std::runtime_error("Target rate exceeds 240");
+ auto steps=timed?std::pair<uint64_t,uint64_t>{1,1}:MakeSteps(input.fnum,input.fden,targetNum,targetDen);
  uint64_t src=steps.first,dst=steps.second;
  auto outputHeader=OutputHeader(input,targetNum,targetDen,full);
  std::cerr<<"ECHO_MOTION grain_aware="<<options.grainAware<<" bidirectional="<<options.bidirectional<<"\n";
@@ -147,30 +150,47 @@ int wmain(int argc,wchar_t** argv){try{
  Bytes prev(bridge.inputSize),next(bridge.inputSize),out(bridge.size),originalOut(bridge.size);
  uint64_t pair=0,j=0,generated=0,guarded=0,original=0,cuts=0;double lastMafd=0;
  auto start=Clock::now();
- if(!readFrame(prev))throw std::runtime_error("Empty stream");
+ FrameTiming oldTime{},newTime{};uint64_t priorDelta=0,tail=0;
+ if(!readFrame(prev,timed,oldTime))throw std::runtime_error("Empty stream");
+ PresentationClock clock(oldTime.pts,timed?input.tbNum:1,timed?input.tbDen:1,targetNum,targetDen);
+ if(timed)std::cerr<<"ECHO_CLOCK source_timebase="<<input.tbNum<<"/"<<input.tbDen<<" first_pts="<<oldTime.pts<<"\n";
  if(fwrite(outputHeader.data(),1,outputHeader.size(),stdout)!=outputHeader.size())throw std::runtime_error("Output Y4M header failed");
  bridge.upload(c,prev,a);flow.Prime(c,a.s,enc,203.f);
- while(readFrame(next)){
+ while(readFrame(next,timed,newTime)){
+  if(timed&&newTime.pts<=oldTime.pts)throw std::runtime_error("Non-increasing source display PTS");
   bridge.upload(c,next,b);double m=mafd(prev,next,w,h,depth),s=score(m,lastMafd);lastMafd=m;
   bool cut=threshold>0&&s>=threshold,motion=false;
   if(cut){++cuts;std::cerr<<"SCENE_CUT pair="<<pair<<" score="<<s<<"\n";}
-  while(j*src<(pair+1)*dst){
-   auto rem=j*src-pair*dst;
-   if(!rem){writeOriginal(prev,originalOut,depth,full,w,h);++original;}
-   else if(cut){writeOriginal(rem*2>=dst?next:prev,originalOut,depth,full,w,h);++guarded;}
+  auto left=timed?clock.at(oldTime.pts):ClockWide(),right=timed?clock.at(newTime.pts):ClockWide();
+  while(timed?clock.output(j)<right:j*src<(pair+1)*dst){
+   uint64_t rem=timed?0:j*src-pair*dst;
+   auto pos=timed?clock.output(j):ClockWide();
+   bool endpoint=timed?pos==left:rem==0;
+   double t=timed?PresentationClock::fraction(pos,left,right):double(rem)/double(dst);
+   if(endpoint){writeOriginal(prev,originalOut,depth,full,w,h);++original;}
+   else if(cut){writeOriginal((timed?t>=0.5:rem*2>=dst)?next:prev,originalOut,depth,full,w,h);++guarded;}
    else{
     if(!motion){flow.Measure(c,b.s,a.s,enc,203.f);if(options.bidirectional){reverse.Prime(c,b.s,enc,203.f);reverse.Measure(c,a.s,b.s,enc,203.f);}motion=true;}
-    if(!synth.Make(c,a.s,b.s,flow.MotionView(),g.u,float(double(rem)/double(dst)),enc,203.f,0.f,0.f,options.bidirectional?reverse.MotionView():nullptr))throw std::runtime_error("Synthesis failed");
+    if(!synth.Make(c,a.s,b.s,flow.MotionView(),g.u,float(t),enc,203.f,0.f,0.f,options.bidirectional?reverse.MotionView():nullptr))throw std::runtime_error("Synthesis failed");
     bridge.download(c,g,out);writeFrame(out);++generated;
    }
    ++j;
   }
   if(!motion)flow.Prime(c,b.s,enc,203.f);
   std::swap(a,b);prev.swap(next);++pair;
+  if(timed){priorDelta=Delta(newTime.pts,oldTime.pts);oldTime=newTime;}
  }
- if(j*src==pair*dst){writeOriginal(prev,originalOut,depth,full,w,h);++j;++original;}
+ if(timed){
+  while(clock.beforeEnd(j,oldTime,priorDelta,input.fnum,input.fden)){
+   writeOriginal(prev,originalOut,depth,full,w,h);
+   if(clock.output(j)==clock.at(oldTime.pts))++original;else ++tail;
+   ++j;
+  }
+  std::cerr<<"ECHO_CLOCK last_pts="<<oldTime.pts<<" last_duration="<<oldTime.duration<<" previous_delta="<<priorDelta<<" tail_frames="<<tail<<"\n";
+  if(j!=generated+guarded+original+tail)throw std::runtime_error("Presentation counter mismatch");
+ }else if(j*src==pair*dst){writeOriginal(prev,originalOut,depth,full,w,h);++j;++original;}
  if(fflush(stdout)!=0)throw std::runtime_error("Output flush");
  ck(d->GetDeviceRemovedReason(),"device removed");
  double elapsed=std::chrono::duration<double>(Clock::now()-start).count();
- std::cerr<<std::fixed<<std::setprecision(6)<<"ECHO_STATS={\"input_frames\":"<<pair+1<<",\"output_frames\":"<<j<<",\"generated_frames\":"<<generated<<",\"guarded_frames\":"<<guarded<<",\"original_frames\":"<<original<<",\"cuts\":"<<cuts<<",\"wall_seconds\":"<<elapsed<<",\"output_fps\":"<<j/elapsed<<"}\n";return 0;
+ std::cerr<<std::fixed<<std::setprecision(6)<<"ECHO_STATS={\"input_frames\":"<<pair+1<<",\"output_frames\":"<<j<<",\"generated_frames\":"<<generated<<",\"guarded_frames\":"<<guarded<<",\"original_frames\":"<<original<<",\"cuts\":"<<cuts<<",\"tail_frames\":"<<tail<<",\"wall_seconds\":"<<elapsed<<",\"output_fps\":"<<j/elapsed<<"}\n";return 0;
  }catch(const std::exception& e){std::cerr<<"ERROR: "<<e.what()<<"\n";return 1;}}

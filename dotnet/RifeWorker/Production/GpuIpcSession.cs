@@ -136,30 +136,3 @@ internal sealed class GpuIpcSession : IDisposable
         pipe.Dispose();
     }
 }
-
-// Output time represented in source-tick * destination-rate units. The
-// unchanged interpolator consumes actual source intervals, not guessed frame
-// indices. CFR is identical to the direct worker; monotonic VFR is normalized.
-internal sealed class RifeGpuClock
-{
-    readonly int tn,td,dn,dd,sn,sd;readonly long origin;
-    internal RifeGpuClock(long origin,int tbNum,int tbDen,int dstNum,int dstDen,int srcNum,int srcDen)
-    {this.origin=origin;tn=tbNum;td=tbDen;dn=dstNum;dd=dstDen;sn=srcNum;sd=srcDen;}
-    internal decimal At(long pts)=>((decimal)pts-origin)*tn*dn;
-    internal decimal OutputAt(long index)=>(decimal)index*dd*td;
-    internal decimal End(long last,long duration,long priorDelta)
-    {
-        if(duration>0)return At(last)+(decimal)duration*tn*dn;
-        if(priorDelta>0)return At(last)+(decimal)priorDelta*tn*dn;
-        if(sn>0&&sd>0)return At(last)+(decimal)sd*dn*td/sn;
-        throw new IOException("Final source duration unavailable");
-    }
-    internal static void Contract()
-    {
-        var c=new RifeGpuClock(125,1,1000,60,1,25,1);
-        if(c.At(165)!=2400||c.OutputAt(2)!=2000||c.End(165,40,40)!=4800)throw new Exception("RIFE exact clock");
-        // Irregular 41/59 ms pair, target clock independent of nominal rate.
-        var v=new RifeGpuClock(-20,1,1000,60,1,0,0);
-        if(v.At(21)!=2460||v.End(80,0,59)!=9540)throw new Exception("RIFE VFR tail clock");
-    }
-}
