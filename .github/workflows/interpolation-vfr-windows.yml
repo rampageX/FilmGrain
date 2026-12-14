@@ -144,7 +144,7 @@ jobs:
           & .\tests\interpolation_vfr\Stage_VfrCandidate.ps1 -BaseArchive $base -EngineDirectory $engine -HostDirectory $hostDir -Destination $dest
           foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
             $env:FGS_VFR_AUDIT_EXE=Join-Path $dest $name
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command '$a=[Reflection.Assembly]::LoadFrom($env:FGS_VFR_AUDIT_EXE);$t=$a.GetType("FilmGrainStudioPreview.VfrCandidateHostCore",$true);if(!$t.GetProperty("Enabled",[Reflection.BindingFlags]"Static,NonPublic").GetValue($null,$null)){throw "Candidate marker inactive"}'
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\interpolation_vfr\Test_VfrCandidateMarker.ps1 -Exe $env:FGS_VFR_AUDIT_EXE
             if($LASTEXITCODE -ne 0){throw 'Candidate marker test failed'}
           }
       - uses: actions/upload-artifact@v4
