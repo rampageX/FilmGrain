@@ -1,6 +1,6 @@
 # RIFE release distribution
 
-v5.4.0 supports representative RTX 4080 / SM89 and T600 / SM75 routes.
+v5.5.0 supports VFR on the qualified RTX 4080 / SM89 and T600 / SM75 routes.
 Other GPU architectures and DirectML remain deferred. Classic and Compact share the same installed worker.
 
 ## Install / update
@@ -8,7 +8,7 @@ Other GPU architectures and DirectML remain deferred. Classic and Compact share 
 In Classic or Compact, select RIFE and open its adjacent advanced settings shortcut. Download / Repair retrieves the locked v1.0.2 portable archive and the appropriate four locked SM75 or SM89 TensorRT entries from NVIDIA using HTTP ranges (not the whole wheel). Local install accepts the original ZIP and TensorRT directory. Verify checks pinned component hashes and the installed manifest. A valid existing installation is retained; confirmed repair stages a new verified runtime and retains the old folder as a backup. Downloads, staging and logs remain local to FGS. Cancel is cooperative, including before the final directory swap. All nine FP16 models are verified; 4.6 remains the default. DirectML remains deferred. The existing console installer remains an offline alternative.
 
 The optional _RifeSetup kit contains only the five FGS worker binaries
-from the exact accepted T8K6 candidate, local installers, provenance and
+from the exact accepted VFR engine artifact 16731606771, local installers, provenance and
 notices. It is not the 182745334-byte upstream portable runtime. Existing
 FGS users who already have the exact verified _RifeWorker need not install
 again. For the offline console alternative, start INSTALL_RIFE.cmd in _RifeSetup
@@ -86,3 +86,9 @@ Build_RifeSetupKit.ps1. Keep the worker lock updated if worker source
 changes; do not silently rebuild and reuse old GPU acceptance.
 
 This is an engineering distribution audit; physical acceptance is scoped to the actual recorded tests.
+
+## v5.5.0 qualification (2026-12-14)
+
+- Engine commit d58330f38e45606f13b4437c9d7bb939a2825537, artifact 16731606771, CI 49244738093; 43 manifest hashes matched. Host 4bc35e88d8501c4a1bd003fda676641f9e73aa9c, CI 49250330900. Native package inventory in job 151499718603 at 2026-12-14T08:31:18.6924878Z matches GCC 16.2.0-7 and CRT/headers/winpthreads 14.0.0.r777.g38da246f8-2; original notices remain applicable.
+- RTX 4080 16/16 PASS, T600 8/8 across second-round SDR and final HDR reports; both UI entries passed. Runtime hashes and report digests recorded in the accepted distribution lock. EchoFG executables and shaders reuse the exact qualified bytes too.
+- Existing v5.4.0 Worker does not match the new pin. Run Verify/Repair from RIFE advanced settings; external upstream model and TensorRT versions remain unchanged. No speed or exhaustive combinations claim.

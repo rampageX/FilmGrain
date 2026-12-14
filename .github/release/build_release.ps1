@@ -785,7 +785,22 @@ try {
     if (-not (Test-Path -LiteralPath $rifeInput -PathType Container)) { throw 'RIFE worker set missing: supply accepted artifact directory or an exact previous _RifeSetup.' }
     & (Join-Path $stageRoot 'dotnet\RifeWorker\Build_RifeSetupKit.ps1') -ArtifactRoot $rifeInput -Destination (Join-Path $stageRoot '_RifeSetup')
     if (-not $?) { throw 'RIFE setup kit validation failed.' }
-    & (Join-Path $stageRoot 'experiments\EchoFG\Build_Runtime.ps1') -DestinationRoot (Join-Path $stageRoot '_EchoFG')
+    # Reuse the exact physical-test EchoFG runtime too. Never silently rebuild
+    # native executables or shaders and attach the old physical acceptance.
+    $echoInput=$env:FGS_ECHO_RUNTIME_DIR
+    if(!$echoInput){$echoInput=Join-Path $RepositoryRoot '_EchoFG'}
+    $engineLock=Get-Content -LiteralPath (Join-Path $stageRoot 'dotnet\RifeWorker\rife-distribution-lock.json') -Raw | ConvertFrom-Json
+    $echoDest=Join-Path $stageRoot '_EchoFG'
+    if(Test-Path -LiteralPath $echoDest){throw 'Unexpected committed EchoFG runtime'}
+    $null=[IO.Directory]::CreateDirectory($echoDest)
+    foreach($p in $engineLock.echoSHA256.PSObject.Properties){
+        $from=Join-Path $echoInput $p.Name
+        if(!(Test-Path -LiteralPath $from -PathType Leaf) -or (Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -ine $p.Value){throw "Accepted EchoFG digest mismatch: $($p.Name)"}
+        $to=Join-Path $echoDest $p.Name
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+        Copy-Item -LiteralPath $from -Destination $to
+        if((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -ine $p.Value){throw "Staged EchoFG digest mismatch: $($p.Name)"}
+    }
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
 

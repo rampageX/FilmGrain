@@ -912,11 +912,10 @@ namespace FilmGrainStudioPreview
     internal static class VfrCandidateHostCore
     {
         internal const string EngineCommit="d58330f38e45606f13b4437c9d7bb939a2825537";
-        internal const string CandidateMarker="FGS_VFR_CANDIDATE.txt";
-        // Only the isolated candidate package contains this marker. Both EXEs
-        // and CLI share it; normal releases never enable the candidate implicitly.
-        static readonly bool PortableCandidate=File.Exists(Path.Combine(Path.GetDirectoryName(typeof(VfrCandidateHostCore).Assembly.Location),CandidateMarker));
-        internal static bool Enabled { get { return PortableCandidate||System.Environment.GetEnvironmentVariable("FGS_VFR_CANDIDATE")=="1"; } }
+        // v5.5.0: the qualified presentation-clock engine is the normal shared
+        // production path. An explicit zero is reserved for historical CI
+        // contracts; no file marker or global user environment setup is needed.
+        internal static bool Enabled { get { return System.Environment.GetEnvironmentVariable("FGS_VFR_CANDIDATE")!="0"; } }
         internal static string SourceNominal(MediaProbeInfo info,bool allowUnknown)
         {
             foreach(string value in new[]{info==null?"":info.NominalFrameRate,info==null?"":info.AvgFrameRate})

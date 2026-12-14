@@ -349,7 +349,7 @@ FGS 的 auto 采用速度优先策略：检测当前设备支持集合后，选�
 
 ## RIFE AI · HDR TensorRT GPU 插帧
 
-Direct NVDEC 和 Special FFmpeg Filtered GPU 图共用生产核心，接入现有 H.264/HEVC/AV1 NVENC 参数、预览及队列。按实际图决定 GPU 驻留；已验收的 HDR 代码域效果允许明确记录的软件滤镜边界。支持已准入的 SDR、PQ/HLG 保留及 HDR→SDR；HDR AUTO 与实际生产判断一致。AV1 颗粒工坊使用参考槽元数据写入器映射实际显示帧，强度一次应用，无额外像素编码；普通 grav1synth 不变。RTX 4080 / SM89 和 T600 / SM75 已完成代表性实机验收；支持 9 个 FP16 模型，默认 4.6。T600 不支持 AV1 硬解/硬编；Direct 保留 CFR 时间轴及 1:1 SAR 保护，任意 VFR 仍待研究。不自动降级插帧或硬件编码。安装见 [安装与工作流](FGS_Usage_and_Setup.md)。
+Direct NVDEC 和 Special FFmpeg Filtered GPU 图共用生产核心，接入现有 H.264/HEVC/AV1 NVENC 参数、预览及队列。按实际图决定 GPU 驻留；已验收的 HDR 代码域效果允许明确记录的软件滤镜边界。支持已准入的 SDR、PQ/HLG 保留及 HDR→SDR；HDR AUTO 与实际生产判断一致。AV1 颗粒工坊使用参考槽元数据写入器映射实际显示帧，强度一次应用，无额外像素编码；普通 grav1synth 不变。RTX 4080 / SM89 和 T600 / SM75 已完成代表性实机验收；支持 9 个 FP16 模型，默认 4.6。T600 不支持 AV1 硬解/硬编；Direct 保留 1:1 SAR 保护。v5.5.0 起使用真实 PTS 支持 VFR，完整包时钟证明为 CFR 时沿用原快速路线。不自动降级插帧或硬件编码。安装见 [安装与工作流](FGS_Usage_and_Setup.md)。
 
 ## NVEncC AI 的 HDR 支持
 
@@ -541,3 +541,7 @@ AV1 NVENC Grain Plate 的高级预览可查看裁剪／缩放、PQ／HLG 保留�
 打开时自动选择适合当前片长的随机帧；底部可输入时间码、随机换帧或跳转到指定位置。窗口会记住上次位置、大小和最大化状态，并在多屏布局变化时避免跑出屏幕。**拖动滑杆**使用 libplacebo／D3D11 GPU 实时重绘，不重新抽取视频；**换帧**仍使用 FFmpeg 解码一次原片，扫描颗粒则同步抽取对应的循环 Grain Plate 帧。ProRes Grain Plate 支持快速循环定位，在 RTX 4080 用户测试中，颗粒抽帧从约 3–4.5 秒降至约 0.28 秒；原片抽帧时间随素材和硬件变化，不能把换帧延迟等同于滑杆渲染延迟。
 
 支持已验证的逐行 **SDR BT.709 PC/TV、BT.601 PAL/NTSC 及常见未标注 SDR**，以及逐行或隔行 **HDR BT.2020 PQ／HLG**。SDR 预览按实际信号转换到 BT.709 TV P10，缺失标签使用有效信号默认解释；预览转换不改变编码输出范围。隔行 HDR 在首次抽帧和换帧时按场序反交错，再上传 10-bit 逐行帧。Windows HDR 显示启用时请求 HDR 交换链，否则在 GPU 上映射为 SDR 显示。保留 HDR 的兼容组合也可预览 FGSIM 和 Digital Grain。Digital Grain 在首次抽帧及换帧时生成固定种子的噪声底图。当前不提供隔行 SDR、ISO 实时模型生成、AV1 不重编码路线或连续视频播放。纯 3D `.cube` LUT 可用，1D／复合 LUT 暂不支持。GPU 窗口用于交互判断颗粒和色调，处理顺序与正式编码存在差异，不能承诺逐像素一致；最终画质以原有编码预览和正式输出为准。原有四档颗粒／LUT 预览保留。明确 BT.601 的 HEVC NVENC GPU Normalized LUT 四档预览与正式编码使用同一源域 LUT 核心，预览显示转换为 BT.709，不改变编码输出标签或范围。只预览 LUT、色彩纠正、HDR 或边框时无需启用颗粒；Grain Plate／AV1 参数颗粒预览需启用对应颗粒。
+
+### VFR 插帧（v5.5.0）
+
+RIFE 和 EchoFG 依据实际显示帧的 PTS 及末帧持续时间生成目标有理数帧率的 CFR 视频，不以平均 FPS 重排源时间轴。保持原音轨相对时间、按最终帧数和 CFR 格点检查输出。AV1、HDR、预览及队列均复用已验收路线；适用范围仍受实际解码、编码、信号与互操作能力限制。高级 GPU 源帧预览不播放生成帧。参见 [VFR 专项验收记录](todo/FGS_EchoFG_RIFE_VFR_TODO.md)。
