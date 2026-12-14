@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.3.5
+v5.4.0
 Supersedes:
-v5.3.4
+v5.3.5
 
 GitHub Release asset:
-FilmGrain_Studio_v5.3.5_Stable.zip
+FilmGrain_Studio_v5.4.0_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.3.5_Source.zip
+FilmGrain_Studio_v5.4.0_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -84,3 +84,5 @@ v5.3.3 accepted V9H2 local source 8aa4de227ce14c7833a93c35ed2815a7a2024dbb; user
 v5.3.4 accepted Workshop drag/drop commit 135293055ded77848d577ebb2652827a9aec6237, Windows CI 49057513544 PASS; artifact 16652705609 GitHub archive SHA256 67dd574d76343543e997945a353efe635199e6fc2508559bba02905d774515b4. User confirmed physical drag/drop and authorized release on 2026-12-13. No analyzer, GPU preview engine, encoding core or dependency change.
 
 v5.3.5 accepted candidate AE0DAB: ae0dab63d242a9b06e3e0b00fb45380ef55a1e1d, Windows CI 49071162682 PASS, artifact 16657662648 GitHub archive SHA256 94b27c74a092bd33c8e5cebe3baa8790a7faf1e7d95ddbeaca3ba26e65e93aa2. User confirmed online installation, missing-runtime prompt and original AV1 preview correction on 2026-12-13 and authorized formal release. RIFE Worker and qualified GPU scope unchanged. Formal Windows rebuild uses accepted production source plus release metadata.
+
+v5.4.0 accepted K6R9 main EXEs: 0704c4f9eafc19772a9f6eeda75bf44727e08f39, Windows CI 49195491009, artifact 16709488563 SHA256 648a4456e87a179fa1fd6dda4c8889b7b3dab50651c3f08ff154549812521787. T8K6 Worker: 9bfcc8ff9bc4f9e7072909c09e6018ab8158f1c0, Windows CI 49193827062, artifact 16709960121 SHA256 8910d68b71ddd29f1383cee730d167a95efe89906ef96bd704e56041fb3bd5c0. User accepted representative SM75 models, SDR/HDR, 4K Lite (32.489 output FPS, 601 frames, no full-resolution host transfers), LUT Filtered (1797 frames, exit 0, zero full-resolution host transfers), Compact resize/scrollbar and authorized publication on 2026-12-14. 4080 model comparisons and nominal-rate regression accepted previously; no claim of every model or full-length long-run qualification. VFR deferred.

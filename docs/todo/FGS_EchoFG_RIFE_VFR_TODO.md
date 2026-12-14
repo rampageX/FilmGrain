@@ -11,4 +11,4 @@
 
 - Do not expand this SM75/multi-model candidate to include arbitrary VFR support. User agreed to defer until T600 acceptance is complete.
 - Future work: test exact presentation timestamps and variable-duration samples; investigate actual-PTS interpolation in EchoFG and RIFE Direct and existing Filtered behavior. Preserve source duration and audio/video timeline. Do not simply loosen rational or PTS validation, force CFR, or silently switch backend/CPU encoding. Keep existing CFR routes unchanged. Use both fractal zoom and ordinary/flash-montage sources for comparative acceptance.
-- T600 remains physically unqualified; user plans to test M8Q2 + K8N4 on 2026-12-14. No merge/release authorization. No private media or logs committed.
+- 2026-12-14: T600 representative Direct SDR/HDR, 4K Lite (32.489 output FPS), and T8K6 Filtered LUT (1797 output frames, exit 0, no full-resolution host transfers) completed; K6R9 scrollbar accepted. AV1 input rejected by actual SM75 hardware capability. Long-film stability not exhaustively tested. User authorized v5.4.0 release and deferred VFR to independent work. No private media or logs committed.

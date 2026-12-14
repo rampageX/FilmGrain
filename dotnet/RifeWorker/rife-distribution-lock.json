@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "acceptedFGSCommit": "1e441ed91d96dca860774d85ecf0eb892cce7bb7",
-  "acceptedCI": 48939963042,
-  "artifactId": 16601769183,
-  "artifactName": "Rife_P04F_Retest_1e441ed91d96dca860774d85ecf0eb892cce7bb7",
-  "artifactSHA256": "cb83eb1470a08f14ae497cf357b5085d2b7a4d158cf4626f58756a812e76a545",
+  "acceptedFGSCommit": "9bfcc8ff9bc4f9e7072909c09e6018ab8158f1c0",
+  "acceptedCI": 49193827062,
+  "artifactId": 16709960121,
+  "artifactName": "FGS_RIFE_BRIDGE_9bfcc8ff9bc4f9e7072909c09e6018ab8158f1c0",
+  "artifactSHA256": "8910d68b71ddd29f1383cee730d167a95efe89906ef96bd704e56041fb3bd5c0",
   "workerSHA256": {
-    "AIVideoFrameGeneration.Capture.dll": "5c010902b2fdfac23a19e4e8c060ae4c106678c4751ab525044b3f5f8b589668",
-    "FGS_RifeGpuBridge.dll": "b5d5c712f74d10695a3f4bb44f75842c631f4444f5be15d541d03b44b277ff3a",
+    "AIVideoFrameGeneration.Capture.dll": "3dfe62f98e7eb77a4c02f24728fbeaea710b001566d40d04ac41aa6e2bcb04a9",
+    "FGS_RifeGpuBridge.dll": "b71d455af0fab80ffcb4c7d3f1d2c1da0b8c58ea866ca9a25079e5980abda7f3",
     "FGS_RifeNvdec.dll": "49aa3fa90d871ab580d4ce7cad2a26cd51f0ab6bedce7e0b8e81b24607466171",
     "FGS_RifeNvenc.dll": "065fcaae57500306a3ff983a234d603148e04132f7e7ad10edc82fc2fd5ddd72",
     "FGS_RifeSupervisor.exe": "8b98135ac938651787e45332e1e4f302df90610c59984bb081b51f3f1cddfe23"
@@ -33,5 +33,27 @@
     "libwinpthread": "14.0.0.r777.g38da246f8-2",
     "crtNoticePackageSHA256": "70e07cad0db01e5f2d8a84a8c30df1704a7e9e470af3eb887d08cdb6648ef8a5",
     "winpthreadsNoticePackageSHA256": "69f8c86b48ef19de90537423be321ce315bb0342213532b448330a48d1408f79"
+  },
+  "candidateManagedWorker": {
+    "commit": "f73a86ed7f18770971dbc0d512bd470f74707f4b",
+    "run": "49077845840",
+    "previousAcceptedSHA256": "5c010902b2fdfac23a19e4e8c060ae4c106678c4751ab525044b3f5f8b589668",
+    "physicalAcceptance": "representative SM75 and SM89 model runs accepted"
+  },
+  "candidateGpuBridge": {
+    "commit": "9bfcc8ff9bc4f9e7072909c09e6018ab8158f1c0",
+    "run": "49193827062",
+    "previousAcceptedSHA256": "b5d5c712f74d10695a3f4bb44f75842c631f4444f5be15d541d03b44b277ff3a",
+    "physicalAcceptance": "SM75 Filtered LUT execution exit 0, 1797 frames, GPU-only",
+    "ciJob": 151334988075,
+    "packageLogTimestamp": "2026-12-14T01:47:17.6073987Z",
+    "toolchainMatchesNativeToolchain": true
+  },
+  "previousAcceptedWorker": {
+    "acceptedFGSCommit": "1e441ed91d96dca860774d85ecf0eb892cce7bb7",
+    "acceptedCI": 48939963042,
+    "artifactId": 16601769183,
+    "artifactName": "Rife_P04F_Retest_1e441ed91d96dca860774d85ecf0eb892cce7bb7",
+    "artifactSHA256": "cb83eb1470a08f14ae497cf357b5085d2b7a4d158cf4626f58756a812e76a545"
   }
 }

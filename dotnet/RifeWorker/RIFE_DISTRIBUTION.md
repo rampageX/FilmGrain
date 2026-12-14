@@ -1,19 +1,19 @@
-# RIFE initial release distribution
+# RIFE release distribution
 
-Initial physical scope: RTX 4080 / SM89. T600 and other GPU architectures
-remain explicitly deferred. Classic and Compact share the same installed worker.
+v5.4.0 supports representative RTX 4080 / SM89 and T600 / SM75 routes.
+Other GPU architectures and DirectML remain deferred. Classic and Compact share the same installed worker.
 
 ## Install / update
 
-In Classic or Compact, select RIFE and open its adjacent advanced settings shortcut. Download / Repair retrieves the locked v1.0.2 portable archive and the four locked SM89 TensorRT entries from NVIDIA using HTTP ranges (not the whole wheel). Local install accepts the original ZIP and TensorRT directory. Verify checks pinned component hashes and the installed manifest. A valid existing installation is retained; confirmed repair stages a new verified runtime and retains the old folder as a backup. Downloads, staging and logs remain local to FGS. Cancel is cooperative, including before the final directory swap. The exact worker and original installation script are unchanged. SM75 / DirectML remain deferred. The existing console installer remains an offline alternative.
+In Classic or Compact, select RIFE and open its adjacent advanced settings shortcut. Download / Repair retrieves the locked v1.0.2 portable archive and the appropriate four locked SM75 or SM89 TensorRT entries from NVIDIA using HTTP ranges (not the whole wheel). Local install accepts the original ZIP and TensorRT directory. Verify checks pinned component hashes and the installed manifest. A valid existing installation is retained; confirmed repair stages a new verified runtime and retains the old folder as a backup. Downloads, staging and logs remain local to FGS. Cancel is cooperative, including before the final directory swap. All nine FP16 models are verified; 4.6 remains the default. DirectML remains deferred. The existing console installer remains an offline alternative.
 
 The optional _RifeSetup kit contains only the five FGS worker binaries
-from the exact second-round candidate, local installers, provenance and
+from the exact accepted T8K6 candidate, local installers, provenance and
 notices. It is not the 182745334-byte upstream portable runtime. Existing
 FGS users who already have the exact verified _RifeWorker need not install
 again. For the offline console alternative, start INSTALL_RIFE.cmd in _RifeSetup
 for a fresh installation (or to verify an existing one). Provide the original AiFrameGenerator v1.0.2
-portable ZIP and the separately obtained locked TensorRT 10.14.1.48 SM89
+portable ZIP and the separately obtained locked TensorRT 10.14.1.48 matching GPU
 directory. Both are verified by SHA256. The offline console alternative does not download files. Both installers
 avoid AppData, driver delivery and silent overwrite. The installed folder is _RifeWorker.
 An existing incompatible installation is not overwritten. Close FGS and
@@ -25,7 +25,13 @@ in this kit. Direct RIFE Workshop uses the FGS in-process reference-slot
 metadata writer and ordinary official FFmpeg trace_headers. Other
 grav1synth routes remain unchanged.
 
-## Provenance and licensing audit (2026-12-12)
+## v5.4.0 qualification and provenance (2026-12-14)
+
+- Exact T8K6 worker set: artifact 16709960121, CI 49193827062; lock records all five hashes. K8N4 managed worker was rebuilt once, GPU bridge alone was rebuilt for executable file identity validation. Other three native binaries remain the exact initial accepted set.
+- New GPU bridge CI job 151334988075 package log 2026-12-14T01:47:17.6073987Z confirms GCC/CRT/headers/winpthreads versions match the audited native toolchain below; same license texts and source references apply.
+- T600 SM75 representative 1080p SDR/HDR, 4K Lite and Filtered LUT execution accepted. AV1 NVDEC/NVENC unavailable on SM75, no fallback. Long-film and exhaustive model/format matrix not claimed; arbitrary VFR deferred. K6R9 UI accepted.
+
+## Original provenance and licensing audit (2026-12-12)
 
 - All five worker hashes in rife-distribution-lock.json independently
   match the exact tested second-round installed manifest and CI artifact
@@ -79,6 +85,4 @@ identical _RifeSetup directory may be used as the input to
 Build_RifeSetupKit.ps1. Keep the worker lock updated if worker source
 changes; do not silently rebuild and reuse old GPU acceptance.
 
-This is an engineering distribution audit, not a new commercial license
-or a claim of physical RTX acceptance. First release remains gated on
-F04 and the user's explicit publication authorization.
+This is an engineering distribution audit; physical acceptance is scoped to the actual recorded tests.

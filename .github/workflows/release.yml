@@ -153,6 +153,7 @@ jobs:
           $sourceSha = $sourceZip + '.sha256'
           $combinedZip = Join-Path $env:GITHUB_WORKSPACE ('FilmGrain_Studio_v' + $version + '_Release_and_Source.zip')
           $combinedSha = $combinedZip + '.sha256'
+          $thirdSource = Join-Path $env:GITHUB_WORKSPACE 'ThirdParty_CorrespondingSource.zip'
 
           & '.\.github\release\build_release.ps1' `
             -RepositoryRoot $env:GITHUB_WORKSPACE `
@@ -169,6 +170,8 @@ jobs:
           foreach ($file in @($sourceZip, $sourceSha)) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Shared release core did not create: $file" }
           }
+          if (-not (Test-Path -LiteralPath $thirdSource -PathType Leaf)) { throw 'Third-party corresponding source asset missing.' }
+          "FGS_THIRD_SOURCE_ZIP=$thirdSource" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Compress-Archive -LiteralPath @($zip, $sourceZip) -DestinationPath $combinedZip -CompressionLevel Optimal -Force
           $combinedHash = (Get-FileHash -LiteralPath $combinedZip -Algorithm SHA256).Hash.ToLowerInvariant()
           [IO.File]::WriteAllText($combinedSha, ($combinedHash + '  ' + [IO.Path]::GetFileName($combinedZip) + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
@@ -205,6 +208,19 @@ jobs:
             if (-not $line.Trim()) { continue }
             if ($line -notmatch '^([a-f0-9]{64})  ([A-Za-z0-9_./-]+)$') { throw 'Invalid analyzer manifest.' }
             $hash = $Matches[1]; $relative = $Matches[2]
+            if($relative -eq 'SVT-AV1-Essential-2a341eb3-source.tar.gz') {
+              Add-Type -AssemblyName System.IO.Compression.FileSystem
+              $archive=[IO.Compression.ZipFile]::OpenRead($env:FGS_THIRD_SOURCE_ZIP)
+              try {
+                $entry=$archive.GetEntry($relative)
+                if(!$entry){throw 'Corresponding source archive missing'}
+                $stream=$entry.Open();$sha=[Security.Cryptography.SHA256]::Create()
+                try{$actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','')}finally{$stream.Dispose();$sha.Dispose()}
+                if($actual -ine $hash){throw 'Corresponding source archive digest mismatch'}
+              }finally{$archive.Dispose()}
+              if(Test-Path -LiteralPath (Join-Path $root $relative)){throw 'Corresponding source leaked into Stable'}
+              continue
+            }
             if ((Get-FileHash -LiteralPath (Join-Path $root $relative) -Algorithm SHA256).Hash -ine $hash) { throw ('Packaged analyzer SHA256 mismatch: ' + $relative) }
           }
           if (-not (Test-Path -LiteralPath (Join-Path $root 'SOURCE_AND_LICENSES.txt'))) { throw 'Analyzer notices missing.' }
@@ -261,7 +277,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$env:FGS_RELEASE_TAG" "$env:FGS_RELEASE_ZIP" --target "$env:GITHUB_SHA" --title "Film Grain Studio $env:FGS_RELEASE_TAG" --notes-file ".github/release/RELEASE_NOTES.md"
+          gh release create "$env:FGS_RELEASE_TAG" "$env:FGS_RELEASE_ZIP" "$env:FGS_THIRD_SOURCE_ZIP" --target "$env:GITHUB_SHA" --title "Film Grain Studio $env:FGS_RELEASE_TAG" --notes-file ".github/release/RELEASE_NOTES.md"
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Stable Release creation failed.' }
           # Temporary combined download: user must confirm before it may be deleted.
           gh release upload "$env:FGS_RELEASE_TAG" "$env:FGS_COMBINED_ZIP"
@@ -274,6 +290,7 @@ jobs:
           path: |
             ${{ steps.build.outputs.zip_name }}
             ${{ steps.build.outputs.combined_zip_name }}
+            ThirdParty_CorrespondingSource.zip
           if-no-files-found: error
 
       - name: Delete accepted test branch after successful release
@@ -480,6 +497,11 @@ jobs:
           } elseif ($version -eq '5.3.5') {
             $ref = 'heads/test/rife-runtime-installer'
             $expected = 'ae0dab63d242a9b06e3e0b00fb45380ef55a1e1d'
+          } elseif ($version -eq '5.4.0') {
+            $ref = 'heads/test/rife-sm75'
+            $expected = '0704c4f9eafc19772a9f6eeda75bf44727e08f39'
+            git merge-base --is-ancestor 0704c4f9eafc19772a9f6eeda75bf44727e08f39 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted SM75 candidate missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

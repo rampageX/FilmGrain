@@ -789,6 +789,34 @@ try {
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
 
+    # Keep verified third-party corresponding source out of the runtime ZIP.
+    # The release workflow publishes this companion asset alongside Stable.
+    $thirdSourcePath=Join-Path $OutputDirectory 'ThirdParty_CorrespondingSource.zip'
+    $thirdStage=Join-Path $env:TEMP ('FGS_ThirdSource_'+[guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($thirdStage)
+    try {
+        $grain=Join-Path $runtimeRoot '_GrainWorkshop'
+        $sourceName='SVT-AV1-Essential-2a341eb3-source.tar.gz'
+        foreach($name in @($sourceName,'build_grain_workshop_analyzers.sh','SOURCE_AND_LICENSES.txt')){
+            Copy-Item -LiteralPath (Join-Path $grain $name) -Destination $thirdStage
+        }
+        Copy-Item -LiteralPath (Join-Path $grain 'licenses') -Destination $thirdStage -Recurse
+        Copy-Item -LiteralPath (Join-Path $grain 'SHA256SUMS.txt') -Destination $thirdStage
+        if(Test-Path -LiteralPath $thirdSourcePath){Remove-Item -LiteralPath $thirdSourcePath -Force}
+        [IO.Compression.ZipFile]::CreateFromDirectory($thirdStage,$thirdSourcePath,[IO.Compression.CompressionLevel]::Optimal,$false)
+        $sourceHash=(Get-FileHash -LiteralPath (Join-Path $grain $sourceName) -Algorithm SHA256).Hash.ToLowerInvariant()
+        $thirdHash=(Get-FileHash -LiteralPath $thirdSourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $notice=Join-Path $grain 'SOURCE_AND_LICENSES.txt'
+        $text=[IO.File]::ReadAllText($notice).Replace('The complete corresponding upstream git archive is included as','The complete corresponding upstream git archive is provided in the companion release asset as')
+        $text += "`r`nCorresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`nUpstream archive SHA256: $sourceHash`r`n"
+        [IO.File]::WriteAllText($notice,$text,$Utf8NoBom)
+        foreach($name in @($sourceName,'build_grain_workshop_analyzers.sh')){Remove-Item -LiteralPath (Join-Path $grain $name) -Force}
+        $manifest=Join-Path $grain 'SHA256SUMS.txt'
+        [IO.File]::WriteAllLines($manifest,[string[]]@([IO.File]::ReadAllLines($manifest) | Where-Object {$_ -notmatch '  SVT-AV1-Essential-2a341eb3-source[.]tar[.]gz$'}),$Utf8NoBom)
+        $script:RuntimeExpectedEntries=@(Get-RuntimeRelativeFiles -Directory $runtimeRoot | Sort-Object)
+        Write-Host ('[FGS] Third-party corresponding source SHA256: '+$thirdHash)
+    } finally {Remove-Item -LiteralPath $thirdStage -Recurse -Force}
+
     if (Test-Path -LiteralPath $zipPath) {
         Remove-Item -LiteralPath $zipPath -Force
     }
