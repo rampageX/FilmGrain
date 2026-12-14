@@ -94,7 +94,7 @@ try {
     if (-not $FrozenPrototype) {
         $productionRoot = [IO.Path]::Combine($root,'Production')
         $productionEvidence = @()
-        foreach ($relative in @('EncoderOptions.cs','SignalOptions.cs','GpuIpcSession.cs','VideoGpuIpc.cs','GpuDecodeSource.cs','GpuNvencOutput.cs','VideoPrototype.cs','native\EncoderConfig.h','native\nvEncodeAPI.h','native\IvfWriter.h','native\NvencBridge.cpp','native\TsWriter.h','native\EncoderConfigTests.cpp','native\RifeGpuBridge.cpp','native\RifeGpuBridgeAbi.h')) {
+        foreach ($relative in @('EncoderOptions.cs','SignalOptions.cs','GpuIpcSession.cs','VideoGpuIpc.cs','GpuDecodeSource.cs','GpuNvencOutput.cs','VideoPrototype.cs','native\EncoderConfig.h','native\nvEncodeAPI.h','native\IvfWriter.h','native\NvencBridge.cpp','native\TsWriter.h','native\EncoderConfigTests.cpp','native\RifeGpuBridge.cpp','native\RifeGpuBridgeAbi.h','native\RifePeerIdentity.h','native\RifePeerIdentityTests.cpp')) {
             $from = ExistingFile ([IO.Path]::Combine($productionRoot,$relative))
             $to = [IO.Path]::Combine($src,$relative)
             [byte[]]$bytes = $latin1.GetBytes($latin1.GetString([IO.File]::ReadAllBytes($from)).Replace("`r`n","`n"))

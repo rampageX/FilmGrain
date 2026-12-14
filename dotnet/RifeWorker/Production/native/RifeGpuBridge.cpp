@@ -3,6 +3,7 @@
 // GPU completion protect both plane pairs. The worker is owned by the existing
 // kill-on-close supervisor. No software pixel transfer is implemented.
 #include "RifeGpuBridgeAbi.h"
+#include "RifePeerIdentity.h"
 #include "nvdec/dynlink_cuda.h"
 #include <windows.h>
 #include <d3d11_1.h>
@@ -231,6 +232,7 @@ class Server {
         if(!pipe.h.p)win("CreateNamedPipe");
         auto exe=(runtime/L"FGS_RifeSupervisor.exe").wstring(),worker=(runtime/L"AIVideoFrameGeneration.Capture.exe").wstring();
         if(!std::filesystem::is_regular_file(exe)||!std::filesystem::is_regular_file(worker))fail("RIFE supervisor/worker missing");
+        RifePeerFileIdentity expectedPeer(worker);
         std::wstring cmd=quote(exe)+L" "+quote(worker)+L" "+quote(runtime.wstring())+L" "+quote(work)+L" "+std::to_wstring(GetCurrentProcessId())+L" -";
         auto environmentBlock=environment(name,work);
         STARTUPINFOW si{};si.cb=sizeof si;PROCESS_INFORMATION pi{};
@@ -240,7 +242,7 @@ class Server {
         ULONG pid=0;if(!GetNamedPipeClientProcessId(pipe.h,&pid)||!pid)win("RIFE pipe client PID");
         Handle peer(OpenProcess(PROCESS_DUP_HANDLE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid));if(!peer.p)win("RIFE peer process");
         std::wstring image(32768,L'\0');DWORD size=DWORD(image.size());if(!QueryFullProcessImageNameW(peer,0,image.data(),&size))win("RIFE peer image");image.resize(size);
-        if(_wcsicmp(std::filesystem::weakly_canonical(image).c_str(),std::filesystem::weakly_canonical(worker).c_str())!=0)fail("Unexpected RIFE pipe peer executable");
+        if(!expectedPeer.same(RifePeerFileIdentity(image)))fail("Unexpected RIFE pipe peer executable (different file identity)");
         std::array<uint64_t,4> handles{};
         for(int i=0;i<4;i++){
             HANDLE target=nullptr;auto& p=i<2?input:output;
