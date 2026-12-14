@@ -172,7 +172,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'FGS_VFR_Integration') -Destination (Join-Path $package 'Candidate') -Recurse
           foreach($file in @('VfrPhysicalOracle.ps1','Run_VfrAcceptance.ps1')){Copy-Item -LiteralPath (Join-Path 'tests\interpolation_vfr' $file) -Destination $tools}
           foreach($file in @('Run_P04F_Case.ps1','RifeP04BAudit.cs')){Copy-Item -LiteralPath (Join-Path 'tests\rife' $file) -Destination $tools}
-          Copy-Item -LiteralPath 'tests\interpolation_vfr\START.cmd' -Destination $package
+          foreach($file in @('START.cmd','START_HDR.cmd')){Copy-Item -LiteralPath (Join-Path 'tests\interpolation_vfr' $file) -Destination $package}
           git archive --format=zip -o (Join-Path $source 'FGS_Host_Source.zip') HEAD
           if($LASTEXITCODE -ne 0){throw 'Full corresponding source archive failed.'}
           Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'VerifiedVfrEngine\EngineSource.zip') -Destination $source

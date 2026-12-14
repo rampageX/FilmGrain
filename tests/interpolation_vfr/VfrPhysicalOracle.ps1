@@ -65,7 +65,29 @@ function CheckTrack($source,$output,[decimal]$sourceVideo,[decimal]$outputVideo,
     if($start -gt $tolerance -or $end -gt $tolerance){throw "A/V or subtitle PTS offset mismatch: first=$start last=$end tolerance=$tolerance seconds"}
     return @{FirstErrorSeconds=$start;LastErrorSeconds=$end;Packets=$source.Count}
 }
+function RequireHdr10Signal($stream,[string]$label){
+    if((Get-Field $stream 'pix_fmt') -ne 'yuv420p10le' -or
+       (Get-Field $stream 'color_transfer') -ne 'smpte2084' -or
+       (Get-Field $stream 'color_primaries') -ne 'bt2020' -or
+       (Get-Field $stream 'color_space') -ne 'bt2020nc' -or
+       (Get-Field $stream 'color_range') -ne 'tv'){throw "$label is not proven limited-range 10-bit BT.2020 PQ."}
+}
+function RequireSdr709Signal($stream,[string]$label){
+    if((Get-Field $stream 'pix_fmt') -ne 'yuv420p' -or
+       (Get-Field $stream 'color_transfer') -ne 'bt709' -or
+       (Get-Field $stream 'color_primaries') -ne 'bt709' -or
+       (Get-Field $stream 'color_space') -ne 'bt709' -or
+       (Get-Field $stream 'color_range') -ne 'tv'){throw "$label is not proven limited-range 8-bit BT.709."}
+}
 function Test-Oracle{
+    $hdr=[pscustomobject]@{pix_fmt='yuv420p10le';color_transfer='smpte2084';color_primaries='bt2020';color_space='bt2020nc';color_range='tv'}
+    RequireHdr10Signal $hdr 'Synthetic valid PQ'
+    $hdr.color_transfer='bt709';$reject=$false;try{RequireHdr10Signal $hdr '10-bit SDR'}catch{$reject=$true}
+    if(!$reject){throw '10-bit SDR passed HDR qualification.'}
+    $sdr=[pscustomobject]@{pix_fmt='yuv420p';color_transfer='bt709';color_primaries='bt709';color_space='bt709';color_range='tv'}
+    RequireSdr709Signal $sdr 'Synthetic valid SDR'
+    $sdr.color_range='pc';$reject=$false;try{RequireSdr709Signal $sdr 'Wrong range'}catch{$reject=$true}
+    if(!$reject){throw 'Wrong SDR range accepted.'}
     $s=[pscustomobject]@{time_base='1/1000';r_frame_rate='60/1'}
     $frames=@([pscustomobject]@{pts=-20;duration=17},[pscustomobject]@{pts=0;duration=17},[pscustomobject]@{pts=21;duration=17},[pscustomobject]@{pts=80;duration=12})
     $c=FrameClock $s $frames '60/1'

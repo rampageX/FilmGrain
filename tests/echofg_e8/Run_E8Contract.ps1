@@ -114,6 +114,15 @@ public static class E8Contract
             try{
                 Environment.SetEnvironmentVariable("FGS_VFR_CANDIDATE","1");
                 Need((bool)Call("EchoBackendCore","RequiresExactTransportTimeline",normalized),"candidate EchoFG must bind ordinary SDR pipe timeline, even when not MPEG-TS");
+                var hdrCandidate=Media("smpte2084","yuv420p10le");
+                Need((bool)Call("EchoBackendCore","RequiresTimedSdrTransport",hdrCandidate,normalized),"candidate HDR conversion uses original timed decoder, not workfile");
+                Need(!(bool)Call("EchoBackendCore","RequiresTimedSdrTransport",Media("bt709","yuv420p"),normalized),"SDR does not use HDR transport");
+                var hdrStage=Stage(source,ff,false,"");
+                var hdrConsumer=new List<string>{"-f","yuv4mpegpipe","-i","pipe:0","-i",source,"-filter_complex","[0:v:0]null[vout]","-map","[vout]","-map","1:a?","-c:v","h264_nvenc","out.mkv"};
+                Call("EchoBackendCore","AttachTimedSdrTransport",hdrStage,@"C:\Tool\ffprobe.exe",source,hdrCandidate,hdrConsumer,"hable","");
+                Need(Tokens((string)Get(hdrStage,"PipeProducerArguments")).Contains("hdr_sdr_pipe=1")&&Get(hdrStage,"BeforeRunPreparation")!=null,"HDR H264/HEVC uses same timed SDR producer contract as AV1");
+                var hdrAligned=(List<string>)Call("SharedHdrPreprocessCore","BuildPipeTimeline",hdrConsumer,source,0.0,0.267);
+                Need(hdrAligned.Contains("-copyts")&&hdrAligned.Contains("bt709")&&hdrAligned[hdrAligned.IndexOf("-filter_complex")+1].Contains("setpts=PTS+round(0.267/TB)"),"HDR pipe original audio/video delay and SDR output tags");
                 Need(!(bool)Call("EchoBackendCore","RequiresExactTransportTimeline",new Dictionary<string,string>()),"ordinary non-Echo route unchanged");
                 var direct=new List<string>{"-f","yuv4mpegpipe","-i","pipe:0","-i",source,"-filter_complex","[0:v:0]settb=expr=1/60,setpts=N,fps=60/1[vout]","-map","[vout]","-map","1:a?","-r","60/1","-fps_mode:v","cfr","out.mkv"};
                 var aligned=(List<string>)Call("SharedPipeTimelineCore","Build",direct,source,0.0,0.267,false);

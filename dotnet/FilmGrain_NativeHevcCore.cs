@@ -1047,7 +1047,10 @@ namespace FilmGrainStudioPreview
                 bool mergedFields = SharedHdrPreprocessCore.CanMergeFieldEncode(fieldWorkfile,interpolate,grainEnabled,filmBorder!=null);
                 bool mergedHdr = mergedFields || SharedHdrPreprocessCore.CanMergeEncode(hdrToSdr,interpolate,info.IsInterlaced);
                 bool mergedFrucHdr=hdrToSdr&&fruc&&!info.IsInterlaced;
-                bool needsHdrWorkfile = hdrToSdr && !mergedHdr && !mergedFrucHdr ;
+                // Candidate EchoFG must see the original presentation clock,
+                // not a tone-mapped Matroska workfile rounded to a new timebase.
+                bool streamEchoSdr = hdrToSdr && svp && EchoBackendCore.RequiresTimedSdrTransport(info,state);
+                bool needsHdrWorkfile = hdrToSdr && !mergedHdr && !mergedFrucHdr && !streamEchoSdr;
 
                 bool needsFieldWorkfile = separateDeint ;
 
@@ -1127,7 +1130,8 @@ namespace FilmGrainStudioPreview
                         if (s4GpuBorder) mainStage.StageText += (fgb02 ? " / FGB-02 interpolation then " : " / ") + (expand?"S4 Expand Canvas Vulkan-overlay-CUDA":"S4 Vulkan-libplacebo-CUDA GPU film border") + (r17S4SourceDecode && HardwareDecodeCore.ProducerBackend(input,state).Length>0?" / source hardware decode -> software frames":" / software decode");
 
                         if (svp) SharedSvpCore.AttachProducer(mainStage, vspipe, vpy, svpPlugins, encodeInput, state, fps);
-                        if (svp && hdrToSdr) SharedHdrPreprocessCore.AttachPipeTimeline(mainStage,ffprobe,encodeInput,info,hevcArgs,input);
+                        if(streamEchoSdr)EchoBackendCore.AttachTimedSdrTransport(mainStage,ffprobe,input,info,hevcArgs,tonemap,toneSettings);
+                        else if (svp && hdrToSdr) SharedHdrPreprocessCore.AttachPipeTimeline(mainStage,ffprobe,encodeInput,info,hevcArgs,input);
                         else if (preserveSvpTransportTimeline || NvencInterpolationCore.Enabled(state) || (svp && (expandTemporal || EchoBackendCore.RequiresExactTransportTimeline(state)))) SharedPipeTimelineCore.AttachTransportSource(mainStage,ffprobe,encodeInput,info,hevcArgs);
 
                         if((fieldWorkfile && !mergedFields) || separateDeint || hdrOffSdr)SharedHdrPreprocessCore.AttachFieldTimeline(mainStage,ffprobe,encodeInput,info,hdrToSdr,!hdrOffSdr);

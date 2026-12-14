@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$SelfTest,[string]$ExistingFGS,[string]$Fractal60,[string]$Fractal30)
+param([switch]$SelfTest,[switch]$HdrOnly,[string]$ExistingFGS,[string]$Fractal60,[string]$Fractal30)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version 2.0
 . (Join-Path $PSScriptRoot 'VfrPhysicalOracle.ps1')
@@ -73,7 +73,7 @@ function RunTool([string]$exe,[string[]]$arguments,[string]$file){
 function ProbeVideo([string]$path,[string]$dest,[string]$target){
     $null=[IO.Directory]::CreateDirectory($dest)
     $json=Join-Path $dest 'Video.json'
-    RunTool $probe @('-v','error','-select_streams','v:0','-show_streams','-show_frames','-show_entries','stream=index,codec_name,time_base,r_frame_rate,avg_frame_rate,color_transfer,width,height:frame=pts,duration,pkt_duration','-of','json',$path) $json
+    RunTool $probe @('-v','error','-select_streams','v:0','-show_streams','-show_frames','-show_entries','stream=index,codec_name,time_base,r_frame_rate,avg_frame_rate,color_transfer,color_space,color_primaries,color_range,pix_fmt,width,height:frame=pts,duration,pkt_duration','-of','json',$path) $json
     $p=Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
     $streams=@($p.streams | ForEach-Object {$_});$frames=@($p.frames | ForEach-Object {$_})
     if($streams.Count -ne 1){throw 'Video stream not unique.'}
@@ -108,11 +108,28 @@ function Fixture([string]$file,[string]$kind){
     $graph=if($kind -eq 'CFR'){'null'}else{"select='not(eq(mod(n,7),2)+eq(mod(n,11),4))',drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='between(t,2,2.08)+between(t,4,4.08)'"}
     $args=@('-hide_banner','-nostdin','-v','error','-n','-f','lavfi','-i','sine=frequency=1000:sample_rate=48000:duration=8','-itsoffset','0.25','-f','lavfi','-i','testsrc2=size=960x540:rate=30:duration=7.5','-map','1:v:0','-map','0:a:0','-vf',$graph,'-fps_mode:v','passthrough','-c:a','pcm_s16le')
     if($kind -eq 'HDR'){
-        $args+=@('-c:v','libx265','-preset','ultrafast','-pix_fmt','yuv420p10le','-color_range','tv','-colorspace','bt2020nc','-color_primaries','bt2020','-color_trc','smpte2084','-x265-params','pools=1:frame-threads=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400')
+        # Convert the synthetic BT.709 signal to real PQ samples and declare
+        # both frame properties and explicit x265 VUI. Output flags alone
+        # did not survive the user's FFmpeg build in round two.
+        $graph+=',zscale=pin=bt709:tin=bt709:min=bt709:rin=limited:p=bt2020:t=smpte2084:m=bt2020nc:r=limited:npl=100,format=yuv420p10le,setparams=range=tv:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc'
+        $args[$args.IndexOf('-vf')+1]=$graph
+        $args+=@('-c:v','libx265','-preset','ultrafast','-pix_fmt','yuv420p10le','-color_range','tv','-colorspace','bt2020nc','-color_primaries','bt2020','-color_trc','smpte2084','-x265-params','pools=1:frame-threads=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:range=limited:hdr10=1:repeat-headers=1:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400')
     }elseif($kind -eq 'AV1'){
         $args+=@('-c:v','av1_nvenc','-preset','p4','-pix_fmt','yuv420p','-color_range','tv','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709')
     }else{$args+=@('-c:v','libx264','-preset','ultrafast','-bf','2','-g','60','-pix_fmt','yuv420p','-color_range','tv','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709')}
     $args+=$file;RunTool $stable $args ($file+'.build.txt')
+    if($kind -eq 'HDR'){
+        $evidence=Join-Path $report 'HdrFixtureSignal.json'
+        RunTool $probe @('-v','error','-select_streams','v:0','-show_streams','-show_entries','stream=codec_name,pix_fmt,color_range,color_space,color_transfer,color_primaries','-of','json',$file) $evidence
+        $decoded=Get-Content -LiteralPath $evidence -Raw | ConvertFrom-Json
+        $streams=@($decoded.streams | ForEach-Object {$_})
+        if($streams.Count -ne 1){throw 'HDR fixture stream missing.'}
+        RequireHdr10Signal $streams[0] 'HDR fixture'
+        $side=Join-Path $report 'HdrFixtureMetadata.json'
+        RunTool $probe @('-v','error','-select_streams','v:0','-read_intervals','%+#32','-show_frames','-show_entries','frame=pts:frame_side_data=side_data_type','-of','json',$file) $side
+        $metadata=Get-Content -LiteralPath $side -Raw
+        if($metadata -notmatch 'Mastering display metadata' -or $metadata -notmatch 'Content light level metadata'){throw 'HDR fixture missing static HDR10 metadata; no HDR case executed.'}
+    }
     return (NeedFile $file)
 }
 function Case([string]$id,[string]$engine,[string]$codec,[string[]]$inputs,[string]$rate,[hashtable]$extra=@{},[string]$depends='', [switch]$Preview,[switch]$Queue,[switch]$Visual,[string]$expectClock=''){
@@ -127,7 +144,7 @@ $work=Join-Path $root ('Run-'+[guid]::NewGuid().ToString('N').Substring(0,10))
 $report=Join-Path $work 'Report';$tmp=Join-Path $work 'Temp'
 $null=[IO.Directory]::CreateDirectory($report);$null=[IO.Directory]::CreateDirectory($tmp)
 $rows=[System.Collections.Generic.List[object]]::new();$byId=@{};$proofCache=@{}
-$summary=[ordered]@{Status='INCOMPLETE_OR_FAIL';GPU='';Host='';Tools=@{};Sources=@{};Cases=@();UI=@{};Error=''}
+$summary=[ordered]@{Status='INCOMPLETE_OR_FAIL';Scope=$(if($HdrOnly){'HDR_ONLY'}else{'FULL'});GPU='';Host='';Tools=@{};Sources=@{};Cases=@();UI=@{};Error=''}
 function SourceProof([string]$path,[string]$rate){
     $key=$path+'|'+$rate
     if(!$proofCache.ContainsKey($key)){
@@ -145,6 +162,10 @@ function RunCase($case){
     $dest=Join-Path $report $case.Id;$null=[IO.Directory]::CreateDirectory($dest)
     $dir=Join-Path (Join-Path $work 'Cases') $case.Id
     try{
+        if($case.Id -in @('V07-ECHO-HDR-SDR','V08-RIFE-HDR')){
+            $originalHdr=SourceProof $case.Inputs[0] $case.Rate
+            RequireHdr10Signal $originalHdr.Video 'Decoded HDR source'
+        }
         $exe=Join-Path $app $(if($case.Queue){'FilmGrain_Studio_Compact.exe'}else{'FilmGrain_Studio.exe'})
         $data=[ordered]@{Exe=$exe;AppRoot=$app;Dir=$dir;SessionTemp=$tmp;Inputs=@($case.Inputs);Stable=$stable;Special=$special;Worker=$worker;TensorRT=(Join-Path $worker 'TensorRT');Grav=$grav;Mode=$case.Codec;Settings=$case.Settings;Table='';Reject='';CancelMs=$(if($case.Queue){1500}else{0});Queue=$case.Queue}
         $json=Join-Path $dest 'Case.json';WriteJson $json $data
@@ -185,7 +206,11 @@ function RunCase($case){
                 if($dst.Clock.Duration -gt (5.5+[decimal]$rate.D/$rate.N)){throw 'Preview video unexpectedly exceeds requested span.'}
             }
             $verified.Add(@{Path=$out;SHA256=(Hash $out);Frames=$dst.Clock.Count;Expected=$expected;Duration=$dst.Clock.Duration;MaxGridErrorMs=$grid;TrackEvidence=$trackProof;ColorTransfer=(Get-Field $dst.Video 'color_transfer')})
-            if($case.Settings.ContainsKey('FG_HDR_POLICY') -and $case.Settings.FG_HDR_POLICY -eq 'SDR' -and (Get-Field $dst.Video 'color_transfer') -ne 'bt709'){throw 'HDR-to-SDR output transfer is not BT.709.'}
+            if($case.Id -eq 'V07-ECHO-HDR-SDR'){
+                if($task -notmatch 'HDR-to-SDR -> exact timed Y4M' -or $task -notmatch 'EchoFG HDR SDR transport timeline'){throw 'Missing actual HDR-to-SDR timed production route proof.'}
+                RequireSdr709Signal $dst.Video 'EchoFG converted output'
+            }
+            if($case.Id -eq 'V08-RIFE-HDR'){RequireHdr10Signal $dst.Video 'RIFE preserved output'}
         }
         $row.Outputs=$verified.ToArray()
         if($case.Visual){
@@ -259,12 +284,18 @@ try{
     Copy-Item -LiteralPath (Join-Path $worker 'InstalledSHA256.txt') -Destination $report
     $conf=@(('FFMPEG_DIR='+[IO.Path]::GetDirectoryName($stable)),'FRUC_FFMPEG_SAME_AS_MAIN=false',('FRUC_FFMPEG_PATH='+$special),('GRAV1SYNTH='+$grav),'HDR_POLICY=AUTO','TEMP_MODE=CUSTOM',('TEMP_CUSTOM_DIR='+$tmp),'OUTPUT_MODE=CUSTOM',('OUTPUT_CUSTOM_DIR='+(Join-Path $work 'UIOutput')),'SETUP_VERSION=2')
     [IO.File]::WriteAllLines((Join-Path $app 'FilmGrain_Config.ini'),[string[]]$conf,[Text.UTF8Encoding]::new($false))
+    $fixtureDir=Join-Path $work 'Fixtures';$null=[IO.Directory]::CreateDirectory($fixtureDir)
+    $hdr=Fixture (Join-Path $fixtureDir 'PQ VFR.mkv') 'HDR'
+    if($HdrOnly){
+        $plan=@(
+            (Case 'V07-ECHO-HDR-SDR' 'ECHOFG' 'H264' @($hdr) '60/1' @{FG_HDR_POLICY='SDR'} -Visual)
+            (Case 'V08-RIFE-HDR' 'RIFE' 'HEVC' @($hdr) '60/1' @{FG_HDR_POLICY='PRESERVE'} -expectClock pts -Visual)
+        )
+    }else{
     $fr60=AskFile 'Original Fractal Zoomer 60 FPS VFR recording' $Fractal60
     $fr30=if($rtx){AskFile 'Original Fractal Zoomer 30 FPS recording' $Fractal30}else{''}
-    $fixtureDir=Join-Path $work 'Fixtures';$null=[IO.Directory]::CreateDirectory($fixtureDir)
     $irregular=Fixture (Join-Path $fixtureDir 'VFR & ( ) ^ % ! offset.mkv') 'VFR'
     $cfr=Fixture (Join-Path $fixtureDir 'CFR offset.mkv') 'CFR'
-    $hdr=Fixture (Join-Path $fixtureDir 'PQ VFR.mkv') 'HDR'
     $plan=@(
         (Case 'V01-RIFE-VFR' 'RIFE' 'HEVC' @($irregular) '60/1' -expectClock pts)
         (Case 'V02-ECHO-VFR' 'ECHOFG' 'HEVC' @($irregular) '60/1')
@@ -273,7 +304,7 @@ try{
         (Case 'V05-RIFE-CFR' 'RIFE' 'HEVC' @($cfr) '60/1' -depends 'V01-RIFE-VFR' -expectClock cfr)
         (Case 'V06-RIFE-FILTERED' 'RIFE' 'HEVC' @($irregular) '60000/1001' @{FG_RESIZE_MODE='720';FG_RESIZE_ALGORITHM='LANCZOS'} -depends 'V01-RIFE-VFR')
         (Case 'V07-ECHO-HDR-SDR' 'ECHOFG' 'H264' @($hdr) '60/1' @{FG_HDR_POLICY='SDR'} -depends 'V02-ECHO-VFR' -Visual)
-        (Case 'V08-RIFE-HDR' 'RIFE' 'HEVC' @($hdr) '60/1' -depends 'V01-RIFE-VFR' -expectClock pts -Visual)
+        (Case 'V08-RIFE-HDR' 'RIFE' 'HEVC' @($hdr) '60/1' @{FG_HDR_POLICY='PRESERVE'} -depends 'V01-RIFE-VFR' -expectClock pts -Visual)
     )
     if($rtx){
         $av1=Fixture (Join-Path $fixtureDir 'AV1 VFR.mkv') 'AV1'
@@ -288,10 +319,11 @@ try{
             (Case 'V16-ECHO-QUEUE' 'ECHOFG' 'HEVC' @($irregular,$cfr) '60/1' -depends 'V02-ECHO-VFR' -Queue)
         )
     }
+    }
     WriteJson (Join-Path $report 'Matrix.json') $plan
     foreach($case in $plan){RunCase $case}
     foreach($entry in $summary.Sources.Values){if((Hash $entry.Path) -ne $entry.SHA256){throw "Source changed: $($entry.Path)"}}
-    foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+    if(!$HdrOnly){foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
         $exe=Join-Path $app $name
         $launch=[Diagnostics.ProcessStartInfo]::new($exe,('--interpolation=rife "'+$fr60+'"'))
         $launch.WorkingDirectory=$app;$launch.UseShellExecute=$false
@@ -299,8 +331,8 @@ try{
         $proc=[Diagnostics.Process]::Start($launch);$proc.WaitForExit();$proc.Dispose()
         $answer=(Read-Host 'UI OK? Y/N (Enter = not reviewed)').Trim().ToUpperInvariant()
         $summary.UI[$name]=if($answer -eq 'Y'){'PASS'}elseif($answer -eq 'N'){'FAIL'}else{'NOT_RUN'}
-    }
-    if(@($rows | Where-Object {$_.Status -ne 'PASS'}).Count -eq 0 -and @($summary.UI.Values | Where-Object {$_ -ne 'PASS'}).Count -eq 0){$summary.Status='REVIEWED_CASES_PASS'}
+    }}
+    if($rows.Count -eq $plan.Count -and @($rows | Where-Object {$_.Status -ne 'PASS'}).Count -eq 0 -and @($summary.UI.Values | Where-Object {$_ -ne 'PASS'}).Count -eq 0){$summary.Status='REVIEWED_CASES_PASS'}
 }catch{$summary.Error=$_.ToString();Write-Host $summary.Error -ForegroundColor Red}
 finally{
     $summary.Cases=$rows.ToArray();WriteJson (Join-Path $report 'Summary.json') $summary

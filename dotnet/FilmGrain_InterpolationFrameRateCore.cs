@@ -1230,6 +1230,24 @@ namespace FilmGrainStudioPreview
         }
         internal static bool RequiresExactTransportTimeline(IDictionary<string,string> state)
         {return VfrCandidateHostCore.Enabled&&Enabled(state);}
+        internal static bool RequiresTimedSdrTransport(MediaProbeInfo info,IDictionary<string,string> state)
+        {return info!=null&&info.IsHdr&&!info.IsInterlaced&&RequiresExactTransportTimeline(state);}
+        // Reuse the existing R08b producer graph; unlike the AV1 IVF route,
+        // the HEVC/H264 consumer also owns original audio/subtitle muxing.
+        internal static void AttachTimedSdrTransport(BridgeExecutionStage stage,string probe,string source,MediaProbeInfo info,IList<string> original,string tonemap,string settings)
+        {
+            Require(stage.BeforeRunPreparation==null,"unexpected pre-existing HDR transport preparation");
+            var frozen=new List<string>(original);
+            stage.PipeProducerArguments="--requests 1 --arg hdr_sdr_pipe=1 "+stage.PipeProducerArguments;
+            SharedHdrPreprocessCore.AttachSdrPipeInput(stage,source,info,tonemap,true,settings:settings);
+            var upstream=stage.BeforeRunPreparation;
+            stage.BeforeRunPreparation=delegate {
+                string notice=upstream();
+                var timeline=VfrCandidateHostCore.ProbePipeTimeline(stage,probe,source);
+                stage.DirectArguments=SharedFrucCore.JoinArguments(SharedHdrPreprocessCore.BuildPipeTimeline(frozen,source,timeline.CommonOrigin,timeline.VideoDelay));
+                return notice+"\n[EchoFG HDR SDR transport timeline] original video delay="+timeline.VideoDelay.ToString("0.#########",CultureInfo.InvariantCulture)+"; original audio/subtitles; no HDR workfile";
+            };
+        }
         internal static string DependencyReason(string root)
         {
             string dir=Path.Combine(root,"_EchoFG");
