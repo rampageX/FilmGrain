@@ -126,6 +126,9 @@ namespace FilmGrainStudioPreview
         public string PipeProducerArguments { get; set; }
         internal string PipeInputArguments { get; set; }
         internal List<string> PipeClockEvidence { get; set; }
+        internal double? PipeDisplayedOrigin { get; set; }
+        internal Func<double> ExactRemuxDisplayedOrigin { get; set; }
+        internal bool SharedEncodedRemuxTimeline { get; set; }
         internal IList<string> OriginalArguments { get; set; }
         internal bool OrdinaryTimelineBound { get; set; }
         public string ToolPath { get; set; }

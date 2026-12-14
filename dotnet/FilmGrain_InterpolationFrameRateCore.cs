@@ -745,12 +745,14 @@ namespace FilmGrainStudioPreview
         internal static void AttachExactRemuxTimeline(BridgeExecutionStage stage,string ffprobe,
             string video,string original,IList<string> originalArguments,string label,Func<double> displayedOrigin)
         {
+            stage.SharedEncodedRemuxTimeline=true;
             // Encoded workfiles may rebase timestamps. Probe the actual video immediately before mux.
             stage.BeforeRunPreparation = delegate
             {
                 FrucTimeline source = ProbeTimeline(ffprobe, original);
                 FrucTimeline coded = ProbeTimeline(ffprobe, video);
-                if(displayedOrigin!=null)source=VfrCandidateHostCore.WithDisplayedOrigin(source,displayedOrigin());
+                var exactOrigin=displayedOrigin??stage.ExactRemuxDisplayedOrigin;
+                if(exactOrigin!=null)source=VfrCandidateHostCore.WithDisplayedOrigin(source,exactOrigin());
                 List<string> args = new List<string>(originalArguments);
                 int first = args.IndexOf("-i"), second = -1;
                 for (int i = first + 2; i < args.Count; i++) if (args[i] == "-i") { second = i; break; }
@@ -995,6 +997,33 @@ namespace FilmGrainStudioPreview
             return new SharedFrucCore.FrucTimeline{VideoOrigin=video,CommonOrigin=common,AudioOrigins=original.AudioOrigins,
                 HasSubtitles=original.HasSubtitles,VideoOriginFromFrame=true};
         }
+        // A direct Y4M consumer must establish its audio shift before the producer starts.
+        // Inspect a bounded decoded prefix, then compare its first display PTS to the
+        // actual producer evidence before publishing the result. Never use stream start_time as a substitute.
+        internal static SharedFrucCore.FrucTimeline ProbePipeTimeline(BridgeExecutionStage stage,string probe,string source)
+        {
+            var original=SharedFrucCore.ProbeTimeline(probe,source);
+            if(stage.PipeClockEvidence==null)return original;
+            string output,reason;
+            if(!SharedFrucCore.Run(probe,"-v error -select_streams v:0 -read_intervals \"%+#64\" -show_frames -show_streams -show_entries frame=pts:stream=time_base -of compact=p=1:nk=0 "+SharedFrucCore.Quote(source),30000,out output,out reason))
+                throw new InvalidDataException("EchoFG first displayed PTS probe failed: "+reason);
+            long? first=null;int[] tb=null;
+            foreach(string line in output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))
+            {
+                var fields=line.Split('|');
+                if(fields[0]=="frame"&&!first.HasValue)
+                {
+                    long pts;string value=null;
+                    foreach(string field in fields)if(field.StartsWith("pts=",StringComparison.Ordinal))value=field.Substring(4);
+                    if(!long.TryParse(value,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out pts))throw new InvalidDataException("EchoFG first decoded frame has no original PTS.");
+                    first=pts;
+                }
+                if(fields[0]=="stream")foreach(string field in fields)if(field.StartsWith("time_base=",StringComparison.Ordinal))tb=Rational(field.Substring(10),false);
+            }
+            if(!first.HasValue||tb==null)throw new InvalidDataException("EchoFG first display clock could not be established.");
+            double origin=(double)first.Value*tb[0]/tb[1];stage.PipeDisplayedOrigin=origin;
+            return WithDisplayedOrigin(original,origin);
+        }
         // Compressed output PTS only. Decode-order packets can be reordered;
         // validate sorted presentation order without decoding any pictures.
         internal static void ValidateOutputGrid(IList<long> pts,int tbNum,int tbDen,long frames,long targetNum,long targetDen)
@@ -1074,6 +1103,13 @@ namespace FilmGrainStudioPreview
             return "["+label+" exact final clock] video_packets="+pts.Count+" target="+target.Rational+" timebase="+tb[0]+"/"+tb[1]+"; compressed PTS grid verified";
         }
         internal static long ValidateEchoClock(IList<string> lines,string targetRate)
+        { return Integer(ReadEchoClock(lines,targetRate),"source_exact_expected_frames"); }
+        internal static double EchoDisplayedOrigin(IList<string> lines,string targetRate)
+        {
+            var m=ReadEchoClock(lines,targetRate);int[] tb=Rational(Value(m,"source_timebase"),false);
+            return (double)Integer(m,"source_first_pts")*tb[0]/tb[1];
+        }
+        static IDictionary<string,string> ReadEchoClock(IList<string> lines,string targetRate)
         {
             var m=new Dictionary<string,string>(StringComparer.Ordinal);
             string stats=null;int clocks=0;
@@ -1109,7 +1145,7 @@ namespace FilmGrainStudioPreview
             m["source_end_policy"]=Integer(m,"source_last_duration")>0?"frame-duration":Integer(m,"source_last_delta")>0?"previous-display-interval":"nominal-single-frame";
             long frames=Integer(m,"source_exact_expected_frames");
             ValidateFilteredClock(m,frames);
-            return frames;
+            return m;
         }
 
         // Independent host recomputation. No source average or CFR tick count
@@ -1443,12 +1479,12 @@ namespace FilmGrainStudioPreview
             if(VfrCandidateHostCore.Enabled)VfrCandidateHostCore.RequireEchoRuntime(Path.Combine(root,"_EchoFG"));
             string hwd;bool hardware=state.TryGetValue("FG_GPU_DECODE",out hwd)&&hwd=="1";
             int count=0;bool exact=VfrCandidateHostCore.Enabled;
-            var evidence=new List<List<string>>();
+            var evidence=new List<BridgeExecutionStage>();
             if(request.DirectStages!=null)foreach(var stage in request.DirectStages)
                 if(!string.IsNullOrEmpty(stage.PipeProducerPath)&&Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase))
                 {
                     AttachStageWithOptions(stage,root,source,info,hardware,scene,scale,motion);count++;
-                    if(exact){stage.PipeClockEvidence=new List<string>();evidence.Add(stage.PipeClockEvidence);}
+                    if(exact){stage.PipeClockEvidence=new List<string>();evidence.Add(stage);}
                 }
             Require(count>0,"no compatible EchoFG Y4M producer in the selected production graph");
             if(exact)
@@ -1457,12 +1493,26 @@ namespace FilmGrainStudioPreview
                 Require(TryTargetRate(info,Value(state,"FG_INTERPOLATION_TARGET_FPS"),out target,out rateError),rateError);
                 string probe=info.Identity==null?"":info.Identity.Probe;
                 Require(File.Exists(probe),"exact output verification requires FFprobe");
+                Func<double> actualOrigin=delegate {
+                    double? origin=null;
+                    foreach(var producer in evidence)
+                    {
+                        double value=VfrCandidateHostCore.EchoDisplayedOrigin(producer.PipeClockEvidence,target.Rational);
+                        if(producer.PipeDisplayedOrigin.HasValue&&Math.Abs(producer.PipeDisplayedOrigin.Value-value)>0.000001)
+                            throw new InvalidDataException("EchoFG first displayed PTS changed between preparation and producer.");
+                        if(origin.HasValue&&Math.Abs(origin.Value-value)>0.000001)throw new InvalidDataException("EchoFG producers disagree on displayed origin.");
+                        origin=value;
+                    }
+                    return origin.Value;
+                };
+                foreach(var stage in request.DirectStages)if(stage.SharedEncodedRemuxTimeline)stage.ExactRemuxDisplayedOrigin=actualOrigin;
                 var prior=request.PostRunClockValidation;
                 request.PostRunClockValidation=delegate(Func<bool> cancelled){
+                    actualOrigin();
                     long frames=0;
-                    foreach(var lines in evidence)
+                    foreach(var producer in evidence)
                     {
-                        long n=VfrCandidateHostCore.ValidateEchoClock(lines,target.Rational);
+                        long n=VfrCandidateHostCore.ValidateEchoClock(producer.PipeClockEvidence,target.Rational);
                         if(frames!=0&&frames!=n)throw new InvalidDataException("EchoFG producer counts differ.");
                         frames=n;
                     }
@@ -1665,7 +1715,7 @@ namespace FilmGrainStudioPreview
             AttachProducer(stage, Path.Combine(dir, ".venv", "Scripts", "vspipe.exe"),
                 Path.Combine(dir, "FilmGrain_OpenSVPFlow.vpy"), Path.Combine(dir, "Plugins"), input, state, fps);
             stage.BeforeRunPreparation = delegate {
-                SharedFrucCore.FrucTimeline timeline = SharedFrucCore.ProbeTimeline(ffprobe, input);
+                SharedFrucCore.FrucTimeline timeline = VfrCandidateHostCore.ProbePipeTimeline(stage,ffprobe,input);
                 var args = new List<string>(originalArgs);
                 int at = args.IndexOf("-i");
                 args.InsertRange(at, new string[]{"-copyts", "-itsoffset", timeline.VideoDelay.ToString("0.#########", CultureInfo.InvariantCulture)});

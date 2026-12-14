@@ -83,7 +83,7 @@ namespace FilmGrainStudioPreview
             var frozen=new List<string>(original);
             string range=info.ColorRange,primaries=info.ColorPrimaries,transfer=info.ColorTransfer,space=info.ColorSpace;
             stage.BeforeRunPreparation=delegate {
-                SharedFrucCore.FrucTimeline time=SharedFrucCore.ProbeTimeline(ffprobe,source);
+                SharedFrucCore.FrucTimeline time=VfrCandidateHostCore.ProbePipeTimeline(stage,ffprobe,source);
                 var args=Build(frozen,source,time.CommonOrigin,time.VideoDelay,false);
                 AddColor(args,"-color_range",range);
                 AddColor(args,"-color_primaries",primaries);
