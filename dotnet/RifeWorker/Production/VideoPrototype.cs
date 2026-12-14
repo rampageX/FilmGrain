@@ -150,20 +150,32 @@ internal static partial class VideoPrototype
         string synthesisTexture=highPrecision?"R16G16B16A16_UNorm":"B8G8R8A8_UNorm";
         bool batchMode=outputMode=="GpuInputBatch";
         bool hardwareInput=outputMode=="GpuInput"||batchMode,direct=outputMode!="P01";
-        string clockMode=Environment.GetEnvironmentVariable("AFG_SOURCE_CLOCK")??"cfr";
-        if(clockMode!="cfr"&&clockMode!="pts")throw new ArgumentException("Unknown RIFE source clock: "+clockMode);
-        bool exact=clockMode=="pts";
-        Rate src=exact?Rate.ParseNominal(E("AFG_SOURCE_RATE")):Rate.Parse(E("AFG_SOURCE_RATE")),dst=Rate.Parse(E("AFG_TARGET_RATE"));
-        if(!exact&&dst.Value<=src.Value)throw new ArgumentException("Target must exceed normalized source rate.");
-        if(exact&&(!hardwareInput||batchMode))throw new ArgumentException("PTS clock requires the production GpuInput route.");
-        long clipCount=exact?RifeGpuClock.ClipCount(decimal.Parse(duration,CultureInfo.InvariantCulture),(int)dst.Num,(int)dst.Den):long.MaxValue;
-        if(exact&&audio)throw new ArgumentException("Exact-clock video-only worker requires caller-owned audio/timeline mux.");
-        RifePacketClock? packetClock=null;
-        if(exact)
+        string requestedClock=Environment.GetEnvironmentVariable("AFG_SOURCE_CLOCK")??"cfr";
+        if(requestedClock!="cfr"&&requestedClock!="pts"&&requestedClock!="auto")throw new ArgumentException("Unknown RIFE source clock: "+requestedClock);
+        string clockMode=requestedClock,selection="explicit-cfr";
+        bool inspect=requestedClock!="cfr";
+        Rate src=inspect?Rate.ParseNominal(E("AFG_SOURCE_RATE")):Rate.Parse(E("AFG_SOURCE_RATE")),dst=Rate.Parse(E("AFG_TARGET_RATE"));
+        if(inspect&&(!hardwareInput||batchMode))throw new ArgumentException("PTS clock requires the production GpuInput route.");
+        if(inspect&&audio)throw new ArgumentException("Exact-clock video-only worker requires caller-owned audio/timeline mux.");
+        RifePacketClock? packetClock=null,manifest=null;
+        long provenFirst=0,provenCfrPackets=0;
+        if(inspect)
         {
             Stage("probe-exact-packet-clock");
-            packetClock=RifePacketClock.Probe(E("AFG_FFPROBE"),input,report);
+            manifest=RifePacketClock.Probe(E("AFG_FFPROBE"),input,report);
+            if(requestedClock=="auto"&&decimal.Parse(duration,CultureInfo.InvariantCulture)==0&&manifest.ProvesCfr(src.Num,src.Den,out provenFirst))
+            {
+                clockMode="cfr";selection="packet-cfr-lattice";provenCfrPackets=manifest.Count;
+            }
+            else
+            {
+                clockMode="pts";selection="actual-pts";packetClock=manifest;
+            }
         }
+        bool exact=clockMode=="pts";
+        if(!exact&&dst.Value<=src.Value)throw new ArgumentException("Target must exceed proven CFR source rate.");
+        long clipCount=exact?RifeGpuClock.ClipCount(decimal.Parse(duration,CultureInfo.InvariantCulture),(int)dst.Num,(int)dst.Den):long.MaxValue;
+        Console.WriteLine($"[RIFE clock] requested={requestedClock} selected={clockMode} proof={selection}");
         if(hardwareInput&&!System.Text.RegularExpressions.Regex.IsMatch(start,@"^0+(?::00:00)?(?:\.0+)?$"))
             throw new ArgumentException("P03-B1 only supports zero start/CFR; use Direct explicitly for other selections.");
         if(w<2||h<2||w>16384||h>16384||(w&1)!=0||(h&1)!=0)throw new ArgumentException("D3D11 feature-level 11 texture requires even dimensions up to 16384; actual NVDEC/NVENC caps checked separately.");
@@ -379,6 +391,8 @@ internal static partial class VideoPrototype
                             sourceClockEnd=checked(oldClock+1);
                             missingTicks=gpuInput?.MissingSourceTicks??0;
                             if(sourceClockEnd!=decoded+missingTicks)throw new Exception("Source timeline counter mismatch.");
+                            if(provenCfrPackets>0&&(decoded!=provenCfrPackets||missingTicks!=0||sourceClockEnd!=provenCfrPackets))
+                                throw new IOException("Decoded CFR cadence disagrees with compressed packet proof; no fallback.");
                             decimal end=Boundary(sourceClockEnd,src,dst);
                             while(Position(k,src,dst)<end){if(Position(k,src,dst)==Boundary(oldClock,src,dst))original++;else tail++;Emit(old,a);}
                         }
@@ -452,8 +466,9 @@ internal static partial class VideoPrototype
                 using var currentProcess=Process.GetCurrentProcess();
                 string[] summary={"backend="+s.BackendName,"model="+id,$"resolution={w}x{h}",$"flow={iw}x{ih}","source_rate="+src,"target_rate="+dst,"source_start="+start,"requested_duration="+duration,"output_duration_s="+F(outputSeconds),"source_frames="+decoded,"source_clock_ticks="+sourceClockEnd,"source_missing_ticks="+missingTicks,"output_frames="+k,"ai_frames="+generated,"original_frames="+original,"near_endpoint_copies="+snapped,"cut_copies="+cutCopies,"tail_copies="+tail,"scene_cuts="+cuts,"session_ms="+F(initMs),"video_wall_s="+F(elapsed),"output_fps="+F(k/Math.Max(.001,elapsed)),
                     "output_mode="+outputMode,
-                    "source_clock_mode="+clockMode,"source_timebase="+(exact?packetClock!.TbNum+"/"+packetClock.TbDen:src.Den+"/"+src.Num),
-                    "source_first_pts="+exactOrigin,"source_last_pts="+exactLast,"source_last_duration="+exactLastDuration,"source_last_delta="+exactPriorDelta,
+                    "source_clock_mode="+clockMode,"source_clock_requested="+requestedClock,"source_clock_selection="+selection,"source_cfr_proof_packets="+provenCfrPackets,
+                    "source_timebase="+(manifest!=null?manifest.TbNum+"/"+manifest.TbDen:src.Den+"/"+src.Num),
+                    "source_first_pts="+(provenCfrPackets>0?provenFirst:exactOrigin),"source_last_pts="+exactLast,"source_last_duration="+exactLastDuration,"source_last_delta="+exactPriorDelta,
                     "source_end_policy="+finalClock,"source_exact_expected_frames="+expectedExactFrames,
                     "direct_nv12_fence_count="+directFenceCount,
                     "direct_peak_unsubmitted="+directPeakUnsubmitted,

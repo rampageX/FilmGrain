@@ -70,6 +70,40 @@ internal sealed class RifePacketClock
         }
         finally{if(!p.HasExited){p.Kill(entireProcessTree:true);p.WaitForExit();}}
     }
+    // A rate reported by a container is not a CFR proof. Require every
+    // compressed presentation timestamp, positive duration, and exact count
+    // to lie on one nominal grid (within source-clock quantization), and also
+    // prove the rounded Matroska transport will pass the legacy NVDEC clock.
+    // Unknown/coarse clocks and any missing/reordered-discard evidence use PTS.
+    internal bool ProvesCfr(long n,long d,out long first)
+    {
+        first=0;
+        if(n<=0||d<=0||n>100000000||d>100000000||n<d||n>240*d||
+           packets.Count<2||(long)TbNum*1000>TbDen)return false;
+        var ordered=new List<Timing>(packets);
+        ordered.Sort((a,b)=>a.Pts.CompareTo(b.Pts));
+        first=ordered[0].Pts;
+        BigInteger scale=new BigInteger(TbNum)*n,period=new BigInteger(TbDen)*d;
+        BigInteger Milliseconds(long stamp)
+        {
+            var numerator=new BigInteger(stamp)*TbNum*1000;
+            var magnitude=BigInteger.Abs(numerator);
+            var rounded=(2*magnitude+TbDen)/(2L*TbDen);
+            return numerator.Sign<0?-rounded:rounded;
+        }
+        var originMs=Milliseconds(first);
+        for(int i=0;i<ordered.Count;i++)
+        {
+            var packet=ordered[i];
+            if(packet.Discard||packet.Duration<=0||(i>0&&packet.Pts<=ordered[i-1].Pts))return false;
+            if(BigInteger.Abs((new BigInteger(packet.Pts)-first)*scale-i*period)>scale||
+               BigInteger.Abs(new BigInteger(packet.Duration)*scale-period)>scale)return false;
+            var transportError=BigInteger.Abs((Milliseconds(packet.Pts)-originMs)*n-new BigInteger(i)*d*1000);
+            if(transportError*100>new BigInteger(n)*101)return false;
+        }
+        var last=ordered[ordered.Count-1];
+        return BigInteger.Abs((new BigInteger(last.Pts)-first+last.Duration)*scale-ordered.Count*period)<=scale;
+    }
     internal long Bind(long transportPts)
     {
         if(bound>=Count)throw new InvalidDataException("Remux introduced unexpected compressed packets");
@@ -107,5 +141,13 @@ internal sealed class RifePacketClock
         var sub=new RifePacketClock(new StringReader("packet|pts=1|duration=1\npacket|pts=2|duration=1\nstream|time_base=1/100000\n"));
         if(sub.Bind(0)==sub.Bind(0)||sub.Display(1).Pts==sub.Display(2).Pts)throw new Exception("Sub-ms source clock lost");
         sub.Complete();
+        var cfr=new RifePacketClock(new StringReader("packet|pts=100|duration=256|flags=K__\npacket|pts=612|duration=256|flags=___\npacket|pts=356|duration=256|flags=___\nstream|time_base=1/15360\n"));
+        if(!cfr.ProvesCfr(60,1,out long origin)||origin!=100)throw new Exception("CFR packet proof failed for decode-order B-frames");
+        var rounded=new RifePacketClock(new StringReader("packet|pts=100|duration=17\npacket|pts=117|duration=16\npacket|pts=133|duration=17\nstream|time_base=1/1000\n"));
+        if(!rounded.ProvesCfr(60,1,out origin))throw new Exception("CFR quantized packet proof failed");
+        var gap=new RifePacketClock(new StringReader("packet|pts=100|duration=256\npacket|pts=356|duration=256\npacket|pts=868|duration=256\nstream|time_base=1/15360\n"));
+        if(gap.ProvesCfr(60,1,out origin)||sub.ProvesCfr(60,1,out origin))throw new Exception("VFR packet clock was re-indexed as CFR");
+        var tail=new RifePacketClock(new StringReader("packet|pts=100|duration=256\npacket|pts=356|duration=128\nstream|time_base=1/15360\n"));
+        if(tail.ProvesCfr(60,1,out origin))throw new Exception("Short final duration was erased");
     }
 }
