@@ -4,6 +4,7 @@
 - [Route Liberation 后续任务](FGS_Route_Liberation_TODO.md)：v5.1.12 Stable 后续，R15m 与 R13c UI 优先；只读取相关历史证据。
 
 ## 独立待办（按实际收益重启）
+- **NVDEC 缓冲池与异常 PTS/DTS 兼容（P1，待虎鲸验收后启动）**：dotOrcA 存档长跑发现 `No decoder surfaces left` 与 `Non-monotonic DTS` 两类独立问题。专项 A/B 实测证实一份源素材片尾 PTS 倒退，按编码时基仅将重复/倒退 PTS 修正为前一输出 PTS+1 tick 后，3574/3574 帧成功封装，B 帧 3、BRef Middle、Lookahead 16、AQ 保留；NVDEC 候选采用 `-threads:v 1 -extra_hw_frames 8`，原缓冲耗尽素材仍待复测。虎鲸候选 commit `f25eb3f147ed58958cb1bb00cfc1a315c55d75d1`（完整应用验收待完成）。FGS 初查 AV1/HEVC 和共享时间轴代码：CUDA 解码未见专项缓冲设置，部分 HDR/VFR 路线使用 passthrough，普通 CFR 可能已规避异常；实际 FGS 故障尚未复现。启动时核对最新基线及虎鲸最终验收证据，复用失败素材和同一 FFmpeg 对照，按真实 NVDEC 输入与保留 PTS 的生产路线集中定位；必要时应用最小时间戳修复和解码缓冲策略，保留正常 VFR、音画同步、HDR、原 B 帧策略及 GPU 驻留，不强制 CFR、不关闭 B 帧、不全局盲加参数、不增加预扫描或自动软编。仅对受影响路线修改，集中回归 Classic/Compact 共用核心，代表性 SDR/HDR、隔行及 VFR 组合；实际 RIFE/其他独立引擎按不同时间轴实现另行判断。不在本次待办登记时修改生产代码。
 - [EchoFG / RIFE VFR 时间轴兼容](FGS_EchoFG_RIFE_VFR_TODO.md)：本轮 T600 多模型兼容已完成代表性验收；另行研究实际 PTS 插帧及非 CFR 素材。
 - **RIFE 实时任务进度（待完善，与 T600 后续完善集中验收）**：Worker 已输出源帧数、输出帧数、实时 output fps、阶段及最终 Metrics（v5.3.0 RTX 4080 实例：初始化 19.22 s、3634 帧／24.57 s、147.915 output fps、总耗时 46.804 s、输出校验通过）。复用现有任务进度解析及显示核心，Classic／Compact 同步显示 FPS、Speed、ETA、进度条，并区分 TensorRT 初始化／推理编码／封装阶段；初始化未就绪时不得伪造进度或速度，封装的 FFmpeg 0 FPS 不得覆盖 RIFE 正常性能数据。区分输出帧率与处理吞吐，按源时钟／目标时钟计算进度，取消、重试、多任务和 CLI 输出保持现有行为。只接入进度与状态，不修改已验收插帧算法及编码核心。
 - **高级功能离线帮助（待规划）**：将短提示难以讲清的功能整理为简明图文说明，优先覆盖各插帧引擎、高级选项及各工坊（如颗粒工坊的三种保存模式）。正式发行包统一附带 `doc/`，Classic / Compact 在对应功能附近提供快捷帮助入口，直接打开本地对应文档，无需联网。复用现有技术文档，面向实际使用说明用途、选项区别、适用场景及操作示例，必要时配示意图；随版本维护，不堆积到首页 README 或 Tooltip。待用户确认后实施。
