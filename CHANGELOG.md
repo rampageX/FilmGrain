@@ -1,4 +1,4 @@
-## 未发布
+## v5.5.1 — AV1 NVENC 高级编码参数（2026-12-16）
 
 - AV1 NVENC 开放 B-frames、B-reference、Lookahead、Spatial AQ 与 Temporal AQ；默认编码行为保持不变。快捷与完整高级设置共用现有主题控件；UHQ 保留自动帧结构、Lookahead 和 TAQ，FAST / STD 的手动设置独立保存。FFmpeg / RIFE 共用编码参数。
 
