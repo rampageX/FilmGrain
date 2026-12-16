@@ -1037,10 +1037,10 @@ namespace FilmGrainStudioPreview
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
                 dlg.ShowInTaskbar = false;
-                dlg.ClientSize = new Size(760, 520);
+                dlg.ClientSize = new Size(760, 568);
                 dlg.Font = UiFont(9f, FontStyle.Regular);
 
-                TabControl tabs = new ThemeTabControl {DarkTheme=selectedDarkTheme}; tabs.SuspendLayout(); tabs.Location = new Point(10, 10); tabs.Size = new Size(740, 442);
+                TabControl tabs = new ThemeTabControl {DarkTheme=selectedDarkTheme}; tabs.SuspendLayout(); tabs.Location = new Point(10, 10); tabs.Size = new Size(740, 490);
                 TabPage enc = new AdvancedSettingsPage(selectedDarkTheme,"AV1");
                 TabPage hevcPage = new AdvancedSettingsPage(selectedDarkTheme,"HEVC");
                 TabPage h264Page = new AdvancedSettingsPage(selectedDarkTheme,"H264");
@@ -1159,8 +1159,8 @@ namespace FilmGrainStudioPreview
                     };
                     choice.FormattingEnabled=true;
                 }
-                Button updateSvp = new ThemeButton { Text = UiText("检查更新", "Check for updates"), Location = new Point(22, 466), Size = new Size(150, 30) };
-                Button rebuildSvp = new ThemeButton { Text = UiText("重建运行环境", "Rebuild runtime"), Location = new Point(188, 466), Size = new Size(150, 30) };
+                Button updateSvp = new ThemeButton { Text = UiText("检查更新", "Check for updates"), Location = new Point(22, 514), Size = new Size(150, 30) };
+                Button rebuildSvp = new ThemeButton { Text = UiText("重建运行环境", "Rebuild runtime"), Location = new Point(188, 514), Size = new Size(150, 30) };
                 updateSvp.Click += delegate { StartNativeSvpMaintenance(dlg, false); };
                 rebuildSvp.Click += delegate { StartNativeSvpMaintenance(dlg, true); };
                 dlg.Controls.Add(updateSvp);
@@ -1337,11 +1337,11 @@ namespace FilmGrainStudioPreview
                 tone.SelectedIndexChanged += updateHdr;
                 updateHdr(null, EventArgs.Empty);
 
-                Button ok = new ThemeButton(); ok.Name="ADVANCED_OK";ok.Text = lang.T("advanced.ok"); ok.Location = new Point(554, 466); ok.Size = new Size(88, 30); dlg.Controls.Add(ok);
-                Button cancel = new ThemeButton(); cancel.Text = lang.T("advanced.cancel"); cancel.Location = new Point(650, 466); cancel.Size = new Size(88, 30); cancel.DialogResult = DialogResult.Cancel; dlg.Controls.Add(cancel);
+                Button ok = new ThemeButton(); ok.Name="ADVANCED_OK";ok.Text = lang.T("advanced.ok"); ok.Location = new Point(554, 514); ok.Size = new Size(88, 30); dlg.Controls.Add(ok);
+                Button cancel = new ThemeButton(); cancel.Text = lang.T("advanced.cancel"); cancel.Location = new Point(650, 514); cancel.Size = new Size(88, 30); cancel.DialogResult = DialogResult.Cancel; dlg.Controls.Add(cancel);
                 dlg.CancelButton = cancel;
 
-                Button pageDefaults = new ThemeButton { Name="PAGE_DEFAULTS",Text = lang.T("config.defaults"), Location = new Point(434, 466), Size = new Size(112, 30) }; dlg.Controls.Add(pageDefaults);
+                Button pageDefaults = new ThemeButton { Name="PAGE_DEFAULTS",Text = lang.T("config.defaults"), Location = new Point(434, 514), Size = new Size(112, 30) }; dlg.Controls.Add(pageDefaults);
                 EventHandler updateAdvancedActions = delegate {
                     updateSvp.Visible = rebuildSvp.Visible = quickScope == null && tabs.SelectedTab == interp;
                 };
@@ -1716,14 +1716,26 @@ namespace FilmGrainStudioPreview
             }
             var mp=new[]{"FGS","DISABLED","QRES","FULLRES"};
             editor.AddChoice(family+"_MULTIPASS","Multipass",mp,new[]{UiText("FGS 推荐","FGS recommended"),UiText("关闭","Disabled"),UiText("两遍 · 四分之一分辨率","2-pass: Quarter res"),UiText("两遍 · 完整分辨率","2-pass: Full res")},42,config,tips,NvencRecommendationTip(family+"_MULTIPASS"));
-            if(family!="AV1"){
+            {
                 editor.AddChoice(family+"_BFRAMES","B-frames",new[]{"FGS","0","1","2","3","4"},new[]{UiText("FGS 推荐","FGS recommended"),"0","1","2","3","4"},76,config,tips,NvencRecommendationTip(family+"_BFRAMES"));
                 editor.AddChoice(family+"_BREF_MODE","B-reference",new[]{"FGS","disabled","middle"},new[]{UiText("FGS 推荐","FGS recommended"),"disabled","middle"},110,config,tips,NvencRecommendationTip(family+"_BREF_MODE"));
                 editor.AddChoice(family+"_LOOKAHEAD","Lookahead",new[]{"FGS","0","8","16","24","27","32"},new[]{UiText("FGS 推荐","FGS recommended"),"0","8","16","24","27","32"},144,config,tips,NvencRecommendationTip(family+"_LOOKAHEAD"));
                 string aqTip=family+UiText(" NVENC：Spatial AQ 默认8，0关闭；Temporal AQ 默认关闭。两项仅影响本编码器，按缓存能力启用。"," NVENC: Spatial AQ defaults to 8 (0 disables it); Temporal AQ defaults off. Separate per-encoder values; capability cache controls availability.");
-                editor.AddChoice(family+"_SPATIAL_AQ","Spatial AQ",new[]{"0","4","8","10","12","15"},new[]{UiText("关闭","Off"),"4","8","10","12","15"},178,config,tips,aqTip);
-                editor.Fields[family+"_SPATIAL_AQ"].Width=180;editor.Fields[family+"_SPATIAL_AQ"].Enabled=NvencAqUiPolicy.IsEnabled(hardwareCapsReady,hardwareCaps,false,family=="H264");
-                var temporal=editor.AddCheck(family+"_TEMPORAL_AQ","Temporal AQ",470,178,235,config,tips,aqTip);temporal.Enabled=NvencAqUiPolicy.IsEnabled(hardwareCapsReady,hardwareCaps,true,family=="H264");
+                string aqPrefix=family=="AV1"?"NVENC":family;
+                editor.AddChoice(aqPrefix+"_SPATIAL_AQ","Spatial AQ",new[]{"0","4","8","10","12","15"},new[]{UiText("关闭","Off"),"4","8","10","12","15"},178,config,tips,aqTip);
+                editor.Fields[aqPrefix+"_SPATIAL_AQ"].Width=180;editor.Fields[aqPrefix+"_SPATIAL_AQ"].Enabled=family=="AV1"?(!hardwareCapsReady||hardwareCaps==null||hardwareCaps.Av1Available&&hardwareCaps.Av1SpatialAq):NvencAqUiPolicy.IsEnabled(hardwareCapsReady,hardwareCaps,false,family=="H264");
+                var temporal=editor.AddCheck(aqPrefix+"_TEMPORAL_AQ","Temporal AQ",470,178,235,config,tips,aqTip);
+                temporal.Enabled=family=="AV1"?(!hardwareCapsReady||hardwareCaps==null||hardwareCaps.Av1Available&&hardwareCaps.Av1TemporalAq):NvencAqUiPolicy.IsEnabled(hardwareCapsReady,hardwareCaps,true,family=="H264");
+                if(family=="AV1"){
+                    bool uhq=cmbCodec!=null&&cmbCodec.SelectedIndex==0&&cmbSpeed!=null&&cmbSpeed.SelectedIndex==2;
+                    bool known=hardwareCapsReady&&hardwareCaps!=null;
+                    editor.Fields["AV1_BFRAMES"].Enabled=!uhq&&(!known||hardwareCaps.Av1Available&&hardwareCaps.Av1BFrames);
+                    editor.Fields["AV1_BREF_MODE"].Enabled=!uhq&&(!known||hardwareCaps.Av1Available&&hardwareCaps.Av1BReference);
+                    editor.Fields["AV1_LOOKAHEAD"].Enabled=!uhq&&(!known||hardwareCaps.Av1Available&&hardwareCaps.Av1Lookahead);
+                    temporal.Enabled=temporal.Enabled&&!uhq;
+                    if(uhq)foreach(string key in new[]{"AV1_BFRAMES","AV1_BREF_MODE","AV1_LOOKAHEAD","NVENC_TEMPORAL_AQ"})
+                        tips.SetToolTip(editor.Fields[key],UiText("UHQ 由编码器自动决定；FAST / STD 的手动设置保留。","UHQ lets the encoder decide; FAST / STD choices are retained."));
+                }
             }
             string prefix="NVENC_"+family+"_";string capHelp=UiText("仅 CQ 生效；默认 AV1 80 / HEVC 100 / H264 120 Mbps。VBV 缓冲为上限的2秒，可取消限制；VBR 不使用此设置。达到上限可能降低画质，不保证文件体积。","CQ only. Defaults: AV1 80 / HEVC 100 / H264 120 Mbps; a two-second VBV buffer. Optional. VBR ignores this cap. The cap may reduce quality and does not guarantee file size.");
             var cap=editor.AddCheck(prefix+"CQ_LIMIT_ENABLED",UiText("CQ 码率上限","CQ bitrate limit"),470,8,235,config,tips,capHelp);
@@ -1737,7 +1749,7 @@ namespace FilmGrainStudioPreview
                 if(value=="QRES"&&!qres||value=="FULLRES"&&!full)throw new InvalidDataException(family+UiText(" 不支持所选 Multipass；请选择 FGS 推荐或支持项。"," does not support the selected Multipass; choose FGS or a supported option."));
             };
 #if FGS_COMPACT
-            editor.Surface.Height=family=="AV1"?90:212;return CompactEncoderLayout(editor);
+            editor.Surface.Height=212;return CompactEncoderLayout(editor);
         }
 
         // Only move existing editors and labels. The shared quick/advanced
@@ -1758,7 +1770,7 @@ namespace FilmGrainStudioPreview
         }
 
 #else
-            editor.Surface.Height=family=="AV1"?90:212;return editor;
+            editor.Surface.Height=212;return editor;
         }
 #endif
         private Label EncoderHelp(string text,int top,int height)

@@ -503,7 +503,7 @@ internal static class UIStartupSmoke {
      }
      if(tabs.TabCount!=7||tabs.TabPages[0].Name!="ENCODER_AV1"||tabs.TabPages[1].Name!="ENCODER_HEVC"||tabs.TabPages[2].Name!="ENCODER_H264"||tabs.TabPages[5].Name!="AUDIO_PAGE")throw new Exception("Expected seven advanced settings pages");
      tabs.SelectedIndex=0;TabPage enc=tabs.TabPages[0];
-     string[] keys={"AV1_MULTIPASS","HEVC_MULTIPASS","H264_MULTIPASS","HEVC_BFRAMES","H264_BFRAMES","HEVC_BREF_MODE","H264_BREF_MODE","HEVC_LOOKAHEAD","H264_LOOKAHEAD"};
+     string[] keys={"AV1_MULTIPASS","HEVC_MULTIPASS","H264_MULTIPASS","AV1_BFRAMES","AV1_BREF_MODE","AV1_LOOKAHEAD","HEVC_BFRAMES","H264_BFRAMES","HEVC_BREF_MODE","H264_BREF_MODE","HEVC_LOOKAHEAD","H264_LOOKAHEAD"};
      foreach(string key in keys){
       Control[] found=tabs.Controls.Find(key,true);
       if(found.Length!=1||string.IsNullOrWhiteSpace(found[0].AccessibleDescription))throw new Exception("Missing recommendation tooltip: "+key);
@@ -512,9 +512,10 @@ internal static class UIStartupSmoke {
       if(!text.Contains(required))throw new Exception("Missing concrete recommendation: "+key);
      }
      object caps=type.GetField("hardwareCaps",flags).GetValue(main);bool ready=(bool)type.GetField("hardwareCapsReady",flags).GetValue(main);
-     foreach(string encoder in new[]{"HEVC","H264"}) {
-      var aq=(ComboBox)tabs.Controls.Find(encoder+"_SPATIAL_AQ",true)[0];var taq=(CheckBox)tabs.Controls.Find(encoder+"_TEMPORAL_AQ",true)[0];
-      string prefix=encoder=="HEVC"?"Hevc":"H264";
+     foreach(string encoder in new[]{"AV1","HEVC","H264"}) {
+      string aqPrefix=encoder=="AV1"?"NVENC":encoder;
+      var aq=(ComboBox)tabs.Controls.Find(aqPrefix+"_SPATIAL_AQ",true)[0];var taq=(CheckBox)tabs.Controls.Find(aqPrefix+"_TEMPORAL_AQ",true)[0];
+      string prefix=encoder=="AV1"?"Av1":encoder=="HEVC"?"Hevc":"H264";
       bool available=!ready||caps==null||(bool)caps.GetType().GetProperty(prefix+"Available").GetValue(caps,null);
       bool sa=available&&(!ready||caps==null||(bool)caps.GetType().GetProperty(prefix+"SpatialAq").GetValue(caps,null));
       bool ta=available&&(!ready||caps==null||(bool)caps.GetType().GetProperty(prefix+"TemporalAq").GetValue(caps,null));
@@ -534,7 +535,7 @@ internal static class UIStartupSmoke {
      inspected=true;
      lines.Add("PASS advanced dialog: all seven pages fit; no scrolling or clipped controls; independent page defaults");
      lines.Add("PASS audio page: note below AAC bitrate; encoding controls do not overlap");
-     lines.Add("PASS nine FGS recommendation controls expose concrete values; AQ capability state and default/scope tooltips checked");
+     lines.Add("PASS twelve FGS recommendation controls expose concrete values; AQ capability state and default/scope tooltips checked");
     }catch(Exception ex){failure=ex;}
     finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
    };

@@ -66,6 +66,41 @@ public static class RifeP04BAudit
         return (string)Call("RifeHevcCore","Admission",media,state,caps,copy);
     }
     static string Value(List<string> args,string key){int at=args.IndexOf(key);return at<0?"":args[at+1];}
+    public static void Av1AdvancedContract(string exe){
+        asm=Assembly.LoadFrom(exe);logPath=null;
+        object caps=New("HardwareCapabilitySnapshot");
+        Set(caps,"Ready",true);
+        // AV1 exposes the same advanced settings in both editors. Compare the shared
+        // FFmpeg argument builder and the native RIFE adapter, using synthetic caps.
+        foreach(string key in new[]{"Av1Available","Av1UhqAvailable","Av1MultipassFullres","Av1MultipassQres","Av1Lookahead","Av1SpatialAq","Av1TemporalAq","Av1BFrames","Av1BReference","Av1AdaptiveB","Av1SceneCut"})Set(caps,key,true);
+        var av1=new Dictionary<string,string>(State());
+        av1["FG_MODE"]="AV1";av1["FG_NVENC_RATE_CONTROL"]="VBR";av1["FG_SPEED"]="STANDARD";
+        var av1Opts=(List<string>)Call("NativeAv1Core","BuildRifeAv1EncoderOptions",av1,caps,12000L);
+        Must(Value(av1Opts,"-bf")=="4"&&Value(av1Opts,"-b_ref_mode")=="middle"&&Value(av1Opts,"-rc-lookahead")=="27"&&Value(av1Opts,"-aq-strength")=="8"&&!av1Opts.Contains("-temporal-aq"),"AV1 STD default preserved");
+        av1["FG_SPEED"]="FAST";
+        av1Opts=(List<string>)Call("NativeAv1Core","BuildRifeAv1EncoderOptions",av1,caps,12000L);
+        Must(Value(av1Opts,"-rc-lookahead")=="16","AV1 FAST default preserved");
+        av1["FG_AV1_BFRAMES"]="2";av1["FG_AV1_BREF_MODE"]="disabled";av1["FG_AV1_LOOKAHEAD"]="8";
+        av1["FG_HEVC_SPATIAL_AQ"]="12";av1["FG_HEVC_TEMPORAL_AQ"]="1";
+        av1Opts=(List<string>)Call("NativeAv1Core","BuildRifeAv1EncoderOptions",av1,caps,12000L);
+        Must(Value(av1Opts,"-bf")=="2"&&Value(av1Opts,"-b_ref_mode")=="disabled"&&Value(av1Opts,"-rc-lookahead")=="8"&&Value(av1Opts,"-aq-strength")=="12"&&Value(av1Opts,"-temporal-aq")=="1","AV1 manual overrides");
+        var ffmpegOpts=new List<string>();
+        Call("NativeAv1Core","AppendAv1NvencDefaults",ffmpegOpts,av1,caps,12000L,36000L,72000L,"12",0,"p5","hq",false);
+        foreach(string key in new[]{"-bf","-b_ref_mode","-rc-lookahead","-aq-strength","-temporal-aq"})Must(Value(ffmpegOpts,key)==Value(av1Opts,key),"AV1 FFmpeg/RIFE parity "+key);
+        var nativeAv1=((string)Call("NativeHevcCore","SerializeRifeEncoderOptions",av1Opts,"AV1")).Split(',');
+        Must(nativeAv1[6]=="2"&&nativeAv1[7]=="0"&&nativeAv1[8]=="8"&&nativeAv1[9]=="12"&&nativeAv1[10]=="1","AV1 RIFE native ABI overrides");
+        av1["FG_AV1_BFRAMES"]="0";av1["FG_AV1_BREF_MODE"]="FGS";av1["FG_AV1_LOOKAHEAD"]="0";av1["FG_HEVC_SPATIAL_AQ"]="0";av1["FG_HIGH_MOTION"]="1";
+        av1Opts=(List<string>)Call("NativeAv1Core","BuildRifeAv1EncoderOptions",av1,caps,12000L);
+        Must(Value(av1Opts,"-bf")=="0"&&!av1Opts.Contains("-b_ref_mode")&&Value(av1Opts,"-rc-lookahead")=="0"&&!av1Opts.Contains("-b_adapt")&&Value(av1Opts,"-spatial-aq")=="0","AV1 disable overrides");
+        av1["FG_AV1_BFRAMES"]="2";av1["FG_AV1_BREF_MODE"]="middle";av1["FG_AV1_LOOKAHEAD"]="8";av1["FG_HEVC_SPATIAL_AQ"]="12";av1["FG_SPEED"]="UHQ";
+        av1Opts=(List<string>)Call("NativeAv1Core","BuildRifeAv1EncoderOptions",av1,caps,12000L);
+        foreach(string key in new[]{"-bf","-b_ref_mode","-rc-lookahead","-temporal-aq"})Must(!av1Opts.Contains(key),"UHQ preserves encoder automatic "+key);
+        Must(Value(av1Opts,"-aq-strength")=="12"&&av1["FG_AV1_BFRAMES"]=="2","UHQ preserves SAQ and saved manual selection");
+        av1["FG_SPEED"]="STANDARD";Set(caps,"Av1Lookahead",false);
+        bool unsupported=false;try{Call("NativeAv1Core","BuildRifeAv1EncoderOptions",av1,caps,12000L);}catch(TargetInvocationException e){unsupported=e.InnerException is InvalidOperationException;}
+        Must(unsupported,"AV1 unsupported manual lookahead rejected");Set(caps,"Av1Lookahead",true);
+        Console.WriteLine("PASS AV1 default/manual/UHQ, shared FFmpeg and RIFE native ABI");
+    }
     public static void Contract(string exe,string root){
         asm=Assembly.LoadFrom(exe);logPath=null;
         Must((int)Call("NvencInterpolationCore","StoredIndex",4)==6&&(int)Call("NvencInterpolationCore","DisplayIndex",6)==4,"RIFE editor index");
@@ -188,6 +223,7 @@ public static class RifeP04BAudit
         controls["FG_HEVC_LOOKAHEAD"]="32";Set(caps,"HevcLookahead",false);
         bool unsupported=false;try{Call("NativeHevcCore","BuildRifeEncoderOptions",controls,caps,0L);}catch(TargetInvocationException e){unsupported=e.InnerException is InvalidOperationException;}
         Must(unsupported,"Unsupported explicit lookahead accepted");Set(caps,"HevcLookahead",true);
+        Av1AdvancedContract(exe);
         Must((bool)Call("RifeHevcCore","Selected",state),"RIFE selection missing");
         Must(Admit(media,state,caps)=="","valid route rejected: "+Admit(media,state,caps));
         Must(Admit(media,state,caps,true)!="","stream-copy admitted");

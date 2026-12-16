@@ -297,6 +297,7 @@ namespace FilmGrainStudioPreview
             snapshot.Av1Multipass = config.Get("AV1_MULTIPASS");
             snapshot.HevcMultipass = config.Get("HEVC_MULTIPASS");
             snapshot.H264Multipass = config.Get("H264_MULTIPASS");
+            snapshot.Av1BFrames = config.Get("AV1_BFRAMES"); snapshot.Av1BReference = config.Get("AV1_BREF_MODE"); snapshot.Av1Lookahead = config.Get("AV1_LOOKAHEAD");
             snapshot.HevcBFrames = config.Get("HEVC_BFRAMES"); snapshot.H264BFrames = config.Get("H264_BFRAMES");
             snapshot.HevcBReference = config.Get("HEVC_BREF_MODE"); snapshot.H264BReference = config.Get("H264_BREF_MODE");
             snapshot.HevcLookahead = config.Get("HEVC_LOOKAHEAD"); snapshot.H264Lookahead = config.Get("H264_LOOKAHEAD");

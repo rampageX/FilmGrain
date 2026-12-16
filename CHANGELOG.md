@@ -1,3 +1,7 @@
+## 未发布
+
+- AV1 NVENC 开放 B-frames、B-reference、Lookahead、Spatial AQ 与 Temporal AQ；默认编码行为保持不变。快捷与完整高级设置共用现有主题控件；UHQ 保留自动帧结构、Lookahead 和 TAQ，FAST / STD 的手动设置独立保存。FFmpeg / RIFE 共用编码参数。
+
 ## v5.5.0 — RIFE / EchoFG VFR 插帧（2026-12-14）
 
 - RIFE AI · HDR 与 EchoFG · HDR 正式支持基于实际显示 PTS 的 VFR 插帧，按目标有理数帧率输出 CFR。RIFE 对完整压缩包时钟证明为 CFR 的素材沿用原快速路线；非 CFR 按真实显示间隔计算，不按平均帧率重排时间轴。

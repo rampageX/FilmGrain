@@ -1,0 +1,53 @@
+name: FGS AV1 Advanced Windows Candidate
+on:
+  push:
+    branches: [test/av1-advanced]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Classic and Compact
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Dual UI build failed.' }
+      - name: Verify both entry points and AV1 encoder contract
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'tests\rife\RifeP04BAudit.cs')))
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $exe = Join-Path $env:GITHUB_WORKSPACE $name
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if ($LASTEXITCODE -ne 0) { throw ('UI startup failed: ' + $name) }
+            [RifeP04BAudit]::Av1AdvancedContract($exe)
+          }
+      - name: Stage two verified EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'FGS_AV1_Advanced'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          foreach ($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')) {
+            $src = Join-Path $env:GITHUB_WORKSPACE ($name + '.exe')
+            $dst = Join-Path $dir ($name + '_K8V4.exe')
+            Copy-Item -LiteralPath $src -Destination $dst
+            (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($dst) | Write-Host
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_AV1_Advanced_K8V4_${{ github.sha }}
+          path: ${{ runner.temp }}/FGS_AV1_Advanced/*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_AV1_UI_Audit_${{ github.sha }}
+          path: dotnet/BuildTools/UiAudit/
+          if-no-files-found: warn

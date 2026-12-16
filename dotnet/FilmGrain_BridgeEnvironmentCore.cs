@@ -81,6 +81,7 @@ namespace FilmGrainStudioPreview
         public string X264Preset = "";
         public string X264PassMode = "";
         public string AudioMode = "FGS", AudioBitrate = "256", Av1Multipass = "FGS", HevcMultipass = "FGS", H264Multipass = "FGS";
+        public string Av1BFrames="FGS",Av1BReference="FGS",Av1Lookahead="FGS";
         public string HevcBFrames="FGS",H264BFrames="FGS",HevcBReference="FGS",H264BReference="FGS",HevcLookahead="FGS",H264Lookahead="FGS";
         public string HevcSpatialAq = "";
         public bool HevcTemporalAq;
@@ -176,6 +177,7 @@ namespace FilmGrainStudioPreview
             state["FG_AV1_MULTIPASS"] = snapshot.Av1Multipass;
             state["FG_HEVC_MULTIPASS"] = snapshot.HevcMultipass;
             state["FG_H264_MULTIPASS"]=snapshot.H264Multipass;
+            state["FG_AV1_BFRAMES"]=snapshot.Av1BFrames;state["FG_AV1_BREF_MODE"]=snapshot.Av1BReference;state["FG_AV1_LOOKAHEAD"]=snapshot.Av1Lookahead;
             state["FG_HEVC_BFRAMES"]=snapshot.HevcBFrames;state["FG_H264_BFRAMES"]=snapshot.H264BFrames;
             state["FG_HEVC_BREF_MODE"]=snapshot.HevcBReference;state["FG_H264_BREF_MODE"]=snapshot.H264BReference;
             state["FG_HEVC_LOOKAHEAD"]=snapshot.HevcLookahead;state["FG_H264_LOOKAHEAD"]=snapshot.H264Lookahead;
@@ -366,6 +368,7 @@ namespace FilmGrainStudioPreview
             state["FG_AV1_MULTIPASS"] = snapshot.Av1Multipass;
             state["FG_HEVC_MULTIPASS"] = snapshot.HevcMultipass;
             state["FG_H264_MULTIPASS"]=snapshot.H264Multipass;
+            state["FG_AV1_BFRAMES"]=snapshot.Av1BFrames;state["FG_AV1_BREF_MODE"]=snapshot.Av1BReference;state["FG_AV1_LOOKAHEAD"]=snapshot.Av1Lookahead;
             state["FG_HEVC_BFRAMES"]=snapshot.HevcBFrames;state["FG_H264_BFRAMES"]=snapshot.H264BFrames;
             state["FG_HEVC_BREF_MODE"]=snapshot.HevcBReference;state["FG_H264_BREF_MODE"]=snapshot.H264BReference;
             state["FG_HEVC_LOOKAHEAD"]=snapshot.HevcLookahead;state["FG_H264_LOOKAHEAD"]=snapshot.H264Lookahead;
@@ -642,14 +645,15 @@ namespace FilmGrainStudioPreview
         }
         internal static void Apply(List<string> args,IDictionary<string,string> state,string codec,HardwareCapabilitySnapshot caps)
         {
-            bool h264=codec=="H264";
+            bool h264=codec=="H264",av1=codec=="AV1";
+            if(av1&&AudioOutputCore.Get(state,"FG_SPEED","")=="UHQ")return;
             string prefix="FG_"+codec+"_";
             string frames=AudioOutputCore.Get(state,prefix+"BFRAMES","FGS"),reference=AudioOutputCore.Get(state,prefix+"BREF_MODE","FGS"),lookahead=AudioOutputCore.Get(state,prefix+"LOOKAHEAD","FGS");
             int count;
             if(frames!="FGS")
             {
                 if(!int.TryParse(frames,out count)||count<0||count>4)throw new InvalidOperationException("Invalid B-frame count: "+frames);
-                if(count>0&&(caps==null||!(h264?caps.H264BFrames:caps.HevcBFrames)))throw new InvalidOperationException(codec+" does not support requested B frames.");
+                if(count>0&&(caps==null||!(av1?caps.Av1BFrames:h264?caps.H264BFrames:caps.HevcBFrames)))throw new InvalidOperationException(codec+" does not support requested B frames.");
                 Set(args,"-bf",frames);
                 if(count<2)Set(args,"-b_ref_mode",null);
             }
@@ -657,16 +661,18 @@ namespace FilmGrainStudioPreview
             {
                 reference=reference.ToLowerInvariant();
                 if(reference!="disabled"&&reference!="middle")throw new InvalidOperationException("Invalid B reference: "+reference);
-                if(reference!="disabled"&&((frames=="0"||frames=="1")||caps==null||!(h264?caps.H264BReference:caps.HevcBReference)))throw new InvalidOperationException(codec+" B reference requires supported B frames.");
+                if(reference!="disabled"&&((frames=="0"||frames=="1")||caps==null||!(av1?caps.Av1BReference:h264?caps.H264BReference:caps.HevcBReference)))throw new InvalidOperationException(codec+" B reference requires supported B frames.");
                 Set(args,"-b_ref_mode",reference);
             }
             if(lookahead!="FGS")
             {
                 if(!int.TryParse(lookahead,out count)||count<0||count>32)throw new InvalidOperationException("Invalid lookahead: "+lookahead);
-                if(count>0&&(caps==null||!(h264?caps.H264Lookahead:caps.HevcLookahead)))throw new InvalidOperationException(codec+" does not support lookahead.");
+                if(count>0&&(caps==null||!(av1?caps.Av1Lookahead:h264?caps.H264Lookahead:caps.HevcLookahead)))throw new InvalidOperationException(codec+" does not support lookahead.");
                 Set(args,"-rc-lookahead",lookahead);
                 if(count==0){Set(args,"-b_adapt",null);Set(args,"-no-scenecut",null);}
             }
+            // AV1 SFE is already set by its existing encoder builder.
+            if(av1)return;
             int engines;int.TryParse(AudioOutputCore.Get(state,"FG_SFE_ENGINES","0"),out engines);
             if(engines>0&&(h264||caps==null||engines<2||engines>caps.HevcSplitEncodeMaxEngines))throw new InvalidOperationException(codec+" split-frame encoding is unavailable.");
             // Explicitly disable HEVC implicit SFE when the checkbox is off.

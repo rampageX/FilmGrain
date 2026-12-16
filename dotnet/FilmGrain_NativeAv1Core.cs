@@ -1413,6 +1413,7 @@ namespace FilmGrainStudioPreview
             else if (caps.Av1MultipassFullres) Add(encode, "-multipass", "fullres");
             else if (caps.Av1MultipassQres) Add(encode, "-multipass", "qres");
             if (caps.Av1SpatialAq && aqStrength != "0") Add(encode, "-spatial-aq", "1", "-aq-strength", aqStrength);
+            else if (caps.Av1SpatialAq && aqStrength == "0") Add(encode, "-spatial-aq", "0");
             if (!Eq(state, "FG_SPEED", "UHQ"))
             {
                 if (caps.Av1BFrames) Add(encode, "-bf", "4");
@@ -1422,6 +1423,7 @@ namespace FilmGrainStudioPreview
                 if (highMotionEncoderProfile && caps.Av1AdaptiveB) Add(encode, "-b_adapt", "1");
                 if (highMotionEncoderProfile && caps.Av1SceneCut) Add(encode, "-no-scenecut", "0");
             }
+            NvencMainOptionsCore.Apply(encode,state,"AV1",caps);
             if (sfeEngines >= 2) Add(encode, "-split_encode_mode", sfeEngines.ToString(CultureInfo.InvariantCulture));
         }
 

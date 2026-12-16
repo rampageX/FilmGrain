@@ -76,7 +76,7 @@ AV1、HEVC 与 H.264 NVENC 主输出可分别选择 NVENC Multipass：**FGS 推�
 
 x264 插帧两遍/三遍共用一次完整渲染后的无损缓存，插帧、LUT、颗粒、字幕和画幅仅计算一次。非插帧 x264 多遍仍逐遍计算滤镜；是否增加整片缓存需要结合片长、效果负载和磁盘成本评估，目前不默认生成。
 
-高级编码按 AV1、HEVC、H264 各占一页，每页包含对应的 NVENC 硬件与 CPU 软件设置（SVT-AV1-HDR / x265 / x264）。HEVC 与 H264 NVENC 的 Spatial AQ（默认8，0关闭）和 Temporal AQ（默认关闭）独立保存，只对该编码器支持的能力生效；不影响另一家族或 CPU 编码。音频为全部编码共用设置，单独放在“音频”页。恢复默认只重置当前页，确定后保存；取消不保存。
+高级编码按 AV1、HEVC、H264 各占一页，每页包含对应的 NVENC 硬件与 CPU 软件设置（SVT-AV1-HDR / x265 / x264）。AV1、HEVC 与 H264 NVENC 的 Spatial AQ（默认8，0关闭）和 Temporal AQ（默认关闭）独立保存，只对该编码器支持的能力生效；不影响另一家族或 CPU 编码。音频为全部编码共用设置，单独放在“音频”页。恢复默认只重置当前页，确定后保存；取消不保存。
 
 Lookahead 的数值是请求深度，可能受到编码器、B 帧、驱动及 FFmpeg 缓冲配置约束；不能仅凭可选数值判断实际深度，也不将 27 视为 RTX 4080 的固定上限。
 
@@ -100,15 +100,15 @@ HEVC 主编码同样支持 **“多引擎并行 ×N”**，默认关闭，按 HE
 
 `×N` 由当前硬件实际编码引擎数量和能力检测决定，不按 GPU 型号硬编码。启用颗粒时SFE同时检查grav1synth **0.2.2或更高版本**兼容性；关闭颗粒时只要求实际编码器能力，不因颗粒专用grav1synth缺失阻止SFE；AV1 FAST、H.264 NVENC 与 x264 不使用该选项。HEVC 不依赖仅用于 AV1 颗粒元数据的 grav1synth；其开关与限制另见“H.264 NVENC 主编码线与 HEVC SFE”。
 
-## HEVC AQ
+## NVENC AQ 与帧结构
 
-`高级设置 → HEVC` 和 `高级设置 → H264` 分别提供对应 NVENC 的独立 Spatial AQ 与 Temporal AQ 控制。Spatial AQ 可选 `0 / 4 / 8 / 10 / 12 / 15`，默认 `8`，其中 `0` 表示关闭；Temporal AQ 为同行复选框并默认关闭。两线分别保存并服从各自能力检测；不会改变 AV1 原有设置，也不作用于 x264。
+`高级设置 → AV1 / HEVC / H264` 分别提供对应 NVENC 的独立 Spatial AQ 与 Temporal AQ 控制。Spatial AQ 可选 `0 / 4 / 8 / 10 / 12 / 15`，默认 `8`，其中 `0` 表示关闭；Temporal AQ 为同行复选框并默认关闭。三线分别保存并服从各自能力检测，不作用于 CPU 编码。AV1 FAST / STD 同样可手动设置 B-frames、B-reference、Lookahead、Spatial AQ 和 Temporal AQ，默认维持 FGS 推荐及 SAQ 8 / TAQ 关闭。UHQ 保留编码器自动 B 帧、B 参考、Lookahead 和 TAQ，用户的手动配置不丢失；Spatial AQ 仍可调整。普通 FFmpeg 和 RIFE 原生 NVENC 共用参数生成。
 
 ## H.264 NVENC 主编码线与 HEVC SFE
 
 H.264 NVENC 与 AV1、HEVC、x264 同级，共用 HEVC 的 LUT、调色、颗粒、字幕、画幅、反交错、OpenSVPFlow、FRUC 与音频处理流程。附加上传副本功能已移除，每个普通任务只生成所选编码器的一个主输出。
 
-H.264 NVENC 使用 High / 4:2:0 / 8-bit，Fast P5、Standard P7，按本编码器实测能力选择 Multipass、B帧、B参考帧、Lookahead 和 AQ。高级设置可分别覆盖 H.264 / HEVC 的 Multipass、B帧、B参考帧和 Lookahead；FGS 推荐 B 帧为 4、B 参考为 middle；Lookahead 为快速 16 / 标准 27 / 高动态 32，需对应编码器支持。悬停各控件或标签可查看具体推荐与限制。不支持的手动设置明确停止。
+H.264 NVENC 使用 High / 4:2:0 / 8-bit，Fast P5、Standard P7，按本编码器实测能力选择 Multipass、B帧、B参考帧、Lookahead 和 AQ。高级设置可分别覆盖 AV1（FAST / STD）/ H.264 / HEVC 的 Multipass、B帧、B参考帧和 Lookahead；FGS 推荐 B 帧为 4、B 参考为 middle；Lookahead 为快速 16 / 标准 27 / 高动态 32，需对应编码器支持。悬停各控件或标签可查看具体推荐与限制。不支持的手动设置明确停止。
 
 H.264 自动码率采用与 x264 相同的推荐档位。HDR 输入在 AUTO / 转SDR下转为 BT.709，保留HDR10会停止。x264 High10 开关仅作用于 x264。
 
