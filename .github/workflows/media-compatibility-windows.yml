@@ -99,8 +99,18 @@ jobs:
             @{path=$_.FullName.Substring($bundle.Length).TrimStart('\');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
           })
           @{master='a5751a0a3dc5f0b47f951ba4b1d818fd48f9cfcc';candidate=$env:GITHUB_SHA;ffmpeg_release='https://github.com/rampageX/FFmpeg/releases/tag/nightly-20261216';files=$files} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $bundle 'manifest.json') -Encoding UTF8
+          # Reproduce GitHub-downloaded EXE Zone.Identifier before testing the actual bundle.
+          foreach($side in @('master','candidate')){
+            $exe=Join-Path $bundle ($side+'\FilmGrain_Studio.exe')
+            Set-Content -LiteralPath $exe -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`n" -Encoding ASCII
+            if(-not (Get-Item -LiteralPath $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue)){throw 'Zone.Identifier setup failed'}
+          }
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bundle 'tools\Run_Bundle.ps1') -CpuSmoke
           if ($LASTEXITCODE -ne 0) { throw 'Bundle CPU smoke failed' }
+          foreach($side in @('master','candidate')){
+            $exe=Join-Path $bundle ($side+'\FilmGrain_Studio.exe')
+            if(Get-Item -LiteralPath $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue){throw 'Zone.Identifier was not removed'}
+          }
           Get-ChildItem -LiteralPath $bundle -Directory -Filter 'Run-*' | Remove-Item -Recurse -Force
           Get-ChildItem -LiteralPath $bundle -File -Filter 'Report_MediaCompatibility_*.zip' | Remove-Item -Force
       - name: Save single GPU audit bundle

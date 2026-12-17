@@ -6,6 +6,17 @@ foreach($entry in $manifest.files){
     $path=Join-Path $bundle $entry.path
     if(-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry.sha256){throw "Hash mismatch: $($entry.path)"}
 }
+# The user has explicitly started this trusted CI audit bundle. After verifying
+# the manifest, remove only the Internet-zone mark on its two isolated EXEs.
+# Do not change execution policy, CLR configuration, or unrelated files.
+foreach($side in @('master','candidate')){
+    $relative=$side+'\FilmGrain_Studio.exe'
+    $entry=@($manifest.files | Where-Object {$_.path -eq $relative})
+    if($entry.Count -ne 1){throw "Missing/duplicate executable manifest entry: $relative"}
+    $exePath=Join-Path $bundle $relative
+    Unblock-File -LiteralPath $exePath
+    if((Get-FileHash -LiteralPath $exePath -Algorithm SHA256).Hash -ne $entry[0].sha256){throw "Executable hash changed: $relative"}
+}
 $stamp=(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)
 $run=Join-Path $bundle ('Run-'+$stamp)
 [void][IO.Directory]::CreateDirectory($run)
