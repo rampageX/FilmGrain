@@ -1,8 +1,18 @@
-# FGS · 媒体兼容性专项（P1 / Deferred）
+# FGS · 媒体兼容性专项（P1 / 部分候选，GPU 延期）
 
 2026-12-15：根据 dotOrcA v1.6.0 经验完成初步只读源码审查。用户决定等待推理额度充足后再启动；不创建测试分支，不修改生产代码。用户补充允许开发者制作短缺陷素材后进行一次集中 GPU 实机自动验收，不测试数小时原故障影片。建议每周额度恢复满额、五小时额度接近满额时由用户明确启动；这不是承诺完成所需额度。
 
-## 基线与证据
+## 2026-12-17 专项实施记录（测试分支，尚未合并）
+- 实际基线 FGS v5.5.1 master `a5751a0a3dc5f0b47f951ba4b1d818fd48f9cfcc`；dotOrcA v1.7.1 main `c5af954aa4c7beb9190368923198292b0c3fbc98`。获用户明确授权创建 `test/media-compatibility`，不授权 PR、合并或发布。
+- P01：固定 Windows Stable FFmpeg 9.1，合成约 5 秒素材，并验证实际包/帧及诊断。Classic/Compact 真实 X264 生产准备/执行基线 [CI 49997403696](https://github.com/rampageX/FilmGrain/actions/runs/49997403696) 全绿（观测，不是修复通过）。MP4 PNG/MJPEG 封面丢失；MKV 字幕、代表性附件及章节已保留；H.264/HEVC 损坏素材 exit=0 却分别只输出 149/121 帧；异常 MKV 输入末三帧 PTS 4900/4900/4892，普通 X264 输出末三帧均 4900。
+- P02 候选：只处理一条主视频在前、单 PNG/MJPEG attached_pic 的普通 SDR X264 单输入单遍 MP4 图；保留原视频流计数和主视频选取策略，对实际编码参数限定为主视频流，封面独立 stream copy。其余图、硬编、封面在首视频位置、多封面、复杂资源轨均不改。既有章节/音轨映射、FastStart 和 MKV 行为不变。MP4 章节引用验证、长章节、RTP hint、未知数据轨、真实字体附件及其他编码输出组合仍待。
+- P03 候选：直接 FFmpeg stderr 仅精确识别 H.264/HEVC decoder Invalid NAL unit size / Error splitting the input into NAL units；成功退出仍保留成品，但状态及队列记录为警告，不当作干净成功。非零退出、取消、发布提交、完整日志、失败成品保留/清理策略不变。未实施码流修复、容错参数全局调整、独立 pipe/RIFE 日志解析、自动无损 remux（缺少可证实仅封装损坏的真实生产样本）。
+- P02/P03 实际候选 [CI 49999389818](https://github.com/rampageX/FilmGrain/actions/runs/49999389818) Classic/Compact 全绿：PNG/MJPEG 封面包哈希、章节、帧数、主视频实际编码选项及 PTS/DTS、音频包 SHA256 等一致；正常 H.264/HEVC 无误告警，损坏输出带警告、输出保留、严格模式非零退出、验证失败清理/保留及前警告后正常队列全通过。原版多线程 ABR 的主视频压缩包自身不是位级一致，不以此作为验收断言；封面/音频复制包仍逐哈希验证。后续补充 VFR + 初始音画偏移及字幕包断言，并收窄适用图。
+- P04：异常时钟素材已确证，但无真实 NVIDIA GPU 证明其触发 NVENC DTS 失败或 NVDEC surfaces 耗尽；不改 PTS、时间基、NVDEC 参数，不动 B 帧/BRef/Lookahead/AQ、HDR 或独立插帧时钟。缺失 PTS、PQ/HLG、多路 GPU 处理和完整硬件 A/B 仍待。无法稳定复现 NVDEC 短样本前不发人工测试包。
+- P05：仅完成上述 Windows 实际生产 CPU 入口及双 UI 编译/启动回归；不是全矩阵通过。没有真实 GPU 验收，不声称 NVENC/CUDA/独立插帧路线已验收。当前候选只留测试分支，待剩余证据满足后再集中交付。各项测试原始日志、素材指纹、媒体元数据及输出由 CI artifact 保留。
+- 自包含短样本生成器和真实生产 adapter 在 `tests/media_compatibility/`，独立 Windows workflow 在 `.github/workflows/media-compatibility-windows.yml`。
+
+## 基线与证据（历史）
 
 - FGS v5.5.0，审查时 master `ffb2919a8f6f4d63a6cda4166d0896d5859a5736`。
 - dotOrcA v1.6.0，main/release `5823bc9b34c193a13721555fe4747e269e1d2d81`，[CI 49539606634](https://github.com/rampageX/dotOrcA/actions/runs/49539606634)，8 个 job 全绿。

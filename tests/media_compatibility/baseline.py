@@ -11,7 +11,7 @@ from fixtures import probe
 def run(a):
     a.root.mkdir(parents=True,exist_ok=False)
     evidence={}
-    for name,kind in [("normal.mp4","MP4"),("normal_hevc.mp4","MP4"),("cover_png.mp4","MP4"),("cover_jpg.mp4","MP4"),
+    for name,kind in [("normal.mp4","MP4"),("normal_hevc.mp4","MP4"),("cover_png.mp4","MP4"),("cover_jpg.mp4","MP4"),("normal_vfr.mp4","MP4"),("cover_vfr_png.mp4","MP4"),
                       ("resources.mkv","MKV"),("bad_clock.mkv","MKV"),("bad_nal_h264.mp4","MP4"),("bad_nal_hevc.mp4","MP4")]:
         case=a.root/(Path(name).stem+" & ( ) ^ % ! 中文")
         case.mkdir()
@@ -39,21 +39,28 @@ def run(a):
             (case/"output.probe.json").write_text(json.dumps(d,indent=2),encoding="utf-8")
             row["streams"]=[(s["codec_type"],s.get("codec_name",""),s.get("disposition",{}).get("attached_pic",0)) for s in d["streams"]]
             row["chapters"]=[(c["start_time"],c["end_time"],c.get("tags",{}).get("title")) for c in d.get("chapters",[])]
-            row["frames"]=len(probe(a.ffprobe,out,["-select_streams","v:0","-show_frames"])["frames"])
+            frames=probe(a.ffprobe,out,["-select_streams","v:0","-show_frames"])["frames"]
+            row["frames"]=len(frames)
+            row["tail_pts"]=[x.get("pts") for x in frames[-5:]]
+            if "vfr" in name:
+                pts=[int(x["pts"]) for x in frames]
+                row["vfr_intervals"]=sorted(set(y-x for x,y in zip(pts,pts[1:])))
+                row["av_offset"]=float(d["streams"][0]["start_time"])-float(d["streams"][1]["start_time"])
         evidence[name]=row
         print(name,json.dumps(row,ensure_ascii=True),flush=True)
-        if name in ("normal.mp4","normal_hevc.mp4","cover_png.mp4","cover_jpg.mp4","resources.mkv"):
+        if name in ("normal.mp4","normal_hevc.mp4","cover_png.mp4","cover_jpg.mp4","normal_vfr.mp4","cover_vfr_png.mp4","resources.mkv"):
             assert status=="0" and out.exists(),log[-5000:]
-            assert row["frames"]==150 and not row["warning"],row
+            assert row["frames"]==(70 if "vfr" in name else 150) and not row["warning"],row
         def packet_signature(path,selector):
             return [(x.get("pts_time"),x.get("dts_time"),x.get("duration_time"),x["data_hash"])
                     for x in probe(a.ffprobe,path,["-select_streams",selector,"-show_packets","-show_data_hash","sha256"])["packets"]]
-        if name=="normal.mp4":
+        if name in ("normal.mp4","normal_vfr.mp4"):
             normal_signatures=[packet_signature(out,x) for x in ("v:0","a:0")]
             normal_options=next(x.split("options: ",1)[1].strip() for x in log.splitlines() if "264 - core" in x)
             normal_video_fields={k:d["streams"][0].get(k) for k in ("profile","pix_fmt","has_b_frames","width","height","time_base","duration","avg_frame_rate","start_time")}
+            if "vfr" in name:assert len(row["vfr_intervals"])>1 and abs(row["av_offset"]-0.25)<0.075,row
         if name.startswith("cover_"):
-            assert row["streams"][-1]==("video","png" if name=="cover_png.mp4" else "mjpeg",1),row
+            assert row["streams"][-1]==("video","png" if name.endswith("png.mp4") else "mjpeg",1),row
             assert len([x for x in row["streams"] if x[0]=="video"])==2,row
             assert packet_signature(source,"v:1")[0][-1]==packet_signature(out,"v:1")[0][-1],row
             # The unmodified baseline itself does not produce identical x264 packet bytes
@@ -68,6 +75,8 @@ def run(a):
             assert [s[0] for s in row["streams"]]==["video","audio","subtitle","attachment"],row
             orig=probe(a.ffprobe,source,["-show_streams","-show_data_hash","sha256"])
             assert orig["streams"][-1]["extradata_hash"]==d["streams"][-1]["extradata_hash"],row
+            assert packet_signature(source,"s:0") == packet_signature(out,"s:0"),"Subtitle content or timestamp changed"
+            assert row["chapters"]==[("0.000000","2.000000","One"),("2.000000","5.000000","Two")],row
         if name.startswith("bad_nal"):
             assert row["nal_diagnostic"] and row["warning"] and status=="0" and out.exists(),row
         else:

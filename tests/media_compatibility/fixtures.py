@@ -93,6 +93,22 @@ def make(ffmpeg, ffprobe, root):
         assert len(cover)==1 and cover[0]["codec_name"]==codec and len(p["chapters"])==2
         assert any(x["codec_type"]=="data" and x.get("codec_tag_string")=="text" for x in p["streams"])
         evidence[out.name]=p
+    vfrraw=root/"source_vfr.mp4"
+    vfr=root/"normal_vfr.mp4"
+    ff("-i",base,"-vf","select='not(mod(n,3))+not(mod(n,5))',setpts=PTS+0.25/TB",
+       "-fps_mode","passthrough","-c:v","libx264","-threads:v","2","-bf","0","-c:a","copy",vfrraw)
+    ff("-i",vfrraw,"-i",meta,"-map","0:v","-map","0:a","-map_chapters","1","-c","copy",vfr)
+    fpts=[int(x["pts"]) for x in probe(ffprobe,vfr,["-select_streams","v:0","-show_frames"])["frames"]]
+    assert len(fpts)==70 and len(set(y-x for x,y in zip(fpts,fpts[1:])))>1,fpts
+    p=probe(ffprobe,vfr,["-show_streams"])
+    assert float(p["streams"][0]["start_time"])-float(p["streams"][1]["start_time"])>0.2
+    evidence[vfr.name]={"frames":len(fpts),"pts":fpts,"video_start":p["streams"][0]["start_time"],"audio_start":p["streams"][1]["start_time"]}
+    vfrcover=root/"cover_vfr_png.mp4"
+    ff("-i",vfrraw,"-i",root/"cover.png","-i",meta,"-map","0:v","-map","0:a","-map","1:v",
+       "-map_chapters","2","-c","copy","-disposition:v:1","attached_pic",vfrcover)
+    p=probe(ffprobe,vfrcover,["-show_streams","-show_chapters"])
+    assert len(p["chapters"])==2 and p["streams"][-1]["disposition"]["attached_pic"]==1
+    evidence[vfrcover.name]=p
     sub=root/"fixture.srt";sub.write_text("1\n00:00:00,500 --> 00:00:02,500\nFGS fixture\n",encoding="utf-8")
     attachment=root/"fixture.bin";attachment.write_bytes(b"FGS fixture attachment\x00\x01\xff")
     mkv=root/"resources.mkv"

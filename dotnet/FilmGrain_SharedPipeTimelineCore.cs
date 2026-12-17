@@ -147,7 +147,7 @@ namespace FilmGrainStudioPreview
             if(graph<0||graph+1>=args.Count||args.Count<graph+4||
                 !System.IO.Path.GetExtension(args[args.Count-1]).Equals(".mp4",StringComparison.OrdinalIgnoreCase))return false;
             for(int i=0;i<graph;i++)if(args[i]=="-i")inputs++;
-            if(inputs!=1)return false;
+            if(inputs!=1 || args[graph+1]!="[0:v:0]format=p010le,format=yuv420p[vout]")return false;
             for(int i=graph+2;i<args.Count-1;i+=2)
             {
                 if(i+1>=args.Count-1)return false;
