@@ -21,4 +21,4 @@ Use _Tests_Local/ (gitignored) for temporary test launchers, delivery archives a
 
 - `echofg_egm06/`：保留四组合 Native 入口探测与定向生产执行 adapter；不依赖已归档的一次性研究目录。真实 GPU 测试需独立素材与 NVIDIA 设备，CI self-test 不视为 GPU 验收。
 
-- `media_compatibility/`：媒体兼容性专项短样本生成与实际 X264 生产准备/执行 adapter；Windows CI 双入口、封面/附件/章节/字幕、帧和时钟、指定 NAL 警告及失败保留/队列验证。CPU 通过不能替代真实 NVIDIA GPU 验收。
+- `media_compatibility/`：媒体兼容性专项短样本生成与实际 X264 生产准备/执行 adapter；Windows CI 双入口、封面/附件/章节/字幕、帧和时钟、指定 NAL 警告及失败保留/队列验证。CPU 通过不能替代真实 NVIDIA GPU 验收。新增真实字体、三小时稀疏章节、RTP Hint/未知数据轨的 master/候选 A/B；`Run_Bundle.ps1` 与 `Run_GpuSuite.ps1` 生成实机短样本诊断记录，未复现/未运行不等于通过，详见专项 TODO（CI 50004750018）。

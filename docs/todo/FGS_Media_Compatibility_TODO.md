@@ -12,6 +12,15 @@
 - P05：仅完成上述 Windows 实际生产 CPU 入口及双 UI 编译/启动回归；不是全矩阵通过。没有真实 GPU 验收，不声称 NVENC/CUDA/独立插帧路线已验收。当前候选只留测试分支，待剩余证据满足后再集中交付。各项测试原始日志、素材指纹、媒体元数据及输出由 CI artifact 保留。
 - 自包含短样本生成器和真实生产 adapter 在 `tests/media_compatibility/`，独立 Windows workflow 在 `.github/workflows/media-compatibility-windows.yml`。
 
+## 2026-12-17 资源 A/B 与集中 GPU 诊断包
+
+- 生产代码未再修改。测试源 `8c14ce10a86df99b4163bbf4ae54ade8f2fcafe3`、[Windows CI 50004750018](https://github.com/rampageX/FilmGrain/actions/runs/50004750018) 全绿，Classic/Compact 双入口复跑既有 28 个命名用例，另各执行 master/候选四个资源样本（共 16 次真实 X264 生产编码），以及集中包 CPU 舒适路径自检。固定 FFmpeg 9.1。
+- 长章节：150 帧稀疏时间轴，两个章节 0–1 秒、1–10800 秒，master/候选均保留名称及精确时间与章节数据轨，暂无依据调整生产 movie_timescale 或 FastStart。早期无效样本（真实媒体仅 5 秒）被 FFmpeg 9.1 裁短，已改为真实稀疏时间轴，不计入验收。
+- MKV 真实 TTF 字体、字幕、章节、音频和帧数双入口均一致；字体 SHA256 `ba12fb68955a4697d9d5ff61c881376f00e754394c23d6959f7f7c46adb0b092` 原样保留。
+- RTP Hint（两个 data + `rtp `）和合成未知数据轨（两个 data + `zzzz`）：master 与候选均未保留。是既有普通 X264 MP4 路线的资源缺口，不算修复通过；候选未扩大丢弃范围。未知数据轨不可静默白名单放行，保留专项待办，待证实可安全保留后再改。
+- [完整 CPU 原始证据](https://github.com/rampageX/FilmGrain/actions/runs/50004750018/artifacts/17092882480)；[GPU 诊断包 R8K4](https://github.com/rampageX/FilmGrain/actions/runs/50004750018/artifacts/17092333493) 使用相同短样本、固定 FFmpeg、master/候选实际 Classic 入口与真实硬件能力探测；支持情况、实际 CUDA 解码、编码器输入时基、帧/包时间戳、音频、封面、NAL 诊断与 surfaces 日志自动收集，唯一 START.cmd，生成一个 Report ZIP。不要求主观画质或长片测试。包内增加 5 秒 1080p60 HEVC 压力素材，但尚未复现 NVDEC surfaces 耗尽。
+- GPU 包是 A/B 诊断，不是 P04 或 P05 GPU 验收；普通 NVENC PTS、NVDEC 缓冲、GPU 封面均未修改。实际 NVIDIA 结果未返回前，不将缺陷未复现、未支持或未运行标作通过。缺失 PTS、HDR 等完整受影响生产矩阵尚不具备验收证据。只对已证明安全的路线继续实施，禁止改变独立插帧时钟。
+
 ## 基线与证据（历史）
 
 - FGS v5.5.0，审查时 master `ffb2919a8f6f4d63a6cda4166d0896d5859a5736`。
