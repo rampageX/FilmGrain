@@ -21,6 +21,17 @@
 - [完整 CPU 原始证据](https://github.com/rampageX/FilmGrain/actions/runs/50004750018/artifacts/17092882480)；[GPU 诊断包 R8K4](https://github.com/rampageX/FilmGrain/actions/runs/50004750018/artifacts/17092333493) 使用相同短样本、固定 FFmpeg、master/候选实际 Classic 入口与真实硬件能力探测；支持情况、实际 CUDA 解码、编码器输入时基、帧/包时间戳、音频、封面、NAL 诊断与 surfaces 日志自动收集，唯一 START.cmd，生成一个 Report ZIP。不要求主观画质或长片测试。包内增加 5 秒 1080p60 HEVC 压力素材，但尚未复现 NVDEC surfaces 耗尽。
 - GPU 包是 A/B 诊断，不是 P04 或 P05 GPU 验收；普通 NVENC PTS、NVDEC 缓冲、GPU 封面均未修改。实际 NVIDIA 结果未返回前，不将缺陷未复现、未支持或未运行标作通过。缺失 PTS、HDR 等完整受影响生产矩阵尚不具备验收证据。只对已证明安全的路线继续实施，禁止改变独立插帧时钟。
 
+## 2026-12-17 RTX 4080 实机 A/B 结果（N9K2）
+
+- R8K4 的 .NET 下载区标记与 PowerShell 多用例 JSON 数组读取问题已在测试工具修复，不涉及生产。N9K2 对两份已校验 SHA256 的隔离 EXE 单独去下载标记、重验哈希；Windows CI 主动模拟该标记，使用含中文和特殊字符的路径、三例 CPU 实际编码及真实硬件能力检测自检。[Windows CI 50008512963](https://github.com/rampageX/FilmGrain/actions/runs/50008512963) 全绿。
+- 实机报告 `Report_MediaCompatibility_20261217-162143-e48a6f2b.zip` SHA256 `733380307a925e27b67f45fb3e5b465db75b14c130dc2289e2e2882619849b76`（用户报告留原处，不公开机器路径和原始日志）。RTX 4080 / 617.14，基线 `a5751a0a3dc5f0b47f951ba4b1d818fd48f9cfcc`，候选 `e677440ecf35b0105cdb8209416f920a28c8bc45`。各 28 个实际 Classic 生产用例（25 个确认 CUDA 解码；3 个 CPU 解码），共 56 次 NVENC 编码 exit=0，无 runner error，源 SHA256 一致且不变；A/B 每项测得的帧数、PTS/DTS 序列、视频/音频元数据、封面/章节一致。此为受测普通 SDR 路线证据，不代表全部生产矩阵。
+- P03：两种损坏源在 H264/HEVC/AV1 NVENC 输出各出现真实 NAL 诊断并成功退出，六个候选均产生警告且保留成品；其余 22 个候选无误告警。H.264 损坏源可解码 149 帧、HEVC 121 帧；原版和候选输出相同，不能称为码流修复。结合之前 CPU 错误处理用例，指定诊断候选有实机回归证据。
+- P04 H264/HEVC 普通图：真实编码输入时基 1/30，`-fps_mode:v passthrough`，正常 VFR 70/70 帧、输出初始偏移 0.266667 秒，后续间隔与源一致。异常时钟源末三帧 4.900/4.900/4.892 秒，输出末三帧均 4.900 秒，150/150 帧，复现重复 PTS；未复现 DTS 封装退出失败。实际命令仍含 bf=3、BRef Middle、lookahead=16、SAQ/TAQ；下一阶段只在普通图真实编码时基上研究单调保护，保持现有 offset 和正常时钟，不直接覆盖共享 setpts，不动质量参数。
+- P04 AV1 原有独立 IVF 中间封装：正常 VFR 实际命令为 CFR、时基 37/525，70→71 帧（dup=1），输出偏移 0.281905 秒，间隔被量化成 CFR；异常时钟 150→149 帧（编码日志 drop=2，最终 ffprobe 149 帧）。原版与候选完全一致。原比较器仅对 A/B 差异及输出单调性检查，故误列 MATCH / TIMELINE_DEFECT_NOT_REPRODUCED；人工核验源/成品帧计数确认既有缺口，不算通过。后续测试须显式比较源/输出帧计数、正常 VFR 间隔及同步；AV1 IVF 图不能套用 H264/HEVC 末端保护，独立设计并验证后才可改。
+- P02：三个 NVENC 编码器各测试一个 PNG、一个 MJPEG attached_pic；六个均丢封面（原版及候选一致）。该缺口尚未修复；普通 H264/HEVC 直接封装及 AV1 多阶段封装需分别验证独立映射和复用附件，不盲目改变主视频选择。既有 X264 封面候选不受影响。
+- NVDEC：1080p60 HEVC 5 秒压力源 300/300 帧，实际 CUDA，原版/候选无 surfaces 耗尽诊断；未复现，不增加 threads/extra_hw_frames。P03 remux 未出现仅封装失败的可验证成品；仍延期。
+- 下一阶段优先研究普通 H264/HEVC PTS 与三个 NVENC 单封面图的最小改动，先以开发者自动化证明 CPU/命令/真实封装安全性，再决定是否集中实机验证。AV1 时钟独立专项、RTP/未知轨、缺失 PTS、HDR/其他受影响组合、remux、NVDEC 等不足证据项暂不修改。此次只更新文档，不新增生产改动、不合并不发布；实机未验收路径不得标成通过。
+
 ## 基线与证据（历史）
 
 - FGS v5.5.0，审查时 master `ffb2919a8f6f4d63a6cda4166d0896d5859a5736`。
