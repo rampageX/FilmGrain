@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.5.1
+v5.5.2
 Supersedes:
-v5.5.0
+v5.5.1
 
 GitHub Release asset:
-FilmGrain_Studio_v5.5.1_Stable.zip
+FilmGrain_Studio_v5.5.2_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.5.1_Source.zip
+FilmGrain_Studio_v5.5.2_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -90,3 +90,5 @@ v5.4.0 accepted K6R9 main EXEs: 0704c4f9eafc19772a9f6eeda75bf44727e08f39, Window
 VFR acceptance: qualified host 4bc35e88d8501c4a1bd003fda676641f9e73aa9c; exact engine d58330f38e45606f13b4437c9d7bb939a2825537; Windows CI 49250330900 and 49244738093; RTX 4080 16/16 and T600 8/8 combined. No speed claim.
 
 v5.5.1 accepted K8V4 AV1 advanced controls: a5d727a1adca7b72293171428d87c586df480df9, Windows CI 49820438031 PASS, artifact 17012015264 archive SHA256 b5cf8d87bcaa4a4ceceb0b9ac0ee41cf5d01cb0471b723c90bfe284bc4d93bb5. User confirmed both test EXEs and authorized publication on 2026-12-16. Frozen RIFE and EchoFG engines unchanged.
+
+v5.5.2 accepted media compatibility candidate 4940467989bf872c8d68980298e06b3df092e528, Windows CI 50035178331 PASS, evidence-only head 7591ff671d67ad7dc1f9e5e3a900fe7a6ec7d179. RTX 4080 K4M7 44 encodes, 16 cover packet hashes and 22 paired primary video packet sequences exact; N9K2 six true NAL warnings with existing output policy. Scope limited to qualified ordinary SDR graphs; interlaced NVENC cover path excluded by final planning regression. PTS/DTS, NVDEC, AV1 IVF clocks and other unproven paths unchanged. User authorized formal release 2026-12-17. Formal Windows rebuild uses accepted sources plus release metadata; RIFE/EchoFG and dependencies unchanged.
