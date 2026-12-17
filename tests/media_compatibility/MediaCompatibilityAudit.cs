@@ -61,7 +61,7 @@ public static class MediaCompatibilityAudit {
             }finally{evt.RemoveEventHandler(core,h);}
         }
     }
-    public static void Run(string exe,string root,string input,string ffmpeg,string container){
+    static object Prepare(string exe,string root,string input,string ffmpeg,string container){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
         root=Path.GetFullPath(root);
@@ -92,7 +92,6 @@ public static class MediaCompatibilityAudit {
         if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,args))
             throw new InvalidOperationException("Production preparation failed: "+args[7]);
         object req=Read(args[6],"ExecutionRequest");
-        bool started=false;
         try{
             string output=((IList<string>)Read(req,"OutputFiles"))[0];
             if(!Path.GetFullPath(output).StartsWith(prefix,StringComparison.OrdinalIgnoreCase)||File.Exists(output))
@@ -100,6 +99,29 @@ public static class MediaCompatibilityAudit {
             Console.WriteLine("PLAN="+Read(req,"ExecutionNotice"));
             Console.WriteLine("OUTPUT="+output);
             Set(req,"SkipPreviewSpool",true);
+            return req;
+        }catch{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});throw;}
+    }
+    static void PrintResult(string prefix, object result){
+        Console.WriteLine(prefix+Read(result,"ExitCode")+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));
+        Console.WriteLine(prefix+"WARNING="+Read(result,"HasMediaWarning"));
+    }
+    public static void Run(string exe,string root,string input,string ffmpeg,string container, bool strict, bool rejectValidation){
+        object req=Prepare(exe,root,input,ffmpeg,container);
+        bool started=false;
+        try{
+            Console.WriteLine("STAGING="+Read(req,"PreviewFinalStagingPath"));
+            if(rejectValidation)Set(req,"PostRunValidation",(Func<string>)delegate{return "Synthetic post-validation failure for cleanup regression";});
+            if(strict){
+                // Test-only fault injection, never a production argument change.
+                foreach(object stage in (System.Collections.IEnumerable)Read(req,"DirectStages")){
+                    object st=stage;Action prior=(Action)Read(st,"PreparedObserver");
+                    Set(st,"PreparedObserver",(Action)delegate{
+                        if(prior!=null)prior();
+                        Set(st,"DirectArguments","-xerror "+Read(st,"DirectArguments"));
+                    });
+                }
+            }
             using(var core=(IDisposable)New("BridgeExecutionCore")){
                 EventInfo evt=core.GetType().GetEvent("LogLine",I);
                 Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
@@ -112,5 +134,26 @@ public static class MediaCompatibilityAudit {
                 }finally{evt.RemoveEventHandler(core,handler);}
             }
         }finally{if(!started)Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+    }
+    public static void RunQueue(string exe,string root,string first,string second,string ffmpeg){
+        object a=Prepare(exe,Path.GetDirectoryName(first),first,ffmpeg,"MP4");
+        object b=Prepare(exe,Path.GetDirectoryName(second),second,ffmpeg,"MP4");
+        Type taskType=T("BridgeTaskRequest");
+        System.Collections.IList tasks=(System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(taskType));
+        foreach(object req in new[]{a,b}){object task=New("BridgeTaskRequest");Set(task,"ExecutionRequest",req);tasks.Add(task);}
+        using(var core=(IDisposable)New("BridgeTaskCoordinator"))
+        using(var done=new ManualResetEvent(false)){
+            EventInfo log=core.GetType().GetEvent("LogLine",I),item=core.GetType().GetEvent("ItemCompleted",I),completed=core.GetType().GetEvent("Completed",I);
+            Delegate lh=Handler(log,delegate(object v){Console.WriteLine(Read(v,"Line"));});
+            Delegate ih=Handler(item,delegate(object v){PrintResult("ITEM=",Read(v,"Result"));});
+            object final=null;
+            Delegate ch=Handler(completed,delegate(object v){final=Read(v,"Result");done.Set();});
+            log.AddEventHandler(core,lh);item.AddEventHandler(core,ih);completed.AddEventHandler(core,ch);
+            try{
+                Instance(core,"StartQueue",1).Invoke(core,new object[]{tasks});
+                if(!done.WaitOne(TimeSpan.FromSeconds(180))){Instance(core,"Cancel",0).Invoke(core,null);done.WaitOne(TimeSpan.FromSeconds(30));throw new TimeoutException("Queue timed out");}
+                PrintResult("QUEUE=",final);
+            }finally{log.RemoveEventHandler(core,lh);item.RemoveEventHandler(core,ih);completed.RemoveEventHandler(core,ch);}
+        }
     }
 }

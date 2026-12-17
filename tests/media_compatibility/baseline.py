@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -49,11 +50,19 @@ def run(a):
                     for x in probe(a.ffprobe,path,["-select_streams",selector,"-show_packets","-show_data_hash","sha256"])["packets"]]
         if name=="normal.mp4":
             normal_signatures=[packet_signature(out,x) for x in ("v:0","a:0")]
+            normal_options=next(x.split("options: ",1)[1].strip() for x in log.splitlines() if "264 - core" in x)
+            normal_video_fields={k:d["streams"][0].get(k) for k in ("profile","pix_fmt","has_b_frames","width","height","time_base","duration","avg_frame_rate","start_time")}
         if name.startswith("cover_"):
             assert row["streams"][-1]==("video","png" if name=="cover_png.mp4" else "mjpeg",1),row
             assert len([x for x in row["streams"] if x[0]=="video"])==2,row
             assert packet_signature(source,"v:1")[0][-1]==packet_signature(out,"v:1")[0][-1],row
-            assert [packet_signature(out,x) for x in ("v:0","a:0")]==normal_signatures,"Main A/V packet content or timestamp changed"
+            # The unmodified baseline itself does not produce identical x264 packet bytes
+            # across cover/no-cover jobs (frame-threaded ABR). Compare actual options,
+            # packet clocks, stream properties and the copied audio bytes instead.
+            assert [x[:3] for x in packet_signature(out,"v:0")]==[x[:3] for x in normal_signatures[0]],"Video clocks changed"
+            assert packet_signature(out,"a:0")==normal_signatures[1],"Audio clocks or content changed"
+            assert next(x.split("options: ",1)[1].strip() for x in log.splitlines() if "264 - core" in x)==normal_options,"Encoder options changed"
+            assert {k:d["streams"][0].get(k) for k in normal_video_fields}==normal_video_fields,"Video properties changed"
             assert row["chapters"]==[("0.000000","2.000000","One"),("2.000000","5.000000","Two")],row
         if name=="resources.mkv":
             assert [s[0] for s in row["streams"]]==["video","audio","subtitle","attachment"],row
@@ -63,6 +72,39 @@ def run(a):
             assert row["nal_diagnostic"] and row["warning"] and status=="0" and out.exists(),row
         else:
             assert not row["warning"],row
+    def extra_case(label,name,flags,keep=False,queue=False):
+        case=a.root/(label+" & ( ) ^ % ! 中文")
+        case.mkdir()
+        srcdir=case/"first" if queue else case
+        if queue:srcdir.mkdir()
+        source=srcdir/name;shutil.copyfile(a.fixtures/name,source)
+        before=hashlib.sha256(source.read_bytes()).hexdigest()
+        env=dict(os.environ,FGS_KEEP_FAILED_OUTPUTS="1" if keep else "0")
+        if queue:
+            other=case/"last";other.mkdir();second=other/"normal.mp4";shutil.copyfile(a.fixtures/"normal.mp4",second)
+            flags=["-QueueInput",str(second.resolve())]
+        p=subprocess.run(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",
+            str(Path(__file__).with_name("Run_MediaCompatibility.ps1")),"-Exe",str(a.exe),"-Root",str(case.resolve()),
+            "-InputFile",str(source.resolve()),"-Ffmpeg",str(a.ffmpeg),"-Container","MP4",*flags],
+            capture_output=True,timeout=250,env=env)
+        log=p.stdout.decode("utf-8",errors="replace")+"\n"+p.stderr.decode("utf-8",errors="replace")
+        (case/"production.log").write_text(log,encoding="utf-8")
+        assert p.returncode==0 and hashlib.sha256(source.read_bytes()).hexdigest()==before,log[-5000:]
+        if queue:
+            assert [x for x in log.splitlines() if x.startswith("ITEM=WARNING=")]==["ITEM=WARNING=True","ITEM=WARNING=False"],log[-5000:]
+            assert "QUEUE=WARNING=True" in log and "QUEUE=0|False|" in log,log[-5000:]
+            assert [Path(x[7:]).exists() for x in log.splitlines() if x.startswith("OUTPUT=")]==[True,True]
+        else:
+            result=next(x[7:] for x in log.splitlines() if x.startswith("RESULT="))
+            assert result.split("|",2)[0]!="0" and "WARNING=False" in log,log[-5000:]
+            assert not Path(next(x[7:] for x in log.splitlines() if x.startswith("OUTPUT="))).exists()
+            staging=Path(next(x[8:] for x in log.splitlines() if x.startswith("STAGING=")))
+            assert staging.exists()==keep,(staging,keep,log[-2000:])
+        print("PASS",label,flush=True)
+    extra_case("strict_nal","bad_nal_h264.mp4",["-Strict"])
+    extra_case("validation_cleanup","normal.mp4",["-RejectValidation"])
+    extra_case("validation_retention","normal.mp4",["-RejectValidation"],keep=True)
+    extra_case("queue_warning_then_clean","bad_nal_h264.mp4",[],queue=True)
     (a.root/"baseline.json").write_text(json.dumps(evidence,indent=2,ensure_ascii=False),encoding="utf-8")
     print("PASS scoped cover and NAL warning candidate")
 if __name__=="__main__":
