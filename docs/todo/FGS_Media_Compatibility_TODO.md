@@ -32,6 +32,14 @@
 - NVDEC：1080p60 HEVC 5 秒压力源 300/300 帧，实际 CUDA，原版/候选无 surfaces 耗尽诊断；未复现，不增加 threads/extra_hw_frames。P03 remux 未出现仅封装失败的可验证成品；仍延期。
 - 下一阶段优先研究普通 H264/HEVC PTS 与三个 NVENC 单封面图的最小改动，先以开发者自动化证明 CPU/命令/真实封装安全性，再决定是否集中实机验证。AV1 时钟独立专项、RTP/未知轨、缺失 PTS、HDR/其他受影响组合、remux、NVDEC 等不足证据项暂不修改。此次只更新文档，不新增生产改动、不合并不发布；实机未验收路径不得标成通过。
 
+## 2026-12-17 第二阶段：直接 NVENC 封面候选、时间轴研究（未合并）
+
+- 封面候选 `f7818efe8debf452f45bcfe226131441b7b8f3eb` / [Windows CI 50012565083](https://github.com/rampageX/FilmGrain/actions/runs/50012565083) 全绿。延用既有单封面 MP4 探测和普通时间轴绑定，H264/HEVC 只识别明确的单输入、一次编码、普通 SDR 滤镜图，AV1 只在原有直接封装分支（不扩大 SimpleSource）按已知图使用同一封面复制器。所有已识别 NVENC 视频选项仅改流限定符及添加独立封面 map/copy/attached_pic，原参数值不变，未知图/未知选项保留原路线。X264 原行为仍通过，HDR/IVF/插帧/专用图不改。
+- CI 重新编译 Classic/Compact，既有 CPU 28 命名用例、16 次资源 A/B 和包入口自检通过；额外两版各 9 个真实生产命令规划（模拟正向硬件能力，仅构造命令、不实际编码，不是 GPU 证据）：原版六封面无复制，候选六封面有独立映射，三正常无封面不增加映射；主视频 B 帧、BRef、lookahead、AQ、VBV、tag、编码时基等实际可用选项值一致。第一轮 CI 捕获漏列的 stream-specific VBV 选项，修正后通过。独立本地 FFmpeg 7.1 参考流 remux 验证 H264/HEVC/AV1 与 PNG/JPEG 六组合封面 packet SHA256 原样可保留（非 NVENC 编码验收）。
+- [K4M7 定向实机包](https://github.com/rampageX/FilmGrain/actions/runs/50012565083/artifacts/17095479589)：每版 22 项（H264/HEVC 各 8、AV1 6），正常对照、单 PNG/MJPEG 封面，H264/HEVC VFR PNG，CPU/CUDA decode + NVENC encode。新增独立源/输出帧计数和正常 VFR 间隔观测、封面 packet SHA256 / disposition 判定，原报告的 AV1 计数漏判已修正。复用 N9K2 NAL、时钟和 NVDEC 证据，不重跑无关项目。尚未获得本候选真实 GPU 证据，不得合并/发布。未覆盖的隔行 OFF 等可能命中同图的输入须在交付前明确限缩作用域或补足自动证据。
+- 时间轴研究：`tests/media_compatibility/clock_guard_study.py` 为独立 CPU FFmpeg 命令对照，不改变生产参数。固定 Windows 9.1 的正常 CFR 150、VFR 70 帧，两种研究保护（显式 settb+编码时基、保留滤镜时基仅重复/倒退时递增）均保留原输出 PTS，坏钟 150 帧末三帧由 4.900/4.900/4.900 改为 4.900/4.933/4.967 秒。相同研究在本地 FFmpeg 7.1 旧夹具上，显式 rescale 造成正常 VFR 初始 PTS 0.25→约 0.266 秒；不能笼统声称跨版本无影响。不重设滤镜时基的备选保留正常 PTS，但不能处理不同源 PTS 在真实编码时基上合并的全部情况，且编码时基推断未证实普适。都不进生产；后续补真实编码时基、非整数帧率、临界舍入和高精度 VFR 等证明。
+- [CPU/时钟研究原始证据](https://github.com/rampageX/FilmGrain/actions/runs/50012565083/artifacts/17096432129)。AV1 IVF 时间轴、未知轨、NVDEC 和 remux 仍按上一记录延期；不将本次封面候选误标为 P01–P05 全部完成。
+
 ## 基线与证据（历史）
 
 - FGS v5.5.0，审查时 master `ffb2919a8f6f4d63a6cda4166d0896d5859a5736`。
