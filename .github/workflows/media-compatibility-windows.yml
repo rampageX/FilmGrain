@@ -76,7 +76,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $bundle=Join-Path $env:RUNNER_TEMP 'FGS_Media_GPU_Audit_R8K4'
+          $bundle=Join-Path $env:RUNNER_TEMP 'FGS QA & ( ) ^ % ! 中文\FGS_Media_GPU_Audit_N9K2'
           $fixtures=Join-Path $env:RUNNER_TEMP 'MediaCompatibilityEvidence\fixtures'
           foreach($d in @('master','candidate','runtime','fixtures','tools')){
             [void][IO.Directory]::CreateDirectory((Join-Path $bundle $d))
@@ -106,9 +106,16 @@ jobs:
       - name: Save single GPU audit bundle
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_Media_GPU_Audit_R8K4
-          path: ${{ runner.temp }}/FGS_Media_GPU_Audit_R8K4/
+          name: FGS_Media_GPU_Audit_N9K2
+          path: '${{ runner.temp }}/FGS QA & ( ) ^ % ! 中文/FGS_Media_GPU_Audit_N9K2/'
           if-no-files-found: error
+      - name: Save bundle smoke failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Media_Bundle_Smoke_Failure
+          path: '${{ runner.temp }}/FGS QA & ( ) ^ % ! 中文/FGS_Media_GPU_Audit_N9K2/Run-*/'
+          if-no-files-found: ignore
       - name: Save evidence
         if: always()
         uses: actions/upload-artifact@v4

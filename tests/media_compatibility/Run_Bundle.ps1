@@ -13,16 +13,32 @@ $tool=Join-Path $bundle 'runtime\ffmpeg.exe'
 $fixtures=Join-Path $bundle 'fixtures'
 $worker=Join-Path $PSScriptRoot 'Run_GpuSuite.ps1'
 $ps=Join-Path $PSHOME 'powershell.exe'
+$runnerErrors=New-Object 'System.Collections.Generic.List[string]'
 foreach($side in @('master','candidate')){
     $exe=Join-Path $bundle ($side+'\FilmGrain_Studio.exe')
     $root=Join-Path $run $side
     $argsRun=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$worker,'-Exe',$exe,'-FixtureRoot',$fixtures,'-Ffmpeg',$tool,'-Root',$root)
     if($CpuSmoke){$argsRun+='-CpuSmoke'}
     & $ps @argsRun
-    if($LASTEXITCODE -ne 0){throw "$side runner exit=$LASTEXITCODE; logs retained: $root"}
+    if($LASTEXITCODE -ne 0){$runnerErrors.Add("$side runner exit=$LASTEXITCODE; logs retained: $root")}
 }
-$base=@(Get-Content -LiteralPath (Join-Path $run 'master\cases.json') -Raw | ConvertFrom-Json)
-$candidate=@(Get-Content -LiteralPath (Join-Path $run 'candidate\cases.json') -Raw | ConvertFrom-Json)
+# Windows PowerShell 5.1 emits an entire JSON array as one pipeline object.
+# Assign directly, then enumerate the array, never wrap the pipeline in @().
+function Read-Cases([string]$side){
+    $path=Join-Path $run ($side+'\cases.json')
+    if(-not (Test-Path -LiteralPath $path -PathType Leaf)){$runnerErrors.Add("Missing $side cases.json");return}
+    try {
+        $parsed=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($path))
+        foreach($entry in $parsed){
+            if($null -eq $entry -or $entry.id -isnot [string] -or [string]::IsNullOrWhiteSpace($entry.id)){
+                $runnerErrors.Add("Invalid $side case identity");continue
+            }
+            $entry
+        }
+    } catch {$runnerErrors.Add("Cannot parse ${side} cases.json: "+$_.Exception.Message)}
+}
+$base=@(Read-Cases 'master')
+$candidate=@(Read-Cases 'candidate')
 function JsonKey($v){ConvertTo-Json -InputObject $v -Depth 15 -Compress}
 function HasDuplicateOrBackward($values){
     $prev=$null
@@ -35,10 +51,16 @@ function HasDuplicateOrBackward($values){
     return $false
 }
 $results=New-Object 'System.Collections.Generic.List[object]'
-foreach($a in $base){
-    $b=@($candidate | Where-Object {$_.id -eq $a.id})
-    if($b.Count -ne 1){throw "Candidate result missing/duplicate: $($a.id)"}
-    $b=$b[0]
+$ids=@(($base+$candidate) | ForEach-Object {$_.id} | Sort-Object -Unique)
+foreach($id in $ids){
+    $aa=@($base | Where-Object {$_.id -eq $id})
+    $bb=@($candidate | Where-Object {$_.id -eq $id})
+    if($aa.Count -ne 1 -or $bb.Count -ne 1){
+        $runnerErrors.Add("Missing/duplicate case: $id (master=$($aa.Count) candidate=$($bb.Count))")
+        $results.Add([pscustomobject]@{id=$id;checks=@('INCOMPLETE: missing/duplicate case')})
+        continue
+    }
+    $a=$aa[0];$b=$bb[0]
     $checks=New-Object 'System.Collections.Generic.List[string]'
     if($a.status -ne 'OBSERVED' -or $b.status -ne 'OBSERVED'){
         $checks.Add(('INCOMPLETE: master='+$a.status+' candidate='+$b.status))
@@ -71,11 +93,13 @@ foreach($a in $base){
 $report=Join-Path $run 'Report'
 [void][IO.Directory]::CreateDirectory($report)
 $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $report 'manifest.json') -Encoding UTF8
-$results | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $report 'comparison.json') -Encoding UTF8
+ConvertTo-Json -InputObject ($results.ToArray()) -Depth 10 | Set-Content -LiteralPath (Join-Path $report 'comparison.json') -Encoding UTF8
+ConvertTo-Json -InputObject ($runnerErrors.ToArray()) -Depth 5 | Set-Content -LiteralPath (Join-Path $report 'runner_errors.json') -Encoding UTF8
 foreach($side in @('master','candidate')){
     $from=Join-Path $run $side
     $to=Join-Path $report $side
     [void][IO.Directory]::CreateDirectory($to)
+    if(-not (Test-Path -LiteralPath $from -PathType Container)){continue}
     foreach($file in (Get-ChildItem -LiteralPath $from -Recurse -File | Where-Object {$_.Extension -in @('.json','.log','.txt','.ini')})){
         $rel=$file.FullName.Substring($from.Length).TrimStart('\')
         $target=Join-Path $to $rel
@@ -90,6 +114,8 @@ $archive=[IO.Compression.ZipFile]::OpenRead($zip)
 try {if(-not ($archive.Entries | Where-Object {$_.FullName -eq 'comparison.json'})){throw 'Incomplete report ZIP'}} finally {$archive.Dispose()}
 Write-Host "Report: $zip"
 if($CpuSmoke){
-    if($results.Count -ne 1 -or $results[0].checks[0] -ne 'MATCH: measured properties only'){throw 'A/B CPU smoke failed'}
+    if($results.Count -ne 3 -or $runnerErrors.Count -ne 0 -or @($results | Where-Object {$_.checks[0] -ne 'MATCH: measured properties only'}).Count -ne 0){throw 'A/B multi-case CPU smoke failed'}
     Write-Host 'BUNDLE_CPU_SMOKE_PASS (not GPU evidence)'
 }
+
+if($runnerErrors.Count -ne 0 -or @($results | Where-Object {$_.checks[0] -like 'INCOMPLETE*'}).Count -ne 0){Write-Warning 'Incomplete audit; report retained.';exit 2}

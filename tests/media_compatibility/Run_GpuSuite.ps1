@@ -31,7 +31,9 @@ function Probe-Video([string]$file,[string]$name) {
 }
 $cases=New-Object 'System.Collections.Generic.List[object]'
 if($CpuSmoke){
-    $cases.Add([pscustomobject]@{codec='X264';name='normal.mp4';decode=$false})
+    foreach($name in @('normal.mp4','normal_hevc.mp4','normal_vfr.mp4')){
+        $cases.Add([pscustomobject]@{codec='X264';name=$name;decode=$false})
+    }
 } else {
     foreach($codec in @('H264','HEVC','AV1')){
         $cases.Add([pscustomobject]@{codec=$codec;name='normal.mp4';decode=$false})
@@ -66,7 +68,7 @@ foreach($c in $cases){
         source_sha256=$sha;source_unchanged=((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -eq $sha);
         frames=$null;source_frames=$null;output_pts=@();output_dts=@();video=@();covers=@();chapters=@();audio=@();encoder_args=@();output_exists=$false}
     if($text -match '(?m)^NOT_RUN='){$row.status='NOT_RUN'}
-    elseif($text -match '(?m)^HARNESS_ERROR=' -or -not $result.Success){$row.status='HARNESS_ERROR'}
+    elseif($text -match '(?m)^HARNESS_ERROR=' -or -not $result.Success){$row.status='HARNESS_ERROR';$row.harness_error=([regex]::Match($text,'(?m)^HARNESS_ERROR=([^\r\n]+)').Groups[1].Value);if(-not $row.harness_error){$row.harness_error='No result record; inspect production.log'}}
     else{$row.result=[int]$result.Groups[1].Value}
     if(-not $row.source_unchanged){$row.status='SOURCE_CHANGED'}
     $row.encoder_args=@([regex]::Matches($text,'(?m)^\[Process\] args=([^\r\n]+)') | ForEach-Object {$_.Groups[1].Value})
@@ -98,10 +100,16 @@ foreach($c in $cases){
         } catch {$row.status='PROBE_ERROR';$row.probe_error=$_.ToString()}
     }
     $rows.Add([pscustomobject]$row)
-    $rows | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath (Join-Path $Root 'cases.json') -Encoding UTF8
+    ConvertTo-Json -InputObject ($rows.ToArray()) -Depth 15 | Set-Content -LiteralPath (Join-Path $Root 'cases.json') -Encoding UTF8
     Write-Host ("{0}: {1}; exit={2}; frames={3}; CUDA={4}" -f $id,$row.status,$row.result,$row.frames,$row.actual_cuda)
+    if($row.status -eq 'HARNESS_ERROR'){Write-Warning $row.harness_error}
 }
 if($CpuSmoke){
-    if($rows.Count -ne 1 -or $rows[0].status -ne 'OBSERVED' -or $rows[0].result -ne 0 -or $rows[0].frames -ne 150 -or -not $rows[0].source_unchanged){throw 'CPU-only test-harness smoke failed'}
+    if($rows.Count -ne 3){throw 'Expected three smoke cases'}
+    foreach($r in $rows){
+        $expected=if($r.fixture -eq 'normal_vfr.mp4'){70}else{150}
+        if($r.status -ne 'OBSERVED' -or $r.result -ne 0 -or $r.frames -ne $expected -or -not $r.source_unchanged){throw ("CPU-only test-harness smoke failed: "+$r.id)}
+    }
+    [MediaCompatibilityAudit]::HardwareSmoke($Exe,(Join-Path $Root 'detector-smoke'),$Ffmpeg)
     Write-Host 'CPU_SMOKE_PASS (not GPU evidence)'
 }

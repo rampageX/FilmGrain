@@ -62,7 +62,6 @@ public static class MediaCompatibilityAudit {
         }
     }
     static object Prepare(string exe,string root,string input,string ffmpeg,string container,string codec="X264",bool gpuDecode=false,object caps=null){
-        Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
         root=Path.GetFullPath(root);
         input=Path.GetFullPath(input);
@@ -171,8 +170,18 @@ public static class MediaCompatibilityAudit {
             cachedGpuCaps=caps;cachedGpuExe=exe;return caps;
         }
     }
+    public static void HardwareSmoke(string exe,string root,string ffmpeg){
+        // Real detector and reflection contract on the Windows runner. Hardware availability
+        // is not expected on hosted CI, and this is not GPU encode acceptance.
+        Directory.CreateDirectory(root);
+        object caps=Detect(exe,root,ffmpeg);
+        foreach(string prefix in new[]{"H264","Hevc","Av1"}){
+            foreach(string suffix in new[]{"Available","BFrames","BReference","Lookahead","SpatialAq","TemporalAq"})
+                if(!(Read(caps,prefix+suffix) is bool))throw new InvalidOperationException("Capability contract: "+prefix+suffix);
+            Console.WriteLine("DETECTOR_SMOKE="+prefix+" available="+Read(caps,prefix+"Available"));
+        }
+    }
     public static void RunGpu(string exe,string root,string input,string ffmpeg,string container,string codec,bool gpuDecode){
-        Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         object caps=Detect(exe,root,ffmpeg);
         string capability=codec=="HEVC"?"HevcAvailable":codec=="AV1"?"Av1Available":"H264Available";
         if(!(bool)Read(caps,capability)){Console.WriteLine("NOT_RUN="+codec+" hardware unsupported");return;}
@@ -198,6 +207,7 @@ public static class MediaCompatibilityAudit {
         }
     }
     public static void RunGpuLogged(string exe,string root,string input,string ffmpeg,string container,string codec,bool gpuDecode,string log,bool cpuSmoke){
+        Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         TextWriter original=Console.Out,err=Console.Error;
         using(var writer=new StreamWriter(log,false,new System.Text.UTF8Encoding(false))){
             writer.AutoFlush=true;
