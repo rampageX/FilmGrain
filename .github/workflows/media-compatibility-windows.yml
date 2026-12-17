@@ -76,7 +76,8 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $bundle=Join-Path $env:RUNNER_TEMP 'FGS QA & ( ) ^ % ! 中文\FGS_Media_GPU_Audit_N9K2'
+          $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_Media_GPU_Audit_N9K2'
           $fixtures=Join-Path $env:RUNNER_TEMP 'MediaCompatibilityEvidence\fixtures'
           foreach($d in @('master','candidate','runtime','fixtures','tools')){
             [void][IO.Directory]::CreateDirectory((Join-Path $bundle $d))
@@ -113,18 +114,31 @@ jobs:
           }
           Get-ChildItem -LiteralPath $bundle -Directory -Filter 'Run-*' | Remove-Item -Recurse -Force
           Get-ChildItem -LiteralPath $bundle -File -Filter 'Report_MediaCompatibility_*.zip' | Remove-Item -Force
+          # upload-artifact receives a plain ASCII path; only the test itself uses the QA path.
+          Copy-Item -LiteralPath $bundle -Destination $env:RUNNER_TEMP -Recurse
       - name: Save single GPU audit bundle
         uses: actions/upload-artifact@v4
         with:
           name: FGS_Media_GPU_Audit_N9K2
-          path: '${{ runner.temp }}/FGS QA & ( ) ^ % ! 中文/FGS_Media_GPU_Audit_N9K2/'
+          path: ${{ runner.temp }}/FGS_Media_GPU_Audit_N9K2/
           if-no-files-found: error
+      - name: Stage bundle smoke failure diagnostics
+        if: failure()
+        shell: powershell
+        run: |
+          $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_Media_GPU_Audit_N9K2'
+          if(Test-Path -LiteralPath $bundle){
+            $dest=Join-Path $env:RUNNER_TEMP 'MediaBundleSmokeFailure'
+            [void][IO.Directory]::CreateDirectory($dest)
+            Get-ChildItem -LiteralPath $bundle -Directory -Filter 'Run-*' | Copy-Item -Destination $dest -Recurse
+          }
       - name: Save bundle smoke failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: FGS_Media_Bundle_Smoke_Failure
-          path: '${{ runner.temp }}/FGS QA & ( ) ^ % ! 中文/FGS_Media_GPU_Audit_N9K2/Run-*/'
+          path: ${{ runner.temp }}/MediaBundleSmokeFailure/
           if-no-files-found: ignore
       - name: Save evidence
         if: always()
