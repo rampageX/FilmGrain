@@ -163,7 +163,7 @@ namespace FilmGrainStudioPreview
         // qualification or reuse this on IVF, HDR, grain, interpolation or extra inputs.
         private static readonly HashSet<string> NvencCoverVideoOptions=new HashSet<string>{
             "-gpu","-rc","-multipass","-spatial-aq","-aq-strength","-temporal-aq","-bf","-b_ref_mode",
-            "-rc-lookahead","-b_adapt","-no-scenecut","-split_encode_mode","-cq","-maxrate","-bufsize",
+            "-rc-lookahead","-b_adapt","-no-scenecut","-split_encode_mode","-cq","-maxrate","-bufsize","-maxrate:v","-bufsize:v",
             "-tag:v","-highbitdepth"
         };
         internal static bool CanCopyNvencCover(IList<string> args,string codec)

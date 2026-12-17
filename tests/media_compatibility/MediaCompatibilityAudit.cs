@@ -195,11 +195,11 @@ public static class MediaCompatibilityAudit {
                 var args=(IList<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stage,"DirectArguments")});
                 bool expect=candidate&&file.StartsWith("cover_");
                 int pic=args.IndexOf("-c:v:1");
-                if(expect!=(pic>=0))throw new InvalidOperationException("Production cover mapping mismatch: "+codec+" "+file+" "+Read(stage,"DirectArguments"));
+                if(expect!=(pic>=0))throw new InvalidOperationException("Production cover mapping mismatch: "+codec+" "+file+" original="+string.Join(" | ",original)+" final="+Read(stage,"DirectArguments"));
                 if(expect){
                     if(args[pic+1]!="copy"||args.IndexOf("-disposition:v:1")<0||args[args.IndexOf("-disposition:v:1")+1]!="attached_pic")
                         throw new InvalidOperationException("Cover stream is not copied as attached_pic");
-                    foreach(string key in new[]{"-c:v","-gpu","-preset","-tune","-rc","-multipass","-bf","-b_ref_mode","-rc-lookahead","-spatial-aq","-aq-strength","-temporal-aq","-tag:v","-highbitdepth","-enc_time_base:v"}){
+                    foreach(string key in new[]{"-c:v","-gpu","-preset","-tune","-rc","-multipass","-b:v","-maxrate:v","-bufsize:v","-maxrate","-bufsize","-bf","-b_ref_mode","-rc-lookahead","-spatial-aq","-aq-strength","-temporal-aq","-tag:v","-highbitdepth","-enc_time_base:v"}){
                         int old=original.IndexOf(key);if(old<0)continue;
                         string scoped=key.EndsWith(":v",StringComparison.Ordinal)?key+":0":key+":v:0";
                         int now=args.IndexOf(scoped);
