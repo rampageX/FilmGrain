@@ -44,8 +44,10 @@
 
 - 实机报告 `Report_MediaCompatibility_20261217-164845-717465a2.zip` SHA256 `bd281139688b9880688f3172fea5d30307ffeb2c9b22410331fe3505655993b5`，RTX 4080 / 617.14，master `a5751a0a3dc5f0b47f951ba4b1d818fd48f9cfcc`，实际受测候选 `f7818efe8debf452f45bcfe226131441b7b8f3eb`。每版 22 例（11 CPU 解码、11 实际 CUDA 解码、全部 NVENC 编码），44 次均 exit=0，无 runner error。16 个封面候选（H264 6、HEVC 6、AV1 4）均原样保留 PNG/MJPEG 压缩包 SHA256 和 attached_pic disposition，master 均丢失；六组无封面对照无额外封面。
 - 独立比较 22 组实际主视频压缩包 SHA256 序列、帧计数、PTS/DTS、视频/音频元数据、章节、源文件哈希，全部 A/B 一致；四组 H264/HEVC VFR 70/70 帧、普通素材 150/150 帧。实际命令仅去除新增的封面 map/copy/disposition，并将主视频 stream specifier 还原、路径归一化后逐项一致，未改变 B 帧/BRef/lookahead/AQ 等值。此次 GPU 包未逐包比较音频 SHA256，不能声称 GPU 音频位级验证；已有 CPU 音频包验证。NAL 采用 N9K2 真实诊断证据，未重复。
-- 仅限缩 H264/HEVC NVENC 新封面复制到未检测为隔行的已支持图，原隔行 OFF 路线、X264 候选、AV1 SimpleSource 边界保持不变；加入真实隔行 PNG 短样本，Windows 两入口生产命令规划负向回归，不把模拟硬件能力视为实际 GPU 编码证据。此次限缩只退出新增封面分支，不改变原时间轴或编码准入；不要求重复 GPU 验收。
-- P01 基线、P02 受证普通图的单封面复制、P03 指定 NAL 诊断及受影响 P05 回归可按证据收口（最终 Windows CI 待确认）。P02 剩余特殊轨（RTP/未知数据、精确章节引用判别、其他封面图）、P03 无损 remux、P04 PTS/DTS 与 AV1 IVF 时钟、NVDEC 均继续 TODO；不修改这些生产路线，也不改变 HDR、独立插帧、FastStart 或编码质量。没有完整 P01–P05 全矩阵通过的结论。正式 PR/合并/发布待用户另行授权。
+- 仅限缩 H264/HEVC NVENC 新封面复制到未检测为隔行的已支持图，原隔行 OFF 路线、X264 候选、AV1 SimpleSource 边界保持不变；加入真实隔行 PNG 短样本，Windows Classic 基线/候选实际生产命令规划负向回归，不把模拟硬件能力视为实际 GPU 编码证据。此次限缩只退出新增封面分支，不改变原时间轴或编码准入；不要求重复 GPU 验收。
+- P01 基线、P02 受证普通图的单封面复制、P03 指定 NAL 诊断及受影响 P05 回归可按证据收口。P02 剩余特殊轨（RTP/未知数据、精确章节引用判别、其他封面图）、P03 无损 remux、P04 PTS/DTS 与 AV1 IVF 时钟、NVDEC 均继续 TODO；不修改这些生产路线，也不改变 HDR、独立插帧、FastStart 或编码质量。没有完整 P01–P05 全矩阵通过的结论。正式 PR/合并/发布待用户另行授权。
+
+- 最终生产候选 `4940467989bf872c8d68980298e06b3df092e528`，[Windows CI 50035178331](https://github.com/rampageX/FilmGrain/actions/runs/50035178331) 全绿。Classic/Compact 均完成编译、UI 启动、28 个命名生产 CPU 用例及 16 次资源 A/B（合计）；Classic 基线/候选命令规划各 11 例，H264/HEVC 实际隔行 PNG 输入在两版均不启用新增封面映射，普通六封面候选仍保留独立映射，正常对照不增加映射。此次仅 Classic EXE 的命令规划和包启动自检使用模拟正向 NVENC 能力，Compact 共享编码核心通过 CPU 实际入口。详见 [原始 CI 证据](https://github.com/rampageX/FilmGrain/actions/runs/50035178331/artifacts/17107205617)。
 
 ## 基线与证据（历史）
 
