@@ -1,0 +1,43 @@
+name: GW04 Framework reference verifier
+on:
+  push:
+    branches: [test/grain-workshop-gw02]
+    paths:
+      - 'dotnet/GrainWorkshop/GrainReferenceVerifier.cs'
+      - 'tests/grain_workshop/GW04ReferenceVerifyAudit.cs'
+      - 'tests/grain_workshop/gw04_reference_verify_audit.py'
+      - '.github/workflows/gw04-reference-verify.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verifier:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GW04_ModelOracle_1d22b91a808b26e01f2205ebc81a8d6260c04563
+          run-id: 47815280111
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/GW04ModelEvidence
+      - name: Compile actual Framework model and isolated reference verifier
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'GW04Verifier'
+          [void](New-Item -ItemType Directory -Force -Path $out)
+          $exe=Join-Path $out 'GW04ReferenceVerifyAudit.exe'
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /reference:System.Numerics.dll "/out:$exe" 'dotnet\GrainWorkshop\GrainTable.cs' 'dotnet\GrainWorkshop\GrainReferenceVerifier.cs' 'tests\grain_workshop\GW04ReferenceVerifyAudit.cs'
+          if($LASTEXITCODE -ne 0){throw 'Reference verifier compile failed'}
+          python tests/grain_workshop/gw04_reference_verify_audit.py $exe (Join-Path $env:RUNNER_TEMP 'GW04ModelEvidence') $out
+          if($LASTEXITCODE -ne 0){throw 'Reference verifier proof failed'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GW04_FrameworkVerifier_${{ github.sha }}
+          path: ${{ runner.temp }}/GW04Verifier/
+          if-no-files-found: warn

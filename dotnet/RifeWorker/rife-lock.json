@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "fgsBase": "5d5f9e113f2fc318599f604943f4faa3a18f860b",
+  "prototype": {
+    "file": "FGS_RIFE_Video_P03B2_SharedFence_V7H3.zip",
+    "sha256": "e074e5862d7f8e3792edcacbabb2659c8c81f1912f8269d1391d5ccd68126894",
+    "embeddedB1": "baseline/P03B1_4K_Verified_K6P4.zip",
+    "embeddedB1Sha256": "de17195ae10343deb844fb0dbd3dad3faca9b1adbfc16560905c7dff2b29cf46",
+    "mode": "GpuInput",
+    "backend": "TensorRT",
+    "flowWidth": 832,
+    "flowHeight": 448,
+    "sourceFiles": {
+      "FramePrefetch.cs": "91d8cac22e4b95574c2cdb5a6041c4cc3d1f866c72f7d0b4654b95ec3086cf9f",
+      "GpuDecodeSource.cs": "87882c871b3e841ceb9cf2326c629b6a99ba91e94902c07f8ee1ac3c869513f5",
+      "GpuNvencOutput.cs": "156329c8f895a1b4213bb9e75f2d8ad0586c87126db9b1948ce1ec530784548b",
+      "VideoPrototype.cs": "8af009eee954e45f17b0833cb2f74a79197be9b5d69ccbb978723790c0771d0a",
+      "native/MkvVideoPackets.h": "6ec6da4f607721d47fef63531ca5b82e7a67cc40e393b5c0ee4393291efda750",
+      "native/NvdecBridge.cpp": "4e327ae62f74ca2d74bd43143eb622df0e6e8fbb6be4efa9bdd2022a348cb99b",
+      "native/NvencBridge.cpp": "eb241c504fe24f28693513d49ac2b7feefa0ec8817a0a6a5b3809756be14ae51",
+      "native/ProcessSupervisor.cpp": "750372f2e25366e650c25576034256737c62f9090956a89063c8d961d4ef8139",
+      "native/TsWriter.h": "526d4475fd01b6c547443eba07df4f795e7a733cf9b22fa1190dc358e8b8039c",
+      "native/nvEncodeAPI.h": "4677a397e3ec5300a6b38bf49cba42bb63a922ab26f24bc63a05ed08857cba16",
+      "native/nvdec/dynlink_cuda.h": "2c74cf9b0ace0503ca18d2c43645d6cb1ec0dd7ea7163f7880bba5141586f275",
+      "native/nvdec/dynlink_cuviddec.h": "767f4739012caf350b6ab696fc03e92de843b76c31739909c31c5cc5ee094c2d",
+      "native/nvdec/dynlink_nvcuvid.h": "ada61dc355bc807ac02a6559efa0a76d91f571b78bda1f55d7c1314f6f836017",
+      "tests/mkv_packets_test.cpp": "f4a9fad72c4ac18b0ffe825575abf6c55b0456fd707a5d352a7f929935a2e288",
+      "tests/test_color_math.py": "6f1ae094c8698a2ef3bce9cce733dbb83b5effa5ead61795e74387a01afd7844",
+      "tests/test_mkv_packets.py": "05b912e6299465190e6ea337c2f44cafa412663927ecee83392e927dd373c21a",
+      "tests/test_shared_fence.py": "0ac8ea22bc229547b7fa16d15f60cde199ba737607fd1149340b057f854ba35d",
+      "tests/test_ts.py": "33c7e54ea0aaa1244325634e1a777e1746e93d9aad0f8a7223e4b6829d4c220f",
+      "tests/ts_test.cpp": "8745eecd5b03fb26040e6610baf48feae6aa70be54eb99904a1287f2251fc5f1"
+    }
+  },
+  "upstream": {
+    "repository": "https://github.com/bozsi-debug/AiFrameGenerator",
+    "tag": "v1.0.2",
+    "commit": "bc1553f85b4fdef4f0d5b1e0b3b423e2f69f4268",
+    "portableUrl": "https://github.com/bozsi-debug/AiFrameGenerator/releases/download/v1.0.2/AIVideoFrameGeneration-portable.zip",
+    "portableSha256": "c1681bd0703700e498a0ad665729c4bb56dfd84356ba74aab6bd22db2f1c3dae",
+    "coreSha256": "7bad7065cb24daed6938c002b21826125260cfaf31b8886ceb88d702a5c0f429",
+    "model": "rife-v4.6-flow-fp16.onnx",
+    "modelSha256": "bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9",
+    "tensorRTVersion": "10.14.1.48",
+    "tensorRTDistribution": "external-user-installed",
+    "tensorRTExpectedSha256": {
+      "LICENSE.txt": "c86915fd95bbefbdda3135aace3e6ad6b4612846dcbdbc5d2f5a38b139dd88b4",
+      "nvonnxparser_10.dll": "702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8",
+      "nvinfer_10.dll": "19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80",
+      "nvinfer_builder_resource_sm89_10.dll": "cdfce4cdf09b3c1841df90769d75433628848eb26a4cf4737049354a3c2338a7"
+    },
+    "fp16Models": {
+      "rife-v4.6-flow-fp16.onnx": "bc043280edee97eb5075221b8508e81daad363b6791c213def8a334b44868fe9",
+      "rife-v4.7-flow-fp16.onnx": "15856a1e119db4f7182578cf01a578dbfacc6db60accbfabf0226551c6be8eae",
+      "rife-v4.9-flow-fp16.onnx": "68ce7e2dda3e210df8da14922bd00a18c2f1352c227fb7985e0c5191986e530e",
+      "rife-v4.10-flow-fp16.onnx": "d2d954e585987cbaa12ef2624b3136b420c72fa943e1fe03bf0b2a42dc133738",
+      "rife-v4.22-flow-fp16.onnx": "8c956a00f23687d2d210d3f91b5e85a91d584fd97c08a00624b82f9c3cd76d08",
+      "rife-v4.22.lite-flow-fp16.onnx": "191eddb16285a72f9c6a03fd4c8453272060d8c7bc649347ccd5d3d6f002be79",
+      "rife-v4.25-flow-fp16.onnx": "d3230c9a44e296fc48eee80fbc5a2919586bd938a67736d8e5aa4ad78bcb2359",
+      "rife-v4.25.lite-flow-fp16.onnx": "d15034ae4418b77fcee22d631da18e79c921b987ef06ba853dc749edee37b1bf",
+      "rife-v4.26-flow-fp16.onnx": "e25a4cad9d91987de159de988391ecdae1aa314468c9aa721530d029b779ab6b"
+    },
+    "tensorRTSM75Sha256": "92a1928ff0715a8eca415cba4c39dd58e82abf168761c16c88c092e521523be8"
+  },
+  "toolchain": {
+    "dotnetSdk": "10.0.404",
+    "dotnetSdkZipSha512": "330ddd2665b43cd2e428216a0d8ea1ac7bb19b5434fdc530e62010dc3b52823a620bf95489d628e1ed6f5122401793ee4887cca4a019122361a1231497f632ee",
+    "nativeCompiler": "MSYS2 UCRT64 x86_64-w64-mingw32"
+  },
+  "evidence": {
+    "shortRunReportSha256": "fb2837fc4978f3da812ff9783269bc8baea396da572c277aecc942a20bb013d2",
+    "ffmpegSha256": "2dcfa6d24b5076ab9f92b22655d241d76d549fdbe0e3ae7805cf5af9b5d29331",
+    "ffprobeSha256": "23a37632acda6290da7dcec91e24f447cd99fb61622b9f04a60eafee99260de3",
+    "longRunReport": {
+      "sha256": "546012461bc9d5ef631fcbe2c1acc93252bdcedac99bf773fa3721c9927bc3d3",
+      "mode": "GpuInput",
+      "exitCode": 0,
+      "gpu": "NVIDIA GeForce RTX 4080",
+      "sourceRate": "24000/1001",
+      "targetRate": "60/1",
+      "width": 3840,
+      "height": 2160,
+      "requestedDuration": 300,
+      "outputFrames": 18001,
+      "outputFps": 104.183,
+      "videoWallSeconds": 172.783,
+      "fullresCpuFrameBytes": 0,
+      "sharedFenceReleases": 0,
+      "sourcePtsMaxErrorMs": 0.5,
+      "outputPtsMaxErrorMs": 0.333333333344399,
+      "coreAndModelHashMatch": true,
+      "tensorRTVersion": "10.14.1.48",
+      "launcher": "Run_P03B1_Long_L8Q4.ps1",
+      "limitations": "Report has no per-source-file or actual TensorRT DLL hashes; the separately named long-run launcher is not included in V7H3."
+    },
+    "tensorRTFileHashes": {
+      "verified": true,
+      "report": "Report_P04A_20261211-235958.zip",
+      "reportSha256": "e1aee7d801d38dadd39669494a911d081a9757a3a72874ca3b522785096274bf",
+      "actual": {
+        "LICENSE.txt": "c86915fd95bbefbdda3135aace3e6ad6b4612846dcbdbc5d2f5a38b139dd88b4",
+        "nvonnxparser_10.dll": "702a9de2a4282a4e08875a31f6e08256c2dbb11ed7f054f38cbdd746e52a14d8",
+        "nvinfer_10.dll": "19add82021f3e5e84eb4c85bf3fc56137bc8fc4932ba1baa694285a7ee27bf80",
+        "nvinfer_builder_resource_sm89_10.dll": "cdfce4cdf09b3c1841df90769d75433628848eb26a4cf4737049354a3c2338a7"
+      },
+      "note": "Verified current RTX 4080 local installation; final long-run report itself did not record TensorRT binary hashes."
+    }
+  }
+}

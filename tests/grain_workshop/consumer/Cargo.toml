@@ -1,0 +1,8 @@
+[package]
+name = "gw02-consumer-contract"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+av1-grain = { version = "=0.4.2", default-features = false, features = ["parse"] }

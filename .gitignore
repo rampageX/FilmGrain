@@ -1,0 +1,129 @@
+# FGS local/runtime generated files
+/FilmGrain_Config.ini
+/UserPresets/
+/UserPresets.seed.*/
+/Utils/_HardwareCaps.json
+/Utils/_FilmGrainSimplified/Generated/
+
+# Film Border generated/personal assets (original Dark 35mm is deliberately NOT ignored)
+/Utils/_FilmBorders/User/
+/Utils/_FilmBorders/classic-text.txt
+/Utils/_FilmBorders/fgs_classic_black_135.png
+/Utils/_FilmBorders/fgs_classic_black_135.raw
+/Utils/_FilmBorders/fgs_classic_black_135.version
+/Utils/_FilmBorders/_Thumbnails_v1_128x72/
+# Restored byte-exact runtime cache; accepted gzip source and PNG remain tracked.
+/Utils/_FilmBorders/cinema35_dark_1920x1080_rgba.raw
+/Utils/_FilmBorders/*.new
+/Logs/
+/_OpenSVPFlow/_PluginBackup/
+/_Dependencies
+/_LUT_Tools/LUT_Reference_Current.jpg
+/Tests_*/
+
+# Local runtime environments
+.env/
+
+# .NET runtime and generated build products
+/Utils/_HardwareCaps_NET.json
+/_OpenSVPFlow/.venv/
+/_OpenSVPFlow/_UserConfig/
+/FilmGrain_Studio.exe
+/FilmGrain_Studio_Compact.exe
+/dotnet/build/
+/experiments/GpuSingleFrame/*.exe
+/experiments/GpuSingleFrame/*.o
+
+# Local delivery archives and audit manifests
+/FilmGrain_Studio_v*.zip
+/FilmGrain_Studio_v*.zip.sha256
+/Utils/_HardwareCaps_Startup.json
+/Utils/_HardwareCaps_Startup.json.*.tmp
+
+
+# Local working source export
+/Export_Working_Source.cmd
+/_Working_Source_Exports/
+
+# Local working source export
+/Export_Working_Source*.cmd
+
+# Preset test return archives
+/Return_Presets_R8M3VN_*.zip
+
+/Return_HDRFRUC_H7M4QX_*.zip
+
+# CPU / encoder development checks (local only)
+/Tests_CPU_C7M4VN/
+/Tests_EncoderUI_C4M8VN/
+/Tests_Cleanup_CPU_Encoder/
+/Test_CPU_C7M4VN.cmd
+/Test_Encoder_UI_C4M8VN.cmd
+/Return_CPU_C7M4VN_*.zip
+/Return_EncoderUI_C4M8VN_*.zip
+
+/Presets/User/
+/Presets/User.seed.*/
+
+/Tests_UserPresetPath_P2M8VN/
+/Test_UserPresetPath_P2M8VN.cmd
+/Return_UserPresetPath_P2M8VN_*.zip
+
+# Local timeline verification and one-time release preparation
+/Test_Timeline_T7M4QX*.bat
+/Test_ProductionTimeline_R2_Q4N8VK.bat
+/Return_Timeline_T7M4QX_*.zip
+/Return_ProductionTimeline_R2_Q4N8VK_*.zip
+/FGS_Timeline_*.zip
+/FGS_v5.0.29_ReleasePrep_*.zip
+/Clean_Timeline_ReleasePrep_*.ps1
+/WORKING_SOURCE_INFO.txt
+
+# Local batch media-probe verification
+
+
+/Test_MediaQueue_*.bat
+/Tests_MediaQueue_*/
+/Return_MediaQueue_*.zip
+/__FGS_MediaQueue_Audit_*.exe
+/FGS_v5.0.30_ReleasePrep_*.zip
+/Clean_ReleasePrep_*.ps1
+
+
+/Test_LutGallery_*.bat
+/Tests_LutGallery_*/
+/Return_LutGallery_*.zip
+/__FGS_LutGallery_Audit_*.exe
+/FGS_v5.0.31_ReleasePrep_*.zip
+
+# Optional NVEncC tool metadata, machine-specific
+NVEncC_Interpolation.cache.json
+/Utils/NVEncC_Interpolation.cache.json.*.tmp
+
+# Local test workspace and generated acceptance artifacts (not test source)
+/_Tests_Local/
+/Start_RL_*.cmd
+/Start_RL_*.ps1
+/Start_EchoFG_*.cmd
+/Start_EchoFG_*.ps1
+/Resume_RL_*.cmd
+/Resume_RL_*.ps1
+/Results_*/
+/Results_*.zip
+/tests/**/Results_*/
+/tests/**/Results_*.zip
+/tests/**/__pycache__/
+
+# Local EchoFG runtime / staged builds
+/_EchoFG/
+/.EchoFG-build.*/
+
+# Fixed analyzer runtime is supplied by the audited Stable dependency bundle.
+/_GrainWorkshop/
+/GrainWorkshop_TestTools/
+/experiments/GrainWorkshop/runtime/
+/experiments/GrainWorkshop/.runtime-build/
+
+# Generated portable OpenSVPFlow runtime (built from pinned inputs)
+/_OpenSVPFlow/Runtime/
+/_OpenSVPFlow/.svp-build-*/

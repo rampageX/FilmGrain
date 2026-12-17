@@ -1,0 +1,14 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Windows scripts must be checked out with CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.vbs text eol=crlf
+*.ps1 text eol=crlf
+
+# Bash build scripts must retain LF on Windows, including core.autocrlf=true.
+*.sh text eol=lf
+
+# Pinned license notice bytes are audited by SHA256.
+dotnet/RifeWorker/Notices/NativeRuntime/* text eol=lf whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

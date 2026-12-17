@@ -1,0 +1,210 @@
+name: FGS RIFE SM75 and multi-model candidate
+on:
+  push:
+    branches: [test/rife-sm75]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test both main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Dual UI build failed'}
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if(-not $?){throw "UI startup failed: $name"}
+            & .\tests\rife\Test_RifeP04B.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name) -Root (Join-Path $env:RUNNER_TEMP ($name+'.audit'))
+            if(-not $?){throw "RIFE production contract failed: $name"}
+            & .\tests\echofg_e8\Run_E8Contract.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if(-not $?){throw "EchoFG production contract failed: $name"}
+          }
+      - name: Determine whether installed candidate Worker can be reused
+        id: worker_source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          git fetch --depth=1 origin 9bfcc8ff9bc4f9e7072909c09e6018ab8158f1c0
+          if($LASTEXITCODE -ne 0){throw 'Candidate worker provenance unavailable'}
+          git diff --quiet 9bfcc8ff9bc4f9e7072909c09e6018ab8158f1c0 HEAD -- dotnet/RifeWorker
+          $changed=$LASTEXITCODE
+          if($changed -gt 1){throw 'Worker source comparison failed'}
+          "reuse=$($changed -eq 0)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          git fetch --depth=1 origin f73a86ed7f18770971dbc0d512bd470f74707f4b
+          if($LASTEXITCODE -ne 0){throw 'K8N4 baseline unavailable'}
+          $paths=@(git diff --name-only f73a86ed7f18770971dbc0d512bd470f74707f4b HEAD -- dotnet/RifeWorker)
+          if($LASTEXITCODE -ne 0){throw 'Worker source path comparison failed'}
+          $allowed=@('dotnet/RifeWorker/Production/native/RifeGpuBridge.cpp','dotnet/RifeWorker/Production/native/RifePeerIdentity.h','dotnet/RifeWorker/Production/native/RifePeerIdentityTests.cpp','dotnet/RifeWorker/Build_RifeWorker.ps1')
+          $bridge=($changed -ne 0 -and $paths.Count -gt 0 -and @($paths | Where-Object {$_ -notin $allowed}).Count -eq 0)
+          "bridge=$bridge".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $global:LASTEXITCODE=0
+      - name: Package verified main EXEs only (reuse installed candidate Worker)
+        if: steps.worker_source.outputs.reuse == 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'RifeRateDelivery'
+          $null=New-Item -ItemType Directory -Path $stage
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){Copy-Item -LiteralPath $name -Destination $stage}
+          $info=Join-Path $stage 'BUILD_INFO.txt'
+          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'Requires unchanged T8K6 runtime (CI 49193827062).') | Set-Content -LiteralPath $info -Encoding UTF8
+          foreach($file in Get-ChildItem -LiteralPath $stage -Filter '*.exe'){
+            ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash+'  '+$file.Name) | Add-Content -LiteralPath $info -Encoding UTF8
+          }
+      - uses: actions/upload-artifact@v4
+        if: steps.worker_source.outputs.reuse == 'true'
+        with:
+          name: FGS_RIFE_RATE_${{ github.sha }}
+          path: ${{ runner.temp }}/RifeRateDelivery/
+          if-no-files-found: error
+      - name: Retrieve K8N4 managed worker candidate
+        if: steps.worker_source.outputs.bridge == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: FGS_RIFE_SM75_f73a86ed7f18770971dbc0d512bd470f74707f4b
+          run-id: 49077845840
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/RifeK8N4
+      - name: Retrieve accepted native worker set
+        if: steps.worker_source.outputs.bridge == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: Rife_P04F_Retest_1e441ed91d96dca860774d85ecf0eb892cce7bb7
+          run-id: 48939963042
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/RifeAcceptedWorker
+      - name: Set up UCRT64 for bridge-only build
+        if: steps.worker_source.outputs.bridge == 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Compile GPU bridge and test executable identity without GPU
+        if: steps.worker_source.outputs.bridge == 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd dotnet/RifeWorker/Production/native
+          g++ -std=c++17 -O2 -DNOMINMAX -DWIN32_LEAN_AND_MEAN -D_WIN32_WINNT=0x0A00 -Wall -Wextra -Wno-cast-function-type -static-libgcc -static-libstdc++ -static -pthread -I../../Source/native -shared RifeGpuBridge.cpp -o FGS_RifeGpuBridge.dll -ld3d11 -ldxgi -lole32 -luuid
+          g++ -std=c++17 -O2 -D_WIN32_WINNT=0x0A00 -municode -static-libgcc -static-libstdc++ -static RifePeerIdentityTests.cpp -o RifePeerIdentityTests.exe
+          mkdir -p 'peer & ( ) ^ % ! test'
+          printf one > 'peer & ( ) ^ % ! test/first.exe'
+          printf two > 'peer & ( ) ^ % ! test/second.exe'
+          ./RifePeerIdentityTests.exe "$(cygpath -aw 'peer & ( ) ^ % ! test/first.exe')" "$(cygpath -aw 'peer & ( ) ^ % ! test/second.exe')"
+      - name: Package both main EXEs and complete verified bridge candidate setup
+        if: steps.worker_source.outputs.bridge == 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:GITHUB_WORKSPACE 'dotnet\RifeWorker'
+          $k8=Join-Path $env:RUNNER_TEMP 'RifeK8N4\_RifeSetup'
+          $native=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeAcceptedWorker') -Directory -Recurse -Filter 'WorkerBinaries')
+          if($native.Count -ne 1){throw 'Accepted worker artifact layout mismatch'}
+          $stage=Join-Path $env:RUNNER_TEMP 'RifeBridgeDelivery'
+          $kit=Join-Path $stage '_RifeSetup';$bins=Join-Path $kit 'WorkerBinaries'
+          $null=New-Item -ItemType Directory -Path $stage,$kit,$bins -Force
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){Copy-Item -LiteralPath $name -Destination $stage}
+          foreach($name in @('Install_RifeWorker.ps1','Install_RifeRuntimeUI.ps1','Install_RifeFromKit.ps1','rife-lock.json')){Copy-Item -LiteralPath (Join-Path $root $name) -Destination $kit}
+          $dist=Get-Content -LiteralPath (Join-Path $k8 'rife-distribution-lock.json') -Raw | ConvertFrom-Json
+          if($dist.candidateManagedWorker.commit -ne 'f73a86ed7f18770971dbc0d512bd470f74707f4b'){throw 'K8N4 worker provenance mismatch'}
+          foreach($p in $dist.workerSHA256.PSObject.Properties){
+            $source=if($p.Name -eq 'AIVideoFrameGeneration.Capture.dll'){Join-Path (Join-Path $k8 'WorkerBinaries') $p.Name}else{Join-Path $native[0].FullName $p.Name}
+            if((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ine $p.Value){throw "Worker digest mismatch: $($p.Name)"}
+            Copy-Item -LiteralPath $source -Destination $bins
+          }
+          $bridge='FGS_RifeGpuBridge.dll'
+          $oldHash=$dist.workerSHA256.PSObject.Properties[$bridge].Value
+          Copy-Item -LiteralPath (Join-Path $root ('Production\native\'+$bridge)) -Destination $bins -Force
+          $dist.workerSHA256.PSObject.Properties[$bridge].Value=(Get-FileHash -LiteralPath (Join-Path $bins $bridge) -Algorithm SHA256).Hash.ToLowerInvariant()
+          $dist | Add-Member NoteProperty candidateGpuBridge ([pscustomobject]@{commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;previousAcceptedSHA256=$oldHash;physicalAcceptance='pending'})
+          $dist | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $kit 'rife-distribution-lock.json') -Encoding UTF8
+          $info=Join-Path $stage 'BUILD_INFO.txt'
+          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'GPU bridge file identity contract passed, physical acceptance pending. K8N4 managed worker and other native binaries unchanged.') | Set-Content -LiteralPath $info -Encoding UTF8
+          foreach($file in Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {$_.FullName -ne $info}){
+            ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash+'  '+$file.FullName.Substring($stage.Length+1)) | Add-Content -LiteralPath $info -Encoding UTF8
+          }
+      - uses: actions/upload-artifact@v4
+        if: steps.worker_source.outputs.bridge == 'true'
+        with:
+          name: FGS_RIFE_BRIDGE_${{ github.sha }}
+          path: ${{ runner.temp }}/RifeBridgeDelivery/
+          if-no-files-found: error
+      - name: Retrieve exact accepted native worker
+        if: steps.worker_source.outputs.reuse != 'true' && steps.worker_source.outputs.bridge != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: Rife_P04F_Retest_1e441ed91d96dca860774d85ecf0eb892cce7bb7
+          run-id: 48939963042
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/RifeAcceptedWorker
+      - uses: actions/setup-dotnet@v4
+        if: steps.worker_source.outputs.reuse != 'true' && steps.worker_source.outputs.bridge != 'true'
+        with:
+          dotnet-version: '10.0.404'
+      - name: Build managed worker with pinned dependencies
+        if: steps.worker_source.outputs.reuse != 'true' && steps.worker_source.outputs.bridge != 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:GITHUB_WORKSPACE 'dotnet\RifeWorker'
+          $lock=Get-Content -LiteralPath (Join-Path $root 'rife-lock.json') -Raw | ConvertFrom-Json
+          $zip=Join-Path $env:RUNNER_TEMP 'RifePortable.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri $lock.upstream.portableUrl -OutFile $zip
+          $native=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeAcceptedWorker') -Directory -Recurse -Filter 'WorkerBinaries')
+          if($native.Count -ne 1){throw 'Accepted worker artifact layout mismatch'}
+          $work=Join-Path $env:RUNNER_TEMP 'RifeSM75Build'
+          & (Join-Path $root 'Build_RifeWorker.ps1') -PortableZip $zip -DotnetExe (Get-Command dotnet.exe).Source -AcceptedNativeDirectory $native[0].FullName -WorkRoot $work -StartupProbe
+          if(-not $?){throw 'Managed worker build failed'}
+          $built=@(Get-ChildItem -LiteralPath $work -Directory -Recurse -Filter worker)
+          if($built.Count -ne 1){throw 'Managed worker build layout mismatch'}
+          $stage=Join-Path $env:RUNNER_TEMP 'RifeSM75Delivery'
+          $kit=Join-Path $stage '_RifeSetup';$bins=Join-Path $kit 'WorkerBinaries'
+          $null=New-Item -ItemType Directory -Path $stage,$kit,$bins -Force
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){Copy-Item -LiteralPath $name -Destination $stage}
+          foreach($name in @('Install_RifeWorker.ps1','Install_RifeRuntimeUI.ps1','Install_RifeFromKit.ps1','rife-lock.json')){
+            $file=Join-Path $root $name
+            if($name.EndsWith('.ps1')){
+              $tokens=$null;$errors=$null
+              $null=[Management.Automation.Language.Parser]::ParseFile($file,[ref]$tokens,[ref]$errors)
+              if($errors.Count){throw ($errors | Out-String)}
+              $bytes=[IO.File]::ReadAllBytes($file)
+              if($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191){throw "Missing BOM: $file"}
+            }
+            Copy-Item -LiteralPath $file -Destination $kit
+          }
+          $dist=Get-Content -LiteralPath (Join-Path $root 'rife-distribution-lock.json') -Raw | ConvertFrom-Json
+          $managed='AIVideoFrameGeneration.Capture.dll'
+          $oldHash=$dist.workerSHA256.PSObject.Properties[$managed].Value
+          Copy-Item -LiteralPath (Join-Path $built[0].FullName $managed) -Destination $bins
+          $dist.workerSHA256.PSObject.Properties[$managed].Value=(Get-FileHash -LiteralPath (Join-Path $bins $managed) -Algorithm SHA256).Hash.ToLowerInvariant()
+          $dist | Add-Member NoteProperty candidateManagedWorker ([pscustomobject]@{commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;previousAcceptedSHA256=$oldHash;physicalAcceptance='pending'})
+          $dist | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $kit 'rife-distribution-lock.json') -Encoding UTF8
+          # Test full staged runtime with the candidate managed DLL and exact native set.
+          $full=Join-Path $env:RUNNER_TEMP 'RifeFullCandidateWorker';$null=New-Item -ItemType Directory -Path $full
+          foreach($p in $dist.workerSHA256.PSObject.Properties){
+            $file=Join-Path $built[0].FullName $p.Name
+            if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ine $p.Value){throw "Worker hash mismatch: $($p.Name)"}
+            Copy-Item -LiteralPath $file -Destination $full
+          }
+          & (Join-Path $root 'Install_RifeWorker.ps1') -PortableZip $zip -WorkerBinaries $full -Destination (Join-Path $env:RUNNER_TEMP 'RifeInstalledCandidate') -WorkerOnly
+          if(-not $?){throw 'Candidate worker-only install failed'}
+          $evidence=Join-Path $stage 'BUILD_INFO.txt'
+          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'Physical acceptance pending. Install over v5.3.5 test copy; use RIFE advanced settings Download / Repair.') | Set-Content -LiteralPath $evidence -Encoding UTF8
+          foreach($file in Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {$_.FullName -ne $evidence}){
+            ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash+'  '+$file.FullName.Substring($stage.Length+1)) | Add-Content -LiteralPath $evidence -Encoding UTF8
+          }
+      - uses: actions/upload-artifact@v4
+        if: steps.worker_source.outputs.reuse != 'true' && steps.worker_source.outputs.bridge != 'true'
+        with:
+          name: FGS_RIFE_SM75_${{ github.sha }}
+          path: ${{ runner.temp }}/RifeSM75Delivery/
+          if-no-files-found: error

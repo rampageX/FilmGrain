@@ -1,0 +1,186 @@
+name: FGS VFR engine candidate Windows
+on:
+  push:
+    branches: [test/interpolation-vfr]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.404'
+      - name: Exact managed presentation clock and packet identity contract
+        shell: pwsh
+        run: dotnet run --project tests/interpolation_vfr/ManagedClockTests.csproj --configuration Release
+      - name: Install UCRT64 native toolchain
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Native clocks and production EchoFG pipe contract (no GPU)
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p '_Tests_Local/VFR & ( ) ^ % ! 中文'
+          dest='_Tests_Local/VFR & ( ) ^ % ! 中文'
+          build='_Tests_Local/VFR_compile'
+          mkdir -p "$build"
+          g++ -std=c++17 -O2 tests/interpolation_vfr/EchoClockTests.cpp -o "$build/ClockTests.exe"
+          "$build/ClockTests.exe"
+          g++ -std=c++17 -O2 tests/interpolation_vfr/RifePictureIdentityTests.cpp -o "$build/RifePictureIdentityTests.exe"
+          "$build/RifePictureIdentityTests.exe"
+          g++ -std=c++17 -O2 -municode -static -DVFR_FAKE_DECODER tests/interpolation_vfr/EchoRelayFixture.cpp -o "$build/FakeDecoder.exe"
+          g++ -std=c++17 -O2 -municode -static tests/interpolation_vfr/EchoRelayFixture.cpp -o "$build/EchoDropIn.exe"
+          g++ -std=c++17 -O2 -municode -static experiments/EchoFG/EchoProducer.cpp -o "$build/EchoProducer.exe" -lshell32
+          cp "$build/"*.exe "$dest/"
+          "$dest/EchoProducer.exe" --self-test
+          touch "$dest/input & ( ) ^ % ! 中文.mkv"
+          "$dest/EchoProducer.exe" "$(cygpath -aw "$dest/FakeDecoder.exe")" "$(cygpath -aw "$dest/input & ( ) ^ % ! 中文.mkv")" 14987520 266267 60 1 SDR TV P8 vfr 10 2 2>&1 | tee "$dest/Relay.log"
+          grep -q 'VFR_RELAY_CONTRACT_PASS input=4 output=7' "$dest/Relay.log"
+          input="$(cygpath -aw "$dest/input & ( ) ^ % ! 中文.mkv")"
+          "$dest/EchoProducer.exe" "$(cygpath -aw "$dest/FakeDecoder.exe")" "$input" 14987520 266267 60 1 SDR TV P8 vfr 10 2 cpu --decoder-args -nostdin -nostats -xerror -v info -copyts -i "$input" -vf 'format=p010le,format=yuv420p,setfield=prog,showinfo=checksum=0' -pix_fmt yuv420p -fps_mode:v passthrough -f yuv4mpegpipe pipe:1 2>&1 | tee "$dest/TimedUpstream.log"
+          grep -q 'VFR_RELAY_CONTRACT_PASS input=4 output=7' "$dest/TimedUpstream.log"
+      - name: Build production RIFE worker with native NVDEC timestamp interface
+        shell: powershell
+        env:
+          FGS_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:GITHUB_WORKSPACE 'dotnet\RifeWorker'
+          $lock=Get-Content -LiteralPath (Join-Path $root 'rife-lock.json') -Raw | ConvertFrom-Json
+          $zip=Join-Path $env:RUNNER_TEMP 'RifePortable.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri $lock.upstream.portableUrl -OutFile $zip
+          $gxx=Join-Path $env:FGS_MSYS2_ROOT 'ucrt64\bin\g++.exe'
+          $work=Join-Path $env:RUNNER_TEMP 'VfrRifeBuild'
+          & (Join-Path $root 'Build_RifeWorker.ps1') -PortableZip $zip -DotnetExe (Get-Command dotnet.exe).Source -GxxExe $gxx -WorkRoot $work -StartupProbe
+          if(-not $?){throw 'RIFE build failed'}
+      - name: Build actual EchoFG runtime and run native self-tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\experiments\EchoFG\Build_Runtime.ps1 -DestinationRoot (Join-Path $env:RUNNER_TEMP 'VfrEchoRuntime')
+          if(-not $?){throw 'EchoFG build failed'}
+      - name: Freeze exact candidate source, binaries and SHA256 (not a release)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'VfrEngineCandidate'
+          $bins=Join-Path $stage 'RifeWorker';$null=New-Item -ItemType Directory -Path $stage,$bins
+          $workers=@(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'VfrRifeBuild') -Directory -Recurse -Filter worker)
+          if($workers.Count -ne 1){throw 'Worker build layout mismatch'}
+          $names=@('AIVideoFrameGeneration.Capture.dll','FGS_RifeNvdec.dll','FGS_RifeNvenc.dll','FGS_RifeGpuBridge.dll','FGS_RifeSupervisor.exe')
+          foreach($name in $names){Copy-Item -LiteralPath (Join-Path $workers[0].FullName $name) -Destination $bins}
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'VfrEchoRuntime') -Destination (Join-Path $stage 'EchoFG') -Recurse
+          Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'ProductionSourceHashes.json') -Destination $stage
+          Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'FrozenSourceHashes.json') -Destination $stage
+          Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'StartupProbe') -Destination $stage -Recurse
+          Copy-Item -LiteralPath '_Tests_Local/VFR & ( ) ^ % ! 中文/Relay.log' -Destination $stage
+          Copy-Item -LiteralPath '_Tests_Local/VFR & ( ) ^ % ! 中文/TimedUpstream.log' -Destination $stage
+          git archive --format=zip -o (Join-Path $stage 'EngineSource.zip') HEAD dotnet/RifeWorker experiments/EchoFG tests/interpolation_vfr docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md .github/workflows/interpolation-vfr-windows.yml
+          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
+          $files=[ordered]@{}
+          Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
+            $key=$_.FullName.Substring($stage.Length+1).Replace('\','/')
+            $files[$key]=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          }
+          [ordered]@{commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;source_clock='pts-v1';gpu='NOT_RUN';files=$files} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stage 'VFR_CANDIDATE_MANIFEST.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_VFR_Engines_${{ github.sha }}
+          path: ${{ runner.temp }}/VfrEngineCandidate/
+          if-no-files-found: error
+
+  host-contract:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build shared host Classic and Compact
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Host build failed'}
+      - name: Host source clock and existing production route contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($name in @('FilmGrain_Studio_NET_Preview.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path (Join-Path $env:GITHUB_WORKSPACE 'dotnet\build') $name
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\rife\Test_RifeP04B.ps1 -Exe $exe -Root (Join-Path $env:RUNNER_TEMP ($name+'.audit'))
+            if($LASTEXITCODE -ne 0){throw ('RIFE host contract failed: '+$name)}
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
+            if($LASTEXITCODE -ne 0){throw ('EchoFG host contract failed: '+$name)}
+          }
+      - name: Download exact frozen candidate engine
+        uses: actions/download-artifact@v4
+        with:
+          name: FGS_VFR_Engines_d58330f38e45606f13b4437c9d7bb939a2825537
+          run-id: 49244738093
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/VerifiedVfrEngine
+      - name: Download exact accepted base distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: FilmGrain_Studio_v5.4.0_Stable
+          run-id: 49197407712
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/VerifiedVfrBase
+      - name: Stage isolated integrated candidate (not a release)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $base=Join-Path $env:RUNNER_TEMP 'VerifiedVfrBase\FilmGrain_Studio_v5.4.0_Stable.zip'
+          $engine=Join-Path $env:RUNNER_TEMP 'VerifiedVfrEngine'
+          $hostDir=Join-Path $env:GITHUB_WORKSPACE 'dotnet\build'
+          $dest=Join-Path $env:RUNNER_TEMP 'FGS_VFR_Integration'
+          & .\tests\interpolation_vfr\Stage_VfrCandidate.ps1 -BaseArchive $base -EngineDirectory $engine -HostDirectory $hostDir -Destination $dest
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $env:FGS_VFR_AUDIT_EXE=Join-Path $dest $name
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\interpolation_vfr\Test_VfrCandidateMarker.ps1 -Exe $env:FGS_VFR_AUDIT_EXE
+            if($LASTEXITCODE -ne 0){throw 'Candidate marker test failed'}
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_VFR_Integration_${{ github.sha }}
+          path: ${{ runner.temp }}/FGS_VFR_Integration/
+          if-no-files-found: error
+      - name: Physical acceptance oracle (no GPU)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\tests\interpolation_vfr\Run_VfrAcceptance.ps1 -SelfTest
+          if(-not $?){throw 'Physical acceptance oracle failed'}
+      - name: Assemble self-contained physical test entry and corresponding source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP 'VfrAcceptance'
+          $name='FGS_VFR_Acceptance_'+$env:GITHUB_SHA.Substring(0,7)+'_'+[guid]::NewGuid().ToString('N').Substring(0,8).ToUpperInvariant()
+          $package=Join-Path $root $name
+          $tools=Join-Path $package 'Tools';$source=Join-Path $package 'Source'
+          $null=New-Item -ItemType Directory -Path $tools,$source
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'FGS_VFR_Integration') -Destination (Join-Path $package 'Candidate') -Recurse
+          foreach($file in @('VfrPhysicalOracle.ps1','Run_VfrAcceptance.ps1')){Copy-Item -LiteralPath (Join-Path 'tests\interpolation_vfr' $file) -Destination $tools}
+          foreach($file in @('Run_P04F_Case.ps1','RifeP04BAudit.cs')){Copy-Item -LiteralPath (Join-Path 'tests\rife' $file) -Destination $tools}
+          foreach($file in @('START.cmd','START_HDR.cmd')){Copy-Item -LiteralPath (Join-Path 'tests\interpolation_vfr' $file) -Destination $package}
+          git archive --format=zip -o (Join-Path $source 'FGS_Host_Source.zip') HEAD
+          if($LASTEXITCODE -ne 0){throw 'Full corresponding source archive failed.'}
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'VerifiedVfrEngine\EngineSource.zip') -Destination $source
+          Get-ChildItem -LiteralPath $package -Recurse -File | Sort-Object FullName | ForEach-Object {
+            (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($package.Length+1)
+          } | Set-Content -LiteralPath (Join-Path $package 'SHA256.txt') -Encoding UTF8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_VFR_PhysicalTest_${{ github.sha }}
+          path: ${{ runner.temp }}/VfrAcceptance/
+          if-no-files-found: error
