@@ -94,7 +94,7 @@ jobs:
           Copy-Item -LiteralPath $env:FGS_MEDIA_FFPROBE -Destination (Join-Path $bundle 'runtime')
           $ffRoot=Split-Path -Parent (Split-Path -Parent $env:FGS_MEDIA_FFMPEG)
           Get-ChildItem -LiteralPath $ffRoot -File | Where-Object {$_.Name -match '^(LICENSE|COPYING|README|NOTICE)'} | Copy-Item -Destination (Join-Path $bundle 'runtime')
-          foreach($f in @('normal.mp4','normal_hevc.mp4','normal_vfr.mp4','bad_clock.mkv','bad_nal_h264.mp4','bad_nal_hevc.mp4','cover_png.mp4','cover_jpg.mp4','cover_vfr_png.mp4','hwd_stress.mkv','fixture_evidence.json')){
+          foreach($f in @('normal.mp4','normal_hevc.mp4','normal_vfr.mp4','bad_clock.mkv','bad_nal_h264.mp4','bad_nal_hevc.mp4','cover_png.mp4','cover_jpg.mp4','cover_vfr_png.mp4','interlaced_cover_png.mp4','hwd_stress.mkv','fixture_evidence.json')){
             Copy-Item -LiteralPath (Join-Path $fixtures $f) -Destination (Join-Path $bundle 'fixtures')
           }
           foreach($f in @('MediaCompatibilityAudit.cs','Run_GpuSuite.ps1','Run_Bundle.ps1')){

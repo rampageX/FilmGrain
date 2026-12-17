@@ -31,7 +31,7 @@ namespace FilmGrainStudioPreview
                 if(stage.OrdinaryTimelineBound)continue;
                 int cover=request.DirectStages.Count==1 && info.Mp4CoverStreamIndex>=0 &&
                     (mode=="X264" ? SharedOrdinaryTimelineCore.CanCopyCover(args) :
-                    SharedOrdinaryTimelineCore.CanCopyNvencCover(args,mode)) ? info.Mp4CoverStreamIndex : -1;
+                    !info.IsInterlaced && SharedOrdinaryTimelineCore.CanCopyNvencCover(args,mode)) ? info.Mp4CoverStreamIndex : -1;
                 if(cover>=0)SharedOrdinaryTimelineCore.AttachWithCover(stage,ffprobe,source,cover);
                 else SharedOrdinaryTimelineCore.Attach(stage,ffprobe,source);
                 bound++;

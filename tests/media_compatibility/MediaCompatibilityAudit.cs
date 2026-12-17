@@ -77,6 +77,7 @@ public static class MediaCompatibilityAudit {
             media=Read(result,"Info");
             if(media==null||!(bool)Read(media,"HasVideo"))throw new InvalidOperationException("Probe failed: "+Read(result,"FailureMessage"));
         }
+        if(Path.GetFileName(input)=="interlaced_cover_png.mp4"&&!(bool)Read(media,"IsInterlaced"))throw new InvalidOperationException("Interlaced fixture was not detected by production probe");
         Console.WriteLine("PROBE="+Read(media,"VideoCodec")+"|"+Read(media,"VideoStreamCount")+"|"+Read(media,"Width")+"|"+Read(media,"Height"));
         var state=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
             {"FG_MODE",codec},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","PROCEDURAL"},
@@ -182,7 +183,7 @@ public static class MediaCompatibilityAudit {
         foreach(string prefix in new[]{"H264","Hevc","Av1"})
             foreach(string suffix in new[]{"Available","BFrames","BReference","Lookahead","SpatialAq","TemporalAq","MultipassQres"})
                 Set(caps,prefix+suffix,true);
-        foreach(string codec in new[]{"H264","HEVC","AV1"})foreach(string file in new[]{"normal.mp4","cover_png.mp4","cover_jpg.mp4"}){
+        foreach(string codec in new[]{"H264","HEVC","AV1"})foreach(string file in (codec=="AV1"?new[]{"normal.mp4","cover_png.mp4","cover_jpg.mp4"}:new[]{"normal.mp4","cover_png.mp4","cover_jpg.mp4","interlaced_cover_png.mp4"})){
             string dir=Path.Combine(root,codec+"_"+Path.GetFileNameWithoutExtension(file));
             Directory.CreateDirectory(dir);string input=Path.Combine(dir,file);File.Copy(Path.Combine(fixtureRoot,file),input);
             object req=Prepare(exe,dir,input,ffmpeg,"MP4",codec,false,caps);

@@ -40,6 +40,13 @@
 - 时间轴研究：`tests/media_compatibility/clock_guard_study.py` 为独立 CPU FFmpeg 命令对照，不改变生产参数。固定 Windows 9.1 的正常 CFR 150、VFR 70 帧，两种研究保护（显式 settb+编码时基、保留滤镜时基仅重复/倒退时递增）均保留原输出 PTS，坏钟 150 帧末三帧由 4.900/4.900/4.900 改为 4.900/4.933/4.967 秒。相同研究在本地 FFmpeg 7.1 旧夹具上，显式 rescale 造成正常 VFR 初始 PTS 0.25→约 0.266 秒；不能笼统声称跨版本无影响。不重设滤镜时基的备选保留正常 PTS，但不能处理不同源 PTS 在真实编码时基上合并的全部情况，且编码时基推断未证实普适。都不进生产；后续补真实编码时基、非整数帧率、临界舍入和高精度 VFR 等证明。
 - [CPU/时钟研究原始证据](https://github.com/rampageX/FilmGrain/actions/runs/50012565083/artifacts/17096432129)。AV1 IVF 时间轴、未知轨、NVDEC 和 remux 仍按上一记录延期；不将本次封面候选误标为 P01–P05 全部完成。
 
+## 2026-12-17 K4M7 实机回归及候选收口
+
+- 实机报告 `Report_MediaCompatibility_20261217-164845-717465a2.zip` SHA256 `bd281139688b9880688f3172fea5d30307ffeb2c9b22410331fe3505655993b5`，RTX 4080 / 617.14，master `a5751a0a3dc5f0b47f951ba4b1d818fd48f9cfcc`，实际受测候选 `f7818efe8debf452f45bcfe226131441b7b8f3eb`。每版 22 例（11 CPU 解码、11 实际 CUDA 解码、全部 NVENC 编码），44 次均 exit=0，无 runner error。16 个封面候选（H264 6、HEVC 6、AV1 4）均原样保留 PNG/MJPEG 压缩包 SHA256 和 attached_pic disposition，master 均丢失；六组无封面对照无额外封面。
+- 独立比较 22 组实际主视频压缩包 SHA256 序列、帧计数、PTS/DTS、视频/音频元数据、章节、源文件哈希，全部 A/B 一致；四组 H264/HEVC VFR 70/70 帧、普通素材 150/150 帧。实际命令仅去除新增的封面 map/copy/disposition，并将主视频 stream specifier 还原、路径归一化后逐项一致，未改变 B 帧/BRef/lookahead/AQ 等值。此次 GPU 包未逐包比较音频 SHA256，不能声称 GPU 音频位级验证；已有 CPU 音频包验证。NAL 采用 N9K2 真实诊断证据，未重复。
+- 仅限缩 H264/HEVC NVENC 新封面复制到未检测为隔行的已支持图，原隔行 OFF 路线、X264 候选、AV1 SimpleSource 边界保持不变；加入真实隔行 PNG 短样本，Windows 两入口生产命令规划负向回归，不把模拟硬件能力视为实际 GPU 编码证据。此次限缩只退出新增封面分支，不改变原时间轴或编码准入；不要求重复 GPU 验收。
+- P01 基线、P02 受证普通图的单封面复制、P03 指定 NAL 诊断及受影响 P05 回归可按证据收口（最终 Windows CI 待确认）。P02 剩余特殊轨（RTP/未知数据、精确章节引用判别、其他封面图）、P03 无损 remux、P04 PTS/DTS 与 AV1 IVF 时钟、NVDEC 均继续 TODO；不修改这些生产路线，也不改变 HDR、独立插帧、FastStart 或编码质量。没有完整 P01–P05 全矩阵通过的结论。正式 PR/合并/发布待用户另行授权。
+
 ## 基线与证据（历史）
 
 - FGS v5.5.0，审查时 master `ffb2919a8f6f4d63a6cda4166d0896d5859a5736`。

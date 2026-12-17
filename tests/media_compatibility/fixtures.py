@@ -93,6 +93,16 @@ def make(ffmpeg, ffprobe, root):
         assert len(cover)==1 and cover[0]["codec_name"]==codec and len(p["chapters"])==2
         assert any(x["codec_type"]=="data" and x.get("codec_tag_string")=="text" for x in p["streams"])
         evidence[out.name]=p
+    # Actual interlaced input is outside the GPU-validated cover-copy graph scope.
+    interlaced=root/"interlaced.mp4"
+    ff("-i",base,"-map","0:v:0","-map","0:a","-vf","tinterlace=mode=interleave_top",
+       "-c:v","libx264","-threads:v","2","-flags","+ilme+ildct","-x264-params","tff=1","-c:a","copy",interlaced)
+    interlaced_cover=root/"interlaced_cover_png.mp4"
+    ff("-i",interlaced,"-i",root/"cover.png","-map","0:v:0","-map","0:a","-map","1:v:0",
+       "-c","copy","-disposition:v:1","attached_pic",interlaced_cover)
+    p=probe(ffprobe,interlaced_cover,["-show_streams"])
+    assert p["streams"][0]["field_order"] in ("tt","tb","bb","bt") and p["streams"][-1]["disposition"]["attached_pic"]==1,p
+    evidence[interlaced_cover.name]=p
     vfrraw=root/"source_vfr.mp4"
     vfr=root/"normal_vfr.mp4"
     ff("-i",base,"-vf","select='not(mod(n,3))+not(mod(n,5))',setpts=PTS+0.25/TB",
