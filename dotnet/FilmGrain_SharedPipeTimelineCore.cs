@@ -29,7 +29,10 @@ namespace FilmGrainStudioPreview
                 if(input<0 || input+1>=args.Count || !string.Equals(args[input+1],source,StringComparison.OrdinalIgnoreCase) ||
                     graph<0 || graph+1>=args.Count || !args[graph+1].Contains("[vout]"))continue;
                 if(stage.OrdinaryTimelineBound)continue;
-                SharedOrdinaryTimelineCore.Attach(stage,ffprobe,source);
+                int cover=mode=="X264" && request.DirectStages.Count==1 && info.Mp4CoverStreamIndex>=0 &&
+                    SharedOrdinaryTimelineCore.CanCopyCover(args) ? info.Mp4CoverStreamIndex : -1;
+                if(cover>=0)SharedOrdinaryTimelineCore.AttachWithCover(stage,ffprobe,source,cover);
+                else SharedOrdinaryTimelineCore.Attach(stage,ffprobe,source);
                 bound++;
             }
             if(bound>0)request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+
@@ -126,6 +129,48 @@ namespace FilmGrainStudioPreview
             return args;
         }
         internal static void Attach(BridgeExecutionStage stage, string ffprobe, string source)
+        { AttachWithCover(stage,ffprobe,source,-1); }
+
+        // Only one-pass, single-source MP4 X264 commands whose output options are
+        // explicitly understood. Additional inputs, passes and other routes stay unchanged.
+        private static readonly HashSet<string> CoverVideoOptions=new HashSet<string>{
+            "-c:v","-profile:v","-pix_fmt","-preset","-tune","-b_strategy","-b:v","-maxrate","-bufsize",
+            "-fps_mode:v","-r","-enc_time_base:v"
+        };
+        private static readonly HashSet<string> CoverSharedOptions=new HashSet<string>{
+            "-map","-map_metadata","-map_chapters","-c:a","-b:a","-movflags","-c:a:0","-b:a:0",
+            "-metadata:s:a:0","-disposition:a:0","-metadata","-metadata:s:a","-disposition:a"
+        };
+        internal static bool CanCopyCover(IList<string> args)
+        {
+            int graph=args.IndexOf("-filter_complex"),inputs=0,videoMaps=0;
+            if(graph<0||graph+1>=args.Count||args.Count<graph+4||
+                !System.IO.Path.GetExtension(args[args.Count-1]).Equals(".mp4",StringComparison.OrdinalIgnoreCase))return false;
+            for(int i=0;i<graph;i++)if(args[i]=="-i")inputs++;
+            if(inputs!=1)return false;
+            for(int i=graph+2;i<args.Count-1;i+=2)
+            {
+                if(i+1>=args.Count-1)return false;
+                string key=args[i],value=args[i+1];
+                if(!CoverVideoOptions.Contains(key)&&!CoverSharedOptions.Contains(key))return false;
+                if(key=="-c:v"&&value!="libx264")return false;
+                if(key=="-map"){if(value=="[vout]")videoMaps++;else if(value!="0:a?")return false;}
+            }
+            return videoMaps==1 && args.Contains("libx264") && args.Contains("-map_chapters");
+        }
+        private static void CopyCover(List<string> args,int cover)
+        {
+            int graph=args.IndexOf("-filter_complex");
+            for(int i=graph+2;i<args.Count-1;i+=2)
+            {
+                string key=args[i];
+                if(CoverVideoOptions.Contains(key))
+                    args[i]=key.EndsWith(":v",StringComparison.Ordinal)?key+":0":key+":v:0";
+            }
+            args.InsertRange(args.Count-1,new[]{"-map","0:"+cover.ToString(CultureInfo.InvariantCulture),
+                "-c:v:1","copy","-disposition:v:1","attached_pic"});
+        }
+        internal static void AttachWithCover(BridgeExecutionStage stage, string ffprobe, string source, int cover)
         {
             if(stage==null || stage.OriginalArguments==null)throw new InvalidOperationException("Missing ordinary encode arguments");
             if(stage.OrdinaryTimelineBound)return;
@@ -134,10 +179,12 @@ namespace FilmGrainStudioPreview
             var previous=stage.BeforeRunPreparation;
             stage.BeforeRunPreparation=delegate {
                 var time=SharedFrucCore.ProbeTimeline(ffprobe,source);
-                stage.DirectArguments=SharedFrucCore.JoinArguments(Build(frozen,source,time.CommonOrigin,time.VideoDelay));
+                var args=Build(frozen,source,time.CommonOrigin,time.VideoDelay);
+                if(cover>=0)CopyCover(args,cover);
+                stage.DirectArguments=SharedFrucCore.JoinArguments(args);
                 // Device selection must patch the final timeline command, not be overwritten by it.
                 string before=previous==null?"":previous();
-                return before+Environment.NewLine+"[Native ordinary timeline] source_common="+Number(time.CommonOrigin)+" video_origin="+Number(time.VideoOrigin)+" video_delay="+Number(time.VideoDelay)+" audio_origins="+time.AudioOrigins+"; compensation=video_delay; audio_shift="+Number(-time.CommonOrigin)+"; source=probed input; no repair/remux";
+                return before+(cover>=0?Environment.NewLine+"[MP4 cover] original attached picture stream copy; main video encoding options scoped": "")+Environment.NewLine+"[Native ordinary timeline] source_common="+Number(time.CommonOrigin)+" video_origin="+Number(time.VideoOrigin)+" video_delay="+Number(time.VideoDelay)+" audio_origins="+time.AudioOrigins+"; compensation=video_delay; audio_shift="+Number(-time.CommonOrigin)+"; source=probed input; no repair/remux";
             };
         }
         internal static void NormalizeVideoOnly(IList<string> args)

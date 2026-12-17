@@ -75,7 +75,7 @@ namespace FilmGrainStudioPreview
                 text.AppendLine("开始时间：" + started.ToString("yyyy-MM-dd HH:mm:ss"));
                 text.AppendLine("结束时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
                 text.AppendLine();
-                int success = 0, failed = 0, cancelled = 0, pending = 0;
+                int success = 0, warning = 0, failed = 0, cancelled = 0, pending = 0;
                 long bytes = 0;
                 for (int i = 0; i < entries.Count; i++) {
                     Entry entry = entries[i]; BridgeExecutionResult result = entry.Result;
@@ -83,6 +83,7 @@ namespace FilmGrainStudioPreview
                     string status;
                     if (result == null) { pending++; status = "未执行"; }
                     else if (result.Cancelled) { cancelled++; status = "已取消"; }
+                    else if (result.HasMediaWarning) { warning++; status = "完成（源码流损伤警告）"; }
                     else if (ok) { success++; status = "完成"; }
                     else { failed++; status = "失败（exit " + result.ExitCode + "）"; }
                     text.AppendLine("队列序号 " + (i + 1).ToString(CultureInfo.InvariantCulture) + " / " + entries.Count);
@@ -93,10 +94,11 @@ namespace FilmGrainStudioPreview
                     if (independent) text.AppendLine(Flow(entry));
                     string notice = entry.Request.ExecutionNotice;
                     if (!string.IsNullOrWhiteSpace(notice) && notice.Contains("OpenSVPFlow 已绕过")) text.AppendLine("执行说明：OpenSVPFlow 已按素材兼容规则绕过，未执行插帧。");
+                    if (result != null && result.HasMediaWarning) text.AppendLine("警告：" + result.MediaWarning);
                     if (result != null && result.Exception != null) text.AppendLine("错误：" + result.Exception.Message);
                     text.AppendLine("完成时间：" + (entry.Finished.HasValue ? entry.Finished.Value.ToString("yyyy-MM-dd HH:mm:ss") : "—"));
                     if (result != null) text.AppendLine("单项耗时：" + Duration(result.TotalElapsed));
-                    if (ok && entry.Request.OutputFiles != null)
+                    if (ok && !result.HasMediaWarning && entry.Request.OutputFiles != null)
                         foreach (string path in entry.Request.OutputFiles)
                             try { if (File.Exists(path)) bytes += new FileInfo(path).Length; } catch (IOException) { } catch (UnauthorizedAccessException) { }
                     text.AppendLine(); text.AppendLine("────────────────────────────────────────"); text.AppendLine();
@@ -116,9 +118,9 @@ namespace FilmGrainStudioPreview
                     }
                     text.AppendLine("────────────────────────────────────────"); text.AppendLine();
                 }
-                text.AppendLine("队列状态：" + (terminal.Cancelled ? "已取消" : terminal.Exception != null || terminal.ExitCode != 0 ? "结束（存在失败）" : "完成"));
+                text.AppendLine("队列状态：" + (terminal.Cancelled ? "已取消" : terminal.Exception != null || terminal.ExitCode != 0 ? "结束（存在失败）" : terminal.HasMediaWarning ? "完成（有警告）" : "完成"));
                 text.AppendLine("队列完成总时间：" + Duration(elapsed));
-                text.AppendLine("文件统计：共 " + entries.Count + "，成功 " + success + "，失败 " + failed + "，取消 " + cancelled + "，未执行 " + pending);
+                text.AppendLine("文件统计：共 " + entries.Count + "，成功 " + success + (warning>0?"，警告 "+warning:"") + "，失败 " + failed + "，取消 " + cancelled + "，未执行 " + pending);
                 text.AppendLine("成功输出总大小：" + (bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MiB");
                 return text.ToString();
             }
@@ -310,7 +312,7 @@ namespace FilmGrainStudioPreview
                     for (int i = 0; i < stages.Length; i++)
                         Paragraph(rtf, (i + 1).ToString(CultureInfo.InvariantCulture) + ".  " + stages[i], 5, 20, false, 180, 0, 45);
                 } else if (label == "状态" || label == "队列状态") {
-                    int color = value.Contains("失败") ? 7 : value.Contains("取消") || value == "未执行" ? 6 : 3;
+                    int color = value.Contains("失败") ? 7 : value.Contains("取消") || value.Contains("警告") || value == "未执行" ? 6 : 3;
                     Paragraph(rtf, line, color, 20, false, 0, 0, 60);
                 } else if (label == "错误") Paragraph(rtf, line, 7, 20, false, 180, 60, 60);
                 else if (label == "队列完成总时间") Paragraph(rtf, line, 3, 23, true, 0, 60, 100);

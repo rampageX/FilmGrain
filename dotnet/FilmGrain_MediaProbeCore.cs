@@ -216,6 +216,7 @@ namespace FilmGrainStudioPreview
 
         public bool HasVideo;
         public int VideoStreamCount;
+        internal int Mp4CoverStreamIndex=-1;
         public string VideoCodec = "";
         public string VideoProfile = "";
         public int Width;
@@ -264,7 +265,7 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        internal const string ProbeEntries = "format=format_name,duration,bit_rate,start_time:stream_tags=BPS,BPS-eng:stream=index,codec_type,codec_name,profile,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate,duration,start_time,field_order,bit_rate,channels,channel_layout,sample_rate,pix_fmt,bits_per_raw_sample,color_range,color_space,color_transfer,color_primaries";
+        internal const string ProbeEntries = "format=format_name,duration,bit_rate,start_time:stream_tags=BPS,BPS-eng:stream=index,codec_type,codec_name,profile,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate,duration,start_time,field_order,bit_rate,channels,channel_layout,sample_rate,pix_fmt,bits_per_raw_sample,color_range,color_space,color_transfer,color_primaries:stream_disposition=attached_pic";
 
         public static MediaProbeInfo Parse(string path, string json)
         {
@@ -285,6 +286,7 @@ namespace FilmGrainStudioPreview
                 info.FormatStartTime = GetString(format, "start_time");
             }
 
+            bool firstVideoIsMovie=false;
             object streamValue;
             if (root.TryGetValue("streams", out streamValue) && streamValue != null)
             {
@@ -302,7 +304,22 @@ namespace FilmGrainStudioPreview
                             info.AudioTracks.Add(new AudioTrackInfo{StreamIndex=GetInt(stream,"index"),Codec=GetString(stream,"codec_name").ToLowerInvariant(),BitRate=rate,Channels=GetInt(stream,"channels"),SampleRate=GetString(stream,"sample_rate")});
                         }
 
-                        if (type == "video") info.VideoStreamCount++;
+                        if (type == "video")
+                        {
+                            info.VideoStreamCount++;
+                            var disposition=GetDictionary(stream,"disposition");
+                            // Keep the legacy stream count and primary-video selection intact.
+                            // Only recognize the unambiguous movie-first, single-cover MP4 shape.
+                            string codec=GetString(stream,"codec_name");
+                            int index;
+                            if(info.VideoStreamCount==2 && info.HasVideo && firstVideoIsMovie &&
+                                GetString(disposition,"attached_pic")=="1" &&
+                                (codec=="png"||codec=="mjpeg") &&
+                                int.TryParse(GetString(stream,"index"),out index) && index>=0)
+                                info.Mp4CoverStreamIndex=index;
+                            else info.Mp4CoverStreamIndex=-1;
+                            if(info.VideoStreamCount==1)firstVideoIsMovie=GetString(disposition,"attached_pic")=="0";
+                        }
                         if (type == "video" && !info.HasVideo)
                         {
                             info.HasVideo = true;
@@ -339,6 +356,8 @@ namespace FilmGrainStudioPreview
                 }
             }
 
+            if(info.VideoStreamCount!=2 || !System.IO.Path.GetExtension(info.PathValue).Equals(".mp4",StringComparison.OrdinalIgnoreCase) ||
+                Array.IndexOf(info.FormatName.Split(','),"mp4")<0)info.Mp4CoverStreamIndex=-1;
             MovFieldOrderCore.Apply(info);
             return info;
         }

@@ -4976,10 +4976,10 @@ namespace FilmGrainStudioPreview
         {
             RemoveTimelineProgress();
             bool ok=!result.Cancelled&&result.Exception==null&&result.ExitCode==0;
-            Color color=result.Cancelled?TimelineWarning:ok?TimelineSuccess:TimelineError;
+            Color color=result.Cancelled||result.HasMediaWarning?TimelineWarning:ok?TimelineSuccess:TimelineError;
             if(timelineStageRow!=null&&timelineStageRow.ListView==log)timelineStageRow.ForeColor=color;
             string prefix=task!=null&&task.QueueTotal>1?"["+task.QueueIndex+"/"+task.QueueTotal+"] ":"";
-            string status=result.Cancelled?UiText("已取消","Cancelled"):ok?UiText("文件处理完成","File completed"):
+            string status=result.Cancelled?UiText("已取消","Cancelled"):result.HasMediaWarning?UiText("文件完成 · 源码流损伤警告 · 查看完整日志","File completed with bitstream damage warning · See full log"):ok?UiText("文件处理完成","File completed"):
                 UiText("文件处理失败 · 查看完整日志","File failed · See full log")+" (exit "+result.ExitCode+")";
             AddTimelineRow(prefix+status+" · "+FormatTaskElapsed(result.TotalElapsed),color);
             timelineStageRow=null;timelineStageKey=timelineStageTitle="";
@@ -5058,7 +5058,7 @@ namespace FilmGrainStudioPreview
             TimeSpan queueElapsed;
             lock (queueClockSync) {
                 queueClock.Stop(); queueElapsed = queueClock.Elapsed;
-                queueClockStatus = e.Result.Cancelled ? UiText("已取消", "Cancelled") : e.Result.Exception != null || e.Result.ExitCode != 0 ? UiText("失败", "Failed") : UiText("完成", "Completed");
+                queueClockStatus = e.Result.Cancelled ? UiText("已取消", "Cancelled") : e.Result.Exception != null || e.Result.ExitCode != 0 ? UiText("失败", "Failed") : e.Result.HasMediaWarning ? UiText("完成（有警告）", "Completed with warning") : UiText("完成", "Completed");
             }
             QueueCompletionHistory history = queueHistory;
             string detailedRecord = history == null ? "" : history.Finish(queueElapsed, e.Result);
@@ -5075,7 +5075,7 @@ namespace FilmGrainStudioPreview
                 {
                     if (IsDisposed || Disposing) return;
                     ClearPendingRunProgress();
-                    if(encodingMonitor!=null)encodingMonitor.Finish(e.Result.Cancelled ? UiText("已取消", "Cancelled") : e.Result.Exception != null || e.Result.ExitCode != 0 ? UiText("失败", "Failed") : UiText("完成", "Completed"));
+                    if(encodingMonitor!=null)encodingMonitor.Finish(e.Result.Cancelled ? UiText("已取消", "Cancelled") : e.Result.Exception != null || e.Result.ExitCode != 0 ? UiText("失败", "Failed") : e.Result.HasMediaWarning ? UiText("完成（有警告）", "Completed with warning") : UiText("完成", "Completed"));
                     FlushRunUiUpdates();
                     SetTaskbarProgress(0,0);
                     if (progressRun != null)
@@ -5096,7 +5096,7 @@ namespace FilmGrainStudioPreview
                     }
                     else if (e.Result.ExitCode == 0)
                     {
-                        if (lblRunStage != null) lblRunStage.Text = UiText("处理完成", "Completed");
+                        if (lblRunStage != null) lblRunStage.Text = e.Result.HasMediaWarning ? UiText("完成（源码流损伤警告）", "Completed with bitstream damage warning") : UiText("处理完成", "Completed");
                     }
                     else
                     {
@@ -5114,7 +5114,7 @@ namespace FilmGrainStudioPreview
                     if (log != null)
                     {
                         RemoveTimelineProgress();
-                        Color color=e.Result.Cancelled?TimelineWarning:e.Result.Exception!=null||e.Result.ExitCode!=0?TimelineError:TimelineSuccess;
+                        Color color=e.Result.Cancelled?TimelineWarning:e.Result.Exception!=null||e.Result.ExitCode!=0?TimelineError:e.Result.HasMediaWarning?TimelineWarning:TimelineSuccess;
                         AddTimelineRow(queueClockStatus+" · "+UiText("总耗时 ","Total elapsed ")+FormatTaskElapsed(queueElapsed),color);
                     }
                 });

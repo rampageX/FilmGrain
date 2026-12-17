@@ -52,6 +52,7 @@ namespace FilmGrainStudioPreview
         public bool SkipFailedFiles { get; set; }
         private bool skipFailedFiles;
         private BridgeExecutionResult queueFailure;
+        private string queueMediaWarning;
         private int queueFailed;
         private Queue<BridgeTaskRequest> pending = new Queue<BridgeTaskRequest>();
 
@@ -100,7 +101,7 @@ namespace FilmGrainStudioPreview
                 if (disposed) throw new ObjectDisposedException("BridgeTaskCoordinator");
                 if (state != BridgeTaskState.Idle || executionCore == null || executionCore.IsRunning)
                     throw new InvalidOperationException("A Bridge task is already running.");
-                if(task.QueueIndex==0){queueFailure=null;queueFailed=0;skipFailedFiles=false;}
+                if(task.QueueIndex==0){queueFailure=null;queueMediaWarning=null;queueFailed=0;skipFailedFiles=false;}
                 activeTask = task;
                 state = BridgeTaskState.Running;
             }
@@ -136,7 +137,7 @@ namespace FilmGrainStudioPreview
             {
                 if (disposed || state != BridgeTaskState.Idle || executionCore.IsRunning)
                     throw new InvalidOperationException("A task is already active.");
-                pending.Clear();skipFailedFiles=SkipFailedFiles;queueFailure=null;queueFailed=0;
+                pending.Clear();skipFailedFiles=SkipFailedFiles;queueFailure=null;queueMediaWarning=null;queueFailed=0;
                 for (int i = 0; i < tasks.Count; i++)
                 {
                     tasks[i].QueueIndex = i + 1; tasks[i].QueueTotal = tasks.Count;
@@ -203,6 +204,7 @@ namespace FilmGrainStudioPreview
                         " exit=" + result.ExitCode + " cancelled=" + result.Cancelled));
                 while(true) {
                     RaiseItemCompleted(task,result);
+                    if(result.HasMediaWarning && queueMediaWarning==null)queueMediaWarning=result.MediaWarning;
                     bool failed=!result.Cancelled&&(result.Exception!=null||result.ExitCode!=0);
                     if(failed){queueFailed++;if(queueFailure==null)queueFailure=result;}
                     if(disposed||result.Cancelled||state==BridgeTaskState.Cancelling||pending.Count==0||failed&&!skipFailedFiles)break;
@@ -225,6 +227,8 @@ namespace FilmGrainStudioPreview
                 if(state==BridgeTaskState.Cancelling && pending.Count>0 && !result.Cancelled)
                     result=new BridgeExecutionResult(-1,true,result.Exception);
                 if(!result.Cancelled&&queueFailure!=null)result=queueFailure;
+                else if(!result.Cancelled && queueMediaWarning!=null && !result.HasMediaWarning)
+                    result=new BridgeExecutionResult(result.ExitCode,false,result.Exception){TotalElapsed=result.TotalElapsed,MediaWarning=queueMediaWarning};
                 CleanupPending();
                 activeTask = null;
                 state = BridgeTaskState.Idle;

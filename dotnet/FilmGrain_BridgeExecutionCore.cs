@@ -196,6 +196,8 @@ namespace FilmGrainStudioPreview
         public bool Cancelled { get; private set; }
         public TimeSpan TotalElapsed { get; internal set; }
         public Exception Exception { get; private set; }
+        public string MediaWarning { get; internal set; }
+        public bool HasMediaWarning { get { return !Cancelled && Exception == null && ExitCode == 0 && !string.IsNullOrEmpty(MediaWarning); } }
 
         public BridgeExecutionResult(int exitCode, bool cancelled, Exception exception)
         {
@@ -384,6 +386,7 @@ namespace FilmGrainStudioPreview
             int exitCode = -1;
             Exception failure = null;
             bool outputCommitted = false;
+            var mediaDiagnostic = new MediaDecodeDiagnostic();
             double livePreviewSeconds = 0;
             List<BridgeExecutionRequest> previewOwners = new List<BridgeExecutionRequest>();
             var timelineScope=SharedInputTimelineCore.BeginScope();
@@ -435,7 +438,7 @@ namespace FilmGrainStudioPreview
                         RaiseLog(BridgeLogStream.System, stagePrefix + stage.StageCurrent.ToString(CultureInfo.InvariantCulture) + "/" + stage.StageTotal.ToString(CultureInfo.InvariantCulture) + " - " + (stage.StageText ?? ""));
                         request.ValidateSource();
                         exitCode = string.IsNullOrEmpty(stage.PipeProducerPath)
-                            ? RunProcess(BuildStartInfo(request, stage), stage.ToolPath, out failure, stage.RejectMatroskaTimestampJump, stage.RejectNonMonotonicDts)
+                            ? RunProcess(BuildStartInfo(request, stage), stage.ToolPath, out failure, mediaDiagnostic, stage.RejectMatroskaTimestampJump, stage.RejectNonMonotonicDts)
                             : RunPipedProcess(request, stage, out failure);
                         if (stageTimer != null) RaiseLog(BridgeLogStream.System, (request.Environment != null && request.Environment.ContainsKey("FG_MODE") && request.Environment["FG_MODE"] == "AV1BAKE" ? "[AV1 Bake]" : "[AV1 Copy]") + " stage_seconds=" + stageTimer.Elapsed.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " stage=" + stage.StageText);
                         if (failure != null || exitCode != 0 || cancelRequested) break;
@@ -446,7 +449,7 @@ namespace FilmGrainStudioPreview
                 {
                     if(Path.GetFileName(request.ToolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase))
                         RaiseLog(BridgeLogStream.System,DescribeFfmpeg(request.ToolPath,null));
-                    exitCode = RunProcess(BuildStartInfo(request, null), request.ToolPath, out failure);
+                    exitCode = RunProcess(BuildStartInfo(request, null), request.ToolPath, out failure, mediaDiagnostic);
                 }
                 if (!cancelRequested && exitCode == 0 && failure == null && request.ContinueAfterStages != null)
                 {
@@ -576,21 +579,34 @@ namespace FilmGrainStudioPreview
                     workerThread = null;
                 }
                 totalTimer.Stop();
-                var result=new BridgeExecutionResult(exitCode, cancelled, failure) { TotalElapsed=preparationElapsed+totalTimer.Elapsed };
+                var result=new BridgeExecutionResult(exitCode, cancelled, failure) { TotalElapsed=preparationElapsed+totalTimer.Elapsed, MediaWarning=mediaDiagnostic.First };
+                if(result.HasMediaWarning) RaiseLog(BridgeLogStream.System,"[Media warning] FFmpeg reported damaged NAL units; output retained, not a clean success. First diagnostic: "+result.MediaWarning);
                 previewOwner.PreviewResult=result;
                 RaiseCompleted(result);
             }
         }
 
+        // Restrict classification to verified FFmpeg H.264/HEVC decoder diagnostics.
+        private sealed class MediaDecodeDiagnostic
+        {
+            internal string First;
+            internal void Observe(string line)
+            {
+                if (Regex.IsMatch(line, @"^\s*\[(h264|hevc) @ [^\]]+\]\s*(Invalid NAL unit size\b|Error splitting the input into NAL units\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                    Interlocked.CompareExchange(ref First,line,null);
+            }
+        }
+
         private const string MatroskaTimestampJump = "Starting new cluster due to backward timestamp jump";
 
-        private int RunProcess(ProcessStartInfo psi, string toolPath, out Exception failure, bool rejectMatroskaTimestampJump = false, bool rejectNonMonotonicDts = false)
+        private int RunProcess(ProcessStartInfo psi, string toolPath, out Exception failure, MediaDecodeDiagnostic mediaDiagnostic, bool rejectMatroskaTimestampJump = false, bool rejectNonMonotonicDts = false)
         {
             failure = null;
             Process process = null;
             int exitCode = -1;
             int outputClosed=0, errorClosed=0;
             string timestampJump = null;
+            bool isFfmpeg=Path.GetFileName(toolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase);
             try
             {
                 process = new Process();
@@ -611,6 +627,7 @@ namespace FilmGrainStudioPreview
                     else
                     {
                         RaiseLog(BridgeLogStream.StandardError, e.Data);
+                        if(isFfmpeg)mediaDiagnostic.Observe(e.Data);
                         if ((rejectMatroskaTimestampJump &&
                             e.Data.IndexOf(MatroskaTimestampJump, StringComparison.OrdinalIgnoreCase) >= 0) ||
                             (rejectNonMonotonicDts && e.Data.IndexOf("Non-monotonic DTS",StringComparison.OrdinalIgnoreCase)>=0))

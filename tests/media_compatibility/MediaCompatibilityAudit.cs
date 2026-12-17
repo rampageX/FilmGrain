@@ -108,6 +108,7 @@ public static class MediaCompatibilityAudit {
                     started=true;
                     object result=Read(WaitCore(core,new[]{req},120),"Result");
                     Console.WriteLine("RESULT="+Read(result,"ExitCode")+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));
+                    Console.WriteLine("WARNING="+Read(result,"HasMediaWarning"));
                 }finally{evt.RemoveEventHandler(core,handler);}
             }
         }finally{if(!started)Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
