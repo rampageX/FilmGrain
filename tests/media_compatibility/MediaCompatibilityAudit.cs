@@ -61,7 +61,7 @@ public static class MediaCompatibilityAudit {
             }finally{evt.RemoveEventHandler(core,h);}
         }
     }
-    static object Prepare(string exe,string root,string input,string ffmpeg,string container){
+    static object Prepare(string exe,string root,string input,string ffmpeg,string container,string codec="X264",bool gpuDecode=false,object caps=null){
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         asm=Assembly.LoadFrom(exe);
         root=Path.GetFullPath(root);
@@ -80,15 +80,31 @@ public static class MediaCompatibilityAudit {
         }
         Console.WriteLine("PROBE="+Read(media,"VideoCodec")+"|"+Read(media,"VideoStreamCount")+"|"+Read(media,"Width")+"|"+Read(media,"Height"));
         var state=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
-            {"FG_MODE","X264"},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","PROCEDURAL"},
+            {"FG_MODE",codec},{"FG_GRAIN_ENABLED","0"},{"FG_GRAIN_ENGINE","PROCEDURAL"},
             {"FG_SPEED","FAST"},{"FG_CONTAINER",container},{"FG_FPS_MODE","SOURCE"},
             {"FG_BITRATE","1000"},{"FG_BITRATE_MODE","MANUAL"},{"FG_DEINTERLACE","OFF"},{"FG_HDR_POLICY","AUTO"},
             {"FG_RESIZE_MODE","OFF"},{"FG_AUDIO_MODE","COPY"},{"FG_AUDIO_BITRATE","256"},
             {"FG_FILM_BORDER_MODE","OFF"},{"FG_X264_PASS_MODE","VBR1"},{"FG_X264_PRESET","faster"},
-            {"FG_SVP_INTERPOLATE","0"},{"FG_GPU_DECODE","0"},{"FG_OUTPUT_MODE","CUSTOM"},
+            {"FG_SVP_INTERPOLATE","0"},{"FG_GPU_DECODE",gpuDecode?"1":"0"},{"FG_OUTPUT_MODE","CUSTOM"},
             {"FG_OUTPUT_CUSTOM_DIR",Path.Combine(root,"output")},{"FG_TEMP_MODE","CUSTOM"},{"FG_TEMP_CUSTOM_DIR",Path.Combine(root,"temp")}
         };
-        object[] args={root,input,media,state,null,false,null,""};
+        if(codec!="X264"){
+            state["FG_NVENC_RATE_CONTROL"]="VBR";
+            state["FG_HEVC_SPATIAL_AQ"]="8";
+            state["FG_HEVC_TEMPORAL_AQ"]="1";
+            state["FG_HEVC_BFRAMES"]="3";state["FG_H264_BFRAMES"]="3";state["FG_AV1_BFRAMES"]="3";
+            state["FG_HEVC_BREF_MODE"]="MIDDLE";state["FG_H264_BREF_MODE"]="MIDDLE";state["FG_AV1_BREF_MODE"]="MIDDLE";
+            state["FG_HEVC_LOOKAHEAD"]="16";state["FG_H264_LOOKAHEAD"]="16";state["FG_AV1_LOOKAHEAD"]="16";
+            // A missing hardware capability is not grounds for claiming this test passed.
+            string prefixCodec=codec.Substring(0,1)+codec.Substring(1).ToLowerInvariant();
+            if(codec=="H264")prefixCodec="H264";
+            if(!(bool)Read(caps,prefixCodec+"BFrames"))state["FG_"+codec+"_BFRAMES"]="FGS";
+            if(!(bool)Read(caps,prefixCodec+"BFrames")||!(bool)Read(caps,prefixCodec+"BReference"))state["FG_"+codec+"_BREF_MODE"]="FGS";
+            if(!(bool)Read(caps,prefixCodec+"Lookahead"))state["FG_"+codec+"_LOOKAHEAD"]="FGS";
+            if(!(bool)Read(caps,prefixCodec+"TemporalAq"))state["FG_HEVC_TEMPORAL_AQ"]="0";
+            if(!(bool)Read(caps,prefixCodec+"SpatialAq"))state["FG_HEVC_SPATIAL_AQ"]="0";
+        }
+        object[] args={root,input,media,state,caps,false,null,""};
         if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,args))
             throw new InvalidOperationException("Production preparation failed: "+args[7]);
         object req=Read(args[6],"ExecutionRequest");
@@ -102,9 +118,10 @@ public static class MediaCompatibilityAudit {
             return req;
         }catch{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});throw;}
     }
+    static string Warning(object result){try{return Convert.ToString(Read(result,"HasMediaWarning"));}catch(MissingMemberException){return "UNAVAILABLE";}}
     static void PrintResult(string prefix, object result){
         Console.WriteLine(prefix+Read(result,"ExitCode")+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));
-        Console.WriteLine(prefix+"WARNING="+Read(result,"HasMediaWarning"));
+        Console.WriteLine(prefix+"WARNING="+Warning(result));
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string container, bool strict, bool rejectValidation){
         object req=Prepare(exe,root,input,ffmpeg,container);
@@ -130,10 +147,59 @@ public static class MediaCompatibilityAudit {
                     started=true;
                     object result=Read(WaitCore(core,new[]{req},120),"Result");
                     Console.WriteLine("RESULT="+Read(result,"ExitCode")+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));
-                    Console.WriteLine("WARNING="+Read(result,"HasMediaWarning"));
+                    Console.WriteLine("WARNING="+Warning(result));
                 }finally{evt.RemoveEventHandler(core,handler);}
             }
         }finally{if(!started)Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+    }
+    // Hardware is measured by the real production detector. Never set a positive
+    // capability or turn on an unsupported quality setting to manufacture a result.
+    static object cachedGpuCaps;
+    static string cachedGpuExe;
+    static object Detect(string exe,string root,string ffmpeg){
+        if(cachedGpuCaps!=null){if(cachedGpuExe!=exe)throw new InvalidOperationException("Run each EXE in a separate test process");return cachedGpuCaps;}
+        asm=Assembly.LoadFrom(exe);
+        object hw=New("HardwareCapabilityRequest");
+        Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
+        Set(hw,"SpecialFfmpegPath",ffmpeg);Set(hw,"FrucPerf","medium");Set(hw,"FrucGrid","auto");
+        Set(hw,"NvencQueryPath",exe);Set(hw,"ForceDetection",false);
+        using(var detector=(IDisposable)New("HardwareCapabilityCore")){
+            object caps=Read(WaitCore(detector,new[]{hw},240),"Snapshot");
+            Console.WriteLine(Read(caps,"Diagnostics"));
+            Console.WriteLine("GPU="+Read(caps,"GpuName")+" DRIVER="+Read(caps,"DriverVersion"));
+            if(!(bool)Read(caps,"Ready"))throw new InvalidOperationException("Hardware detector: "+Read(caps,"Error"));
+            cachedGpuCaps=caps;cachedGpuExe=exe;return caps;
+        }
+    }
+    public static void RunGpu(string exe,string root,string input,string ffmpeg,string container,string codec,bool gpuDecode){
+        Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+        object caps=Detect(exe,root,ffmpeg);
+        string capability=codec=="HEVC"?"HevcAvailable":codec=="AV1"?"Av1Available":"H264Available";
+        if(!(bool)Read(caps,capability)){Console.WriteLine("NOT_RUN="+codec+" hardware unsupported");return;}
+        object req=Prepare(exe,root,input,ffmpeg,container,codec,gpuDecode,caps);
+        using(var core=(IDisposable)New("BridgeExecutionCore")){
+            EventInfo evt=core.GetType().GetEvent("LogLine",I);
+            Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
+            evt.AddEventHandler(core,handler);
+            try{
+                object result=Read(WaitCore(core,new[]{req},180),"Result");
+                Console.WriteLine("RESULT="+Read(result,"ExitCode")+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));
+                Console.WriteLine("WARNING="+Warning(result));
+            }finally{evt.RemoveEventHandler(core,handler);}
+        }
+    }
+    public static void RunGpuLogged(string exe,string root,string input,string ffmpeg,string container,string codec,bool gpuDecode,string log,bool cpuSmoke){
+        TextWriter original=Console.Out,err=Console.Error;
+        using(var writer=new StreamWriter(log,false,new System.Text.UTF8Encoding(false))){
+            writer.AutoFlush=true;
+            var synced=TextWriter.Synchronized(writer);
+            try{
+                Console.SetOut(synced);Console.SetError(synced);
+                if(cpuSmoke)Run(exe,root,input,ffmpeg,container,false,false);
+                else RunGpu(exe,root,input,ffmpeg,container,codec,gpuDecode);
+            }catch(Exception ex){Console.WriteLine("HARNESS_ERROR="+ex.ToString());}
+            finally{Console.SetOut(original);Console.SetError(err);}
+        }
     }
     public static void RunQueue(string exe,string root,string first,string second,string ffmpeg){
         object a=Prepare(exe,Path.GetDirectoryName(first),first,ffmpeg,"MP4");

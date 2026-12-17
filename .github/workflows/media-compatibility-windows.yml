@@ -43,6 +43,18 @@ jobs:
             & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
             if ($LASTEXITCODE -ne 0) { throw ('UI regression failed: ' + $name) }
           }
+      - name: Checkout frozen master baseline
+        uses: actions/checkout@v4
+        with:
+          ref: a5751a0a3dc5f0b47f951ba4b1d818fd48f9cfcc
+          path: baseline-source
+      - name: Build frozen master baseline
+        shell: powershell
+        working-directory: baseline-source
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline dual UI build failed' }
       - name: Verify real short fixtures and actual production baseline
         shell: powershell
         run: |
@@ -56,6 +68,47 @@ jobs:
             & python.exe tests/media_compatibility/baseline.py --exe (Join-Path $env:GITHUB_WORKSPACE $name) --ffmpeg $env:FGS_MEDIA_FFMPEG --ffprobe $env:FGS_MEDIA_FFPROBE --fixtures $fixtures --root (Join-Path $root $name)
             if ($LASTEXITCODE -ne 0) { throw ('Production baseline failed: ' + $name) }
           }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & python.exe tests/media_compatibility/resource_audit.py --base (Join-Path $env:GITHUB_WORKSPACE ('baseline-source\'+$name)) --candidate (Join-Path $env:GITHUB_WORKSPACE $name) --ffmpeg $env:FGS_MEDIA_FFMPEG --ffprobe $env:FGS_MEDIA_FFPROBE --fixtures $fixtures --root (Join-Path $root ('resource_'+$name))
+            if ($LASTEXITCODE -ne 0) { throw ('Paired resource audit failed: ' + $name) }
+          }
+      - name: Assemble and smoke-test single GPU evidence bundle
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle=Join-Path $env:RUNNER_TEMP 'FGS_Media_GPU_Audit_R8K4'
+          $fixtures=Join-Path $env:RUNNER_TEMP 'MediaCompatibilityEvidence\fixtures'
+          foreach($d in @('master','candidate','runtime','fixtures','tools')){
+            [void][IO.Directory]::CreateDirectory((Join-Path $bundle $d))
+          }
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'baseline-source\FilmGrain_Studio.exe') -Destination (Join-Path $bundle 'master')
+          Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'FilmGrain_Studio.exe') -Destination (Join-Path $bundle 'candidate')
+          Copy-Item -LiteralPath $env:FGS_MEDIA_FFMPEG -Destination (Join-Path $bundle 'runtime')
+          Copy-Item -LiteralPath $env:FGS_MEDIA_FFPROBE -Destination (Join-Path $bundle 'runtime')
+          $ffRoot=Split-Path -Parent (Split-Path -Parent $env:FGS_MEDIA_FFMPEG)
+          Get-ChildItem -LiteralPath $ffRoot -File | Where-Object {$_.Name -match '^(LICENSE|COPYING|README|NOTICE)'} | Copy-Item -Destination (Join-Path $bundle 'runtime')
+          foreach($f in @('normal.mp4','normal_hevc.mp4','normal_vfr.mp4','bad_clock.mkv','bad_nal_h264.mp4','bad_nal_hevc.mp4','cover_png.mp4','cover_jpg.mp4','hwd_stress.mkv','fixture_evidence.json')){
+            Copy-Item -LiteralPath (Join-Path $fixtures $f) -Destination (Join-Path $bundle 'fixtures')
+          }
+          foreach($f in @('MediaCompatibilityAudit.cs','Run_GpuSuite.ps1','Run_Bundle.ps1')){
+            Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE ('tests/media_compatibility/'+$f)) -Destination (Join-Path $bundle 'tools')
+          }
+          Copy-Item -LiteralPath tests/media_compatibility/START.cmd -Destination $bundle
+          Copy-Item -LiteralPath tests/media_compatibility/GPU_AUDIT_README.txt -Destination (Join-Path $bundle 'tools')
+          $files=@(Get-ChildItem -LiteralPath $bundle -Recurse -File | ForEach-Object {
+            @{path=$_.FullName.Substring($bundle.Length).TrimStart('\');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
+          })
+          @{master='a5751a0a3dc5f0b47f951ba4b1d818fd48f9cfcc';candidate=$env:GITHUB_SHA;ffmpeg_release='https://github.com/rampageX/FFmpeg/releases/tag/nightly-20261216';files=$files} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $bundle 'manifest.json') -Encoding UTF8
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bundle 'tools\Run_Bundle.ps1') -CpuSmoke
+          if ($LASTEXITCODE -ne 0) { throw 'Bundle CPU smoke failed' }
+          Get-ChildItem -LiteralPath $bundle -Directory -Filter 'Run-*' | Remove-Item -Recurse -Force
+          Get-ChildItem -LiteralPath $bundle -File -Filter 'Report_MediaCompatibility_*.zip' | Remove-Item -Force
+      - name: Save single GPU audit bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Media_GPU_Audit_R8K4
+          path: ${{ runner.temp }}/FGS_Media_GPU_Audit_R8K4/
+          if-no-files-found: error
       - name: Save evidence
         if: always()
         uses: actions/upload-artifact@v4

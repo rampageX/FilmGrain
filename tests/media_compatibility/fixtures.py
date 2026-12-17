@@ -141,6 +141,63 @@ def make(ffmpeg, ffprobe, root):
         strict=run([ffmpeg,"-hide_banner","-v","error","-xerror","-i",dest,"-map","0:v:0","-an","-f","null","-"],log,False)
         assert strict.returncode!=0,(strict.returncode,strict.stderr)
         evidence[name]={"exit":p.returncode,"diagnostic":diag,"strict_exit":strict.returncode}
+    # Long chapters, original synthetic OpenType/TTF attachment, and genuine hint/data sample entries.
+    import base64
+    font=root/"FGSTestFont.ttf"
+    font.write_bytes(base64.b64decode("AAEAAAAKAIAAAwAgT1MvMkUARDUAAAEoAAAAYGNtYXAAdABcAAABkAAAADxnbHlmGREteQAAAdQAAAAYaGVhZC/+ygYAAACsAAAANmhoZWEFFgH2AAAA5AAAACRobXR4AlgAAAAAAYgAAAAIbG9jYQAAAAwAAAHMAAAACG1heHAABQAFAAABCAAAACBuYW1l6bUnogAAAewAAAEycG9zdAAIACQAAAMgAAAAKAABAAAAAQAApi/PVV8PPPUAAQPoAAAAAOdJQxwAAAAA50lDHAAyAAACJgLuAAAAAwACAAAAAAAAAAEAAAMg/zgAAAJYAAAAZAH0AAEAAAAAAAAAAAAAAAAAAAABAAEAAAADAAMAAQAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAwJYAZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAPz8/PwAAACAAQQMg/zgAAAMgAMgAAAAAAAAAAAAAAAAAAAAgAAACWAAAAAAAAAAAAAIAAAADAAAAFAADAAEAAAAUAAQAKAAAAAYABAABAAIAIABB//8AAAAgAEH////h/8EAAQAAAAAAAAAAAAAAAAAMAAEAMgAAAiYC7gACAAAzExMy+voC7v0SAAAACgB+AAEAAAAAAAEADQAAAAEAAAAAAAIABwANAAEAAAAAAAMAEwAUAAEAAAAAAAQAFQAnAAEAAAAAAAYAEwAUAAMAAQQJAAEAGgA8AAMAAQQJAAIADgBWAAMAAQQJAAMAJgBkAAMAAQQJAAQAKgCKAAMAAQQJAAYAJgBkRkdTIFRlc3QgRm9udFJlZ3VsYXJGR1NUZXN0Rm9udC1SZWd1bGFyRkdTIFRlc3QgRm9udCBSZWd1bGFyAEYARwBTACAAVABlAHMAdAAgAEYAbwBuAHQAUgBlAGcAdQBsAGEAcgBGAEcAUwBUAGUAcwB0AEYAbwBuAHQALQBSAGUAZwB1AGwAYQByAEYARwBTACAAVABlAHMAdAAgAEYAbwBuAHQAIABSAGUAZwB1AGwAYQByAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAwAk"))
+    font_mkv=root/"font_resources.mkv"
+    ff("-i",base,"-i",sub,"-i",meta,"-map","0:v","-map","0:a","-map","1:s",
+       "-map_chapters","2","-c","copy","-c:s","srt","-attach",font,
+       "-metadata:s:t:0","mimetype=application/x-truetype-font","-metadata:s:t:0","filename=FGSTestFont.ttf",font_mkv)
+    p=probe(ffprobe,font_mkv,["-show_streams","-show_chapters","-show_data_hash","sha256"])
+    assert p["streams"][-1]["codec_type"]=="attachment" and p["streams"][-1]["codec_name"]=="ttf"
+    assert p["streams"][-1]["extradata_hash"].lower()=="sha256:"+hashlib.sha256(font.read_bytes()).hexdigest()
+    evidence[font_mkv.name]=p
+    long_meta=root/"long_chapters.txt"
+    long_meta.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Start\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=10800000\ntitle=Three hours\n",encoding="utf-8")
+    long_out=root/"long_chapters.mp4"
+    ff("-i",base,"-i",long_meta,"-map","0:v","-map","0:a","-map_chapters","1","-c","copy",long_out)
+    p=probe(ffprobe,long_out,["-show_streams","-show_chapters","-show_format"])
+    assert p["chapters"][-1]["end_time"]=="10800.000000" and p["streams"][0]["nb_frames"]=="150"
+    assert float(p["format"]["duration"])<6
+    evidence[long_out.name]=p
+    hints=root/"rtp_hint.mp4"
+    ff("-i",base,"-map","0:v","-map","0:a","-c","copy","-movflags","+rtphint",hints)
+    p=probe(ffprobe,hints,["-show_streams"])
+    assert len([x for x in p["streams"] if x["codec_type"]=="data" and x["codec_tag_string"]=="rtp "])==2,p
+    evidence[hints.name]=p
+    data=bytearray(hints.read_bytes())
+    def boxes(lo,hi):
+        while lo<hi:
+            size,tag=struct.unpack_from(">I4s",data,lo);head=8
+            if size==1:size=struct.unpack_from(">Q",data,lo+8)[0];head=16
+            elif size==0:size=hi-lo
+            assert size>=head and lo+size<=hi
+            yield tag,lo+head,lo+size
+            lo+=size
+    def patch_stsd(lo,hi):
+        changed=0
+        for tag,start,end in boxes(lo,hi):
+            if tag in (b"moov",b"trak",b"mdia",b"minf",b"stbl"):changed+=patch_stsd(start,end)
+            if tag==b"stsd":
+                for sample,a,b in boxes(start+8,end):
+                    if sample==b"rtp ":
+                        data[a-4:a]=b"zzzz";changed+=1
+        return changed
+    assert patch_stsd(0,len(data))==2
+    unknown=root/"unknown_data.mp4"
+    unknown.write_bytes(data)
+    p=probe(ffprobe,unknown,["-show_streams"])
+    assert len([x for x in p["streams"] if x["codec_type"]=="data" and x["codec_tag_string"]=="zzzz"])==2,p
+    evidence[unknown.name]=p
+    # A short high-pressure NVDEC observation, not an assertion that exhaustion is reproduced.
+    stress=root/"hwd_stress.mkv"
+    ff("-f","lavfi","-i","testsrc2=size=1920x1080:rate=60:duration=5",
+       "-c:v","libx265","-preset","ultrafast","-x265-params","pools=2:frame-threads=2:bframes=4:ref=4:keyint=60",
+       "-pix_fmt","yuv420p",stress)
+    p=probe(ffprobe,stress,["-show_streams","-show_format"])
+    assert p["streams"][0]["width"]==1920 and p["streams"][0]["avg_frame_rate"]=="60/1" and p["streams"][0]["has_b_frames"]>0
+    evidence[stress.name]=p
     (root/"fixture_evidence.json").write_text(json.dumps(evidence,indent=2,ensure_ascii=False),encoding="utf-8")
     print("PASS short fixture validation",clock.name,pts[-3:], "NAL/cover/resources")
 
