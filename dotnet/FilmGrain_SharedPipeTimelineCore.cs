@@ -29,8 +29,9 @@ namespace FilmGrainStudioPreview
                 if(input<0 || input+1>=args.Count || !string.Equals(args[input+1],source,StringComparison.OrdinalIgnoreCase) ||
                     graph<0 || graph+1>=args.Count || !args[graph+1].Contains("[vout]"))continue;
                 if(stage.OrdinaryTimelineBound)continue;
-                int cover=mode=="X264" && request.DirectStages.Count==1 && info.Mp4CoverStreamIndex>=0 &&
-                    SharedOrdinaryTimelineCore.CanCopyCover(args) ? info.Mp4CoverStreamIndex : -1;
+                int cover=request.DirectStages.Count==1 && info.Mp4CoverStreamIndex>=0 &&
+                    (mode=="X264" ? SharedOrdinaryTimelineCore.CanCopyCover(args) :
+                    SharedOrdinaryTimelineCore.CanCopyNvencCover(args,mode)) ? info.Mp4CoverStreamIndex : -1;
                 if(cover>=0)SharedOrdinaryTimelineCore.AttachWithCover(stage,ffprobe,source,cover);
                 else SharedOrdinaryTimelineCore.Attach(stage,ffprobe,source);
                 bound++;
@@ -158,13 +159,44 @@ namespace FilmGrainStudioPreview
             }
             return videoMaps==1 && args.Contains("libx264") && args.Contains("-map_chapters");
         }
+        // NVENC direct single-input SDR only. Do not widen the existing X264
+        // qualification or reuse this on IVF, HDR, grain, interpolation or extra inputs.
+        private static readonly HashSet<string> NvencCoverVideoOptions=new HashSet<string>{
+            "-gpu","-rc","-multipass","-spatial-aq","-aq-strength","-temporal-aq","-bf","-b_ref_mode",
+            "-rc-lookahead","-b_adapt","-no-scenecut","-split_encode_mode","-cq","-maxrate","-bufsize",
+            "-tag:v","-highbitdepth"
+        };
+        internal static bool CanCopyNvencCover(IList<string> args,string codec)
+        {
+            string encoder,expectedGraph;
+            switch(codec){
+                case "H264": encoder="h264_nvenc";expectedGraph="[0:v:0]format=p010le,format=p010le,format=yuv420p[vout]";break;
+                case "HEVC": encoder="hevc_nvenc";expectedGraph="[0:v:0]format=p010le,format=p010le[vout]";break;
+                case "AV1": encoder="av1_nvenc";expectedGraph="[0:v:0]format=p010le,setpts=PTS-STARTPTS[vout]";break;
+                default:return false;
+            }
+            int graph=args.IndexOf("-filter_complex"),inputs=0,videoMaps=0,encoders=0;
+            if(graph<0||graph+1>=args.Count||args.Count<graph+4||
+                !System.IO.Path.GetExtension(args[args.Count-1]).Equals(".mp4",StringComparison.OrdinalIgnoreCase))return false;
+            for(int i=0;i<graph;i++)if(args[i]=="-i")inputs++;
+            if(inputs!=1||args[graph+1]!=expectedGraph)return false;
+            for(int i=graph+2;i<args.Count-1;i+=2)
+            {
+                if(i+1>=args.Count-1)return false;
+                string key=args[i],value=args[i+1];
+                if(!CoverVideoOptions.Contains(key)&&!CoverSharedOptions.Contains(key)&&!NvencCoverVideoOptions.Contains(key))return false;
+                if(key=="-c:v"){if(value!=encoder)return false;encoders++;}
+                if(key=="-map"){if(value=="[vout]")videoMaps++;else if(value!="0:a?")return false;}
+            }
+            return videoMaps==1 && encoders==1 && args.Contains("-map_chapters");
+        }
         private static void CopyCover(List<string> args,int cover)
         {
             int graph=args.IndexOf("-filter_complex");
             for(int i=graph+2;i<args.Count-1;i+=2)
             {
                 string key=args[i];
-                if(CoverVideoOptions.Contains(key))
+                if(CoverVideoOptions.Contains(key)||NvencCoverVideoOptions.Contains(key))
                     args[i]=key.EndsWith(":v",StringComparison.Ordinal)?key+":0":key+":v:0";
             }
             args.InsertRange(args.Count-1,new[]{"-map","0:"+cover.ToString(CultureInfo.InvariantCulture),

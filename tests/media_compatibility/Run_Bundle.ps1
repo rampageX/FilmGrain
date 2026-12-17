@@ -80,21 +80,34 @@ foreach($id in $ids){
         if($a.request_hardware -and (-not $a.actual_cuda -or -not $b.actual_cuda)){$checks.Add('NOT_RUN_CUDA: effective source decode not verified CUDA for both')}
         if($a.result -eq 0 -and ($b.result -ne 0 -or -not $b.output_exists)){$checks.Add('FAIL candidate regressed successful master')}
         if($a.result -eq 0 -and $b.result -eq 0 -and $a.output_exists -and $b.output_exists){
-            foreach($k in @('frames','output_pts','output_dts','video','audio','chapters','covers')){
+            foreach($k in @('frames','output_pts','output_dts','video','audio','chapters')){
                 if((JsonKey $a.$k) -ne (JsonKey $b.$k)){$checks.Add("DIFFERENCE $k")}
             }
         }
         if($b.result -eq 0 -and $b.nal -and $b.warning -ne 'True'){$checks.Add('FAIL successful NAL diagnostic lacks warning')}
         if($b.result -eq 0 -and -not $b.nal -and $b.warning -eq 'True'){$checks.Add('FAIL unexpected NAL warning')}
+        if($b.result -eq 0 -and $b.output_exists -and $b.source_frames -ne $b.frames){$checks.Add("SOURCE_FRAME_COUNT_DIFFERENCE $($b.source_frames) -> $($b.frames)")}
+        if($b.fixture -eq 'normal_vfr.mp4' -and $b.source_pts.Count -eq $b.output_pts.Count -and $b.source_pts.Count -gt 1){
+            $culture=[Globalization.CultureInfo]::InvariantCulture
+            for($n=1;$n -lt $b.source_pts.Count;$n++){
+                $sourceDelta=[double]::Parse($b.source_pts[$n],$culture)-[double]::Parse($b.source_pts[$n-1],$culture)
+                $outputDelta=[double]::Parse($b.output_pts[$n],$culture)-[double]::Parse($b.output_pts[$n-1],$culture)
+                if([Math]::Abs($sourceDelta-$outputDelta) -gt 0.000002){$checks.Add('SOURCE_VFR_INTERVAL_DIFFERENCE');break}
+            }
+        }
         if($a.fixture -eq 'bad_clock.mkv'){
-            if($a.result -ne 0 -or $a.dts_diagnostic -or ($a.output_pts.Count -gt 0 -and (HasDuplicateOrBackward $a.output_pts))){$checks.Add('TIMELINE_DEFECT_OBSERVED: original route')}
+            if($a.result -ne 0 -or $a.dts_diagnostic -or $a.source_frames -ne $a.frames -or ($a.output_pts.Count -gt 0 -and (HasDuplicateOrBackward $a.output_pts))){$checks.Add('TIMELINE_DEFECT_OBSERVED: original route')}
             else{$checks.Add('TIMELINE_DEFECT_NOT_REPRODUCED')}
         }
         if($a.fixture -eq 'hwd_stress.mkv'){
             if($a.decoder_surfaces -or $b.decoder_surfaces){$checks.Add('NVDEC_SURFACE_DEFECT_OBSERVED')}
             else{$checks.Add('NVDEC_SURFACE_DEFECT_NOT_REPRODUCED')}
         }
-        if($a.fixture.StartsWith('cover_') -and $b.covers.Count -eq 0){$checks.Add('GPU_COVER_NOT_FIXED')}
+        if($a.fixture.StartsWith('cover_')){
+            if($b.covers.Count -ne 1 -or $b.covers[0].disposition.attached_pic -ne 1 -or $b.source_cover_hashes.Count -ne 1 -or
+                (JsonKey $b.source_cover_hashes) -ne (JsonKey $b.cover_hashes)){$checks.Add('FAIL GPU_COVER_NOT_PRESERVED')}
+            else{$checks.Add('GPU_COVER_PACKET_HASH_MATCH')}
+        } elseif((JsonKey $a.covers) -ne (JsonKey $b.covers)){$checks.Add('FAIL unexpected cover difference')}
         if($a.result -ne 0 -or $b.result -ne 0){$checks.Add("EXIT master=$($a.result) candidate=$($b.result)")}
         if($b.result -eq 0 -and $b.nal -and $b.warning -eq 'True'){$checks.Add('NAL_WARNING_OBSERVED')}
         if($checks.Count -eq 0){$checks.Add('MATCH: measured properties only')}

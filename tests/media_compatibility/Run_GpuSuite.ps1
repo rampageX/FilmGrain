@@ -29,19 +29,36 @@ function Probe-Video([string]$file,[string]$name) {
     if($exit -ne 0){throw "ffprobe exit=$exit ($file)"}
     $raw | ConvertFrom-Json
 }
+function Probe-Cover([string]$file,[string]$name) {
+    $old=$ErrorActionPreference
+    try {
+        $ErrorActionPreference='Continue'
+        $raw=(& $ffprobe -v error -select_streams v:1 -show_packets -show_data_hash sha256 -of json $file 2> ($name+'.stderr.txt') | Out-String)
+        $exit=$LASTEXITCODE
+    } finally {$ErrorActionPreference=$old}
+    [IO.File]::WriteAllText($name+'.json',$raw)
+    if($exit -ne 0){throw "Cover packet probe exit=$exit"}
+    $result=ConvertFrom-Json -InputObject $raw
+    foreach($packet in $result.packets){if($packet.data_hash){$packet.data_hash}}
+}
 $cases=New-Object 'System.Collections.Generic.List[object]'
 if($CpuSmoke){
     foreach($name in @('normal.mp4','normal_hevc.mp4','normal_vfr.mp4')){
         $cases.Add([pscustomobject]@{codec='X264';name=$name;decode=$false})
     }
 } else {
+    # Only the newly affected cover and ordinary direct controls. Prior NAL,
+    # bad-clock and stress evidence is retained; no repeated GPU matrix.
     foreach($codec in @('H264','HEVC','AV1')){
-        $cases.Add([pscustomobject]@{codec=$codec;name='normal.mp4';decode=$false})
-        foreach($name in @('normal.mp4','normal_hevc.mp4','normal_vfr.mp4','bad_clock.mkv','bad_nal_h264.mp4','bad_nal_hevc.mp4','cover_png.mp4','cover_jpg.mp4')){
-            $cases.Add([pscustomobject]@{codec=$codec;name=$name;decode=$true})
+        foreach($decode in @($false,$true)){
+            foreach($name in @('normal.mp4','cover_png.mp4','cover_jpg.mp4')){
+                $cases.Add([pscustomobject]@{codec=$codec;name=$name;decode=$decode})
+            }
+            if($codec -ne 'AV1'){
+                $cases.Add([pscustomobject]@{codec=$codec;name='cover_vfr_png.mp4';decode=$decode})
+            }
         }
     }
-    $cases.Add([pscustomobject]@{codec='HEVC';name='hwd_stress.mkv';decode=$true})
 }
 $rows=New-Object 'System.Collections.Generic.List[object]'
 foreach($c in $cases){
@@ -66,7 +83,7 @@ foreach($c in $cases){
         encoder_time_bases=@([regex]::Matches($text,'(?m)encoder <- type:video[^\r\n]*?time_base:(\d+/\d+)') | ForEach-Object {$_.Groups[1].Value} | Sort-Object -Unique);
         decoder_surfaces=($text -match 'No decoder surfaces left');dts_diagnostic=($text -match 'Non-monotonic DTS|non monotonically increasing dts');
         source_sha256=$sha;source_unchanged=((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -eq $sha);
-        frames=$null;source_frames=$null;output_pts=@();output_dts=@();video=@();covers=@();chapters=@();audio=@();encoder_args=@();output_exists=$false}
+        frames=$null;source_frames=$null;source_pts=@();source_cover_hashes=@();cover_hashes=@();output_pts=@();output_dts=@();video=@();covers=@();chapters=@();audio=@();encoder_args=@();output_exists=$false}
     if($text -match '(?m)^NOT_RUN='){$row.status='NOT_RUN'}
     elseif($text -match '(?m)^HARNESS_ERROR=' -or -not $result.Success){$row.status='HARNESS_ERROR';$row.harness_error=([regex]::Match($text,'(?m)^HARNESS_ERROR=([^\r\n]+)').Groups[1].Value);if(-not $row.harness_error){$row.harness_error='No result record; inspect production.log'}}
     else{$row.result=[int]$result.Groups[1].Value}
@@ -75,8 +92,11 @@ foreach($c in $cases){
     if($row.status -eq 'OBSERVED'){
         try {
             $inputVideo=Probe-Video $src (Join-Path $caseDir 'source.video')
-            $row.source_frames=@($inputVideo.frames).Count
-            if($inputVideo.PSObject.Properties['packets_and_frames']){$row.source_frames=@($inputVideo.packets_and_frames | Where-Object {$_.type -eq 'frame'}).Count}
+            $inputFrames=@($inputVideo.frames)
+            if($inputVideo.PSObject.Properties['packets_and_frames']){$inputFrames=@($inputVideo.packets_and_frames | Where-Object {$_.type -eq 'frame'})}
+            $row.source_frames=$inputFrames.Count
+            $row.source_pts=@($inputFrames | ForEach-Object {$_.pts_time})
+            if($c.name.StartsWith('cover_')){$row.source_cover_hashes=@(Probe-Cover $src (Join-Path $caseDir 'source.cover'))}
             if($outMatch.Success -and (Test-Path -LiteralPath $outMatch.Groups[1].Value -PathType Leaf)){
                 $out=$outMatch.Groups[1].Value
                 $rootFull=[IO.Path]::GetFullPath($caseDir).TrimEnd('\')+'\'
@@ -94,6 +114,7 @@ foreach($c in $cases){
                 $row.output_dts=@($packets | ForEach-Object {$_.dts_time})
                 $row.video=@($media.streams | Where-Object {$_.codec_type -eq 'video' -and $_.disposition.attached_pic -ne 1} | Select-Object codec_name,width,height,pix_fmt,profile,has_b_frames,start_time,duration,avg_frame_rate,color_range,color_space,color_transfer,color_primaries)
                 $row.covers=@($media.streams | Where-Object {$_.disposition.attached_pic -eq 1} | Select-Object codec_name,codec_type,disposition)
+                if($c.name.StartsWith('cover_') -and $row.covers.Count -eq 1){$row.cover_hashes=@(Probe-Cover $out (Join-Path $caseDir 'output.cover'))}
                 $row.chapters=@($media.chapters | Select-Object start_time,end_time,tags)
                 $row.audio=@($media.streams | Where-Object {$_.codec_type -eq 'audio'} | Select-Object codec_name,start_time,duration)
             }
@@ -110,6 +131,7 @@ if($CpuSmoke){
         $expected=if($r.fixture -eq 'normal_vfr.mp4'){70}else{150}
         if($r.status -ne 'OBSERVED' -or $r.result -ne 0 -or $r.frames -ne $expected -or -not $r.source_unchanged){throw ("CPU-only test-harness smoke failed: "+$r.id)}
     }
+    [MediaCompatibilityAudit]::CoverPlanSmoke($Exe,(Join-Path $Root 'cover-plan-smoke'),$FixtureRoot,$Ffmpeg)
     [MediaCompatibilityAudit]::HardwareSmoke($Exe,(Join-Path $Root 'detector-smoke'),$Ffmpeg)
     Write-Host 'CPU_SMOKE_PASS (not GPU evidence)'
 }

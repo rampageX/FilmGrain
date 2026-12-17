@@ -735,7 +735,11 @@ namespace FilmGrainStudioPreview
                 var direct=Av1RouteOptimizationCore.DirectContainer(encode,remuxOutput,state,info,container=="MKV");
                 var stage=Stage(encodeTool,encodeWorkingDirectory,direct,duration,1,1,"AV1 direct container / no IVF");
                 stage.SpecialFfmpegReason=specialReason;
-                SharedOrdinaryTimelineCore.Attach(stage,ffprobe,input);
+                // Only the already-qualified direct MP4 graph may copy the cover.
+                // IVF/remux, HDR, grain and non-regular input timing remain on their prior routes.
+                if(info.Mp4CoverStreamIndex>=0 && SharedOrdinaryTimelineCore.CanCopyNvencCover(direct,"AV1"))
+                    SharedOrdinaryTimelineCore.AttachWithCover(stage,ffprobe,input,info.Mp4CoverStreamIndex);
+                else SharedOrdinaryTimelineCore.Attach(stage,ffprobe,input);
                 directStages.Clear();directStages.Add(stage);
                 request.PixelGrainEncodeArguments=direct;
                 request.TemporaryFiles.Remove(cleanIvf);

@@ -170,6 +170,46 @@ public static class MediaCompatibilityAudit {
             cachedGpuCaps=caps;cachedGpuExe=exe;return caps;
         }
     }
+    // Command-planning contract only: synthetic positive capabilities allow the
+    // actual production planner to be tested without NVIDIA hardware. Never encode
+    // or claim GPU acceptance from this smoke. Both real EXEs are checked.
+    public static void CoverPlanSmoke(string exe,string root,string fixtureRoot,string ffmpeg){
+        asm=Assembly.LoadFrom(exe);
+        bool candidate=T("SharedOrdinaryTimelineCore").GetMethod("CanCopyNvencCover",S)!=null;
+        object caps=New("HardwareCapabilitySnapshot");
+        Set(caps,"Ready",true);Set(caps,"GpuName","NVIDIA GPU");
+        Set(caps,"Av1SplitEncodeMaxEngines",1);Set(caps,"HevcSplitEncodeMaxEngines",1);
+        foreach(string prefix in new[]{"H264","Hevc","Av1"})
+            foreach(string suffix in new[]{"Available","BFrames","BReference","Lookahead","SpatialAq","TemporalAq","MultipassQres"})
+                Set(caps,prefix+suffix,true);
+        foreach(string codec in new[]{"H264","HEVC","AV1"})foreach(string file in new[]{"normal.mp4","cover_png.mp4","cover_jpg.mp4"}){
+            string dir=Path.Combine(root,codec+"_"+Path.GetFileNameWithoutExtension(file));
+            Directory.CreateDirectory(dir);string input=Path.Combine(dir,file);File.Copy(Path.Combine(fixtureRoot,file),input);
+            object req=Prepare(exe,dir,input,ffmpeg,"MP4",codec,false,caps);
+            try{
+                var stages=(System.Collections.IList)Read(req,"DirectStages");
+                if(stages.Count!=1)throw new InvalidOperationException("Expected ordinary direct stage: "+codec+" "+file);
+                var stage=stages[0];var original=(IList<string>)Read(stage,"OriginalArguments");
+                var before=(Func<string>)Read(stage,"BeforeRunPreparation");
+                if(before!=null)before();
+                var args=(IList<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new[]{Read(stage,"DirectArguments")});
+                bool expect=candidate&&file.StartsWith("cover_");
+                int pic=args.IndexOf("-c:v:1");
+                if(expect!=(pic>=0))throw new InvalidOperationException("Production cover mapping mismatch: "+codec+" "+file+" "+Read(stage,"DirectArguments"));
+                if(expect){
+                    if(args[pic+1]!="copy"||args.IndexOf("-disposition:v:1")<0||args[args.IndexOf("-disposition:v:1")+1]!="attached_pic")
+                        throw new InvalidOperationException("Cover stream is not copied as attached_pic");
+                    foreach(string key in new[]{"-c:v","-gpu","-preset","-tune","-rc","-multipass","-bf","-b_ref_mode","-rc-lookahead","-spatial-aq","-aq-strength","-temporal-aq","-tag:v","-highbitdepth","-enc_time_base:v"}){
+                        int old=original.IndexOf(key);if(old<0)continue;
+                        string scoped=key.EndsWith(":v",StringComparison.Ordinal)?key+":0":key+":v:0";
+                        int now=args.IndexOf(scoped);
+                        if(now<0||args[now+1]!=original[old+1]||args.Contains(key))throw new InvalidOperationException("NVENC option scope/value mismatch: "+codec+" "+key);
+                    }
+                }
+                Console.WriteLine("COVER_PLAN_SMOKE="+codec+" "+file+" candidate="+candidate+" copy="+expect);
+            }finally{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+        }
+    }
     public static void HardwareSmoke(string exe,string root,string ffmpeg){
         // Real detector and reflection contract on the Windows runner. Hardware availability
         // is not expected on hosted CI, and this is not GPU encode acceptance.

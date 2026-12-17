@@ -72,12 +72,18 @@ jobs:
             & python.exe tests/media_compatibility/resource_audit.py --base (Join-Path $env:GITHUB_WORKSPACE ('baseline-source\'+$name)) --candidate (Join-Path $env:GITHUB_WORKSPACE $name) --ffmpeg $env:FGS_MEDIA_FFMPEG --ffprobe $env:FGS_MEDIA_FFPROBE --fixtures $fixtures --root (Join-Path $root ('resource_'+$name))
             if ($LASTEXITCODE -ne 0) { throw ('Paired resource audit failed: ' + $name) }
           }
+      - name: Evaluate clock guards without modifying production
+        shell: powershell
+        run: |
+          $root=Join-Path $env:RUNNER_TEMP 'MediaCompatibilityEvidence'
+          & python.exe tests/media_compatibility/clock_guard_study.py --ffmpeg $env:FGS_MEDIA_FFMPEG --ffprobe $env:FGS_MEDIA_FFPROBE --fixtures (Join-Path $root 'fixtures') --root (Join-Path $root 'clock_guard_research')
+          if ($LASTEXITCODE -ne 0) { throw 'Clock study harness failed' }
       - name: Assemble and smoke-test single GPU evidence bundle
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
-          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_Media_GPU_Audit_N9K2'
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_Media_GPU_Cover_K4M7'
           $fixtures=Join-Path $env:RUNNER_TEMP 'MediaCompatibilityEvidence\fixtures'
           foreach($d in @('master','candidate','runtime','fixtures','tools')){
             [void][IO.Directory]::CreateDirectory((Join-Path $bundle $d))
@@ -88,7 +94,7 @@ jobs:
           Copy-Item -LiteralPath $env:FGS_MEDIA_FFPROBE -Destination (Join-Path $bundle 'runtime')
           $ffRoot=Split-Path -Parent (Split-Path -Parent $env:FGS_MEDIA_FFMPEG)
           Get-ChildItem -LiteralPath $ffRoot -File | Where-Object {$_.Name -match '^(LICENSE|COPYING|README|NOTICE)'} | Copy-Item -Destination (Join-Path $bundle 'runtime')
-          foreach($f in @('normal.mp4','normal_hevc.mp4','normal_vfr.mp4','bad_clock.mkv','bad_nal_h264.mp4','bad_nal_hevc.mp4','cover_png.mp4','cover_jpg.mp4','hwd_stress.mkv','fixture_evidence.json')){
+          foreach($f in @('normal.mp4','normal_hevc.mp4','normal_vfr.mp4','bad_clock.mkv','bad_nal_h264.mp4','bad_nal_hevc.mp4','cover_png.mp4','cover_jpg.mp4','cover_vfr_png.mp4','hwd_stress.mkv','fixture_evidence.json')){
             Copy-Item -LiteralPath (Join-Path $fixtures $f) -Destination (Join-Path $bundle 'fixtures')
           }
           foreach($f in @('MediaCompatibilityAudit.cs','Run_GpuSuite.ps1','Run_Bundle.ps1')){
@@ -119,15 +125,15 @@ jobs:
       - name: Save single GPU audit bundle
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_Media_GPU_Audit_N9K2
-          path: ${{ runner.temp }}/FGS_Media_GPU_Audit_N9K2/
+          name: FGS_Media_GPU_Cover_K4M7
+          path: ${{ runner.temp }}/FGS_Media_GPU_Cover_K4M7/
           if-no-files-found: error
       - name: Stage bundle smoke failure diagnostics
         if: failure()
         shell: powershell
         run: |
           $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
-          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_Media_GPU_Audit_N9K2'
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_Media_GPU_Cover_K4M7'
           if(Test-Path -LiteralPath $bundle){
             $dest=Join-Path $env:RUNNER_TEMP 'MediaBundleSmokeFailure'
             [void][IO.Directory]::CreateDirectory($dest)
