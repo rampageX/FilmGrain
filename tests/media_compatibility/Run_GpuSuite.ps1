@@ -61,6 +61,7 @@ foreach($c in $cases){
     $row=[ordered]@{id=$id;codec=$c.codec;fixture=$c.name;request_hardware=[bool]$c.decode;
         status='OBSERVED';result=$null;warning=$warning.Groups[1].Value;actual_cuda=($text -match '(?m)^.*effective=FFmpeg/cuda verified=first-frame' -and $text -match '-hwaccel\s+cuda');
         nal=($text -match 'Invalid NAL unit size|Error splitting the input into NAL units');
+        encoder_time_bases=@([regex]::Matches($text,'(?m)encoder <- type:video[^\r\n]*?time_base:(\d+/\d+)') | ForEach-Object {$_.Groups[1].Value} | Sort-Object -Unique);
         decoder_surfaces=($text -match 'No decoder surfaces left');dts_diagnostic=($text -match 'Non-monotonic DTS|non monotonically increasing dts');
         source_sha256=$sha;source_unchanged=((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -eq $sha);
         frames=$null;source_frames=$null;output_pts=@();output_dts=@();video=@();covers=@();chapters=@();audio=@();encoder_args=@();output_exists=$false}

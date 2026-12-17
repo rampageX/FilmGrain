@@ -156,10 +156,13 @@ def make(ffmpeg, ffprobe, root):
     long_meta=root/"long_chapters.txt"
     long_meta.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Start\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=10800000\ntitle=Three hours\n",encoding="utf-8")
     long_out=root/"long_chapters.mp4"
-    ff("-i",base,"-i",long_meta,"-map","0:v","-map","0:a","-map_chapters","1","-c","copy",long_out)
+    sparse=root/"long_sparse_video.mp4"
+    ff("-i",base,"-vf","setpts='if(eq(N,149),10800/TB,PTS)'","-fps_mode","passthrough","-enc_time_base","1/1000",
+       "-c:v","libx264","-threads:v","2","-bf","0","-c:a","copy","-map_chapters","-1",sparse)
+    ff("-i",sparse,"-i",long_meta,"-map","0:v","-map","0:a","-map_chapters","1","-c","copy","-movie_timescale","1000",long_out)
     p=probe(ffprobe,long_out,["-show_streams","-show_chapters","-show_format"])
-    assert p["chapters"][-1]["end_time"]=="10800.000000" and p["streams"][0]["nb_frames"]=="150"
-    assert float(p["format"]["duration"])<6
+    assert abs(float(p["chapters"][-1]["end_time"])-10800)<0.001 and p["streams"][0]["nb_frames"]=="150",p
+    assert 10800<=float(p["format"]["duration"])<11000,p
     evidence[long_out.name]=p
     hints=root/"rtp_hint.mp4"
     ff("-i",base,"-map","0:v","-map","0:a","-c","copy","-movflags","+rtphint",hints)

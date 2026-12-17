@@ -177,6 +177,15 @@ public static class MediaCompatibilityAudit {
         string capability=codec=="HEVC"?"HevcAvailable":codec=="AV1"?"Av1Available":"H264Available";
         if(!(bool)Read(caps,capability)){Console.WriteLine("NOT_RUN="+codec+" hardware unsupported");return;}
         object req=Prepare(exe,root,input,ffmpeg,container,codec,gpuDecode,caps);
+        // Test-only logging: capture the real encoder's input time base, not the muxer's.
+        if(Path.GetFileName(input)=="bad_clock.mkv"||Path.GetFileName(input)=="normal_vfr.mp4")
+            foreach(object stage in (System.Collections.IEnumerable)Read(req,"DirectStages")){
+                object st=stage;Action prior=(Action)Read(st,"PreparedObserver");
+                Set(st,"PreparedObserver",(Action)delegate{
+                    if(prior!=null)prior();
+                    Set(st,"DirectArguments","-debug_ts "+Read(st,"DirectArguments"));
+                });
+            }
         using(var core=(IDisposable)New("BridgeExecutionCore")){
             EventInfo evt=core.GetType().GetEvent("LogLine",I);
             Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
