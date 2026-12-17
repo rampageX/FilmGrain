@@ -34,7 +34,7 @@ def run(a):
         if out.exists():
             d=probe(a.ffprobe,out,["-show_streams","-show_chapters","-show_data_hash","sha256"])
             (case/"output.probe.json").write_text(json.dumps(d,indent=2),encoding="utf-8")
-            row["streams"]=[(s["codec_type"],s["codec_name"],s.get("disposition",{}).get("attached_pic",0)) for s in d["streams"]]
+            row["streams"]=[(s["codec_type"],s.get("codec_name",""),s.get("disposition",{}).get("attached_pic",0)) for s in d["streams"]]
             row["chapters"]=[(c["start_time"],c["end_time"],c.get("tags",{}).get("title")) for c in d.get("chapters",[])]
             row["frames"]=len(probe(a.ffprobe,out,["-select_streams","v:0","-show_frames"])["frames"])
         evidence[name]=row
