@@ -1150,7 +1150,7 @@ internal static class UIStartupSmoke {
     if(border.Height<=0||border.Width<=0||border.PointToScreen(Point.Empty).Y<borderButton.PointToScreen(new Point(0,borderButton.Height)).Y||
        border.Bottom>border.Parent.ClientSize.Height||
        Math.Abs(border.Width*9-border.Height*16)>16)
-     throw new Exception("Compact border preview does not fit the reserved space");
+     throw new Exception("Compact border preview does not fit the reserved space: border="+border.Bounds+" parent="+border.Parent.ClientRectangle+" button="+borderButton.PointToScreen(new Point(0,borderButton.Height))+" actual="+border.PointToScreen(Point.Empty));
     var advanced=(Control)type.GetField("btnGpuAdvancedPreview",flags).GetValue(form);
     if(layout.Controls.Find("COMPACT_RESOURCE_MONITOR",true).Length!=0||advanced.Height<=0)
      throw new Exception("Resource monitor remained on the encoding settings page");

@@ -921,7 +921,8 @@ namespace FilmGrainStudioPreview
             main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             main.Controls.Add(BuildInputGroup(),0,0);
-            mainTabs=new ThemeTabControl { Name="MAIN_TABS", Dock=DockStyle.Fill, Margin=Padding.Empty };
+            mainTabs=new ThemeTabControl { Name="MAIN_TABS", Dock=DockStyle.Fill, Margin=Padding.Empty,
+                SizeMode=TabSizeMode.Fixed, ItemSize=new Size(150,25) };
             var settingsPage=new TabPage(UiText("编码设置","Encoding settings")) { Name="MAIN_SETTINGS_PAGE", Padding=Padding.Empty, UseVisualStyleBackColor=false };
             var monitorPage=new TabPage(UiText("运行监控","Run monitor")) { Name="MAIN_MONITOR_PAGE", Padding=Padding.Empty, UseVisualStyleBackColor=false };
 #if FGS_COMPACT
@@ -935,7 +936,7 @@ namespace FilmGrainStudioPreview
                 Name="COMPACT_RESOURCE_MONITOR", Font=UiFont(9f,FontStyle.Regular), Dock=DockStyle.Top, Margin=Padding.Empty };
             resourceViewport.Controls.Add(resource);
             hardware.Controls.Add(resourceViewport);
-            var monitor=BuildMainPage("MAIN_MONITOR_VIEWPORT","MAIN_MONITOR_LAYOUT",hardware,BuildLogArea(),620,1240);
+            var monitor=BuildMainPage("MAIN_MONITOR_VIEWPORT","MAIN_MONITOR_LAYOUT",hardware,BuildLogArea(),500,500,false);
             settingsPage.Controls.Add(settings); monitorPage.Controls.Add(monitor);
             mainTabs.TabPages.Add(settingsPage); mainTabs.TabPages.Add(monitorPage);
             main.Controls.Add(mainTabs,1,0);
@@ -953,7 +954,7 @@ namespace FilmGrainStudioPreview
             return main;
         }
 
-        private Control BuildMainPage(string viewportName,string layoutName,Control left,Control right,int wideHeight,int narrowHeight)
+        private Control BuildMainPage(string viewportName,string layoutName,Control left,Control right,int wideHeight,int narrowHeight,bool stackOnNarrow=true)
         {
             var viewport=new MainPageViewport { Name=viewportName };
             var content=new TableLayoutPanel { Name=layoutName, Dock=DockStyle.None,
@@ -970,7 +971,7 @@ namespace FilmGrainStudioPreview
                 try {
                     int dpi=viewport.DeviceDpi;
                     Func<int,int> px=value=>(int)Math.Round(value*dpi/96.0);
-                    bool narrow=viewport.Width<px(830);
+                    bool narrow=stackOnNarrow && viewport.Width<px(830);
                     if(narrowMode!=narrow || layoutDpi!=dpi) {
                         content.SuspendLayout();
                         try {
@@ -992,7 +993,7 @@ namespace FilmGrainStudioPreview
                             viewport.AutoScrollPosition=Point.Empty;
                         } finally { content.ResumeLayout(true); }
                     }
-                    Size minimum=new Size(px(narrow?420:805),px(narrow?narrowHeight:wideHeight));
+                    Size minimum=new Size(px(narrow?420:stackOnNarrow?805:520),px(narrow?narrowHeight:wideHeight));
                     if(content.MinimumSize!=minimum)content.MinimumSize=minimum;
                     int width=viewport.Width-(viewport.Height<minimum.Height?SystemInformation.VerticalScrollBarWidth:0);
                     Size desired=new Size(Math.Max(minimum.Width,width),Math.Max(minimum.Height,viewport.ClientSize.Height));
@@ -1528,11 +1529,7 @@ namespace FilmGrainStudioPreview
                 "Left-click: GPU border preview and settings; right-click: clear border."));
             t.Controls.Add(btnFilmBorder, 0, 12); t.SetColumnSpan(btnFilmBorder, 2);
             // Reuse the original in-column preview, with all remaining height available.
-            var borderPreview = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=new Padding(3,2,3,2),
-                ColumnCount=1, RowCount=2, Name="COMPACT_BORDER_PREVIEW" };
-            borderPreview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            borderPreview.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            borderPreview.RowStyles.Add(new RowStyle(SizeType.Absolute,18));
+            var borderPreview = new Panel { Dock=DockStyle.Fill, Margin=new Padding(3,2,3,2), Name="COMPACT_BORDER_PREVIEW" };
             picCompactBorder = new PictureBox { Name="COMPACT_BORDER_THUMB", Size=new Size(128,72),
                 Anchor=AnchorStyles.None, Margin=Padding.Empty, BackColor=Color.Black,
                 BorderStyle=BorderStyle.None, SizeMode=PictureBoxSizeMode.Zoom, Cursor=Cursors.Hand };
@@ -1542,17 +1539,19 @@ namespace FilmGrainStudioPreview
             };
             picCompactBorder.Click+=delegate {if(btnFilmBorder.Enabled)OpenFilmBorderSettings();};
             picCompactBorder.Disposed+=delegate {var old=picCompactBorder.Image;picCompactBorder.Image=null;if(old!=null)old.Dispose();};
-            lblCompactBorder = new ThemeLabel { Name="COMPACT_BORDER_CAPTION", Dock=DockStyle.Fill,
+            lblCompactBorder = new ThemeLabel { Name="COMPACT_BORDER_CAPTION", Dock=DockStyle.Bottom, Height=18,
                 AutoEllipsis=true, TextAlign=ContentAlignment.MiddleCenter, ForeColor=ColorMuted, Margin=Padding.Empty };
-            borderPreview.Controls.Add(picCompactBorder,0,0);
-            borderPreview.Controls.Add(lblCompactBorder,0,1);
+            borderPreview.Controls.Add(picCompactBorder);
+            borderPreview.Controls.Add(lblCompactBorder);
             borderPreview.Layout+=delegate {
-                int[] rows=borderPreview.GetRowHeights();
-                if(rows.Length==0)return;
-                int width=Math.Max(1,Math.Min(borderPreview.ClientSize.Width,rows[0]*16/9));
-                Size size=new Size(width,Math.Max(1,width*9/16));
-                if(picCompactBorder.Size!=size)picCompactBorder.Size=size;
-                bool show=rows[0]>=Math.Max(1,(int)Math.Round(24.0*borderPreview.DeviceDpi/96.0));
+                int height=Math.Max(0,borderPreview.ClientSize.Height-lblCompactBorder.Height);
+                int width=Math.Min(borderPreview.ClientSize.Width,height*16/9);
+                bool show=width>=Math.Max(1,(int)Math.Round(24.0*borderPreview.DeviceDpi/96.0));
+                if(show) {
+                    int imageHeight=width*9/16;
+                    var bounds=new Rectangle((borderPreview.ClientSize.Width-width)/2,(height-imageHeight)/2,width,imageHeight);
+                    if(picCompactBorder.Bounds!=bounds)picCompactBorder.Bounds=bounds;
+                }
                 if(picCompactBorder.Visible!=show)picCompactBorder.Visible=show;
             };
             t.Controls.Add(borderPreview,0,13); t.SetColumnSpan(borderPreview,2);
