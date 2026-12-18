@@ -1,0 +1,126 @@
+name: FGS GPU Zero-Copy II Candidate
+on:
+  push:
+    branches: [test/gpu-zero-copy-ii]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and check both candidate entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Dual build failed'}
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path $env:GITHUB_WORKSPACE $name
+            foreach($test in @('Test_UI_Startup.ps1','Test_G06c_HdrGpuDirect.ps1','Test_ZeroCopyII.ps1')){
+              & (Join-Path 'dotnet\BuildTools' $test) -Exe $exe
+              if(-not $?){throw "$test failed: $name"}
+            }
+          }
+          & python -m unittest discover -s tests/route_liberation -p 'test_*.py'
+          if($LASTEXITCODE -ne 0){throw 'Shared route test failure'}
+      - name: Checkout frozen baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 54f1c4e9ba2ec087d1ae755eb66754efeb8cf26f
+          path: baseline-source
+      - name: Build baseline
+        working-directory: baseline-source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Baseline build failed'}
+      - name: Assemble candidate bundle and pinned FFmpeg pair
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_V7M3'
+          foreach($dir in @('master','candidate','stable','special','fixtures','tools')){
+            [void][IO.Directory]::CreateDirectory((Join-Path $bundle $dir))
+          }
+          $pull=Join-Path $env:RUNNER_TEMP 'ZCII_FFmpeg'
+          [void][IO.Directory]::CreateDirectory($pull)
+          $release=gh api repos/rampageX/FFmpeg/releases/tags/nightly-20261216 | ConvertFrom-Json
+          if($LASTEXITCODE -ne 0){throw 'FFmpeg release metadata unavailable'}
+          $stable=@($release.assets | Where-Object {$_.name -eq 'FGS-FFmpeg-Stable-Windows-x64-Static.zip'})
+          $special=@($release.assets | Where-Object {$_.name -match '(?i)(Master|Nightly).*Windows.*x64.*Static\.zip$' -and $_.name -notmatch 'Stable'})
+          if($stable.Count -ne 1 -or $special.Count -ne 1){throw ('Expected one pinned Stable and one Master asset: '+($release.assets.name -join ', '))}
+          foreach($item in @(@{a=$stable[0];dir='stable'},@{a=$special[0];dir='special'})){
+            $asset=$item.a
+            & gh release download nightly-20261216 --repo rampageX/FFmpeg --pattern $asset.name --dir $pull
+            if($LASTEXITCODE -ne 0){throw "FFmpeg download failed: $($asset.name)"}
+            $zip=Join-Path $pull $asset.name
+            $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if($item.dir -eq 'stable' -and $hash -ne 'bf7e94143307ea910d20298d0ee8084df71f7058645be500b0c0012205953b8b'){throw 'Stable archive hash mismatch'}
+            if($item.dir -eq 'special' -and ($asset.digest -ne ('sha256:'+$hash))){throw 'Special archive digest missing or mismatch'}
+            $unpacked=Join-Path $pull $item.dir
+            Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+            $ff=@(Get-ChildItem -LiteralPath $unpacked -Recurse -File -Filter ffmpeg.exe)
+            if($ff.Count -ne 1){throw 'Expected one ffmpeg.exe'}
+            $dest=Join-Path $bundle $item.dir
+            foreach($name in @('ffmpeg.exe','ffprobe.exe')){Copy-Item -LiteralPath (Join-Path $ff[0].DirectoryName $name) -Destination $dest}
+            Get-ChildItem -LiteralPath $unpacked -Recurse -File | Where-Object {$_.Name -match '^(LICENSE|COPYING|README|NOTICE)'} | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination $dest -Force}
+            Write-Host "$($asset.name) archive sha256=$hash"
+          }
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            Copy-Item -LiteralPath $name -Destination (Join-Path $bundle 'candidate')
+            Copy-Item -LiteralPath (Join-Path 'baseline-source' $name) -Destination (Join-Path $bundle 'master')
+          }
+          & python tests/gpu_zero_copy_ii/fixtures.py --ffmpeg (Join-Path $bundle 'stable\ffmpeg.exe') --ffprobe (Join-Path $bundle 'stable\ffprobe.exe') --root (Join-Path $bundle 'fixtures')
+          if($LASTEXITCODE -ne 0){throw 'Fixture generation failed'}
+          foreach($name in @('Run_Bundle.ps1','Run_Suite.ps1')){
+            Copy-Item -LiteralPath (Join-Path 'tests/gpu_zero_copy_ii' $name) -Destination (Join-Path $bundle 'tools')
+            $tokens=$null;$errors=$null
+            [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $bundle ('tools\'+$name)),[ref]$tokens,[ref]$errors)
+            if($errors.Count -ne 0){throw ($errors | Out-String)}
+          }
+          Copy-Item -LiteralPath tests/media_compatibility/MediaCompatibilityAudit.cs -Destination (Join-Path $bundle 'tools')
+          Copy-Item -LiteralPath tests/gpu_zero_copy_ii/START.cmd -Destination $bundle
+          & git archive --format=zip "--output=$(Join-Path $bundle 'tools\candidate-source.zip')" HEAD
+          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
+          $files=@(Get-ChildItem -LiteralPath $bundle -Recurse -File | ForEach-Object {
+            @{path=$_.FullName.Substring($bundle.Length).TrimStart('\');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
+          })
+          @{master='54f1c4e9ba2ec087d1ae755eb66754efeb8cf26f';candidate=$env:GITHUB_SHA;ffmpegRelease=$release.html_url;stable=$stable[0].name;special=$special[0].name;files=$files} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $bundle 'manifest.json') -Encoding UTF8
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bundle 'tools\Run_Bundle.ps1') -CpuSmoke
+          if($LASTEXITCODE -ne 0){throw 'Bundle CPU smoke failed'}
+          Get-ChildItem -LiteralPath $bundle -Directory -Filter 'Run-*' | Remove-Item -Recurse -Force
+          Copy-Item -LiteralPath $bundle -Destination $env:RUNNER_TEMP -Recurse
+      - name: Upload one verified candidate bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_GPU_ZeroCopyII_V7M3
+          path: ${{ runner.temp }}/FGS_GPU_ZeroCopyII_V7M3/
+          if-no-files-found: error
+      - name: Retain CPU smoke diagnostics
+        if: failure()
+        shell: powershell
+        run: |
+          $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_V7M3'
+          if(Test-Path -LiteralPath $bundle){
+            $dest=Join-Path $env:RUNNER_TEMP 'ZCII_Failure'
+            [void][IO.Directory]::CreateDirectory($dest)
+            Get-ChildItem -LiteralPath $bundle -Directory -Filter 'Run-*' | Copy-Item -Destination $dest -Recurse
+          }
+      - name: Upload failed smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FGS_GPU_ZeroCopyII_Failure
+          path: ${{ runner.temp }}/ZCII_Failure/
+          if-no-files-found: ignore

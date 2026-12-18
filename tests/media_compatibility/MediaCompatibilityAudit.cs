@@ -61,7 +61,7 @@ public static class MediaCompatibilityAudit {
             }finally{evt.RemoveEventHandler(core,h);}
         }
     }
-    static object Prepare(string exe,string root,string input,string ffmpeg,string container,string codec="X264",bool gpuDecode=false,object caps=null){
+    static object Prepare(string exe,string root,string input,string ffmpeg,string container,string codec="X264",bool gpuDecode=false,object caps=null,IDictionary<string,string> overrides=null,string special=null){
         asm=Assembly.LoadFrom(exe);
         root=Path.GetFullPath(root);
         input=Path.GetFullPath(input);
@@ -70,7 +70,7 @@ public static class MediaCompatibilityAudit {
         string ffprobe=Path.Combine(Path.GetDirectoryName(ffmpeg),"ffprobe.exe");
         string config=Path.Combine(root,"FilmGrain_Config.ini");
         if(File.Exists(config))throw new IOException("Expected fresh root");
-        File.WriteAllText(config,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n");
+        File.WriteAllText(config,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n"+(special==null?"":"FRUC_FFMPEG_SAME_AS_MAIN=0\r\nFRUC_FFMPEG_PATH="+special+"\r\n"));
         object media;
         using(var probe=(IDisposable)New("MediaProbeCore")){
             object result=WaitCore(probe,new object[]{input,ffprobe},90);
@@ -104,6 +104,7 @@ public static class MediaCompatibilityAudit {
             if(!(bool)Read(caps,prefixCodec+"TemporalAq"))state["FG_HEVC_TEMPORAL_AQ"]="0";
             if(!(bool)Read(caps,prefixCodec+"SpatialAq"))state["FG_HEVC_SPATIAL_AQ"]="0";
         }
+        if(overrides!=null)foreach(var pair in overrides)state[pair.Key]=pair.Value;
         object[] args={root,input,media,state,caps,false,null,""};
         if(!(bool)Static("NativeExecutionPreparationCore","TryPrepare",8).Invoke(null,args))
             throw new InvalidOperationException("Production preparation failed: "+args[7]);
@@ -156,12 +157,12 @@ public static class MediaCompatibilityAudit {
     // capability or turn on an unsupported quality setting to manufacture a result.
     static object cachedGpuCaps;
     static string cachedGpuExe;
-    static object Detect(string exe,string root,string ffmpeg){
+    static object Detect(string exe,string root,string ffmpeg,string special=null){
         if(cachedGpuCaps!=null){if(cachedGpuExe!=exe)throw new InvalidOperationException("Run each EXE in a separate test process");return cachedGpuCaps;}
         asm=Assembly.LoadFrom(exe);
         object hw=New("HardwareCapabilityRequest");
         Set(hw,"AppRoot",root);Set(hw,"FfmpegPath",ffmpeg);Set(hw,"FrucFfmpegPath",ffmpeg);
-        Set(hw,"SpecialFfmpegPath",ffmpeg);Set(hw,"FrucPerf","medium");Set(hw,"FrucGrid","auto");
+        Set(hw,"SpecialFfmpegPath",special??ffmpeg);Set(hw,"FrucPerf","medium");Set(hw,"FrucGrid","auto");
         Set(hw,"NvencQueryPath",exe);Set(hw,"ForceDetection",false);
         using(var detector=(IDisposable)New("HardwareCapabilityCore")){
             object caps=Read(WaitCore(detector,new[]{hw},240),"Snapshot");
@@ -245,6 +246,69 @@ public static class MediaCompatibilityAudit {
                 Console.WriteLine("RESULT="+Read(result,"ExitCode")+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));
                 Console.WriteLine("WARNING="+Warning(result));
             }finally{evt.RemoveEventHandler(core,handler);}
+        }
+    }
+    // GPU Zero-Copy II: production entry, per-case settings and tool provenance.
+    public static void RunZeroCopyLogged(string exe,string root,string input,string ffmpeg,string special,
+        string codec,bool gpuDecode,string hdrPolicy,string resize,string log,bool cpuSmoke){
+        TextWriter original=Console.Out,err=Console.Error;
+        using(var writer=new StreamWriter(log,false,new System.Text.UTF8Encoding(false))){
+            writer.AutoFlush=true;var synced=TextWriter.Synchronized(writer);
+            try{
+                Console.SetOut(synced);Console.SetError(synced);
+                if(cpuSmoke){Run(exe,root,input,ffmpeg,"MKV",false,false);return;}
+                object caps=Detect(exe,root,ffmpeg,special);
+                string capability=codec=="HEVC"?"HevcAvailable":codec=="AV1"?"Av1Available":"H264Available";
+                if(!(bool)Read(caps,capability)){Console.WriteLine("NOT_RUN="+codec+" hardware unsupported");return;}
+                var options=new Dictionary<string,string>{{"FG_HDR_POLICY",hdrPolicy},{"FG_TONEMAP_ALGO","hable"},{"FG_RESIZE_MODE",resize},
+                    {"FG_FRUC_USE_MAIN_FFMPEG","0"},{"FG_FRUC_FFMPEG_PATH",special},{"FG_GRAIN_ENABLED","0"}};
+                object req=Prepare(exe,root,input,ffmpeg,"MKV",codec,gpuDecode,caps,options,special);
+                using(var core=(IDisposable)New("BridgeExecutionCore")){
+                    EventInfo evt=core.GetType().GetEvent("LogLine",I);
+                    Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
+                    evt.AddEventHandler(core,handler);
+                    try{
+                        var timer=System.Diagnostics.Stopwatch.StartNew();
+                        object result=Read(WaitCore(core,new[]{req},240),"Result");
+                        timer.Stop();
+                        Console.WriteLine("ELAPSED_SECONDS="+timer.Elapsed.TotalSeconds.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture));
+                        Console.WriteLine("RESULT="+Read(result,"ExitCode")+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));
+                        Console.WriteLine("WARNING="+Warning(result));
+                    }finally{evt.RemoveEventHandler(core,handler);}
+                }
+            }catch(Exception ex){Console.WriteLine("HARNESS_ERROR="+ex.ToString());}
+            finally{Console.SetOut(original);Console.SetError(err);}
+        }
+    }
+    public static void ZeroCopyGraphDigest(string exe,string ffmpeg,string command,string output,string log){
+        asm=Assembly.LoadFrom(exe);
+        var a=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{command});
+        int g=a.IndexOf("-filter_complex");
+        if(g<0||g+1>=a.Count)throw new InvalidOperationException("No actual picture graph");
+        string graph=a[g+1];
+        if(!graph.EndsWith("[vout]",StringComparison.Ordinal))throw new InvalidOperationException("Unexpected picture output");
+        bool h264=a.Contains("h264_nvenc"),gpu=!a.Contains("-pix_fmt")&&!a.Contains("-pix_fmt:v:0")&&
+            (graph.Contains("hwupload=derive_device=cuda")||graph.Contains("scale_cuda=format="));
+        string canonical=h264?"yuv420p":"yuv420p10le";
+        graph=graph.Substring(0,graph.Length-6)+(gpu?",hwdownload,format="+(h264?"nv12":"p010le"):"")+",format="+canonical+"[vout]";
+        var b=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-y"};
+        for(int j=0;j<g;j++){
+            if(a[j]=="-hide_banner"||a[j]=="-stats"||a[j]=="-n"||a[j]=="-y")continue;
+            if(a[j]=="-progress"||a[j]=="-stats_period"||a[j]=="-loglevel"||a[j]=="-v"){j++;continue;}
+            b.Add(a[j]);
+        }
+        b.AddRange(new[]{"-filter_complex",graph,"-map","[vout]","-an","-sn","-dn","-frames:v","12","-c:v","rawvideo","-threads:v","1","-pix_fmt",canonical,"-fps_mode:v","passthrough","-f","framemd5",output});
+        string args=(string)Static("SharedFrucCore","JoinArguments",1).Invoke(null,new object[]{b});
+        using(var proc=new System.Diagnostics.Process()){
+            proc.StartInfo=new System.Diagnostics.ProcessStartInfo(ffmpeg,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true,WorkingDirectory=Path.GetDirectoryName(ffmpeg)};
+            var sb=new System.Text.StringBuilder();
+            proc.ErrorDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){if(e.Data!=null)lock(sb)sb.AppendLine(e.Data);};
+            proc.OutputDataReceived+=delegate(object sender,System.Diagnostics.DataReceivedEventArgs e){if(e.Data!=null)lock(sb)sb.AppendLine(e.Data);};
+            proc.Start();proc.BeginErrorReadLine();proc.BeginOutputReadLine();
+            if(!proc.WaitForExit(120000)){try{proc.Kill();}catch{}throw new TimeoutException("Graph digest timed out");}
+            proc.WaitForExit();
+            File.WriteAllText(log,args+"\n"+sb.ToString());
+            if(proc.ExitCode!=0||!File.Exists(output))throw new InvalidOperationException("Graph digest exit="+proc.ExitCode);
         }
     }
     public static void RunGpuLogged(string exe,string root,string input,string ffmpeg,string container,string codec,bool gpuDecode,string log,bool cpuSmoke){

@@ -219,6 +219,7 @@ namespace FilmGrainStudioPreview
             {
                 try {
                     SharedInputTimelineCore.Bind(prepared.ExecutionRequest,input,info.Identity.Probe,info,noReencode);
+                    if(!noReencode && previewFlag!="1")prepared.ExecutionRequest.ZeroCopySource=info;
                     if(!noReencode && previewFlag!="1")EchoBackendCore.AttachPrepared(prepared.ExecutionRequest,appRoot,input,info,state);
                 }
                 catch(Exception ex) {
@@ -979,13 +980,265 @@ namespace FilmGrainStudioPreview
             return taskRequest;
         }
     }
-    // Hardware decoding returns normal CPU frames to preserve the existing filter graph.
+    // GPU Zero-Copy II: operate on the final production graph, after HDR/timeline
+    // preparation. Only transfers and equivalent 4:2:0 storage layouts are changed.
+    // Existing complex/piped/independent GPU routes are never rewritten here.
+    internal static class OrdinaryGpuTransportCore
+    {
+        internal sealed class Plan
+        {
+            internal List<string> Arguments;
+            internal bool ResidentSource, ResidentEncoder, VulkanInterop;
+            internal int Fused;
+            internal string Description {
+                get { return "source="+(ResidentSource?"NVDEC CUDA":"original")+
+                    "; encoder="+(ResidentEncoder?"CUDA":"original")+
+                    "; fused Vulkan boundaries="+Fused.ToString(CultureInfo.InvariantCulture); }
+            }
+        }
+
+        static int Unique(List<string> a,params string[] keys)
+        {
+            int index=-1;
+            for(int i=0;i<a.Count;i++)
+                if(Array.IndexOf(keys,a[i])>=0) { if(index>=0)return -1;index=i; }
+            return index>=0&&index+1<a.Count?index:-1;
+        }
+
+        static int Depth(string format)
+        {
+            if(format=="p010le"||format=="yuv420p10le")return 10;
+            if(format=="nv12"||format=="yuv420p")return 8;
+            return 0;
+        }
+
+        static string Format(string token)
+        {
+            if(token.StartsWith("format=pix_fmts=",StringComparison.Ordinal))return token.Substring(16);
+            return token.StartsWith("format=",StringComparison.Ordinal)?token.Substring(7):"";
+        }
+
+        static bool Metadata(string token)
+        {
+            // These filters retain the AVFrame hardware backing; do not remove
+            // or reorder them. No spatial, range conversion or pixel filter.
+            return token=="null"||token.StartsWith("setparams=",StringComparison.Ordinal)||
+                token.StartsWith("setpts=",StringComparison.Ordinal)||token.StartsWith("settb=",StringComparison.Ordinal)||
+                token.StartsWith("setsar=",StringComparison.Ordinal)||token.StartsWith("setdar=",StringComparison.Ordinal)||
+                token.StartsWith("setfield=",StringComparison.Ordinal)||token.StartsWith("sidedata=mode=delete:type=",StringComparison.Ordinal)||
+                token.StartsWith("fps=",StringComparison.Ordinal);
+        }
+
+        static bool Split(string body,out List<string> filters)
+        {
+            filters=new List<string>(); int start=0;bool quote=false,escape=false;
+            for(int i=0;i<body.Length;i++) {
+                char c=body[i];
+                if(escape){escape=false;continue;}
+                if(c=='\\'){escape=true;continue;}
+                if(c=='\''){quote=!quote;continue;}
+                if(!quote&&(c=='['||c==']'||c==';'))return false;
+                if(!quote&&c==','){
+                    if(i==start)return false;
+                    filters.Add(body.Substring(start,i-start));start=i+1;
+                }
+            }
+            if(quote||escape||start>=body.Length)return false;
+            filters.Add(body.Substring(start));return true;
+        }
+
+        // libplacebo is already doing these exact operations; don't substitute
+        // a scaler/tone curve, alter explicit color parameters or admit arbitrary
+        // custom shaders. The format option must describe its existing surface.
+        static string VulkanFormat(string token)
+        {
+            if(!token.StartsWith("libplacebo=",StringComparison.Ordinal))return "";
+            if(token.Contains("custom_shader")||token.Contains("lut=")||token.Contains("lut_type="))return "";
+            var match=System.Text.RegularExpressions.Regex.Match(token,@"(?:^|:)format=(p010le|yuv420p10le|nv12|yuv420p)(?=:|$)");
+            return match.Success?match.Groups[1].Value:"";
+        }
+
+        // A run of metadata and layout-only format filters may be removed
+        // from a download/upload boundary, but a depth change is a hard stop.
+        static bool LayoutRun(List<string> filters,int start,int end,int depth,out List<string> kept)
+        {
+            kept=new List<string>();bool layout=false;
+            for(int j=start;j<end;j++){
+                string format=Format(filters[j]);
+                if(format.Length>0){if(Depth(format)!=depth)return false;layout=true;}
+                else if(Metadata(filters[j]))kept.Add(filters[j]);
+                else return false;
+            }
+            return layout;
+        }
+
+        internal static Plan TryPlan(IList<string> original,string sourcePixelFormat,bool cudaSource)
+        {
+            var a=new List<string>(original);
+            int first=a.IndexOf("-i"),graph=Unique(a,"-filter_complex"),pixel=Unique(a,"-pix_fmt","-pix_fmt:v","-pix_fmt:v:0");
+            int codec=Unique(a,"-c:v","-c:v:0","-codec:v","-codec:v:0");
+            if(first<0||graph<first||pixel<graph||codec<graph||a.Contains("-hwaccel_output_format")||
+                a.Contains("-vf")||a.Contains("-filter:v")||a.Contains("-filter_complex_script"))return null;
+            string encoder=a[codec+1],outFormat=a[pixel+1];int outputDepth=Depth(outFormat);
+            if(!(encoder=="hevc_nvenc"||encoder=="av1_nvenc"||encoder=="h264_nvenc")||
+                outputDepth==0||(encoder=="h264_nvenc"?outputDepth!=8:outputDepth!=10))return null;
+            int maps=0;
+            for(int i=graph+2;i+1<a.Count;i++)if(a[i]=="-map"){
+                if(a[i+1]=="[vout]")maps++;
+                else if(a[i+1].Contains(":v")||a[i+1].StartsWith("[",StringComparison.Ordinal))return null;
+            }
+            if(maps!=1)return null;
+            string g=a[graph+1];
+            const string head="[0:v:0]",tail="[vout]";
+            if(!g.StartsWith(head,StringComparison.Ordinal)||!g.EndsWith(tail,StringComparison.Ordinal))return null;
+            List<string> filters;
+            if(!Split(g.Substring(head.Length,g.Length-head.Length-tail.Length),out filters))return null;
+            // Any pre-existing GPU direct, interpolation, or hardware derivation
+            // belongs to its already qualified production route.
+            foreach(string token in filters)
+                if(token.Contains("hwupload=")||token.Contains("hwmap")||token.Contains("scale_cuda=")||
+                    token.Contains("fruc_")||token.Contains("rife_")||token.Contains("bwdif_"))return null;
+            var result=new Plan{Arguments=a};
+            int sourceDepth=Depth(sourcePixelFormat),firstUpload=filters.IndexOf("hwupload");
+            List<string> retained;
+            // P1: same-depth NVDEC frames can enter NVENC or the first Vulkan
+            // filter without a host layout conversion. Never change bit depth
+            // (e.g. the existing ordinary 8 -> 10 bit swscale conversion).
+            if(cudaSource&&sourceDepth>0&&a.Contains("-hwaccel")&&
+                a[a.IndexOf("-hwaccel")+1]=="cuda")
+            {
+                if(firstUpload<0&&sourceDepth==outputDepth&&LayoutRun(filters,0,filters.Count,sourceDepth,out retained)){
+                    retained.Insert(0,"scale_cuda=format="+(sourceDepth==10?"p010le":"nv12"));
+                    filters=retained;result.ResidentSource=true;result.ResidentEncoder=true;
+                } else if(firstUpload>0&&firstUpload+1<filters.Count&&VulkanFormat(filters[firstUpload+1]).Length>0&&
+                    LayoutRun(filters,0,firstUpload,sourceDepth,out retained)&&
+                    // The reference uploader must already have the matching
+                    // semiplanar layout, not a depth/chroma conversion.
+                    Format(filters[firstUpload-1])==(sourceDepth==10?"p010le":"nv12")){
+                    retained.Insert(0,"scale_cuda=format="+(sourceDepth==10?"p010le":"nv12"));
+                    filters.RemoveRange(0,firstUpload);filters.InsertRange(0,retained);
+                    result.ResidentSource=true;result.VulkanInterop=true;
+                }
+            }
+            // P2: only fuse consecutive libplacebo segments separated by an
+            // identical-depth 4:2:0 download/layout/upload. Keep any metadata
+            // filters, the two algorithms and their order exactly as before.
+            for(int j=0;j+2<filters.Count;j++){
+                string format=VulkanFormat(filters[j]);int depth=Depth(format);
+                if(depth==0||filters[j+1]!="hwdownload"||Format(filters[j+2])!=format)continue;
+                int k=j+2;
+                for(;k<filters.Count;k++){
+                    if(filters[k]=="hwupload")break;
+                    if((Format(filters[k]).Length>0&&Depth(Format(filters[k]))==depth)||Metadata(filters[k]))continue;
+                    break;
+                }
+                if(k+1<filters.Count&&filters[k]=="hwupload"&&VulkanFormat(filters[k+1]).Length>0&&
+                    LayoutRun(filters,j+2,k,depth,out retained)){
+                    filters.RemoveRange(j+1,k-j);filters.InsertRange(j+1,retained);
+                    result.Fused++;
+                }
+            }
+            // Terminal P010 Vulkan surface -> NVENC. Keep existing libplacebo
+            // output formats: planar resize output is NOT reinterpreted as P010.
+            // HEVC/AV1 Main10 only; H.264's existing 10 -> 8 conversion remains.
+            for(int j=filters.Count-3;j>=0;j--){
+                if(VulkanFormat(filters[j])!="p010le"||filters[j+1]!="hwdownload"||
+                    Format(filters[j+2])!="p010le"||outputDepth!=10)continue;
+                if(!LayoutRun(filters,j+2,filters.Count,10,out retained))continue;
+                filters.RemoveRange(j+1,filters.Count-j-1);
+                filters.AddRange(retained);filters.Add("hwupload=derive_device=cuda");
+                result.ResidentEncoder=true;result.VulkanInterop=true;break;
+            }
+            if(!result.ResidentSource&&!result.ResidentEncoder&&result.Fused==0)return null;
+            if(result.VulkanInterop){
+                int device=Unique(a,"-init_hw_device"),filterDevice=Unique(a,"-filter_hw_device");
+                if(device<0||filterDevice<0||device>=first||filterDevice>=first||
+                    !a[device+1].StartsWith("vulkan=",StringComparison.Ordinal))return null;
+                string spec=a[device+1];
+                if(spec.Contains(",")&&!spec.EndsWith(G04cLutCore.DirectDeviceFlags,StringComparison.Ordinal))return null;
+                if(!spec.Contains(","))a[device+1]+=G04cLutCore.DirectDeviceFlags;
+            }
+            a[graph+1]=head+string.Join(",",filters.ToArray())+tail;
+            if(result.ResidentEncoder)a.RemoveRange(pixel,2);
+            if(result.ResidentSource){
+                int input=a.IndexOf("-i");
+                a.InsertRange(input,new[]{"-hwaccel_output_format","cuda"});
+            }
+            return result;
+        }
+
+        // Probe only the exact candidate graph against the actual source/tool.
+        // No mux, source modification, or change of the selected HW encoder.
+        // A rejected optimization restores the old hardware/CPU-filter graph;
+        // failures after real encoding starts are never retried as software.
+        internal static List<string> ProbeArguments(Plan plan)
+        {
+            var a=plan.Arguments;
+            int graph=a.IndexOf("-filter_complex"),codec=Unique(a,"-c:v","-c:v:0","-codec:v","-codec:v:0");
+            var probe=new List<string>{"-hide_banner","-nostdin","-loglevel","debug"};
+            for(int i=0;i<graph;i++){
+                if(a[i]=="-hide_banner"||a[i]=="-stats"||a[i]=="-n"||a[i]=="-y")continue;
+                if(a[i]=="-progress"||a[i]=="-stats_period"||a[i]=="-loglevel"||a[i]=="-v"){i++;continue;}
+                probe.Add(a[i]);
+            }
+            string encoding=a[codec+1];
+            probe.AddRange(new[]{"-filter_complex",a[graph+1],"-map","[vout]","-an","-sn","-dn","-c:v",encoding,"-gpu","0","-preset","p1"});
+            int pixel=Unique(a,"-pix_fmt","-pix_fmt:v","-pix_fmt:v:0");
+            if(pixel>=0)probe.AddRange(new[]{"-pix_fmt",a[pixel+1]});
+            if(encoding=="hevc_nvenc")probe.AddRange(new[]{"-profile:v","main10"});
+            if(encoding=="av1_nvenc")probe.AddRange(new[]{"-highbitdepth","1"});
+            probe.AddRange(new[]{"-frames:v","3","-fps_mode:v","passthrough","-f","null","-"});
+            return probe;
+        }
+
+        internal static bool TrySelect(string tool,string arguments,BridgeExecutionRequest request,
+            out string selectedTool,out string selectedArguments,out string notice)
+        {
+            selectedTool=tool;selectedArguments=arguments;notice="";
+            MediaProbeInfo info=request.ZeroCopySource;
+            if(info==null||info.IsInterlaced||Environment.GetEnvironmentVariable("FGS_ZERO_COPY_II")=="0"||
+                !Path.GetFileName(tool).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase))return false;
+            var a=HardwareDecodeCore.SplitArguments(arguments);
+            int first=a.IndexOf("-i");
+            if(first<0||first+1>=a.Count||!HardwareDecodeCore.MatchesSource(a[first+1],info.PathValue))return false;
+            // Keep all original input options and independently demuxed streams.
+            string baseline=HardwareDecodeCore.ApplyArguments(tool,arguments,request.Environment);
+            bool cuda=HardwareDecodeCore.ProducerBackend(info.PathValue,request.Environment)=="cuda";
+            Plan plan=TryPlan(HardwareDecodeCore.SplitArguments(baseline),info.PixelFormat,cuda);
+            if(plan==null)return false;
+            string candidateTool=tool;
+            try{
+                if(plan.VulkanInterop){
+                    candidateTool=FgsConfig.SelectGraphFfmpeg(request.SourceConfigRoot,request.Environment,tool,
+                        "Vulkan/CUDA interop (disable_host_image_copy)");
+                    NativeProcessPolicy.ValidateTool(candidateTool);
+                    NvencRateControlCore.RequireSupport(candidateTool,request.Environment);
+                }
+                string evidence,reason;
+                if(!SharedFrucCore.Run(candidateTool,SharedFrucCore.JoinArguments(ProbeArguments(plan)),15000,out evidence,out reason)||
+                    (plan.ResidentSource&&evidence.IndexOf("Format cuda chosen by get_format",StringComparison.OrdinalIgnoreCase)<0)){
+                    notice="[GPU Zero-Copy II] candidate transport probe not admitted; original hardware encode graph retained: "+(string.IsNullOrEmpty(reason)?"hardware frame negotiation was not verified":reason);
+                    return false;
+                }
+            }catch(Exception ex){
+                notice="[GPU Zero-Copy II] candidate transport unavailable; original hardware encode graph retained: "+ex.Message;
+                return false;
+            }
+            selectedTool=candidateTool;selectedArguments=SharedFrucCore.JoinArguments(plan.Arguments);
+            notice="[GPU Zero-Copy II] active; "+plan.Description+"; candidate source/encoder probe passed.";
+            return true;
+        }
+    }
+
+    // The original hardware decoder returns normal CPU frames unless the final
+    // ordinary transport optimizer can admit a GPU-resident path.
     internal static class HardwareDecodeCore
     {
         private static string Get(IDictionary<string,string> s,string k) {string v;return s!=null&&s.TryGetValue(k,out v)?v??"":"";}
         internal static string FileSuffix(IDictionary<string,string> s) {return Get(s,"FG_HWD_PLAN").Length>0?"_HWD_PLAN_"+Get(s,"FG_HWD_PLAN"):Get(s,"FG_HWD_BACKEND").Length>0?"_HWD":"";}
         internal static string ProducerBackend(string input,IDictionary<string,string> s)
         {return Same(input,Get(s,"FG_HWD_SOURCE"))?Get(s,"FG_HWD_BACKEND"):"";}
+        internal static bool MatchesSource(string a,string b) { return Same(a,b); }
         private static bool Same(string a,string b)
         {if(string.IsNullOrEmpty(a)||string.IsNullOrEmpty(b))return false;try{return string.Equals(Path.GetFullPath(a),Path.GetFullPath(b),StringComparison.OrdinalIgnoreCase);}catch{return false;}}
         internal static string Quote(string s)

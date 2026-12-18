@@ -155,6 +155,7 @@ namespace FilmGrainStudioPreview
         internal readonly object OutputPreviewReadSync = new object();
         internal double PreviewOriginalOffset;
         internal MediaProbeIdentity SourceIdentity;
+        internal MediaProbeInfo ZeroCopySource;
         internal string SourceConfigRoot;
         internal TimeSpan PreparationElapsed;
         internal void ValidateSource()
@@ -646,7 +647,7 @@ namespace FilmGrainStudioPreview
                     RaiseLog(BridgeLogStream.System, "[GPU] requested Vulkan adapter=" + VulkanDevicePolicy.DeviceName + "; no implicit adapter-zero fallback");
                 RaiseLog(BridgeLogStream.System, "[Process] cwd=" + psi.WorkingDirectory);
                 RaiseLog(BridgeLogStream.System, "[Process] args=" + psi.Arguments);
-                RaiseLog(BridgeLogStream.System, "starting: " + toolPath);
+                RaiseLog(BridgeLogStream.System, "starting: " + psi.FileName);
                 if (!process.Start()) throw new InvalidOperationException("Process.Start returned false.");
                 RaiseLog(BridgeLogStream.System, "PID " + process.Id.ToString(CultureInfo.InvariantCulture));
                 process.BeginOutputReadLine();
@@ -1165,8 +1166,21 @@ namespace FilmGrainStudioPreview
                         RaiseLog(BridgeLogStream.System, "[MKV] subtitles=independent_demux");
                     }
                 }
-                arguments=PreparePreviewOutput(request,toolPath,arguments);
-                direct.Arguments = HardwareDecodeCore.ApplyArguments(toolPath,arguments ?? "",request.Environment);
+                string selectedTool,selectedArguments,transportNotice;
+                bool optimized=OrdinaryGpuTransportCore.TrySelect(toolPath,arguments??"",request,
+                    out selectedTool,out selectedArguments,out transportNotice);
+                if(!string.IsNullOrEmpty(transportNotice))RaiseLog(BridgeLogStream.System,transportNotice);
+                if(optimized){
+                    if(cancelRequested)throw new OperationCanceledException();
+                    if(!string.Equals(toolPath,selectedTool,StringComparison.OrdinalIgnoreCase)){
+                        RaiseLog(BridgeLogStream.System,DescribeFfmpeg(selectedTool,"GPU Zero-Copy II Vulkan/CUDA interop"));
+                        toolPath=selectedTool;direct.FileName=selectedTool;
+                    }
+                    direct.Arguments=PreparePreviewOutput(request,toolPath,selectedArguments);
+                }else{
+                    arguments=PreparePreviewOutput(request,toolPath,arguments);
+                    direct.Arguments = HardwareDecodeCore.ApplyArguments(toolPath,arguments ?? "",request.Environment);
+                }
             }
             else direct.Arguments = pipeInputArguments;
             direct.UseShellExecute = false;
