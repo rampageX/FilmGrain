@@ -137,7 +137,9 @@ internal static class UIStartupSmoke {
     type.GetMethod("ApplySelectedTheme",flags,null,Type.EmptyTypes,null).Invoke(form,null);
     for(int i=0;i<4;i++){codec.SelectedIndex=i;form.Refresh();Application.DoEvents();Capture(form,theme+"_codec_"+i);}
     var tabs=(TabControl)type.GetField("mainTabs",flags).GetValue(form);
-    tabs.SelectedIndex=1;Application.DoEvents();Capture(form,theme+"_monitor");tabs.SelectedIndex=0;Application.DoEvents();
+    tabs.SelectedIndex=1;Application.DoEvents();Capture(form,theme+"_monitor");
+    if(theme=="DARK")CheckTimelineEmptyArea(form,type,flags,lines);
+    tabs.SelectedIndex=0;Application.DoEvents();
     CheckAdvanced(form,type,flags,lines,true,true,theme);
    }
    CheckSvpQuick(form,type,flags,lines);
@@ -201,6 +203,12 @@ internal static class UIStartupSmoke {
   Application.DoEvents();
   if(tabs.SelectedIndex!=1||!log.Visible||!resource.Visible||border.Visible)
    throw new Exception("Task preparation did not select monitor page");
+  var monitorLayout=(TableLayoutPanel)form.Controls.Find("MAIN_MONITOR_LAYOUT",true).Single();
+  var timelineGroup=form.Controls.Find("MAIN_TIMELINE_GROUP",true).Single();
+  if(monitorLayout.GetColumnSpan(timelineGroup)!=2||monitorLayout.GetRow(timelineGroup)!=1||
+     timelineGroup.Width<monitorLayout.ClientSize.Width-12||log.Width<monitorLayout.ClientSize.Width*0.90||
+     monitorLayout.Controls.Cast<Control>().Any(c=>c!=timelineGroup&&c.Bottom>timelineGroup.Top))
+   throw new Exception("Timeline does not span both monitor columns below the two upper groups");
   IntPtr logHandle=log.Handle;int count=log.Items.Count;
   for(int i=0;i<8;i++){
    tabs.SelectedIndex=0;Application.DoEvents();
@@ -212,7 +220,27 @@ internal static class UIStartupSmoke {
     throw new Exception("Tab switch changed shared geometry, controls or timeline history");
   }
   Capture(form,"MAIN_monitor");tabs.SelectedIndex=0;Application.DoEvents();Capture(form,"MAIN_settings");
-  lines.Add("PASS main tabs: automatic task preparation switch, eight round trips, fixed shared queue/footer, monitor history and HWNDs retained");
+  lines.Add("PASS main tabs: automatic task preparation switch, eight round trips, fixed shared queue/footer, full-width lower timeline and HWNDs retained");
+ }
+ private static void CheckTimelineEmptyArea(Form form,Type type,BindingFlags flags,List<string> lines){
+  var log=(ListView)type.GetField("log",flags).GetValue(form);
+  if(!(bool)log.GetType().GetField("SuppressEmptyColumnLines",flags).GetValue(log))
+   throw new Exception("Timeline empty-column paint policy missing");
+  if(log.Items.Count==0)throw new Exception("Missing timeline fixture row");
+  log.Items[0].EnsureVisible();log.Refresh();Application.DoEvents();
+  int top=Math.Max(0,log.Items[log.Items.Count-1].Bounds.Bottom)+3;
+  if(log.ClientSize.Height-top<6)throw new Exception("Timeline fixture has no empty region");
+  using(var bitmap=new Bitmap(log.Width,log.Height)){
+   log.DrawToBitmap(bitmap,new Rectangle(Point.Empty,log.Size));
+   // Test the blank area around the two real column boundaries, excluding non-client edges.
+   int right=Math.Min(log.ClientSize.Width-2,log.Columns[0].Width+log.Columns[1].Width-1);
+   int mid=log.Columns[0].Width;
+   for(int y=top;y<Math.Min(log.ClientSize.Height-2,top+24);y++)
+    foreach(int x in new[]{mid-1,mid,mid+1,right-1,right})
+     if(x>1&&x<bitmap.Width-2&&bitmap.GetPixel(x,y).ToArgb()!=bitmap.GetPixel(mid+8,y).ToArgb())
+      throw new Exception("Unexpected vertical stroke in the timeline empty area: "+x+","+y);
+  }
+  lines.Add("PASS dark timeline empty area has no column divider strokes");
  }
  private static void CheckGpuEngineAggregation(Assembly assembly,List<string> lines){
   var engine=assembly.GetType("FilmGrainStudioPreview.WindowsGpuEngines",true);

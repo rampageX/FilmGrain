@@ -1459,6 +1459,7 @@ namespace FilmGrainStudioPreview
         private bool restorePaintPending;
         internal bool MiddleEllipsisFirstColumn;
         internal bool UseItemColors;
+        internal bool SuppressEmptyColumnLines;
 #if FGS_COMPACT
         internal bool SuppressItemGrid;
         internal bool ImmersiveTimeline;
@@ -1555,6 +1556,33 @@ namespace FilmGrainStudioPreview
         }
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         private struct NativeRect { internal int Left,Top,Right,Bottom; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct TimelineNotifyHeader { internal IntPtr Window,Id; internal int Code; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct TimelineCustomDraw {
+            internal TimelineNotifyHeader Header;
+            internal uint Stage;
+            internal IntPtr Hdc;
+            internal NativeRect Bounds;
+        }
+        // Native ListView can leave column rules below the last owner-drawn
+        // row even with gridlines disabled. Paint the unused client area in
+        // the same native custom-draw pass, without a second WM_PAINT/GetDC.
+        private void PaintTimelineEmptyArea(ref Message m)
+        {
+            if(!SuppressEmptyColumnLines||!dark||m.Msg!=0x204e||m.LParam==IntPtr.Zero||IsDisposed||Disposing)return;
+            var header=(TimelineNotifyHeader)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam,typeof(TimelineNotifyHeader));
+            if(header.Code!=-12||header.Window!=Handle)return; // NM_CUSTOMDRAW
+            var draw=(TimelineCustomDraw)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam,typeof(TimelineCustomDraw));
+            if(draw.Stage==1){m.Result=new IntPtr(m.Result.ToInt64()|0x10);return;} // CDRF_NOTIFYPOSTPAINT
+            if(draw.Stage!=2||draw.Hdc==IntPtr.Zero)return; // CDDS_POSTPAINT
+            int top=Items.Count==0?0:Math.Max(0,Items[Items.Count-1].Bounds.Bottom);
+            if(top>=ClientSize.Height)return;
+            using(Graphics g=Graphics.FromHdc(draw.Hdc))
+            using(Brush brush=new SolidBrush(BackColor))
+                g.FillRectangle(brush,0,top,ClientSize.Width,ClientSize.Height-top);
+        }
+
         [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
         private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
         [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
@@ -1605,6 +1633,7 @@ namespace FilmGrainStudioPreview
             }
 #endif
             base.WndProc(ref m);
+            PaintTimelineEmptyArea(ref m);
             if(m.Msg==0x0005 || m.Msg==0x007D)AttachHeader(); // size / style changes
 #if FGS_COMPACT
             // Native controls may restore scrollbars during live window movement/resize.

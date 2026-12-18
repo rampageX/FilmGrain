@@ -936,7 +936,10 @@ namespace FilmGrainStudioPreview
                 Name="COMPACT_RESOURCE_MONITOR", Font=UiFont(9f,FontStyle.Regular), Dock=DockStyle.Top, Margin=Padding.Empty };
             resourceViewport.Controls.Add(resource);
             hardware.Controls.Add(resourceViewport);
-            var monitor=BuildMainPage("MAIN_MONITOR_VIEWPORT","MAIN_MONITOR_LAYOUT",hardware,BuildLogArea(),500,500,false);
+            var monitor=BuildMainPage("MAIN_MONITOR_VIEWPORT","MAIN_MONITOR_LAYOUT",hardware,BuildRunStatusArea(),500,500,false,BuildLogArea(),
+                delegate { return resource.Height+(int)Math.Round(34.0*resource.DeviceDpi/96.0); });
+            int resourceHeight=resource.Height;
+            resource.SizeChanged+=delegate { if(resource.Height!=resourceHeight){resourceHeight=resource.Height;monitor.PerformLayout();} };
             settingsPage.Controls.Add(settings); monitorPage.Controls.Add(monitor);
             mainTabs.TabPages.Add(settingsPage); mainTabs.TabPages.Add(monitorPage);
             main.Controls.Add(mainTabs,1,0);
@@ -954,12 +957,13 @@ namespace FilmGrainStudioPreview
             return main;
         }
 
-        private Control BuildMainPage(string viewportName,string layoutName,Control left,Control right,int wideHeight,int narrowHeight,bool stackOnNarrow=true)
+        private Control BuildMainPage(string viewportName,string layoutName,Control left,Control right,int wideHeight,int narrowHeight,bool stackOnNarrow=true, Control bottom=null, Func<int> topHeight=null)
         {
             var viewport=new MainPageViewport { Name=viewportName };
             var content=new TableLayoutPanel { Name=layoutName, Dock=DockStyle.None,
-                Margin=Padding.Empty, Anchor=AnchorStyles.Top|AnchorStyles.Left, ColumnCount=2, RowCount=1 };
+                Margin=Padding.Empty, Anchor=AnchorStyles.Top|AnchorStyles.Left, ColumnCount=2, RowCount=bottom==null?1:2 };
             content.Controls.Add(left,0,0); content.Controls.Add(right,1,0);
+            if(bottom!=null){content.Controls.Add(bottom,0,1);content.SetColumnSpan(bottom,2);}
             viewport.Controls.Add(content);
             bool arranging=false; bool? narrowMode=null; int layoutDpi=0;
             viewport.Layout+=delegate {
@@ -984,10 +988,11 @@ namespace FilmGrainStudioPreview
                                 content.RowStyles.Add(new RowStyle(SizeType.Percent,100));
                             } else {
                                 content.ColumnCount=2; content.SetCellPosition(right,new TableLayoutPanelCellPosition(1,0));
-                                content.RowCount=1;
+                                content.RowCount=bottom==null?1:2;
                                 content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,51));
                                 content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,49));
-                                content.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                                if(bottom==null)content.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+                                else {content.RowStyles.Add(new RowStyle(SizeType.Absolute,px(340)));content.RowStyles.Add(new RowStyle(SizeType.Percent,100));}
                             }
                             narrowMode=narrow; layoutDpi=dpi;
                             viewport.AutoScrollPosition=Point.Empty;
@@ -997,6 +1002,10 @@ namespace FilmGrainStudioPreview
                     if(content.MinimumSize!=minimum)content.MinimumSize=minimum;
                     int width=viewport.Width-(viewport.Height<minimum.Height?SystemInformation.VerticalScrollBarWidth:0);
                     Size desired=new Size(Math.Max(minimum.Width,width),Math.Max(minimum.Height,viewport.ClientSize.Height));
+                    if(bottom!=null){
+                        int wanted=Math.Min(Math.Max(px(340),topHeight==null?px(340):topHeight()),Math.Max(px(340),desired.Height-px(160)));
+                        if(Math.Abs(content.RowStyles[0].Height-wanted)>0.5)content.RowStyles[0].Height=wanted;
+                    }
                     if(content.Size!=desired)content.Size=desired;
                 } finally { arranging=false; }
             };
@@ -1625,16 +1634,16 @@ namespace FilmGrainStudioPreview
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
             right.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
 #endif
-            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            right.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             right.Controls.Add(BuildLutGroup(), 0, 0);
             right.Controls.Add(BuildGrainGroup(), 0, 1);
             btnGpuAdvancedPreview = new ThemeButton();
             btnGpuAdvancedPreview.Text = UiText("高级预览调整…", "Advanced GPU Preview...");
             btnGpuAdvancedPreview.Dock = DockStyle.Fill;
 #if FGS_COMPACT
-            btnGpuAdvancedPreview.Margin = new Padding(11, 2, 11, 2);
+            btnGpuAdvancedPreview.Margin = new Padding(11, 2, 11, 8);
 #else
-            btnGpuAdvancedPreview.Margin = new Padding(0, 2, 0, 2);
+            btnGpuAdvancedPreview.Margin = new Padding(0, 2, 0, 8);
 #endif
             btnGpuAdvancedPreview.Click += delegate { OpenGpuAdvancedPreview(); };
             lutToolTip.SetToolTip(btnGpuAdvancedPreview, UiText("实验性 GPU 源帧实时预览，不渲染插帧生成帧；查看 EchoFG 实际效果请用预览编码。独立窗口，应用后才更新参数。", "Experimental GPU source-frame preview; does not render interpolated frames. Use preview encoding to inspect actual EchoFG output. Changes apply only after confirmation."));
@@ -2550,28 +2559,34 @@ namespace FilmGrainStudioPreview
             return box;
         }
 
-        private Control BuildLogArea()
+        private Control BuildRunStatusArea()
         {
-            GroupBox box = new ThemeGroupBox();
-            box.Text = lang.T("log.group");
-            box.Dock = DockStyle.Fill;
-            box.Margin = new Padding(10, 2, 10, 4);
-
-            box.Text=UiText("运行状态与任务日志","Run status and task log");
-            box.Margin=new Padding(3);
-            var layout=new TableLayoutPanel { Dock=DockStyle.Fill, RowCount=5, ColumnCount=1 };
+            var box=new ThemeGroupBox { Text=UiText("运行状态","Run status"), Dock=DockStyle.Fill, Margin=new Padding(3) };
+            var layout=new TableLayoutPanel { Dock=DockStyle.Fill, RowCount=2, ColumnCount=1 };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,184));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent,42));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,26));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,62));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent,58));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             box.Controls.Add(layout);
-            var toolbar=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=2, RowCount=2, Margin=Padding.Empty };
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent,50));
-            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+            encodingMonitor=new EncodingMonitorPanel(lang.Code=="zh" || lang.Code.StartsWith("zh",StringComparison.OrdinalIgnoreCase));
+            encodingMonitor.Dock=DockStyle.Fill;
+            layout.Controls.Add(encodingMonitor,0,0);
+            layout.Controls.Add(encodingMonitor.BitrateChart,0,1);
+            UpdateQueueElapsedLabel();
+            return box;
+        }
+
+        private Control BuildLogArea()
+        {
+            var box=new ThemeGroupBox { Name="MAIN_TIMELINE_GROUP", Text=lang.T("log.group"), Dock=DockStyle.Fill, Margin=new Padding(3) };
+            var layout=new TableLayoutPanel { Dock=DockStyle.Fill, RowCount=3, ColumnCount=1 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,26));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            box.Controls.Add(layout);
+            var toolbar=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=4, RowCount=1, Margin=Padding.Empty };
+            for(int i=0;i<4;i++)toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             lblRunStage = new ThemeLabel(); lblRunStage.Text = lang.T("log.waiting"); lblRunStage.Dock = DockStyle.Fill; lblRunStage.TextAlign = ContentAlignment.MiddleLeft; lblRunStage.AutoEllipsis = true;
             lblRunMetric = new ThemeLabel(); lblRunMetric.Text = "FPS: —   Speed: —"; lblRunMetric.AutoSize = true; lblRunMetric.MinimumSize = new Size(360, 0); lblRunMetric.Anchor = AnchorStyles.Left; lblRunMetric.TextAlign = ContentAlignment.MiddleLeft; lblRunMetric.ForeColor = ColorMuted; lblRunMetric.AutoEllipsis = false;
             Button copy = new ThemeButton(); copy.Text = lang.T("button.copy_log"); copy.Size = new Size(78, 24); copy.Anchor = AnchorStyles.Right;
@@ -2595,11 +2610,11 @@ namespace FilmGrainStudioPreview
             logFolderMenu.Items.Add(clearLogFolder);
             openFolder.ContextMenuStrip = logFolderMenu;
             lutToolTip.SetToolTip(openFolder, UiText("右键：清空日志目录。", "Right-click: clear the log folder."));
-            toolbar.Controls.Add(openLog,0,1); toolbar.Controls.Add(openFolder,1,1);
-            layout.Controls.Add(lblRunStage,0,2);
-            layout.Controls.Add(toolbar,0,3);
+            toolbar.Controls.Add(openLog,2,0); toolbar.Controls.Add(openFolder,3,0);
+            layout.Controls.Add(lblRunStage,0,0);
+            layout.Controls.Add(toolbar,0,1);
 
-            log = new ThemeListView { Dock=DockStyle.Fill, View=View.Details, HeaderStyle=ColumnHeaderStyle.None,
+            log = new ThemeListView { Dock=DockStyle.Fill, View=View.Details, HeaderStyle=ColumnHeaderStyle.None, SuppressEmptyColumnLines=true,
 #if FGS_COMPACT
                 FullRowSelect=true, MultiSelect=false, HideSelection=false, BorderStyle=BorderStyle.None,
                 BackColor=SystemColors.Control, ForeColor=SystemColors.ControlText,
@@ -2619,12 +2634,7 @@ namespace FilmGrainStudioPreview
             AppendLog("[Full log] " + fullLog.FilePath + Environment.NewLine);
             AddTimelineRow(UiText("等待任务 · 完整日志可通过上方按钮查看","Waiting for task · Full log is available above"),ColorMuted);
             CheckTimelineLogError();
-            encodingMonitor = new EncodingMonitorPanel(lang.Code == "zh" || lang.Code.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
-            encodingMonitor.Dock = DockStyle.Fill;
-            layout.Controls.Add(log,0,4);
-            layout.Controls.Add(encodingMonitor,0,0);
-            layout.Controls.Add(encodingMonitor.BitrateChart,0,1);
-            UpdateQueueElapsedLabel();
+            layout.Controls.Add(log,0,2);
             return box;
         }
 
