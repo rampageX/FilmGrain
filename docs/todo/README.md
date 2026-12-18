@@ -23,6 +23,8 @@
 - [ ] **11. OpenSVPFlow 完整便携化（暂停）**：v5.2.18 曾实现，v5.2.20 已撤回至原虚拟环境机制；不作为当前缺陷或再次集成任务。只有用户重新提出必要性、分发/许可/维护成本可接受时再评估，保持现有运行、更新及重建机制。
 - [ ] **12. RIFE 其他 GPU 架构/DirectML 与长片边界**：SM75/SM89、CFR/VFR、HDR、已支持模型的代表性路线已验收；其他架构、DirectML、非一一对应包/显示时钟等新边界，仅按实际用户需求和真实缺陷验证，不做无目标的全模型×全格式矩阵，不强行准入不支持的硬件。[VFR 验收](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md) · [运行库](../../dotnet/RifeWorker/RIFE_DISTRIBUTION.md)
 
+- [ ] **13. 动态 HDR 元数据与插帧（延期研究）**：参考 [FrankyRenderer v1.2.7](https://github.com/mryx007/FrankyRenderer/commit/8e8534f9ccab857809330bddf302951d58c20fb0)，独立提取 RPU／HDR10+，按真实显示 PTS 关联插帧输出，在场景切换/VFR 样本验证前帧持有策略。优先 HEVC HDR10+／DV P8.1，再评估 AV1；P7 转 P8.1 不保留增强层，P5 不按普通 HDR10 处理。验证调色/缩放后的元数据适用性、SDR 清理、码流/封装及音画同步；复用现有静态 HDR 与时间轴机制，独立实现（不移植 GPL 代码），不改已验收插帧算法。仅按实际需求启动。
+
 ## 已结项 / 不重复开发
 
 - GPU Zero-Copy II（v5.5.3）：RTX 4080 两轮普通编码 A/B，第二轮 5 组通过、1 组安全保留原图；HDR→SDR＋Resize 融合、HEVC/AV1 直通及 MKV 时基保持已验收。证据见 [编码参考](../FGS_Encoding.md#普通编码-gpu-zero-copy-ii) 与 [CI 50289104889](https://github.com/rampageX/FilmGrain/actions/runs/50289104889)。
