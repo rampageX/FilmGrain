@@ -201,8 +201,21 @@ internal static class UIStartupSmoke {
   IntPtr fileHandle=files.Handle;
   type.GetMethod("BeginTimelinePreparation",flags).Invoke(form,new object[]{1});
   Application.DoEvents();
+  if(tabs.SelectedIndex!=0||log.Visible||!border.Visible)
+   throw new Exception("Preparation switched to the monitor before launch validation");
+  var task=Activator.CreateInstance(type.Assembly.GetType("FilmGrainStudioPreview.BridgeTaskRequest",true),true);
+  var index=task.GetType().GetProperty("QueueIndex");
+  var select=type.GetMethod("SelectRunMonitorForStartedTask",flags);
+  index.SetValue(task,1,null);
+  select.Invoke(form,new object[]{task,false});Application.DoEvents();
+  if(tabs.SelectedIndex!=0)throw new Exception("Declined or failed launch changed tabs");
+  select.Invoke(form,new object[]{task,true});Application.DoEvents();
   if(tabs.SelectedIndex!=1||!log.Visible||!resource.Visible||border.Visible)
-   throw new Exception("Task preparation did not select monitor page");
+   throw new Exception("First accepted running task did not select monitor page");
+  tabs.SelectedIndex=0;Application.DoEvents();
+  index.SetValue(task,2,null);select.Invoke(form,new object[]{task,true});Application.DoEvents();
+  if(tabs.SelectedIndex!=0)throw new Exception("Subsequent queue item overrode user tab selection");
+  tabs.SelectedIndex=1;Application.DoEvents();
   var monitorLayout=(TableLayoutPanel)form.Controls.Find("MAIN_MONITOR_LAYOUT",true).Single();
   var timelineGroup=form.Controls.Find("MAIN_TIMELINE_GROUP",true).Single();
   if(monitorLayout.GetColumnSpan(timelineGroup)!=2||monitorLayout.GetRow(timelineGroup)!=1||
@@ -220,12 +233,32 @@ internal static class UIStartupSmoke {
     throw new Exception("Tab switch changed shared geometry, controls or timeline history");
   }
   Capture(form,"MAIN_monitor");tabs.SelectedIndex=0;Application.DoEvents();Capture(form,"MAIN_settings");
-  lines.Add("PASS main tabs: automatic task preparation switch, eight round trips, fixed shared queue/footer, full-width lower timeline and HWNDs retained");
+  lines.Add("PASS main tabs: preparation and declined launch stay put, first running item switches, later queue items respect user selection, eight round trips, fixed shared queue/footer, full-width lower timeline and HWNDs retained");
  }
  private static void CheckTimelineEmptyArea(Form form,Type type,BindingFlags flags,List<string> lines){
   var log=(ListView)type.GetField("log",flags).GetValue(form);
   if(!(bool)log.GetType().GetField("SuppressEmptyColumnLines",flags).GetValue(log))
    throw new Exception("Timeline empty-column paint policy missing");
+  // Exercise native list painting during unbatched mutations. Insertion/removal
+  // can synchronously notify custom draw before the managed item map is settled.
+  Exception paintError=null;
+  System.Threading.ThreadExceptionEventHandler watch=delegate(object sender,System.Threading.ThreadExceptionEventArgs e){paintError=e.Exception;};
+  Application.ThreadException+=watch;
+  try{
+   type.GetMethod("ClearTimelineRows",flags).Invoke(form,null);
+   for(int pass=0;pass<24;pass++){
+    for(int i=0;i<12;i++){
+     var row=new ListViewItem(new[]{"00:00:00","Timeline mutation "+pass+"/"+i});
+     log.Items.Add(row);row.EnsureVisible();log.Refresh();
+    }
+    log.Items.RemoveAt(log.Items.Count-1);log.Refresh();log.Items.Clear();log.Refresh();Application.DoEvents();
+    if(paintError!=null)throw new Exception("Unhandled timeline paint during native item mutation",paintError);
+   }
+   log.Items.Add(new ListViewItem(new[]{"00:00:00","Timeline empty area fixture"}));
+   log.Refresh();Application.DoEvents();
+   if(paintError!=null)throw new Exception("Unhandled timeline paint after clearing",paintError);
+  }finally{Application.ThreadException-=watch;}
+  lines.Add("PASS dark timeline repeated insert, scroll, remove and clear with synchronous repaint");
   if(log.Items.Count==0)throw new Exception("Missing timeline fixture row");
   log.Items[0].EnsureVisible();log.Refresh();Application.DoEvents();
   int top=Math.Max(0,log.Items[log.Items.Count-1].Bounds.Bottom)+3;

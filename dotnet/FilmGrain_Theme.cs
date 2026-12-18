@@ -1570,19 +1570,40 @@ namespace FilmGrainStudioPreview
         // the same native custom-draw pass, without a second WM_PAINT/GetDC.
         private void PaintTimelineEmptyArea(ref Message m)
         {
-            if(!SuppressEmptyColumnLines||!dark||m.Msg!=0x204e||m.LParam==IntPtr.Zero||IsDisposed||Disposing)return;
+            if(!SuppressEmptyColumnLines||!dark||m.Msg!=0x204e||m.LParam==IntPtr.Zero||IsDisposed||Disposing||!IsHandleCreated)return;
             var header=(TimelineNotifyHeader)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam,typeof(TimelineNotifyHeader));
-            if(header.Code!=-12||header.Window!=Handle)return; // NM_CUSTOMDRAW
+            if(header.Code!=-12||header.Window!=m.HWnd)return; // NM_CUSTOMDRAW
             var draw=(TimelineCustomDraw)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam,typeof(TimelineCustomDraw));
             if(draw.Stage==1){m.Result=new IntPtr(m.Result.ToInt64()|0x10);return;} // CDRF_NOTIFYPOSTPAINT
             if(draw.Stage!=2||draw.Hdc==IntPtr.Zero)return; // CDDS_POSTPAINT
-            int top=Items.Count==0?0:Math.Max(0,Items[Items.Count-1].Bounds.Bottom);
-            if(top>=ClientSize.Height)return;
-            using(Graphics g=Graphics.FromHdc(draw.Hdc))
-            using(Brush brush=new SolidBrush(BackColor))
-                g.FillRectangle(brush,0,top,ClientSize.Width,ClientSize.Height-top);
+
+            // A native paint may re-enter while ListView.Items is being inserted,
+            // removed or cleared. Its managed item mapping is not yet stable.
+            // Query the same native list for its actual row count and geometry.
+            NativeRect client;
+            if(!GetClientRect(header.Window,out client))return;
+            int count=SendMessage(header.Window,0x1004,IntPtr.Zero,IntPtr.Zero).ToInt32(); // LVM_GETITEMCOUNT
+            if(count<0)return;
+            if(count>0){
+                NativeRect last=new NativeRect(); // LVIR_BOUNDS = 0 in Left
+                if(SendRect(header.Window,0x100E,new IntPtr(count-1),ref last)==IntPtr.Zero)return; // LVM_GETITEMRECT
+                if(last.Bottom<=last.Top)return;
+                client.Top=Math.Max(client.Top,last.Bottom);
+            }
+            if(client.Bottom<=client.Top||client.Right<=client.Left)return;
+            Color color=BackColor;
+            IntPtr brush=CreateTimelineBrush((uint)(color.R|(color.G<<8)|(color.B<<16)));
+            if(brush==IntPtr.Zero)return;
+            try{FillTimelineRect(draw.Hdc,ref client,brush);}
+            finally{DeleteTimelineBrush(brush);}
         }
 
+        [System.Runtime.InteropServices.DllImport("gdi32.dll",EntryPoint="CreateSolidBrush")]
+        private static extern IntPtr CreateTimelineBrush(uint color);
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="FillRect")]
+        private static extern int FillTimelineRect(IntPtr hdc,ref NativeRect rect,IntPtr brush);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll",EntryPoint="DeleteObject")]
+        private static extern bool DeleteTimelineBrush(IntPtr brush);
         [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
         private static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
         [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]

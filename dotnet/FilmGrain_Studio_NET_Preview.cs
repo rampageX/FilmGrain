@@ -4585,6 +4585,7 @@ namespace FilmGrainStudioPreview
                     if (e.State == BridgeTaskState.Running)
                     {
                         BridgeTaskRequest task = e.Task;
+                        SelectRunMonitorForStartedTask(task,bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive);
                         outputPreviewTask=task;
                         if(task!=null && task.QueueIndex<=1 && (task.ExecutionRequest == null || !task.ExecutionRequest.SkipPreviewSpool) && outputPreviewWindow==null && config.GetBool("OUTPUT_PREVIEW_AUTO_OPEN"))ShowOutputPreview();
                         bool noReencode = task != null && task.NoReencode;
@@ -4876,9 +4877,14 @@ namespace FilmGrainStudioPreview
             if(log!=null)log.Items.Clear();
             timelineStageRow=timelineProgressRow=null;timelineUpdatedAt=0;
         }
+        // Only the first accepted running item switches pages; preparation or a
+        // declined launch leaves the selected tab alone, as do later queue items.
+        private void SelectRunMonitorForStartedTask(BridgeTaskRequest task,bool active)
+        {
+            if(active&&task!=null&&task.QueueIndex<=1&&mainTabs!=null)mainTabs.SelectedIndex=1;
+        }
         private void BeginTimelinePreparation(int count)
         {
-            if(mainTabs!=null)mainTabs.SelectedIndex=1;
             ClearTimelineRows();timelineStageTitle=timelineStageKey=timelineMetricText=timelinePercentText="";
             AddTimelineRow(UiText("准备任务 · 文件数：","Preparing task · Files: ")+count.ToString(CultureInfo.InvariantCulture),TimelineActive);
         }
