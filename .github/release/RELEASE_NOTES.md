@@ -1,6 +1,6 @@
-# Film Grain Studio v5.5.2
+# Film Grain Studio v5.5.3
 
-- 支持受验证的普通 SDR 单输入 MP4 编码图中原样复制单个 PNG/MJPEG 内嵌封面：X264、H.264/HEVC NVENC 非隔行直接图及 AV1 NVENC 已支持的直接封装图。主视频编码参数、音轨、章节及原有时间轴策略不变。
-- 直接 FFmpeg 阶段识别指定 H.264/HEVC NAL 损伤诊断；成功退出仍明确显示完成警告、保留成品，非零退出及原有失败清理/保留策略不变。不进行 NAL 码流修复。
-- RTX 4080 封面 A/B 44 次编码通过，16/16 封面包哈希原样保留，22/22 主视频压缩包哈希及时间戳一致；六个 NAL 实机警告用例通过。Classic/Compact Windows CI 50035178331 全绿。
-- PTS/DTS 单调保护、NVDEC 缓冲、AV1 IVF 时钟、其他特殊数据轨及无损 remux 暂不修改，详见专项 TODO。
+- GPU Zero-Copy II：普通同位深 NVDEC → NVENC 硬解硬编直通；兼容 HDR→SDR 图使用 Vulkan/CUDA 互操作，并融合等位深 Vulkan 滤镜之间的主机往返。GPU 路径按实际源、滤镜和硬编能力探测，保留原信号、编码设置及已验收独立路线。
+- 切换 Special FFmpeg 时保留原 MKV 1 ms 时基；未证明像素等价的 8-bit 位深转换及不满足准入的图保留原硬件编码路线，不自动转软编。
+- RTX 4080 实机 A/B：第一轮 9/9、第二轮 6/6 编码成功；第二轮 5 组启用优化、1 组保持原路线，帧数、PTS、色彩及音轨信息一致，每组前 12 帧编码前像素哈希一致。4K HDR→SDR＋Resize、AV1、HEVC 的第二轮编码阶段吞吐分别约 +142%、+25%、+16%；短样本准入开销及 HLG 波动不计入收益承诺。
+- Classic/Compact Windows CI 50289104889 全绿；沿用已验收的 RIFE/EchoFG 与现有依赖，不增加用户配置项。

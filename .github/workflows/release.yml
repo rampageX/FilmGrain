@@ -198,6 +198,19 @@ jobs:
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe')
 
+      - name: Verify packaged GPU Zero-Copy II contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $exe = Join-Path $runtimeAudit $name
+            foreach ($test in @('Test_G06c_HdrGpuDirect.ps1','Test_ZeroCopyII.ps1')) {
+              & (Join-Path 'dotnet\BuildTools' $test) -Exe $exe
+              if (-not $?) { throw "GPU transport contract failed: $test / $name" }
+            }
+          }
+
       - name: Verify packaged Grain Workshop runtime
         shell: powershell
         run: |
@@ -542,6 +555,9 @@ jobs:
           } elseif ($version -eq '5.5.2') {
             $ref = 'heads/test/media-compatibility'
             $expected = '7591ff671d67ad7dc1f9e5e3a900fe7a6ec7d179'
+          } elseif ($version -eq '5.5.3') {
+            $ref = 'heads/test/gpu-zero-copy-ii'
+            $expected = '520303c4b6e47f983a168ab286afc265d3939159'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

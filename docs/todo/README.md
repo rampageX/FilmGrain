@@ -1,14 +1,6 @@
 # FGS TODO
 
-> 基线：v5.5.2 / `ff7a2fbe3a06621e6cf1ab6d09f7907959649ece`（2026-12-18 整理）。本文件是唯一当前待办入口；按正确性、实际使用收益、风险及重启成本排序。P1 优先处理；P2 有价值、择期；P3 延期研究／按需重启。当前没有已确认的 P0 发布阻断缺陷。排序不代表授权开工。
-
-## 当前专项 · GPU Zero-Copy II（已授权，测试分支）
-
-- [ ] **P1 普通 NVDEC → NVENC**：复用实际硬解探测，同位深 CUDA 输入/输出，保留时钟、信号、编码参数；HDR GPU 转换的 CUDA → Vulkan 前端。普通 8-bit → Main10/H.264 GPU 转换仅允许当前 FFmpeg/CUDA 工具的 TV/PC 逐平面码值与相位哈希等价验证通过后启用；否则保留原图。
-- [ ] **P2 GPU 滤镜融合（HDR → SDR 优先）**：真实图中的同位深 4:2:0 Vulkan 下载/重新上传边界；扩展 P010 Vulkan → CUDA Main10 编码尾端至未覆盖的普通图。保留 CPU 专有滤镜与现有交付路线，实际源/工具/编码器探测不通过保留原图，正式编码失败不软编重试。
-- 验收：双入口 Windows CI；真实普通编码 A/B，记录传输图、色彩/位深、PTS、速度；GPU 实机前不宣称吞吐收益。未证明的位深/平面变更继续保留原图。
-
-- 第一轮 RTX 4080 实测（候选 `b899ee648937e`）：9/9 编码完成、前 12 帧编码前哈希逐组相同；4 组完整通过。PQ/HLG HEVC 的 MKV 时基差异来自 Special FFmpeg 自动时基（1 ms → 10 µs，PTS 最大差 0.33 ms）；Resize 未准入，8-bit 深度转换未证明等价。二轮验证保留旧 MKV 时基、真实正帧数探测与 H.264 8-bit 恒等证明；未证明的 HEVC 8→10 保留原路线。待实机复验，不声明 Release 已验收。
+> 基线：v5.5.3（2026-12-18 更新）。本文件是唯一当前待办入口；按正确性、实际使用收益、风险及重启成本排序。P1 优先处理；P2 有价值、择期；P3 延期研究／按需重启。当前没有已确认的 P0 发布阻断缺陷。排序不代表授权开工。
 
 ## P1 · 媒体正确性与兼容性
 
@@ -27,11 +19,13 @@
 
 - [ ] **8. 颗粒工坊精确还原与性能**：创意提取/导入、Full/Loop/Model、临时表和预览已交付，不再重做 GW01–04。SVT RA 动态表参考帧时序偏差、精确还原、空间裁剪/缩放/黑边、时间轴/插帧、HDR 或其他扩展，仅在明确需求和完整信号/时钟证明下研究。当前普通表不承诺逐帧还原；大表或长片有真实瓶颈才做剖析/缓存，动态容器直读快路径按同原则；无需把已替换的 FFMS2 路线重新开发。[工坊证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Grain_Workshop_Project.md) · [GW04-B 性能](../../tests/grain_workshop/GW04B_PERFORMANCE.md)
 - [ ] **9. EchoFG 帧对缓存**：用户已明确延期（高倍率使用少）。MPCVR-Plus 3.5 的 MIT 合成中间缓存仅在同帧对多个生成帧有价值；独立适配现有 Fixed5/双向/PTS 路线，验证缓存失效、字节等价、时序、场景与实测吞吐。只在实际高倍率收益明显时采用；不导入 GPL FrameMaker、不引入 OccFG、不给 RIFE 自动回退。[证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_Pair_Cache_TODO.md)
-- [ ] **10. 4K GPU 深度优化**：G00/G01 全路线/统一基准未全量完成，但不补形式矩阵。仅在测得瓶颈时研究剩余主机往返、G04/G06 旧硬件/色彩/SAR 准入、HDR 高位深 Digital Grain 与 FGSIM（保持 luma delta）、像素格式/色度转换；G03b NV12→P010 等上游可证明逐平面等价转换，禁止为此专改 FFmpeg 或降低质量。G07 只评估尚存 NVEncC/SVP 等跨进程 CPU 帧边界，已有 RIFE GPU IPC 不重复；须有端点/同步与吞吐证据。G08 自动缓冲保持不变，仅 NVENC 被证明是瓶颈时研究 API 级背压计时。[证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_4K_GPU_Deep_Dig_TODO.md)
+- [ ] **10. 4K GPU 深度优化**：G00/G01 全路线/统一基准未全量完成，但不补形式矩阵。仅在测得瓶颈时研究剩余主机往返、G04/G06 旧硬件/色彩/SAR 准入、HDR 高位深 Digital Grain 与 FGSIM（保持 luma delta）、像素格式/色度转换；GPU Zero-Copy II 已验收的普通直通和 HDR 滤镜融合不重复开发；8-bit→Main10 / H.264 8→10→8 恒等转换尚未在真实设备证明像素等价，继续保留原图。G03b NV12→P010 等仅在上游可证明逐平面等价、确有收益时研究；禁止为此专改 FFmpeg 或降低质量。G07 只评估尚存 NVEncC/SVP 等跨进程 CPU 帧边界，已有 RIFE GPU IPC 不重复；须有端点/同步与吞吐证据。G08 自动缓冲保持不变，仅 NVENC 被证明是瓶颈时研究 API 级背压计时。[证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_4K_GPU_Deep_Dig_TODO.md)
 - [ ] **11. OpenSVPFlow 完整便携化（暂停）**：v5.2.18 曾实现，v5.2.20 已撤回至原虚拟环境机制；不作为当前缺陷或再次集成任务。只有用户重新提出必要性、分发/许可/维护成本可接受时再评估，保持现有运行、更新及重建机制。
 - [ ] **12. RIFE 其他 GPU 架构/DirectML 与长片边界**：SM75/SM89、CFR/VFR、HDR、已支持模型的代表性路线已验收；其他架构、DirectML、非一一对应包/显示时钟等新边界，仅按实际用户需求和真实缺陷验证，不做无目标的全模型×全格式矩阵，不强行准入不支持的硬件。[VFR 验收](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md) · [运行库](../../dotnet/RifeWorker/RIFE_DISTRIBUTION.md)
 
 ## 已结项 / 不重复开发
+
+- GPU Zero-Copy II（v5.5.3）：RTX 4080 两轮普通编码 A/B，第二轮 5 组通过、1 组安全保留原图；HDR→SDR＋Resize 融合、HEVC/AV1 直通及 MKV 时基保持已验收。证据见 [编码参考](../FGS_Encoding.md#普通编码-gpu-zero-copy-ii) 与 [CI 50289104889](https://github.com/rampageX/FilmGrain/actions/runs/50289104889)。
 
 - Route Liberation 与 Deep Dig 已验收范围（LUT、HDR→SDR、FRUC Vulkan、GPU Digital Grain、AV1 Plate/边框与混合预览等）；旧 FFmpeg 9.1 HDR 边框互操作及 FGB-02 Full Range 全面限制不再作为当前阻断。
 - 颗粒工坊创意模式（v5.2.12 起）、EchoFG Fixed5/完整双向（v5.2.15）、RIFE Direct/Filtered 与实时进度（v5.3.x）、SM75/九模型（v5.4.0）、EchoFG/RIFE 真实 PTS VFR（v5.5.0）、AV1 NVENC 高级参数（v5.5.1）、单封面与 NAL 告警受验证范围（v5.5.2）。

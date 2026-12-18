@@ -271,3 +271,9 @@ AV1 无重编码替换兼容旧版与当前名称，只更新颗粒部分，并�
 ## 媒体兼容性（v5.5.2）
 
 普通 SDR X264 单输入、单遍 MP4 的受验证图、H.264/HEVC NVENC 非隔行普通直接图，以及 AV1 NVENC 已支持的直接封装图中，主视频在前且仅有一个 PNG/MJPEG attached_pic 时，以独立流复制封面，不改变主视频编码设置或已有音频、章节映射。其他图、NVENC 隔行、AV1 IVF、封面在主视频前、多封面及特殊资源轨仍沿用原实现。直接 FFmpeg 阶段的指定 H.264/HEVC NAL 损伤诊断在成功退出时显示完成警告，保留现有输出，不改变失败清理、严格模式、日志或音画时间轴。警告不表示码流已被修复，也不保证所有损伤均可检出。详见 [专项验收](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Media_Compatibility_TODO.md)与[当前待办](todo/README.md)。
+
+## 普通编码 GPU Zero-Copy II
+
+v5.5.3 在实际普通编码图中按源格式、GPU 编解码与滤镜互操作能力自动准入。逐行 4:2:0 同位深 NVDEC CUDA→NVENC、符合原 P010 前置/尾端条件的 HDR→SDR 图，以及同位深 Vulkan 下载/上传融合，可减少主机内存传输。保持原编码器、码率/质量、音轨、时序和信号设置。预检未通过时保留原硬编图；真实硬编码失败不自动转软编。独立插帧、颗粒、复杂图或存在新像素转换的路线不强行改写。仅在确需 Vulkan/CUDA 互操作时使用已配置的 Special FFmpeg；若原 Stable MKV 采用固定 1 ms 时基而 Special 提供可配置时基，保持 1 ms。日志 `[GPU Zero-Copy II] active` 标明源、编码尾端与融合边界；未证明 8-bit 深度转换像素等价时保留原图。
+
+RTX 4080 两轮实机（验收源码 `520303c4b6e47f983a168ab286afc265d3939159`；[Windows CI](https://github.com/rampageX/FilmGrain/actions/runs/50289104889)）：第二轮 HEVC SDR10、HEVC PQ/HLG HDR→SDR、AV1 PQ HDR→SDR、HEVC PQ HDR→SDR＋Resize 全部通过，H.264 SDR8 安全回退；6/6 完成，帧数、时间戳、音轨信息、色彩标签、前 12 帧编码前像素哈希逐组一致。第一轮 AV1 SDR10、CPU 解码→Vulkan→CUDA AV1 亦通过。第二轮实际编码阶段 4K HDR→SDR＋Resize 56.34→136.36 FPS、AV1 HDR→SDR 55.30→68.97 FPS、HEVC HDR→SDR 67.42→78.43 FPS；短样本前置准入开销及 HLG 波动不代表长片收益。最终平面格式 Resize 输出仍保留原主机下载/编码尾端，不宣称全流程零拷贝。
