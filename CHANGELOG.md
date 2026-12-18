@@ -231,7 +231,7 @@
 - GUI 与 CLI 共用 Plate 生产核心；高级 GPU 预览支持已验收的 SDR LUT + Plate 与 PQ LUT + Plate + Expand 交互，沿用静帧渲染、Seek 及强度应用机制。
 - 六条编码路线实机及画面验收通过；F6V2 UI 由用户确认正常，测试器会话日志文件共享异常独立保留，原始日志证明 Seek 和 Apply 成功。PC 边框、插帧及 HDR→SDR Plate 组合暂未开放。
 
-详细证据见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
 
 ## v5.1.25 — AV1 GPU 路线与 HDR LUT 预览（2026-12-04）
 
@@ -241,7 +241,7 @@
 - HDR Preserve LUT 四档对照使用正式 Normalized LUT 后转 SDR 显示；独立 HDR LUT 高级 GPU 单帧交互预览将 canonical CUBE 绑定至源帧 Normalized LUT，保留 D3D11 显示、强度调整与 Seek。
 - Q7M4、K8V3、P4N8 编码及 V5N8 四档对照实机通过；T9H4 高级预览由用户确认主体功能通过，测试器判定异常单独记录。AV1 NVENC Grain Plate 仍为独立待开发功能。
 
-详细证据见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
 
 ## v5.1.24 — AV1 HDR 保留 GPU LUT 与图库兼容性（2026-12-03）
 
@@ -250,7 +250,7 @@
 - AV1 NVENC 新增单独的 PQ HDR10／HLG Preserve GPU Normalized LUT 路线，适用于已准入的 TV 范围 HEVC Main10 片源。保留 BT.2020 与原 HDR 传输标签，PQ 输出继续写入并验证源片已有的 MDCV 和 CLLI。
 - 四档 GPU Normalized LUT 对照、75% 回填、SDR Color Grade 与 75% 基础 LUT 合成均完成实机验收。PQ／HLG 与 CPU LUT 对照时，95% 采样点偏差不超过 1 个 10-bit 码值，最大 3 码。
 
-详细证据见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
 
 ## v5.1.23 — AV1 GPU Normalized LUT 混合路线（2026-12-03）
 
@@ -259,14 +259,14 @@
 - 主界面 AV1 GPU LUT 直通提示与生产准入共享边框校验；高级 GPU 预览开放相应 SDR 外扩、HDR→SDR LUT 和 AI Overlay 组合，仍使用既有静帧及 Seek 渲染器。
 - R28 RTX 4080 编码及画面 10/10 PASS，代表性高级预览及用户画面确认 3/3 PASS。帧数、PTS、色彩、几何、音轨及 AV1 grain headers 通过；MP4 Opus 采用既有 SMART 转 AAC 策略。LUT 图库兼容性过滤、四档 LUT 单独视觉验收及其他未开放 AV1 组合留待后续。
 
-详细证据见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
 
 ## v5.1.22 — HDR 转 SDR AI 混合 GPU 直通（2026-12-03）
 
 - HEVC NVENC 的 HDR→SDR＋NVEncC AI 支持 GPU Normalized LUT、Grain Plate 及 Expand Canvas 混合路线。沿用 HDR→SDR 工作文件与 8-bit AI NUT，按 BT.709 TV 解释画面；LUT、Plate 和外扩合成完成后通过 Vulkan→CUDA 送入 HEVC Main10，无额外整帧回读或中间视频。
 - 修复该混合外扩路线中普通时间轴与 HDR 管道重复绑定的问题；保留原片音轨、AI 画面时钟、动态边框独立纹理时钟和 PTS 保护。
 - R25–R27 RTX 4080 实机及画面验收通过：PQ 59.94→119.88 fps，3597/3597 帧，AI 图片时钟最大相对 PTS 误差 0.5 ms，原 AAC 1292/1292 包一致；R27 动态外扩 1920×1080→2196×1460。PQ/HLG 静态与动态外扩生产图契约通过。
-- 高级 GPU 预览开放相应混合组合，首次显示、5 次 seek、色彩、颗粒和外扩画面经实机与用户确认通过；仍沿用原有静帧交互渲染器。详细证据见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+- 高级 GPU 预览开放相应混合组合，首次显示、5 次 seek、色彩、颗粒和外扩画面经实机与用户确认通过；仍沿用原有静帧交互渲染器。详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
 
 ## v5.1.21 — NVEncC AI 的 SDR LUT 色彩修正（2026-12-03）
 
@@ -306,13 +306,13 @@
 
 - HEVC NVENC 保留 TV PQ/HLG HDR 时，支持高位深 OpenSVPFlow 插帧、扫描 Grain Plate 和 GPU Expand Canvas 外扩边框组合。PQ、HLG 均通过实际编码、画面、时间轴和音轨校验。
 - HEVC NVENC BT.709 TV SDR 支持 NVEncC AI 插帧、扫描 Grain Plate 和 GPU Expand Canvas 组合。动态边框及缺失部分色彩标记的静态边框均通过实际编码、画面、时间轴与音轨校验；缺失的 SDR 色彩标记按 BT.709 解释。
-- 此次组合要求纯扫描颗粒，未混合缩放、裁剪、调色、LUT、预处理和烧录字幕。其他未验收路线保持原有行为。详细验收记录见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+- 此次组合要求纯扫描颗粒，未混合缩放、裁剪、调色、LUT、预处理和烧录字幕。其他未验收路线保持原有行为。详细验收记录见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
 
 ## v5.1.15 — AV1 GPU 胶片边框与时间轴修复（2026-12-02）
 
 - AV1 NVENC 胶片边框正式集成：已验收逐行 SDR/PQ/HLG 的 Overlay 与 Expand Canvas 路线，覆盖 AV1 metadata grain、Digital Grain、FGSIM、HDR Preserve／HDR→SDR，以及 MKV／MP4。首轮 13/13 生产路线及人工画面验收通过；metadata grain 作用于完整解码画面（包括边框），像素颗粒在边框前完成。
 - AV1 S4 GPU 边框：符合条件的 P010 路线采用 Vulkan/libplacebo → CUDA → AV1 NVENC，不下载整帧到 CPU。S4 GPU 8/8 自动及视觉验收通过。复用 R17d source-PTS texture clock 修复 PQ 59.94 Overlay Off 的 EOF 多一帧，最终 481/481 帧、最大相对 PTS 误差 1 ms，AAC COPY 通过。
-- PC HDR、BT.601、隔行／temporal、AV1 Copy／SVT 等未验收组合仍保留原限制。Windows CI：[46882913690](https://github.com/rampageX/FilmGrain/actions/runs/46882913690)、[46885030440](https://github.com/rampageX/FilmGrain/actions/runs/46885030440)。详细边界与证据见 [Route Liberation TODO](docs/todo/FGS_Route_Liberation_TODO.md)。
+- PC HDR、BT.601、隔行／temporal、AV1 Copy／SVT 等未验收组合仍保留原限制。Windows CI：[46882913690](https://github.com/rampageX/FilmGrain/actions/runs/46882913690)、[46885030440](https://github.com/rampageX/FilmGrain/actions/runs/46885030440)。详细边界与证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
 
 ## v5.1.14 — Classic Overlay、时间序列 Plate 与 S4 硬解（2026-12-02）
 

@@ -29,7 +29,7 @@ grav1synth routes remain unchanged.
 
 - Exact T8K6 worker set: artifact 16709960121, CI 49193827062; lock records all five hashes. K8N4 managed worker was rebuilt once, GPU bridge alone was rebuilt for executable file identity validation. Other three native binaries remain the exact initial accepted set.
 - New GPU bridge CI job 151334988075 package log 2026-12-14T01:47:17.6073987Z confirms GCC/CRT/headers/winpthreads versions match the audited native toolchain below; same license texts and source references apply.
-- T600 SM75 representative 1080p SDR/HDR, 4K Lite and Filtered LUT execution accepted. AV1 NVDEC/NVENC unavailable on SM75, no fallback. Long-film and exhaustive model/format matrix not claimed; arbitrary VFR deferred. K6R9 UI accepted.
+- T600 SM75 representative 1080p SDR/HDR, 4K Lite and Filtered LUT execution accepted. AV1 NVDEC/NVENC unavailable on SM75, no fallback. Long-film and exhaustive model/format matrix not claimed; K6R9 UI accepted. Arbitrary valid display-PTS VFR support was subsequently qualified in v5.5.0; see [VFR acceptance record](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md).
 
 ## Original provenance and licensing audit (2026-12-12)
 

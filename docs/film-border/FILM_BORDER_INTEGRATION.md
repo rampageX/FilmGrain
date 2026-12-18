@@ -1,8 +1,8 @@
-# FGS 胶片边框 · 集成准备与延期任务
+# FGS 胶片边框 · 集成记录
 
-> 开发基准：`test/film-border-s4`，已验收 V4：`d73656f71e766e5537ccaa47a4206a66e2edcb6c`；导入规范版本：`9694621fbc2fb896266a14e2752734f0b617d2dc`。本文件记录集成边界，并不是正式发布授权。
+> 开发基准：`test/film-border-s4`，已验收 V4：`d73656f71e766e5537ccaa47a4206a66e2edcb6c`；导入规范版本：`9694621fbc2fb896266a14e2752734f0b617d2dc`。本文件记录历史集成边界，并不是当前准入说明或正式发布授权。
 
-## 当前集成范围（已完成开发与用户验收）
+## 初期集成范围（已完成开发与用户验收）
 
 - 主界面“添加边框”按钮、独立暗色 GPU 边框设置/预览、样式下拉框，以及导入/删除/经典文字编辑。
 - 原版 **Dark 35mm**、**FGS Classic Black**（含齿孔、可编辑文字）及两款各自的画窗几何。**不得调整既有视觉、颜色、运动默认值**。
@@ -27,32 +27,9 @@
 - 用户导入样式：`_FILMUSER_<边框名称>_S` / `_FILMUSER_<边框名称>_D`，不附加短 ID/GUID。导入名称必须唯一（不区分大小写，并检查文件名非法字符替换后的重名）。
 - H.264 NVENC、HEVC NVENC、x264、x265 统一使用 `FilmBorderEncodingCore.Plan.FileSuffix`；未开启边框时不添加后缀。文件名后缀与边框画面逻辑无关。
 
-### FGB-04 · AV1 颗粒与胶片边框联合接入（TODO）
+## 后续路线与验收边界
 
-**状态：延期，未开放（2026-11-27 更新）。** 将 SVT-AV1 自定义非烘焙颗粒与 AV1 胶片边框合并规划，以减少 AV1 编码流水线重复改动；二者不是必然的技术依赖。
-
-- 比较 SVT-AV1 原生外部 Grain Table / Film Grain API 与 grav1synth 后置注入方案。重点跟踪 SVT-AV1 4.3.0 的 timed `--fgs-table` / `FILM_GRAIN_EVENT`，核实实际 Windows 构建、FFmpeg libsvtav1 接入及参数传递能力；该版本与原始 TODO 所指上游补丁的对应关系尚未确认。参考 [SVT-AV1 CHANGELOG](https://github.com/AOMediaCodec/SVT-AV1/blob/main/CHANGELOG.md)。
-- 研究并验收 AV1 NVENC / SVT-AV1 的覆盖式（Overlay）和外扩式（Expand Canvas）胶片边框，分别覆盖静态/动态、普通编码、AV1 参数颗粒/像素颗粒、SDR/HDR、边框插入顺序、合成速度及音视频时间戳。
-- 保留已验收的 HDR、插帧和无损中转优化；GUI/CLI 同步。AV1 仅替换颗粒模式保持现有边框禁用规则，不改变其仅替换颗粒的语义。
-- 继续由现有 FGS 技术进展及开发技术周报跟踪上游；暂不实施，不新增定时任务。
-
-**当前交互：** NVENC_AV1、SVT-AV1、AV1 仅替换颗粒均禁用主界面“添加边框”，显示灰色“暂不可用”。AV1 编码的有效任务配置不携带之前保留的边框，切回 HEVC/H.264/x265/x264 后恢复用户原选择。完成验证前不得移除现有保护。
-
-## 明确延期（不要在这次整理中开启）
-
-### FGB-01 · HDR→SDR GPU 预览统一修复
-
-**状态：延期，未实现。** 输入 PQ/HLG，选择 H.264 NVENC / x264 等输出 SDR 的编码路线时，“GPU 高级预览”和“添加边框”的 HDR→SDR 预览均被前置限制；编码端也存在边框与 HDR→SDR 的限制。不是简单删掉判断：必须沿用实际编码所选的 Hable/libplacebo GPU 色调映射或非 Hable CPU 回退，预览以 BT.709 SDR 显示，并验证与成片一致。
-
-同时处理 **HDR 画面拖动期间亮度下降/停止后恢复（约 <500ms）** 的旧问题：开启 1:1 并持续拖动画面时出现，停止后亮度恢复；v5.0.76 原版、关闭边框后仍可复现。不得归因于新增边框。两个问题合并作为一个独立 HDR 预览专题，不在本轮修改。
-
-### FGB-02 · 边框与插帧组合
-
-**状态：延期，未实现。** 当前 `FilmBorderEncodingCore.TryCreate` 明确阻止边框＋插帧组合。后续设计需分别验证 FRUC / OpenSVPFlow、SDR/HDR、静态/动态、时钟/时间戳与帧率对齐；不得直接移除限制而不验证完整输出。
-
-### FGB-03 · 用户素材人工验收
-
-**状态：待提供符合规范的真实用户 PNG。** `Test_FilmBorderImportSpec.ps1` 的自动化正反例测试已通过。尚未对用户自行制作的素材完成界面导入、修改、删除、GPU 预览与正式成片的整体验收。无样本时不追加人为测试，也不假定已通过。
+FGB-01–04 为早期立项编号。HDR→SDR、插帧、PC/TV 范围及 AV1 边框的代表性组合已于后续版本陆续验收，不能沿用历史全量限制。当前功能以 [视频处理说明](../FGS_Video_Processing.md) 和 [颗粒说明](../FGS_Grain.md) 为准；尚未验证的组合、自定义 PNG 实机验收与 HDR 预览旧问题统一见 [当前 TODO](../todo/README.md)。原始立项及技术限制保留于 [历史记录](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/film-border/FILM_BORDER_INTEGRATION.md)。
 
 ## Dark 35mm 原版资源归档（2026-11-20 已处理）
 
@@ -81,7 +58,7 @@
 1. **当前阶段：**只做去重、格式清理、文档归档、自动化构建；不改已验收效果。编译通过只代表代码和自动化检查通过。
 2. 保持 `master`、正式 Release、旧 Stable 不变。当前 S3/S4 专用 GitHub Actions 属于测试分支的验证设施，正式合并前应评估是否排除或移入持续回归。
 3. Dark 原版素材归档已经完成；完成完整新目录安装的集成候选验收后，未经明确确认不合并 master / 不创建 Release。
-4. FGB-01、FGB-02、FGB-03 均为已记录的延期项，不应在本轮以未经验证的代码绕过限制。
+4. 当前剩余任务及优先级统一见 [TODO](../todo/README.md)，不得绕过实际保护条件。
 
 ## Expand Canvas artwork mapping
 

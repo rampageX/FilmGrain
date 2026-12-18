@@ -85,7 +85,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $workers[0].Parent.FullName 'StartupProbe') -Destination $stage -Recurse
           Copy-Item -LiteralPath '_Tests_Local/VFR & ( ) ^ % ! 中文/Relay.log' -Destination $stage
           Copy-Item -LiteralPath '_Tests_Local/VFR & ( ) ^ % ! 中文/TimedUpstream.log' -Destination $stage
-          git archive --format=zip -o (Join-Path $stage 'EngineSource.zip') HEAD dotnet/RifeWorker experiments/EchoFG tests/interpolation_vfr docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md .github/workflows/interpolation-vfr-windows.yml
+          git archive --format=zip -o (Join-Path $stage 'EngineSource.zip') HEAD dotnet/RifeWorker experiments/EchoFG tests/interpolation_vfr docs/todo/README.md .github/workflows/interpolation-vfr-windows.yml
           if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
           $files=[ordered]@{}
           Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {

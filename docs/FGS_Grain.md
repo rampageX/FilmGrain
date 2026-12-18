@@ -265,7 +265,7 @@ D:\Film_Grain\
 
 ## AV1 NVENC 扫描 Grain Plate
 
-AV1 NVENC 的扫描 Grain Plate 直接合成至 P010 像素，复用 MOV 扫描、循环、缩放和连续强度调节。正式编码及预览编码已扩展至 Cinematic Frame、Resize/Crop、CPU/GPU LUT、Bilateral、色彩纠正、Grade、字幕、Classic Overlay、Expand Canvas、PQ/HLG Preserve（包括 PC Range 边框）与 HDR→SDR；支持符合各自能力条件的 OpenSVPFlow、EchoFG、FRUC Vulkan、NVEncC AI / FRUC 及 BWDIF CUDA / Vulkan、W3FDIF。先处理画面再按有效几何缩放 Plate，保留实际色彩信号和独立时钟；Vulkan 合成后直通 CUDA/AV1 Main10，沿用 IVF/remux 和音轨策略，不添加 AV1 metadata grain。需要 AV1 NVENC、Vulkan P010→CUDA 互操作能力、有效偶数尺寸、兼容纹理及可确定的有限时长；不静默转软编。高级 GPU 单帧混合预览仍按已验证范围使用，新增组合及未知时长素材的 EOF 安全准入见 [当前待办](todo/FGS_Route_Liberation_TODO.md)。
+AV1 NVENC 的扫描 Grain Plate 直接合成至 P010 像素，复用 MOV 扫描、循环、缩放和连续强度调节。正式编码及预览编码已扩展至 Cinematic Frame、Resize/Crop、CPU/GPU LUT、Bilateral、色彩纠正、Grade、字幕、Classic Overlay、Expand Canvas、PQ/HLG Preserve（包括 PC Range 边框）与 HDR→SDR；支持符合各自能力条件的 OpenSVPFlow、EchoFG、FRUC Vulkan、NVEncC AI / FRUC 及 BWDIF CUDA / Vulkan、W3FDIF。先处理画面再按有效几何缩放 Plate，保留实际色彩信号和独立时钟；Vulkan 合成后直通 CUDA/AV1 Main10，沿用 IVF/remux 和音轨策略，不添加 AV1 metadata grain。需要 AV1 NVENC、Vulkan P010→CUDA 互操作能力、有效偶数尺寸、兼容纹理及可确定的有限时长；不静默转软编。高级 GPU 单帧混合预览仍按已验证范围使用，新增组合及未知时长素材的 EOF 安全准入见 [当前待办](todo/README.md)。
 
 ## H.264：x264 Grain
 
