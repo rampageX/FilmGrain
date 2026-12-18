@@ -56,6 +56,7 @@ foreach($case in $cases){
                 $row.video=@($media.streams | Where-Object {$_.codec_type -eq 'video'} | Select-Object codec_name,width,height,pix_fmt,color_range,color_space,color_transfer,color_primaries,sample_aspect_ratio,avg_frame_rate)
                 $row.audio=@($media.streams | Where-Object {$_.codec_type -eq 'audio'} | Select-Object codec_name,start_time,duration,sample_rate,channels)
                 $row.frames=@($media.frames | Where-Object {$_.media_type -eq 'video'} | ForEach-Object {$_.best_effort_timestamp_time})
+                if($row.video.Count -ne 1 -or $row.frames.Count -lt 1){throw 'Output video/frame evidence missing'}
                 if(-not $CpuSmoke){
                     $m=[regex]::Matches($text,'(?m)^\[Process\] args=([^\r\n]+)\r?\n(?:[^\r\n]*\r?\n)*?^starting: ([^\r\n]+)')
                     $encode=$null

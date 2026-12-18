@@ -55,23 +55,33 @@ foreach($id in @(($base+$candidate) | ForEach-Object {$_.id} | Sort-Object -Uniq
 }
 Copy-Item -LiteralPath (Join-Path $bundle 'manifest.json') -Destination $run
 ConvertTo-Json -InputObject @{cases=$rows.ToArray();errors=$errors.ToArray();cpuSmoke=[bool]$CpuSmoke} -Depth 12 | Set-Content -LiteralPath (Join-Path $run 'summary.json') -Encoding UTF8
+$reportDir=Join-Path $run 'Report'
+[void][IO.Directory]::CreateDirectory($reportDir)
+# Collect report files with the same verified method used by the previous
+# production media-compatibility suite. Do not package input/output videos.
+foreach($file in (Get-ChildItem -LiteralPath $run -Recurse -File | Where-Object {
+    $_.Extension -in @('.json','.log','.framemd5','.stderr','.txt','.ini')
+})){
+    $relative=$file.FullName.Substring($run.Length).TrimStart('\')
+    $target=Join-Path $reportDir $relative
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+    Copy-Item -LiteralPath $file.FullName -Destination $target
+}
+$report=Join-Path $bundle ('Report_GPU_ZeroCopyII_'+$stamp+'.zip')
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($reportDir,($report+'.tmp'))
+$check=[IO.Compression.ZipFile]::OpenRead(($report+'.tmp'))
+try {
+    if(-not ($check.Entries | Where-Object {$_.FullName -eq 'summary.json'})){throw 'Report missing summary.json'}
+    foreach($side in @('master','candidate')){
+        if(-not ($check.Entries | Where-Object {$_.FullName.Replace('\','/') -eq ($side+'/cases.json')})){throw "Report missing $side case evidence"}
+    }
+}finally{$check.Dispose()}
+Move-Item -LiteralPath ($report+'.tmp') -Destination $report
+Write-Host ('Report: '+$report)
 if($CpuSmoke){
     if($errors.Count -ne 0 -or $rows.Count -ne 1 -or $rows[0].checks[0] -ne 'PASS'){throw 'Bundle CPU smoke failed'}
     Write-Host 'CPU_SMOKE_PASS (not GPU evidence)'
     exit 0
 }
-$report=Join-Path $bundle ('Report_GPU_ZeroCopyII_'+$stamp+'.zip')
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$z=[IO.Compression.ZipFile]::Open(($report+'.tmp'),[IO.Compression.ZipArchiveMode]::Create)
-try{
-    foreach($file in Get-ChildItem -LiteralPath $run -Recurse -File){
-        if($file.Extension -notin @('.json','.log','.framemd5','.stderr','.txt')){continue}
-        $relative=$file.FullName.Substring($run.Length).TrimStart('\').Replace('\','/')
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z,$file.FullName,$relative)
-    }
-}finally{$z.Dispose()}
-$check=[IO.Compression.ZipFile]::OpenRead(($report+'.tmp'))
-try{if(-not $check.GetEntry('summary.json')){throw 'Report missing summary.json'}}finally{$check.Dispose()}
-Move-Item -LiteralPath ($report+'.tmp') -Destination $report
-Write-Host ('Return this report: '+$report)
 Invoke-Item -LiteralPath $bundle

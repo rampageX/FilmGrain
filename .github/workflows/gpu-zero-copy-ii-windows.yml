@@ -48,7 +48,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
-          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_V7M3'
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_R8K4'
           foreach($dir in @('master','candidate','stable','special','fixtures','tools')){
             [void][IO.Directory]::CreateDirectory((Join-Path $bundle $dir))
           }
@@ -99,19 +99,20 @@ jobs:
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bundle 'tools\Run_Bundle.ps1') -CpuSmoke
           if($LASTEXITCODE -ne 0){throw 'Bundle CPU smoke failed'}
           Get-ChildItem -LiteralPath $bundle -Directory -Filter 'Run-*' | Remove-Item -Recurse -Force
+          Get-ChildItem -LiteralPath $bundle -File -Filter 'Report_GPU_ZeroCopyII_*.zip' | Remove-Item -Force
           Copy-Item -LiteralPath $bundle -Destination $env:RUNNER_TEMP -Recurse
       - name: Upload one verified candidate bundle
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_GPU_ZeroCopyII_V7M3
-          path: ${{ runner.temp }}/FGS_GPU_ZeroCopyII_V7M3/
+          name: FGS_GPU_ZeroCopyII_R8K4
+          path: ${{ runner.temp }}/FGS_GPU_ZeroCopyII_R8K4/
           if-no-files-found: error
       - name: Retain CPU smoke diagnostics
         if: failure()
         shell: powershell
         run: |
           $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
-          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_V7M3'
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_R8K4'
           if(Test-Path -LiteralPath $bundle){
             $dest=Join-Path $env:RUNNER_TEMP 'ZCII_Failure'
             [void][IO.Directory]::CreateDirectory($dest)
