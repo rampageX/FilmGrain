@@ -853,11 +853,8 @@ namespace FilmGrainStudioPreview
             uiTheme.EnableNativeScrollbars(listFiles);
             // Theme fallback only; the Compact timeline must remain chrome-free.
             uiTheme.EnableNativeScrollbars(log);
-#if FGS_COMPACT
-            // Timeline has no visible scrollbars; file list and other views keep theirs.
-            Control[] compactViewports=Controls.Find("COMPACT_MAIN_VIEWPORT",true);
-            if(compactViewports.Length>0)uiTheme.EnableNativeScrollbars(compactViewports[0]);
-#endif
+            foreach(string name in new[]{"COMPACT_MAIN_VIEWPORT","MAIN_MONITOR_VIEWPORT","MAIN_RESOURCE_VIEWPORT"})
+                foreach(Control viewport in Controls.Find(name,true))uiTheme.EnableNativeScrollbars(viewport);
             selectedThemeMode = NormalizeThemeMode(config.Get("UI_THEME"));
             ApplySelectedTheme();
             try {

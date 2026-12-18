@@ -122,6 +122,8 @@ internal static class UIStartupSmoke {
    lines.Add("PASS actual main window show / first paint");
    CheckIndependentWindowMemory(type,flags,isolatedConfig,lines);
    CheckFullLogCopy(form,type,flags,lines);
+   CheckMainTabs(form,type,flags,lines);
+   CheckGpuEngineAggregation(type.Assembly,lines);
 #if FGS_COMPACT
    CheckCompactHeaderAndBorder(form,type,flags,lines);
    CheckCompactViewport(form,type,flags,lines);
@@ -134,6 +136,8 @@ internal static class UIStartupSmoke {
     type.GetField("selectedThemeMode",flags).SetValue(form,theme);
     type.GetMethod("ApplySelectedTheme",flags,null,Type.EmptyTypes,null).Invoke(form,null);
     for(int i=0;i<4;i++){codec.SelectedIndex=i;form.Refresh();Application.DoEvents();Capture(form,theme+"_codec_"+i);}
+    var tabs=(TabControl)type.GetField("mainTabs",flags).GetValue(form);
+    tabs.SelectedIndex=1;Application.DoEvents();Capture(form,theme+"_monitor");tabs.SelectedIndex=0;Application.DoEvents();
     CheckAdvanced(form,type,flags,lines,true,true,theme);
    }
    CheckSvpQuick(form,type,flags,lines);
@@ -179,6 +183,60 @@ internal static class UIStartupSmoke {
   }finally{if(form!=null){form.Close();form.Dispose();}}
  }
 
+ private static void CheckMainTabs(Form form,Type type,BindingFlags flags,List<string> lines){
+  var tabs=(TabControl)type.GetField("mainTabs",flags).GetValue(form);
+  var files=(ListView)type.GetField("listFiles",flags).GetValue(form);
+  var info=(Control)type.GetField("lblMediaInfo",flags).GetValue(form);
+  var start=(Control)type.GetField("btnStart",flags).GetValue(form);
+  var log=(ListView)type.GetField("log",flags).GetValue(form);
+  var border=(Control)type.GetField("picCompactBorder",flags).GetValue(form);
+  var resource=form.Controls.Find("COMPACT_RESOURCE_MONITOR",true).Single();
+  if(tabs.TabCount!=2||tabs.SelectedIndex!=0||tabs.Contains(files)||tabs.Contains(info)||tabs.Contains(start)||
+     !tabs.TabPages[0].Contains(border)||!tabs.TabPages[1].Contains(resource)||!tabs.TabPages[1].Contains(log))
+   throw new Exception("Main pages do not share the queue/footer or contain the correct controls");
+  Rectangle queue=files.Bounds,media=info.Bounds,footer=start.Bounds;
+  Size client=form.ClientSize,tabSize=tabs.Size;
+  IntPtr fileHandle=files.Handle;
+  type.GetMethod("BeginTimelinePreparation",flags).Invoke(form,new object[]{1});
+  Application.DoEvents();
+  if(tabs.SelectedIndex!=1||!log.Visible||!resource.Visible||border.Visible)
+   throw new Exception("Task preparation did not select monitor page");
+  IntPtr logHandle=log.Handle;int count=log.Items.Count;
+  for(int i=0;i<8;i++){
+   tabs.SelectedIndex=0;Application.DoEvents();
+   if(log.Visible||resource.Visible||!border.Visible)throw new Exception("Settings page visibility incorrect");
+   tabs.SelectedIndex=1;Application.DoEvents();
+   if(!log.Visible||!resource.Visible||border.Visible)throw new Exception("Monitor page visibility incorrect");
+   if(files.Bounds!=queue||info.Bounds!=media||start.Bounds!=footer||form.ClientSize!=client||tabs.Size!=tabSize||
+      files.Handle!=fileHandle||log.Handle!=logHandle||log.Items.Count!=count)
+    throw new Exception("Tab switch changed shared geometry, controls or timeline history");
+  }
+  Capture(form,"MAIN_monitor");tabs.SelectedIndex=0;Application.DoEvents();Capture(form,"MAIN_settings");
+  lines.Add("PASS main tabs: automatic task preparation switch, eight round trips, fixed shared queue/footer, monitor history and HWNDs retained");
+ }
+ private static void CheckGpuEngineAggregation(Assembly assembly,List<string> lines){
+  var engine=assembly.GetType("FilmGrainStudioPreview.WindowsGpuEngines",true);
+  var sample=engine.GetNestedType("Reading",BindingFlags.NonPublic);
+  var flags=BindingFlags.Static|BindingFlags.NonPublic;
+  var aggregate=engine.GetMethods(flags).Single(m=>m.Name=="Aggregate"&&m.GetParameters().Length==6);
+  string prefix="pid_1_luid_0x00000001_0x00000002_phys_0_eng_";
+  var data=Array.CreateInstance(sample,6);
+  var values=new[]{new object[]{prefix+"0_engtype_3D",20.0,0u},new object[]{prefix.Replace("pid_1","pid_2")+"0_engtype_3D",30.0,0u},
+   new object[]{prefix+"1_engtype_VideoDecode",10.0,0u},new object[]{prefix+"2_engtype_VideoDecode",80.0,0u},
+   new object[]{prefix+"3_engtype_Copy",0.0,2u},new object[]{prefix.Replace("00000002","00000003")+"4_engtype_Other",100.0,0u}};
+  for(int i=0;i<values.Length;i++)data.SetValue(Activator.CreateInstance(sample,BindingFlags.Instance|BindingFlags.NonPublic,null,values[i],null),i);
+  object[] args={data,"00000001_00000002",1u,null,0,null};
+  double max=(double)aggregate.Invoke(null,args);
+  var result=(Array)args[5];
+  if(max!=80||result.Length!=4||(int)args[4]!=4)throw new Exception("GPU engine aggregation mixed adapters or physical engines");
+  var expected=new[]{50.0,10.0,80.0,-1.0};
+  for(int i=0;i<expected.Length;i++){
+   object reading=result.GetValue(i);
+   if((double)reading.GetType().GetField("Percent",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(reading)!=expected[i])
+    throw new Exception("GPU engine utilization was not aggregated individually");
+  }
+  lines.Add("PASS GPU engine fixture: process sum, independent duplicate engine names, invalid counter and different adapter");
+ }
  private static void CheckPromptThemes(Form main,Type type,BindingFlags flags,List<string> lines){
   var staticFlags=BindingFlags.Static|BindingFlags.NonPublic;
   var promptType=type.Assembly.GetType("FilmGrainStudioPreview.FgsMessageBox",true);
@@ -305,6 +363,8 @@ internal static class UIStartupSmoke {
   EventHandler changed=delegate{enableChanges++;};
   Color filesColor=files.BackColor,logColor=log.BackColor;
   bool startWasEnabled=start.Enabled;
+  var tabs=(TabControl)type.GetField("mainTabs",flags).GetValue(main);
+  tabs.SelectedIndex=1;Application.DoEvents();
   files.EnabledChanged+=changed;log.EnabledChanged+=changed;
   try {
    type.GetMethod("SuspendPreparationControls",flags).Invoke(main,new object[]{main,suspended});
@@ -312,6 +372,8 @@ internal static class UIStartupSmoke {
    if(!files.Enabled||!log.Enabled||enableChanges!=0||files.BackColor!=filesColor||log.BackColor!=logColor||start.Enabled)
        throw new Exception("RIFE background preparation disabled a native list or left the Start button enabled");
    Capture(main,"RIFE_preparation_dark");
+   tabs.SelectedIndex=0;Application.DoEvents();tabs.SelectedIndex=1;Application.DoEvents();
+   if(!tabs.Enabled||tabs.SelectedIndex!=1)throw new Exception("Main tabs blocked during RIFE preparation");
    var native=files.GetType();
    var input=native.GetMethod("IsPreparationInput",BindingFlags.Static|BindingFlags.NonPublic);
    foreach(int message in new[]{0x0100,0x0201,0x0203,0x007b})
@@ -321,6 +383,7 @@ internal static class UIStartupSmoke {
   }finally {
    foreach(var c in suspended)if(!c.IsDisposed)c.Enabled=true;
    files.EnabledChanged-=changed;log.EnabledChanged-=changed;
+   tabs.SelectedIndex=0;Application.DoEvents();
   }
   if(!files.Enabled||!log.Enabled||enableChanges!=0||start.Enabled!=startWasEnabled)
       throw new Exception("RIFE preparation did not restore original editor state");
@@ -919,7 +982,10 @@ internal static class UIStartupSmoke {
   IntPtr mainHandle=form.Handle;
   var timeline=(ListView)type.GetField("log",flags).GetValue(form);
   var fileList=(ListView)type.GetField("listFiles",flags).GetValue(form);
+  var tabs=(TabControl)type.GetField("mainTabs",flags).GetValue(form);
+  tabs.SelectedIndex=1;Application.DoEvents();
   IntPtr fileHandle=fileList.Handle,timelineHandle=timeline.Handle;
+  tabs.SelectedIndex=0;Application.DoEvents();
   var previous=form.WindowState;
   Size previousSize=form.Size;
   var layout=(TableLayoutPanel)form.Controls.Find("COMPACT_MAIN_LAYOUT",true)[0];
@@ -933,7 +999,7 @@ internal static class UIStartupSmoke {
     Rectangle rootBefore=root.Bounds,layoutBefore=layout.Bounds;
     Size clientBefore=form.ClientSize;
     int columns=layout.ColumnCount;
-    if(pass==2)lines.Add(columns==3?"Observed wide three-column native restore fixture":"Runner limited actual width; wide physical restore not covered");
+    if(pass==2)lines.Add(columns==2?"Observed wide two-column settings native restore fixture":"Runner limited actual width; wide physical restore not covered");
     // Directly exercise the same root bounds gate with an icon-sized request.
     root.SetBounds(0,0,160,30);Application.DoEvents();
     if(root.Bounds!=rootBefore||layout.Bounds!=layoutBefore||layout.ColumnCount!=columns)
@@ -956,7 +1022,7 @@ internal static class UIStartupSmoke {
      CompactShowWindow(mainHandle,9);Application.DoEvents();form.Update();Application.DoEvents();
      bool sameClient=clientBefore==form.ClientSize;
      var viewport=(Panel)layout.Parent;
-     int finalColumns=viewport.Width<1300*viewport.DeviceDpi/96?2:3;
+     int finalColumns=viewport.Width<830*viewport.DeviceDpi/96?1:2;
      if(CompactIsIconic(mainHandle)||(bool)pending.GetValue(root)||root.Bounds!=form.ClientRectangle||
        layout.ColumnCount!=finalColumns||(sameClient&&(layout.Bounds!=layoutBefore||layout.ColumnCount!=columns||restoreChanges!=0)))
       throw new Exception("Native restore did not settle at final geometry: pass="+pass+" pending="+pending.GetValue(root)+
@@ -970,6 +1036,7 @@ internal static class UIStartupSmoke {
      Capture(form,"COMPACT_restored_"+pass);
     }finally{layout.SizeChanged-=watch;layout.LocationChanged-=watch;}
    }
+   tabs.SelectedIndex=1;Application.DoEvents();
    int initialCount=timeline.Items.Count;
    try{
     for(int i=0;i<30;i++)timeline.Items.Add(new ListViewItem(new[]{"00:00:00","Immersive timeline scroll fixture "+i}));
@@ -1010,7 +1077,7 @@ internal static class UIStartupSmoke {
     Capture(form,"COMPACT_immersive_timeline");
    }finally{while(timeline.Items.Count>initialCount)timeline.Items.RemoveAt(timeline.Items.Count-1);}
    lines.Add("PASS native minimize/restore retains root bounds, restores final geometry and preserves HWNDs; immersive timeline remains functional");
-  }finally{CompactShowWindow(mainHandle,1);form.Size=previousSize;form.WindowState=previous;Application.DoEvents();}
+  }finally{tabs.SelectedIndex=0;CompactShowWindow(mainHandle,1);form.Size=previousSize;form.WindowState=previous;Application.DoEvents();}
  }
  private static void CheckCompactViewport(Form form,Type type,BindingFlags flags,List<string> lines){
   var viewport=(Panel)form.Controls.Find("COMPACT_MAIN_VIEWPORT",true)[0];
@@ -1020,8 +1087,8 @@ internal static class UIStartupSmoke {
    form.Size=form.MinimumSize;form.PerformLayout();Application.DoEvents();
    if(!viewport.AutoScroll||content.Width<content.MinimumSize.Width||content.Height<content.MinimumSize.Height)
     throw new Exception("Compact viewport squeezed its content");
-   if(((TableLayoutPanel)content).ColumnCount!=2)
-    throw new Exception("Compact minimum window did not reflow to two columns");
+   if(((TableLayoutPanel)content).ColumnCount!=1)
+    throw new Exception("Compact minimum window did not stack settings groups");
    int x=Math.Max(0,content.Width-viewport.ClientSize.Width),y=Math.Max(0,content.Height-viewport.ClientSize.Height);
    if(x>2&&viewport.ClientSize.Width>=content.MinimumSize.Width)
     throw new Exception("Compact narrow layout introduced unnecessary horizontal scrolling");
@@ -1045,18 +1112,21 @@ internal static class UIStartupSmoke {
        cancel.Bottom!=start.Bottom||start.Bottom!=output.Bottom||output.Bottom>=output.Parent.ClientSize.Height||
        progress.Top<start.Top||progress.Bottom>start.Bottom)
     throw new Exception("Compact footer alignment, progress order or bounds invalid");
+   var tabs=(TabControl)type.GetField("mainTabs",flags).GetValue(form);
+   tabs.SelectedIndex=1;Application.DoEvents();
    var timeline=(ListView)type.GetField("log",flags).GetValue(form);
    if(timeline.GridLines||!(bool)timeline.GetType().GetField("SuppressItemGrid",flags).GetValue(timeline))
     throw new Exception("Task timeline grid was not suppressed");
    if(timeline.BorderStyle!=BorderStyle.None||!(bool)timeline.GetType().GetField("ImmersiveTimeline",flags).GetValue(timeline))
     throw new Exception("Compact timeline immersive policy missing");
-   if(timeline.Width>timeline.Parent.ClientSize.Width*0.38)
-    throw new Exception("Compact timeline width exceeds 37.5 percent target");
-   lines.Add("PASS Compact footer equal gaps, timeline border/grid disabled and width reduced by 25 percent");
+   var resource=form.Controls.Find("COMPACT_RESOURCE_MONITOR",true).Single();
+   if(!tabs.TabPages[1].Contains(resource)||!tabs.TabPages[1].Contains(timeline))throw new Exception("Monitor controls misplaced");
+   lines.Add("PASS Compact footer equal gaps and timeline border/grid disabled");
    var monitor=(Control)type.GetField("encodingMonitor",flags).GetValue(form);
    if(monitor.Height<7*(monitor.Font.Height+1)+4)
     throw new Exception("Compact log monitor height cannot display all seven rows");
-   lines.Add("PASS Compact two-column viewport, scroll reach, footer and monitor geometry at actual DPI");
+   lines.Add("PASS Compact stacked settings viewport, scroll reach, footer and monitor geometry at actual DPI");
+   tabs.SelectedIndex=0;Application.DoEvents();
 
    // CI may have only a 1024x768 desktop. Exercise the wide geometry in
    // the same live viewport without claiming a real wide-screen display test.
@@ -1068,25 +1138,22 @@ internal static class UIStartupSmoke {
    try{
     viewport.AutoScrollPosition=Point.Empty;
     viewport.Dock=DockStyle.None;viewport.Anchor=AnchorStyles.Top|AnchorStyles.Left;
-    int width=(int)Math.Ceiling(1400.0*viewport.DeviceDpi/96.0),height=(int)Math.Ceiling(680.0*viewport.DeviceDpi/96.0);
+    int width=(int)Math.Ceiling(940.0*viewport.DeviceDpi/96.0),height=(int)Math.Ceiling(680.0*viewport.DeviceDpi/96.0);
     viewport.Size=new Size(width,height);viewport.PerformLayout();Application.DoEvents();
-    if(layout.ColumnCount!=3||layout.RowCount!=1||layout.Controls.Count!=originalControls.Length||originalControls.Any(c=>c.Parent!=layout))
+    if(layout.ColumnCount!=2||layout.RowCount!=1||layout.Controls.Count!=originalControls.Length||originalControls.Any(c=>c.Parent!=layout))
      throw new Exception("Compact wide logical viewport did not preserve its three original groups");
     foreach(Control group in originalControls)
      if(group.Width<=0||group.Height<=0||group.Right>layout.ClientSize.Width||group.Bottom>layout.ClientSize.Height)
       throw new Exception("Compact wide group lies outside its logical layout");
-    var resource=layout.Controls.Find("COMPACT_RESOURCE_MONITOR",true)[0];
     var border=(PictureBox)type.GetField("picCompactBorder",flags).GetValue(form);
     var borderButton=(Control)type.GetField("btnFilmBorder",flags).GetValue(form);
     if(border.Height<=0||border.Width<=0||border.PointToScreen(Point.Empty).Y<borderButton.PointToScreen(new Point(0,borderButton.Height)).Y||
-       border.PointToScreen(new Point(0,border.Height)).Y>resource.PointToScreen(Point.Empty).Y||
+       border.Bottom>border.Parent.ClientSize.Height||
        Math.Abs(border.Width*9-border.Height*16)>16)
      throw new Exception("Compact border preview does not fit the reserved space");
     var advanced=(Control)type.GetField("btnGpuAdvancedPreview",flags).GetValue(form);
-    int resourceBottom=resource.PointToScreen(new Point(0,resource.ClientSize.Height)).Y;
-    int advancedBottom=advanced.PointToScreen(new Point(0,advanced.ClientSize.Height)).Y;
-    if(Math.Abs(resourceBottom-advancedBottom)>Math.Max(2,viewport.DeviceDpi/48)||resource.Height>Math.Ceiling(90.0*viewport.DeviceDpi/96.0))
-     throw new Exception("Compact resource monitor is not compact and bottom aligned");
+    if(layout.Controls.Find("COMPACT_RESOURCE_MONITOR",true).Length!=0||advanced.Height<=0)
+     throw new Exception("Resource monitor remained on the encoding settings page");
     var speed=(Control)type.GetField("cmbSpeed",flags).GetValue(form);
     var shortcut=layout.Controls.Find("ENCODER_SPEED_SHORTCUT",true)[0];
     if(Math.Abs(speed.Height-shortcut.Height)>1||Math.Abs(speed.PointToScreen(Point.Empty).Y-shortcut.PointToScreen(Point.Empty).Y)>2)

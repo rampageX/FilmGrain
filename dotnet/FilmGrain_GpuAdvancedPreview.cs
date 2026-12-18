@@ -625,9 +625,7 @@ namespace FilmGrainStudioPreview
             btnGpuAdvancedPreview.Enabled = false;
             var worker = new Thread(delegate() {
                 string error = "", selected = null, action = null;
-#if FGS_COMPACT
                 byte[] appliedSnapshot=null;
-#endif
                 double resultAmp=amp,resultSpeed=speed,resultFrequency=frequency;
                  double resultFocusX=focusX,resultFocusY=focusY,resultZoom=zoom;
                 try {
@@ -641,9 +639,7 @@ namespace FilmGrainStudioPreview
                     int height = expandPreview==null ? media.Height & ~1 : expandPreview.Height;
                     string frame = Path.Combine(work, "frame.yuv");
                     string result = Path.Combine(work, "settings.json");
-#if FGS_COMPACT
                     string snapshot = Path.Combine(work, "border-snapshot.bmp");
-#endif
                     string parity = media.IsInterlaced
                         ? SharedHdrPreprocessCore.ResolveDeinterlaceParity("parity=auto", media).Substring("parity=".Length)
                         : "";
@@ -673,11 +669,7 @@ namespace FilmGrainStudioPreview
                     var args=new List<string>{frame,width.ToString(CultureInfo.InvariantCulture),
                         height.ToString(CultureInfo.InvariantCulture),"-","10","0",
                         seconds.ToString("0.######",CultureInfo.InvariantCulture),
-#if FGS_COMPACT
                         "--result",result,"--border-snapshot",snapshot,"--grain","0","--grain-on","0","--lut-on","0",
-#else
-                        "--result",result,"--grain","0","--grain-on","0","--lut-on","0",
-#endif
                         "--film-border",asset,"--film-border-settings","1","--film-border-mode",mode,
                         "--film-motion-amp",amp.ToString("0.###",CultureInfo.InvariantCulture),
                         "--film-motion-speed",speed.ToString("0.###",CultureInfo.InvariantCulture),
@@ -718,14 +710,12 @@ namespace FilmGrainStudioPreview
                             resultFrequency<0.25 || resultFrequency>3 ||
                             double.IsNaN(resultAmp) || double.IsNaN(resultSpeed) || double.IsNaN(resultFrequency))
                             throw new InvalidDataException("投影运动参数无效。");
-#if FGS_COMPACT
                         if(action=="APPLY" && selected!=FilmBorderCatalogCore.Off) {
                             try {
                                 if(File.Exists(snapshot) && new FileInfo(snapshot).Length<=480L*270*4+1024)
                                     appliedSnapshot=File.ReadAllBytes(snapshot);
                             } catch(IOException) {} catch(UnauthorizedAccessException) {}
                         }
-#endif
                     }
                 } catch(Exception ex){error=ex.Message;}
                 finally {
@@ -787,14 +777,10 @@ namespace FilmGrainStudioPreview
                                      {FilmBorderFramingCore.FocusYKey,FilmBorderFramingCore.N(resultFocusY)},
                                      {FilmBorderFramingCore.ZoomKey,FilmBorderFramingCore.N(resultZoom)}
                                  });
-#if FGS_COMPACT
                                 compactBorderSnapshotKey=null;
                                 compactBorderThumbnailKey=null;
                                 UpdateFilmBorderButton();
                                 InstallCompactBorderSnapshot(appliedSnapshot,input,selected);
-#else
-                                UpdateFilmBorderButton();
-#endif
                                 AppendLog("[Film Border] "+selected+Environment.NewLine);
                                 UpdateBitrateDisplays();
                                 UpdateHdrRouteStatus(GetSelectedMediaInfo());
@@ -820,9 +806,7 @@ namespace FilmGrainStudioPreview
                 btnFilmBorder.Text=UiText("边框（AV1 暂时未开放）","Film Border (unavailable on AV1)");
                 lutToolTip.SetToolTip(btnFilmBorder,btnFilmBorder.Text);
                 btnFilmBorder.Enabled=false;
-#if FGS_COMPACT
                 UpdateCompactBorderThumbnail(null,false);
-#endif
                 return;
             }
             string mode=config.Get("FILM_BORDER_MODE");
@@ -846,7 +830,6 @@ namespace FilmGrainStudioPreview
             if(nvencAv1)lutToolTip.SetToolTip(btnFilmBorder,lutToolTip.GetToolTip(btnFilmBorder)+Environment.NewLine+UiText("AV1 元数据颗粒在解码时覆盖整帧（含边框）。","AV1 metadata grain covers the entire decoded canvas, including the border."));
             SetEffectButtonState(btnFilmBorder,active);
             btnFilmBorder.Enabled=!(gpuAdvancedPreviewBusy||filmBorderSettingsBusy);
-#if FGS_COMPACT
             UpdateCompactBorderThumbnail(active?choice:null,true);
         }
 
@@ -922,9 +905,6 @@ namespace FilmGrainStudioPreview
                 lblCompactBorder.Text);
         }
 
-#else
-        }
-#endif
         private static FilmBorderExpandGeometry TryNaturalBorderGeometry(int width,int height,FilmBorderChoice choice)
         {
             if(choice==null || choice.Mode==FilmBorderCatalogCore.Off)return null;

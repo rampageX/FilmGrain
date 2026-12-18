@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -9,6 +10,11 @@ using System.Windows.Forms;
 
 namespace FilmGrainStudioPreview {
     // No UI handles or callbacks are held by the sampler. Latest-only mailbox.
+    internal sealed class GpuEngineSample {
+        internal readonly string Key, Name;
+        internal readonly double Percent;
+        internal GpuEngineSample(string key,string name,double percent){Key=key;Name=name;Percent=percent;}
+    }
     internal sealed class ResourceSample {
         internal double Cpu=-1, Gpu=-1, MemoryUsed=-1, MemoryTotal=-1, VramUsed=-1, VramTotal=-1;
         internal string GpuName="Unavailable", Error="", Bus="";
@@ -16,6 +22,7 @@ namespace FilmGrainStudioPreview {
         internal double NvmlGpu=-1;
         internal string GpuSource="Unavailable", BusiestEngine="", Luid="";
         internal int EngineInstances;
+        internal GpuEngineSample[] Engines=new GpuEngineSample[0];
     }
     // Windows engine counters are per process. Sum processes on the SAME physical
     // engine first, then take the busiest engine; never sum independent engines.
@@ -26,6 +33,9 @@ namespace FilmGrainStudioPreview {
         internal bool Priming;
         internal string Error="",Engine="";
         internal int MatchedInstances;
+        internal GpuEngineSample[] Engines=new GpuEngineSample[0];
+        readonly SortedDictionary<string,string> knownEngines=new SortedDictionary<string,string>();
+        string knownLuid="";
         [StructLayout(LayoutKind.Sequential)] struct Value {internal uint Status;internal double Number;}
         [StructLayout(LayoutKind.Sequential)] struct Item {internal IntPtr Name;internal Value Data;}
         [DllImport("pdh.dll",CharSet=CharSet.Unicode)] static extern uint PdhOpenQueryW(string source,UIntPtr data,out IntPtr query);
@@ -40,27 +50,50 @@ namespace FilmGrainStudioPreview {
         static readonly System.Text.RegularExpressions.Regex Instance=new System.Text.RegularExpressions.Regex(
             @"(?:^|_)luid_0x([0-9a-f]+)_0x([0-9a-f]+)_phys_(\d+)_eng_(\d+)_engtype_(.+?)(?:#\d+)?$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        internal static double Aggregate(System.Collections.Generic.IEnumerable<Reading> readings,string luid,uint nodeMask,out string engine,out int matched) {
-            var totals=new System.Collections.Generic.Dictionary<string,double>();
-            var names=new System.Collections.Generic.Dictionary<string,string>();matched=0;engine="";
+        internal static double Aggregate(IEnumerable<Reading> readings,string luid,uint nodeMask,out string engine,out int matched) {
+            GpuEngineSample[] engines;
+            return Aggregate(readings,luid,nodeMask,out engine,out matched,out engines);
+        }
+        internal static double Aggregate(IEnumerable<Reading> readings,string luid,uint nodeMask,out string engine,out int matched,out GpuEngineSample[] engines) {
+            var totals=new SortedDictionary<string,double>();
+            var names=new SortedDictionary<string,string>(); matched=0;engine="";
             foreach(var reading in readings){
-                if(reading.Status>1||reading.Number<0||double.IsNaN(reading.Number)||double.IsInfinity(reading.Number))continue;
                 var m=Instance.Match(reading.Name??"");if(!m.Success)continue;
-                uint high,low;int node;
+                uint high,low;int node,physicalEngine;
                 if(!uint.TryParse(m.Groups[1].Value,System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out high)
                     ||!uint.TryParse(m.Groups[2].Value,System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out low)
-                    ||!int.TryParse(m.Groups[3].Value,out node)||node<0||node>=32||(nodeMask&(1u<<node))==0)continue;
+                    ||!int.TryParse(m.Groups[3].Value,out node)||node<0||node>=32||(nodeMask&(1u<<node))==0
+                    ||!int.TryParse(m.Groups[4].Value,out physicalEngine)||physicalEngine<0)continue;
                 string id=high.ToString("x8")+"_"+low.ToString("x8");if(!string.Equals(id,luid,StringComparison.OrdinalIgnoreCase))continue;
-                string key=node+":"+m.Groups[4].Value;
-                double prior;totals.TryGetValue(key,out prior);totals[key]=prior+reading.Number;
-                names[key]=m.Groups[5].Value+" (node "+node+", engine "+m.Groups[4].Value+")";matched++;
+                string key=node.ToString("D2")+":"+physicalEngine.ToString("D10");
+                names[key]=m.Groups[5].Value;
+                if(reading.Status>1||reading.Number<0||double.IsNaN(reading.Number)||double.IsInfinity(reading.Number))continue;
+                double prior;totals.TryGetValue(key,out prior);totals[key]=prior+reading.Number;matched++;
             }
-            double maximum=-1;
-            foreach(var pair in totals)if(pair.Value>maximum){maximum=pair.Value;engine=names[pair.Key];}
+            double maximum=-1;var result=new List<GpuEngineSample>();
+            foreach(var pair in names){
+                double total; bool valid=totals.TryGetValue(pair.Key,out total);
+                result.Add(new GpuEngineSample(pair.Key,pair.Value,valid?Math.Min(100,total):-1));
+                if(valid&&total>maximum){maximum=total;engine=pair.Value+" (node "+int.Parse(pair.Key.Split(':')[0])+", engine "+int.Parse(pair.Key.Split(':')[1])+")";}
+            }
+            engines=result.ToArray();
             return maximum<0?-1:Math.Min(100,maximum);
+        }
+        // Preserve discovered identities when a process disappears; a missing
+        // counter is unavailable, not evidence that the engine is idle.
+        private void UpdateEngineSnapshot(GpuEngineSample[] current){
+            var values=new Dictionary<string,double>();
+            foreach(var item in current){knownEngines[item.Key]=item.Name;values[item.Key]=item.Percent;}
+            var result=new List<GpuEngineSample>();
+            foreach(var item in knownEngines){
+                double value;result.Add(new GpuEngineSample(item.Key,item.Value,values.TryGetValue(item.Key,out value)?value:-1));
+            }
+            Engines=result.ToArray();
         }
         internal double Sample(string luid,uint nodeMask){
             Priming=false;Engine="";MatchedInstances=0;Error="";
+            if(!string.Equals(knownLuid,luid,StringComparison.OrdinalIgnoreCase)){knownEngines.Clear();knownLuid=luid;}
+            UpdateEngineSnapshot(new GpuEngineSample[0]);
             if(string.IsNullOrEmpty(luid)||nodeMask==0){Error="CUDA/WDDM LUID mapping unavailable";return -1;}
             try {
                 if(query==IntPtr.Zero){
@@ -85,7 +118,9 @@ namespace FilmGrainStudioPreview {
                             Item item=(Item)Marshal.PtrToStructure(IntPtr.Add(buffer,i*stride),typeof(Item));
                             readings.Add(new Reading(Marshal.PtrToStringUni(item.Name),item.Data.Number,item.Data.Status));
                         }
-                        double result=Aggregate(readings,luid,nodeMask,out Engine,out MatchedInstances);
+                        GpuEngineSample[] current;
+                        double result=Aggregate(readings,luid,nodeMask,out Engine,out MatchedInstances,out current);
+                        UpdateEngineSnapshot(current);
                         if(result<0)Error="No valid GPU Engine instances for LUID "+luid;
                         return result;
                     }finally{Marshal.FreeHGlobal(buffer);}
@@ -210,7 +245,7 @@ namespace FilmGrainStudioPreview {
                     }
                 }catch(Exception ex){s.Error+=ex.ToString();}
                 try {
-                    s.Luid=luid;s.Gpu=windowsGpu.Sample(luid,nodeMask);s.BusiestEngine=windowsGpu.Engine;s.EngineInstances=windowsGpu.MatchedInstances;
+                    s.Luid=luid;s.Gpu=windowsGpu.Sample(luid,nodeMask);s.BusiestEngine=windowsGpu.Engine;s.EngineInstances=windowsGpu.MatchedInstances;s.Engines=windowsGpu.Engines;
                     if(s.Gpu>=0)s.GpuSource="Windows busiest engine";
                     else if(windowsGpu.Priming)s.GpuSource="Windows priming";
                     else if(s.NvmlGpu>=0){s.Gpu=s.NvmlGpu;s.GpuSource="NVML fallback";}
@@ -279,10 +314,11 @@ namespace FilmGrainStudioPreview {
             this.memoryLabel=memoryLabel;this.videoLabel=videoLabel;
             SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
             Dock=DockStyle.Fill;Margin=new Padding(8,0,8,0);
+            UpdateMonitorHeight(0);
             animation.Tick += delegate
             {
                 long now = animationClock.ElapsedMilliseconds;
-                if (!Visible || owner.WindowState == FormWindowState.Minimized || (!cpuBar.IsMoving(now) && !gpuBar.IsMoving(now))) animation.Stop();
+                if (!Visible || owner==null || owner.WindowState == FormWindowState.Minimized || (!cpuBar.IsMoving(now) && !gpuBar.IsMoving(now))) animation.Stop();
                 Invalidate();
             };
             pulse.Interval=250;pulse.Tick+=delegate{
@@ -293,7 +329,8 @@ namespace FilmGrainStudioPreview {
                 gpuBar.SetTarget(latest.Gpu,now);
                 if (Visible && !sampler.Slow && (cpuBar.IsMoving(now) || gpuBar.IsMoving(now))) animation.Start();
                 sample=latest;
-                Invalidate();
+                UpdateMonitorHeight(latest.Engines.Length);
+                if(Visible)Invalidate();
             };
         }
         private string HintForTitle(int index)
@@ -337,8 +374,18 @@ namespace FilmGrainStudioPreview {
             tip.Hide(this);activeTitle=-1;
             base.OnMouseLeave(e);
         }
-        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(owner==null){owner=FindForm();if(owner!=null)owner.Shown+=Start;}}
+        private void UpdateMonitorHeight(int engineCount){
+            // Keep every engine reachable in the enclosing themed scroll panel.
+            int wanted=(int)Math.Ceiling((5+Math.Max(1,engineCount))*28.0*DeviceDpi/96.0);
+            if(Height!=wanted)Height=wanted;
+        }
+        protected override void OnHandleCreated(EventArgs e){
+            base.OnHandleCreated(e);
+            if(owner==null){owner=FindForm();if(owner!=null){owner.Shown+=Start;if(owner.Visible)Start(owner,EventArgs.Empty);}}
+            UpdateMonitorHeight(sample==null?0:sample.Engines.Length);
+        }
         void Start(object sender,EventArgs e){if(sampler==null){sampler=new ResourceSampler();pulse.Start();}}
+        protected override void OnDpiChangedAfterParent(EventArgs e){base.OnDpiChangedAfterParent(e);UpdateMonitorHeight(sample==null?0:sample.Engines.Length);}
         protected override void Dispose(bool disposing){if(disposing){if(owner!=null)owner.Shown-=Start;pulse.Stop();pulse.Dispose();animation.Stop();animation.Dispose();if(sampler!=null)sampler.Dispose();tip.Dispose();}base.Dispose(disposing);}
         protected override void OnPaint(PaintEventArgs e){
             long now = animationClock.ElapsedMilliseconds;
@@ -348,15 +395,18 @@ namespace FilmGrainStudioPreview {
     internal static class ResourceMonitorPainter {
         internal static void Draw(Graphics graphics,Rectangle bounds,Font font,bool dark,Color background,Color foreground,ResourceSample sample,string memoryLabel,string videoLabel,double cpuFill,double gpuFill,Rectangle[] titleHitRegions=null){
             graphics.Clear(background);float scale=graphics.DpiX/96f;
-#if FGS_COMPACT
-            int row=Math.Min(bounds.Height/4,Math.Max(1,(int)Math.Round(22*scale)));if(row<1)return;
-#else
-            int row=bounds.Height/4;if(row<1)return;
-#endif
+            int row=Math.Max(1,(int)Math.Round(28*scale));
             var s=sample??new ResourceSample();
-            string[] labels={"CPU",s.GpuSource=="NVML fallback"?"GPU*":"GPU",memoryLabel,videoLabel};
-            double[] values={cpuFill,gpuFill,s.MemoryTotal>0?100*s.MemoryUsed/s.MemoryTotal:-1,s.VramTotal>0?100*s.VramUsed/s.VramTotal:-1};
-            string[] texts={s.Cpu<0?"—":s.Cpu.ToString("0")+"%",s.Gpu<0?"—":s.Gpu.ToString("0")+"%",Capacity(s.MemoryUsed,s.MemoryTotal),Capacity(s.VramUsed,s.VramTotal)};
+            var labels=new List<string>{"CPU",s.GpuSource=="NVML fallback"?"GPU*":"GPU",memoryLabel,videoLabel};
+            var values=new List<double>{cpuFill,gpuFill,s.MemoryTotal>0?100*s.MemoryUsed/s.MemoryTotal:-1,s.VramTotal>0?100*s.VramUsed/s.VramTotal:-1};
+            var texts=new List<string>{s.Cpu<0?"—":s.Cpu.ToString("0")+"%",s.Gpu<0?"—":s.Gpu.ToString("0")+"%",Capacity(s.MemoryUsed,s.MemoryTotal),Capacity(s.VramUsed,s.VramTotal)};
+            var duplicates=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+            foreach(var item in s.Engines){int count;duplicates.TryGetValue(item.Name,out count);duplicates[item.Name]=count+1;}
+            foreach(var item in s.Engines){
+                string name=item.Name.Replace("VideoDecode","Video Decode").Replace("VideoEncode","Video Encode");
+                if(duplicates[item.Name]>1)name+=" ("+int.Parse(item.Key.Split(':')[0])+":"+int.Parse(item.Key.Split(':')[1])+")";
+                labels.Add(name);values.Add(item.Percent);texts.Add(item.Percent<0?"—":item.Percent.ToString("0")+"%");
+            }
             var previousHint=graphics.TextRenderingHint;graphics.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             using(var labelFormat=new StringFormat(StringFormat.GenericTypographic))
             using(var numberFormat=new StringFormat(StringFormat.GenericTypographic))
@@ -365,17 +415,14 @@ namespace FilmGrainStudioPreview {
             using(var fill=new SolidBrush(dark?Color.FromArgb(37,116,91):Color.FromArgb(163,212,190))) {
                 labelFormat.LineAlignment=numberFormat.LineAlignment=StringAlignment.Center;
                 labelFormat.FormatFlags=numberFormat.FormatFlags=StringFormatFlags.NoWrap;
+                labelFormat.Trimming=StringTrimming.EllipsisCharacter;
                 numberFormat.Alignment=StringAlignment.Center;numberFormat.Trimming=StringTrimming.EllipsisCharacter;
-                int left=(int)Math.Round(43*scale),gap=Math.Max(2,(int)Math.Round(3*scale));
+                int left=Math.Min(bounds.Width/2,(int)Math.Round(145*scale)),gap=Math.Max(2,(int)Math.Round(3*scale));
                 int height=Math.Min(row-gap,(int)Math.Ceiling(font.GetHeight(graphics)+4*scale));
                 if(height<1)return;
-                for(int i=0;i<4;i++){
-#if FGS_COMPACT
-                    int y=bounds.Bottom-(4-i)*row+(row-height);int width=Math.Max(0,bounds.Width-left);
-#else
-                    int y=bounds.Top+i*row+(row-height)/2;int width=Math.Max(0,bounds.Width-left);
-#endif
-                    if(titleHitRegions!=null && titleHitRegions.Length>=4)
+                for(int i=0;i<labels.Count;i++){
+                    int y=bounds.Top+(i+(i>=4?1:0))*row+(row-height)/2;int width=Math.Max(0,bounds.Width-left);
+                    if(titleHitRegions!=null && i<4 && titleHitRegions.Length>=4)
                         titleHitRegions[i]=new Rectangle(bounds.Left,y,Math.Max(0,left-gap),height);
                     Rectangle bar=new Rectangle(bounds.Left+left,y,width,height);
                     graphics.FillRectangle(track,bar);
@@ -384,6 +431,10 @@ namespace FilmGrainStudioPreview {
                     int inset=Math.Max(3,(int)Math.Round(5*scale));
                     graphics.DrawString(texts[i],font,ink,new RectangleF(bar.X+inset,bar.Y,Math.Max(0,bar.Width-inset*2),bar.Height),numberFormat);
                 }
+                labelFormat.Trimming=StringTrimming.EllipsisCharacter;
+                string engineTitle=(memoryLabel=="内存"?"GPU 引擎":"GPU engines")+" ("+s.Engines.Length+")";
+                if(s.Engines.Length==0)engineTitle+=memoryLabel=="内存"?" · 等待计数器":" · waiting for counters";
+                graphics.DrawString(engineTitle,font,ink,new RectangleF(bounds.Left,4*row,bounds.Width,row),labelFormat);
             }
             graphics.TextRenderingHint=previousHint;
         }

@@ -417,6 +417,7 @@ namespace FilmGrainStudioPreview
         private volatile bool cancelQueuePreparation;
         private readonly Dictionary<string,string> rifePreparationHashes = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         private Label lblRunMetric;
+        private ThemeTabControl mainTabs;
         private ThemeListView log;
         private FullLogFileCore fullLog;
         private FullLogFileCore taskLog;
@@ -529,11 +530,9 @@ namespace FilmGrainStudioPreview
         private Button btnColorCorrection;
         private Button btnGpuAdvancedPreview;
         private Button btnFilmBorder;
-#if FGS_COMPACT
         private PictureBox picCompactBorder;
         private Label lblCompactBorder;
         private string compactBorderThumbnailKey,compactBorderSnapshotKey;
-#endif
         private readonly ToolTip lutToolTip = new ThemeToolTip();
         private readonly ToolTip sfeToolTip = new ThemeToolTip();
         private ComboBox cmbLanguage;
@@ -761,14 +760,14 @@ namespace FilmGrainStudioPreview
 #if FGS_COMPACT
             Text = "Film Grain Studio - Compact";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1320, 974);
+            ClientSize = new Size(1320, 800);
             // Keep the footer and header reachable on small displays. The central
             // viewport scrolls rather than squeezing existing parameter editors.
             MinimumSize = new Size(900, 680);
 #else
             Text = "Film Grain Studio";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1320, 994);
+            ClientSize = new Size(1320, 840);
             // The default layout is the smallest supported layout (includes window borders).
             MinimumSize = Size;
 #endif
@@ -789,15 +788,13 @@ namespace FilmGrainStudioPreview
             root.Margin = Padding.Empty;
             root.Padding = Padding.Empty;
             root.ColumnCount = 1;
-            root.RowCount = 5;
+            root.RowCount = 4;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 #if FGS_COMPACT
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 204));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
 #else
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 225));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
 #endif
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
@@ -805,9 +802,8 @@ namespace FilmGrainStudioPreview
 
             root.Controls.Add(BuildHeader(), 0, 0);
             root.Controls.Add(BuildMainArea(), 0, 1);
-            root.Controls.Add(BuildLogArea(), 0, 2);
-            root.Controls.Add(BuildFooter(), 0, 3);
-            root.Controls.Add(BuildStatusStrip(), 0, 4);
+            root.Controls.Add(BuildFooter(), 0, 2);
+            root.Controls.Add(BuildStatusStrip(), 0, 3);
         }
 
         private Control BuildHeader()
@@ -907,106 +903,103 @@ namespace FilmGrainStudioPreview
             return b;
         }
 
+        // The queue and footer are never reparented or recreated when switching tabs.
+        private sealed class MainPageViewport : Panel
+        {
+            internal MainPageViewport()
+            {
+                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+                AutoScroll = true; Dock = DockStyle.Fill; Margin = Padding.Empty;
+            }
+        }
+
         private Control BuildMainArea()
         {
-            TableLayoutPanel main = new TableLayoutPanel();
-            main.Dock = DockStyle.Fill;
+            var main = new TableLayoutPanel { Name="MAIN_SHARED_LAYOUT", Dock=DockStyle.Fill,
+                Margin=Padding.Empty, Padding=new Padding(8,6,8,4), ColumnCount=2, RowCount=1 };
+            main.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,420));
+            main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            main.Controls.Add(BuildInputGroup(),0,0);
+            mainTabs=new ThemeTabControl { Name="MAIN_TABS", Dock=DockStyle.Fill, Margin=Padding.Empty };
+            var settingsPage=new TabPage(UiText("编码设置","Encoding settings")) { Name="MAIN_SETTINGS_PAGE", Padding=Padding.Empty, UseVisualStyleBackColor=false };
+            var monitorPage=new TabPage(UiText("运行监控","Run monitor")) { Name="MAIN_MONITOR_PAGE", Padding=Padding.Empty, UseVisualStyleBackColor=false };
 #if FGS_COMPACT
-            main.Padding = new Padding(8, 6, 8, 4);
+            var settings=BuildMainPage("COMPACT_MAIN_VIEWPORT","COMPACT_MAIN_LAYOUT",BuildEncodeGroup(),BuildRightArea(),620,1260);
 #else
-            main.Padding = new Padding(10, 10, 10, 6);
+            var settings=BuildMainPage("COMPACT_MAIN_VIEWPORT","COMPACT_MAIN_LAYOUT",BuildEncodeGroup(),BuildRightArea(),660,1340);
 #endif
-            main.Margin = Padding.Empty;
-            main.ColumnCount = 3;
-            main.RowCount = 1;
-            main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
-            main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
-            main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33));
-            main.Controls.Add(BuildInputGroup(), 0, 0);
-            main.Controls.Add(BuildEncodeGroup(), 1, 0);
+            var hardware=new ThemeGroupBox { Text=UiText("硬件监控","Hardware monitor"), Dock=DockStyle.Fill, Margin=new Padding(3) };
+            var resourceViewport=new MainPageViewport { Name="MAIN_RESOURCE_VIEWPORT" };
+            var resource=new ResourceMonitorPanel(UiText("内存","RAM"),UiText("显存","VRAM")) {
+                Name="COMPACT_RESOURCE_MONITOR", Font=UiFont(9f,FontStyle.Regular), Dock=DockStyle.Top, Margin=Padding.Empty };
+            resourceViewport.Controls.Add(resource);
+            hardware.Controls.Add(resourceViewport);
+            var monitor=BuildMainPage("MAIN_MONITOR_VIEWPORT","MAIN_MONITOR_LAYOUT",hardware,BuildLogArea(),620,1240);
+            settingsPage.Controls.Add(settings); monitorPage.Controls.Add(monitor);
+            mainTabs.TabPages.Add(settingsPage); mainTabs.TabPages.Add(monitorPage);
+            main.Controls.Add(mainTabs,1,0);
+            main.Layout+=delegate {
 #if FGS_COMPACT
-            var look = (TableLayoutPanel)BuildRightArea();
-            main.Controls.Add(look, 2, 0);
+                if(CompactIconic)return;
+#endif
+                int desired=Math.Max((int)Math.Round(372.0*main.DeviceDpi/96.0),(int)(main.ClientSize.Width*0.32));
+                if(Math.Abs(main.ColumnStyles[0].Width-desired)>0.5)main.ColumnStyles[0].Width=desired;
+            };
+            mainTabs.SelectedIndexChanged+=delegate {
+                if(mainTabs.SelectedIndex==1) { monitor.PerformLayout(); ResizeTimelineColumns(); ScrollLogToEnd(); }
+                else settings.PerformLayout();
+            };
+            return main;
+        }
 
-            // Minimum content bounds are scaled by WinForms. At small window
-            // sizes retain every original control, using native scrolling.
-            var viewport = new Panel { Name = "COMPACT_MAIN_VIEWPORT", Dock = DockStyle.Fill,
-                AutoScroll = true, Margin = Padding.Empty, Padding = Padding.Empty };
-            main.Name = "COMPACT_MAIN_LAYOUT";
-            main.Dock = DockStyle.None;
-            main.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            main.Location = Point.Empty;
-            main.MinimumSize = new Size(1280, 620);
-            main.Size = main.MinimumSize;
-            viewport.Controls.Add(main);
-            bool arranging = false;
-            bool? narrowMode = null;
-            int layoutDpi = 0;
-            viewport.Layout += delegate {
-                if (arranging || CompactIconic || !CompactUsableSize(ClientSize.Width,ClientSize.Height) ||
-                    !CompactUsableSize(viewport.Width,Math.Max(viewport.Height,MinimumSize.Height/2))) return;
-                arranging = true;
+        private Control BuildMainPage(string viewportName,string layoutName,Control left,Control right,int wideHeight,int narrowHeight)
+        {
+            var viewport=new MainPageViewport { Name=viewportName };
+            var content=new TableLayoutPanel { Name=layoutName, Dock=DockStyle.None,
+                Margin=Padding.Empty, Anchor=AnchorStyles.Top|AnchorStyles.Left, ColumnCount=2, RowCount=1 };
+            content.Controls.Add(left,0,0); content.Controls.Add(right,1,0);
+            viewport.Controls.Add(content);
+            bool arranging=false; bool? narrowMode=null; int layoutDpi=0;
+            viewport.Layout+=delegate {
+                if(arranging || viewport.IsDisposed || viewport.Width<1 || viewport.Height<1)return;
+#if FGS_COMPACT
+                if(CompactIconic || !CompactUsableSize(ClientSize.Width,ClientSize.Height))return;
+#endif
+                arranging=true;
                 try {
-                    int dpi = viewport.DeviceDpi;
-                    Func<int,int> px = value => (int)Math.Round(value * dpi / 96.0);
-                    bool narrow = viewport.Width < px(1300);
-                    if (narrowMode != narrow || layoutDpi != dpi) {
-                        main.SuspendLayout(); look.SuspendLayout();
+                    int dpi=viewport.DeviceDpi;
+                    Func<int,int> px=value=>(int)Math.Round(value*dpi/96.0);
+                    bool narrow=viewport.Width<px(830);
+                    if(narrowMode!=narrow || layoutDpi!=dpi) {
+                        content.SuspendLayout();
                         try {
-                            main.SetColumnSpan(look,1);
-                            look.SetColumnSpan(btnGpuAdvancedPreview,1);
-                            main.ColumnStyles.Clear(); main.RowStyles.Clear();
-                            look.ColumnStyles.Clear(); look.RowStyles.Clear();
-                            if (narrow) {
-                                main.RowCount=2;
-                                main.SetCellPosition(look,new TableLayoutPanelCellPosition(0,1));
-                                main.ColumnCount=2; main.SetColumnSpan(look,2);
-                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,46));
-                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,54));
-                                main.RowStyles.Add(new RowStyle(SizeType.Absolute,px(560)));
-                                main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-                                look.Margin=Padding.Empty;
-                                look.ColumnCount=2;
-                                look.SetCellPosition(grpGrain,new TableLayoutPanelCellPosition(1,0));
-                                look.SetCellPosition(btnGpuAdvancedPreview,new TableLayoutPanelCellPosition(0,1));
-                                look.RowCount=2; look.SetColumnSpan(btnGpuAdvancedPreview,2);
-                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-                                look.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-                                look.RowStyles.Add(new RowStyle(SizeType.Absolute,px(42)));
+                            content.ColumnStyles.Clear(); content.RowStyles.Clear();
+                            if(narrow) {
+                                content.RowCount=2; content.SetCellPosition(right,new TableLayoutPanelCellPosition(0,1));
+                                content.ColumnCount=1;
+                                content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                                content.RowStyles.Add(new RowStyle(SizeType.Absolute,px(wideHeight)));
+                                content.RowStyles.Add(new RowStyle(SizeType.Percent,100));
                             } else {
-                                main.ColumnCount=3;
-                                main.SetCellPosition(look,new TableLayoutPanelCellPosition(2,0)); main.RowCount=1;
-                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,32));
-                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,35));
-                                main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,33));
-                                main.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-                                look.Margin=new Padding(px(6),0,0,0);
-                                look.RowCount=3;
-                                look.SetCellPosition(grpGrain,new TableLayoutPanelCellPosition(0,1));
-                                look.SetCellPosition(btnGpuAdvancedPreview,new TableLayoutPanelCellPosition(0,2));
-                                look.ColumnCount=1;
-                                look.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-                                look.RowStyles.Add(new RowStyle(SizeType.Percent,53));
-                                look.RowStyles.Add(new RowStyle(SizeType.Percent,47));
-                                look.RowStyles.Add(new RowStyle(SizeType.Absolute,px(42)));
+                                content.ColumnCount=2; content.SetCellPosition(right,new TableLayoutPanelCellPosition(1,0));
+                                content.RowCount=1;
+                                content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,51));
+                                content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,49));
+                                content.RowStyles.Add(new RowStyle(SizeType.Percent,100));
                             }
                             narrowMode=narrow; layoutDpi=dpi;
                             viewport.AutoScrollPosition=Point.Empty;
-                        } finally { look.ResumeLayout(true); main.ResumeLayout(true); }
+                        } finally { content.ResumeLayout(true); }
                     }
-                    Size minimum = new Size(px(narrow ? 850 : 1280),px(narrow ? 960 : 620));
-                    if (main.MinimumSize != minimum) main.MinimumSize = minimum;
-                    int width = viewport.Width - (viewport.Height < minimum.Height ? SystemInformation.VerticalScrollBarWidth : 0);
-                    Size desired = new Size(Math.Max(minimum.Width,width),Math.Max(minimum.Height,viewport.ClientSize.Height));
-                    if (main.Size != desired) main.Size=desired;
+                    Size minimum=new Size(px(narrow?420:805),px(narrow?narrowHeight:wideHeight));
+                    if(content.MinimumSize!=minimum)content.MinimumSize=minimum;
+                    int width=viewport.Width-(viewport.Height<minimum.Height?SystemInformation.VerticalScrollBarWidth:0);
+                    Size desired=new Size(Math.Max(minimum.Width,width),Math.Max(minimum.Height,viewport.ClientSize.Height));
+                    if(content.Size!=desired)content.Size=desired;
                 } finally { arranging=false; }
             };
             return viewport;
-#else
-            main.Controls.Add(BuildRightArea(), 2, 0);
-            return main;
-#endif
         }
 
         private Control BuildInputGroup()
@@ -1081,12 +1074,8 @@ namespace FilmGrainStudioPreview
             FitFileColumns();
             listFiles.DragEnter += OnDragEnter;
             listFiles.DragDrop += OnDragDrop;
-#if FGS_COMPACT
             listFiles.SelectedIndexChanged += delegate { ClearExistingOutputNotice(); SelectFileEditor(); UpdateSelectedInfo(); UpdateNoReencodeAvailability();
                 if(compactBorderSnapshotKey!=null)UpdateFilmBorderButton(); };
-#else
-            listFiles.SelectedIndexChanged += delegate { ClearExistingOutputNotice(); SelectFileEditor(); UpdateSelectedInfo(); UpdateNoReencodeAvailability(); };
-#endif
             listFiles.MouseDoubleClick += delegate(object sender,MouseEventArgs e) {
                 if(e.Button==MouseButtons.Left && listFiles.GetItemAt(e.X,e.Y)!=null)ResetSelectedQueueStatus();
             };
@@ -1538,14 +1527,7 @@ namespace FilmGrainStudioPreview
                 "左键：打开独立 GPU 边框预览和设置；右键：清空边框。",
                 "Left-click: GPU border preview and settings; right-click: clear border."));
             t.Controls.Add(btnFilmBorder, 0, 12); t.SetColumnSpan(btnFilmBorder, 2);
-#if FGS_COMPACT
-            // Use only the flexible space above the existing compact monitor.
-            // Its reserved bottom row remains independent of thumbnail size.
-            var borderAndMonitor = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=Padding.Empty,
-                ColumnCount=1, RowCount=2, Name="COMPACT_BORDER_MONITOR" };
-            borderAndMonitor.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            borderAndMonitor.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            borderAndMonitor.RowStyles.Add(new RowStyle(SizeType.Absolute,88));
+            // Reuse the original in-column preview, with all remaining height available.
             var borderPreview = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=new Padding(3,2,3,2),
                 ColumnCount=1, RowCount=2, Name="COMPACT_BORDER_PREVIEW" };
             borderPreview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -1567,30 +1549,14 @@ namespace FilmGrainStudioPreview
             borderPreview.Layout+=delegate {
                 int[] rows=borderPreview.GetRowHeights();
                 if(rows.Length==0)return;
-                int maxWidth=(int)Math.Round(240.0*borderPreview.DeviceDpi/96.0);
-                int width=Math.Max(1,Math.Min(maxWidth,Math.Min(borderPreview.ClientSize.Width,rows[0]*16/9)));
+                int width=Math.Max(1,Math.Min(borderPreview.ClientSize.Width,rows[0]*16/9));
                 Size size=new Size(width,Math.Max(1,width*9/16));
                 if(picCompactBorder.Size!=size)picCompactBorder.Size=size;
                 bool show=rows[0]>=Math.Max(1,(int)Math.Round(24.0*borderPreview.DeviceDpi/96.0));
                 if(picCompactBorder.Visible!=show)picCompactBorder.Visible=show;
             };
-            borderAndMonitor.Controls.Add(borderPreview,0,0);
+            t.Controls.Add(borderPreview,0,13); t.SetColumnSpan(borderPreview,2);
             UpdateFilmBorderButton();
-            var resourceMonitor = new ResourceMonitorPanel(UiText("内存", "RAM"), UiText("显存", "VRAM"));
-            resourceMonitor.Name="COMPACT_RESOURCE_MONITOR";
-            resourceMonitor.Font = UiFont(8f, FontStyle.Regular);
-            resourceMonitor.Dock=DockStyle.None;
-            resourceMonitor.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
-            resourceMonitor.Margin=new Padding(3,0,3,0);
-            resourceMonitor.Height=88;
-            borderAndMonitor.Controls.Add(resourceMonitor,0,1);
-            t.Controls.Add(borderAndMonitor, 0, 13); t.SetColumnSpan(borderAndMonitor, 2);
-#else
-            UpdateFilmBorderButton();
-            var resourceMonitor = new ResourceMonitorPanel(UiText("内存", "RAM"), UiText("显存", "VRAM"));
-            resourceMonitor.Font = UiFont(8f, FontStyle.Regular);
-            t.Controls.Add(resourceMonitor, 0, 13); t.SetColumnSpan(resourceMonitor, 2);
-#endif
 
             cmbCodec.SelectedIndexChanged += delegate
             { if(restoringFileEditor)return;
@@ -2592,37 +2558,35 @@ namespace FilmGrainStudioPreview
             box.Dock = DockStyle.Fill;
             box.Margin = new Padding(10, 2, 10, 4);
 
-            TableLayoutPanel layout = new TableLayoutPanel(); layout.Dock = DockStyle.Fill; layout.RowCount = 2; layout.ColumnCount = 3;
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-#if FGS_COMPACT
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 480));
-#else
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 2));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 1));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 356));
-#endif
+            box.Text=UiText("运行状态与任务日志","Run status and task log");
+            box.Margin=new Padding(3);
+            var layout=new TableLayoutPanel { Dock=DockStyle.Fill, RowCount=5, ColumnCount=1 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,184));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,42));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,26));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,62));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,58));
             box.Controls.Add(layout);
-
-            TableLayoutPanel toolbar = new TableLayoutPanel(); toolbar.Dock = DockStyle.Fill; toolbar.ColumnCount = 6; toolbar.RowCount = 1; toolbar.Margin = Padding.Empty; toolbar.Padding = new Padding(3, 0, 0, 0);
-            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84)); toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94)); toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94));
+            var toolbar=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=2, RowCount=2, Margin=Padding.Empty };
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent,50));
+            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent,50));
             lblRunStage = new ThemeLabel(); lblRunStage.Text = lang.T("log.waiting"); lblRunStage.Dock = DockStyle.Fill; lblRunStage.TextAlign = ContentAlignment.MiddleLeft; lblRunStage.AutoEllipsis = true;
             lblRunMetric = new ThemeLabel(); lblRunMetric.Text = "FPS: —   Speed: —"; lblRunMetric.AutoSize = true; lblRunMetric.MinimumSize = new Size(360, 0); lblRunMetric.Anchor = AnchorStyles.Left; lblRunMetric.TextAlign = ContentAlignment.MiddleLeft; lblRunMetric.ForeColor = ColorMuted; lblRunMetric.AutoEllipsis = false;
             Button copy = new ThemeButton(); copy.Text = lang.T("button.copy_log"); copy.Size = new Size(78, 24); copy.Anchor = AnchorStyles.Right;
             Button clear = new ThemeButton(); clear.Text = lang.T("button.clear_log"); clear.Size = new Size(78, 24); clear.Anchor = AnchorStyles.Right;
             copy.Click += delegate { CopyFullLog(); };
             clear.Click += delegate { ClearTimelineRows(); };
-            toolbar.Controls.Add(copy, 2, 0); toolbar.Controls.Add(clear, 3, 0);
+            toolbar.Controls.Add(copy,0,0); toolbar.Controls.Add(clear,1,0);
             Button openLog = new ThemeButton(); openLog.Text = UiText("完整日志", "Full log"); openLog.Size = new Size(88, 24);
             Button openFolder = new ThemeButton(); openFolder.Text = UiText("日志目录", "Log folder"); openFolder.Size = new Size(88, 24);
             foreach (Button button in new Button[] { copy, clear, openLog, openFolder })
             {
                 button.MinimumSize = new Size(button.Width, 24);
                 button.Margin = new Padding(3);
-                button.Anchor = AnchorStyles.Right;
+                button.Dock = DockStyle.Fill;
             }
             openLog.Click += delegate { OpenFullLog(false); };
             openFolder.Click += delegate { OpenFullLog(true); };
@@ -2632,14 +2596,9 @@ namespace FilmGrainStudioPreview
             logFolderMenu.Items.Add(clearLogFolder);
             openFolder.ContextMenuStrip = logFolderMenu;
             lutToolTip.SetToolTip(openFolder, UiText("右键：清空日志目录。", "Right-click: clear the log folder."));
-            toolbar.Controls.Add(openLog, 4, 0); toolbar.Controls.Add(openFolder, 5, 0);
-            toolbar.ColumnStyles[1].SizeType = SizeType.Percent;
-            toolbar.ColumnStyles[1].Width = 100;
-            toolbar.ColumnStyles[0].SizeType = SizeType.Absolute;
-            toolbar.ColumnStyles[0].Width = 0;
-            toolbar.Padding = Padding.Empty;
-            layout.Controls.Add(lblRunStage, 0, 0);
-            layout.Controls.Add(toolbar, 2, 0);
+            toolbar.Controls.Add(openLog,0,1); toolbar.Controls.Add(openFolder,1,1);
+            layout.Controls.Add(lblRunStage,0,2);
+            layout.Controls.Add(toolbar,0,3);
 
             log = new ThemeListView { Dock=DockStyle.Fill, View=View.Details, HeaderStyle=ColumnHeaderStyle.None,
 #if FGS_COMPACT
@@ -2663,10 +2622,9 @@ namespace FilmGrainStudioPreview
             CheckTimelineLogError();
             encodingMonitor = new EncodingMonitorPanel(lang.Code == "zh" || lang.Code.StartsWith("zh", StringComparison.OrdinalIgnoreCase));
             encodingMonitor.Dock = DockStyle.Fill;
-            layout.Controls.Add(log, 0, 1);
-            layout.Controls.Add(encodingMonitor, 1, 0);
-            layout.SetRowSpan(encodingMonitor, 2);
-            layout.Controls.Add(encodingMonitor.BitrateChart, 2, 1);
+            layout.Controls.Add(log,0,4);
+            layout.Controls.Add(encodingMonitor,0,0);
+            layout.Controls.Add(encodingMonitor.BitrateChart,0,1);
             UpdateQueueElapsedLabel();
             return box;
         }
@@ -4541,8 +4499,8 @@ namespace FilmGrainStudioPreview
                 // Native ListView paints its unused client area with the system
                 // window brush when an ancestor is disabled. Keep the list/log
                 // and all their ancestors enabled; lock only queue input.
-                if(child==btnCancelTask||child==listFiles||child==log)continue;
-                if(child.Contains(btnCancelTask)||child.Contains(listFiles)||child.Contains(log))
+                if(child==btnCancelTask||child==listFiles||child==log||child.Name=="MAIN_MONITOR_PAGE")continue;
+                if(child is TabPage || child==mainTabs || child.Contains(btnCancelTask)||child.Contains(listFiles)||child.Contains(log))
                 {SuspendPreparationControls(child,suspended);continue;}
                 if(child.Enabled){child.Enabled=false;suspended.Add(child);}
             }
@@ -4911,6 +4869,7 @@ namespace FilmGrainStudioPreview
         }
         private void BeginTimelinePreparation(int count)
         {
+            if(mainTabs!=null)mainTabs.SelectedIndex=1;
             ClearTimelineRows();timelineStageTitle=timelineStageKey=timelineMetricText=timelinePercentText="";
             AddTimelineRow(UiText("准备任务 · 文件数：","Preparing task · Files: ")+count.ToString(CultureInfo.InvariantCulture),TimelineActive);
         }
@@ -5039,7 +4998,7 @@ namespace FilmGrainStudioPreview
         private void ScrollLogToEnd()
         {
             if(log==null||log.IsDisposed||log.Disposing||!log.IsHandleCreated||log.Items.Count==0||
-                WindowState==FormWindowState.Minimized)return;
+                WindowState==FormWindowState.Minimized||!log.Visible)return;
             log.Items[log.Items.Count-1].EnsureVisible();
         }
 
