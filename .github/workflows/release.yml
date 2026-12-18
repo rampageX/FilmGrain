@@ -107,7 +107,8 @@ jobs:
           $base=[string]$lock.acceptedFGSCommit
           git fetch --depth=1 origin $base
           if($LASTEXITCODE -ne 0){throw 'Accepted RIFE source baseline missing'}
-          git diff --exit-code $base HEAD -- dotnet/RifeWorker/Source dotnet/RifeWorker/Production dotnet/RifeWorker/Build_RifeWorker.ps1 dotnet/RifeWorker/Install_RifeWorker.ps1 dotnet/RifeWorker/rife-lock.json experiments/EchoFG
+          # README link maintenance is not an engine change; keep every other path pinned.
+          git diff --exit-code $base HEAD -- dotnet/RifeWorker/Source dotnet/RifeWorker/Production dotnet/RifeWorker/Build_RifeWorker.ps1 dotnet/RifeWorker/Install_RifeWorker.ps1 dotnet/RifeWorker/rife-lock.json experiments/EchoFG ':(exclude)experiments/EchoFG/README.md'
           if($LASTEXITCODE -ne 0){throw 'RIFE worker changed; update distribution lock after physical qualification'}
           $dir=Join-Path $env:RUNNER_TEMP 'RifeAcceptedWorker'
           $null=[IO.Directory]::CreateDirectory($dir)
