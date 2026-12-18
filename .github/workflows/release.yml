@@ -559,6 +559,9 @@ jobs:
           } elseif ($version -eq '5.5.3') {
             $ref = 'heads/test/gpu-zero-copy-ii'
             $expected = '520303c4b6e47f983a168ab286afc265d3939159'
+          } elseif ($version -eq '5.5.4') {
+            $ref = 'heads/test/dual-ui'
+            $expected = 'd510b9ac02843a614fa8aad7224388f4b50003cd'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
