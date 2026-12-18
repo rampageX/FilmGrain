@@ -1,4 +1,4 @@
-﻿param([string]$Exe,[string]$FixtureRoot,[string]$Ffmpeg,[string]$Special,[string]$Root,[switch]$CpuSmoke)
+﻿param([string]$Exe,[string]$FixtureRoot,[string]$Ffmpeg,[string]$Special,[string]$Root,[switch]$CpuSmoke,[switch]$Retest)
 $ErrorActionPreference='Stop'
 Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'MediaCompatibilityAudit.cs')))
 [void][IO.Directory]::CreateDirectory($Root)
@@ -14,6 +14,10 @@ $cases=@(
     @{id='P1_H264_SDR8';f='sdr8';c='H264';h=$true;hdr='AUTO';r='OFF';expect='resident'},
     @{id='P2_AV1_PQ4K_software_decode';f='pq4k';c='AV1';h=$false;hdr='SDR';r='OFF';expect='tail'}
 )
+if($Retest -and -not $CpuSmoke){
+    $ids=@('P1_HEVC_SDR10','P2_HEVC_PQ4K','P2_HEVC_HLG','P2_HEVC_PQ4K_resize','P1_H264_SDR8','P2_AV1_PQ4K')
+    $cases=@($cases | Where-Object {$_.id -in $ids})
+}
 if($CpuSmoke){$cases=@(@{id='CPU_CONTROL';f='sdr8';c='X264';h=$false;hdr='AUTO';r='OFF';expect='none'})}
 $rows=New-Object 'System.Collections.Generic.List[object]'
 function Probe([string]$file,[string]$out){
@@ -43,7 +47,7 @@ foreach($case in $cases){
     $row=[ordered]@{id=$case.id;expected=$case.expect;status='FAIL';exit=$null;elapsed=$elapsed;
         source_sha256=$hash;source_unchanged=((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -eq $hash);
         active=($text -match '\[GPU Zero-Copy II\] active;');resident_source=($text -match 'source=NVDEC CUDA');
-        encoder_speed='';resident_encoder=($text -match 'encoder=CUDA');fused=($text -match 'fused Vulkan boundaries=[1-9]');
+        encoder_speed='';encoder_fps=$null;encoder_seconds=$null;resident_encoder=($text -match 'encoder=CUDA');fused=($text -match 'fused Vulkan boundaries=[1-9]');
         actual_cuda=($text -match '-hwaccel\s+cuda');output=$path;digest=@();frames=@();video=$null;audio=@()}
     if($text -match '(?m)^NOT_RUN='){$row.status='NOT_RUN'}
     elseif($text -match '(?m)^HARNESS_ERROR='){$row.status='HARNESS_ERROR'}
@@ -68,6 +72,12 @@ foreach($case in $cases){
                     if($next -ge 0){$part=$part.Substring(0,$next)}
                     $speeds=[regex]::Matches($part,'(?m)(?:^|\s)speed=\s*([0-9.]+)x')
                     if($speeds.Count -gt 0){$row.encoder_speed=$speeds[$speeds.Count-1].Groups[1].Value}
+                    $final=[regex]::Matches($part,'(?m)^frame=\s*(\d+)\s+fps=[^\r\n]*?Lsize=[^\r\n]*?elapsed=(\d+):(\d+):([0-9.]+)')
+                    if($final.Count -gt 0){
+                        $finish=$final[$final.Count-1]
+                        $seconds=3600*[int]$finish.Groups[2].Value+60*[int]$finish.Groups[3].Value+[double]::Parse($finish.Groups[4].Value,[Globalization.CultureInfo]::InvariantCulture)
+                        if($seconds -gt 0){$row.encoder_seconds=$seconds;$row.encoder_fps=[Math]::Round(([int]$finish.Groups[1].Value/$seconds),2)}
+                    }
                     $digest=Join-Path $dir 'graph.framemd5'
                     [MediaCompatibilityAudit]::ZeroCopyGraphDigest($Exe,$encode.Groups[2].Value,$encode.Groups[1].Value,$digest,(Join-Path $dir 'graph.log'))
                     $row.digest=@(Get-Content -LiteralPath $digest | Where-Object {$_ -and -not $_.StartsWith('#')} | ForEach-Object {($_ -split ',')[-1].Trim()})

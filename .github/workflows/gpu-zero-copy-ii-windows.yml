@@ -48,7 +48,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
-          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_R8K4'
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_N4V7'
           foreach($dir in @('master','candidate','stable','special','fixtures','tools')){
             [void][IO.Directory]::CreateDirectory((Join-Path $bundle $dir))
           }
@@ -82,6 +82,19 @@ jobs:
           }
           & python tests/gpu_zero_copy_ii/fixtures.py --ffmpeg (Join-Path $bundle 'stable\ffmpeg.exe') --ffprobe (Join-Path $bundle 'stable\ffprobe.exe') --root (Join-Path $bundle 'fixtures')
           if($LASTEXITCODE -ne 0){throw 'Fixture generation failed'}
+          # Confirm the pinned muxers really expose the old/new clock contract
+          # and that the explicit nanosecond value produces the legacy timebase.
+          $clockTest=Join-Path $env:RUNNER_TEMP 'ZCII-Clock.mkv'
+          $stableTool=Join-Path $bundle 'stable\ffmpeg.exe'
+          $specialTool=Join-Path $bundle 'special\ffmpeg.exe'
+          $stableHelp=(& $stableTool -hide_banner -h muxer=matroska | Out-String)
+          $specialHelp=(& $specialTool -hide_banner -h muxer=matroska | Out-String)
+          if($stableHelp -match '(?m)^\s*-timestamp_scale\s+' -or $specialHelp -notmatch '(?m)^\s*-timestamp_scale\s+'){throw 'Pinned MKV clock option contract changed'}
+          & $specialTool -hide_banner -v error -y -i (Join-Path $bundle 'fixtures\sdr8.mkv') -map 0 -c copy -timestamp_scale 1000000 $clockTest
+          if($LASTEXITCODE -ne 0){throw 'Special Matroska clock compatibility failed'}
+          $clock=(& (Join-Path $bundle 'stable\ffprobe.exe') -v error -select_streams v:0 -show_entries stream=time_base -of default=nw=1:nk=1 $clockTest | Out-String).Trim()
+          if($LASTEXITCODE -ne 0 -or $clock -ne '1/1000'){throw "Unexpected explicit Matroska timebase: $clock"}
+          Remove-Item -LiteralPath $clockTest
           foreach($name in @('Run_Bundle.ps1','Run_Suite.ps1')){
             Copy-Item -LiteralPath (Join-Path 'tests/gpu_zero_copy_ii' $name) -Destination (Join-Path $bundle 'tools')
             $tokens=$null;$errors=$null
@@ -104,15 +117,15 @@ jobs:
       - name: Upload one verified candidate bundle
         uses: actions/upload-artifact@v4
         with:
-          name: FGS_GPU_ZeroCopyII_R8K4
-          path: ${{ runner.temp }}/FGS_GPU_ZeroCopyII_R8K4/
+          name: FGS_GPU_ZeroCopyII_N4V7
+          path: ${{ runner.temp }}/FGS_GPU_ZeroCopyII_N4V7/
           if-no-files-found: error
       - name: Retain CPU smoke diagnostics
         if: failure()
         shell: powershell
         run: |
           $qa='FGS QA & ( ) ^ % ! '+[char]0x4e2d+[char]0x6587
-          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_R8K4'
+          $bundle=Join-Path (Join-Path $env:RUNNER_TEMP $qa) 'FGS_GPU_ZeroCopyII_N4V7'
           if(Test-Path -LiteralPath $bundle){
             $dest=Join-Path $env:RUNNER_TEMP 'ZCII_Failure'
             [void][IO.Directory]::CreateDirectory($dest)

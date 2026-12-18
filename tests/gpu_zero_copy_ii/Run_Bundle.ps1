@@ -19,7 +19,7 @@ $errors=New-Object 'System.Collections.Generic.List[string]'
 foreach($side in @('master','candidate')){
     $exe=Join-Path $bundle ($side+'\FilmGrain_Studio.exe')
     $argsRun=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$worker,'-Exe',$exe,'-FixtureRoot',(Join-Path $bundle 'fixtures'),'-Ffmpeg',$tool,'-Special',$special,'-Root',(Join-Path $run $side))
-    if($CpuSmoke){$argsRun+='-CpuSmoke'}
+    if($CpuSmoke){$argsRun+='-CpuSmoke'}else{$argsRun+='-Retest'}
     & (Join-Path $PSHOME 'powershell.exe') @argsRun
     if($LASTEXITCODE -ne 0){$errors.Add("$side runner exit=$LASTEXITCODE")}
 }
@@ -50,7 +50,7 @@ foreach($id in @(($base+$candidate) | ForEach-Object {$_.id} | Sort-Object -Uniq
         }
     }
     if($checks.Count -eq 0){$checks.Add('PASS')}
-    $rows.Add([pscustomobject]@{id=$id;checks=$checks.ToArray();master_seconds=$a.elapsed;candidate_seconds=$b.elapsed;master_encoder_speed=$a.encoder_speed;candidate_encoder_speed=$b.encoder_speed;master=$a.status;candidate=$b.status})
+    $rows.Add([pscustomobject]@{id=$id;checks=$checks.ToArray();master_seconds=$a.elapsed;candidate_seconds=$b.elapsed;master_encoder_speed=$a.encoder_speed;candidate_encoder_speed=$b.encoder_speed;master_encoder_fps=$a.encoder_fps;candidate_encoder_fps=$b.encoder_fps;master_encoder_seconds=$a.encoder_seconds;candidate_encoder_seconds=$b.encoder_seconds;master=$a.status;candidate=$b.status})
     Write-Host ($id+': '+($checks -join ', ')+'  '+$a.elapsed+' -> '+$b.elapsed+' s')
 }
 Copy-Item -LiteralPath (Join-Path $bundle 'manifest.json') -Destination $run

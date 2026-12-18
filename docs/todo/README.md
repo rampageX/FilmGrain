@@ -8,6 +8,8 @@
 - [ ] **P2 GPU 滤镜融合（HDR → SDR 优先）**：真实图中的同位深 4:2:0 Vulkan 下载/重新上传边界；扩展 P010 Vulkan → CUDA Main10 编码尾端至未覆盖的普通图。保留 CPU 专有滤镜与现有交付路线，实际源/工具/编码器探测不通过保留原图，正式编码失败不软编重试。
 - 验收：双入口 Windows CI；真实普通编码 A/B，记录传输图、色彩/位深、PTS、速度；GPU 实机前不宣称吞吐收益。未证明的位深/平面变更继续保留原图。
 
+- 第一轮 RTX 4080 实测（候选 `b899ee648937e`）：9/9 编码完成、前 12 帧编码前哈希逐组相同；4 组完整通过。PQ/HLG HEVC 的 MKV 时基差异来自 Special FFmpeg 自动时基（1 ms → 10 µs，PTS 最大差 0.33 ms）；Resize 未准入，8-bit 深度转换未证明等价。二轮验证保留旧 MKV 时基、真实正帧数探测与 H.264 8-bit 恒等证明；未证明的 HEVC 8→10 保留原路线。待实机复验，不声明 Release 已验收。
+
 ## P1 · 媒体正确性与兼容性
 
 - [ ] **1. 普通编码 PTS/DTS 与 AV1 IVF 时钟（优先）**：两条独立路线。H.264/HEVC NVENC 已复现片尾 PTS 重复，尚未复现 DTS 封装失败；按真实编码时基研究仅修复重复/倒退 PTS 的单调保护，不能覆盖现有音频偏移、正常 VFR 或缺失 PTS 策略。AV1 IVF 已实测正常 VFR 70→71 帧、坏钟 150→149 帧；独立研究保持实际显示帧数、间隔和 A/V 同步，不套用普通 NVENC 方案。保留 B 帧、BRef、Lookahead、AQ、HDR、FastStart 及独立插帧时钟。先完成非整数帧率、时基舍入与正常/异常短样本的自动证明，才允许改动。[证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Media_Compatibility_TODO.md)

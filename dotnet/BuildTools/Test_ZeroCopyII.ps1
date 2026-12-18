@@ -90,7 +90,33 @@ public static class ZeroCopyAudit {
         Must(depthPlan!=null&&Field(depthPlan,"ProofFilters")!=null&&Graph(depthPlan).Contains("scale_cuda=format=p010le"),"8-bit proof candidate not constructed");
         OnlyTransport(depthA,depthPlan);
         var round=Command("format=p010le,format=yuv420p","h264_nvenc","yuv420p");
-        Must(Plan(round,"yuv420p",true)==null&&Plan(round,"yuv420p",true,true)!=null,"H264 roundtrip proof contract");cases+=2;
+        object roundPlan=Plan(round,"yuv420p",true,true);
+        Must(Plan(round,"yuv420p",true)==null&&roundPlan!=null&&(bool)Field(roundPlan,"ProofIdentity"),"H264 roundtrip proof contract");
+        Must(Graph(roundPlan)=="[0:v:0]scale_cuda=format=nv12[vout]","H264 must prove identity, not a new roundtrip");
+        Must(!(bool)Field(depthPlan,"ProofIdentity"),"Main10 depth proof bypassed");
+        OnlyTransport(round,roundPlan);cases+=2;
+        var completed=t.GetMethod("ProbeCompleted",B);
+        foreach(string good in new[]{"frame=3\nprogress=end\n","frame= 1\r\nprogress=end\r\n","frame=0\nprogress=continue\nframe=2\nprogress=end\n"}){
+            Must((bool)completed.Invoke(null,new object[]{good}),"Valid completed probe rejected");cases++;
+        }
+        foreach(string bad in new[]{"","frame=0\nprogress=end","frame=3\nprogress=continue","frame=4\nprogress=end","Format cuda chosen by get_format","frame=bogus\nprogress=end"}){
+            Must(!(bool)completed.Invoke(null,new object[]{bad}),"Probe without valid final frame count admitted");cases++;
+        }
+        var clock=t.GetMethod("PreserveMatroskaClock",B);
+        Func<List<string>,bool,bool,bool> preserve=(a,oldClock,newClock)=>(bool)clock.Invoke(null,new object[]{a,oldClock,newClock});
+        var mkv=Command("format=p010le");
+        var oldArgs=new List<string>(mkv);
+        Must(preserve(mkv,false,true)&&mkv[mkv.Count-3]=="-timestamp_scale"&&mkv[mkv.Count-2]=="1000000","Stable MKV clock not retained");
+        Must(mkv.Last()==oldArgs.Last(),"MKV output moved");
+        Must(preserve(mkv,false,true)&&mkv.Count==oldArgs.Count+2,"Explicit clock duplicated");cases++;
+        var inferred=new List<string>(oldArgs);inferred.RemoveRange(inferred.LastIndexOf("-f"),2);
+        Must(preserve(inferred,false,true)&&inferred.Contains("-timestamp_scale"),"Inferred MKV clock not retained");cases++;
+        var unchanged=new List<string>(oldArgs);
+        Must(preserve(unchanged,true,true)&&unchanged.SequenceEqual(oldArgs),"Native new clock changed");
+        Must(preserve(unchanged,false,false)&&unchanged.SequenceEqual(oldArgs),"Native legacy clock changed");
+        Must(!preserve(unchanged,true,false)&&unchanged.SequenceEqual(oldArgs),"New->old tool switch incorrectly allowed");cases+=3;
+        var ivf=new List<string>(oldArgs);ivf[ivf.LastIndexOf("-f")+1]="ivf";ivf[ivf.Count-1]="out.ivf";
+        Must(preserve(ivf,false,true)&&!ivf.Contains("-timestamp_scale"),"Non-MKV clock changed");cases++;
         Must(Plan(Command("format=p010le"),"yuv420p10le",false)==null,"Software decode forced");
         Console.WriteLine("PASS "+cases+" ordinary GPU transport contracts; no GPU execution claimed.");
     }

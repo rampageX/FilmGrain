@@ -991,6 +991,7 @@ namespace FilmGrainStudioPreview
             internal bool ResidentSource, ResidentEncoder, VulkanInterop;
             internal int Fused;
             internal List<string> ProofFilters;
+            internal bool ProofIdentity;
             internal int ProofDepth;
             internal int OutputDepth;
             internal string Description {
@@ -1126,7 +1127,10 @@ namespace FilmGrainStudioPreview
                             int next=Depth(format);
                             if(next==0){valid=false;break;}
                             proof.Add(token);
-                            if(next!=depth){converted.Add("scale_cuda=format="+(next==10?"p010le":"nv12"));changed=true;depth=next;}
+                            if(next!=depth){
+                                if(outputDepth!=8)converted.Add("scale_cuda=format="+(next==10?"p010le":"nv12"));
+                                changed=true;depth=next;
+                            }
                         } else if(Metadata(token)){
                             converted.Add(token);
                             if(token.StartsWith("setparams=",StringComparison.Ordinal))proof.Add(token);
@@ -1134,6 +1138,10 @@ namespace FilmGrainStudioPreview
                     }
                     if(valid&&changed&&depth==outputDepth){
                         result.ProofFilters=proof;result.ProofDepth=sourceDepth;result.OutputDepth=outputDepth;
+                        // For an 8 -> 10 -> 8 roundtrip, prove the original
+                        // output against a same-depth CUDA surface instead of
+                        // introducing a different pair of rounding conversions.
+                        result.ProofIdentity=outputDepth==8;
                         filters=converted;result.ResidentSource=true;result.ResidentEncoder=true;
                     }
                 } else if(firstUpload>0&&firstUpload+1<filters.Count&&VulkanFormat(filters[firstUpload+1]).Length>0&&
@@ -1201,9 +1209,9 @@ namespace FilmGrainStudioPreview
         {
             var a=plan.Arguments;
             int graph=a.IndexOf("-filter_complex"),codec=Unique(a,"-c:v","-c:v:0","-codec:v","-codec:v:0");
-            var probe=new List<string>{"-hide_banner","-nostdin","-loglevel","debug"};
+            var probe=new List<string>{"-hide_banner","-nostdin","-loglevel","error","-nostats","-progress","pipe:1"};
             for(int i=0;i<graph;i++){
-                if(a[i]=="-hide_banner"||a[i]=="-stats"||a[i]=="-n"||a[i]=="-y")continue;
+                if(a[i]=="-hide_banner"||a[i]=="-stats"||a[i]=="-nostats"||a[i]=="-n"||a[i]=="-y")continue;
                 if(a[i]=="-progress"||a[i]=="-stats_period"||a[i]=="-loglevel"||a[i]=="-v"){i++;continue;}
                 probe.Add(a[i]);
             }
@@ -1215,6 +1223,58 @@ namespace FilmGrainStudioPreview
             if(encoding=="av1_nvenc")probe.AddRange(new[]{"-highbitdepth","1"});
             probe.AddRange(new[]{"-frames:v","3","-fps_mode:v","passthrough","-f","null","-"});
             return probe;
+        }
+
+        // A completed null encode of the exact graph must produce a real frame.
+        // The CUDA-only scale_cuda filter (and explicit hwaccel_output_format)
+        // makes a CPU decode fallback impossible on every ResidentSource plan.
+        // Do not depend on a version-specific debug line or a bounded trace.
+        internal static bool ProbeCompleted(string evidence)
+        {
+            if(string.IsNullOrEmpty(evidence))return false;
+            var lines=evidence.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+            int frames=0;
+            foreach(string line in lines){
+                string value=line.Trim();
+                if(value.StartsWith("frame=",StringComparison.Ordinal)){
+                    int n;
+                    frames=int.TryParse(value.Substring(6).Trim(),NumberStyles.Integer,CultureInfo.InvariantCulture,out n)?n:0;
+                }
+                if(value=="progress=end")return frames>0&&frames<=3;
+            }
+            return false;
+        }
+
+        static readonly object ClockLock=new object();
+        static readonly Dictionary<string,bool> ClockOptions=new Dictionary<string,bool>(StringComparer.Ordinal);
+        static bool TryClockOption(string tool,out bool supported)
+        {
+            string key=HardwareCapabilityCore.ToolStamp(tool);
+            lock(ClockLock){
+                if(ClockOptions.TryGetValue(key,out supported))return true;
+                string output,reason;
+                supported=false;
+                if(!SharedFrucCore.Run(tool,"-hide_banner -h muxer=matroska",5000,out output,out reason)||
+                    output.IndexOf("Muxer matroska",StringComparison.OrdinalIgnoreCase)<0)return false;
+                supported=System.Text.RegularExpressions.Regex.IsMatch(output,@"(?m)^\s*-timestamp_scale\s+");
+                ClockOptions[key]=supported;return true;
+            }
+        }
+
+        internal static bool MatroskaOutput(List<string> args)
+        {
+            int graph=args.IndexOf("-filter_complex"),format=args.LastIndexOf("-f");
+            if(graph<0||args.Count<2)return false;
+            if(format>graph&&format+1<args.Count-1)return args[format+1]=="matroska";
+            return string.Equals(Path.GetExtension(args[args.Count-1]),".mkv",StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool PreserveMatroskaClock(List<string> args,bool originalOption,bool candidateOption)
+        {
+            if(!MatroskaOutput(args)||originalOption==candidateOption)return true;
+            if(!candidateOption)return false;
+            if(!args.Contains("-timestamp_scale"))args.InsertRange(args.Count-1,new[]{"-timestamp_scale","1000000"});
+            return true;
         }
 
         static readonly object ProofLock=new object();
@@ -1237,7 +1297,7 @@ namespace FilmGrainStudioPreview
         {
             if(plan.ProofFilters==null)return true;
             string key=HardwareCapabilityCore.ToolStamp(tool)+"|"+VulkanDevicePolicy.DeviceName+"|"+
-                string.Join(",",plan.ProofFilters.ToArray())+"|"+plan.OutputDepth.ToString(CultureInfo.InvariantCulture);
+                string.Join(",",plan.ProofFilters.ToArray())+"|"+plan.OutputDepth.ToString(CultureInfo.InvariantCulture)+"|"+plan.ProofIdentity;
             lock(ProofLock){
                 bool cached;if(DepthProofs.TryGetValue(key,out cached))return cached;
                 string source="nullsrc=s=512x512:r=1,format=yuv420p,geq=lum='mod(floor(X/8)+64*floor(Y/8),256)':cb='mod(floor(X/8)+32*floor(Y/8)+37,256)':cr='mod(floor(X/8)+32*floor(Y/8)+113,256)',format=nv12";
@@ -1245,12 +1305,12 @@ namespace FilmGrainStudioPreview
                 string surface=plan.OutputDepth==10?"p010le":"nv12";
                 foreach(string range in new[]{"tv","pc"}){
                     string tags="setparams=range="+range+":color_primaries=bt709:color_trc=bt709:colorspace=bt709";
-                    var gpu=new List<string>{tags,"hwupload_cuda=device=0"};int depth=plan.ProofDepth;
+                    var gpu=new List<string>{tags,"hwupload_cuda=device=0","scale_cuda=format=nv12"};int depth=plan.ProofDepth;
                     foreach(string token in plan.ProofFilters){
                         string format=Format(token);
                         if(format.Length==0){gpu.Add(token);continue;}
                         int next=Depth(format);
-                        if(next!=depth){gpu.Add("scale_cuda=format="+(next==10?"p010le":"nv12"));depth=next;}
+                        if(next!=depth&&!plan.ProofIdentity){gpu.Add("scale_cuda=format="+(next==10?"p010le":"nv12"));depth=next;}
                     }
                     gpu.Add("hwdownload");gpu.Add("format="+surface);gpu.Add("format="+canonical);
                     string cpu=Digest(tool,source,tags+","+string.Join(",",plan.ProofFilters.ToArray())+",format="+canonical);
@@ -1286,14 +1346,25 @@ namespace FilmGrainStudioPreview
                     NativeProcessPolicy.ValidateTool(candidateTool);
                     NvencRateControlCore.RequireSupport(candidateTool,request.Environment);
                 }
+                // Special FFmpeg can use a newer automatically chosen MKV
+                // timebase. Preserve Stable's fixed 1 ms mux clock when the
+                // optimizer switches tools; never change an explicit clock.
+                if(!string.Equals(tool,candidateTool,StringComparison.OrdinalIgnoreCase)&&MatroskaOutput(plan.Arguments)){
+                    bool oldClock,newClock;
+                    if(!TryClockOption(tool,out oldClock)||!TryClockOption(candidateTool,out newClock)||
+                        !PreserveMatroskaClock(plan.Arguments,oldClock,newClock)){
+                        notice="[GPU Zero-Copy II] Matroska mux clock compatibility not verified; original graph retained.";
+                        return false;
+                    }
+                }
                 if(!ProveDepth(candidateTool,plan)){
-                    notice="[GPU Zero-Copy II] depth conversion not byte-equivalent on this FFmpeg/CUDA device; original graph retained.";
+                    notice="[GPU Zero-Copy II] depth conversion equivalence not established on this FFmpeg/CUDA device; original graph retained.";
                     return false;
                 }
                 string evidence,reason;
                 if(!SharedFrucCore.Run(candidateTool,SharedFrucCore.JoinArguments(ProbeArguments(plan)),15000,out evidence,out reason)||
-                    (plan.ResidentSource&&evidence.IndexOf("Format cuda chosen by get_format",StringComparison.OrdinalIgnoreCase)<0)){
-                    notice="[GPU Zero-Copy II] candidate transport probe not admitted; original hardware encode graph retained: "+(string.IsNullOrEmpty(reason)?"hardware frame negotiation was not verified":reason);
+                    !ProbeCompleted(evidence)){
+                    notice="[GPU Zero-Copy II] candidate transport probe not admitted; original hardware encode graph retained: "+(string.IsNullOrEmpty(reason)?"candidate probe did not report a completed positive frame count":reason);
                     return false;
                 }
             }catch(Exception ex){
