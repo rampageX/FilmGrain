@@ -990,6 +990,9 @@ namespace FilmGrainStudioPreview
             internal List<string> Arguments;
             internal bool ResidentSource, ResidentEncoder, VulkanInterop;
             internal int Fused;
+            internal List<string> ProofFilters;
+            internal int ProofDepth;
+            internal int OutputDepth;
             internal string Description {
                 get { return "source="+(ResidentSource?"NVDEC CUDA":"original")+
                     "; encoder="+(ResidentEncoder?"CUDA":"original")+
@@ -1072,7 +1075,7 @@ namespace FilmGrainStudioPreview
             return layout;
         }
 
-        internal static Plan TryPlan(IList<string> original,string sourcePixelFormat,bool cudaSource)
+        internal static Plan TryPlan(IList<string> original,string sourcePixelFormat,bool cudaSource,bool allowDepthProof)
         {
             var a=new List<string>(original);
             int first=a.IndexOf("-i"),graph=Unique(a,"-filter_complex"),pixel=Unique(a,"-pix_fmt","-pix_fmt:v","-pix_fmt:v:0");
@@ -1110,6 +1113,29 @@ namespace FilmGrainStudioPreview
                 if(firstUpload<0&&sourceDepth==outputDepth&&LayoutRun(filters,0,filters.Count,sourceDepth,out retained)){
                     retained.Insert(0,"scale_cuda=format="+(sourceDepth==10?"p010le":"nv12"));
                     filters=retained;result.ResidentSource=true;result.ResidentEncoder=true;
+                } else if(firstUpload<0&&allowDepthProof&&sourceDepth==8){
+                    // Ordinary 8-bit sources commonly feed HEVC/AV1 Main10,
+                    // or FGS's existing intermediate P010 -> H.264 8-bit graph.
+                    // The candidate is NOT admitted without the exhaustive
+                    // code-value/phase proof on this exact CUDA tool.
+                    var converted=new List<string>{"scale_cuda=format=nv12"};
+                    var proof=new List<string>();int depth=sourceDepth;bool valid=true,changed=false;
+                    foreach(string token in filters){
+                        string format=Format(token);
+                        if(format.Length>0){
+                            int next=Depth(format);
+                            if(next==0){valid=false;break;}
+                            proof.Add(token);
+                            if(next!=depth){converted.Add("scale_cuda=format="+(next==10?"p010le":"nv12"));changed=true;depth=next;}
+                        } else if(Metadata(token)){
+                            converted.Add(token);
+                            if(token.StartsWith("setparams=",StringComparison.Ordinal))proof.Add(token);
+                        } else {valid=false;break;}
+                    }
+                    if(valid&&changed&&depth==outputDepth){
+                        result.ProofFilters=proof;result.ProofDepth=sourceDepth;result.OutputDepth=outputDepth;
+                        filters=converted;result.ResidentSource=true;result.ResidentEncoder=true;
+                    }
                 } else if(firstUpload>0&&firstUpload+1<filters.Count&&VulkanFormat(filters[firstUpload+1]).Length>0&&
                     LayoutRun(filters,0,firstUpload,sourceDepth,out retained)&&
                     // The reference uploader must already have the matching
@@ -1191,6 +1217,50 @@ namespace FilmGrainStudioPreview
             return probe;
         }
 
+        static readonly object ProofLock=new object();
+        static readonly Dictionary<string,bool> DepthProofs=new Dictionary<string,bool>(StringComparer.Ordinal);
+
+        static string Digest(string tool,string source,string filter)
+        {
+            string output,reason;
+            var args=new List<string>{"-hide_banner","-nostdin","-v","error","-f","lavfi","-i",source,
+                "-vf",filter,"-frames:v","1","-an","-c:v","rawvideo","-threads:v","1","-f","framemd5","-"};
+            if(!SharedFrucCore.Run(tool,SharedFrucCore.JoinArguments(args),15000,out output,out reason))return "";
+            var m=System.Text.RegularExpressions.Regex.Match(output,@"(?m)^\s*0,.*?,\s*([a-fA-F0-9]{32})\s*$");
+            return m.Success?m.Groups[1].Value:"";
+        }
+
+        // Exhaustively sample the 8-bit code domain at each 8x8 dither phase
+        // in every plane. This uses the release FFmpeg's own swscale and
+        // scale_cuda, not a substituted conversion algorithm or patched build.
+        static bool ProveDepth(string tool,Plan plan)
+        {
+            if(plan.ProofFilters==null)return true;
+            string key=HardwareCapabilityCore.ToolStamp(tool)+"|"+VulkanDevicePolicy.DeviceName+"|"+
+                string.Join(",",plan.ProofFilters.ToArray())+"|"+plan.OutputDepth.ToString(CultureInfo.InvariantCulture);
+            lock(ProofLock){
+                bool cached;if(DepthProofs.TryGetValue(key,out cached))return cached;
+                string source="nullsrc=s=512x512:r=1,format=yuv420p,geq=lum='mod(floor(X/8)+64*floor(Y/8),256)':cb='mod(floor(X/8)+32*floor(Y/8)+37,256)':cr='mod(floor(X/8)+32*floor(Y/8)+113,256)',format=nv12";
+                string canonical=plan.OutputDepth==10?"yuv420p10le":"yuv420p";
+                string surface=plan.OutputDepth==10?"p010le":"nv12";
+                foreach(string range in new[]{"tv","pc"}){
+                    string tags="setparams=range="+range+":color_primaries=bt709:color_trc=bt709:colorspace=bt709";
+                    var gpu=new List<string>{tags,"hwupload_cuda=device=0"};int depth=plan.ProofDepth;
+                    foreach(string token in plan.ProofFilters){
+                        string format=Format(token);
+                        if(format.Length==0){gpu.Add(token);continue;}
+                        int next=Depth(format);
+                        if(next!=depth){gpu.Add("scale_cuda=format="+(next==10?"p010le":"nv12"));depth=next;}
+                    }
+                    gpu.Add("hwdownload");gpu.Add("format="+surface);gpu.Add("format="+canonical);
+                    string cpu=Digest(tool,source,tags+","+string.Join(",",plan.ProofFilters.ToArray())+",format="+canonical);
+                    string cuda=Digest(tool,source,string.Join(",",gpu.ToArray()));
+                    if(cpu.Length==0||cpu!=cuda){DepthProofs[key]=false;return false;}
+                }
+                DepthProofs[key]=true;return true;
+            }
+        }
+
         internal static bool TrySelect(string tool,string arguments,BridgeExecutionRequest request,
             out string selectedTool,out string selectedArguments,out string notice)
         {
@@ -1204,7 +1274,9 @@ namespace FilmGrainStudioPreview
             // Keep all original input options and independently demuxed streams.
             string baseline=HardwareDecodeCore.ApplyArguments(tool,arguments,request.Environment);
             bool cuda=HardwareDecodeCore.ProducerBackend(info.PathValue,request.Environment)=="cuda";
-            Plan plan=TryPlan(HardwareDecodeCore.SplitArguments(baseline),info.PixelFormat,cuda);
+            var original=HardwareDecodeCore.SplitArguments(baseline);
+            Plan plan=TryPlan(original,info.PixelFormat,cuda,false);
+            if(plan==null&&cuda)plan=TryPlan(original,info.PixelFormat,cuda,true);
             if(plan==null)return false;
             string candidateTool=tool;
             try{
@@ -1213,6 +1285,10 @@ namespace FilmGrainStudioPreview
                         "Vulkan/CUDA interop (disable_host_image_copy)");
                     NativeProcessPolicy.ValidateTool(candidateTool);
                     NvencRateControlCore.RequireSupport(candidateTool,request.Environment);
+                }
+                if(!ProveDepth(candidateTool,plan)){
+                    notice="[GPU Zero-Copy II] depth conversion not byte-equivalent on this FFmpeg/CUDA device; original graph retained.";
+                    return false;
                 }
                 string evidence,reason;
                 if(!SharedFrucCore.Run(candidateTool,SharedFrucCore.JoinArguments(ProbeArguments(plan)),15000,out evidence,out reason)||
@@ -1225,7 +1301,7 @@ namespace FilmGrainStudioPreview
                 return false;
             }
             selectedTool=candidateTool;selectedArguments=SharedFrucCore.JoinArguments(plan.Arguments);
-            notice="[GPU Zero-Copy II] active; "+plan.Description+"; candidate source/encoder probe passed.";
+            notice="[GPU Zero-Copy II] active; "+plan.Description+"; candidate source/encoder probe passed."+(plan.ProofFilters==null?"":"; TV/PC exhaustive 8-bit conversion proof passed.");
             return true;
         }
     }

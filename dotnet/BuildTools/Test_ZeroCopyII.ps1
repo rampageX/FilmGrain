@@ -17,9 +17,9 @@ public static class ZeroCopyAudit {
         a.AddRange(new[]{"-i",@"H:\QA & ( ) ^ % ! -= 中文\source.mkv","-filter_complex","[0:v:0]"+body+"[vout]","-map","[vout]","-map","0:a?","-c:v",codec,"-pix_fmt",pixel,"-gpu","0","-profile:v","main10","-preset","p7","-cq","22","-bf","3","-enc_time_base:v","demux","-fps_mode:v","passthrough","-color_range","tv","-color_primaries","bt709","-c:a","copy","-map_metadata","0","-f","matroska",@"H:\QA & ( ) ^ % ! -= 中文\out.mkv"});
         return a;
     }
-    static object Plan(List<string> a,string format,bool cuda){
+    static object Plan(List<string> a,string format,bool cuda,bool depthProof=false){
         string before=string.Join("\n",a.ToArray());
-        object p=plan.Invoke(null,new object[]{a,format,cuda});
+        object p=plan.Invoke(null,new object[]{a,format,cuda,depthProof});
         Must(before==string.Join("\n",a.ToArray()),"Original command mutated");
         return p;
     }
@@ -85,6 +85,12 @@ public static class ZeroCopyAudit {
             cases++;
         }
         Must(Plan(Command("format=p010le"),"yuv420p",true)==null,"Unproven depth change admitted");
+        var depthA=Command("format=p010le");
+        object depthPlan=Plan(depthA,"yuv420p",true,true);
+        Must(depthPlan!=null&&Field(depthPlan,"ProofFilters")!=null&&Graph(depthPlan).Contains("scale_cuda=format=p010le"),"8-bit proof candidate not constructed");
+        OnlyTransport(depthA,depthPlan);
+        var round=Command("format=p010le,format=yuv420p","h264_nvenc","yuv420p");
+        Must(Plan(round,"yuv420p",true)==null&&Plan(round,"yuv420p",true,true)!=null,"H264 roundtrip proof contract");cases+=2;
         Must(Plan(Command("format=p010le"),"yuv420p10le",false)==null,"Software decode forced");
         Console.WriteLine("PASS "+cases+" ordinary GPU transport contracts; no GPU execution claimed.");
     }

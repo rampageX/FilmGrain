@@ -50,7 +50,7 @@ foreach($id in @(($base+$candidate) | ForEach-Object {$_.id} | Sort-Object -Uniq
         }
     }
     if($checks.Count -eq 0){$checks.Add('PASS')}
-    $rows.Add([pscustomobject]@{id=$id;checks=$checks.ToArray();master_seconds=$a.elapsed;candidate_seconds=$b.elapsed;master=$a.status;candidate=$b.status})
+    $rows.Add([pscustomobject]@{id=$id;checks=$checks.ToArray();master_seconds=$a.elapsed;candidate_seconds=$b.elapsed;master_encoder_speed=$a.encoder_speed;candidate_encoder_speed=$b.encoder_speed;master=$a.status;candidate=$b.status})
     Write-Host ($id+': '+($checks -join ', ')+'  '+$a.elapsed+' -> '+$b.elapsed+' s')
 }
 Copy-Item -LiteralPath (Join-Path $bundle 'manifest.json') -Destination $run

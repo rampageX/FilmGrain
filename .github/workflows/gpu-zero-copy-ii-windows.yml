@@ -66,7 +66,7 @@ jobs:
             $zip=Join-Path $pull $asset.name
             $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
             if($item.dir -eq 'stable' -and $hash -ne 'bf7e94143307ea910d20298d0ee8084df71f7058645be500b0c0012205953b8b'){throw 'Stable archive hash mismatch'}
-            if($item.dir -eq 'special' -and ($asset.digest -ne ('sha256:'+$hash))){throw 'Special archive digest missing or mismatch'}
+            if($item.dir -eq 'special' -and ($hash -ne 'b4eeb9d138172ab8b1c0054b64ac219b917f4f4373625b017a474e3660be303d' -or $asset.digest -ne ('sha256:'+$hash))){throw 'Special archive digest missing or mismatch'}
             $unpacked=Join-Path $pull $item.dir
             Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
             $ff=@(Get-ChildItem -LiteralPath $unpacked -Recurse -File -Filter ffmpeg.exe)

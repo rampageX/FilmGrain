@@ -10,9 +10,11 @@ $cases=@(
     @{id='P2_HEVC_PQ4K_resize';f='pq4k';c='HEVC';h=$true;hdr='SDR';r='1080';expect='fused'},
     @{id='P2_HEVC_HLG';f='hlg10';c='HEVC';h=$true;hdr='SDR';r='OFF';expect='resident'},
     @{id='P1_AV1_SDR10';f='sdr10';c='AV1';h=$true;hdr='AUTO';r='OFF';expect='resident'},
+    @{id='P1_HEVC_SDR8';f='sdr8';c='HEVC';h=$true;hdr='AUTO';r='OFF';expect='resident'},
+    @{id='P1_H264_SDR8';f='sdr8';c='H264';h=$true;hdr='AUTO';r='OFF';expect='resident'},
     @{id='P2_AV1_PQ4K_software_decode';f='pq4k';c='AV1';h=$false;hdr='SDR';r='OFF';expect='tail'}
 )
-if($CpuSmoke){$cases=@(@{id='CPU_CONTROL';f='sdr10';c='X264';h=$false;hdr='AUTO';r='OFF';expect='none'})}
+if($CpuSmoke){$cases=@(@{id='CPU_CONTROL';f='sdr8';c='X264';h=$false;hdr='AUTO';r='OFF';expect='none'})}
 $rows=New-Object 'System.Collections.Generic.List[object]'
 function Probe([string]$file,[string]$out){
     $old=$ErrorActionPreference
@@ -41,7 +43,7 @@ foreach($case in $cases){
     $row=[ordered]@{id=$case.id;expected=$case.expect;status='FAIL';exit=$null;elapsed=$elapsed;
         source_sha256=$hash;source_unchanged=((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -eq $hash);
         active=($text -match '\[GPU Zero-Copy II\] active;');resident_source=($text -match 'source=NVDEC CUDA');
-        resident_encoder=($text -match 'encoder=CUDA');fused=($text -match 'fused Vulkan boundaries=[1-9]');
+        encoder_speed='';resident_encoder=($text -match 'encoder=CUDA');fused=($text -match 'fused Vulkan boundaries=[1-9]');
         actual_cuda=($text -match '-hwaccel\s+cuda');output=$path;digest=@();frames=@();video=$null;audio=@()}
     if($text -match '(?m)^NOT_RUN='){$row.status='NOT_RUN'}
     elseif($text -match '(?m)^HARNESS_ERROR='){$row.status='HARNESS_ERROR'}
@@ -59,6 +61,12 @@ foreach($case in $cases){
                     $encode=$null
                     foreach($match in $m){if($match.Groups[1].Value -match '(hevc|av1|h264)_nvenc' -and $match.Groups[1].Value -match '\[vout\]'){$encode=$match;break}}
                     if($null -eq $encode){throw 'Actual encoder graph not found'}
+                    $end=$encode.Index+$encode.Length
+                    $part=$text.Substring($end)
+                    $next=$part.IndexOf('[Process] args=')
+                    if($next -ge 0){$part=$part.Substring(0,$next)}
+                    $speeds=[regex]::Matches($part,'(?m)(?:^|\s)speed=\s*([0-9.]+)x')
+                    if($speeds.Count -gt 0){$row.encoder_speed=$speeds[$speeds.Count-1].Groups[1].Value}
                     $digest=Join-Path $dir 'graph.framemd5'
                     [MediaCompatibilityAudit]::ZeroCopyGraphDigest($Exe,$encode.Groups[2].Value,$encode.Groups[1].Value,$digest,(Join-Path $dir 'graph.log'))
                     $row.digest=@(Get-Content -LiteralPath $digest | Where-Object {$_ -and -not $_.StartsWith('#')} | ForEach-Object {($_ -split ',')[-1].Trim()})
