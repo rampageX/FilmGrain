@@ -1465,6 +1465,7 @@ namespace FilmGrainStudioPreview
         internal bool ImmersiveTimeline;
         private bool hidingTimelineBars;
         private bool timelineResizePending;
+        private int timelineWheelRemainder;
         internal ThemeListView() { DoubleBuffered=true; }
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool ShowScrollBar(IntPtr hwnd,int bar,bool show);
@@ -1481,6 +1482,38 @@ namespace FilmGrainStudioPreview
                 // Column sizing and the native resize must finish before hiding both bars.
                 HideTimelineScrollbars(afterLayout: true);
             });
+        }
+        // Native WM_MOUSEWHEEL depends on WS_VSCROLL; the immersive list
+        // deliberately has no scrollbar style. Scroll its native viewport directly.
+        private void ScrollTimelineWheel(ref Message m)
+        {
+            m.Result=IntPtr.Zero;
+            if(IsDisposed||Disposing||!IsHandleCreated)return;
+            int lines=SystemInformation.MouseWheelScrollLines;
+            if(lines==0){timelineWheelRemainder=0;return;}
+            int delta=timelineWheelRemainder+(short)((m.WParam.ToInt64()>>16)&0xffff);
+            int steps=delta/120;
+            timelineWheelRemainder=delta%120;
+            if(steps==0)return;
+            IntPtr hwnd=m.HWnd;
+            int count=SendMessage(hwnd,0x1004,IntPtr.Zero,IntPtr.Zero).ToInt32(); // LVM_GETITEMCOUNT
+            int page=Math.Max(1,SendMessage(hwnd,0x1028,IntPtr.Zero,IntPtr.Zero).ToInt32()); // LVM_GETCOUNTPERPAGE
+            int top=SendMessage(hwnd,0x1027,IntPtr.Zero,IntPtr.Zero).ToInt32(); // LVM_GETTOPINDEX
+            if(count<=page||top<0||top>=count)return;
+            int target=(int)Math.Max(0L,Math.Min((long)count-page,top-(long)steps*(lines<0?page:lines)));
+            if(target==top)return;
+            NativeRect row=new NativeRect();
+            if(SendRect(hwnd,0x100E,new IntPtr(top),ref row)!=IntPtr.Zero&&row.Bottom>row.Top)
+            {
+                long pixels=(long)(target-top)*(row.Bottom-row.Top);
+                SendMessage(hwnd,0x1014,IntPtr.Zero,new IntPtr((int)Math.Max(int.MinValue,Math.Min(int.MaxValue,pixels)))); // LVM_SCROLL
+            }
+            // Some native versions also require scrollbar styles for LVM_SCROLL.
+            // Ensure the appropriate edge row is visible without changing selection.
+            int actual=SendMessage(hwnd,0x1027,IntPtr.Zero,IntPtr.Zero).ToInt32();
+            if(actual!=target)
+                SendMessage(hwnd,0x1013,new IntPtr(target<actual?target:Math.Min(count-1,target+page-1)),IntPtr.Zero); // LVM_ENSUREVISIBLE
+            HideTimelineScrollbars();
         }
         private void HideTimelineScrollbars(bool afterLayout = false)
         {
@@ -1642,6 +1675,7 @@ namespace FilmGrainStudioPreview
             {
                 // This list is intentionally borderless. Never reserve a native
                 // scrollbar non-client strip, even when a row update races a live resize.
+                if(m.Msg==0x020A) {ScrollTimelineWheel(ref m);return;} // WM_MOUSEWHEEL
                 if(m.Msg==0x0083) {m.Result=IntPtr.Zero;return;} // WM_NCCALCSIZE
                 if(m.Msg==0x0085) {HideTimelineScrollbars();m.Result=IntPtr.Zero;return;} // WM_NCPAINT
                 if(m.Msg==0x0086) {m.Result=new IntPtr(1);return;} // WM_NCACTIVATE

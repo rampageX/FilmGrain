@@ -902,6 +902,28 @@ internal static class UIStartupSmoke {
  private static extern int CompactWindowStyle(IntPtr hwnd,int index);
  [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SetWindowLongW")]
  private static extern int CompactSetWindowStyle(IntPtr hwnd,int index,int value);
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+ private static extern IntPtr CompactSendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
+ private static int TimelineTopIndex(ListView timeline){
+  return CompactSendMessage(timeline.Handle,0x1027,IntPtr.Zero,IntPtr.Zero).ToInt32();
+ }
+ private static void CheckTimelineWheel(ListView timeline,List<string> lines){
+  int bottom=TimelineTopIndex(timeline);
+  if(bottom<=0)throw new Exception("Timeline wheel fixture does not overflow");
+  if(SystemInformation.MouseWheelScrollLines==0)
+   throw new Exception("Windows runner has mouse wheel scrolling disabled");
+  CompactSendMessage(timeline.Handle,0x020A,new IntPtr(60<<16),IntPtr.Zero);
+  if(TimelineTopIndex(timeline)!=bottom)throw new Exception("Partial wheel delta scrolled a full notch");
+  CompactSendMessage(timeline.Handle,0x020A,new IntPtr(60<<16),IntPtr.Zero);
+  int up=TimelineTopIndex(timeline);
+  if(up>=bottom)throw new Exception("Immersive timeline wheel up failed: "+bottom+" -> "+up);
+  CheckTimelineChrome(timeline,"wheel up");
+  CompactSendMessage(timeline.Handle,0x020A,new IntPtr(-120<<16),IntPtr.Zero);
+  int down=TimelineTopIndex(timeline);
+  if(down!=bottom)throw new Exception("Immersive timeline wheel down failed: "+up+" -> "+down+" expected "+bottom);
+  CheckTimelineChrome(timeline,"wheel down");
+  lines.Add("PASS immersive timeline mouse wheel: partial delta accumulation, up/down navigation, no native scrollbar strips");
+ }
  private static void CheckTimelineChrome(ListView timeline,string label){
   if((CompactWindowStyle(timeline.Handle,-16)&0x00300000)!=0||timeline.ClientSize!=timeline.Size)
    throw new Exception("Immersive timeline native chrome: "+label+" size="+timeline.Size+" client="+timeline.ClientSize);
@@ -1107,6 +1129,7 @@ internal static class UIStartupSmoke {
     Rectangle last=timeline.Items[timeline.Items.Count-1].Bounds;
     if(last.Top<0||last.Bottom>timeline.ClientSize.Height+2)
      throw new Exception("Immersive timeline cannot reveal latest row");
+    CheckTimelineWheel(timeline,lines);
     Size timelineTestSize=form.Size;
     Point timelineTestLocation=form.Location;
     for(int pass=0;pass<12;pass++){
