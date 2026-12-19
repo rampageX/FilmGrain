@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.5.4
+v5.5.5
 Supersedes:
-v5.5.3
+v5.5.4
 
 GitHub Release asset:
-FilmGrain_Studio_v5.5.4_Stable.zip
+FilmGrain_Studio_v5.5.5_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.5.4_Source.zip
+FilmGrain_Studio_v5.5.5_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -96,3 +96,5 @@ v5.5.2 accepted media compatibility candidate 4940467989bf872c8d68980298e06b3df0
 v5.5.3 accepted GPU Zero-Copy II candidate 520303c4b6e47f983a168ab286afc265d3939159; Windows CI 50289104889 PASS, N4V7 artifact 17223446052 archive SHA256 1ffe179b3fc3f3475e916a6e497c7259eb5f4ddc536596161b2e9fb68046d2dc. RTX 4080 second report Report_GPU_ZeroCopyII_20261218-195514-df6d93b3.zip SHA256 7f84f45b108b67252c5045aab2abfb8eaff826db4b8f144cd0be77b9b88839bb: 6/6 encodes, 5 PASS / 1 safe fallback, exact frame counts/PTS/stream signal/audio metadata and first 12 canonical pre-encode pixel hashes per case. First round also verified AV1 SDR10 and CPU-decode HDR/AV1 tail. Resize retains its existing final planar host download; no 8-bit conversion equivalence claimed. User authorized formal release 2026-12-18. Production optimizer and external dependencies unchanged from accepted candidate.
 
 v5.5.4 accepted dual-tab UI candidate D510B9: d510b9ac02843a614fa8aad7224388f4b50003cd, Windows CI 50346789157 PASS, artifact 17248168527 archive SHA256 58dcb61447e52fed24d1e34f19e420a5c51e156ef1497fde0400bda31673c504. Classic EXE SHA256 481f841f7e13e33ddd36689846c681dcb56d50dfaa93bea3dd6941354bef38c2; Compact EXE SHA256 d2e82c9934c2be16c772cc3b33fe1136b8bc6be8e5fa5ca00ae9c7d7ff701aad. User confirmed final UI acceptance and authorized release on 2026-12-19. Native wheel, layout, resize and minimize/restore regressions passed; encoding core and dependencies unchanged.
+
+v5.5.5 accepted S4 subtitle candidate 84934154: 849341545e50554f17f53d4428e401211b04f233, Windows CI 50504289937 PASS, artifact 17316456224 archive SHA256 a398c3a616b094a0c31f8f56012f5a0757ee94fb4ee344d50759aaf652fb8ef0. Classic EXE SHA256 4f18eae94a12ec51e1b3b654f12c0b66dd7506b2b7617a74c6aa84be8126d73c; Compact EXE SHA256 9999e19d6aa07bef45c6a2d51c4c2624f6d8428a5e3faecd050d09ff6bb0c04d. User accepted SDR HEVC/H.264 subtitle and GPU border candidate and authorized release. Existing S4 regression, subtitle graph ordering and both UI startup checks passed; physical acceptance does not imply every effect/color/temporal combination was tested.

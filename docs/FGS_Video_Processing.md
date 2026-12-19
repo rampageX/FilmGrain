@@ -72,6 +72,8 @@ S4 Vulkan/libplacebo→CUDA GPU 边框支持以下逐行素材的扫描 Grain Pl
 - **HDR PQ／HLG（BT.2020 TV Limited）**：HEVC NVENC 支持 LUT、色彩纠正或两者同时启用。调色保留原高位深顺序，颗粒与静态或动态边框在 GPU 合成。
 - **SDR BT.709 TV Limited**：HEVC／H.264 NVENC 支持 LUT、色彩纠正、Resize、先剪后缩、先缩后剪及偶数起点的单独剪裁。边框按最终画布定位。H.264 在 CUDA 内转 NV12。
 
+**v5.5.5 字幕烧录**：符合准入的普通逐行 SDR BT.709 TV HEVC/H.264 NVENC 可在 Classic Overlay 或 Expand Canvas 前烧录字幕（无颗粒或扫描 Grain Plate），裁剪／画幅先于字幕。Grain Plate 的字幕阶段使用一次 CPU 画面往返，边框仍由 Vulkan/libplacebo → CUDA 合成；不宣称全程 Zero-Copy。HDR、PC/BT.601、插帧、隔行及特殊 LUT 组合保留既有准入限制。
+
 **AV1 NVENC**：已验收逐行 SDR/PQ/HLG 的 Overlay 与 Expand Canvas 路线，覆盖 metadata grain、Digital Grain、FGSIM、HDR Preserve／HDR→SDR，以及 MKV／MP4。metadata grain 作用于完整解码画面（包括边框），像素颗粒在边框前完成。符合 S4 条件时，P010 经 Vulkan/libplacebo → CUDA → AV1 NVENC GPU 合成，不下载整帧到 CPU；其他已验收组合沿用生产 CPU compositor。PC HDR、BT.601、隔行／temporal、AV1 Copy／SVT 仍保留原限制。
 
 已验收的 HEVC NVENC BT.709 TV、BT.601 PC/TV GPU Normalized LUT＋扫描颗粒或 Digital Grain＋烧录字幕组合，可在颗粒之后烧录字幕，再进入 Vulkan 动态外扩；其他组合仍按实际处理图及能力决定。
