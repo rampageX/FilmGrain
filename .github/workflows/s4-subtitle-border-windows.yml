@@ -1,0 +1,67 @@
+name: S4 subtitle border Windows candidate
+on:
+  push:
+    branches: [test/s4-subtitle-border]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Existing GPU border regression
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\BuildTools\Test_S4_GpuBorder.ps1
+          if (-not $?) { throw 'Existing S4 regression failed' }
+      - name: Subtitle graph ordering and both UI entries
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $a = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath 'FilmGrain_Studio.exe').Path)
+          $c = $a.GetType('FilmGrainStudioPreview.FilmBorderEncodingCore', $true)
+          $f = [Reflection.BindingFlags]'Static, NonPublic'
+          $frameType = $a.GetType('FilmGrainStudioPreview.CinematicFramePlan', $true)
+          $frame = [Activator]::CreateInstance($frameType, $true)
+          $frameFilter = ',crop=1280:720:40:20'
+          $frameType.GetField('Filter', [Reflection.BindingFlags]'Instance, NonPublic, Public').SetValue($frame, $frameFilter)
+          $sub = ",subtitles='test.ass'"
+          $signal = 'setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,'
+          $plate = [string]$c.GetMethod('BurnSdrBorderSubtitle',$f).Invoke($null,@('[basevk][grainvk]blend_vulkan=all_mode=overlay[fgsfilm_gpu_video]',$frameFilter,$sub))
+          if (-not $plate.Contains("blend_vulkan=all_mode=overlay,hwdownload,format=p010le$frameFilter,format=yuv420p10le$sub,format=p010le,hwupload[fgsfilm_gpu_video]")) { throw 'Plate subtitle order differs' }
+          foreach ($expand in @($false,$true)) {
+            $plain = [string]$c.GetMethod('SdrSubtitleBorderPicture',$f).Invoke($null,@('',$frame,$signal,'','',$sub,$expand))
+            if (-not $plain.Contains("$frameFilter,format=yuv420p10le$sub,format=p010le,$signal")) { throw 'Plain subtitle order differs' }
+            if ($plain.Contains('hwdownload')) { throw 'Unexpected download for plain picture' }
+            if ($plain.Contains('[fgsfilm_clock_src]') -eq $expand) { throw 'Classic / Expand clock differs' }
+          }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+          }
+      - name: Package two EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'S4Subtitle'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          $suffix = $env:GITHUB_SHA.Substring(0,8).ToUpperInvariant()
+          foreach ($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')) {
+            $target = Join-Path $dir ($name + '_' + $suffix + '.exe')
+            Copy-Item -LiteralPath ($name + '.exe') -Destination $target
+            ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($target)) | Add-Content -LiteralPath (Join-Path $dir 'SHA256.txt') -Encoding ascii
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: S4_Subtitle_EXEs_${{ github.sha }}
+          path: ${{ runner.temp }}/S4Subtitle/
+          if-no-files-found: error
