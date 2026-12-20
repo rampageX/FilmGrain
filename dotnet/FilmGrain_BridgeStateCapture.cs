@@ -290,6 +290,7 @@ namespace FilmGrainStudioPreview
             snapshot.BilateralEnabled=config.Get("PRE_BILATERAL_ENABLED");
             snapshot.BilateralSigmaS=config.Get("PRE_BILATERAL_SIGMA_S");snapshot.BilateralSigmaR=config.Get("PRE_BILATERAL_SIGMA_R");snapshot.BilateralPlanes=config.Get("PRE_BILATERAL_PLANES");
             snapshot.CpuSvtTuning=config.Get("CPU_SVT_TUNING");
+            foreach(string key in CpuEncoderCore.SvtOptionKeys)snapshot.SvtOptions[key]=config.Get(key);
             snapshot.CpuSvtGrainTune=config.Get("CPU_SVT_GRAIN_TUNE");snapshot.CpuX265GrainTune=config.Get("CPU_X265_GRAIN_TUNE");snapshot.X264GrainTune=config.Get("X264_GRAIN_TUNE");
             snapshot.CpuSvtPreset=config.Get("CPU_SVT_PRESET");snapshot.CpuX265Preset=config.Get("CPU_X265_PRESET");snapshot.CpuX265ThreadedMe=config.Get("CPU_X265_THREADED_ME");
             snapshot.AudioMode = config.Get("AUDIO_MODE");

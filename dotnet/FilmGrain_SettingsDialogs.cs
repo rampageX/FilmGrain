@@ -284,7 +284,7 @@ namespace FilmGrainStudioPreview
 
         internal const string ProjectHomeUrl="https://github.com/rampageX/FilmGrain";
         internal const string StableFfmpegDownloadUrl="https://www.gyan.dev/ffmpeg/builds/";
-        internal const string SpecialFfmpegDownloadUrl="https://github.com/QuickFatHedgehog/FFmpeg-Builds-SVT-AV1-HDR";
+        internal const string SpecialFfmpegDownloadUrl="https://github.com/rampageX/FFmpeg/releases";
         private Control ConfigLabelWithReadme(string text,string fragment,Form owner)
         {return ConfigLabelWithWebLink(text,ProjectHomeUrl+"/blob/master/README.md#"+fragment,"README",owner);}
         private Control ConfigLabelWithWebLink(string text,string url,string description,Form owner)
@@ -504,7 +504,7 @@ namespace FilmGrainStudioPreview
                 table.Controls.Add(ConfigLabelWithWebLink(lang.T("config.ffmpeg_dir"),StableFfmpegDownloadUrl,UiText("推荐下载：Windows 稳定版","Recommended download: Windows Stable"),dlg), 0, 0);
                 table.Controls.Add(txtFfmpeg, 1, 0); table.Controls.Add(btnFfmpeg, 2, 0); table.Controls.Add(refreshFfmpeg, 3, 0);
                 table.Controls.Add(statusFfmpeg, 1, 1); table.SetColumnSpan(statusFfmpeg, 3);
-                table.Controls.Add(ConfigLabelWithWebLink(UiText("特殊版 FFmpeg","Special FFmpeg"),SpecialFfmpegDownloadUrl,UiText("可选：SVT-AV1-HDR 与实验性功能","Optional: SVT-AV1-HDR and experiments"),dlg), 0, 2);
+                table.Controls.Add(ConfigLabelWithWebLink(UiText("特殊版 FFmpeg","Special FFmpeg"),SpecialFfmpegDownloadUrl,UiText("可选：SVT-AV1-Tritium 与实验性功能","Optional: SVT-AV1-Tritium and experiments"),dlg), 0, 2);
                 table.Controls.Add(frucPanel, 1, 2); table.Controls.Add(btnFruc, 2, 2); table.Controls.Add(refreshFruc, 3, 2);
                 table.Controls.Add(statusFruc, 1, 3); table.SetColumnSpan(statusFruc, 3);
                 table.Controls.Add(ConfigLabelWithWebLink("grav1synth","https://github.com/rampageX/grav1synth",UiText("grav1synth 项目主页","grav1synth project homepage"),dlg), 0, 4);
@@ -647,7 +647,7 @@ namespace FilmGrainStudioPreview
                         UiText("RIFE / HDR 静态滤镜：仅确认存在。Host Copy：微型设备初始化；overlay_vulkan 时间戳修复不能通过滤镜存在证明，暂不实测。",
                         "RIFE / HDR static filters: presence only. Host Copy: tiny device-init probe; overlay_vulkan timestamp fix requires a separate runtime test and is not claimed."));
                     statusFruc.Text = "ffmpeg.exe  " + (ok ? "✔ " : "✘ ") + version +
-                        Environment.NewLine+"SVT-AV1-HDR "+(svt.SvtHdrAvailable?"✔":"✘")+"   Host Copy "+(host?"✔":"✘")+
+                        Environment.NewLine+"SVT-AV1-Tritium "+(svt.SvtHdrAvailable?"✔":"✘")+"   Host Copy "+(host?"✔":"✘")+
                         "   RIFE GPU "+(rife?"✔":"✘")+"   HDR Static "+(hdr?"✔":"✘")+
                         Environment.NewLine+"overlay_vulkan PTS · "+UiText("未实测","not tested");
                 };
@@ -1074,6 +1074,7 @@ namespace FilmGrainStudioPreview
                     encoderEditors[families[i]+"_HW"]=hardware;encoderEditors[families[i]+"_CPU"]=software;
                     hardware.Surface.Location=new Point(0,0);software.Surface.Location=new Point(0,hardware.Surface.Height+4);
                     encoderPages[i].Controls.Add(hardware.Surface);encoderPages[i].Controls.Add(software.Surface);
+                    if(i==0){hardware.Surface.Width=software.Surface.Width=700;encoderPages[i].AutoScroll=true;encoderPages[i].AutoScrollMinSize=new Size(0,software.Surface.Bottom+8);}
                 }
                 var audioModes=new[]{"FGS","SMART","COPY","AAC"};var audioRates=new[]{"SOURCE","128","160","192","256","320"};
                 var audioMode=new ThemeComboBox{Name="AUDIO_MODE",DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(190,42),Size=new Size(490,26)};
@@ -1625,6 +1626,18 @@ namespace FilmGrainStudioPreview
                 foreach(string item in labels)combo.Items.Add(item);tokens[key]=values;Fields.Add(key,combo);Surface.Controls.Add(label);Surface.Controls.Add(combo);SetValue(key,config.Get(key));
                 label.AccessibleDescription=combo.AccessibleDescription=help;tips.SetToolTip(label,help);tips.SetToolTip(combo,help);
             }
+            internal void AddText(string key,string text,int y,FgsConfig config,ToolTip tips,string help)
+            {
+                var label=new ThemeLabel{Text=text,Location=new Point(28,y+4),Size=new Size(155,24)};
+                var field=new ThemeTextBox{Name=key,AutoSize=false,Location=new Point(190,y),Size=new Size(260,26),Text=config.Get(key)};
+                Fields.Add(key,field);Surface.Controls.Add(label);Surface.Controls.Add(field);
+                label.AccessibleDescription=field.AccessibleDescription=help;tips.SetToolTip(label,help);tips.SetToolTip(field,help);
+            }
+            internal string GetValue(string key)
+            {
+                var combo=Fields[key] as ComboBox;
+                return combo!=null?(combo.SelectedIndex<0?"":tokens[key][combo.SelectedIndex]):Fields[key].Text.Trim();
+            }
             internal CheckBox AddCheck(string key,string text,int x,int y,int width,FgsConfig config,ToolTip tips,string help)
             {
                 var field=new ThemeCheckBox{Name=key,Text=text,Location=new Point(x,y),Size=new Size(width,26),Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right};
@@ -1670,32 +1683,61 @@ namespace FilmGrainStudioPreview
         private EncoderOptionsEditor BuildEncoderOptions(string family,bool software,ToolTip tips)
         {
             if(family!="AV1"&&family!="HEVC"&&family!="H264")throw new ArgumentException("Unknown encoder family: "+family);
-            var editor=new EncoderOptionsEditor();string implementation=software?(family=="AV1"?"SVT-AV1-HDR":family=="HEVC"?"x265":"x264"):"NVENC";
+            var editor=new EncoderOptionsEditor();string implementation=software?(family=="AV1"?"SVT-AV1-Tritium":family=="HEVC"?"x265":"x264"):"NVENC";
             editor.Surface.Name=family+(software?"_CPU_OPTIONS":"_NVENC_OPTIONS");
             editor.Surface.Controls.Add(new ThemeLabel{Text=family+" · "+implementation,Location=new Point(28,8),Size=new Size(410,24),Font=UiFont(9f,FontStyle.Bold)});
             if(software){
                 if(family=="AV1"){
-                    editor.AddChoice("CPU_SVT_TUNING",UiText("调校方案","Tuning scheme"),new[]{"FGS","HANDBRAKE"},new[]{UiText("FGS 推荐","FGS recommended"),UiText("HandBrake 调教","HandBrake tuning")},42,config,tips,UiText("主动切换方案才填入初始值；preset、质量和码率模式仍可修改。底层参数由方案固定。","Only changing the scheme fills starting values; preset, quality and rate mode remain editable. Scheme parameters are fixed."));
+                    editor.AddChoice("CPU_SVT_TUNING",UiText("调校方案","Tuning scheme"),new[]{"FGS","HANDBRAKE"},new[]{UiText("FGS 推荐","FGS recommended"),UiText("HandBrake 调教","HandBrake tuning")},42,config,tips,UiText("主动切换方案才填入初始值；preset、质量和码率模式仍可修改。方案填入固定基础参数，高级选项可独立调整。","Only changing the scheme fills starting values; preset, quality and rate mode remain editable. Scheme supplies fixed base parameters; advanced options remain independently editable."));
                     string[] values=new string[14];for(int i=0;i<values.Length;i++)values[i]=i.ToString(CultureInfo.InvariantCulture);
                     editor.AddChoice("CPU_SVT_PRESET","SVT Preset",values,values,76,config,tips,UiText("FGS 参考6；HandBrake 截图参考4。可以自由修改。","FGS starts at 6; HandBrake screenshot starts at 4. Freely editable."));
                     AddGrainTuneChoice(editor,"CPU_SVT_GRAIN_TUNE",110,config,tips);
+                    editor.AddChoice("CPU_SVT_TUNE",UiText("编码器微调","Encoder tune"),new[]{"AUTO","0","1","2","3","4","5","6"},new[]{UiText("自动（随 Grain 调优）","Auto (follow Grain tuning)"),"Visual Quality (VQ)","Peak Signal-to-Noise Ratio (PSNR)","Structural Similarity Index (SSIM)","Image Quality (still image only)","Multi-Scale Structural Similarity Index","Video Multi-Method Assessment Fusion","Grain"},144,config,tips,UiText("明确选择时覆盖 Grain 调优；SSIM/MS-SSIM/VMAF 仅支持 CQ；IQ 不支持当前视频 GOP。","Explicit selection overrides Grain tuning; SSIM/MS-SSIM/VMAF require CQ; IQ is not compatible with the current video GOP."));
+                    string nativeDefault=UiText("编码器默认","Encoder default");
+                    Action<string,string,int,int,string> choice=delegate(string key,string label,int y,int max,string help){
+                        var v=new List<string>{"DEFAULT"};var l=new List<string>{nativeDefault};
+                        for(int n=0;n<=max;n++){v.Add(n.ToString(CultureInfo.InvariantCulture));l.Add(n.ToString(CultureInfo.InvariantCulture));}
+                        editor.AddChoice("CPU_SVT_"+key,label,v.ToArray(),l.ToArray(),y,config,tips,help);
+                    };
+                    choice("DAALA","Daala",178,4,UiText("感知失真度量：0关闭，1 CDEF，2 增加变换搜索/MDS3，3 增加 DCT TX，4 增加 MDS0/IFS RD。","Perceptual distortion metric: 0 off; 1 CDEF; 2 adds TX search/MDS3; 3 adds DCT TX; 4 adds MDS0/IFS RD."));
+                    choice("DAALA_RD","Daala RD",212,1,UiText("独立的模型 RD 感知度量。","Independent perceptual metric for model RD."));
+                    choice("DAALA_FILTERING","Daala Filtering",246,3,UiText("0关闭；1 环路恢复；2 增加时域滤镜；3 增加去块。","0 off; 1 loop restoration; 2 adds temporal filtering; 3 adds deblocking."));
+                    editor.AddChoice("CPU_SVT_FILM_GRAIN",UiText("内部 Film Grain","Internal Film Grain"),new[]{"0","-1"},new[]{UiText("关闭（原有行为）","Off (existing behavior)"),UiText("自动分析 (-1)","Automatic analysis (-1)")},280,config,tips,UiText("自动分析需要 Tritium。启用时须关闭主界面 FGS 添加颗粒，避免重复合成或覆盖颗粒表。","Automatic analysis requires Tritium. Turn off FGS added grain to avoid duplicate synthesis or table replacement."));
+                    editor.AddText("CPU_SVT_FGS_SEED","FGS Seed",314,config,tips,UiText("仅自动分析时生效；留空沿用默认，-1 内置种子池，或逗号分隔 1–65535。","Automatic analysis only: blank for default, -1 built-in seed pool, or comma-separated 1–65535."));
+                    editor.AddText("CPU_SVT_FGS_MULTIPLIER","FGS Multiplier",348,config,tips,UiText("仅自动分析时生效；DEFAULT 或 0–2，小数点使用英文句点。","Automatic analysis only: DEFAULT or 0–2, decimal point."));
+                    choice("SCD","Scene Change Detection",382,1,UiText("场景变化检测，0关闭，1开启。","Scene change detection: 0 off, 1 on."));
+                    editor.AddText("CPU_SVT_MIN_KEYINT","Min Keyint",416,config,tips,UiText("DEFAULT、-1 自动、0 无最小限制或帧数整数；不接受秒后缀。","DEFAULT, -1 automatic, 0 no minimum, or integer frames; no seconds suffix."));
+                    choice("AUTO_TILING","Auto Tiling",450,1,UiText("0 手动，1 按分辨率自动。","0 manual; 1 automatic by resolution."));
+                    choice("LOW_MEMORY","Low Memory",484,2,UiText("0关闭；1/2 减少内存，可能影响速度及画质。","0 off; 1/2 reduce memory with potential speed and quality trade-offs."));
                     editor.StoredValues["CPU_SVT_CQ"]=config.Get("CPU_SVT_CQ");
                     editor.StoredValues["CPU_SVT_RATE_CONTROL"]=config.Get("CPU_SVT_RATE_CONTROL");
                     editor.StoredValues["CPU_SVT_CQ_AUTO"]=config.Get("CPU_SVT_CQ_AUTO");
-                    editor.Surface.Controls.Add(new ThemeLabel{Name="SVT_PARAMETERS_TITLE",Text=UiText("实际编码参数","Effective encoding parameters"),Location=new Point(28,144),Size=new Size(668,24),ForeColor=ColorMuted,Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right});
-                    var parameters=new ThemeLabel{Name="SVT_PARAMETERS_READONLY",AutoSize=false,UseMnemonic=false,ForeColor=ColorMuted,Location=new Point(28,170),Size=new Size(668,60),Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right};
-                    editor.Surface.Controls.Add(parameters);editor.Surface.Height=236;
+                    editor.Surface.Controls.Add(new ThemeLabel{Name="SVT_PARAMETERS_TITLE",Text=UiText("实际编码参数","Effective encoding parameters"),Location=new Point(28,518),Size=new Size(668,24),ForeColor=ColorMuted,Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right});
+                    var parameters=new ThemeTextBox{Name="SVT_PARAMETERS_READONLY",AutoSize=false,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,ForeColor=ColorMuted,Location=new Point(28,544),Size=new Size(668,112),Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right};
+                    editor.Surface.Controls.Add(parameters);editor.Surface.Height=662;
                     Action refresh=delegate{
-                        string scheme=((ComboBox)editor.Fields["CPU_SVT_TUNING"]).SelectedIndex==1?"HANDBRAKE":"FGS";
-                        int tune=((ComboBox)editor.Fields["CPU_SVT_GRAIN_TUNE"]).SelectedIndex;bool grain=tune==1||(tune==0&&IsGrainEnabled());
-                        parameters.Text=CpuEncoderCore.SvtParameters(scheme,grain)+(scheme=="HANDBRAKE"?"\r\nkeyint=10s → -g = round(实际输出帧率 × 10)":"")+(scheme=="HANDBRAKE"&&grain?"\r\n已修改：Grain 调优覆盖截图 VQ / Modified: Grain overrides VQ":"");
+                        string scheme=editor.GetValue("CPU_SVT_TUNING"),grainOption=editor.GetValue("CPU_SVT_GRAIN_TUNE");
+                        bool grain=grainOption=="ON"||(grainOption=="AUTO"&&IsGrainEnabled());
+                        var state=new Dictionary<string,string>();
+                        foreach(string key in CpuEncoderCore.SvtOptionKeys)state["FG_"+key]=editor.GetValue(key);
+                        bool auto=state["FG_CPU_SVT_FILM_GRAIN"]=="-1";
+                        editor.Fields["CPU_SVT_FGS_SEED"].Enabled=editor.Fields["CPU_SVT_FGS_MULTIPLIER"].Enabled=auto;
+                        editor.Fields["CPU_SVT_GRAIN_TUNE"].Enabled=state["FG_CPU_SVT_TUNE"]=="AUTO";
+                        try{
+                            parameters.Text=CpuEncoderCore.SvtParametersWithOptions(scheme,grain,state)+(scheme=="HANDBRAKE"?"\r\nkeyint=10s → -g = round(实际输出帧率 × 10)":"")+
+                            (scheme=="HANDBRAKE"&&CpuEncoderCore.EffectiveSvtTune(state["FG_CPU_SVT_TUNE"],grain)!="0"?"\r\n已修改：微调不再是 VQ / Modified: tune differs from VQ":"")+
+                            (auto&&IsGrainEnabled()?"\r\n"+UiText("自动分析：请关闭主界面 FGS 添加颗粒。","Automatic analysis: turn off FGS added grain."):"");
+                        }catch(Exception ex){parameters.Text=ex.Message;}
                     };
                     ((ComboBox)editor.Fields["CPU_SVT_TUNING"]).SelectionChangeCommitted+=delegate{
-                        bool hb=((ComboBox)editor.Fields["CPU_SVT_TUNING"]).SelectedIndex==1;
-                        editor.SetValue("CPU_SVT_PRESET",hb?"4":"6");editor.SetValue("CPU_SVT_CQ",hb?"30.5":"30");editor.SetValue("CPU_SVT_CQ_AUTO","false");editor.SetValue("CPU_SVT_RATE_CONTROL","CQ");editor.SetValue("CPU_SVT_GRAIN_TUNE",hb?"OFF":"AUTO");refresh();
+                        bool hb=editor.GetValue("CPU_SVT_TUNING")=="HANDBRAKE";
+                        editor.SetValue("CPU_SVT_PRESET",hb?"4":"6");editor.SetValue("CPU_SVT_CQ",hb?"30.5":"30");editor.SetValue("CPU_SVT_CQ_AUTO","false");editor.SetValue("CPU_SVT_RATE_CONTROL","CQ");editor.SetValue("CPU_SVT_GRAIN_TUNE",hb?"OFF":"AUTO");editor.SetValue("CPU_SVT_TUNE",hb?"0":"AUTO");refresh();
                     };
-                    ((ComboBox)editor.Fields["CPU_SVT_TUNING"]).SelectedIndexChanged+=delegate{refresh();};
-                    ((ComboBox)editor.Fields["CPU_SVT_GRAIN_TUNE"]).SelectedIndexChanged+=delegate{refresh();};refresh();
+                    foreach(Control field in editor.Fields.Values){
+                        var combo=field as ComboBox;if(combo!=null)combo.SelectedIndexChanged+=delegate{refresh();};
+                        else field.TextChanged+=delegate{refresh();};
+                    }
+                    refresh();
                 } else if(family=="HEVC"){
                     string[] presets="ultrafast superfast veryfast faster fast medium slow slower veryslow placebo".Split(' ');
                     editor.AddChoice("CPU_X265_PRESET","x265 Preset",presets,presets,42,config,tips,UiText("FGS 默认 medium。越慢通常压缩效率越高，耗时增加。","FGS default medium. Slower usually improves compression at greater encoding cost."));
@@ -1780,14 +1822,20 @@ namespace FilmGrainStudioPreview
         {
             config.Load();string family=new[]{"AV1","HEVC","H264"}[CurrentEncoderFamilyIndex()];bool software=cmbCodec.SelectedIndex==2;
             using(var dlg=new SettingsDialogForm())using(var tips=new ThemeToolTip()){
-                var editor=BuildEncoderOptions(family,software,tips);int width=software?560:740;
-                dlg.Name="ENCODER_QUICK_DIALOG";dlg.Text=family+" · "+(software?(family=="AV1"?"SVT-AV1-HDR":family=="HEVC"?"x265":"x264"):"NVENC")+UiText(" 高级设置"," advanced settings");
+                var editor=BuildEncoderOptions(family,software,tips);int width=software?(family=="AV1"?720:560):740;
+                dlg.Name="ENCODER_QUICK_DIALOG";dlg.Text=family+" · "+(software?(family=="AV1"?"SVT-AV1-Tritium":family=="HEVC"?"x265":"x264"):"NVENC")+UiText(" 高级设置"," advanced settings");
                 dlg.Font=UiFont(9f,FontStyle.Regular);dlg.StartPosition=FormStartPosition.CenterParent;dlg.FormBorderStyle=FormBorderStyle.FixedDialog;dlg.MinimizeBox=dlg.MaximizeBox=false;dlg.ShowInTaskbar=false;
                 tips.InitialDelay=400;tips.ReshowDelay=100;tips.AutoPopDelay=25000;tips.ShowAlways=true;
-                editor.Surface.Width=width;editor.Surface.Location=new Point(0,0);dlg.Controls.Add(editor.Surface);dlg.ClientSize=new Size(width,editor.Surface.Height+56);
-                var ok=new ThemeButton{Name="ENCODER_QUICK_OK",Text=lang.T("advanced.ok"),Location=new Point(width-202,editor.Surface.Height+10),Size=new Size(88,30)};
-                var cancel=new ThemeButton{Name="ENCODER_QUICK_CANCEL",Text=lang.T("advanced.cancel"),Location=new Point(width-106,editor.Surface.Height+10),Size=new Size(88,30),DialogResult=DialogResult.Cancel};
-                var defaults=new ThemeButton{Name="ENCODER_QUICK_DEFAULTS",Text=lang.T("config.defaults"),Location=new Point(20,editor.Surface.Height+10),Size=new Size(112,30)};
+                int bodyHeight=editor.Surface.Height;
+                if(software&&family=="AV1"){
+                    bodyHeight=Math.Min(bodyHeight,Math.Max(320,Screen.FromControl(this).WorkingArea.Height-150));
+                    var scroll=new Panel{Location=new Point(0,0),Size=new Size(width,bodyHeight),AutoScroll=true};
+                    editor.Surface.Width=width-20;editor.Surface.Location=new Point(0,0);scroll.Controls.Add(editor.Surface);dlg.Controls.Add(scroll);
+                }else{editor.Surface.Width=width;editor.Surface.Location=new Point(0,0);dlg.Controls.Add(editor.Surface);}
+                dlg.ClientSize=new Size(width,bodyHeight+56);
+                var ok=new ThemeButton{Name="ENCODER_QUICK_OK",Text=lang.T("advanced.ok"),Location=new Point(width-202,bodyHeight+10),Size=new Size(88,30)};
+                var cancel=new ThemeButton{Name="ENCODER_QUICK_CANCEL",Text=lang.T("advanced.cancel"),Location=new Point(width-106,bodyHeight+10),Size=new Size(88,30),DialogResult=DialogResult.Cancel};
+                var defaults=new ThemeButton{Name="ENCODER_QUICK_DEFAULTS",Text=lang.T("config.defaults"),Location=new Point(20,bodyHeight+10),Size=new Size(112,30)};
                 defaults.Click+=delegate{editor.RestoreDefaults(config);};
                 ok.Click+=delegate{try{config.Save(editor.ReadValues());dlg.DialogResult=DialogResult.OK;dlg.Close();}catch(Exception ex){FgsMessageBox.Show(dlg,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
                 dlg.Controls.AddRange(new Control[]{ok,cancel,defaults});dlg.AcceptButton=ok;dlg.CancelButton=cancel;AttachThemeWindow(dlg);

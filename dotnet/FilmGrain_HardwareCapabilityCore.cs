@@ -1212,7 +1212,7 @@ namespace FilmGrainStudioPreview
         internal static void Detect(string tool,HardwareCapabilitySnapshot target,SharedFrucCore.ProbeRunner runner=null,bool force=false)
         {
             if(runner==null)runner=SharedFrucCore.Run;
-            string stamp=HardwareCapabilityCore.ToolBundleStamp(tool)+"|svt-hdr-probe-v1";
+            string stamp=HardwareCapabilityCore.ToolBundleStamp(tool)+"|svt-tritium-probe-v2";
             lock(cache){
                 HardwareCapabilitySnapshot saved;
                 if(!force&&cache.TryGetValue(stamp,out saved)){
@@ -1228,8 +1228,9 @@ namespace FilmGrainStudioPreview
                 catch(OperationCanceledException){throw;}
                 catch(Exception ex){target.SvtHdrReason="SVT probe execution failed: "+ex.Message;return;}
                 bool rejected=Regex.IsMatch(output??"",@"(?i)(error parsing|failed to set|unrecognized|unknown)\s+(?:option|parameter)|(?:invalid|unsupported)\s+(?:parameter|tune)");
-                target.SvtHdrAvailable=ok&&!rejected;
-                target.SvtHdrReason=target.SvtHdrAvailable?"10-bit SVT encode with hbd-mds=1, film-grain=0 and tune=6 passed; HDR metadata preservation is not tested.":"SVT-AV1-HDR probe failed: "+(reason??"")+"\r\n"+(output??"");
+                string flavor=CpuEncoderCore.SvtFlavor(output);
+                target.SvtHdrAvailable=ok&&!rejected&&flavor.Length>0;
+                target.SvtHdrReason=target.SvtHdrAvailable?flavor+": 10-bit SVT encode with hbd-mds=1, film-grain=0 and tune=6 passed; HDR metadata preservation is not tested.":"SVT-AV1-Tritium / HDR probe failed: "+(reason??"")+"\r\n"+(output??"");
                 // Do not cache transient timeouts or execution failures; capability snapshots
                 // retain the report under the existing hardware cache lifetime.
                 if(ok)cache[stamp]=target.Clone();

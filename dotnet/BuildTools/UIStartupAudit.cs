@@ -622,6 +622,13 @@ internal static class UIStartupSmoke {
      }
      foreach(TabPage page in tabs.TabPages) {
       tabs.SelectedTab=page;dialog.Refresh();Application.DoEvents();if(captureTag!=null)Capture(dialog,captureTag+"_advanced_"+tabs.SelectedIndex);
+      if(page.Name=="ENCODER_AV1"){
+       if(!page.AutoScroll||page.HorizontalScroll.Visible)throw new Exception("SVT advanced page must scroll vertically only");
+       var bottom=page.Controls.Find("SVT_PARAMETERS_READONLY",true)[0];page.ScrollControlIntoView(bottom);Application.DoEvents();
+       var visible=page.RectangleToScreen(page.ClientRectangle);
+       if(!visible.Contains(bottom.RectangleToScreen(bottom.ClientRectangle)))throw new Exception("SVT effective parameters remain clipped after scrolling");
+       page.AutoScrollPosition=new Point(0,0);continue;
+      }
       if(page.AutoScroll||page.HorizontalScroll.Visible||page.VerticalScroll.Visible)throw new Exception("Advanced page has scrolling: "+page.Text);
       foreach(Control control in page.Controls)if(!page.ClientRectangle.Contains(control.Bounds))throw new Exception("Advanced control clipped: "+page.Text+" / "+control.Text+" / "+control.Bounds);
      }
@@ -657,7 +664,7 @@ internal static class UIStartupSmoke {
      svp.SelectedIndex=0;if(!svp.AccessibleDescription.Contains("mode:0"))throw new Exception("Smooth scene description differs");
      CheckPageDefaults(dialog,tabs);
      inspected=true;
-     lines.Add("PASS advanced dialog: all seven pages fit; no scrolling or clipped controls; independent page defaults");
+     lines.Add("PASS advanced dialog: SVT page scrolls vertically; other pages fit without clipped controls; independent page defaults");
      lines.Add("PASS audio page: note below AAC bitrate; encoding controls do not overlap");
      lines.Add("PASS twelve FGS recommendation controls expose concrete values; AQ capability state and default/scope tooltips checked");
     }catch(Exception ex){failure=ex;}

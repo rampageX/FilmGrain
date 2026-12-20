@@ -37,7 +37,7 @@ OpenSVPFlow 是可选的插帧功能，目标帧率默认 60，可使用支持�
 基本流程：
 
 1. 添加或拖入一个或多个视频。
-2. 编码家族选择 AV1、HEVC 或 H264；勾选 CPU 使用 SVT-AV1-HDR、x265 或 x264；颗粒方式在下方独立选择。
+2. 编码家族选择 AV1、HEVC 或 H264；勾选 CPU 使用 SVT-AV1-Tritium、x265 或 x264；颗粒方式在下方独立选择。
 3. 按需勾选或关闭“启用颗粒”，设置输出容器、码率、输出帧率和反交错方式。
 4. 按需启用 Cinematic Style、LUT、字幕、OpenSVPFlow / FRUC Vulkan、HDR 处理等功能。
 5. 点击“开始编码”。右键“开始编码”或打开「高级 → 其它」可设置“MP4 网页播放优化 (faststart)”：默认关闭，全局记忆；启用时仅为 MP4 成品添加 `-movflags +faststart`，方便网页渐进式播放，但大文件会增加封装读写时间。MKV 不受影响。
@@ -345,7 +345,7 @@ ffmpeg -hide_banner -h decoder=libdav1d
 不要把外部 FFmpeg 目录中的 DLL 覆盖到 grav1synth 目录，两者的运行时依赖应保持独立。
 
 ## 特殊版 FFmpeg 能力检测
-主 FFmpeg 配置下显示 `fruc_vulkan` 能力，FRUC 状态栏检测及实际编码统一使用主 FFmpeg；特殊版 FFmpeg 刷新显示 SVT-AV1-HDR、Host Copy 微型设备初始化、rife_gpu 与 fgs_hdr_static 滤镜存在性。overlay_vulkan 时间戳修复需要实际时序验证，不把滤镜存在当作修复证据。SVT-HDR 检测采用 64×64 单帧 10-bit、hbd-mds=1 / tune=6 微型编码，结果随工具签名缓存；不修改编码配置。单击状态栏 FFmpeg 可查看实际生效的稳定版和特殊版路径、版本，以及显卡和驱动。单击 NVEncC 可查看 FRUC、AI、TrueHDR 能力及工具详情。双击任一标签可定向刷新对应信息。
+主 FFmpeg 配置下显示 `fruc_vulkan` 能力，FRUC 状态栏检测及实际编码统一使用主 FFmpeg；特殊版 FFmpeg 刷新显示 SVT-AV1-Tritium、Host Copy 微型设备初始化、rife_gpu 与 fgs_hdr_static 滤镜存在性。overlay_vulkan 时间戳修复需要实际时序验证，不把滤镜存在当作修复证据。SVT 特殊版 检测采用 64×64 单帧 10-bit、hbd-mds=1 / tune=6 微型编码，结果随工具签名缓存；不修改编码配置。单击状态栏 FFmpeg 可查看实际生效的稳定版和特殊版路径、版本，以及显卡和驱动。单击 NVEncC 可查看 FRUC、AI、TrueHDR 能力及工具详情。双击任一标签可定向刷新对应信息。
 
 ## 当前默认设置
 

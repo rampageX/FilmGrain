@@ -3375,6 +3375,7 @@ namespace FilmGrainStudioPreview
 
         private string GetX264SettingsLabel()
         {
+            if(NewCpuSelected()&&CpuCodec()=="SVT")return "SVT · preset "+config.Get("CPU_SVT_PRESET")+" / tune "+CpuEncoderCore.EffectiveSvtTune(config.Get("CPU_SVT_TUNE"),GrainTuneSelected());
             if(NewCpuSelected())return CpuCodec()+" · preset "+config.Get(CpuCodec()=="SVT"?"CPU_SVT_PRESET":"CPU_X265_PRESET")+(GrainTuneSelected()?(CpuCodec()=="SVT"?" / tune 6":" / tune grain"):"");
             string presetValue = config.Get("X264_PRESET");
             string presetLabel = string.Equals(presetValue, "medium", StringComparison.OrdinalIgnoreCase) ? "Medium" :
@@ -3995,7 +3996,7 @@ namespace FilmGrainStudioPreview
             if (hardwareCaps == null || !hardwareCaps.SvtHdrReady) return;
             SetCapabilityStatus("SVT-HDR",hardwareCaps.SvtHdrAvailable);
             if (statusCapabilities.ContainsKey("SVT-HDR"))
-                statusCapabilities["SVT-HDR"].ToolTipText = "SVT-AV1-HDR · " + CreateHardwareRequest().SpecialFfmpegPath + "\r\n" + hardwareCaps.SvtHdrReason;
+                statusCapabilities["SVT-HDR"].ToolTipText =  "SVT-AV1-Tritium / HDR · " + CreateHardwareRequest().SpecialFfmpegPath + "\r\n" + hardwareCaps.SvtHdrReason;
         }
 
         private void ApplyHardwareCapabilities()
@@ -4019,7 +4020,7 @@ namespace FilmGrainStudioPreview
             SetCapabilityStatus("HEVC", hardwareCaps.HevcAvailable);
             SetCapabilityStatus("H.264",hardwareCaps.H264Available);
             SetCapabilityStatus("SVT-HDR",hardwareCaps.SvtHdrAvailable);
-            if(statusCapabilities.ContainsKey("SVT-HDR"))statusCapabilities["SVT-HDR"].ToolTipText="SVT-AV1-HDR · "+CreateHardwareRequest().SpecialFfmpegPath+"\r\n"+hardwareCaps.SvtHdrReason;
+            if(statusCapabilities.ContainsKey("SVT-HDR"))statusCapabilities["SVT-HDR"].ToolTipText= "SVT-AV1-Tritium / HDR · "+CreateHardwareRequest().SpecialFfmpegPath+"\r\n"+hardwareCaps.SvtHdrReason;
             UpdateSvpStatus(hardwareCaps);
             UpdateFrucAvailabilityUi(); UpdateFrucStatus(); UpdateNvencStatus();
 

@@ -315,7 +315,7 @@ namespace FilmGrainStudioPreview
             // the required HDR parameters. Preserve the existing combination gate
             // until the unified special build has passed real graph acceptance.
             if (fruc && Eq(state,"FG_MODE","SVT") && Get(state,"FG_FRUC_USE_MAIN_FFMPEG")=="0")
-            { reason="SVT-AV1-HDR 独立特殊版暂不能与正式版 FRUC Vulkan 共用编码图；请关闭 FRUC，或让特殊版使用正式 FFmpeg。 / Separate SVT-AV1-HDR and main-FFmpeg FRUC cannot run in one CPU encode graph."; return false; }
+            { reason="SVT 独立特殊版暂不能与正式版 FRUC Vulkan 共用编码图；请关闭 FRUC，或让特殊版使用正式 FFmpeg。 / Separate SVT and main-FFmpeg FRUC cannot run in one CPU encode graph."; return false; }
             if(Eq(state,"FG_MODE","SVT") && Get(state,"FG_FRUC_USE_MAIN_FFMPEG")=="0") {
                 try { ffmpeg=FgsConfig.ResolveSpecialFfmpeg(ffmpeg,"0",Get(state,"FG_FRUC_FFMPEG_PATH")); }
                 catch(Exception ex){reason=ex.Message;return false;}
@@ -642,7 +642,7 @@ namespace FilmGrainStudioPreview
             if(Eq(state,"FG_MODE","SVT")&&request.DirectStages!=null)
                 foreach(var stage in request.DirectStages)
                     if(string.Equals(stage.ToolPath,ffmpeg,StringComparison.OrdinalIgnoreCase))
-                        stage.SpecialFfmpegReason="SVT-AV1-HDR encoder pipeline";
+                        stage.SpecialFfmpegReason="SVT-AV1-Tritium / HDR encoder pipeline";
             prepared = new BridgePreparedExecution(request, false, ffmpeg, requestInputs);
                 lutCompatPath = "";
                 subtitleAss = "";
@@ -1091,6 +1091,56 @@ namespace FilmGrainStudioPreview
             if(scheme!="FGS"&&scheme!="HANDBRAKE")throw new InvalidDataException("Invalid SVT tuning scheme: "+scheme);
             return "hbd-mds=1:film-grain=0:tune="+(grain?"6":"0")+(scheme=="HANDBRAKE"?":"+HandBrakeParameters:"");
         }
+
+        internal static readonly string[] SvtOptionKeys={"CPU_SVT_TUNE","CPU_SVT_DAALA","CPU_SVT_DAALA_RD","CPU_SVT_DAALA_FILTERING","CPU_SVT_FILM_GRAIN","CPU_SVT_FGS_SEED","CPU_SVT_FGS_MULTIPLIER","CPU_SVT_SCD","CPU_SVT_MIN_KEYINT","CPU_SVT_AUTO_TILING","CPU_SVT_LOW_MEMORY"};
+        internal static string SvtFlavor(string output)
+        {
+            if((output??"").IndexOf("SVT-AV1-Tritium",StringComparison.OrdinalIgnoreCase)>=0)return "SVT-AV1-Tritium";
+            if((output??"").IndexOf("SVT-AV1-HDR",StringComparison.OrdinalIgnoreCase)>=0)return "SVT-AV1-HDR";
+            return "";
+        }
+        internal static void ValidateSvtOption(string key,string value)
+        {
+            int min=0,max=0,n;
+            switch(key){
+                case "CPU_SVT_TUNE":if(value=="AUTO")return;max=6;break;
+                case "CPU_SVT_DAALA":max=4;break;
+                case "CPU_SVT_DAALA_RD":case "CPU_SVT_SCD":case "CPU_SVT_AUTO_TILING":max=1;break;
+                case "CPU_SVT_DAALA_FILTERING":max=3;break;
+                case "CPU_SVT_LOW_MEMORY":max=2;break;
+                case "CPU_SVT_MIN_KEYINT":min=-1;max=int.MaxValue;break;
+                case "CPU_SVT_FILM_GRAIN":min=-1;max=50;break;
+                case "CPU_SVT_FGS_SEED":
+                    if(value==""||value=="-1")return;
+                    foreach(string part in value.Split(','))if(!int.TryParse(part,NumberStyles.None,CultureInfo.InvariantCulture,out n)||n<1||n>65535)throw new InvalidDataException(key+": expected -1 or comma-separated seeds 1–65535.");
+                    return;
+                case "CPU_SVT_FGS_MULTIPLIER":
+                    double multiplier;if(value=="DEFAULT"||(double.TryParse(value,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out multiplier)&&multiplier>=0&&multiplier<=2))return;
+                    throw new InvalidDataException(key+": expected 0–2 or DEFAULT.");
+                default:throw new InvalidDataException("Unknown SVT option: "+key);
+            }
+            if(value=="DEFAULT"&&key!="CPU_SVT_TUNE"&&key!="CPU_SVT_FILM_GRAIN")return;
+            if(!int.TryParse(value,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out n)||n<min||n>max)throw new InvalidDataException(key+": expected "+min+"–"+max+".");
+        }
+        internal static string EffectiveSvtTune(string selected,bool grain)
+        {ValidateSvtOption("CPU_SVT_TUNE",selected);return selected=="AUTO"?(grain?"6":"0"):selected;}
+        internal static string SvtParametersWithOptions(string scheme,bool grain,IDictionary<string,string> options)
+        {
+            string selected=Get(options,"FG_CPU_SVT_TUNE","AUTO");
+            string film=Get(options,"FG_CPU_SVT_FILM_GRAIN","0");
+            ValidateSvtOption("CPU_SVT_FILM_GRAIN",film);
+            string result=SvtParameters(scheme,grain).Replace("film-grain=0:tune="+(grain?"6":"0"),"film-grain="+film+":tune="+EffectiveSvtTune(selected,grain));
+            string[] names={"enable-daala","enable-daala-rd","enable-daala-filtering","fgs-seed","fgs-multiplier","scd","min-keyint","auto-tiling","low-memory"};
+            string[] keys={"DAALA","DAALA_RD","DAALA_FILTERING","FGS_SEED","FGS_MULTIPLIER","SCD","MIN_KEYINT","AUTO_TILING","LOW_MEMORY"};
+            for(int i=0;i<keys.Length;i++){
+                string key="CPU_SVT_"+keys[i],value=Get(options,"FG_"+key,keys[i]=="FGS_SEED"?"":"DEFAULT");
+                ValidateSvtOption(key,value);
+                if(value==""||value=="DEFAULT")continue;
+                if((keys[i]=="FGS_SEED"||keys[i]=="FGS_MULTIPLIER")&&film!="-1")continue;
+                result+=":"+names[i]+"="+value;
+            }
+            return result;
+        }
         internal static void AddEncoderArgs(List<string> a,IDictionary<string,string> s,bool grain,long bitrate,long max,long buf,bool mkv,string fps="24")
         {
             bool svt=Get(s,"FG_MODE","")=="SVT";
@@ -1101,7 +1151,13 @@ namespace FilmGrainStudioPreview
             if(me&&(!IsCrf(s)||Environment.ProcessorCount<32))throw new InvalidDataException("x265 threaded-me 需要 CRF 且至少 32 个逻辑处理器；当前组合会被 x265 自动关闭，请明确关闭此选项。");
             a.AddRange(new[]{"-c:v",svt?"libsvtav1":"libx265","-pix_fmt","yuv420p10le","-preset",Preset(s)});
             grain=SharedGrainCore.GrainTune(s,svt?"FG_CPU_SVT_GRAIN_TUNE":"FG_CPU_X265_GRAIN_TUNE",grain);
-            if(svt)a.AddRange(new[]{"-svtav1-params",SvtParameters(Get(s,"FG_CPU_SVT_TUNING","FGS"),grain)});
+            if(svt){
+                string tune=EffectiveSvtTune(Get(s,"FG_CPU_SVT_TUNE","AUTO"),grain);
+                if(tune=="3")throw new InvalidDataException("SVT tune=3 (IQ) is for still images; the existing video GOP is not compatible.");
+                if((tune=="2"||tune=="4"||tune=="5")&&!IsCrf(s))throw new InvalidDataException("SVT tune "+tune+" requires CRF/CQ.");
+                if(Get(s,"FG_CPU_SVT_FILM_GRAIN","0")!="0"&&SharedGrainCore.IsEnabled(s))throw new InvalidDataException("SVT internal film grain requires FGS added grain to be disabled; existing grain workflows remain unchanged.");
+                a.AddRange(new[]{"-svtav1-params",SvtParametersWithOptions(Get(s,"FG_CPU_SVT_TUNING","FGS"),grain,s)});
+            }
             else {if(grain)a.AddRange(new[]{"-tune","grain"});if(me)a.AddRange(new[]{"-x265-params","threaded-me=1"});if(!mkv)a.AddRange(new[]{"-tag:v","hvc1"});}
             if(svt&&Get(s,"FG_CPU_SVT_TUNING","FGS")=="HANDBRAKE"){
                 string[] rate=fps.Split('/');double numerator,denominator=1;
@@ -1125,8 +1181,9 @@ namespace FilmGrainStudioPreview
                 lock(cache){string cached;if(cache.TryGetValue(key,out cached)){reason=cached;return reason.Length==0;}}
                 string output;bool success=Probe(ffmpeg,args,out output);
                 if(!success)reason="CPU 编码器实测失败："+output;
-                else if(Get(s,"FG_MODE","")=="SVT"&&output.IndexOf("SVT-AV1-HDR",StringComparison.OrdinalIgnoreCase)<0)reason="当前 FFmpeg 未检测到 SVT-AV1-HDR。请使用对应构建，不自动替换为标准 SVT-AV1。";
-                else if(output.IndexOf("Unknown option",StringComparison.OrdinalIgnoreCase)>=0||output.IndexOf("Error parsing option",StringComparison.OrdinalIgnoreCase)>=0)reason="CPU 参数未被当前构建接受："+output;
+                else if(Get(s,"FG_MODE","")=="SVT"&&SvtFlavor(output)=="")reason="当前 FFmpeg 未检测到 SVT-AV1-Tritium 或 SVT-AV1-HDR。请使用对应构建，不自动替换为标准 SVT-AV1。";
+                else if(Get(s,"FG_MODE","")=="SVT"&&SvtFlavor(output)=="SVT-AV1-HDR"&&Get(s,"FG_CPU_SVT_FILM_GRAIN","0")=="-1")reason="Automatic film grain requires SVT-AV1-Tritium.";
+                else if(System.Text.RegularExpressions.Regex.IsMatch(output??"", @"(?i)(unknown|unrecognized|error parsing|failed to set|error setting)\s+(?:option|parameter)"))reason="CPU 参数未被当前构建接受："+output;
                 lock(cache){cache[key]=reason;}return reason.Length==0;
             } catch(Exception ex){reason=ex.Message;return false;}
         }

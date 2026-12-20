@@ -77,6 +77,7 @@ namespace FilmGrainStudioPreview
             case "AUDIO_BITRATE":Choice(v,"SOURCE 128 160 192 256 320",k);return;
             case "CPU_SVT_GRAIN_TUNE":case "CPU_X265_GRAIN_TUNE":case "X264_GRAIN_TUNE":Choice(v,"AUTO ON OFF",k);return;
             case "CPU_SVT_TUNING":Choice(v,"FGS HANDBRAKE",k);return;
+            case "CPU_SVT_TUNE":case "CPU_SVT_DAALA":case "CPU_SVT_DAALA_RD":case "CPU_SVT_DAALA_FILTERING":case "CPU_SVT_FILM_GRAIN":case "CPU_SVT_FGS_SEED":case "CPU_SVT_FGS_MULTIPLIER":case "CPU_SVT_SCD":case "CPU_SVT_MIN_KEYINT":case "CPU_SVT_AUTO_TILING":case "CPU_SVT_LOW_MEMORY":CpuEncoderCore.ValidateSvtOption(k,v);return;
             case "CPU_CODEC":Choice(v,"SVT X265 X264",k);return;
             case "CPU_SVT_PRESET":Integer(v,0,13,k);return;
             case "CPU_X265_PRESET":Choice(v,"ultrafast superfast veryfast faster fast medium slow slower veryslow placebo",k);return;
@@ -191,7 +192,7 @@ namespace FilmGrainStudioPreview
         internal static string Summary(FgsPreset p)
         {
             string[] codecs={"AV1 NVENC","HEVC NVENC","x264","H.264 NVENC","AV1 不重编码"};
-            if(p.Config.ContainsKey("CPU_CODEC"))codecs[2]=p.Config["CPU_CODEC"]=="SVT"?"AV1 SVT-AV1-HDR":p.Config["CPU_CODEC"]=="X265"?"HEVC x265":"H.264 x264";
+            if(p.Config.ContainsKey("CPU_CODEC"))codecs[2]=p.Config["CPU_CODEC"]=="SVT"?"AV1 SVT-AV1-Tritium":p.Config["CPU_CODEC"]=="X265"?"HEVC x265":"H.264 x264";
             int c=int.Parse(p.Controls["cmbCodec"],CultureInfo.InvariantCulture);
             return codecs[c]+" · "+(p.Controls["chkCq"]=="1"?(c==2?"CRF":"CQ"):p.Automatic[Math.Min(3,c)]?"自动码率":"手动码率")+
                 (p.Controls["chkInterpolation"]=="1"?" → 插帧":"")+(p.Controls["chkGrainEnabled"]=="1"?" → 颗粒":"")+(p.Controls["chkLut"]=="1"?" → LUT":"");
@@ -205,7 +206,7 @@ namespace FilmGrainStudioPreview
         internal static string BriefDetails(FgsPreset p)
         {
             string[] codecs={"AV1 NVENC","HEVC NVENC","x264","H.264 NVENC","AV1 不重编码"};
-            if(p.Config.ContainsKey("CPU_CODEC"))codecs[2]=p.Config["CPU_CODEC"]=="SVT"?"AV1 SVT-AV1-HDR":p.Config["CPU_CODEC"]=="X265"?"HEVC x265":"H.264 x264";
+            if(p.Config.ContainsKey("CPU_CODEC"))codecs[2]=p.Config["CPU_CODEC"]=="SVT"?"AV1 SVT-AV1-Tritium":p.Config["CPU_CODEC"]=="X265"?"HEVC x265":"H.264 x264";
             int c=int.Parse(p.Controls["cmbCodec"],CultureInfo.InvariantCulture);
             var lines=new List<string>();lines.Add(p.Name+" · "+(p.Kind=="Full"?"完整预设":"简单预设"));
             if(!string.IsNullOrWhiteSpace(p.Description))lines.Add(ShortText(p.Description,54));
@@ -316,7 +317,7 @@ namespace FilmGrainStudioPreview
             if(!string.IsNullOrWhiteSpace(p.Description))s.AppendLine("用途："+p.Description);
             s.AppendLine(p.Kind=="Simple"?"范围：主界面处理流程；未包含的高级参数保持当前设置。不同高级设置可能产生不同输出。":"范围：主界面流程及明确包含的高级处理参数；未包含的字段保持当前设置。");
             string[] codecs={"AV1 NVENC","HEVC NVENC","x264","H.264 NVENC","AV1 不重编码"};
-            if(p.Config.ContainsKey("CPU_CODEC"))codecs[2]=p.Config["CPU_CODEC"]=="SVT"?"AV1 SVT-AV1-HDR":p.Config["CPU_CODEC"]=="X265"?"HEVC x265":"H.264 x264";
+            if(p.Config.ContainsKey("CPU_CODEC"))codecs[2]=p.Config["CPU_CODEC"]=="SVT"?"AV1 SVT-AV1-Tritium":p.Config["CPU_CODEC"]=="X265"?"HEVC x265":"H.264 x264";
             s.AppendLine("编码器："+codecs[codec]+"；容器："+(p.Controls["cmbContainer"]=="1"?"MKV":"MP4"));
             if(codec!=4){s.AppendLine("码率／质量："+(p.Controls["chkCq"]=="1"?(p.Controls["chkBitrateAuto"]=="1"?"自动 CQ（执行时计算）":"手动 CQ "+p.Controls["cmbBitrate"]):p.Automatic[codec]?"自动码率（执行时计算）":"手动码率 "+p.Bitrates[codec]+" kbps"));
                 s.AppendLine("编码速度："+(codec==2?"CPU preset（见已包含参数；简单预设保留目标高级设置）":new[]{"快速","标准","UHQ"}[int.Parse(p.Controls["cmbSpeed"])])+"；输出帧率："+(p.Controls["cmbFps"]=="0"?"自动":"源帧率"));

@@ -10,7 +10,7 @@
 
 | 编码家族 | 硬件方式 | CPU 方式 | Film Grain |
 |---|---|---|---|
-| **AV1** | AV1 Main10 NVENC | SVT-AV1-HDR，10bit | 两种后端支持 Film Preset / Photon ISO / Grain Table 参数颗粒及 Digital / FGSIM / 扫描 Grain Plate |
+| **AV1** | AV1 Main10 NVENC | SVT-AV1-Tritium，10bit | 两种后端支持 Film Preset / Photon ISO / Grain Table 参数颗粒及 Digital / FGSIM / 扫描 Grain Plate |
 | **HEVC** | HEVC Main10 NVENC | x265，10bit | 数字颗粒、FGSIM、真实扫描 Grain Plate |
 | **H264** | H.264 NVENC High，8bit | x264，可选 High10 | 数字颗粒、FGSIM、真实扫描 Grain Plate |
 
@@ -22,17 +22,17 @@ SVT / x265 提供 VBR 与 CRF；x264 沿用单遍／两遍／三遍 VBR。CPU �
 
 ## CPU 编码
 
-主界面的编码方式为 AV1 / HEVC / H264，右侧 CPU 开关分别选择 SVT-AV1-HDR / x265 / x264。未勾选时使用原有 NVENC 路线。不重编码入口保留。
+主界面的编码方式为 AV1 / HEVC / H264，右侧 CPU 开关分别选择 SVT-AV1-Tritium / x265 / x264。未勾选时使用原有 NVENC 路线。不重编码入口保留。
 
 | CPU 路线 | 码率模式 | 颗粒 | 默认 preset |
 | --- | --- | --- | --- |
-| AV1 / SVT-AV1-HDR | CRF / 单遍目标码率 | Film Preset / ISO / Table 编码后应用参数模型；Digital / 扫描 / FGSIM 像素烘焙；内部 film-grain=0，Grain 调优另行控制 | 6 |
+| AV1 / SVT-AV1-Tritium | CRF / 单遍目标码率 | Film Preset / ISO / Table 编码后应用参数模型；Digital / 扫描 / FGSIM 像素烘焙；内部 film-grain=0，Grain 调优另行控制 | 6 |
 | HEVC / x265 | CRF / 单遍目标码率 | 同上；开启颗粒时 tune=grain | medium |
 | H264 / x264 | 原有单遍／两遍／三遍 | 原有三种像素颗粒 | faster |
 
 SVT 与 x265 的质量模式使用 CRF，不能把数值与 NVENC CQ 横向比较。默认 CRF 起点分别为 30 / 22，不保证视觉无损；自动 CRF 使用这两个起点。速度行右侧箭头打开当前实际编码方式的小窗（NVENC / SVT / x265 / x264），只保存该方式的高级选项。主界面“高级设置”保留完整七页，AV1 / HEVC / H264 各页均含对应硬件和软件选项。两种入口共用控件、配置键、默认值和校验；HDR 和插帧箭头分别打开当前功能的小窗，仅保存对应参数。
 
-SVT-AV1-HDR 实验编码需特殊版 FFmpeg 中的对应编码器；使用独立特殊版路径时，FGS 执行前验证 10-bit、实际参数及 HDR 分支标识，不静默更换编码器。正式 FFmpeg 负责 FRUC Vulkan，特殊版只提供 SVT-HDR 与实验性功能；独立特殊版 SVT-HDR 暂不能与正式版 FRUC 共用单进程编码图。编码器能力检查按程序路径、大小、修改时间及参数缓存，浏览或应用预设不触发全面硬件检测。
+SVT-AV1-Tritium 实验编码需特殊版 FFmpeg 中的对应编码器；使用独立特殊版路径时，FGS 执行前验证 10-bit、实际参数及 Tritium（旧 HDR 版亦可用于原参数）标识，不静默更换编码器。正式 FFmpeg 负责 FRUC Vulkan，特殊版只提供 SVT 特殊版 与实验性功能；独立特殊版 SVT 特殊版 暂不能与正式版 FRUC 共用单进程编码图。编码器能力检查按程序路径、大小、修改时间及参数缓存，浏览或应用预设不触发全面硬件检测。
 
 x265 Threaded ME 为实验开关，默认关闭。官方说明其要求至少 32 个逻辑处理器，且与 VBV 不兼容；本版仅允许 CRF 组合，条件不满足直接提示，不假装启用。高频 CPU / 4K 不保证加速；13600K / 5800H 不满足上述线程门槛。
 
@@ -76,7 +76,17 @@ AV1、HEVC 与 H.264 NVENC 主输出可分别选择 NVENC Multipass：**FGS 推�
 
 x264 插帧两遍/三遍共用一次完整渲染后的无损缓存，插帧、LUT、颗粒、字幕和画幅仅计算一次。非插帧 x264 多遍仍逐遍计算滤镜；是否增加整片缓存需要结合片长、效果负载和磁盘成本评估，目前不默认生成。
 
-高级编码按 AV1、HEVC、H264 各占一页，每页包含对应的 NVENC 硬件与 CPU 软件设置（SVT-AV1-HDR / x265 / x264）。AV1、HEVC 与 H264 NVENC 的 Spatial AQ（默认8，0关闭）和 Temporal AQ（默认关闭）独立保存，只对该编码器支持的能力生效；不影响另一家族或 CPU 编码。音频为全部编码共用设置，单独放在“音频”页。恢复默认只重置当前页，确定后保存；取消不保存。
+### SVT-AV1-Tritium 高级设置
+
+推荐使用 [FGS FFmpeg Master/Nightly](https://github.com/rampageX/FFmpeg/releases)，Stable 不变。旧 SVT-AV1-HDR 仍可使用其支持的原参数，新参数不受支持时执行前停止，不静默移除。FGS 原有默认 preset、质量、调校方案、Grain 调优及内部 film-grain=0 均保持。Tritium 自身未显式指定的参数沿用该编码器默认值，可能不同于 HDR 版。
+
+- 微调：AUTO 沿用旧 Grain 调优（0/VQ 或 6/Grain）；显式 0–6 覆盖 Grain 调优。主动选择 HandBrake 调校时联动 VQ、preset 4、CQ 30.5 与原基础参数；选择 FGS 时恢复原方案初始值。SSIM、MS-SSIM、VMAF 仅支持 CQ；IQ（3）仅用于静态图像，不改变当前视频 GOP。
+- Daala / RD / Filtering：分别 0–4、0–1、0–3；DEFAULT 不传参。
+- 内部 Film Grain：默认 0，-1 为自动分析，需关闭 FGS 添加颗粒；不更改既有 Film Preset、Grain Table、Workshop。Seed 留空为默认，-1 为内置池，或逗号分隔 1–65535；Multiplier 为 DEFAULT 或 0–2，仅自动分析时传递。
+- SCD、Auto Tiling 为 DEFAULT / 0 / 1；Min Keyint 为 DEFAULT、-1、0 或正整数帧；Low Memory 为 DEFAULT / 0 / 1 / 2。
+- 参数说明与实际编码字符串在高级窗口底部；AV1 高级页支持纵向滚动。VMAF 等可选功能由实际编码预检决定；未编入 mc-denoise，不开放。
+
+高级编码按 AV1、HEVC、H264 各占一页，每页包含对应的 NVENC 硬件与 CPU 软件设置（SVT-AV1-Tritium / x265 / x264）。AV1、HEVC 与 H264 NVENC 的 Spatial AQ（默认8，0关闭）和 Temporal AQ（默认关闭）独立保存，只对该编码器支持的能力生效；不影响另一家族或 CPU 编码。音频为全部编码共用设置，单独放在“音频”页。恢复默认只重置当前页，确定后保存；取消不保存。
 
 Lookahead 的数值是请求深度，可能受到编码器、B 帧、驱动及 FFmpeg 缓冲配置约束；不能仅凭可选数值判断实际深度，也不将 27 视为 RTX 4080 的固定上限。
 
@@ -124,7 +134,7 @@ SVT、x265、x264 的高级选项均提供 Grain 调优：自动（默认，随�
 
 ### CPU 依赖与高级入口
 
-主 FFmpeg 路径指向同时包含 ffmpeg.exe、ffprobe.exe 的目录；FRUC Vulkan 始终在主 FFmpeg 检测和执行。SVT-AV1-HDR 的实验 CPU 路线可指定独立特殊版 FFmpeg；普通 libsvtav1 不因编码器同名而被误认为 SVT-HDR。相关参数在执行前经短编码验证并缓存，不支持则停止。独立特殊版 SVT-HDR 与主 FFmpeg FRUC 的单进程组合暂不支持。SVT 参数颗粒的外部 `grav1synth` 最低版本为 0.2.2。
+主 FFmpeg 路径指向同时包含 ffmpeg.exe、ffprobe.exe 的目录；FRUC Vulkan 始终在主 FFmpeg 检测和执行。SVT-AV1-Tritium 的实验 CPU 路线可指定独立特殊版 FFmpeg；普通 libsvtav1 不因编码器同名而被误认为 SVT 特殊版。相关参数在执行前经短编码验证并缓存，不支持则停止。独立特殊版 SVT 特殊版 与主 FFmpeg FRUC 的单进程组合暂不支持。SVT 参数颗粒的外部 `grav1synth` 最低版本为 0.2.2。
 
 速度／质量旁的小箭头只显示当前实际编码方式的高级设置；原高级按钮保留 AV1 / HEVC / H264 / 插帧 / HDR / 音频 / 其它七页。两入口使用同一组参数；小窗恢复默认只影响当前方式，完整窗口恢复默认作用于当前页，确定后保存，取消不保存。
 

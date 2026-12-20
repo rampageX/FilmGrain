@@ -24,7 +24,7 @@ Stable 为便携运行包；Source 为开发源码包，二者用途不同。
 前处理提供滤波与缩放两页；Resize 使用 Vulkan/libplacebo Lanczos，支持常用分辨率、自定义宽高与保持显示比例，默认关闭。
 EchoFG · HDR 位于 OpenSVPFlow · HDR 下方，是独立的 D3D11 GPU 插帧引擎，不依赖 VapourSynth/OpenSVPFlow。独立快捷及高级设置支持切镜阈值（默认 10）、分析缩放（默认 2）、单向/双向运动估计和抗颗粒运动分析（后两项默认保持单向、关闭）；实际生成帧通过预览编码查看，高级 GPU 预览仍显示源帧。输出文件名包含 _EchoFG<fps>。具体准入限制：https://github.com/rampageX/FilmGrain/blob/master/docs/FGS_Video_Processing.md#echofg--hdr
 默认保持原帧率；无硬件 AV1 时主动选择 AV1 自动启用 CPU·SVT。
-主编码家族选择 AV1、HEVC、H264；CPU 开关切换 SVT-AV1-HDR、x265、x264；启用颗粒默认开启，可关闭后只做插帧、调色等处理。
+主编码家族选择 AV1、HEVC、H264；CPU 开关切换 SVT-AV1-Tritium、x265、x264；启用颗粒默认开启，可关闭后只做插帧、调色等处理。
 
 AV1 不重编码模式仅添加/替换 Film Grain metadata，不重新编码视频；音频独立于容器选择，默认 MP4 转 AAC 256k，MKV 复制音轨。
 符合条件的 MP4 静态表和内置预设自动使用 Fast；ISO 核对色彩后选择 Fast 或 compatibility。

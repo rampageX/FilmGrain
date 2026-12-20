@@ -28,6 +28,7 @@ namespace FilmGrainStudioPreview
         public Dictionary<string,string> ResizeSettings=new Dictionary<string,string>();
         public string BilateralEnabled="false", BilateralSigmaS="3", BilateralSigmaR="0.05", BilateralPlanes="1";
         public string CpuSvtTuning="FGS";
+        public Dictionary<string,string> SvtOptions=new Dictionary<string,string>();
         public string CpuSvtGrainTune="AUTO",CpuX265GrainTune="AUTO",X264GrainTune="AUTO";
         public string CpuSvtPreset="6",CpuX265Preset="medium",CpuX265ThreadedMe="false";
         public string Speed = "";
@@ -168,6 +169,7 @@ namespace FilmGrainStudioPreview
             state["FG_PRE_BILATERAL_SIGMA_R"]=snapshot.BilateralSigmaR;
             state["FG_PRE_BILATERAL_PLANES"]=snapshot.BilateralPlanes;
             state["FG_CPU_SVT_TUNING"]=snapshot.CpuSvtTuning;
+            foreach(var pair in snapshot.SvtOptions)state["FG_"+pair.Key]=pair.Value;
             state["FG_CPU_SVT_GRAIN_TUNE"]=snapshot.CpuSvtGrainTune;state["FG_CPU_X265_GRAIN_TUNE"]=snapshot.CpuX265GrainTune;state["FG_X264_GRAIN_TUNE"]=snapshot.X264GrainTune;
             state["FG_CPU_SVT_PRESET"]=snapshot.CpuSvtPreset;state["FG_CPU_X265_PRESET"]=snapshot.CpuX265Preset;state["FG_CPU_X265_THREADED_ME"]=snapshot.CpuX265ThreadedMe;
             state["FG_CONTAINER"] = snapshot.Container;
