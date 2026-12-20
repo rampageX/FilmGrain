@@ -517,7 +517,7 @@ Recent 保持去重并限制数量；从 Gallery 正式选择 LUT 时更新 Rece
 普通目录和最近使用中，点击星标仅更新收藏状态，保留目录、搜索、页码与当前卡片；在“我的最爱”取消收藏后仍停留当前页，末页为空时退到最后一个有效页。目录弹出列表与滚动条跟随深浅主题。
 
 
-收藏后星标显示黄色实心星，取消收藏恢复空心星。主界面右下角版本号可点击打开项目 GitHub 主页。配置页主 FFmpeg 与特殊版 FFmpeg 标签旁的 `[?]` 分别打开原有 Windows Stable 下载页及 SVT-AV1-HDR 实验构建页面；FGS 自编版在 [rampageX/FFmpeg Releases](https://github.com/rampageX/FFmpeg/releases) 提供，悬停可查看网址。
+收藏后星标显示黄色实心星，取消收藏恢复空心星。主界面右下角版本号可点击打开项目 GitHub 主页。配置页主 FFmpeg 与特殊版 FFmpeg 标签旁的 `[?]` 分别打开原有 Windows Stable 下载页及 SVT-AV1-Tritium 特殊构建下载页面；FGS 自编版在 [rampageX/FFmpeg Releases](https://github.com/rampageX/FFmpeg/releases) 提供，悬停可查看网址。
 
 ## LUT 强度与四档对照
 
