@@ -80,7 +80,7 @@ x264 插帧两遍/三遍共用一次完整渲染后的无损缓存，插帧、LU
 
 推荐使用 [FGS FFmpeg Master/Nightly](https://github.com/rampageX/FFmpeg/releases)，Stable 不变。旧 SVT-AV1-HDR 仍可使用其支持的原参数，新参数不受支持时执行前停止，不静默移除。FGS 原有默认 preset、质量、调校方案、Grain 调优及内部 film-grain=0 均保持。Tritium 自身未显式指定的参数沿用该编码器默认值，可能不同于 HDR 版。
 
-- 微调：AUTO 沿用旧 Grain 调优（0/VQ 或 6/Grain）；显式 0–6 覆盖 Grain 调优。主动选择 HandBrake 调校时联动 VQ、preset 4、CQ 30.5 与原基础参数；选择 FGS 时恢复原方案初始值。SSIM、MS-SSIM、VMAF 仅支持 CQ；IQ（3）仅用于静态图像，不改变当前视频 GOP。
+- 微调：AUTO 沿用旧 Grain 调优（0/VQ 或 6/Grain）；显式 0、1、2、4、5、6 覆盖 Grain 调优。主动选择 HandBrake 调校时联动 VQ、preset 4、CQ 30.5 与原基础参数；选择 FGS 时恢复原方案初始值。SSIM、MS-SSIM、VMAF 仅支持 CQ；IQ（3）仅用于静态图像，不在视频微调列表中开放。
 - Daala / RD / Filtering：分别 0–4、0–1、0–3；DEFAULT 不传参。
 - 内部 Film Grain：默认 0，-1 为自动分析，需关闭 FGS 添加颗粒；不更改既有 Film Preset、Grain Table、Workshop。Seed 留空为默认，-1 为内置池，或逗号分隔 1–65535；Multiplier 为 DEFAULT 或 0–2，仅自动分析时传递。
 - SCD、Auto Tiling 为 DEFAULT / 0 / 1；Min Keyint 为 DEFAULT、-1、0 或正整数帧；Low Memory 为 DEFAULT / 0 / 1 / 2。

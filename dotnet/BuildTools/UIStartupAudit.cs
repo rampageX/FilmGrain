@@ -634,6 +634,15 @@ internal static class UIStartupSmoke {
      }
      if(tabs.TabCount!=7||tabs.TabPages[0].Name!="ENCODER_AV1"||tabs.TabPages[1].Name!="ENCODER_HEVC"||tabs.TabPages[2].Name!="ENCODER_H264"||tabs.TabPages[5].Name!="AUDIO_PAGE")throw new Exception("Expected seven advanced settings pages");
      tabs.SelectedIndex=0;TabPage enc=tabs.TabPages[0];
+     var svtScheme=(ComboBox)enc.Controls.Find("CPU_SVT_TUNING",true)[0];
+     var svtTune=(ComboBox)enc.Controls.Find("CPU_SVT_TUNE",true)[0];
+     var svtPreset=(ComboBox)enc.Controls.Find("CPU_SVT_PRESET",true)[0];
+     if(svtTune.Items.Count!=7)throw new Exception("SVT tune list must contain AUTO plus six video tunes");
+     var commitSelection=typeof(ComboBox).GetMethod("OnSelectionChangeCommitted",BindingFlags.Instance|BindingFlags.NonPublic);
+     svtScheme.SelectedIndex=1;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
+     if(svtTune.SelectedIndex!=1||svtPreset.SelectedIndex!=4)throw new Exception("HandBrake must select VQ and preset 4");
+     svtScheme.SelectedIndex=0;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
+     if(svtTune.SelectedIndex!=0||svtPreset.SelectedIndex!=6)throw new Exception("FGS scheme must restore automatic tune and preset 6");
      string[] keys={"AV1_MULTIPASS","HEVC_MULTIPASS","H264_MULTIPASS","AV1_BFRAMES","AV1_BREF_MODE","AV1_LOOKAHEAD","HEVC_BFRAMES","H264_BFRAMES","HEVC_BREF_MODE","H264_BREF_MODE","HEVC_LOOKAHEAD","H264_LOOKAHEAD"};
      foreach(string key in keys){
       Control[] found=tabs.Controls.Find(key,true);
