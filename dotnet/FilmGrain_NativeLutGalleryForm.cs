@@ -507,7 +507,7 @@ namespace FilmGrainStudioPreview
             if(newReference) using(var pick=new OpenFileDialog{Title="更换参考图",Filter="图像|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp|所有文件|*.*"}) {
                 if(pick.ShowDialog(this)!=DialogResult.OK)return;reference=pick.FileName;
             }
-            if(FgsMessageBox.Show(this,newReference?"使用新参考图重新生成全部 LUT 预览？":"补齐缺失预览，并同步删除已移除 LUT 的对应生成预览？",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            if(FgsMessageBox.Show(this,newReference?"使用新参考图重新生成全部 LUT 预览？":"补齐缺失预览、更新过期预览，并同步删除已移除 LUT 的对应生成预览？",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
             string source=reference;
             NativeLibraryToolDialog.Show(this,newReference?"更换参考图并重建预览":"更新 LUT 预览",delegate(CancellationToken token,Action<string> log){
                 if(newReference) {

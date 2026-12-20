@@ -247,6 +247,13 @@ namespace FilmGrainStudioPreview
             string safe = Path.Combine(workspace,"lut.cube");
             File.WriteAllLines(safe, converted.ToArray(), new UTF8Encoding(false)); return safe;
         }
+        internal static bool PreviewNeedsRefresh(string lut,string reference,string preview)
+        {
+            if(!File.Exists(preview))return true;
+            DateTime previewStamp=File.GetLastWriteTimeUtc(preview);
+            return File.GetLastWriteTimeUtc(lut)>previewStamp ||
+                (File.Exists(reference)&&File.GetLastWriteTimeUtc(reference)>previewStamp);
+        }
         internal static LibraryToolResult BuildPreviews(string root, string output, string reference, string ffmpeg,
             bool overwrite, bool syncDeleted, CancellationToken token, Action<string> log, LibraryToolRunner run)
         {
@@ -268,7 +275,8 @@ namespace FilmGrainStudioPreview
                         log("不支持 GPU Normalized LUT，跳过预览：" + row.Relative);
                         continue;
                     }
-                    if (File.Exists(jpg) && !overwrite) { result.Skipped++; rows.Add(row); continue; }
+                    if (!overwrite && !PreviewNeedsRefresh(lut,reference,jpg)) { result.Skipped++; rows.Add(row); continue; }
+                    if (File.Exists(jpg)&&!overwrite) log("源 LUT 或参考图已更新，重新生成预览："+row.Relative);
                     Directory.CreateDirectory(Path.GetDirectoryName(jpg));
                     string workspace=Path.Combine(Path.GetDirectoryName(jpg),".fgs_lut_"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(workspace);
                     string temp=jpg+".tmp_"+Guid.NewGuid().ToString("N")+".jpg";

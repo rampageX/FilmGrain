@@ -115,18 +115,45 @@ internal static class LutGalleryCompatibilityAudit
                 "rebuild renders only compatible LUTs and reports exclusions");
             Require(File.ReadAllText(negative) == fixtures["Negative"], "source LUT preserved");
 
+            // Incremental update must refresh a pre-existing preview after LUT or reference replacement.
+            string rebuiltImage = Path.Combine(rebuilt,"Compatible_preview.jpg");
+            string compatibleLut = Path.Combine(root,"Compatible.cube");
+            DateTime baseline = DateTime.UtcNow.AddMinutes(-10);
+            File.SetLastWriteTimeUtc(compatibleLut,baseline);
+            File.SetLastWriteTimeUtc(reference,baseline);
+            File.SetLastWriteTimeUtc(rebuiltImage,baseline.AddMinutes(1));
+            Func<object> update = delegate {
+                return library.GetMethod("BuildPreviews", AllStatic).Invoke(null,
+                    new object[]{root, rebuilt, reference, "", false, false, CancellationToken.None, (Action<string>)logs.Add, renderer});
+            };
+            Func<object,string,int> count = (value,key) => (int)value.GetType().GetField(key).GetValue(value);
+            var unchanged = update();
+            Require(count(unchanged,"Skipped")==1 && count(unchanged,"Success")==0 &&
+                File.GetLastWriteTimeUtc(rebuiltImage)==baseline.AddMinutes(1),"unchanged preview is reused");
+            File.SetLastWriteTimeUtc(compatibleLut,baseline.AddMinutes(2));
+            var lutChanged = update();
+            Require(count(lutChanged,"Success")==1 && count(lutChanged,"Skipped")==0 &&
+                File.GetLastWriteTimeUtc(rebuiltImage)>baseline.AddMinutes(2),"same-path updated LUT refreshes old preview");
+            File.SetLastWriteTimeUtc(rebuiltImage,baseline.AddMinutes(3));
+            File.SetLastWriteTimeUtc(reference,baseline.AddMinutes(4));
+            var referenceChanged = update();
+            Require(count(referenceChanged,"Success")==1 && count(referenceChanged,"Skipped")==0 &&
+                File.GetLastWriteTimeUtc(rebuiltImage)>baseline.AddMinutes(4),"updated reference refreshes old preview");
+            var warm = update();
+            Require(count(warm,"Skipped")==1 && count(warm,"Success")==0,"incremental update skips refreshed preview");
+
             if (interactive) {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 var galleryType = assembly.GetType("FilmGrainStudioPreview.NativeLutGalleryForm", true);
-                MessageBox.Show("Only the Compatible card should appear. Double-click it to open the image, then press Enter in the gallery to apply it.", "FGS LUT Gallery");
+                MessageBox.Show("Only the original reference and the Compatible card should appear. Double-click it to open the image, then press Enter in the gallery to apply it.", "FGS LUT Gallery");
                 using (var gallery = (Form)Activator.CreateInstance(galleryType, AllInstance, null,
                     new object[]{workspace, "", root, previews}, null)) {
                     Require(gallery.ShowDialog() == DialogResult.OK &&
                         (string)galleryType.GetProperty("SelectedLut", AllInstance).GetValue(gallery, null) == Path.Combine(root,"Compatible.cube"),
                         "Enter applied the compatible LUT");
                 }
-                Require(MessageBox.Show("Did the gallery show only Compatible and open its image on double-click?",
+                Require(MessageBox.Show("Did the gallery show the original reference and only Compatible, and open its image on double-click?",
                     "FGS LUT Gallery", MessageBoxButtons.YesNo) == DialogResult.Yes, "visual gallery confirmation");
             }
             return 0;
