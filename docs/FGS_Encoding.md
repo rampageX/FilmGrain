@@ -78,7 +78,7 @@ x264 插帧两遍/三遍共用一次完整渲染后的无损缓存，插帧、LU
 
 ### SVT-AV1-Tritium 高级设置
 
-SVT 的 CRF 支持 0.25 步进。整数沿用 FFmpeg 的 CRF 选项，小数由 SVT 原生参数传递，执行前检查编码器报告的实际 CRF。正常 SVT 编码监控的区间／平均码率与字节数采用视频包的 PTS、时长和大小，不含音轨或封装开销；其他路线保留原有封装码率统计并明确标注。
+SVT 的 CRF 支持 0.25 步进。整数沿用 FFmpeg 的 CRF 选项，小数由 SVT 原生参数传递，执行前检查编码器报告的实际 CRF。正常 SVT 编码监控的区间／平均码率与字节数采用视频包的 PTS、时长和大小，不含音轨或封装开销；RIFE Direct 使用现有视频专用 TS／IVF 临时流的已完成输出时钟与字节数（含轻量视频流封装开销，不含音轨）；结束时使用原生编码计数，最终音频封装不覆盖该统计。其他路线保留原有封装码率统计并明确标注。
 
 推荐使用 [FGS FFmpeg Master/Nightly](https://github.com/rampageX/FFmpeg/releases)，Stable 不变。旧 SVT-AV1-HDR 仍可使用其支持的原参数，新参数不受支持时执行前停止，不静默移除。FGS 原有默认 preset、质量、调校方案、Grain 调优及内部 film-grain=0 均保持。Tritium 自身未显式指定的参数沿用该编码器默认值，可能不同于 HDR 版。
 

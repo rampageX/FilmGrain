@@ -9,6 +9,56 @@ internal static class SvtTritiumAudit {
  static void Need(bool ok,string message){if(!ok)throw new Exception(message);Console.WriteLine("PASS "+message);}
  static string Params(Dictionary<string,string> s,bool grain=false,string scheme="FGS"){return (string)Call("SvtParametersWithOptions",scheme,grain,s);}
  static bool Reject(Action a){try{a();return false;}catch(TargetInvocationException e){return e.InnerException is InvalidDataException;}}
+ // Native TsWriter uses video PID 0x100, a PCR on each access-unit start
+ // and a one-second origin. Reproduce its exact packet boundary contract.
+ static byte[] TsPacket(long pcr){
+  var p=new byte[188];p[0]=0x47;p[1]=0x41;p[2]=0;p[3]=0x30;p[4]=7;p[5]=0x10;
+  p[6]=(byte)(pcr>>25);p[7]=(byte)(pcr>>17);p[8]=(byte)(pcr>>9);p[9]=(byte)(pcr>>1);p[10]=(byte)(((pcr&1)<<7)|0x7e);
+  p[12]=0;p[13]=0;p[14]=1;p[15]=0xe0;return p;
+ }
+ static void RifeBitrateAudit(Assembly app,Type monitor){
+  const BindingFlags I=BindingFlags.Instance|BindingFlags.NonPublic;
+  var sampler=app.GetType("FilmGrainStudioPreview.RifeDirectBitrateSampler",true);
+  var sample=Activator.CreateInstance(sampler,true);
+  var packet=new List<byte>();packet.AddRange(TsPacket(90000));packet.AddRange(TsPacket(270000));packet.AddRange(new byte[30]);
+  using(var ts=new MemoryStream(packet.ToArray())){
+   object[] args={ts,0d,0d};
+   Need((bool)sampler.GetMethod("TryReadTs",S).Invoke(null,args)&&(double)args[1]==188&&(double)args[2]==2,"RIFE TS uses completed video bytes and native PCR, ignoring incomplete packet");
+  }
+  var ivf=new byte[32+12+10+12+20+12+1];
+  ivf[0]=68;ivf[1]=75;ivf[2]=73;ivf[3]=70;ivf[6]=32;ivf[8]=65;ivf[9]=86;ivf[10]=48;ivf[11]=49;
+  ivf[32]=10;ivf[54]=20;ivf[86]=40;
+  using(var stream=new MemoryStream(ivf)){
+   object[] args={stream,60d,0d,0d};
+   Need((bool)sampler.GetMethod("TryReadIvf",I).Invoke(sample,args)&&(double)args[2]==86&&Math.Abs((double)args[3]-2d/60)<1e-9,"RIFE AV1 IVF counts only fully written temporal units");
+  }
+  string work=Path.Combine(Path.GetTempPath(),"FGS-RifeTelemetry-"+Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(work);
+  try{
+   var env=new Dictionary<string,string>{{"FG_MODE","HEVC"},{"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","RIFE"},{"AFG_OUTPUT_MODE","GpuInput"},{"AFG_TARGET_RATE","60/1"}};
+   var reqType=app.GetType("FilmGrainStudioPreview.BridgeExecutionRequest",true);var req=Activator.CreateInstance(reqType,true);
+   reqType.GetProperty("Environment").SetValue(req,env,null);
+   reqType.GetProperty("RifeOwnedWorkDirectory",I).SetValue(req,work,null);
+   string path=Path.Combine(work,"video-only.partial.ts");File.WriteAllBytes(path,packet.ToArray());
+   object panel=Activator.CreateInstance(monitor,new object[]{true});
+   try{
+    var start=monitor.GetMethod("StartTask");var feed=monitor.GetMethod("Feed");var bytes=monitor.GetField("bytes",I);var seconds=monitor.GetField("seconds",I);var average=monitor.GetField("average",I);
+    start.Invoke(panel,new[]{(object)env,false,req});
+    feed.Invoke(panel,new object[]{"Source 120 frames, output 300, AI 180, cuts 0, 213.5 output fps"});
+    Need((double)bytes.GetValue(panel)==188&&(double)seconds.GetValue(panel)==2&&(double)average.GetValue(panel)>0,"RIFE Direct production monitor receives bitrate during processing");
+    File.Delete(path);
+    feed.Invoke(panel,new object[]{"direct_nvenc_completed_frames=360"});
+    feed.Invoke(panel,new object[]{"direct_ts_bytes=1000"});
+    feed.Invoke(panel,new object[]{"[Process] args=\"-c:v\" \"copy\""});
+    feed.Invoke(panel,new object[]{"total_size=5000"});feed.Invoke(panel,new object[]{"out_time=00:00:06.000"});feed.Invoke(panel,new object[]{"progress=end"});
+    Need((double)bytes.GetValue(panel)==1000&&(double)seconds.GetValue(panel)==6,"RIFE final native counters retained through audio remux");
+    env["AFG_OUTPUT_MODE"]="GpuIpc";start.Invoke(panel,new[]{(object)env,false,req});
+    feed.Invoke(panel,new object[]{"total_size=5000"});feed.Invoke(panel,new object[]{"out_time=00:00:02.000"});feed.Invoke(panel,new object[]{"progress=continue"});
+    Need((double)bytes.GetValue(panel)==5000&&(double)seconds.GetValue(panel)==2,"RIFE Filtered FFmpeg bitrate path unchanged");
+   }finally{((IDisposable)panel).Dispose();}
+  }finally{Directory.Delete(work,true);}
+ }
+ [STAThread]
  static int Main(string[] a){
   try {
    var app=Assembly.LoadFrom(Path.GetFullPath(a[0]));core=app.GetType("FilmGrainStudioPreview.CpuEncoderCore",true);
@@ -26,6 +76,7 @@ internal static class SvtTritiumAudit {
    hs["FG_NVENC_CQ"]="30.1";Need(Reject(()=>Call("AddEncoderArgs",new List<string>(),hs,false,1000L,1500L,3000L,true,"24000/1001")),"unsupported fractional step rejected");
    hs["FG_NVENC_CQ"]="30";ha.Clear();Call("AddEncoderArgs",ha,hs,false,1000L,1500L,3000L,true,"24000/1001");Need(ha.Contains(hunter)&&ha.Contains("-crf")&&ha.Contains("30"),"integer CRF path unchanged");
    var monitor=app.GetType("FilmGrainStudioPreview.EncodingMonitorPanel",true);
+   RifeBitrateAudit(app,monitor);
    var packet=monitor.GetMethod("TryVideoPacket",S);object[] pa={"FGS_VIDEO_PACKET 1440 1001/24000 100000 19180819.18",0d,0d,0d};
    Need((bool)packet.Invoke(null,pa)&&Math.Abs((double)pa[1]-60.06)<0.00001&&Math.Abs((double)pa[2]-60.1017083)<0.0001&&(double)pa[3]==100000d,"video statistics use real packet PTS, duration and bytes");
    var phases=app.GetType("FilmGrainStudioPreview.RifePhaseTiming",true);var timer=Activator.CreateInstance(phases,true);
