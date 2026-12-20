@@ -76,7 +76,7 @@ namespace FilmGrainStudioPreview
             case "AUDIO_MODE":Choice(v,"FGS SMART COPY AAC",k);return;
             case "AUDIO_BITRATE":Choice(v,"SOURCE 128 160 192 256 320",k);return;
             case "CPU_SVT_GRAIN_TUNE":case "CPU_X265_GRAIN_TUNE":case "X264_GRAIN_TUNE":Choice(v,"AUTO ON OFF",k);return;
-            case "CPU_SVT_TUNING":Choice(v,"FGS HANDBRAKE",k);return;
+            case "CPU_SVT_TUNING":Choice(v,"FGS HANDBRAKE HUNTER",k);return;
             case "CPU_SVT_TUNE":case "CPU_SVT_DAALA":case "CPU_SVT_DAALA_RD":case "CPU_SVT_DAALA_FILTERING":case "CPU_SVT_FILM_GRAIN":case "CPU_SVT_FGS_SEED":case "CPU_SVT_FGS_MULTIPLIER":case "CPU_SVT_SCD":case "CPU_SVT_MIN_KEYINT":case "CPU_SVT_AUTO_TILING":case "CPU_SVT_LOW_MEMORY":CpuEncoderCore.ValidateSvtOption(k,v);return;
             case "CPU_CODEC":Choice(v,"SVT X265 X264",k);return;
             case "CPU_SVT_PRESET":Integer(v,0,13,k);return;

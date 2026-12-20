@@ -639,8 +639,14 @@ internal static class UIStartupSmoke {
      var svtPreset=(ComboBox)enc.Controls.Find("CPU_SVT_PRESET",true)[0];
      if(svtTune.Items.Count!=7)throw new Exception("SVT tune list must contain AUTO plus six video tunes");
      var commitSelection=typeof(ComboBox).GetMethod("OnSelectionChangeCommitted",BindingFlags.Instance|BindingFlags.NonPublic);
+     if(svtScheme.Items.Count!=3)throw new Exception("FGS Grain Hunter scheme missing");
+     svtScheme.SelectedIndex=2;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
+     if(svtTune.SelectedIndex!=6||svtPreset.SelectedIndex!=6)throw new Exception("Hunter must select Grain and preset 6");
+     string hunterArgs=enc.Controls.Find("SVT_PARAMETERS_READONLY",true)[0].Text;
+     if(hunterArgs!="hbd-mds=1:film-grain=0:tune=6:enable-daala=2:enable-daala-rd=1:enable-daala-filtering=0:scd=1:min-keyint=-1:auto-tiling=1:low-memory=0")throw new Exception("Hunter parameters differ: "+hunterArgs);
      svtScheme.SelectedIndex=1;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
      if(svtTune.SelectedIndex!=1||svtPreset.SelectedIndex!=4)throw new Exception("HandBrake must select VQ and preset 4");
+     if(enc.Controls.Find("SVT_PARAMETERS_READONLY",true)[0].Text.Contains("enable-daala="))throw new Exception("Hunter options leaked into HandBrake");
      svtScheme.SelectedIndex=0;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
      if(svtTune.SelectedIndex!=0||svtPreset.SelectedIndex!=6)throw new Exception("FGS scheme must restore automatic tune and preset 6");
      string[] keys={"AV1_MULTIPASS","HEVC_MULTIPASS","H264_MULTIPASS","AV1_BFRAMES","AV1_BREF_MODE","AV1_LOOKAHEAD","HEVC_BFRAMES","H264_BFRAMES","HEVC_BREF_MODE","H264_BREF_MODE","HEVC_LOOKAHEAD","H264_LOOKAHEAD"};

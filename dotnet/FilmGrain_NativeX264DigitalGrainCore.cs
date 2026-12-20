@@ -1088,11 +1088,24 @@ namespace FilmGrainStudioPreview
         internal const string HandBrakeParameters="enable-variance-boost=1:enable-qm=1:ac-bias=1:tf-strength=1:qp-scale-compress-strength=1:sharpness=1";
         internal static string SvtParameters(string scheme,bool grain)
         {
-            if(scheme!="FGS"&&scheme!="HANDBRAKE")throw new InvalidDataException("Invalid SVT tuning scheme: "+scheme);
+            if(scheme!="FGS"&&scheme!="HANDBRAKE"&&scheme!="HUNTER")throw new InvalidDataException("Invalid SVT tuning scheme: "+scheme);
             return "hbd-mds=1:film-grain=0:tune="+(grain?"6":"0")+(scheme=="HANDBRAKE"?":"+HandBrakeParameters:"");
         }
 
         internal static readonly string[] SvtOptionKeys={"CPU_SVT_TUNE","CPU_SVT_DAALA","CPU_SVT_DAALA_RD","CPU_SVT_DAALA_FILTERING","CPU_SVT_FILM_GRAIN","CPU_SVT_FGS_SEED","CPU_SVT_FGS_MULTIPLIER","CPU_SVT_SCD","CPU_SVT_MIN_KEYINT","CPU_SVT_AUTO_TILING","CPU_SVT_LOW_MEMORY"};
+        // Scheme selection initializes editable settings, not a hidden override.
+        // A CLI request which omits the fields receives the same Hunter parameters.
+        internal static Dictionary<string,string> SvtSchemeOptions(string scheme)
+        {
+            bool hunter=scheme=="HUNTER";
+            return new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+                {"CPU_SVT_TUNE",hunter?"6":"AUTO"},{"CPU_SVT_DAALA",hunter?"2":"DEFAULT"},
+                {"CPU_SVT_DAALA_RD",hunter?"1":"DEFAULT"},{"CPU_SVT_DAALA_FILTERING",hunter?"0":"DEFAULT"},
+                {"CPU_SVT_FILM_GRAIN","0"},{"CPU_SVT_FGS_SEED",""},{"CPU_SVT_FGS_MULTIPLIER","DEFAULT"},
+                {"CPU_SVT_SCD",hunter?"1":"DEFAULT"},{"CPU_SVT_MIN_KEYINT",hunter?"-1":"DEFAULT"},
+                {"CPU_SVT_AUTO_TILING",hunter?"1":"DEFAULT"},{"CPU_SVT_LOW_MEMORY",hunter?"0":"DEFAULT"}
+            };
+        }
         internal static string SvtFlavor(string output)
         {
             if((output??"").IndexOf("SVT-AV1-Tritium",StringComparison.OrdinalIgnoreCase)>=0)return "SVT-AV1-Tritium";
@@ -1126,14 +1139,15 @@ namespace FilmGrainStudioPreview
         {ValidateSvtOption("CPU_SVT_TUNE",selected);return selected=="AUTO"?(grain?"6":"0"):selected;}
         internal static string SvtParametersWithOptions(string scheme,bool grain,IDictionary<string,string> options)
         {
-            string selected=Get(options,"FG_CPU_SVT_TUNE","AUTO");
-            string film=Get(options,"FG_CPU_SVT_FILM_GRAIN","0");
+            var defaults=SvtSchemeOptions(scheme);
+            string selected=Get(options,"FG_CPU_SVT_TUNE",defaults["CPU_SVT_TUNE"]);
+            string film=Get(options,"FG_CPU_SVT_FILM_GRAIN",defaults["CPU_SVT_FILM_GRAIN"]);
             ValidateSvtOption("CPU_SVT_FILM_GRAIN",film);
             string result=SvtParameters(scheme,grain).Replace("film-grain=0:tune="+(grain?"6":"0"),"film-grain="+film+":tune="+EffectiveSvtTune(selected,grain));
             string[] names={"enable-daala","enable-daala-rd","enable-daala-filtering","fgs-seed","fgs-multiplier","scd","min-keyint","auto-tiling","low-memory"};
             string[] keys={"DAALA","DAALA_RD","DAALA_FILTERING","FGS_SEED","FGS_MULTIPLIER","SCD","MIN_KEYINT","AUTO_TILING","LOW_MEMORY"};
             for(int i=0;i<keys.Length;i++){
-                string key="CPU_SVT_"+keys[i],value=Get(options,"FG_"+key,keys[i]=="FGS_SEED"?"":"DEFAULT");
+                string key="CPU_SVT_"+keys[i],value=Get(options,"FG_"+key,defaults[key]);
                 ValidateSvtOption(key,value);
                 if(value==""||value=="DEFAULT")continue;
                 if((keys[i]=="FGS_SEED"||keys[i]=="FGS_MULTIPLIER")&&film!="-1")continue;
@@ -1152,7 +1166,8 @@ namespace FilmGrainStudioPreview
             a.AddRange(new[]{"-c:v",svt?"libsvtav1":"libx265","-pix_fmt","yuv420p10le","-preset",Preset(s)});
             grain=SharedGrainCore.GrainTune(s,svt?"FG_CPU_SVT_GRAIN_TUNE":"FG_CPU_X265_GRAIN_TUNE",grain);
             if(svt){
-                string tune=EffectiveSvtTune(Get(s,"FG_CPU_SVT_TUNE","AUTO"),grain);
+                string scheme=Get(s,"FG_CPU_SVT_TUNING","FGS");
+                string tune=EffectiveSvtTune(Get(s,"FG_CPU_SVT_TUNE",SvtSchemeOptions(scheme)["CPU_SVT_TUNE"]),grain);
                 if(tune=="3")throw new InvalidDataException("SVT tune=3 (IQ) is for still images; the existing video GOP is not compatible.");
                 if((tune=="2"||tune=="4"||tune=="5")&&!IsCrf(s))throw new InvalidDataException("SVT tune "+tune+" requires CRF/CQ.");
                 if(Get(s,"FG_CPU_SVT_FILM_GRAIN","0")!="0"&&SharedGrainCore.IsEnabled(s))throw new InvalidDataException("SVT internal film grain requires FGS added grain to be disabled; existing grain workflows remain unchanged.");

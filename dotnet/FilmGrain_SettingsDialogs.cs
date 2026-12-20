@@ -1688,7 +1688,7 @@ namespace FilmGrainStudioPreview
             editor.Surface.Controls.Add(new ThemeLabel{Text=family+" · "+implementation,Location=new Point(28,8),Size=new Size(410,24),Font=UiFont(9f,FontStyle.Bold)});
             if(software){
                 if(family=="AV1"){
-                    editor.AddChoice("CPU_SVT_TUNING",UiText("调校方案","Tuning scheme"),new[]{"FGS","HANDBRAKE"},new[]{UiText("FGS 推荐","FGS recommended"),UiText("HandBrake 调教","HandBrake tuning")},42,config,tips,UiText("主动切换方案才填入初始值；preset、质量和码率模式仍可修改。方案填入固定基础参数，高级选项可独立调整。","Only changing the scheme fills starting values; preset, quality and rate mode remain editable. Scheme supplies fixed base parameters; advanced options remain independently editable."));
+                    editor.AddChoice("CPU_SVT_TUNING",UiText("调校方案","Tuning scheme"),new[]{"FGS","HANDBRAKE","HUNTER"},new[]{UiText("FGS 推荐","FGS recommended"),UiText("HandBrake 调教","HandBrake tuning"),"FGS Grain Hunter"},42,config,tips,UiText("主动切换方案填入整套初始值，之后可独立修改；Grain Hunter 偏重源颗粒保留，速度和码率可能有代价。","Changing the scheme initializes the full set; values remain editable. Grain Hunter prioritizes source grain at potential speed and bitrate cost."));
                     string[] values=new string[14];for(int i=0;i<values.Length;i++)values[i]=i.ToString(CultureInfo.InvariantCulture);
                     editor.AddChoice("CPU_SVT_PRESET","SVT Preset",values,values,76,config,tips,UiText("FGS 参考6；HandBrake 截图参考4。可以自由修改。","FGS starts at 6; HandBrake screenshot starts at 4. Freely editable."));
                     AddGrainTuneChoice(editor,"CPU_SVT_GRAIN_TUNE",110,config,tips);
@@ -1730,8 +1730,11 @@ namespace FilmGrainStudioPreview
                         }catch(Exception ex){parameters.Text=ex.Message;}
                     };
                     ((ComboBox)editor.Fields["CPU_SVT_TUNING"]).SelectionChangeCommitted+=delegate{
-                        bool hb=editor.GetValue("CPU_SVT_TUNING")=="HANDBRAKE";
-                        editor.SetValue("CPU_SVT_PRESET",hb?"4":"6");editor.SetValue("CPU_SVT_CQ",hb?"30.5":"30");editor.SetValue("CPU_SVT_CQ_AUTO","false");editor.SetValue("CPU_SVT_RATE_CONTROL","CQ");editor.SetValue("CPU_SVT_GRAIN_TUNE",hb?"OFF":"AUTO");editor.SetValue("CPU_SVT_TUNE",hb?"0":"AUTO");refresh();
+                        string scheme=editor.GetValue("CPU_SVT_TUNING");
+                        bool hb=scheme=="HANDBRAKE",hunter=scheme=="HUNTER";
+                        foreach(var pair in CpuEncoderCore.SvtSchemeOptions(scheme))editor.SetValue(pair.Key,pair.Value);
+                        editor.SetValue("CPU_SVT_PRESET",hb?"4":"6");editor.SetValue("CPU_SVT_CQ",(hb||hunter)?"30.5":"30");editor.SetValue("CPU_SVT_CQ_AUTO","false");editor.SetValue("CPU_SVT_RATE_CONTROL","CQ");editor.SetValue("CPU_SVT_GRAIN_TUNE",hb?"OFF":"AUTO");
+                        if(hb)editor.SetValue("CPU_SVT_TUNE","0");refresh();
                     };
                     foreach(Control field in editor.Fields.Values){
                         var combo=field as ComboBox;if(combo!=null)combo.SelectedIndexChanged+=delegate{refresh();};
