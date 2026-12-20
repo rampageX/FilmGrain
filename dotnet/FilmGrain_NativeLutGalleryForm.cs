@@ -191,6 +191,7 @@ namespace FilmGrainStudioPreview
         long lastWheelPage=-1;
         string mode="All";int page;bool updating,smartEnabled;LutGalleryEntry selected;
         const int PageSize=24;
+        const int LutPageSize=PageSize-1;
         internal string SelectedLut {get;private set;}
         internal bool DisabledLut {get;private set;}
         internal NativeLutGalleryForm(string appRoot,string ffmpeg,string root,string previews)
@@ -242,7 +243,7 @@ namespace FilmGrainStudioPreview
         void TurnPage(int direction)
         {
             wheelDirection=0;wheelRemainder=0;
-            int total=Math.Max(1,(filtered.Count+PageSize-1)/PageSize);
+            int total=Math.Max(1,(filtered.Count+LutPageSize-1)/LutPageSize);
             if(total<=1)return;
             page=CyclicPage(page,total,direction);selected=null;RenderPage();
         }
@@ -397,47 +398,67 @@ namespace FilmGrainStudioPreview
         {
             cards.AutoScrollPosition=Point.Empty;
             renderingCards=true;cards.SuspendLayout();
-            int total=Math.Max(1,(filtered.Count+PageSize-1)/PageSize);page=Math.Max(0,Math.Min(page,total-1));updating=true;
+            int total=Math.Max(1,(filtered.Count+LutPageSize-1)/LutPageSize);page=Math.Max(0,Math.Min(page,total-1));updating=true;
             pages.BeginUpdate();
             try {pages.Items.Clear();for(int n=1;n<=total;n++)pages.Items.Add(n+" / "+total);pages.SelectedIndex=page;}
             finally {pages.EndUpdate();updating=false;}
             int index=0;
-            foreach(var e in filtered.Skip(page*PageSize).Take(PageSize)) {
+            // The first slot is a reference, never part of the filtered LUT collection.
+            foreach(var e in new LutGalleryEntry[]{null}.Concat(filtered.Skip(page*LutPageSize).Take(LutPageSize))) {
                 if(index==cardSlots.Count) {
+                bool isReference=index==0;
                 var slot=new CardSlot();
                 var card=new ThemeSelectionPanel{Width=254,Height=190,Margin=new Padding(5),BorderStyle=BorderStyle.FixedSingle};
                 var pic=new PictureBox{Width=240,Height=135,Left=6,Top=4,SizeMode=PictureBoxSizeMode.Zoom};
 
-                var name=new ThemeLabel{Text="",Left=6,Top=144,Width=204,Height=36,AutoEllipsis=true};
-                var fav=new ThemeButton{Text="",Left=215,Top=143,Width=31,Height=30};
+                var name=new ThemeLabel{Text="",Left=6,Top=144,Width=isReference?240:204,Height=36,AutoEllipsis=true};
+                var fav=isReference?null:new ThemeButton{Text="",Left=215,Top=143,Width=31,Height=30};
                 var tip=new ThemeToolTip();card.Disposed+=delegate{tip.Dispose();};
                 Action choose=delegate{if(slot.Entry==null)return;selected=slot.Entry;status.Text=slot.Entry.Relative+"；双击查看大图，Enter 应用";foreach(Control c in cards.Controls)c.BackColor=c==card?Color.LightSteelBlue:SystemColors.Control;};
                 pic.Click+=delegate{choose();};name.Click+=delegate{choose();};card.Click+=delegate{choose();};
-                Action openPreview=delegate{if(slot.Entry==null)return;choose();Open(slot.Entry.PreviewPath);};
+                Action openPreview=delegate{if(isReference){if(File.Exists(slot.ImagePath))Open(slot.ImagePath);return;}if(slot.Entry==null)return;choose();Open(slot.Entry.PreviewPath);};
                 pic.DoubleClick+=delegate{openPreview();};name.DoubleClick+=delegate{openPreview();};card.DoubleClick+=delegate{openPreview();};
-                fav.Click+=delegate{try {ToggleGalleryFavorite(slot.Entry);}catch(Exception ex){FgsMessageBox.Show(this,"收藏保存失败，原记录保留："+ex.Message);}};
-                var menu=new ContextMenuStrip();menu.Items.Add("打开 LUT 所在文件夹",null,delegate{Open(Path.GetDirectoryName(slot.Entry.LutPath));});menu.Items.Add("打开完整尺寸预览图",null,delegate{Open(slot.Entry.PreviewPath);});
+                var menu=new ContextMenuStrip();
+                if(isReference) {
+                    menu.Items.Add("打开完整尺寸原图",null,delegate{openPreview();});
+                    tip.SetToolTip(card,"未经 LUT 处理的参考原图；双击查看大图。");
+                    tip.SetToolTip(pic,"未经 LUT 处理的参考原图；双击查看大图。");
+                } else {
+                    fav.Click+=delegate{if(slot.Entry==null)return;try {ToggleGalleryFavorite(slot.Entry);}catch(Exception ex){FgsMessageBox.Show(this,"收藏保存失败，原记录保留："+ex.Message);}};
+                    menu.Items.Add("打开 LUT 所在文件夹",null,delegate{if(slot.Entry!=null)Open(Path.GetDirectoryName(slot.Entry.LutPath));});
+                    menu.Items.Add("打开完整尺寸预览图",null,delegate{if(slot.Entry!=null)Open(slot.Entry.PreviewPath);});
+                    tip.SetToolTip(card,"双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
+                    tip.SetToolTip(pic,"双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
+                }
                 card.ContextMenuStrip=menu;pic.ContextMenuStrip=menu;name.ContextMenuStrip=menu;card.Disposed+=delegate{menu.Dispose();};
-                tip.SetToolTip(card,"双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
-                tip.SetToolTip(pic,"双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
                 card.SuspendLayout();
-                card.Controls.AddRange(new Control[]{pic,name,fav});
+                card.Controls.AddRange(new Control[]{pic,name});
+                if(fav!=null)card.Controls.Add(fav);
                 card.ResumeLayout(false);
                 slot.Card=card;slot.Picture=pic;slot.Name=name;slot.Favorite=fav;slot.Tip=tip;
                 cardSlots.Add(slot);cards.Controls.Add(card);
                 }
                 CardSlot bound=cardSlots[index++];
                 bound.Entry=e;
-                bound.Card.BackColor=selected==e?Color.LightSteelBlue:SystemColors.Control;
-                bound.Name.Text=e.Name;bound.Tip.SetToolTip(bound.Name,e.Relative+"\n双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
-                SetFavoriteAppearance(bound.Favorite,favorites.Contains(NativeLutRecords.Key(e.LutPath)));
-                // Same entry may be selected again after filtering; keep its owned bitmap.
-                DateTime imageStamp=File.GetLastWriteTimeUtc(e.PreviewPath);
-                if(!string.Equals(bound.ImagePath,e.PreviewPath,StringComparison.OrdinalIgnoreCase) || bound.ImageStamp!=imageStamp) {
+                bound.Card.BackColor=e!=null&&selected==e?Color.LightSteelBlue:SystemColors.Control;
+                string imagePath;
+                if(e==null) {
+                    imagePath=ReferencePath();
+                    bound.Name.Text="原图 / Original";
+                    bound.Tip.SetToolTip(bound.Name,"未经 LUT 处理的参考原图；双击查看大图。");
+                } else {
+                    imagePath=e.PreviewPath;
+                    bound.Name.Text=e.Name;bound.Tip.SetToolTip(bound.Name,e.Relative+"\n双击查看大图，Enter 应用；右键：打开 LUT 所在文件夹或完整尺寸预览图。");
+                    SetFavoriteAppearance(bound.Favorite,favorites.Contains(NativeLutRecords.Key(e.LutPath)));
+                }
+                // Keep the reference bitmap across pages, but invalidate it when the file changes.
+                DateTime imageStamp=File.GetLastWriteTimeUtc(imagePath);
+                if(!File.Exists(imagePath)||!string.Equals(bound.ImagePath,imagePath,StringComparison.OrdinalIgnoreCase) || bound.ImageStamp!=imageStamp) {
                     Image oldImage=bound.Picture.Image;bound.Picture.Image=null;bound.ImagePath=null;
                     if(oldImage!=null)oldImage.Dispose();
-                    try {bound.Picture.Image=LoadThumbnail(e.PreviewPath);bound.ImagePath=e.PreviewPath;bound.ImageStamp=imageStamp;}catch{}
+                    try {if(File.Exists(imagePath)){bound.Picture.Image=LoadThumbnail(imagePath);bound.ImagePath=imagePath;bound.ImageStamp=imageStamp;}}catch{}
                 }
+                if(e==null&&bound.Picture.Image==null)bound.Name.Text="原图 / Original（不可用）";
                 bound.Card.Visible=true;
             }
             for(int n=index;n<cardSlots.Count;n++) {
@@ -474,10 +495,15 @@ namespace FilmGrainStudioPreview
             try{NativeLutRecords.Recent(previews,entry.LutPath);}catch(Exception ex){FgsMessageBox.Show(this,"LUT 已选择，最近使用保存失败，原记录保留："+ex.Message);}
             SelectedLut=entry.LutPath;DialogResult=DialogResult.OK;Close();
         }
+        string ReferencePath()
+        {
+            string tools=Path.Combine(appRoot,"_LUT_Tools"),current=Path.Combine(tools,"LUT_Reference_Current.jpg");
+            return File.Exists(current)?current:Path.Combine(tools,"LUT_Reference_Default.jpg");
+        }
         void Build(bool newReference)
         {
             string tools=Path.Combine(appRoot,"_LUT_Tools"),current=Path.Combine(tools,"LUT_Reference_Current.jpg");
-            string reference=File.Exists(current)?current:Path.Combine(tools,"LUT_Reference_Default.jpg");
+            string reference=ReferencePath();
             if(newReference) using(var pick=new OpenFileDialog{Title="更换参考图",Filter="图像|*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp|所有文件|*.*"}) {
                 if(pick.ShowDialog(this)!=DialogResult.OK)return;reference=pick.FileName;
             }

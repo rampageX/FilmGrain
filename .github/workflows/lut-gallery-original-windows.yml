@@ -1,0 +1,51 @@
+name: FGS LUT Gallery Original Windows Candidate
+on:
+  push:
+    branches: [test/lut-gallery-original]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Verify gallery and both UI entries
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $audit = Join-Path $env:RUNNER_TEMP 'LutGalleryOriginalAudit.exe'
+          & $csc /nologo /utf8output /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll ('/out:'+$audit) tests/route_liberation/LutGalleryOriginalAudit.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Gallery audit compilation failed' }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $exe = Join-Path $env:GITHUB_WORKSPACE $name
+            & $audit $exe
+            if ($LASTEXITCODE -ne 0) { throw ('Gallery audit failed: ' + $name) }
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+          }
+      - name: Package two EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'LutGalleryOriginal'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          $suffix = $env:GITHUB_SHA.Substring(0,8).ToUpperInvariant()
+          foreach ($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')) {
+            $target = Join-Path $dir ($name + '_' + $suffix + '.exe')
+            Copy-Item -LiteralPath ($name + '.exe') -Destination $target
+            ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($target)) | Add-Content -LiteralPath (Join-Path $dir 'SHA256.txt') -Encoding ascii
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_LUT_Gallery_Original_${{ github.sha }}
+          path: ${{ runner.temp }}/LutGalleryOriginal/
+          if-no-files-found: error
