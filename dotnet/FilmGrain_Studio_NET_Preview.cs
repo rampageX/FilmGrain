@@ -4565,7 +4565,12 @@ namespace FilmGrainStudioPreview
         {
             QueueCompletionHistory history = queueHistory;
             if (history != null && e != null && e.State == BridgeTaskState.Running) history.Running(e.Task);
-            if(e!=null&&e.State==BridgeTaskState.Running)lock(runUiSync){lastQueuedTimelineStage="";}
+            if(e!=null&&e.State==BridgeTaskState.Running){
+                lock(runUiSync){lastQueuedTimelineStage="";}
+                // Start telemetry before the worker can publish its first packet/stage.
+                var task=e.Task;var request=task==null?null:task.ExecutionRequest;
+                if(encodingMonitor!=null)encodingMonitor.StartTask(request==null?null:request.Environment,task!=null&&task.NoReencode,request);
+            }
             if (IsDisposed || Disposing || !IsHandleCreated) return;
             try
             {
@@ -4592,7 +4597,6 @@ namespace FilmGrainStudioPreview
                         bool noReencode = task != null && task.NoReencode;
                         IDictionary<string, string> state = task != null && task.ExecutionRequest != null ? task.ExecutionRequest.Environment : null;
                         activeRunNativeBackend = task != null && task.NativeBackend;
-                        if(encodingMonitor!=null)encodingMonitor.StartTask(state, noReencode);
                         string codec;
                         activeRunCodecName = state != null && state.TryGetValue("FG_MODE", out codec) ? codec : "AV1";
                         if (lblRunStage != null)
@@ -4706,12 +4710,16 @@ namespace FilmGrainStudioPreview
         }
         private void OnBridgeExecutionLogLine(object sender, BridgeLogLineEventArgs e)
         {
+            if(e.Line.StartsWith("FGS_VIDEO_PACKET ",StringComparison.Ordinal)){
+                if(encodingMonitor!=null)encodingMonitor.Feed(e.Line);
+                return;
+            }
             string conflict = FindExistingOutputPath(e.Line);
             if (conflict != null) lock(runUiSync) pendingExistingOutput = conflict;
             string prefix=e.Stream==BridgeLogStream.StandardError?"[stderr] ":e.Stream==BridgeLogStream.StandardOutput?"[stdout] ":"[runner] ";
             string line=prefix+e.Line+Environment.NewLine;
-            QueueCompletionHistory history = queueHistory; if (history != null) history.Log(e.Line);
             if(encodingMonitor!=null)encodingMonitor.Feed(e.Line);
+            QueueCompletionHistory history = queueHistory; if (history != null) history.Log(e.Line);
             WriteTaskLog(line);
             // Raw tool output is disk-only; existing monitor/history consumers above are unchanged.
         }
@@ -6399,6 +6407,33 @@ namespace FilmGrainStudioPreview
 
     }
 
+    internal sealed class RifePhaseTiming
+    {
+        private DateTimeOffset? warmStart, processStart, processEnd, finished;
+        internal void Reset(){warmStart=processStart=processEnd=finished=null;}
+        internal void Observe(string text)
+        {
+            foreach(string line in (text??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){
+                var m=Regex.Match(line,@"(?<time>\d{4}-\d{2}-\d{2}T\S+)\s+(?<stage>[a-z-]+)\s*$");
+                DateTimeOffset at;
+                if(!m.Success||!DateTimeOffset.TryParse(m.Groups["time"].Value,CultureInfo.InvariantCulture,DateTimeStyles.None,out at))continue;
+                string phase=m.Groups["stage"].Value;
+                if(phase=="create-inference-session"||phase=="gpu-ipc-create-inference"){
+                    if(!warmStart.HasValue||at<warmStart.Value)warmStart=at;
+                }else if(phase=="video-loop"||phase=="gpu-ipc-video-loop"){
+                    if(!processStart.HasValue||at<processStart.Value)processStart=at;
+                }else if((phase=="remux-encoded-video"||phase=="mux-audio"||phase=="gpu-ipc-complete"||phase=="completed")&&processStart.HasValue&&at>=processStart.Value){
+                    if(!processEnd.HasValue||at<processEnd.Value)processEnd=at;
+                }
+            }
+        }
+        internal void Finish(DateTimeOffset now){finished=now;}
+        private static string Elapsed(DateTimeOffset? start,DateTimeOffset stop)
+        {return !start.HasValue?"—":TimeSpan.FromSeconds(Math.Max(0,(stop-start.Value).TotalSeconds)).ToString(@"hh\:mm\:ss");}
+        internal string WarmText(DateTimeOffset now){return Elapsed(warmStart,processStart??finished??now);}
+        internal string ProcessText(DateTimeOffset now){return Elapsed(processStart,processEnd??finished??now);}
+    }
+
     // Read-only telemetry: no encoder arguments or execution behavior are changed.
     internal sealed class EncodingMonitorPanel : Control, IThemeSurface
     {
@@ -6411,7 +6446,10 @@ namespace FilmGrainStudioPreview
         private readonly bool chinese;
         private string config = "", stage = "", metrics = "", q = "—", position = "—";
         private double bytes = -1, seconds = -1, lastBytes = -1, lastSeconds = -1, current = -1, average = -1, peak;
-        private bool running, tracking, copyOnly, dirty = true;
+        private bool running, tracking, copyOnly, dirty = true, videoPackets, rifeTask;
+        private readonly RifePhaseTiming rifeTiming=new RifePhaseTiming();
+        private BridgeExecutionRequest rifeRequest;
+        private double videoOrigin=double.PositiveInfinity,videoEnd=double.NegativeInfinity;
         private readonly Stopwatch clock = new Stopwatch();
         private DateTime lastRefresh = DateTime.MinValue;
         private string queueElapsedText = "";
@@ -6444,11 +6482,14 @@ namespace FilmGrainStudioPreview
         private string T(string zh,string en) { return chinese ? zh : en; }
         private static string Get(IDictionary<string,string> s,string key,string fallback)
         { string v; return s != null && s.TryGetValue(key,out v) && !string.IsNullOrWhiteSpace(v) ? v : fallback; }
-        public void StartTask(IDictionary<string,string> s,bool copy)
+        public void StartTask(IDictionary<string,string> s,bool copy,BridgeExecutionRequest request)
         {
             lock(gate) {
                 history.Clear(); bytes=seconds=lastBytes=lastSeconds=current=average=-1; peak=0; q=position="—";
                 metrics=""; stage=T("准备中", "Preparing"); running=true; tracking=true; copyOnly=copy; clock.Restart();
+                videoPackets=false;videoOrigin=double.PositiveInfinity;videoEnd=double.NegativeInfinity;
+                rifeTask=RifeHevcCore.Selected(s)||(request!=null&&RifeHevcCore.Selected(request.HistoryEnvironment));
+                rifeTiming.Reset();rifeRequest=rifeTask?request:null;
                 string codec=Get(s,"FG_MODE","AV1");
                 config=copy ? "AV1 · "+T("不重编码", "Stream copy") : codec;
                 if(!copy && (codec=="AV1" || codec=="HEVC" || codec=="H264"))
@@ -6460,30 +6501,76 @@ namespace FilmGrainStudioPreview
         public void SetMetrics(string text) { lock(gate) {if(tracking) {metrics=text;dirty=true;} } }
         public void SetStage(string text) { lock(gate) {stage=text;dirty=true;} }
         private void ResetSegment() { bytes=seconds=lastBytes=lastSeconds=current=average=-1; q=position="—"; history.Clear();peak=0; }
-        public void Finish(string text) { lock(gate) {running=false;clock.Stop();stage=text;dirty=true;} }
+        public void Finish(string text) { lock(gate) {ReadRifeStages();rifeTiming.Finish(DateTimeOffset.UtcNow);running=false;clock.Stop();stage=text;dirty=true;} }
+        // Read only the worker's existing timestamped phase records. Filtered RIFE
+        // writes them in its IPC directory rather than to the parent FFmpeg console.
+        private void ReadRifeStages()
+        {
+            string work=rifeRequest==null?null:rifeRequest.RifeOwnedWorkDirectory;
+            if(string.IsNullOrEmpty(work)||!Directory.Exists(work))return;
+            try {
+                var paths=new List<string>{work};paths.AddRange(Directory.GetDirectories(work,"ipc-*"));
+                foreach(string path in paths){
+                    string log=Path.Combine(path,"Stage.log");
+                    if(!File.Exists(log))continue;
+                    using(var file=new FileStream(log,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+                    using(var reader=new StreamReader(file)){
+                        if(file.Length>65536)file.Seek(-65536,SeekOrigin.End);
+                        rifeTiming.Observe(reader.ReadToEnd());
+                    }
+                }
+            } catch(IOException){} catch(UnauthorizedAccessException){}
+        }
+        internal static bool TryVideoPacket(string line,out double start,out double end,out double size)
+        {
+            start=end=size=0;
+            string[] p=line.Split(' ');
+            if(p.Length!=5||p[0]!="FGS_VIDEO_PACKET")return false;
+            string[] tb=p[2].Split('/');long pts;double n,d,br;
+            if(tb.Length!=2||!long.TryParse(p[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out pts)||pts==long.MinValue||
+                !double.TryParse(tb[0],NumberStyles.Integer,CultureInfo.InvariantCulture,out n)||!double.TryParse(tb[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out d)||n<=0||d<=0||
+                !double.TryParse(p[3],NumberStyles.Integer,CultureInfo.InvariantCulture,out size)||size<0||
+                !double.TryParse(p[4],NumberStyles.Float,CultureInfo.InvariantCulture,out br)||br<=0||double.IsInfinity(br)||double.IsNaN(br))return false;
+            start=pts*(n/d);end=start+size*8/br;return end>start&&Math.Abs(start)<TimeSpan.MaxValue.TotalSeconds/2&&Math.Abs(end)<TimeSpan.MaxValue.TotalSeconds/2;
+        }
+        private void FeedVideoPacket(string line)
+        {
+            double start,end,size;
+            if(!TryVideoPacket(line,out start,out end,out size))return;
+            videoOrigin=Math.Min(videoOrigin,start);videoEnd=Math.Max(videoEnd,end);
+            bytes=Math.Max(0,bytes)+size;seconds=videoEnd-videoOrigin;
+            position=TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss");
+            Sample();dirty=true;
+        }
         public void Feed(string line)
         {
             if(string.IsNullOrEmpty(line))return;
             lock(gate) {
                 if(!running)return;
-                if(line.IndexOf("[Process] args=",StringComparison.Ordinal)>=0) {
+                if(rifeTask&&(line.StartsWith("[stage]",StringComparison.Ordinal)||line.StartsWith("[RIFE Stage.log]",StringComparison.Ordinal)))rifeTiming.Observe(line);
+                if(line.IndexOf("[Process] args=",StringComparison.Ordinal)>=0||line.IndexOf("[Process] encoder_cwd=",StringComparison.Ordinal)>=0) {
                     // Keep the encode snapshot when AV1 moves to grain metadata and stream-copy remux.
                     if(!copyOnly && (line.IndexOf("args=\"apply\"",StringComparison.Ordinal)>=0 ||
                         Regex.IsMatch(line,@"""-c:v""\s+""copy""")))tracking=false;
+                    if(line.IndexOf("-stats_mux_pre:v:0",StringComparison.Ordinal)>=0){
+                        tracking=true;videoPackets=true;ResetSegment();
+                        videoOrigin=double.PositiveInfinity;videoEnd=double.NegativeInfinity;
+                    }
                     return;
                 }
                 Match stageLine=Regex.Match(line,@"(?:\b(?:AV1|x264) step |\[)(\d+)/(\d+)(?:\]|)\s*[-:]?\s*(.+)$",RegexOptions.IgnoreCase);
                 if(stageLine.Success) {stage=stageLine.Groups[1].Value+"/"+stageLine.Groups[2].Value+" · "+stageLine.Groups[3].Value;dirty=true;}
                 if(!tracking)return;
+                if(line.StartsWith("FGS_VIDEO_PACKET ",StringComparison.Ordinal)){if(videoPackets)FeedVideoPacket(line);return;}
                 int eq=line.IndexOf('='); if(eq<=0)return;
                 string key=line.Substring(0,eq).Trim(), value=line.Substring(eq+1).Trim();
                 double number; TimeSpan time;
-                if(key=="total_size") { if(double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out number) && number>=0)bytes=number; }
-                else if(key=="out_time") { if(TimeSpan.TryParse(value,CultureInfo.InvariantCulture,out time) && time.TotalSeconds>=0) {seconds=time.TotalSeconds;position=time.ToString(@"hh\:mm\:ss");} }
+                if(key=="total_size") { if(!videoPackets && double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out number) && number>=0)bytes=number; }
+                else if(key=="out_time") { if(!videoPackets && TimeSpan.TryParse(value,CultureInfo.InvariantCulture,out time) && time.TotalSeconds>=0) {seconds=time.TotalSeconds;position=time.ToString(@"hh\:mm\:ss");} }
                 else if(key.StartsWith("stream_",StringComparison.Ordinal) && key.EndsWith("_q",StringComparison.Ordinal)) {
                     if(double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out number) && number>=0)q=value;
                 }
-                else if(key=="progress") { if(stage==T("准备中", "Preparing"))stage=T("编码中", "Encoding");Sample();dirty=true; }
+                else if(key=="progress") { if(stage==T("准备中", "Preparing"))stage=T("编码中", "Encoding");if(!videoPackets)Sample();dirty=true; }
                 // All production encoders supply -progress. Do not mix rounded human stats
                 // with exact total_size/out_time records: rounding can look like a clock rollback.
 
@@ -6506,7 +6593,7 @@ namespace FilmGrainStudioPreview
         public void RefreshSnapshot()
         {
             if((DateTime.UtcNow-lastRefresh).TotalMilliseconds<500)return;
-            lock(gate) {if(!dirty && !running)return;dirty=false;}
+            lock(gate) {if(!dirty && !running)return;if(running&&rifeTask)ReadRifeStages();dirty=false;}
             lastRefresh=DateTime.UtcNow;Invalidate();
             BitrateChart.Invalidate();
         }
@@ -6536,8 +6623,8 @@ namespace FilmGrainStudioPreview
                     line(metrics=="" ? "FPS: —   Speed: —" : metricParts[0],top+2*gap,text);
                     line("ETA: "+(metricParts.Length>1?metricParts[1]:"—")+"   "+T("耗时 ", "Elapsed ")+clock.Elapsed.ToString(@"hh\:mm\:ss"),top+3*gap,muted);
                     line(T("区间 ", "Interval ")+Rate(current)+"   "+T("平均 ", "Average ")+Rate(average),top+4*gap,accent);
-                    line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+T("编码输出 ", "Encoded ")+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
-                    line(T("位置 ", "Position ")+position,top+6*gap,muted);
+                    line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+(videoPackets?T("视频 ", "Video "):T("封装 ", "Muxed "))+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
+                    line(rifeTask?T("预热 ", "Warm-up ")+rifeTiming.WarmText(DateTimeOffset.UtcNow)+"   "+T("处理 ", "Processing ")+rifeTiming.ProcessText(DateTimeOffset.UtcNow):T("位置 ", "Position ")+position,top+6*gap,muted);
                     line(queueElapsedText, top + 7 * gap, muted);
                 }
             }
@@ -6557,7 +6644,7 @@ namespace FilmGrainStudioPreview
             using (var curve = new Pen(accent.Color, 1.5f))
             lock (gate)
             {
-                TextRenderer.DrawText(g, T("区间码率", "Interval bitrate"), Font, Point.Empty, accent.Color, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, videoPackets?T("视频区间码率", "Video bitrate"):T("封装区间码率", "Muxed bitrate"), Font, Point.Empty, accent.Color, TextFormatFlags.NoPadding);
                 DrawBitratePlot(g, plot, muted, border, curve, px(4), px(3), px(4), titleHeight);
             }
         }

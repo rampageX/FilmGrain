@@ -1713,8 +1713,9 @@ namespace FilmGrainStudioPreview
                     editor.StoredValues["CPU_SVT_RATE_CONTROL"]=config.Get("CPU_SVT_RATE_CONTROL");
                     editor.StoredValues["CPU_SVT_CQ_AUTO"]=config.Get("CPU_SVT_CQ_AUTO");
                     editor.Surface.Controls.Add(new ThemeLabel{Name="SVT_PARAMETERS_TITLE",Text=UiText("实际编码参数","Effective encoding parameters"),Location=new Point(28,518),Size=new Size(668,24),ForeColor=ColorMuted,Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right});
-                    var parameters=new ThemeTextBox{Name="SVT_PARAMETERS_READONLY",AutoSize=false,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,ForeColor=ColorMuted,Location=new Point(28,544),Size=new Size(668,112),Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right};
-                    editor.Surface.Controls.Add(parameters);editor.Surface.Height=662;
+                    var parameters=new ThemeTextBox{Name="SVT_PARAMETERS_READONLY",AutoSize=false,Multiline=true,ReadOnly=true,WordWrap=true,ScrollBars=ScrollBars.None,ForeColor=ColorMuted,Dock=DockStyle.Fill};
+                    var parametersFrame=new ThemeLogFrame(parameters){Dock=DockStyle.None,Location=new Point(28,544),Size=new Size(422,150),Anchor=AnchorStyles.Top|AnchorStyles.Left};
+                    editor.Surface.Controls.Add(parametersFrame);editor.Surface.Height=702;
                     Action refresh=delegate{
                         string scheme=editor.GetValue("CPU_SVT_TUNING"),grainOption=editor.GetValue("CPU_SVT_GRAIN_TUNE");
                         bool grain=grainOption=="ON"||(grainOption=="AUTO"&&IsGrainEnabled());
@@ -1825,7 +1826,7 @@ namespace FilmGrainStudioPreview
         {
             config.Load();string family=new[]{"AV1","HEVC","H264"}[CurrentEncoderFamilyIndex()];bool software=cmbCodec.SelectedIndex==2;
             using(var dlg=new SettingsDialogForm())using(var tips=new ThemeToolTip()){
-                var editor=BuildEncoderOptions(family,software,tips);int width=software?(family=="AV1"?720:560):740;
+                var editor=BuildEncoderOptions(family,software,tips);int width=software?(family=="AV1"?520:560):740;
                 dlg.Name="ENCODER_QUICK_DIALOG";dlg.Text=family+" · "+(software?(family=="AV1"?"SVT-AV1-Tritium":family=="HEVC"?"x265":"x264"):"NVENC")+UiText(" 高级设置"," advanced settings");
                 dlg.Font=UiFont(9f,FontStyle.Regular);dlg.StartPosition=FormStartPosition.CenterParent;dlg.FormBorderStyle=FormBorderStyle.FixedDialog;dlg.MinimizeBox=dlg.MaximizeBox=false;dlg.ShowInTaskbar=false;
                 tips.InitialDelay=400;tips.ReshowDelay=100;tips.AutoPopDelay=25000;tips.ShowAlways=true;

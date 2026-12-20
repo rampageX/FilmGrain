@@ -78,6 +78,8 @@ x264 插帧两遍/三遍共用一次完整渲染后的无损缓存，插帧、LU
 
 ### SVT-AV1-Tritium 高级设置
 
+SVT 的 CRF 支持 0.25 步进。整数沿用 FFmpeg 的 CRF 选项，小数由 SVT 原生参数传递，执行前检查编码器报告的实际 CRF。正常 SVT 编码监控的区间／平均码率与字节数采用视频包的 PTS、时长和大小，不含音轨或封装开销；其他路线保留原有封装码率统计并明确标注。
+
 推荐使用 [FGS FFmpeg Master/Nightly](https://github.com/rampageX/FFmpeg/releases)，Stable 不变。旧 SVT-AV1-HDR 仍可使用其支持的原参数，新参数不受支持时执行前停止，不静默移除。FGS 原有默认 preset、质量、调校方案、Grain 调优及内部 film-grain=0 均保持。Tritium 自身未显式指定的参数沿用该编码器默认值，可能不同于 HDR 版。
 
 - **FGS Grain Hunter**：独立的源颗粒保留方案。选择后填入 preset 6、CQ 30.5、tune 6、Daala 2、Daala RD 1、Daala Filtering 0、内部 film-grain 0、scd 1、min-keyint -1、auto-tiling 1、low-memory 0；可继续调整。切换调校方案重新填入该方案的参数，避免 Hunter 参数残留到 HandBrake 或 FGS 推荐。用户在 HandBrake Tritium 1080p 战车样本初测为 50 FPS / 19 Mbps，对照 VQ 75 FPS / 17 Mbps，主观颗粒和锐度更好；非同码率对比，不主张普遍画质效率优势。

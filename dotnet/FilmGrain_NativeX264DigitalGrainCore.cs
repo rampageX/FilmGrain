@@ -804,7 +804,11 @@ namespace FilmGrainStudioPreview
                 a.Add("-map_metadata"); a.Add("0"); a.Add("-map_chapters"); a.Add("0");
             }
             else a.Add("-an");
-            if(CpuEncoderCore.IsNewCpu(audioState))CpuEncoderCore.AddEncoderArgs(a,audioState,grainEnabled,bitrate,max,buf,mkv,fps);
+            if(CpuEncoderCore.IsNewCpu(audioState)){
+                CpuEncoderCore.AddEncoderArgs(a,audioState,grainEnabled,bitrate,max,buf,mkv,fps);
+                // Read-only video packet telemetry; never infer video bytes from muxed audio/attachments.
+                if(Eq(audioState,"FG_MODE","SVT"))a.AddRange(new[]{"-stats_mux_pre:v:0","pipe:1","-stats_mux_pre_fmt:v:0","FGS_VIDEO_PACKET {pts} {tb} {size} {br}"});
+            }
             else {
             a.Add("-c:v"); a.Add("libx264"); a.Add("-profile:v"); a.Add(high10 ? "high10" : "high"); a.Add("-pix_fmt"); a.Add(high10 ? "yuv420p10le" : "yuv420p");
             a.Add("-preset"); a.Add(preset); SharedGrainCore.AddX264Tune(a,SharedGrainCore.GrainTune(audioState,"FG_X264_GRAIN_TUNE",grainEnabled));
@@ -1182,7 +1186,13 @@ namespace FilmGrainStudioPreview
             if(IsCrf(s)){
                 string q=Get(s,"FG_NVENC_CQ","");double quality;
                 if(!NvencRateControlCore.TryQuality(svt?"AV1":"HEVC",q,out quality))throw new InvalidDataException("Invalid CPU CRF: "+q);
-                a.AddRange(new[]{"-crf",q});
+                if(svt && quality!=Math.Truncate(quality)){
+                    // FFmpeg's libsvtav1 -crf is AV_OPT_TYPE_INT. The native parser runs last
+                    // and supports quarter-step CRF without silently truncating the user's value.
+                    if(quality*4!=Math.Truncate(quality*4))throw new InvalidDataException("SVT CRF requires increments of 0.25.");
+                    int index=a.IndexOf("-svtav1-params");
+                    a[index+1]+=":crf="+quality.ToString("0.##",CultureInfo.InvariantCulture);
+                }else a.AddRange(new[]{"-crf",q});
             } else {if(bitrate<=0)throw new InvalidDataException("Invalid CPU bitrate");a.AddRange(new[]{"-b:v",bitrate.ToString(CultureInfo.InvariantCulture)+"k"});}
         }
         internal static bool TryPreflight(string ffmpeg,IDictionary<string,string> s,out string reason)
@@ -1198,9 +1208,18 @@ namespace FilmGrainStudioPreview
                 if(!success)reason="CPU 编码器实测失败："+output;
                 else if(Get(s,"FG_MODE","")=="SVT"&&SvtFlavor(output)=="")reason="当前 FFmpeg 未检测到 SVT-AV1-Tritium 或 SVT-AV1-HDR。请使用对应构建，不自动替换为标准 SVT-AV1。";
                 else if(Get(s,"FG_MODE","")=="SVT"&&SvtFlavor(output)=="SVT-AV1-HDR"&&Get(s,"FG_CPU_SVT_FILM_GRAIN","0")=="-1")reason="Automatic film grain requires SVT-AV1-Tritium.";
+                else if(Get(s,"FG_MODE","")=="SVT"&&IsCrf(s)&&!MatchesFractionalSvtCrf(Get(s,"FG_NVENC_CQ",""),output))reason="SVT did not report the requested fractional CRF. Please use the current special FFmpeg build.";
                 else if(System.Text.RegularExpressions.Regex.IsMatch(output??"", @"(?i)(unknown|unrecognized|error parsing|failed to set|error setting)\s+(?:option|parameter)"))reason="CPU 参数未被当前构建接受："+output;
                 lock(cache){cache[key]=reason;}return reason.Length==0;
             } catch(Exception ex){reason=ex.Message;return false;}
+        }
+        internal static bool MatchesFractionalSvtCrf(string text,string log)
+        {
+            double requested,actual;
+            if(!double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out requested))return false;
+            if(requested==Math.Truncate(requested))return true;
+            var match=System.Text.RegularExpressions.Regex.Match(log??"",@"BRC mode / rate factor\s*:\s*CRF\s*/\s*([0-9.]+)");
+            return match.Success&&double.TryParse(match.Groups[1].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out actual)&&actual==requested;
         }
         private static bool Probe(string tool,List<string> args,out string output)
         {

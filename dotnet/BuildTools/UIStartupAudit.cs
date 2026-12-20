@@ -624,7 +624,7 @@ internal static class UIStartupSmoke {
       tabs.SelectedTab=page;dialog.Refresh();Application.DoEvents();if(captureTag!=null)Capture(dialog,captureTag+"_advanced_"+tabs.SelectedIndex);
       if(page.Name=="ENCODER_AV1"){
        if(!page.AutoScroll||page.HorizontalScroll.Visible)throw new Exception("SVT advanced page must scroll vertically only");
-       var bottom=page.Controls.Find("SVT_PARAMETERS_READONLY",true)[0];page.ScrollControlIntoView(bottom);Application.DoEvents();
+       var bottom=page.Controls.Find("SVT_PARAMETERS_READONLY",true)[0];page.ScrollControlIntoView(bottom.Parent);Application.DoEvents();
        var visible=page.RectangleToScreen(page.ClientRectangle);
        if(!visible.Contains(bottom.RectangleToScreen(bottom.ClientRectangle)))throw new Exception("SVT effective parameters remain clipped after scrolling");
        page.AutoScrollPosition=new Point(0,0);continue;
@@ -642,7 +642,10 @@ internal static class UIStartupSmoke {
      if(svtScheme.Items.Count!=3)throw new Exception("FGS Grain Hunter scheme missing");
      svtScheme.SelectedIndex=2;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
      if(svtTune.SelectedIndex!=6||svtPreset.SelectedIndex!=6)throw new Exception("Hunter must select Grain and preset 6");
-     string hunterArgs=enc.Controls.Find("SVT_PARAMETERS_READONLY",true)[0].Text;
+     var svtParameters=(TextBox)enc.Controls.Find("SVT_PARAMETERS_READONLY",true)[0];
+     if(svtParameters.ScrollBars!=ScrollBars.None||!svtParameters.WordWrap||!svtParameters.ReadOnly||svtParameters.Parent.Right!=svtPreset.Right)throw new Exception("SVT parameters frame must wrap and align with fields");
+     if(captureTag=="DARK"&&svtParameters.BorderStyle!=BorderStyle.None)throw new Exception("SVT native white frame must not be present");
+     string hunterArgs=svtParameters.Text;
      if(hunterArgs!="hbd-mds=1:film-grain=0:tune=6:enable-daala=2:enable-daala-rd=1:enable-daala-filtering=0:scd=1:min-keyint=-1:auto-tiling=1:low-memory=0")throw new Exception("Hunter parameters differ: "+hunterArgs);
      svtScheme.SelectedIndex=1;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
      if(svtTune.SelectedIndex!=1||svtPreset.SelectedIndex!=4)throw new Exception("HandBrake must select VQ and preset 4");

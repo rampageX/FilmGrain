@@ -867,7 +867,7 @@ namespace FilmGrainStudioPreview
 
         private void HandleProcessLine(string line)
         {
-            if (string.IsNullOrEmpty(line)) return;
+            if (string.IsNullOrEmpty(line)||line.StartsWith("FGS_VIDEO_PACKET ",StringComparison.Ordinal)) return;
 
             BridgeProgressEventArgs eventArgs = null;
             lock (progressSync)
