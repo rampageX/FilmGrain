@@ -23,7 +23,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $audit = Join-Path $env:RUNNER_TEMP 'LutGalleryOriginalAudit.exe'
-          & $csc /nologo /utf8output /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll ('/out:'+$audit) tests/route_liberation/LutGalleryOriginalAudit.cs
+          & $csc /nologo /utf8output /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll ('/out:'+$audit) (Join-Path $env:GITHUB_WORKSPACE 'tests\route_liberation\LutGalleryOriginalAudit.cs')
           if ($LASTEXITCODE -ne 0) { throw 'Gallery audit compilation failed' }
           foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
             $exe = Join-Path $env:GITHUB_WORKSPACE $name
