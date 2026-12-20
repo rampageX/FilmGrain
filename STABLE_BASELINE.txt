@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.5.5
+v5.5.6
 Supersedes:
-v5.5.4
+v5.5.5
 
 GitHub Release asset:
-FilmGrain_Studio_v5.5.5_Stable.zip
+FilmGrain_Studio_v5.5.6_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.5.5_Source.zip
+FilmGrain_Studio_v5.5.6_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -98,3 +98,5 @@ v5.5.3 accepted GPU Zero-Copy II candidate 520303c4b6e47f983a168ab286afc265d3939
 v5.5.4 accepted dual-tab UI candidate D510B9: d510b9ac02843a614fa8aad7224388f4b50003cd, Windows CI 50346789157 PASS, artifact 17248168527 archive SHA256 58dcb61447e52fed24d1e34f19e420a5c51e156ef1497fde0400bda31673c504. Classic EXE SHA256 481f841f7e13e33ddd36689846c681dcb56d50dfaa93bea3dd6941354bef38c2; Compact EXE SHA256 d2e82c9934c2be16c772cc3b33fe1136b8bc6be8e5fa5ca00ae9c7d7ff701aad. User confirmed final UI acceptance and authorized release on 2026-12-19. Native wheel, layout, resize and minimize/restore regressions passed; encoding core and dependencies unchanged.
 
 v5.5.5 accepted S4 subtitle candidate 84934154: 849341545e50554f17f53d4428e401211b04f233, Windows CI 50504289937 PASS, artifact 17316456224 archive SHA256 a398c3a616b094a0c31f8f56012f5a0757ee94fb4ee344d50759aaf652fb8ef0. Classic EXE SHA256 4f18eae94a12ec51e1b3b654f12c0b66dd7506b2b7617a74c6aa84be8126d73c; Compact EXE SHA256 9999e19d6aa07bef45c6a2d51c4c2624f6d8428a5e3faecd050d09ff6bb0c04d. User accepted SDR HEVC/H.264 subtitle and GPU border candidate and authorized release. Existing S4 regression, subtitle graph ordering and both UI startup checks passed; physical acceptance does not imply every effect/color/temporal combination was tested.
+
+v5.5.6 accepted LUT Gallery candidate F8DC386A: f8dc386aefcb8737522e80068a965b31954a864e, Windows CI 50578548509 PASS, artifact 17346194277 archive SHA256 da64b8a2388c8367f2c83c7ce54cc50b1b95cefb5d3b700712f989263342e37a. Classic EXE SHA256 afdddc7f92548a8375247724c171440c88e544390d2b2632369aef594f25ecbf; Compact EXE SHA256 bb2d45ed26c6157d49556cf93e91bda5cfe90205a3243b8b1983b378c1865244. User accepted gallery reference and incremental update candidate and authorized release.

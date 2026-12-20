@@ -1,5 +1,5 @@
-# Film Grain Studio v5.5.5
+# Film Grain Studio v5.5.6
 
-- SDR BT.709 TV 逐行素材：HEVC / H.264 NVENC 扩展 Classic Overlay 与 Expand Canvas 的字幕烧录 GPU 边框路径，兼容受支持的 Grain Plate 或关闭颗粒、Resize/Crop、色彩纠正及 CPU LUT 组合。
-- 在边框前完成裁剪与 libass 字幕烧录，颗粒路线只在该边界下载并重新上传画面；复用 S4 Vulkan/libplacebo → CUDA 合成，HEVC 保持 P010，H.264 在 GPU 转 NV12。日志标明 CPU 字幕与 GPU 边框；原有 HDR、插帧及已验收组合保持保护条件。
-- 用户通过 84934154 实机测试并确认发布；Windows CI 50504289937 双入口编译、原有 S4 边框回归及新字幕图顺序检查通过。依赖不变。
+- LUT 图库每页第一格固定显示未经 LUT 处理的参考原图，其余最多 23 个 LUT；全部 LUT、最近使用、我的最爱一致。原图支持查看大图，不参与收藏、最近使用或 LUT 数量统计。
+- 更新预览图时依据源 LUT、当前参考图与预览 JPG 的修改时间补建缺失或刷新过期预览，保留未变化的有效缩略图；同名替换且更新时间较新的 LUT 无需清空图库缓存。
+- 用户验收 F8DC386A 并确认发布；Windows CI 50578548509 双入口编译、图库分页与兼容性、增量预览更新及启动检查全部通过。编码核心、外部依赖不变。

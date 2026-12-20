@@ -316,6 +316,22 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw ('Workshop progress contract failed: ' + $name) }
           }
 
+      - name: Verify packaged LUT Gallery original and incremental previews
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          foreach ($source in @('LutGalleryOriginalAudit','LutGalleryCompatibilityAudit')) {
+            $audit = Join-Path $env:RUNNER_TEMP ($source + '.exe')
+            & $csc /nologo /utf8output /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll ('/out:'+$audit) (Join-Path $env:GITHUB_WORKSPACE ('tests\route_liberation\' + $source + '.cs'))
+            if ($LASTEXITCODE -ne 0) { throw ('LUT Gallery audit compilation failed: ' + $source) }
+            foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+              & $audit (Join-Path $runtimeAudit $name)
+              if ($LASTEXITCODE -ne 0) { throw ('LUT Gallery audit failed: ' + $source + ' / ' + $name) }
+            }
+          }
+
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
         shell: powershell
@@ -565,6 +581,9 @@ jobs:
           } elseif ($version -eq '5.5.5') {
             $ref = 'heads/test/s4-subtitle-border'
             $expected = '849341545e50554f17f53d4428e401211b04f233'
+          } elseif ($version -eq '5.5.6') {
+            $ref = 'heads/test/lut-gallery-original'
+            $expected = 'f8dc386aefcb8737522e80068a965b31954a864e'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
