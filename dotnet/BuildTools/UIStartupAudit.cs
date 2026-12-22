@@ -648,7 +648,15 @@ internal static class UIStartupSmoke {
      svtScheme.SelectedIndex=2;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
      if(svtTune.SelectedIndex!=6||svtPreset.SelectedIndex!=6)throw new Exception("Hunter must select Grain and preset 6");
      var svtParameters=(TextBox)enc.Controls.Find("SVT_PARAMETERS_READONLY",true)[0];
-     if(svtParameters.ScrollBars!=ScrollBars.None||!svtParameters.WordWrap||!svtParameters.ReadOnly||svtParameters.Parent.Right!=enc.Controls.Find("CPU_SVT_LOW_MEMORY",true)[0].Right||svtParameters.Parent.Left!=svtPreset.Left)throw new Exception("SVT parameters frame must wrap and align with fields");
+     var svpReference=tabs.TabPages[4].Controls.Find("SVP_PRESET",true)[0];
+     var svtFields=surface.Controls.Cast<Control>().Where(c=>c.Name.StartsWith("CPU_SVT_")).OrderBy(c=>c.Top).ToArray();
+     if(svtFields.Length!=14)throw new Exception("Expected fourteen SVT fields");
+     for(int i=0;i<svtFields.Length;i++){
+      var field=svtFields[i];
+      if(field.Left!=svpReference.Left||field.Width!=svpReference.Width||field.Top!=svpReference.Top+24*i||field.Height>24)throw new Exception("SVT row differs from OpenSVPFlow: "+field.Name);
+     }
+     var frame=svtParameters.Parent;
+     if(svtParameters.ScrollBars!=ScrollBars.None||!svtParameters.WordWrap||!svtParameters.ReadOnly||frame.Left<=svtFields[0].Right||frame.Top!=svtFields[0].Top||frame.Bottom<svtFields[13].Bottom)throw new Exception("SVT parameters frame must wrap and occupy the right column");
      if(captureTag=="DARK"&&svtParameters.BorderStyle!=BorderStyle.None)throw new Exception("SVT native white frame must not be present");
      string hunterArgs=svtParameters.Text;
      if(hunterArgs!="hbd-mds=1:film-grain=0:tune=6:enable-daala=2:enable-daala-rd=1:enable-daala-filtering=0:scd=1:min-keyint=-1:auto-tiling=1:low-memory=0")throw new Exception("Hunter parameters differ: "+hunterArgs);

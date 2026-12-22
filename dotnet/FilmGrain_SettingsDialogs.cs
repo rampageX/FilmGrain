@@ -1837,18 +1837,32 @@ namespace FilmGrainStudioPreview
             keys.Sort(delegate(string a,string b){return editor.Fields[a].Top.CompareTo(editor.Fields[b].Top);});
             editor.Surface.SuspendLayout();
             try {
+                // Match the OpenSVPFlow advanced page: the left column
+                // contains every editor, and the right column is read-only.
+                var heading=editor.Surface.Controls[0];
+                heading.SetBounds(18,6,326,22);
                 for(int i=0;i<keys.Count;i++){
-                    int x=i<7?28:370,y=34+(i%7)*44;
+                    int y=38+i*24;
                     var label=editor.FieldLabels[keys[i]];
                     var field=editor.Fields[keys[i]];
-                    label.SetBounds(x,y,326,18);
-                    field.SetBounds(x,y+18,326,24);
+                    label.SetBounds(18,y,158,22);
+                    label.TextAlign=ContentAlignment.MiddleLeft;
+                    label.TabStop=false;
+                    field.SetBounds(184,y,150,24);
                 }
                 var title=editor.Surface.Controls.Find("SVT_PARAMETERS_TITLE",false)[0];
-                title.SetBounds(28,344,668,23);
+                title.SetBounds(386,6,326,22);
+                title.Font=heading.Font;
+                title.ForeColor=heading.ForeColor;
                 var frame=editor.Surface.Controls.Find("SVT_PARAMETERS_READONLY",true)[0].Parent;
-                frame.SetBounds(28,368,668,82);
-                editor.Surface.Size=new Size(724,454);
+                frame.SetBounds(386,38,326,336);
+                Action<int,int,int,int> lineAt=delegate(int x,int y,int width,int height){
+                    var line=new Panel{Location=new Point(x,y),Size=new Size(width,height)};
+                    line.Paint+=delegate(object sender,PaintEventArgs e){using(var brush=new SolidBrush(line.BackColor.GetBrightness()<0.5f?UiTheme.Border:SystemColors.ControlDark))e.Graphics.FillRectangle(brush,line.ClientRectangle);};
+                    editor.Surface.Controls.Add(line);
+                };
+                lineAt(18,29,326,1);lineAt(386,29,326,1);lineAt(365,8,1,390);
+                editor.Surface.Size=new Size(724,406);
             } finally {editor.Surface.ResumeLayout(false);}
         }
 
