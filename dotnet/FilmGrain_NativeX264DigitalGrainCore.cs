@@ -595,6 +595,9 @@ namespace FilmGrainStudioPreview
                     request.DirectStages = stages;
                 }
 
+                // Only the final pass produces the compressed deliverable.
+                stages[stages.Count-1].TelemetrySource=Eq(state,"FG_MODE","SVT")?BridgeTelemetrySource.VideoPackets:BridgeTelemetrySource.Muxed;
+
                 if (svp && !shareInterpolation)
                     for (int i = stageOffset; i < stages.Count; i++)
                     {

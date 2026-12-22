@@ -613,7 +613,7 @@ namespace FilmGrainStudioPreview
             var stage = new BridgeExecutionStage {
                 ToolPath = exe, WorkingDirectory = Path.GetDirectoryName(exe),
                 DirectArguments = SharedFrucCore.JoinArguments(args), ProgressDurationSeconds = duration,
-                StageCurrent = 1, StageTotal = 1, StageText = (source.IsInterlaced ? "SDR → CUDA YADIF Bob 2× → " : options.AiInterpolation ? "SDR → NVEncC AI VFG 2× → " : "SDR → ") +
+                TelemetrySource = BridgeTelemetrySource.Nvenc, StageCurrent = 1, StageTotal = 1, StageText = (source.IsInterlaced ? "SDR → CUDA YADIF Bob 2× → " : options.AiInterpolation ? "SDR → NVEncC AI VFG 2× → " : "SDR → ") +
                     EnhancementToken(options, source) + " → " + options.Codec + (options.ConvertHdr ? " HDR10" : " SDR"),
                 BeforeRunPreparation = delegate {
                     if (options.ConvertHdr || options.AiInterpolation) RequireFilters(exe, options.ConvertHdr, options.AiInterpolation);
@@ -937,7 +937,7 @@ namespace FilmGrainStudioPreview
             var stage = new BridgeExecutionStage {
                 ToolPath = ffmpeg, WorkingDirectory = Path.GetDirectoryName(ffmpeg),
                 ProgressDurationSeconds = seconds > 0 ? seconds : duration, StageCurrent = 1, StageTotal = 1,
-                StageText = "HDR → SDR → " + codec + " NVENC"
+                TelemetrySource = BridgeTelemetrySource.Muxed, StageText = "HDR → SDR → " + codec + " NVENC"
             };
             stage.BeforeRunPreparation = delegate {
                 var current = new FileInfo(input);

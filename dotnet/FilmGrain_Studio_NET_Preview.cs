@@ -4711,14 +4711,14 @@ namespace FilmGrainStudioPreview
         private void OnBridgeExecutionLogLine(object sender, BridgeLogLineEventArgs e)
         {
             if(e.Line.StartsWith("FGS_VIDEO_PACKET ",StringComparison.Ordinal)){
-                if(encodingMonitor!=null)encodingMonitor.Feed(e.Line);
+                if(encodingMonitor!=null)encodingMonitor.Feed(e);
                 return;
             }
             string conflict = FindExistingOutputPath(e.Line);
             if (conflict != null) lock(runUiSync) pendingExistingOutput = conflict;
             string prefix=e.Stream==BridgeLogStream.StandardError?"[stderr] ":e.Stream==BridgeLogStream.StandardOutput?"[stdout] ":"[runner] ";
             string line=prefix+e.Line+Environment.NewLine;
-            if(encodingMonitor!=null)encodingMonitor.Feed(e.Line);
+            if(encodingMonitor!=null)encodingMonitor.Feed(e);
             QueueCompletionHistory history = queueHistory; if (history != null) history.Log(e.Line);
             WriteTaskLog(line);
             // Raw tool output is disk-only; existing monitor/history consumers above are unchanged.
@@ -6519,7 +6519,10 @@ namespace FilmGrainStudioPreview
         private readonly bool chinese;
         private string config = "", stage = "", metrics = "", q = "—", position = "—";
         private double bytes = -1, seconds = -1, lastBytes = -1, lastSeconds = -1, current = -1, average = -1, peak;
-        private bool running, tracking, copyOnly, dirty = true, videoPackets, rifeTask, rifeDirect, rifeAv1;
+        private bool running, dirty = true, videoPackets, rifeTask, rifeDirect, rifeAv1;
+        private BridgeExecutionStage activeTelemetryStage;
+        private double pendingBytes=-1,pendingSeconds=-1,observedBytes=-1,observedSeconds=-1,segmentBytes,segmentSeconds;
+        private string pendingQ;
         private readonly RifeDirectBitrateSampler rifeBitrate=new RifeDirectBitrateSampler();
         private double rifeOutputRate,rifeCompletedFrames, enhancementOutputRate;
         private bool enhancementTask;
@@ -6561,8 +6564,8 @@ namespace FilmGrainStudioPreview
         public void StartTask(IDictionary<string,string> s,bool copy,BridgeExecutionRequest request)
         {
             lock(gate) {
-                history.Clear(); bytes=seconds=lastBytes=lastSeconds=current=average=-1; peak=0; q=position="—";
-                metrics=""; stage=T("准备中", "Preparing"); running=true; tracking=true; copyOnly=copy; clock.Restart();
+                ResetSegment();activeTelemetryStage=null;
+                metrics=""; stage=T("准备中", "Preparing"); running=true; clock.Restart();
                 videoPackets=false;videoOrigin=double.PositiveInfinity;videoEnd=double.NegativeInfinity;
                 rifeTask=RifeHevcCore.Selected(s)||(request!=null&&RifeHevcCore.Selected(request.HistoryEnvironment));
                 rifeTiming.Reset();rifeRequest=rifeTask?request:null;
@@ -6583,9 +6586,14 @@ namespace FilmGrainStudioPreview
                 dirty=true;
             }
         }
-        public void SetMetrics(string text) { lock(gate) {if(tracking) {metrics=text;dirty=true;} } }
+        public void SetMetrics(string text) { lock(gate) {if(running) {metrics=text;dirty=true;} } }
         public void SetStage(string text) { lock(gate) {stage=text;dirty=true;} }
-        private void ResetSegment() { bytes=seconds=lastBytes=lastSeconds=current=average=-1; q=position="—"; history.Clear();peak=0; }
+        private void ClearProgressBlock() { pendingBytes=pendingSeconds=-1;pendingQ=null; }
+        private void ResetSegment()
+        {
+            bytes=seconds=lastBytes=lastSeconds=current=average=observedBytes=observedSeconds=-1;
+            segmentBytes=segmentSeconds=0;q=position="—";history.Clear();peak=0;ClearProgressBlock();
+        }
         public void Finish(string text) { lock(gate) {ReadRifeStages();rifeTiming.Finish(DateTimeOffset.UtcNow);running=false;clock.Stop();stage=text;dirty=true;} }
         // Read only the worker's existing timestamped phase records. Filtered RIFE
         // writes them in its IPC directory rather than to the parent FFmpeg console.
@@ -6648,38 +6656,45 @@ namespace FilmGrainStudioPreview
                 SampleRifeDirect(sz,rifeCompletedFrames/rifeOutputRate);
             }
         }
-        public void Feed(string line)
+        public void Feed(BridgeLogLineEventArgs record)
         {
-            if(string.IsNullOrEmpty(line))return;
+            if(record==null)return;
+            string line=record.Line;
             lock(gate) {
                 if(!running)return;
                 if(rifeTask&&(line.StartsWith("[stage]",StringComparison.Ordinal)||line.StartsWith("[RIFE Stage.log]",StringComparison.Ordinal)))rifeTiming.Observe(line);
-                if(line.IndexOf("[Process] args=",StringComparison.Ordinal)>=0||line.IndexOf("[Process] encoder_cwd=",StringComparison.Ordinal)>=0) {
-                    // Keep the encode snapshot when AV1 moves to grain metadata and stream-copy remux.
-                    if(!copyOnly && (line.IndexOf("args=\"apply\"",StringComparison.Ordinal)>=0 ||
-                        Regex.IsMatch(line,@"""-c:v""\s+""copy""")))tracking=false;
-                    if(line.IndexOf("-stats_mux_pre:v:0",StringComparison.Ordinal)>=0){
-                        tracking=true;videoPackets=true;ResetSegment();
+                if(record.StartsStage){
+                    activeTelemetryStage=record.TelemetryStage;
+                    ClearProgressBlock();
+                    if(activeTelemetryStage!=null&&activeTelemetryStage.TelemetrySource!=BridgeTelemetrySource.None){
+                        ResetSegment();
+                        videoPackets=activeTelemetryStage.TelemetrySource==BridgeTelemetrySource.VideoPackets;
                         videoOrigin=double.PositiveInfinity;videoEnd=double.NegativeInfinity;
                     }
+                    dirty=true;return;
+                }
+                if(record.Stream==BridgeLogStream.System){
+                    Match stageLine=Regex.Match(line,@"(?:\b(?:AV1|x264) step |\[)(\d+)/(\d+)(?:\]|)\s*[-:]?\s*(.+)$",RegexOptions.IgnoreCase);
+                    if(stageLine.Success) {stage=stageLine.Groups[1].Value+"/"+stageLine.Groups[2].Value+" · "+stageLine.Groups[3].Value;dirty=true;}
                     return;
                 }
-                Match stageLine=Regex.Match(line,@"(?:\b(?:AV1|x264) step |\[)(\d+)/(\d+)(?:\]|)\s*[-:]?\s*(.+)$",RegexOptions.IgnoreCase);
-                if(stageLine.Success) {stage=stageLine.Groups[1].Value+"/"+stageLine.Groups[2].Value+" · "+stageLine.Groups[3].Value;dirty=true;}
-                if(rifeDirect){FeedRifeDirect(line);return;}
-                if(!tracking)return;
-                if(enhancementTask)
+                // Producers, auxiliary processes, and late records from other stages
+                // are diagnostic only. The stage instance is the process ownership token.
+                if(activeTelemetryStage==null||!ReferenceEquals(record.TelemetryStage,activeTelemetryStage))return;
+                var source=activeTelemetryStage.TelemetrySource;
+                if(source==BridgeTelemetrySource.None)return;
+                if(source==BridgeTelemetrySource.RifeDirect){if(rifeDirect)FeedRifeDirect(line);return;}
+                if(source==BridgeTelemetrySource.Nvenc)
                 {
                     var sample=NvencEnhancementProgress.Parse(line);
                     if(sample!=null)
                     {
                         double elapsed=sample.Position(enhancementOutputRate);
                         // NVEncC reports cumulative video kbps, not muxed bytes.
-                        // Derive interval/video size estimates from the same consumer timeline.
                         if(elapsed>0&&elapsed>=seconds&&elapsed<TimeSpan.MaxValue.TotalSeconds)
                         {
                             double estimatedBytes=sample.Kbps*1000/8*elapsed;
-                            if(estimatedBytes>=bytes)
+                            if(estimatedBytes>=bytes&& !double.IsInfinity(estimatedBytes))
                             {
                                 bytes=estimatedBytes;seconds=elapsed;
                                 position=TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss");
@@ -6689,29 +6704,47 @@ namespace FilmGrainStudioPreview
                     }
                     return;
                 }
-                if(line.StartsWith("FGS_VIDEO_PACKET ",StringComparison.Ordinal)){if(videoPackets)FeedVideoPacket(line);return;}
+                if(record.Stream==BridgeLogStream.StandardOutput){
+                    if(source==BridgeTelemetrySource.VideoPackets&&line.StartsWith("FGS_VIDEO_PACKET ",StringComparison.Ordinal))FeedVideoPacket(line);
+                    return;
+                }
+                // FFmpeg -progress pipe:2 forms complete blocks. A missing/N/A
+                // field must never borrow the value from the preceding block.
                 int eq=line.IndexOf('='); if(eq<=0)return;
                 string key=line.Substring(0,eq).Trim(), value=line.Substring(eq+1).Trim();
                 double number; TimeSpan time;
-                if(key=="total_size") { if(!videoPackets && double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out number) && number>=0)bytes=number; }
-                else if(key=="out_time") { if(!videoPackets && TimeSpan.TryParse(value,CultureInfo.InvariantCulture,out time) && time.TotalSeconds>=0) {seconds=time.TotalSeconds;position=time.ToString(@"hh\:mm\:ss");} }
-                else if(key.StartsWith("stream_",StringComparison.Ordinal) && key.EndsWith("_q",StringComparison.Ordinal)) {
-                    if(double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out number) && number>=0)q=value;
+                if(key=="total_size") {
+                    pendingBytes=double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out number)&&number>=0&&!double.IsInfinity(number)?number:-1;
                 }
-                else if(key=="progress") { if(stage==T("准备中", "Preparing"))stage=T("编码中", "Encoding");if(!videoPackets)Sample();dirty=true; }
-                // All production encoders supply -progress. Do not mix rounded human stats
-                // with exact total_size/out_time records: rounding can look like a clock rollback.
-
+                else if(key=="out_time") {
+                    pendingSeconds=TimeSpan.TryParse(value,CultureInfo.InvariantCulture,out time)&&time.TotalSeconds>=0?time.TotalSeconds:-1;
+                }
+                else if(key.StartsWith("stream_",StringComparison.Ordinal) && key.EndsWith("_q",StringComparison.Ordinal)) {
+                    if(double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out number)&&number>=0&&!double.IsInfinity(number))pendingQ=value;
+                }
+                else if(key=="progress"&&(value=="continue"||value=="end")) {
+                    if(pendingQ!=null)q=pendingQ;
+                    if(stage==T("准备中", "Preparing"))stage=T("编码中", "Encoding");
+                    if(source==BridgeTelemetrySource.Muxed&&pendingBytes>=0&&pendingSeconds>0){
+                        bytes=pendingBytes;seconds=pendingSeconds;
+                        position=TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss");
+                        Sample();
+                    }
+                    ClearProgressBlock();dirty=true;
+                }
             }
         }
         private void Sample()
         {
             if(bytes<0 || seconds<=0)return;
-            if(bytes<lastBytes || seconds<lastSeconds) {
-                double newBytes=bytes,newSeconds=seconds;string newQ=q,newPosition=position;
-                ResetSegment();bytes=newBytes;seconds=newSeconds;q=newQ;position=newPosition;
+            // A clock/counter discontinuity is a new measurement epoch. Rebase
+            // both counters together rather than dividing old bytes by a reset clock.
+            if(bytes<observedBytes || seconds<observedSeconds) {
+                segmentBytes=bytes;segmentSeconds=seconds;
+                lastBytes=bytes;lastSeconds=seconds;current=average=-1;history.Clear();peak=0;
             }
-            average=bytes*8/seconds/1000;
+            observedBytes=bytes;observedSeconds=seconds;
+            if(seconds>segmentSeconds)average=(bytes-segmentBytes)*8/(seconds-segmentSeconds)/1000;
             if(lastSeconds>=0 && seconds-lastSeconds>=1) {
                 current=(bytes-lastBytes)*8/(seconds-lastSeconds)/1000;
                 peak=Math.Max(peak,current); history.Add(current);if(history.Count>240)history.RemoveAt(0);

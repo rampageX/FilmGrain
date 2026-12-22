@@ -43,17 +43,29 @@ internal static class SvtTritiumAudit {
    object panel=Activator.CreateInstance(monitor,new object[]{true});
    try{
     var start=monitor.GetMethod("StartTask");var feed=monitor.GetMethod("Feed");var bytes=monitor.GetField("bytes",I);var seconds=monitor.GetField("seconds",I);var average=monitor.GetField("average",I);
+    var stageType=app.GetType("FilmGrainStudioPreview.BridgeExecutionStage",true);
+    var sourceType=app.GetType("FilmGrainStudioPreview.BridgeTelemetrySource",true);
+    var streamType=app.GetType("FilmGrainStudioPreview.BridgeLogStream",true);
+    var logType=app.GetType("FilmGrainStudioPreview.BridgeLogLineEventArgs",true);
+    var stage=Activator.CreateInstance(stageType,true);
+    var copy=Activator.CreateInstance(stageType,true);
+    var role=stageType.GetProperty("TelemetrySource",I);
+    role.SetValue(stage,Enum.Parse(sourceType,"RifeDirect"),null);
+    Action<object,string,string,bool> emit=(owner,stream,line,begin)=>feed.Invoke(panel,new[]{Activator.CreateInstance(logType,new object[]{Enum.Parse(streamType,stream),line,owner,begin})});
     start.Invoke(panel,new[]{(object)env,false,req});
-    feed.Invoke(panel,new object[]{"Source 120 frames, output 300, AI 180, cuts 0, 213.5 output fps"});
+    emit(stage,"System","[Monitor] source=RifeDirect",true);
+    emit(stage,"StandardOutput","Source 120 frames, output 300, AI 180, cuts 0, 213.5 output fps",false);
     Need((double)bytes.GetValue(panel)==188&&(double)seconds.GetValue(panel)==2&&(double)average.GetValue(panel)>0,"RIFE Direct production monitor receives bitrate during processing");
     File.Delete(path);
-    feed.Invoke(panel,new object[]{"direct_nvenc_completed_frames=360"});
-    feed.Invoke(panel,new object[]{"direct_ts_bytes=1000"});
-    feed.Invoke(panel,new object[]{"[Process] args=\"-c:v\" \"copy\""});
-    feed.Invoke(panel,new object[]{"total_size=5000"});feed.Invoke(panel,new object[]{"out_time=00:00:06.000"});feed.Invoke(panel,new object[]{"progress=end"});
+    emit(stage,"StandardOutput","direct_nvenc_completed_frames=360",false);
+    emit(stage,"StandardOutput","direct_ts_bytes=1000",false);
+    emit(copy,"System","[Monitor] source=None",true);
+    emit(copy,"StandardError","total_size=5000",false);emit(copy,"StandardError","out_time=00:00:06.000",false);emit(copy,"StandardError","progress=end",false);
     Need((double)bytes.GetValue(panel)==1000&&(double)seconds.GetValue(panel)==6,"RIFE final native counters retained through audio remux");
     env["AFG_OUTPUT_MODE"]="GpuIpc";start.Invoke(panel,new[]{(object)env,false,req});
-    feed.Invoke(panel,new object[]{"total_size=5000"});feed.Invoke(panel,new object[]{"out_time=00:00:02.000"});feed.Invoke(panel,new object[]{"progress=continue"});
+    role.SetValue(stage,Enum.Parse(sourceType,"Muxed"),null);
+    emit(stage,"System","[Monitor] source=Muxed",true);
+    emit(stage,"StandardError","total_size=5000",false);emit(stage,"StandardError","out_time=00:00:02.000",false);emit(stage,"StandardError","progress=continue",false);
     Need((double)bytes.GetValue(panel)==5000&&(double)seconds.GetValue(panel)==2,"RIFE Filtered FFmpeg bitrate path unchanged");
    }finally{((IDisposable)panel).Dispose();}
   }finally{Directory.Delete(work,true);}

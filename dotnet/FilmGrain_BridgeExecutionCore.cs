@@ -17,15 +17,25 @@ namespace FilmGrainStudioPreview
         System
     }
 
+    // Assigned by the production plan, never inferred from log text or bitrate.
+    internal enum BridgeTelemetrySource { None, Muxed, VideoPackets, Nvenc, RifeDirect }
+
     internal sealed class BridgeLogLineEventArgs : EventArgs
     {
         public BridgeLogStream Stream { get; private set; }
         public string Line { get; private set; }
 
-        public BridgeLogLineEventArgs(BridgeLogStream stream, string line)
+        internal BridgeExecutionStage TelemetryStage { get; private set; }
+        internal bool StartsStage { get; private set; }
+
+        public BridgeLogLineEventArgs(BridgeLogStream stream, string line) : this(stream, line, null, false) { }
+
+        public BridgeLogLineEventArgs(BridgeLogStream stream, string line, BridgeExecutionStage telemetryStage, bool startsStage)
         {
             Stream = stream;
             Line = line ?? "";
+            TelemetryStage = telemetryStage;
+            StartsStage = startsStage;
         }
     }
 
@@ -158,6 +168,7 @@ namespace FilmGrainStudioPreview
 
     internal sealed class BridgeExecutionStage
     {
+        internal BridgeTelemetrySource TelemetrySource { get; set; }
         internal string SpecialFfmpegReason { get; set; }
         internal bool RejectMatroskaTimestampJump { get; set; }
         internal bool RejectNonMonotonicDts { get; set; }
@@ -486,7 +497,7 @@ namespace FilmGrainStudioPreview
                         RaiseLog(BridgeLogStream.System, stagePrefix + stage.StageCurrent.ToString(CultureInfo.InvariantCulture) + "/" + stage.StageTotal.ToString(CultureInfo.InvariantCulture) + " - " + (stage.StageText ?? ""));
                         request.ValidateSource();
                         exitCode = string.IsNullOrEmpty(stage.PipeProducerPath)
-                            ? RunProcess(BuildStartInfo(request, stage), stage.ToolPath, out failure, mediaDiagnostic, stage.RejectMatroskaTimestampJump, stage.RejectNonMonotonicDts)
+                            ? RunProcess(BuildStartInfo(request, stage), stage.ToolPath, out failure, mediaDiagnostic, stage.RejectMatroskaTimestampJump, stage.RejectNonMonotonicDts, stage)
                             : RunPipedProcess(request, stage, out failure);
                         if (stageTimer != null) RaiseLog(BridgeLogStream.System, (request.Environment != null && request.Environment.ContainsKey("FG_MODE") && request.Environment["FG_MODE"] == "AV1BAKE" ? "[AV1 Bake]" : "[AV1 Copy]") + " stage_seconds=" + stageTimer.Elapsed.TotalSeconds.ToString("0.000", CultureInfo.InvariantCulture) + " stage=" + stage.StageText);
                         if (failure != null || exitCode != 0 || cancelRequested) break;
@@ -647,7 +658,7 @@ namespace FilmGrainStudioPreview
 
         private const string MatroskaTimestampJump = "Starting new cluster due to backward timestamp jump";
 
-        private int RunProcess(ProcessStartInfo psi, string toolPath, out Exception failure, MediaDecodeDiagnostic mediaDiagnostic, bool rejectMatroskaTimestampJump = false, bool rejectNonMonotonicDts = false)
+        private int RunProcess(ProcessStartInfo psi, string toolPath, out Exception failure, MediaDecodeDiagnostic mediaDiagnostic, bool rejectMatroskaTimestampJump = false, bool rejectNonMonotonicDts = false, BridgeExecutionStage telemetryStage = null)
         {
             failure = null;
             Process process = null;
@@ -665,7 +676,7 @@ namespace FilmGrainStudioPreview
                     if (e.Data == null) Interlocked.Exchange(ref outputClosed,1);
                     else
                     {
-                        RaiseLog(BridgeLogStream.StandardOutput, e.Data);
+                        RaiseLog(BridgeLogStream.StandardOutput, e.Data, telemetryStage);
                         HandleProcessLine(e.Data);
                     }
                 };
@@ -674,7 +685,7 @@ namespace FilmGrainStudioPreview
                     if (e.Data == null) Interlocked.Exchange(ref errorClosed,1);
                     else
                     {
-                        RaiseLog(BridgeLogStream.StandardError, e.Data);
+                        RaiseLog(BridgeLogStream.StandardError, e.Data, telemetryStage);
                         if(isFfmpeg)mediaDiagnostic.Observe(e.Data);
                         if ((rejectMatroskaTimestampJump &&
                             e.Data.IndexOf(MatroskaTimestampJump, StringComparison.OrdinalIgnoreCase) >= 0) ||
@@ -697,6 +708,7 @@ namespace FilmGrainStudioPreview
                 RaiseLog(BridgeLogStream.System, "starting: " + psi.FileName);
                 if (!process.Start()) throw new InvalidOperationException("Process.Start returned false.");
                 RaiseLog(BridgeLogStream.System, "PID " + process.Id.ToString(CultureInfo.InvariantCulture));
+                RaiseTelemetryStageStart(telemetryStage);
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
                 WaitForNativeExit(process,null);
@@ -773,13 +785,13 @@ namespace FilmGrainStudioPreview
                     }
                 };
                 encoder.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
-                { if (e.Data == null) Interlocked.Exchange(ref encoderOutputClosed,1); else { RaiseLog(BridgeLogStream.StandardOutput, e.Data); HandleProcessLine(e.Data); } };
+                { if (e.Data == null) Interlocked.Exchange(ref encoderOutputClosed,1); else { RaiseLog(BridgeLogStream.StandardOutput, e.Data, stage); HandleProcessLine(e.Data); } };
                 encoder.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                 {
                     if (e.Data == null) Interlocked.Exchange(ref encoderErrorClosed,1);
                     else
                     {
-                        RaiseLog(BridgeLogStream.StandardError, e.Data);
+                        RaiseLog(BridgeLogStream.StandardError, e.Data, stage);
                         if (stage.RejectMatroskaTimestampJump &&
                             e.Data.IndexOf(MatroskaTimestampJump, StringComparison.OrdinalIgnoreCase) >= 0)
                             Interlocked.CompareExchange(ref timestampJump, e.Data, null);
@@ -789,6 +801,7 @@ namespace FilmGrainStudioPreview
                 lock (sync) { activePipeProducer = producer; activeProcess = encoder; }
                 RaiseLog(BridgeLogStream.System, "[Process] producer_cwd=" + sourceInfo.WorkingDirectory + " args=" + sourceInfo.Arguments);
                 RaiseLog(BridgeLogStream.System, "[Process] encoder_cwd=" + encoder.StartInfo.WorkingDirectory + " args=" + encoder.StartInfo.Arguments);
+                RaiseTelemetryStageStart(stage);
                 RaiseLog(BridgeLogStream.System, "starting pipe: " + sourceInfo.FileName + " -> " + encoder.StartInfo.FileName);
                 if (!encoder.Start()) throw new InvalidOperationException("FFmpeg did not start");
                 encoder.BeginOutputReadLine(); encoder.BeginErrorReadLine();
@@ -1351,10 +1364,15 @@ namespace FilmGrainStudioPreview
                 " / Path: "+path+" / Version: "+version+" / Reason: "+(string.IsNullOrWhiteSpace(specialReason)?"ordinary stage":specialReason);
         }
 
-        private void RaiseLog(BridgeLogStream stream, string line)
+        private void RaiseTelemetryStageStart(BridgeExecutionStage stage)
+        {
+            RaiseLog(BridgeLogStream.System, "[Monitor] source=" + (stage == null ? BridgeTelemetrySource.None : stage.TelemetrySource), stage, true);
+        }
+
+        private void RaiseLog(BridgeLogStream stream, string line, BridgeExecutionStage telemetryStage = null, bool startsStage = false)
         {
             EventHandler<BridgeLogLineEventArgs> handler = LogLine;
-            if (handler != null) handler(this, new BridgeLogLineEventArgs(stream, line));
+            if (handler != null) handler(this, new BridgeLogLineEventArgs(stream, line, telemetryStage, startsStage));
         }
 
         private void RaiseProgress(BridgeProgressEventArgs e)

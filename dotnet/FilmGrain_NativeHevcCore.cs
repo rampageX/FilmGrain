@@ -1135,6 +1135,7 @@ namespace FilmGrainStudioPreview
                             if(fruc&&hdrPreserve&&!SharedFrucCore.TryPreflight10(encodeTool,Get(state,"FG_FRUC_PERF").ToLowerInvariant(),Get(state,"FG_FRUC_GRID").ToLowerInvariant(),out reason))return false;
                         }
                         BridgeExecutionStage mainStage = MakeStage(encodeTool, workingDirectory, hevcArgs, durationSeconds, (needsHdrWorkfile || needsFieldWorkfile ? 2 : 1), totalStages, mainStageText);
+                        mainStage.TelemetrySource=BridgeTelemetrySource.Muxed;
                         mainStage.SpecialFfmpegReason=specialReason;
                         mainStage.FrucPlateDirectRoute=g02cRoute;
                         if(g05dDirect)mainStage.StageText+=" / G05d Digital Grain GPU -> CUDA";
@@ -4162,7 +4163,7 @@ namespace FilmGrainStudioPreview
                 };
                 var first=new BridgeExecutionStage{ToolPath=supervisor,WorkingDirectory=runtime,
                     DirectArguments=SharedFrucCore.JoinArguments(new[]{worker,runtime,work,Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture),"-"}),
-                    ProgressDurationSeconds=duration,StageCurrent=1,StageTotal=2,StageText="RIFE / NVDEC -> TensorRT -> NVENC"};
+                    ProgressDurationSeconds=duration,StageCurrent=1,StageTotal=2,StageText="RIFE / NVDEC -> TensorRT -> NVENC",TelemetrySource=BridgeTelemetrySource.RifeDirect};
                 first.BeforeRunPreparation=delegate{
                     if(File.Exists(output)||File.Exists(staging)||Directory.Exists(work))throw new IOException("RIFE output/work collision.");
                     Directory.CreateDirectory(work);

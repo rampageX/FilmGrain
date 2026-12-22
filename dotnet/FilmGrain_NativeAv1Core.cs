@@ -705,6 +705,7 @@ namespace FilmGrainStudioPreview
             if (metadataGrain)
             {
                 directStages.Add(Stage(encodeTool, encodeWorkingDirectory, encode, duration, preStages + 1, totalStages, "AV1 Main10 encode"));
+                directStages[directStages.Count-1].TelemetrySource=BridgeTelemetrySource.Muxed;
                 directStages[directStages.Count-1].SpecialFfmpegReason=specialReason;
                 var applyGrainStage=Stage(grav1synth, tempRoot, apply, duration, preStages + 2, totalStages, "AV1 Film Grain metadata");
                 if(directTableScale)Av1GrainStrengthCore.AttachTableScale(applyGrainStage,apply,Get(state,"FG_AV1_GRAIN_TABLE"),grainIvf+".scaled.tbl",grainPercent,request.TemporaryFiles);
@@ -727,6 +728,7 @@ namespace FilmGrainStudioPreview
             {
                 string grainStage = !grainEnabled ? "AV1 Main10 encode / 颗粒：关闭" : fgsimGrain ? "AV1 FGSIM pixel-grain encode" : plateGrain ? "AV1 Grain Plate Vulkan -> CUDA encode" : "AV1 Digital Grain pixel-grain encode";
                 directStages.Add(Stage(encodeTool, encodeWorkingDirectory, encode, duration, preStages + 1, totalStages, grainStage+(av1S4GpuBorder?" / S4 Vulkan -> CUDA GPU film border":"")));
+                directStages[directStages.Count-1].TelemetrySource=BridgeTelemetrySource.Muxed;
                 directStages[directStages.Count-1].SpecialFfmpegReason=specialReason;
                 directStages.Add(Stage(ffmpeg, tempRoot, remux, duration, preStages + 2, totalStages, "AV1 container remux"));
             }
@@ -734,6 +736,7 @@ namespace FilmGrainStudioPreview
             if(directOutput) {
                 var direct=Av1RouteOptimizationCore.DirectContainer(encode,remuxOutput,state,info,container=="MKV");
                 var stage=Stage(encodeTool,encodeWorkingDirectory,direct,duration,1,1,"AV1 direct container / no IVF");
+                stage.TelemetrySource=BridgeTelemetrySource.Muxed;
                 stage.SpecialFfmpegReason=specialReason;
                 // Only the already-qualified direct MP4 graph may copy the cover.
                 // IVF/remux, HDR, grain and non-regular input timing remain on their prior routes.
@@ -1912,7 +1915,7 @@ namespace FilmGrainStudioPreview
                 var original=new FileInfo(input);long length=original.Length;DateTime modified=original.LastWriteTimeUtc;
                 var stage=new BridgeExecutionStage{ToolPath=ffmpeg,WorkingDirectory=dir,OriginalArguments=args,
                     DirectArguments=SharedFrucCore.JoinArguments(args),ProgressDurationSeconds=duration,StageCurrent=1,StageTotal=1,
-                    StageText="AV1 "+(info.IsHdr?"HDR":"SDR")+" grain bake / "+encoder};
+                    StageText="AV1 "+(info.IsHdr?"HDR":"SDR")+" grain bake / "+encoder,TelemetrySource=BridgeTelemetrySource.Muxed};
                 Dictionary<string,long> expectedHdr=null;
                 stage.BeforeRunPreparation=delegate {
                     var current=new FileInfo(input);

@@ -1,0 +1,61 @@
+name: FGS Monitor Telemetry Windows Candidate
+on:
+  push:
+    branches: [test/monitor-telemetry]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Verify shared encoder and both UI entries
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $audit = Join-Path $env:RUNNER_TEMP 'MonitorTelemetryAudit.exe'
+          & $csc /nologo /utf8output ('/out:'+$audit) (Join-Path $env:GITHUB_WORKSPACE 'tests\monitor_telemetry\MonitorTelemetryAudit.cs')
+          if ($LASTEXITCODE -ne 0) { throw 'Telemetry audit compilation failed' }
+          $rifeAudit = Join-Path $env:RUNNER_TEMP 'SvtTritiumAudit.exe'
+          & $csc /nologo /utf8output ('/out:'+$rifeAudit) 'tests\route_liberation\SvtTritiumAudit.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'RIFE/SVT audit compilation failed' }
+          $enhancementAudit = Join-Path $env:RUNNER_TEMP 'EnhancementAudit.exe'
+          & $csc /nologo /utf8output ('/out:'+$enhancementAudit) 'tests\truehdr\CommandAudit.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'Enhancement audit compilation failed' }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $exe = Join-Path $env:GITHUB_WORKSPACE $name
+            & $audit $exe
+            if ($LASTEXITCODE -ne 0) { throw ('Telemetry audit failed: ' + $name) }
+            & $rifeAudit $exe
+            if ($LASTEXITCODE -ne 0) { throw ('RIFE/SVT audit failed: ' + $name) }
+            & $enhancementAudit $exe
+            if ($LASTEXITCODE -ne 0) { throw ('Enhancement audit failed: ' + $name) }
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+          }
+      - name: Package two EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'MonitorTelemetry'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          $suffix = $env:GITHUB_SHA.Substring(0,8).ToUpperInvariant()
+          foreach ($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')) {
+            $target = Join-Path $dir ($name + '_' + $suffix + '.exe')
+            Copy-Item -LiteralPath ($name + '.exe') -Destination $target
+            ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($target)) | Add-Content -LiteralPath (Join-Path $dir 'SHA256.txt') -Encoding ascii
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Monitor_Telemetry_${{ github.sha }}
+          path: ${{ runner.temp }}/MonitorTelemetry/
+          if-no-files-found: error
