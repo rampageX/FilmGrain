@@ -196,25 +196,26 @@ namespace FilmGrainStudioPreview
 
         private static void AppendColor(List<string> args, TrueHdrOptions options, MediaProbeInfo source, bool metadata)
         {
+            string range = source.ColorRange == "pc" || (source.PixelFormat ?? "").StartsWith("yuvj", StringComparison.Ordinal) ? "full" : "limited";
             if (options.ConvertHdr)
             {
                 args.AddRange(new[] { "--vpp-ngx-truehdr", PictureArgument(options.Picture), "--colorprim", "bt2020",
-                    "--transfer", "smpte2084", "--colormatrix", "bt2020nc", "--colorrange", "auto" });
+                    "--transfer", "smpte2084", "--colormatrix", "bt2020nc", "--colorrange", metadata ? "auto" : range });
                 if (metadata) args.AddRange(new[] { "--master-display",
                     "G(8500,39850)B(6550,2300)R(35400,14600)WP(15635,16450)L(" + Number(options.Picture[3] * 10000) + ",1)",
                     "--max-cll", "1000,300" });
             }
             else args.AddRange(new[] { "--colorprim", SdrTag(source.ColorPrimaries), "--transfer", SdrTag(source.ColorTransfer),
-                "--colormatrix", SdrTag(source.ColorSpace), "--colorrange", source.ColorRange == "pc" || (source.PixelFormat ?? "").StartsWith("yuvj", StringComparison.Ordinal) ? "full" : "limited" });
+                "--colormatrix", SdrTag(source.ColorSpace), "--colorrange", range });
         }
 
         internal static List<string> EnhancementFrameArguments(string input, string output, TrueHdrOptions options, MediaProbeInfo source)
         {
             var args = new List<string> { "--y4m", "--frames", "1", "-i", input, "--codec", "raw",
                 "--output-format", "y4m" };
-            // NGX VSR ends in planar YUV444 16-bit. Keep that native surface for raw preview output:
+            // NGX VSR and TrueHDR end in planar YUV444 16-bit. Keep that native surface for raw preview output:
             // NVEncC cannot convert it directly to planar YV12 10-bit (unlike encoder P010).
-            if (VsrQuality(options, source) >= 0)
+            if (VsrQuality(options, source) >= 0 || options.ConvertHdr)
                 args.AddRange(new[] { "--output-depth", "16", "--output-csp", "yuv444" });
             AppendEnhancement(args, options, source);
             AppendColor(args, options, source, false);

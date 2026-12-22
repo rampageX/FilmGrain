@@ -275,6 +275,21 @@ internal static class CommandAudit
         foreach(string filter in new[] {"--vpp-resize","--vpp-deblock","--vpp-cas","--vpp-libplacebo-deband","--vpp-ngx-truehdr"})
             Require(Option(still, filter) == Option(stacked, filter), "Live preview filter parity: " + filter);
         Require(still.Contains("--y4m") && !still.Contains("--avsw") && !still.Contains("--max-cll") && Option(still,"--frames")=="1" && Option(still,"--output-depth")=="16" && Option(still,"--output-csp")=="yuv444", "Native Y4M input and 444p16 VSR preview output without unsupported 420 conversion");
+        Require(Option(still,"--colorrange")=="limited" && Option(stacked,"--colorrange")=="auto",
+            "Native Y4M HDR preview explicitly declares range, while AVSW/AVHW encoder retains auto");
+        foreach (string range in new[] { "pc", "tv", "unknown" })
+        {
+            Field(source, "ColorRange", range);
+            foreach (string mode in new[] { "Off", "Auto" })
+            {
+                Set(options, "EnhanceMode", mode);
+                var hdrStill = (IList<string>)previewArgs.Invoke(null, new object[] { "same-frame.y4m", "enhanced.y4m", options, source });
+                Require(Option(hdrStill,"--colorrange")==(range=="pc"?"full":"limited") &&
+                    Option(hdrStill,"--output-depth")=="16" && Option(hdrStill,"--output-csp")=="yuv444" &&
+                    Option(hdrStill,"--transfer")=="smpte2084", "HDR preview uses explicit Y4M range and native 444p16 with or without VSR");
+            }
+        }
+        Field(source, "ColorRange", "tv");
         Set(options, "EnhanceMode", "Denoise");
         RequireRejected(build, invoke, "Denoise cannot upscale");
         Set(options, "TargetHeight", 0);
