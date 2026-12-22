@@ -839,6 +839,24 @@ internal static class UIStartupSmoke {
       &&window.Controls.Find("ENHANCE_HDR",true).Length==1
       &&window.Controls.Find("ENHANCE_TRIAL",true).Length==1;
      timer.Stop();
+     var advanced=(Panel)window.Controls.Find("ENHANCE_ADVANCED_PANEL",true)[0];
+     var advancedTab=(Button)window.Controls.Find("ENHANCE_ADVANCED_TAB",true)[0];
+     advancedTab.PerformClick();
+     if(!advanced.Visible||advanced.AutoScroll)throw new Exception("Advanced enhancement editor unexpectedly scrolls");
+     foreach(string name in new[]{"HEVC_NVENC_OPTIONS","AV1_NVENC_OPTIONS"})
+     {
+      var surface=window.Controls.Find(name,true).Single();
+      if(surface.Right>advanced.ClientSize.Width||surface.Bottom>advanced.ClientSize.Height)
+       throw new Exception("Advanced enhancement editor exceeds panel: "+name);
+      foreach(Control field in surface.Controls)
+      {
+       if(field.Right>surface.ClientSize.Width||field.Bottom>surface.ClientSize.Height)
+        throw new Exception("Advanced enhancement field exceeds compact layout: "+field.Name);
+       var combo=field as ComboBox;
+       if(combo!=null&&(combo.DropDownWidth<combo.Width||combo.DropDownWidth>combo.Width+36))
+        throw new Exception("Advanced enhancement dropdown width: "+combo.Name);
+      }
+     }
      window.DialogResult=DialogResult.Cancel;
      return;
     }

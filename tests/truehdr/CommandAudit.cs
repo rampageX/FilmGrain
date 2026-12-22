@@ -255,6 +255,13 @@ internal static class CommandAudit
         var upscale = (IList<string>)build.Invoke(null, invoke);
         Require(Option(upscale, "--output-res") == "3840x2160" && Option(upscale, "--vpp-resize").Contains("vsr-quality=4"),
             "Upscale default VSR 4");
+        Field(source, "FieldOrder", "tt");
+        var bobEnhanced = (IList<string>)build.Invoke(null, invoke);
+        Require(bobEnhanced.Contains("--avsw") && Option(bobEnhanced, "--vpp-yadif") == "mode=bob" &&
+            bobEnhanced.IndexOf("--vpp-yadif") < bobEnhanced.IndexOf("--vpp-resize") &&
+            Option(bobEnhanced, "--vpp-resize").Contains("vsr-quality=4") &&
+            !bobEnhanced.Contains("--vpp-nvvfx-framegen"), "Interlaced enhancement: CUDA Bob before VSR, no additional AI interpolation");
+        Field(source, "FieldOrder", "progressive");
         Set(options, "Deband", true); Set(options, "Cas", true); Set(options, "Deblock", true); Set(options, "ConvertHdr", true);
         var stacked = (IList<string>)build.Invoke(null, invoke);
         Require(stacked.IndexOf("--vpp-resize") < stacked.IndexOf("--vpp-deblock") &&

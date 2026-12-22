@@ -90,14 +90,15 @@ namespace FilmGrainStudioPreview
                 var ai = new ThemeCheckBox { Name = "TRUEHDR_AI", Text = UiText("AI 插帧 2×", "AI interpolation 2×"),
                     Location = new Point(125, 581), Size = new Size(140, 28), Enabled = !toSdr && (hasQueue || TrueHdrCore.CanInterpolate(source)) };
                 ai.Checked = ai.Enabled && options.AiInterpolation;
-                tips.SetToolTip(ai, UiText("仅保留原 TrueHDR 插帧路线：关闭其他增强项且勾选 HDR 后可用。",
-                    "When checked, apply AI 2× to eligible progressive sources in the queue. Requires 8/10-bit 4:2:0 SDR at least 640×360. 10-bit is reduced to 8-bit."));
+                string aiTip = UiText("AI 2× 当前仅支持原分辨率、关闭所有其他增强滤镜并勾选 TrueHDR。要求逐行 8/10-bit 4:2:0 SDR，至少 640×360（10-bit 插帧前转换为 8-bit）；隔行素材自动使用 CUDA Bob。",
+                    "AI 2× currently requires original resolution, all other enhancement filters off and TrueHDR on. Progressive 8/10-bit 4:2:0 SDR, at least 640×360 (10-bit converts to 8-bit before interpolation); interlaced sources use CUDA Bob.");
+                tips.SetToolTip(ai, aiTip);
                 var route = new ThemeLabel { Name = "TRUEHDR_ROUTE", Location = new Point(269, 581), Size = new Size(216, 28), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
                 settings.Controls.AddRange(new Control[] { ai, route });
                 var picturePanel = new Panel { Location = new Point(16, 153), Size = new Size(470, 333), Visible = !toSdr };
-                var advancedPanel = new Panel { Location = new Point(16, 153), Size = new Size(470, 333), Visible = false, AutoScroll = true };
+                var advancedPanel = new Panel { Name = "ENHANCE_ADVANCED_PANEL", Location = new Point(16, 153), Size = new Size(470, 333), Visible = false, AutoScroll = false };
                 var pictureTab = new ThemeButton { Text = UiText("画面增强", "Picture"), Location = new Point(16, 116), Size = new Size(130, 29), Visible = !toSdr };
-                var advancedTab = new ThemeButton { Text = UiText("高级编码", "Advanced encoder"), Location = new Point(154, 116), Size = new Size(150, 29), Visible = !toSdr };
+                var advancedTab = new ThemeButton { Name = "ENHANCE_ADVANCED_TAB", Text = UiText("高级编码", "Advanced encoder"), Location = new Point(154, 116), Size = new Size(150, 29), Visible = !toSdr };
                 pictureTab.Click += delegate { picturePanel.Visible = true; advancedPanel.Visible = false; };
                 advancedTab.Click += delegate { picturePanel.Visible = false; advancedPanel.Visible = true; };
                 var sizeChoice = new ThemeComboBox { Name = "ENHANCE_SIZE", DropDownStyle = ComboBoxStyle.DropDownList,
@@ -182,7 +183,7 @@ namespace FilmGrainStudioPreview
                         processing = (source.IsInterlaced ? "Bob 2× · " : "") + (quality < 0 ? UiText("增强", "Enhance") : "VSR " + quality);
                     }
                     route.Text = processing + (toSdr || !enhancement.ConvertHdr ? " → SDR" : " → HDR");
-                    tips.SetToolTip(route, route.Text);
+                    tips.SetToolTip(route, !toSdr && !ai.Enabled ? route.Text + Environment.NewLine + aiTip : route.Text);
                     target.Enabled = !auto.Checked;
                     if (!auto.Checked) return;
                     string family = codec.SelectedIndex == 1 ? "AV1" : "HEVC";
@@ -381,14 +382,27 @@ namespace FilmGrainStudioPreview
                         if (key.EndsWith("_SPATIAL_AQ", StringComparison.Ordinal) || key.EndsWith("_TEMPORAL_AQ", StringComparison.Ordinal))
                             editor.Fields[key].Enabled = true;
                     }
-                    editor.Surface.Width = 480;
+                    // This embedded editor is a fixed two-column layout, not the wider standalone editor.
+                    // Remove right anchoring before resizing the reused surface, otherwise its controls
+                    // can extend beyond the panel and trigger a horizontal scrollbar.
+                    editor.Surface.SuspendLayout();
+                    foreach (Control field in editor.Surface.Controls)
+                        field.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                    editor.Surface.Width = 460;
                     foreach (Control field in editor.Surface.Controls)
                     {
-                        if (field.Left == 190) { field.Left = 155; field.Width = Math.Min(field.Width, 155); }
-                        else if (field.Left == 470) { field.Left = 322; field.Width = field is CheckBox ? 150 : 70; }
-                        else if (field.Left == 590) field.Left = 401;
-                        else if (field.Left == 28) { field.Left = 12; field.Width = Math.Min(field.Width, 135); }
+                        if (field.Left == 190) { field.Left = 120; field.Width = 188; }
+                        else if (field.Left == 470) { field.Left = 318; field.Width = field is CheckBox ? 140 : 65; }
+                        else if (field.Left == 590) { field.Left = 390; field.Width = 60; }
+                        else if (field.Left == 28) { field.Left = 12; field.Width = field.Top == 8 ? 290 : 104; }
+                        var combo = field as ComboBox;
+                        if (combo != null)
+                        {
+                            combo.DropDownWidth = combo.Width + 18;
+                            combo.DropDown += delegate { combo.DropDownWidth = combo.Width + 18; };
+                        }
                     }
+                    editor.Surface.ResumeLayout(false);
                     advancedPanel.Controls.Add(editor.Surface);
                 }
                 Action showEditor = delegate { if (toSdr) return; editors[0].Surface.Visible = codec.SelectedIndex == 0; editors[1].Surface.Visible = codec.SelectedIndex == 1; };
