@@ -232,7 +232,7 @@ internal static class CommandAudit
         var still = (IList<string>)previewArgs.Invoke(null, new object[] { "same-frame.y4m", "enhanced.y4m", options, source });
         foreach(string filter in new[] {"--vpp-resize","--vpp-deblock","--vpp-cas","--vpp-libplacebo-deband","--vpp-ngx-truehdr"})
             Require(Option(still, filter) == Option(stacked, filter), "Live preview filter parity: " + filter);
-        Require(!still.Contains("--max-cll") && Option(still,"--frames")=="1", "One decoded frame, no HDR mux metadata in Y4M");
+        Require(still.Contains("--y4m") && !still.Contains("--avsw") && !still.Contains("--max-cll") && Option(still,"--frames")=="1", "Native Y4M input, one decoded frame, no HDR mux metadata");
         Set(options, "EnhanceMode", "Denoise");
         RequireRejected(build, invoke, "Denoise cannot upscale");
         Set(options, "TargetHeight", 0);

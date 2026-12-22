@@ -212,7 +212,7 @@ namespace FilmGrainStudioPreview
 
         internal static List<string> EnhancementFrameArguments(string input, string output, TrueHdrOptions options, MediaProbeInfo source)
         {
-            var args = new List<string> { "--avsw", "--frames", "1", "-i", input, "--codec", "raw",
+            var args = new List<string> { "--y4m", "--frames", "1", "-i", input, "--codec", "raw",
                 "--output-format", "y4m", "--output-depth", "10", "--output-csp", "yuv420" };
             AppendEnhancement(args, options, source);
             AppendColor(args, options, source, false);
@@ -222,7 +222,7 @@ namespace FilmGrainStudioPreview
         }
 
         internal static Tuple<System.Drawing.Bitmap, System.Drawing.Bitmap> RenderEnhancementFrame(string nvenc, MediaProbeInfo source,
-            double seconds, TrueHdrOptions options, EnhancementOriginalCache cache, CancellationToken token)
+            double seconds, TrueHdrOptions options, EnhancementOriginalCache cache, CancellationToken token, Action<string> diagnostic)
         {
             string directory = Path.Combine(Path.GetTempPath(), "FGS-Enhance-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
@@ -232,14 +232,20 @@ namespace FilmGrainStudioPreview
                 string filteredPath = Path.Combine(directory, "enhanced.y4m");
                 var original = LiveFrameArguments(source.PathValue, originalPath, seconds, TrueHdrOptions.Defaults, source.IsInterlaced);
                 original.RemoveRange(original.IndexOf("--vpp-ngx-truehdr"), 2);
+                // NVEncC native Y4M reader accepts its own extended stream header.
+                // The one-frame handoff needs no timestamp extension.
+                original.Remove("--y4m-timestamp");
                 original[original.IndexOf("--colormatrix") + 1] = SdrTag(source.ColorSpace);
                 original[original.IndexOf("--colorprim") + 1] = SdrTag(source.ColorPrimaries);
                 original[original.IndexOf("--transfer") + 1] = SdrTag(source.ColorTransfer);
                 if (cache.Y4m != null && cache.Position == seconds)
+                {
                     File.WriteAllBytes(originalPath, cache.Y4m);
+                    if (diagnostic != null) diagnostic("[VideoEnhancement preview decode-original] cached frame");
+                }
                 else
                 {
-                    RunLiveFrameTool(nvenc, original, token);
+                    RunLiveFrameTool(nvenc, original, token, diagnostic, "decode-original");
                     token.ThrowIfCancellationRequested();
                     cache.Y4m = File.ReadAllBytes(originalPath);
                     cache.Position = seconds;
@@ -247,7 +253,7 @@ namespace FilmGrainStudioPreview
                 token.ThrowIfCancellationRequested();
                 var previewOptions = (TrueHdrOptions)options.WithoutClip();
                 previewOptions.AiInterpolation = false;
-                RunLiveFrameTool(nvenc, EnhancementFrameArguments(originalPath, filteredPath, previewOptions, source), token);
+                RunLiveFrameTool(nvenc, EnhancementFrameArguments(originalPath, filteredPath, previewOptions, source), token, diagnostic, "enhance-frame");
                 var originalDisplay = source.InterpolationPlanningView();
                 originalDisplay.ColorSpace = SdrTag(source.ColorSpace);
                 var before = TrueHdrPreviewFrames.Read(originalPath, originalDisplay, false, TrueHdrOptions.Defaults[3], token);
@@ -353,7 +359,7 @@ namespace FilmGrainStudioPreview
         }
 
         internal static Tuple<System.Drawing.Bitmap, System.Drawing.Bitmap> RenderLiveFrame(string nvenc, MediaProbeInfo source,
-            double seconds, int[] values, CancellationToken token)
+            double seconds, int[] values, CancellationToken token, Action<string> diagnostic = null)
         {
             string directory = Path.Combine(Path.GetTempPath(), "FGS-TrueHDR-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
@@ -368,8 +374,8 @@ namespace FilmGrainStudioPreview
                 original[original.IndexOf("--colormatrix") + 1] = "auto";
                 original[original.IndexOf("--colorprim") + 1] = "auto";
                 original[original.IndexOf("--transfer") + 1] = "auto";
-                RunLiveFrameTool(nvenc, filtered, token);
-                RunLiveFrameTool(nvenc, original, token);
+                RunLiveFrameTool(nvenc, filtered, token, diagnostic, "truehdr-frame");
+                RunLiveFrameTool(nvenc, original, token, diagnostic, "decode-original");
                 var before = TrueHdrPreviewFrames.Read(originalPath, source, false, values[3], token);
                 try { return Tuple.Create(before, TrueHdrPreviewFrames.Read(filteredPath, source, true, values[3], token)); }
                 catch { before.Dispose(); throw; }
@@ -385,7 +391,7 @@ namespace FilmGrainStudioPreview
                 && offset > 0 && offset < 1000000 ? offset + frames : 0;
         }
 
-        internal static void RunLiveFrameTool(string executable, IList<string> args, CancellationToken token)
+        internal static void RunLiveFrameTool(string executable, IList<string> args, CancellationToken token, Action<string> diagnostic = null, string stage = null)
         {
             if (!File.Exists(executable)) throw new FileNotFoundException("Preview tool missing", executable);
             var log = new System.Text.StringBuilder();
@@ -393,8 +399,10 @@ namespace FilmGrainStudioPreview
             for (int n = 0; ; n++)
             {
                 log.Clear();
+                if (diagnostic != null) diagnostic("[VideoEnhancement preview " + stage + "] " + SharedFrucCore.JoinArguments(new[] { executable }) + " " + SharedFrucCore.JoinArguments(attempt));
                 int exit = NativeLibraryTools.RunProcessEnvironment(executable, attempt, Path.GetDirectoryName(executable),
                     null, 20000, token, delegate(string line) { lock (log) if (log.Length < 16384) log.AppendLine(line); });
+                if (diagnostic != null) diagnostic("[VideoEnhancement preview " + stage + "] exit=" + Number(exit) + Environment.NewLine + log);
                 if (exit == 0) return;
                 int frameOption = attempt.IndexOf("--frames");
                 int budget = n == 0 && frameOption >= 0

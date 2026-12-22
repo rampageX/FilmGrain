@@ -493,12 +493,14 @@ namespace FilmGrainStudioPreview
                     double position = seek.Position;
                     previewInfo = null;
                     displayStatus.Text = UiText("正在刷新画面…", "Refreshing preview…");
+                    var previewLog = new System.Text.StringBuilder();
+                    Action<string> previewDiagnostic = line => previewLog.AppendLine(line);
                     try {
                         var image = await Task.Run(() => toSdr
                             ? HdrToSdrCore.RenderLiveFrame(ffmpeg, source, position, selectedAlgorithm, tuning, useCpuReference, nvencForReference, job.Token)
                             : enhancement.ConvertHdr && !TrueHdrCore.HasEnhancement(enhancement)
-                                ? TrueHdrCore.RenderLiveFrame(nvenc, source, position, values, job.Token)
-                                : TrueHdrCore.RenderEnhancementFrame(nvenc, source, position, enhancement, originalCache, job.Token));
+                                ? TrueHdrCore.RenderLiveFrame(nvenc, source, position, values, job.Token, previewDiagnostic)
+                                : TrueHdrCore.RenderEnhancementFrame(nvenc, source, position, enhancement, originalCache, job.Token, previewDiagnostic));
                         if (dlg.IsDisposed || requested != revision) { image.Item1.Dispose(); image.Item2.Dispose(); return; }
                         if (toSdr) screen.OriginalCaption = image.Item1.Tag + UiText(" · 默认", " · default");
                         screen.SetFrames(image.Item1, image.Item2);
@@ -532,10 +534,13 @@ namespace FilmGrainStudioPreview
                         {
                             displayStatus.Text = UiText("实时预览失败", "Live preview failed") + ": " + error.Message.Split('\n')[0];
                             tips.SetToolTip(displayStatus, error.Message);
+                            if (!toSdr) previewLog.AppendLine("[VideoEnhancement preview failed] " + error);
                         }
                     }
                     finally
                     {
+                        if (!toSdr && !job.IsCancellationRequested && previewLog.Length > 0)
+                            AppendDiagnosticLog(previewLog.ToString());
                         render = null;
                         job.Dispose();
                         if (startAfterRender && !dlg.IsDisposed && dlg.Visible)
@@ -720,6 +725,7 @@ namespace FilmGrainStudioPreview
                     catch (Exception error)
                     {
                         trialOnly=false;
+                        if (!toSdr) AppendDiagnosticLog("[VideoEnhancement start failed] " + error + Environment.NewLine);
                         if (tracking && !bridgeTaskCoordinator.IsActive)
                             lock (queueClockSync) { queueClock.Stop(); }
                         FgsMessageBox.Show(dlg, error.Message, dlg.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
