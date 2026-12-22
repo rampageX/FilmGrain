@@ -829,10 +829,18 @@ internal static class UIStartupSmoke {
    var env=new Dictionary<string,string>{{"FG_MODE","TrueHDR HEVC"},{"FG_NVENC_RATE_CONTROL","CQ"},{"FG_NVENC_CQ","21"}};
    mt.GetMethod("StartTask",flags).Invoke(monitor,new object[]{env,false,request});
    var feed=mt.GetMethod("Feed",flags);
-   feed.Invoke(monitor,new object[]{"[pipe producer] [100.0%] 14313 frames: 54.33 fps, 1492992 kbps, remain 0:00:00"});
+   var stageType=type.Assembly.GetType("FilmGrainStudioPreview.BridgeExecutionStage",true);
+   var sourceType=type.Assembly.GetType("FilmGrainStudioPreview.BridgeTelemetrySource",true);
+   var streamType=type.Assembly.GetType("FilmGrainStudioPreview.BridgeLogStream",true);
+   var eventType=type.Assembly.GetType("FilmGrainStudioPreview.BridgeLogLineEventArgs",true);
+   var stage=Activator.CreateInstance(stageType,true);
+   stageType.GetProperty("TelemetrySource",flags).SetValue(stage,Enum.Parse(sourceType,"Nvenc"),null);
+   Action<object,string,string,bool> emit=(owner,stream,line,begin)=>feed.Invoke(monitor,new[]{Activator.CreateInstance(eventType,new object[]{Enum.Parse(streamType,stream),line,owner,begin})});
+   emit(stage,"System","[Monitor] source=Nvenc",true);
+   emit(null,"StandardError","[pipe producer] [100.0%] 14313 frames: 54.33 fps, 1492992 kbps, remain 0:00:00",false);
    if((double)mt.GetField("bytes",flags).GetValue(monitor)!=-1)throw new Exception("Raw producer polluted bitrate");
-   feed.Invoke(monitor,new object[]{"60 frames: 53.63 fps, 70000 kbps, GPU 76%, VE 53%"});
-   feed.Invoke(monitor,new object[]{"120 frames: 53.63 fps, 75000 kbps, GPU 76%, VE 53%"});
+   emit(stage,"StandardError","60 frames: 53.63 fps, 70000 kbps, GPU 76%, VE 53%",false);
+   emit(stage,"StandardError","120 frames: 53.63 fps, 75000 kbps, GPU 76%, VE 53%",false);
    if((double)mt.GetField("average",flags).GetValue(monitor)!=75000||
       (double)mt.GetField("current",flags).GetValue(monitor)!=80000||
       (string)mt.GetField("position",flags).GetValue(monitor)!="00:00:02")
