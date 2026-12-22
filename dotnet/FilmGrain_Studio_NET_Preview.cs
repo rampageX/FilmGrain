@@ -6745,7 +6745,8 @@ namespace FilmGrainStudioPreview
             }
             observedBytes=bytes;observedSeconds=seconds;
             if(seconds>segmentSeconds)average=(bytes-segmentBytes)*8/(seconds-segmentSeconds)/1000;
-            if(lastSeconds>=0 && seconds-lastSeconds>=1) {
+            // TimeSpan.TotalSeconds can round a one-second tick difference down by an ulp.
+            if(lastSeconds>=0 && seconds-lastSeconds>=1-1e-7) {
                 current=(bytes-lastBytes)*8/(seconds-lastSeconds)/1000;
                 peak=Math.Max(peak,current); history.Add(current);if(history.Count>240)history.RemoveAt(0);
                 lastBytes=bytes;lastSeconds=seconds;
