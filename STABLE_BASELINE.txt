@@ -1,17 +1,17 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.5.7
+v5.6.0
 Supersedes:
-v5.5.6
+v5.5.7
 
 GitHub Release asset:
-FilmGrain_Studio_v5.5.7_Stable.zip
+FilmGrain_Studio_v5.6.0_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.5.7_Source.zip
+FilmGrain_Studio_v5.6.0_Source.zip
 
-External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; user retains 9.42 and does not upgrade to 9.43 during this release.
+External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
 Application runtime: .NET Native-only. Stable contains runtime files only; Legacy is retained in Source.
 Acceptance applies only to explicitly tested combinations, not every container/timestamp/clip/hardware combination.
@@ -102,3 +102,5 @@ v5.5.5 accepted S4 subtitle candidate 84934154: 849341545e50554f17f53d4428e40121
 v5.5.6 accepted LUT Gallery candidate F8DC386A: f8dc386aefcb8737522e80068a965b31954a864e, Windows CI 50578548509 PASS, artifact 17346194277 archive SHA256 da64b8a2388c8367f2c83c7ce54cc50b1b95cefb5d3b700712f989263342e37a. Classic EXE SHA256 afdddc7f92548a8375247724c171440c88e544390d2b2632369aef594f25ecbf; Compact EXE SHA256 bb2d45ed26c6157d49556cf93e91bda5cfe90205a3243b8b1983b378c1865244. User accepted gallery reference and incremental update candidate and authorized release.
 
 v5.5.7 accepted SVT Tritium and RIFE monitor candidate 0BAAEBD0: 0baaebd0c8651dcde11ba4ecdaea5147aefa068b, Windows CI 50590839365 PASS, artifact 17351159772 archive SHA256 48207ec4e5d6ddaddb535c0a7ef6cb0b33d9bc33d114c75fbb2d6259c74de65d. Classic EXE SHA256 6231d37726c383c704d398b902cd5aa5a36a44ae9cd8cd1b337ff8ef0071b974; Compact EXE SHA256 8dbcbf832065d4468ad54c208183d00719a36ff27c3bea804412843b47a44b86. User authorized formal release on 2026-12-20. Special FFmpeg a99f13f6, Tritium df7cd89cfcf558b6be953a1df2b68dbed2b64fb3, upstream CI 50582702141; Stable FFmpeg remains official. Frozen RIFE and EchoFG engines unchanged.
+
+v5.6.0 accepted Video Enhancement candidate D6EB6D3B: d6eb6d3b4e2c1edd111e804b7def6410dc8489f4; Windows CI 50960828036 PASS; artifact 17506785783 archive SHA256 ec34a1dd16906b1453ff25088046103740c8af65ba784dfb1522cf56d4bc9a63. RTX 4080 / NVEncC 9.44 representative enhancement, preview, and AI 2x + VSR4 + TrueHDR HEVC/AV1 output validation passed. User accepted the final monitor/UI candidate and authorized release on 2026-12-22. Independent SDR enhancement module only; not every filter/format/hardware permutation was tested.

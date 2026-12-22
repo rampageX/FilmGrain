@@ -200,17 +200,24 @@ v5.0.93 起，HDR→SDR 的 Vulkan Hable 滤镜独立探测。需要写入独立
 
 默认 Hable 转换在共享预处理开始前实际检查 Vulkan/libplacebo 能力，支持时使用 GPU；不支持时自动沿用 CPU 并在任务日志说明原因。Spline 和 BT.2390 仅使用 Vulkan，失败时明确报错；其他色调映射算法保持原实现。HDR 保留不受影响。源码发布准备包需先完成 Windows 编译。
 
-## SDR → TrueHDR
+<a name="sdr--truehdr"></a>
 
-TrueHDR 新生成的 HDR10 视频默认写入 MaxCLL 1000 cd/m²、MaxFALL 300 cd/m²（HEVC／AV1、MKV／MP4 共用）。这两个值是固定预设而非逐帧实测；原有 Mastering Display 峰值仍随 TrueHDR 峰值亮度设置变化。此默认值仅用于 SDR→TrueHDR，不影响已有 HDR 的保留路线。
+## 视频增强
 
-选中一条单视频流、偶数尺寸的 SDR 视频，点击输入信息旁的 **SDR → TrueHDR**。独立窗口可选择 HEVC NVENC 或 AV1 NVENC、MKV 或 MP4、VBR 或 CQ，以及对比度、饱和度、中间调亮度和峰值亮度。设置中的 NVEncC 路径须指向支持 NGX TrueHDR 的 Windows x64 版本。需要 NVIDIA RTX 显卡和兼容驱动。能力检测未通过时，SDR → TrueHDR 入口置灰，悬停可查看原因。
+选中单视频流、偶数尺寸 SDR 视频，在输入信息旁打开 **视频增强**。本模块独立于主编码流程；使用支持对应功能的 NVEncC Windows x64、NVIDIA GPU 与兼容驱动，硬件滤镜初始化失败时报错，不静默回退。已有 HDR 保留及 HDR→SDR 仍使用原路线。
 
-隔行 SDR 在同一个 NVEncC 进程内先经 CUDA YADIF Bob 反交错，每场输出一帧（如 29.97 帧／59.94 场转换到 59.94p）；预览两侧也采用相同的反交错。符合条件的逐行 8/10-bit 4:2:0 SDR 可选 NVEncC AI 插帧 2×，10-bit 会在插帧前降至 8-bit，使用 NUT 管道送入 TrueHDR，不生成中间视频文件。窗口显示当前路线。「开始队列」对待处理列表应用窗口的统一配置，跳过 HDR 和不符合条件的素材；隔行 SDR 自动 Bob，勾选「AI 插帧 2×」时才给符合条件的逐行 SDR 插帧，其余能做 TrueHDR 的 SDR 直接转换。预览编码对每个待处理素材使用同一组截取起点和时长，预览片段完成后仍可运行整片队列。主界面和 TrueHDR 遇到总时长短于设定截取时长的素材时，自动处理整片。TrueHDR 是 NVEncC 内的最后一个画面处理步骤，随后直接编码为 BT.2020/PQ 10-bit。音轨沿用 FGS 的音频配置，输出前核验编码格式、色彩标记和音轨数量。窗口保存独立的编码及画面选项。
+- 分辨率：原分辨率或适用的 720p、1080p、1440p、2160p，保持画面宽高比并使用偶数尺寸。Auto 模式原分辨率使用 Streaming Ultra (23)，放大使用 RTX VSR (4)。关闭 AI 后若选放大，使用 Lanczos3。其他 VSR 模式按输出尺寸开放；原分辨率可选 Denoise、Deblur。VSR 强度可调。
+- 可选 Deblock、CAS 锐化和 libplacebo Deband；Deband 使用 grain_y=0, grain_c=0，不额外合成颗粒。默认不叠加这些滤镜，根据素材对照选择。
+- 可独立启用 TrueHDR，保留对比度、饱和度、中间调、峰值亮度，位于画面处理末尾，输出 BT.2020/PQ 10-bit。HDR10 MaxCLL 1000 cd/m²、MaxFALL 300 cd/m² 是固定预设而非实测；Mastering Display 峰值随峰值亮度变化。
+- HEVC / AV1 NVENC 10-bit、MKV / MP4、CQ / VBR、自动码率和高级编码选项。音轨沿用 FGS 音频配置，输出前核验编码格式、色彩、尺寸及音轨数量。
 
-左侧实时画面采用 16:10 视区，支持适应窗口、1:1、单张、并排和滑动对比。预览由 NVEncC 输出 Y4M 样帧，显示转换沿用 HWEncVppPreview 的标量逻辑，PQ→SDR 采用 203 nit 参考白。
+隔行 SDR 在 NVEncC 内先做 CUDA YADIF Bob 2×，例如 29.97i → 59.94p。支持的逐行 8/10-bit 4:2:0 SDR 可独立启用 AI 插帧 2×，先插帧（10-bit 输入先转 8-bit），以 NUT 管道送入所选增强滤镜及最终编码，不生成中间视频文件；不与隔行 Bob 叠加。队列使用统一配置，跳过不适用的 HDR 素材；AI 插帧仅应用于符合条件的逐行输入。
 
-命令行入口为 `FilmGrain_Studio.exe --truehdr "<输入视频>" [options.json]`。可传入窗口生成的 `Utils/TrueHDR.settings.json`。从脚本运行时等待进程退出并捕获标准输出以读取编码日志。
+同帧预览支持并排、滑动对照、同步缩放、1:1 与重复使用已解码原帧。原生增强 Y4M 可保留 16-bit 4:4:4，TrueHDR 预览使用 PQ→SDR 显示转换；静帧不生成插帧，请用「试压 10 秒」观察运动。可指定预览编码起点和时长，短于设定截取时长的素材自动处理整片。窗口保存独立设置。
+
+运行监控使用最终编码器的进度、帧率和 ETA。视频码率曲线及大小依据 NVEncC 累计视频码率与输出帧数估算，不包括音频，也不把 AI 管道未压缩码率当成输出码率。
+
+CLI：`FilmGrain_Studio.exe --video-enhance "<输入视频>" [options.json]` 默认 Auto 增强、保留 SDR；兼容旧 `--truehdr` 入口及 `Utils/TrueHDR.settings.json`，旧 JSON 未提供新增字段时仍为 HDR-only。脚本等待退出并捕获标准输出可读取完整编码日志。实机证据见 [v5.6.0 变更记录](../CHANGELOG.md)。
 
 ## 自动反交错与 Field-rate
 

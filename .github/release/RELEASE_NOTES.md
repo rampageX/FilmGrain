@@ -1,7 +1,7 @@
-# Film Grain Studio v5.5.7
+# Film Grain Studio v5.6.0
 
-- CPU AV1 迁移至 SVT-AV1-Tritium（特殊版 FFmpeg Master，Tritium df7cd89）；兼容旧 SVT-AV1-HDR 的受支持参数，保留原有 HDR 与 Film Grain 工作流、FGS 默认值，Stable FFmpeg 仍为官方构建。
-- 新增 FGS Grain Hunter 调校方案、编码器微调以及 Daala、自动 Film Grain 分析、FGS Seed/Multiplier、场景检测、Min Keyint、Auto Tiling、Low Memory 等高级选项；HandBrake 调校联动 VQ，修正参数预览暗色边框及布局。不开放未编入的 GPL mc-denoise。
-- 修复 SVT CRF 小数被 FFmpeg 整数选项截断的问题，支持 0.25 步进并核验实际生效值；SVT 实时码率以纯视频包计量。
-- RIFE 独立显示预热与实际视频处理耗时；Direct 实时码率读取视频专用 TS/IVF 临时流的已完成编码时钟及字节数（含视频流轻量封装开销、不含音轨），最终音频封装不覆盖统计；Filtered 保留原统计路径。RIFE Worker、EchoFG 及其他已验收 GPU 路线不变。
-- 用户确认 0BAAEBD0 验收版本并授权正式发布；Windows CI 50590839365 双入口编译、SVT 参数、CRF、监控计时与码率、UI 启动回归全部通过。
+- 原独立 SDR→TrueHDR 扩展为视频增强模块，支持 SDR 保持或转 HDR10、HEVC/AV1 10-bit、MKV/MP4、CQ/VBR 与高级编码选项；主编码链、旧 TrueHDR CLI 和 HDR→SDR 路线不变。
+- RTX VSR 默认 Auto：原分辨率采用 Streaming Ultra (23)，放大采用 VSR (4)；可选其他 VSR 模式、Deblock、CAS、无新增颗粒的 libplacebo Deband。AI 2× 可与空间滤镜及 TrueHDR 组合；隔行 SDR 自动 CUDA YADIF Bob 2×，不叠加 AI 插帧。
+- 同帧预览支持滑动比较、并排、同步缩放与 1:1、10 秒试压；复用已解码原帧，保留 NVEncC 原生 16-bit 4:4:4 增强预览，修复 Y4M 范围参数和绿色显示问题。
+- 运行监控接入最终 NVEncC 编码器的进度、速度、ETA、位置和视频码率估算曲线，排除 AI 插帧 NUT 原始数据统计；修正按钮高度及高级编码布局。
+- RTX 4080 / NVEncC 9.44 实机验收：AI 2× + VSR4 + TrueHDR + HEVC、AV1 4K60 路线输出验证通过；720p SDR VFR → AV1 4K60 实测 103.72 fps（仅该素材及设置）。用户确认 D6EB6D3B 并授权发布；Windows CI 50960828036 双入口、预览参数、组合及监控回归通过。

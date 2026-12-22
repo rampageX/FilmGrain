@@ -1,6 +1,6 @@
 # FGS TODO
 
-> 基线：v5.5.7（2026-12-20 更新）。本文件是唯一当前待办入口；按正确性、实际使用收益、风险及重启成本排序。P1 优先处理；P2 有价值、择期；P3 延期研究／按需重启。当前没有已确认的 P0 发布阻断缺陷。排序不代表授权开工。
+> 基线：v5.6.0（2026-12-22 更新）。本文件是唯一当前待办入口；按正确性、实际使用收益、风险及重启成本排序。P1 优先处理；P2 有价值、择期；P3 延期研究／按需重启。当前没有已确认的 P0 发布阻断缺陷。排序不代表授权开工。
 
 ## P1 · 媒体正确性与兼容性
 
@@ -25,9 +25,10 @@
 
 - [ ] **13. 动态 HDR 元数据与插帧（延期研究）**：参考 [FrankyRenderer v1.2.7](https://github.com/mryx007/FrankyRenderer/commit/8e8534f9ccab857809330bddf302951d58c20fb0)，独立提取 RPU／HDR10+，按真实显示 PTS 关联插帧输出，在场景切换/VFR 样本验证前帧持有策略。优先 HEVC HDR10+／DV P8.1，再评估 AV1；P7 转 P8.1 不保留增强层，P5 不按普通 HDR10 处理。验证调色/缩放后的元数据适用性、SDR 清理、码流/封装及音画同步；复用现有静态 HDR 与时间轴机制，独立实现（不移植 GPL 代码），不改已验收插帧算法。仅按实际需求启动。
 
-- [ ] **14. SDR→TrueHDR 前处理（延期测试）**：仅在现有 TrueHDR SDR 输入路径评估两项可选处理。① `--vpp-resize algo=ngx-vsr` 放在 TrueHDR 前，针对低清/低码率素材测试放大及支持的同分辨率增强；核对 NVEncC、驱动与 VSR 库能力，观察细纹、皮肤和颗粒损失及显存/速度。② `--vpp-libplacebo-deband` 放在 TrueHDR 前，仅对有色带的素材测试，起始用 `grain_y=0,grain_c=0`，观察渐变改善与细节损失。两项分别与原 TrueHDR 做短片 A/B，核实实际滤镜顺序、HDR10 标签和音画同步；收益明确才考虑启用。仅限 SDR→TrueHDR 小范围，不改变其它编码、HDR 保留/转 SDR、插帧及全局流程。[NVEncC 参数说明](https://github.com/rigaya/NVEnc/blob/master/NVEncC_Options.en.md)
 
 ## 已结项 / 不重复开发
+
+- 视频增强（v5.6.0，原 #14）：独立 SDR 入口集成 RTX VSR、Deblock、CAS、Deband、可选 TrueHDR 和 AI 2×，默认 Auto 原尺寸 Q23、放大 Q4，Deband 不加颗粒。RTX 4080 代表性实机验收与监控已确认；不重复研发，不把未测试组合视为已验收。[说明](../FGS_Video_Processing.md#视频增强) · [CI 50960828036](https://github.com/rampageX/FilmGrain/actions/runs/50960828036)。
 
 - GPU Zero-Copy II（v5.5.3）：RTX 4080 两轮普通编码 A/B，第二轮 5 组通过、1 组安全保留原图；HDR→SDR＋Resize 融合、HEVC/AV1 直通及 MKV 时基保持已验收。证据见 [编码参考](../FGS_Encoding.md#普通编码-gpu-zero-copy-ii) 与 [CI 50289104889](https://github.com/rampageX/FilmGrain/actions/runs/50289104889)。
 
