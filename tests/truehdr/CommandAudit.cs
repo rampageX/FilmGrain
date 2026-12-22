@@ -291,7 +291,35 @@ internal static class CommandAudit
         var nonAiPreview = (IList<string>)previewArgs.Invoke(null, new object[] { "same-frame.y4m", "enhanced.y4m", options, source });
         Require(!nonAiPreview.Contains("--output-depth") && !nonAiPreview.Contains("--output-csp"), "Non-VSR preview keeps legacy raw output selection");
         Set(options, "AiInterpolation", true);
-        RequireRejected(build, invoke, "No unvalidated VFG + enhancement combination");
+        Set(options, "PreviewStart", "00:00:02");
+        Set(options, "PreviewSeconds", 10);
+        var token = core.GetMethod("EnhancementToken", Flags);
+        // AI independently combines with every spatial mode and optional HDR.
+        foreach (bool hdrOn in new[] { false, true })
+        foreach (string mode in new[] { "Off", "Auto", "Q4", "Q23", "Q21", "Q19", "Denoise", "Deblur" })
+        foreach (bool extras in new[] { false, true })
+        {
+            int height = mode == "Denoise" || mode == "Deblur" || mode == "Off" && !extras ? 0 : 2160;
+            Set(options, "TargetHeight", height);
+            Set(options, "EnhanceMode", mode);
+            Set(options, "ConvertHdr", hdrOn);
+            Set(options, "Deband", extras);
+            Set(options, "Deblock", extras);
+            Set(options, "Cas", extras);
+            var aiConsumer = (IList<string>)build.Invoke(null, invoke);
+            var aiProducer = (IList<string>)producer.Invoke(null, new object[] { input, options, source });
+            Require(Option(aiProducer,"--vpp-nvvfx-framegen").Contains("multiplier=2") && Option(aiProducer,"--output-format")=="nut" &&
+                Option(aiProducer,"-i")==input && Option(aiProducer,"-o")=="-" && Option(aiProducer,"--seek")=="2" && Option(aiProducer,"--seekto")=="12" &&
+                !aiProducer.Contains("--vpp-resize") && !aiProducer.Contains("--vpp-ngx-truehdr"), "VFG producer owns interpolation and trial range");
+            Require(Option(aiConsumer,"-i")=="-" && aiConsumer.Contains("--avsw") && !aiConsumer.Contains("--vpp-nvvfx-framegen") &&
+                !aiConsumer.Contains("--seek") && !aiConsumer.Contains("--seekto") && aiConsumer.Contains("--vpp-ngx-truehdr")==hdrOn &&
+                aiConsumer.Contains("--vpp-libplacebo-deband")==extras && aiConsumer.Contains("--vpp-deblock")==extras &&
+                aiConsumer.Contains("--vpp-cas")==extras && aiConsumer.Contains("--vpp-resize")==(mode!="Off"||height!=0) &&
+                ((string)token.Invoke(null,new object[]{options,source})).Contains("_AI2X"), "Independent VFG consumer, output naming and enhancement choices");
+        }
+        Field(source, "FieldOrder", "tt");
+        RequireRejected(build, invoke, "Do not double Bob and VFG on interlaced input");
+        Field(source, "FieldOrder", "progressive");
         Console.WriteLine("PASS Video enhancement defaults, mode exclusivity, SDR/HDR tags, output size and preview filter parity");
         Console.WriteLine("PASS TrueHDR command, input/output state, codec, rate, bounds and effect isolation");
         return 0;

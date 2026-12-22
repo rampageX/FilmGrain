@@ -90,8 +90,8 @@ namespace FilmGrainStudioPreview
                 var ai = new ThemeCheckBox { Name = "TRUEHDR_AI", Text = UiText("AI 插帧 2×", "AI interpolation 2×"),
                     Location = new Point(125, 581), Size = new Size(140, 28), Enabled = !toSdr && (hasQueue || TrueHdrCore.CanInterpolate(source)) };
                 ai.Checked = ai.Enabled && options.AiInterpolation;
-                string aiTip = UiText("AI 2× 当前仅支持原分辨率、关闭所有其他增强滤镜并勾选 TrueHDR。要求逐行 8/10-bit 4:2:0 SDR，至少 640×360（10-bit 插帧前转换为 8-bit）；隔行素材自动使用 CUDA Bob。",
-                    "AI 2× currently requires original resolution, all other enhancement filters off and TrueHDR on. Progressive 8/10-bit 4:2:0 SDR, at least 640×360 (10-bit converts to 8-bit before interpolation); interlaced sources use CUDA Bob.");
+                string aiTip = UiText("AI 插帧可与画面增强、缩放及 HDR 独立组合。先插帧，再增强；10-bit 插帧前转为 8-bit。静帧预览不展示插出的帧，请用试压 10 秒验证运动效果。",
+                    "AI interpolation can be combined independently with enhancement, resize and HDR. Interpolate before enhancement; 10-bit converts to 8-bit before interpolation. Use the 10-second trial to inspect motion.");
                 tips.SetToolTip(ai, aiTip);
                 var route = new ThemeLabel { Name = "TRUEHDR_ROUTE", Location = new Point(269, 581), Size = new Size(216, 28), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
                 settings.Controls.AddRange(new Control[] { ai, route });
@@ -170,7 +170,7 @@ namespace FilmGrainStudioPreview
                     var enhancement = readEnhancement();
                     if (!toSdr)
                     {
-                        bool allowAi = enhancement.ConvertHdr && !TrueHdrCore.HasEnhancement(enhancement) && (hasQueue || TrueHdrCore.CanInterpolate(source));
+                        bool allowAi = hasQueue || TrueHdrCore.CanInterpolate(source);
                         ai.Enabled = allowAi;
                         if (!allowAi) ai.Checked = false;
                     }
@@ -180,10 +180,13 @@ namespace FilmGrainStudioPreview
                     if (!toSdr && TrueHdrCore.HasEnhancement(enhancement))
                     {
                         int quality=TrueHdrCore.VsrQuality(enhancement,source);
-                        processing = (source.IsInterlaced ? "Bob 2× · " : "") + (quality < 0 ? UiText("增强", "Enhance") : "VSR " + quality);
+                        processing = (source.IsInterlaced ? "Bob 2× · " : useAi ? "AI 2× · " : "") + (quality < 0 ? UiText("增强", "Enhance") : "VSR " + quality);
                     }
                     route.Text = processing + (toSdr || !enhancement.ConvertHdr ? " → SDR" : " → HDR");
-                    tips.SetToolTip(route, !toSdr && !ai.Enabled ? route.Text + Environment.NewLine + aiTip : route.Text);
+                    string unavailable = source.IsInterlaced ? UiText("隔行素材自动使用 CUDA Bob 2×。", "Interlaced source uses CUDA Bob 2×.") :
+                        UiText("AI 插帧要求逐行 8/10-bit 4:2:0 SDR，至少 640×360。", "AI interpolation requires progressive 8/10-bit 4:2:0 SDR, at least 640×360.");
+                    tips.SetToolTip(route, !toSdr ? route.Text + Environment.NewLine + (ai.Enabled ? aiTip : unavailable) : route.Text);
+                    tips.SetToolTip(ai, ai.Enabled ? aiTip : unavailable);
                     target.Enabled = !auto.Checked;
                     if (!auto.Checked) return;
                     string family = codec.SelectedIndex == 1 ? "AV1" : "HEVC";

@@ -124,15 +124,15 @@ namespace FilmGrainStudioPreview
 
         internal static void RequireTrueHdr(string executable)
         {
-            RequireFilters(executable, false);
+            RequireFilters(executable, true, false);
         }
 
-        private static void RequireFilters(string executable, bool aiInterpolation)
+        private static void RequireFilters(string executable, bool convertHdr, bool aiInterpolation)
         {
             string help, error;
             if (!SharedFrucCore.RunWithLimit(executable, "--help", 10000, out help, out error, 1048576))
                 throw new InvalidOperationException("TrueHDR could not read NVEncC help: " + executable + ". " + error);
-            if (!AdvertisesTrueHdr(help))
+            if (convertHdr && !AdvertisesTrueHdr(help))
                 throw new InvalidOperationException("NVEncC does not list --vpp-ngx-truehdr: " + executable);
             if (aiInterpolation && !Regex.IsMatch(help, @"(?m)^\s*--vpp-nvvfx-framegen(?:\s|$)"))
                 throw new InvalidOperationException("NVEncC does not list --vpp-nvvfx-framegen: " + executable);
@@ -176,8 +176,6 @@ namespace FilmGrainStudioPreview
         {
             var size = OutputSize(options, source);
             int quality = VsrQuality(options, source);
-            if (options.AiInterpolation && HasEnhancement(options))
-                throw new InvalidDataException("AI interpolation cannot be combined with the new enhancement filters in this version.");
             if (options.VsrStrength < 1 || options.VsrStrength > 100 || options.CasStrength < 1 || options.CasStrength > 100)
                 throw new InvalidDataException("Enhancement strength out of range.");
             if (quality >= 0 || size.Width != source.Width || size.Height != source.Height)
@@ -299,7 +297,7 @@ namespace FilmGrainStudioPreview
             return (options.ConvertHdr ? "TrueHDR" : "Enhance") + (HasEnhancement(options) ?
                 "_" + Number(size.Width) + "x" + Number(size.Height) + (quality < 0 ? "" : "_VSR" + Number(quality) + "S" + Number(options.VsrStrength)) +
                 (options.Deblock ? "_Deblock" : "") + (options.Cas ? "_CAS" + Number(options.CasStrength) : "") +
-                (options.Deband ? "_Deband" : "") : "");
+                (options.Deband ? "_Deband" : "") : "") + (options.AiInterpolation ? "_AI2X" : "");
         }
 
         internal static string Number(int value) { return value.ToString(CultureInfo.InvariantCulture); }
@@ -617,11 +615,12 @@ namespace FilmGrainStudioPreview
                 StageCurrent = 1, StageTotal = 1, StageText = (source.IsInterlaced ? "SDR → CUDA YADIF Bob 2× → " : options.AiInterpolation ? "SDR → NVEncC AI VFG 2× → " : "SDR → ") +
                     EnhancementToken(options, source) + " → " + options.Codec + (options.ConvertHdr ? " HDR10" : " SDR"),
                 BeforeRunPreparation = delegate {
-                    if (options.ConvertHdr || options.AiInterpolation) RequireFilters(exe, options.AiInterpolation);
+                    if (options.ConvertHdr || options.AiInterpolation) RequireFilters(exe, options.ConvertHdr, options.AiInterpolation);
                     // NVEncC initialization validates the actual installed NGX/libplacebo features. No software fallback.
 
                     AudioOutputCore.EstimateMissing(input, probe, source, audio);
-                    return (options.AiInterpolation && DownconvertsForAi(source) ? "[TrueHDR] AI VFG: 10-bit SDR → 8-bit SDR before interpolation." + Environment.NewLine : "") +
+                    return (options.AiInterpolation && DownconvertsForAi(source) ? "[VideoEnhancement] AI VFG: 10-bit SDR → 8-bit SDR before interpolation." + Environment.NewLine : "") +
+                        (options.AiInterpolation ? "[VideoEnhancement] AI VFG 2× → selected enhancement filters → NVENC. Static preview does not synthesize intermediate frames." + Environment.NewLine : "") +
                         "[VideoEnhancement] NVEncC initialization validates the selected filter and codec capabilities.";
                 }
             };

@@ -811,7 +811,7 @@ internal static class UIStartupSmoke {
  private static void CheckTrueHdr(Form main, Type type, BindingFlags flags, List<string> lines)
  {
   object source=Activator.CreateInstance(type.Assembly.GetType("FilmGrainStudioPreview.MediaProbeInfo",true),true);
-  foreach(var pair in new Dictionary<string,object>{{"HasVideo",true},{"Width",1920},{"Height",1080},{"PathValue","SDR fixture.mkv"}})
+  foreach(var pair in new Dictionary<string,object>{{"HasVideo",true},{"Width",1920},{"Height",1080},{"PixelFormat","yuv420p10le"},{"ColorTransfer","bt709"},{"PathValue","SDR fixture.mkv"}})
    source.GetType().GetField(pair.Key,flags).SetValue(source,pair.Value);
   var update=type.GetMethod("UpdateHdrRouteStatus",flags);
   var shortcut=(Button)type.GetField("btnHdrShortcut",flags).GetValue(main);
@@ -839,6 +839,20 @@ internal static class UIStartupSmoke {
       &&window.Controls.Find("ENHANCE_HDR",true).Length==1
       &&window.Controls.Find("ENHANCE_TRIAL",true).Length==1;
      timer.Stop();
+     var ai=(CheckBox)window.Controls.Find("TRUEHDR_AI",true)[0];
+     var hdr=(CheckBox)window.Controls.Find("ENHANCE_HDR",true)[0];
+     var mode=(ComboBox)window.Controls.Find("ENHANCE_MODE",true)[0];
+     var size=(ComboBox)window.Controls.Find("ENHANCE_SIZE",true)[0];
+     ((CheckBox)window.Controls.Find("TRUEHDR_LIVE",true)[0]).Checked=false;
+     hdr.Checked=false;
+     mode.SelectedIndex=0;
+     if(!ai.Enabled)throw new Exception("AI interpolation must be independent of VSR and HDR");
+     ai.Checked=true;
+     if(size.Items.Count>1)size.SelectedIndex=1;
+     hdr.Checked=true;
+     if(!ai.Enabled||!ai.Checked)throw new Exception("Changing size and HDR must retain selected AI interpolation");
+     hdr.Checked=false;
+     if(!ai.Enabled||!ai.Checked)throw new Exception("HDR is not required for AI interpolation");
      var advanced=(Panel)window.Controls.Find("ENHANCE_ADVANCED_PANEL",true)[0];
      var advancedTab=(Button)window.Controls.Find("ENHANCE_ADVANCED_TAB",true)[0];
      advancedTab.PerformClick();
