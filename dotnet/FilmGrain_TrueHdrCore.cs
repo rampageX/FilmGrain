@@ -213,7 +213,11 @@ namespace FilmGrainStudioPreview
         internal static List<string> EnhancementFrameArguments(string input, string output, TrueHdrOptions options, MediaProbeInfo source)
         {
             var args = new List<string> { "--y4m", "--frames", "1", "-i", input, "--codec", "raw",
-                "--output-format", "y4m", "--output-depth", "10", "--output-csp", "yuv420" };
+                "--output-format", "y4m" };
+            // NGX VSR ends in planar YUV444 16-bit. Keep that native surface for raw preview output:
+            // NVEncC cannot convert it directly to planar YV12 10-bit (unlike encoder P010).
+            if (VsrQuality(options, source) >= 0)
+                args.AddRange(new[] { "--output-depth", "16", "--output-csp", "yuv444" });
             AppendEnhancement(args, options, source);
             AppendColor(args, options, source, false);
             // One already decoded original frame; no second seek, no AI interpolation in still preview.
@@ -221,7 +225,19 @@ namespace FilmGrainStudioPreview
             return args;
         }
 
-        internal static Tuple<System.Drawing.Bitmap, System.Drawing.Bitmap> RenderEnhancementFrame(string nvenc, MediaProbeInfo source,
+        internal static List<string> EnhancementDecodeArguments(string output, double seconds, MediaProbeInfo source)
+        {
+            int bits;
+            bool highDepth = (int.TryParse(source.BitsPerRawSample, out bits) && bits > 8) ||
+                Regex.IsMatch(source.PixelFormat ?? "", @"(?:p0?10|p0?12|p14|p16|p9)(?:le|be)?$");
+            bool full = source.ColorRange == "pc" || (source.PixelFormat ?? "").StartsWith("yuvj", StringComparison.Ordinal);
+            return new List<string> { "-hide_banner", "-loglevel", "error", "-nostdin", "-ss",
+                seconds.ToString("0.######", CultureInfo.InvariantCulture), "-i", source.PathValue, "-map", "0:v:0",
+                "-an", "-sn", "-dn", "-frames:v", "1", "-pix_fmt", highDepth ? "yuv420p10le" : "yuv420p",
+                "-color_range", full ? "pc" : "tv", "-strict", "-1", "-f", "yuv4mpegpipe", output };
+        }
+
+        internal static Tuple<System.Drawing.Bitmap, System.Drawing.Bitmap> RenderEnhancementFrame(string nvenc, string ffmpeg, MediaProbeInfo source,
             double seconds, TrueHdrOptions options, EnhancementOriginalCache cache, CancellationToken token, Action<string> diagnostic)
         {
             string directory = Path.Combine(Path.GetTempPath(), "FGS-Enhance-" + Guid.NewGuid().ToString("N"));
@@ -245,7 +261,12 @@ namespace FilmGrainStudioPreview
                 }
                 else
                 {
-                    RunLiveFrameTool(nvenc, original, token, diagnostic, "decode-original");
+                    // Progressive single-frame decode needs no CUDA context initialization.
+                    // Preserve the existing native Bob path for interlaced material.
+                    if (!source.IsInterlaced && File.Exists(ffmpeg))
+                        RunLiveFrameTool(ffmpeg, EnhancementDecodeArguments(originalPath, seconds, source), token, diagnostic, "decode-original");
+                    else
+                        RunLiveFrameTool(nvenc, original, token, diagnostic, "decode-original");
                     token.ThrowIfCancellationRequested();
                     cache.Y4m = File.ReadAllBytes(originalPath);
                     cache.Position = seconds;
@@ -391,6 +412,11 @@ namespace FilmGrainStudioPreview
                 && offset > 0 && offset < 1000000 ? offset + frames : 0;
         }
 
+        internal static bool EnhancementPreviewConversionFailed(string log)
+        {
+            return (log ?? "").IndexOf("unsupported csp conversion", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         internal static void RunLiveFrameTool(string executable, IList<string> args, CancellationToken token, Action<string> diagnostic = null, string stage = null)
         {
             if (!File.Exists(executable)) throw new FileNotFoundException("Preview tool missing", executable);
@@ -400,9 +426,13 @@ namespace FilmGrainStudioPreview
             {
                 log.Clear();
                 if (diagnostic != null) diagnostic("[VideoEnhancement preview " + stage + "] " + SharedFrucCore.JoinArguments(new[] { executable }) + " " + SharedFrucCore.JoinArguments(attempt));
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 int exit = NativeLibraryTools.RunProcessEnvironment(executable, attempt, Path.GetDirectoryName(executable),
                     null, 20000, token, delegate(string line) { lock (log) if (log.Length < 16384) log.AppendLine(line); });
-                if (diagnostic != null) diagnostic("[VideoEnhancement preview " + stage + "] exit=" + Number(exit) + Environment.NewLine + log);
+                if (diagnostic != null) diagnostic("[VideoEnhancement preview " + stage + "] exit=" + Number(exit) + " elapsed_ms=" + elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + Environment.NewLine + log);
+                // NVEncC raw output can return zero even when its CUDA colorspace conversion failed.
+                if (stage == "enhance-frame" && EnhancementPreviewConversionFailed(log.ToString()))
+                    throw new IOException("NVEncC unsupported preview colorspace conversion.\n" + log);
                 if (exit == 0) return;
                 int frameOption = attempt.IndexOf("--frames");
                 int budget = n == 0 && frameOption >= 0

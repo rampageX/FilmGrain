@@ -94,6 +94,41 @@ internal static class CommandAudit
                 Require((byte)red.GetValue(black, null) == 0 && (byte)red.GetValue(whitePixel, null) == 255, "Y4M preview black and white");
             }
         }
+        // Native VSR raw output: planar 4:4:4 16-bit, distinct chroma for every pixel.
+        Field(source, "ColorSpace", "bt709");
+        string header444 = "YUV4MPEG2 W2 H2 F24:1 Ip A1:1 C444p16 XCOLORRANGE=LIMITED\nFRAME\n";
+        ushort[] samples444 = { 4096, 60160, 32768, 32768, 32768, 32768, 32768, 32768, 32768, 32768, 61440, 4096 };
+        byte[] raw444 = System.Text.Encoding.ASCII.GetBytes(header444).Concat(samples444.SelectMany(v => BitConverter.GetBytes(v))).ToArray();
+        using (var stream444 = new MemoryStream(raw444))
+        using (var bitmap444 = (IDisposable)read.Invoke(null, new object[] { stream444, source, false, 1000, System.Threading.CancellationToken.None }))
+        {
+            var getPixel = bitmap444.GetType().GetMethod("GetPixel");
+            var black = getPixel.Invoke(bitmap444, new object[] { 0, 0 });
+            var white444 = getPixel.Invoke(bitmap444, new object[] { 1, 0 });
+            var red444 = getPixel.Invoke(bitmap444, new object[] { 0, 1 });
+            var cyan444 = getPixel.Invoke(bitmap444, new object[] { 1, 1 });
+            var red = black.GetType().GetProperty("R");
+            var green = black.GetType().GetProperty("G");
+            var blue = black.GetType().GetProperty("B");
+            Require((byte)red.GetValue(black, null) == 0 && (byte)green.GetValue(black, null) == 0 && (byte)blue.GetValue(black, null) == 0 &&
+                (byte)red.GetValue(white444, null) == 255 && (byte)green.GetValue(white444, null) == 255 && (byte)blue.GetValue(white444, null) == 255 &&
+                (byte)red.GetValue(red444, null) > (byte)green.GetValue(red444, null) &&
+                (byte)red.GetValue(cyan444, null) < (byte)green.GetValue(cyan444, null), "444p16 native preview RGB channels and per-pixel chroma");
+        }
+        Field(source, "ColorSpace", "smpte170m");
+        var failure = core.GetMethod("EnhancementPreviewConversionFailed", Flags);
+        Require((bool)failure.Invoke(null, new object[] { "cspconv: unsupported csp conversion: yuv444(16bit) -> yv12(10bit)." }) &&
+            !(bool)failure.Invoke(null, new object[] { "resolution change: normalization resize falls back from ngx-vsr to bicubic." }),
+            "Fail on corrupt raw output even when exit=0, not on normalization warning");
+        var decode = core.GetMethod("EnhancementDecodeArguments", Flags);
+        Field(source, "PathValue", input);
+        Field(source, "PixelFormat", "yuv420p10le");
+        var decode10 = (IList<string>)decode.Invoke(null, new object[] { "original.y4m", 2.76, source });
+        Require(Option(decode10, "-i") == input && Option(decode10, "-ss") == "2.76" && Option(decode10, "-pix_fmt") == "yuv420p10le" &&
+            Option(decode10, "-frames:v") == "1" && Option(decode10, "-f") == "yuv4mpegpipe", "Quick original decode preserves 10-bit and exact path");
+        Field(source, "PixelFormat", "yuv420p");
+        var decode8 = (IList<string>)decode.Invoke(null, new object[] { "original.y4m", 0.0, source });
+        Require(Option(decode8, "-pix_fmt") == "yuv420p", "8-bit original remains 8-bit");
         Field(source, "Width", 1920);
         Field(source, "Height", 1080);
         var invoke = new object[] { input, output, options, source, new Dictionary<string, string>() };
@@ -232,7 +267,7 @@ internal static class CommandAudit
         var still = (IList<string>)previewArgs.Invoke(null, new object[] { "same-frame.y4m", "enhanced.y4m", options, source });
         foreach(string filter in new[] {"--vpp-resize","--vpp-deblock","--vpp-cas","--vpp-libplacebo-deband","--vpp-ngx-truehdr"})
             Require(Option(still, filter) == Option(stacked, filter), "Live preview filter parity: " + filter);
-        Require(still.Contains("--y4m") && !still.Contains("--avsw") && !still.Contains("--max-cll") && Option(still,"--frames")=="1", "Native Y4M input, one decoded frame, no HDR mux metadata");
+        Require(still.Contains("--y4m") && !still.Contains("--avsw") && !still.Contains("--max-cll") && Option(still,"--frames")=="1" && Option(still,"--output-depth")=="16" && Option(still,"--output-csp")=="yuv444", "Native Y4M input and 444p16 VSR preview output without unsupported 420 conversion");
         Set(options, "EnhanceMode", "Denoise");
         RequireRejected(build, invoke, "Denoise cannot upscale");
         Set(options, "TargetHeight", 0);
@@ -246,6 +281,8 @@ internal static class CommandAudit
         Set(options, "EnhanceMode", "Off"); Set(options, "TargetHeight", 2160); Set(options, "ConvertHdr", false);
         var lanczos = (IList<string>)build.Invoke(null, invoke);
         Require(Option(lanczos, "--vpp-resize") == "algo=lanczos3", "Non-AI explicit resize");
+        var nonAiPreview = (IList<string>)previewArgs.Invoke(null, new object[] { "same-frame.y4m", "enhanced.y4m", options, source });
+        Require(!nonAiPreview.Contains("--output-depth") && !nonAiPreview.Contains("--output-csp"), "Non-VSR preview keeps legacy raw output selection");
         Set(options, "AiInterpolation", true);
         RequireRejected(build, invoke, "No unvalidated VFG + enhancement combination");
         Console.WriteLine("PASS Video enhancement defaults, mode exclusivity, SDR/HDR tags, output size and preview filter parity");

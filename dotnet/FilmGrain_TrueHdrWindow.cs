@@ -476,6 +476,7 @@ namespace FilmGrainStudioPreview
                 };
                 refresh.Tick += async delegate {
                     refresh.Stop();
+                    refresh.Interval = 250;
                     if (render != null) { refresh.Start(); return; }
                     int requested = revision;
                     var job = new CancellationTokenSource();
@@ -500,7 +501,7 @@ namespace FilmGrainStudioPreview
                             ? HdrToSdrCore.RenderLiveFrame(ffmpeg, source, position, selectedAlgorithm, tuning, useCpuReference, nvencForReference, job.Token)
                             : enhancement.ConvertHdr && !TrueHdrCore.HasEnhancement(enhancement)
                                 ? TrueHdrCore.RenderLiveFrame(nvenc, source, position, values, job.Token, previewDiagnostic)
-                                : TrueHdrCore.RenderEnhancementFrame(nvenc, source, position, enhancement, originalCache, job.Token, previewDiagnostic));
+                                : TrueHdrCore.RenderEnhancementFrame(nvenc, ffmpeg, source, position, enhancement, originalCache, job.Token, previewDiagnostic));
                         if (dlg.IsDisposed || requested != revision) { image.Item1.Dispose(); image.Item2.Dispose(); return; }
                         if (toSdr) screen.OriginalCaption = image.Item1.Tag + UiText(" · 默认", " · default");
                         screen.SetFrames(image.Item1, image.Item2);
@@ -762,7 +763,7 @@ namespace FilmGrainStudioPreview
                 dlg.CancelButton = cancel;
                 AttachThemeWindow(dlg);
                 dlg.ResumeLayout(true);
-                dlg.Shown += delegate { dlg.Refresh(); dlg.Opacity = 1; schedule(); };
+                dlg.Shown += delegate { dlg.Refresh(); dlg.Opacity = 1; if (!toSdr) refresh.Interval = 1; schedule(); };
                 dlg.ShowDialog(this);
             }
         }

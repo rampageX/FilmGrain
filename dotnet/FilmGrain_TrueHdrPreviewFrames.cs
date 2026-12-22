@@ -66,14 +66,19 @@ internal static class TrueHdrPreviewFrames
             width % 2 != 0 || height % 2 != 0 || (long)width * height > 40000000)
             throw new InvalidDataException("Unexpected Y4M dimensions.");
         string chroma = Tag(tags, "C", "");
-        int depth = chroma == "420p10" || chroma == "420p10le" ? 10 :
-            chroma == "420" || chroma == "420jpeg" || chroma == "420mpeg2" ? 8 : 0;
+        bool fullChroma = chroma == "444" || chroma.StartsWith("444p", StringComparison.Ordinal);
+        int depth = chroma == "420" || chroma == "420jpeg" || chroma == "420mpeg2" || chroma == "444" ? 8 : 0;
+        foreach (int bitDepth in new[] { 9, 10, 12, 14, 16 })
+        {
+            string format = (fullChroma ? "444p" : "420p") + bitDepth.ToString(CultureInfo.InvariantCulture);
+            if (chroma == format || chroma == format + "le") depth = bitDepth;
+        }
         if (depth == 0) throw new InvalidDataException("Unsupported Y4M pixel format: " + chroma);
         string frame = ReadLine(stream);
         if (frame != "FRAME" && !frame.StartsWith("FRAME ", StringComparison.Ordinal))
             throw new InvalidDataException("Missing Y4M frame.");
         int pixels = checked(width * height), bytes = depth == 8 ? 1 : 2;
-        byte[] data = new byte[checked((pixels + pixels / 2) * bytes)];
+        byte[] data = new byte[checked((fullChroma ? pixels * 3 : pixels + pixels / 2) * bytes)];
         for (int offset = 0; offset < data.Length;)
         {
             token.ThrowIfCancellationRequested();
@@ -88,7 +93,7 @@ internal static class TrueHdrPreviewFrames
         string location = Tag(tags, "XCHROMALOC", "");
         bool center = location == "center" || (location.Length == 0 && chroma == "420jpeg");
         bool topLeft = location == "topleft" || location == "top-left";
-        byte[] result = Convert(data, width, height, depth, full, matrix, center, topLeft, hdr, peak, token);
+        byte[] result = Convert(data, width, height, depth, fullChroma, full, matrix, center, topLeft, hdr, peak, token);
         var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb) { Tag = (full ? "Full" : "Limited") + " · " + depth + "-bit" };
         try
         {
@@ -118,7 +123,7 @@ internal static class TrueHdrPreviewFrames
         throw new EndOfStreamException("Incomplete Y4M header.");
     }
 
-    private static byte[] Convert(byte[] data, int width, int height, int depth, bool full, string matrix,
+    private static byte[] Convert(byte[] data, int width, int height, int depth, bool fullChroma, bool full, string matrix,
         bool center, bool topLeft, bool hdr, int peak, CancellationToken token)
     {
         int pixels = width * height, cw = width / 2, ch = height / 2, chroma = cw * ch;
@@ -137,9 +142,9 @@ internal static class TrueHdrPreviewFrames
         float normalizedPeak = Math.Max(peak, ReferenceWhite) / (float)ReferenceWhite;
         float shoulder = 1 / (1 - Knee) - 1 / (normalizedPeak - Knee);
         int plane = width * ch;
-        var expanded = new float[plane * 2];
+        var expanded = fullChroma ? null : new float[plane * 2];
         var parallel = new ParallelOptions { CancellationToken = token };
-        Parallel.For(0, ch, parallel, y =>
+        if (!fullChroma) Parallel.For(0, ch, parallel, y =>
         {
             for (int x = 0; x < width; x++)
             {
@@ -161,9 +166,18 @@ internal static class TrueHdrPreviewFrames
             int row = y * width, row0 = y0 * width, row1 = y1 * width;
             for (int x = 0; x < width; x++)
             {
-                float cb = expanded[row0 + x], cr = expanded[plane + row0 + x];
-                cb += (expanded[row1 + x] - cb) * (float)fraction;
-                cr += (expanded[plane + row1 + x] - cr) * (float)fraction;
+                float cb, cr;
+                if (fullChroma)
+                {
+                    cb = Sample(data, pixels + row + x, bytes) - neutral;
+                    cr = Sample(data, pixels * 2 + row + x, bytes) - neutral;
+                }
+                else
+                {
+                    cb = expanded[row0 + x]; cr = expanded[plane + row0 + x];
+                    cb += (expanded[row1 + x] - cb) * (float)fraction;
+                    cr += (expanded[plane + row1 + x] - cr) * (float)fraction;
+                }
                 float yp = (Sample(data, row + x, bytes) - black) * yf;
                 float r = yp + redCr * cr, g = yp - greenCb * cb - greenCr * cr, b = yp + blueCb * cb;
                 if (hdr)
