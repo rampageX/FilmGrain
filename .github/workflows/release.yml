@@ -621,6 +621,9 @@ jobs:
           } elseif ($version -eq '5.6.1') {
             $ref = 'heads/test/monitor-telemetry'
             $expected = 'b0eb3d8be4d0e12d7ba9f40cf2ad2b40eff1635b'
+          } elseif ($version -eq '5.6.2') {
+            $ref = 'heads/test/svt-advanced-page'
+            $expected = '3a4ca7376005e13f001c4479f281a968866f0676'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

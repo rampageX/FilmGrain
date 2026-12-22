@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.6.1
+v5.6.2
 Supersedes:
-v5.6.0
+v5.6.1
 
 GitHub Release asset:
-FilmGrain_Studio_v5.6.1_Stable.zip
+FilmGrain_Studio_v5.6.2_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.6.1_Source.zip
+FilmGrain_Studio_v5.6.2_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -106,3 +106,5 @@ v5.5.7 accepted SVT Tritium and RIFE monitor candidate 0BAAEBD0: 0baaebd0c8651dc
 v5.6.0 accepted Video Enhancement candidate D6EB6D3B: d6eb6d3b4e2c1edd111e804b7def6410dc8489f4; Windows CI 50960828036 PASS; artifact 17506785783 archive SHA256 ec34a1dd16906b1453ff25088046103740c8af65ba784dfb1522cf56d4bc9a63. RTX 4080 / NVEncC 9.44 representative enhancement, preview, and AI 2x + VSR4 + TrueHDR HEVC/AV1 output validation passed. User accepted the final monitor/UI candidate and authorized release on 2026-12-22. Independent SDR enhancement module only; not every filter/format/hardware permutation was tested.
 
 v5.6.1 accepted monitor telemetry candidate B0EB3D8B: b0eb3d8be4d0e12d7ba9f40cf2ad2b40eff1635b; Windows CI 50983155549 PASS; artifact 17515501694 archive SHA256 9be2940ff885a6dd2b98cc8a1a354a975b65aa286efdd065cefc210fafa59c8e. Both EXE hashes checked against the artifact manifest. User confirmed abnormal multi-gigabit statistics no longer appear and authorized release on 2026-12-22. Both entries passed 17 telemetry checks and existing RIFE/SVT, enhancement and UI audits. No production encoding arguments, filter graphs, GPU routes or dependencies changed.
+
+v5.6.2 accepted SVT advanced layout candidate 3A4CA737: 3a4ca7376005e13f001c4479f281a968866f0676; Windows CI 51020515808 PASS; artifact 17530796768 archive SHA256 5a0615d4c3870256880a34a8458457f517a0818d9bf58b3f050ede06b40e44b4. Classic EXE SHA256 4ffc60eb0ac02955f40d4efcac72acbddc7dd9e5609904c614400fe599887c26; Compact EXE SHA256 6ebfa9c554d608b75bb8a468f13aa6e4eacc0d552dd57cfaa0ad28e67ecfe88. User accepted UI and authorized release on 2026-12-22. Both entries passed 31 advanced and 11 SVT quick native dropdown width checks, page layout and default isolation. Encoding core and dependencies unchanged.
