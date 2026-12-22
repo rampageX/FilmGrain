@@ -816,7 +816,7 @@ internal static class UIStartupSmoke {
   var update=type.GetMethod("UpdateHdrRouteStatus",flags);
   var shortcut=(Button)type.GetField("btnHdrShortcut",flags).GetValue(main);
   update.Invoke(main,new[]{source});
-  if(!shortcut.Visible||!shortcut.Text.Contains("TrueHDR"))throw new Exception("SDR TrueHDR shortcut missing");
+  if(!shortcut.Visible||!(shortcut.Text.Contains("Enhancement")||shortcut.Text.Contains("视频增强")))throw new Exception("SDR video enhancement shortcut missing");
   var reason=(string)type.GetMethod("TrueHdrUnavailableReason",flags).Invoke(main,null);
   var tip=(ToolTip)type.GetField("lutToolTip",flags).GetValue(main);
   if(shortcut.Enabled!=(reason.Length==0))throw new Exception("The SDR shortcut did not follow NVEncC readiness");
@@ -833,7 +833,11 @@ internal static class UIStartupSmoke {
      if(window==main||!window.Text.Contains("TrueHDR"))continue;
      appeared=window.Visible&&window.Opacity==1&&window.Controls.Find("TRUEHDR_contrast",true).Length==1
       &&window.Controls.Find("TRUEHDR_START",true).Length==1
-      &&window.Controls.Find("TRUEHDR_PREVIEW",true).Length==1;
+      &&window.Controls.Find("TRUEHDR_PREVIEW",true).Length==1
+      &&window.Controls.Find("ENHANCE_SIZE",true).Length==1
+      &&window.Controls.Find("ENHANCE_MODE",true).Length==1
+      &&window.Controls.Find("ENHANCE_HDR",true).Length==1
+      &&window.Controls.Find("ENHANCE_TRIAL",true).Length==1;
      timer.Stop();
      window.DialogResult=DialogResult.Cancel;
      return;

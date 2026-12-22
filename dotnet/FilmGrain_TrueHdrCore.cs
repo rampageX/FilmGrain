@@ -15,6 +15,15 @@ namespace FilmGrainStudioPreview
         internal static readonly int[] Minimums = { 0, 0, 10, 400 };
         internal static readonly int[] Maximums = { 200, 200, 100, 2000 };
         public int[] Picture { get; set; }
+        // Legacy --truehdr JSON remains HDR-only when these fields are omitted.
+        public bool ConvertHdr { get; set; }
+        public string EnhanceMode { get; set; }
+        public int TargetHeight { get; set; }
+        public int VsrStrength { get; set; }
+        public bool Deband { get; set; }
+        public bool Cas { get; set; }
+        public bool Deblock { get; set; }
+        public int CasStrength { get; set; }
         public string Codec { get; set; }
         public string Preset { get; set; }
         public bool Cq { get; set; }
@@ -45,6 +54,10 @@ namespace FilmGrainStudioPreview
 
         public TrueHdrOptions()
         {
+            ConvertHdr = true;
+            EnhanceMode = "Off";
+            VsrStrength = 100;
+            CasStrength = 25;
             Picture = (int[])Defaults.Clone();
             Codec = "HEVC";
             Preset = "p6";
@@ -52,6 +65,14 @@ namespace FilmGrainStudioPreview
             Target = "12000";
             Advanced = new Dictionary<string, string>();
         }
+    }
+
+    // A single decoded original frame per dialog; sequential worker access only.
+    // No disk cache is retained after a preview request.
+    internal sealed class EnhancementOriginalCache
+    {
+        internal double Position = -1;
+        internal byte[] Y4m;
     }
 
     internal static class TrueHdrCore
@@ -117,6 +138,143 @@ namespace FilmGrainStudioPreview
                 throw new InvalidOperationException("NVEncC does not list --vpp-nvvfx-framegen: " + executable);
         }
 
+        internal static System.Drawing.Size OutputSize(TrueHdrOptions options, MediaProbeInfo source)
+        {
+            if (options.TargetHeight == 0) return new System.Drawing.Size(source.Width, source.Height);
+            if (options.TargetHeight < source.Height || options.TargetHeight % 2 != 0 || options.TargetHeight > 4320)
+                throw new InvalidDataException("Choose the original resolution or a larger even output height.");
+            double width = source.Width * (double)options.TargetHeight / source.Height;
+            if (width > 8192) throw new InvalidDataException("Output width exceeds 8192.");
+            return new System.Drawing.Size(Math.Max(2, (int)Math.Round(width / 2.0) * 2), options.TargetHeight);
+        }
+
+        internal static int VsrQuality(TrueHdrOptions options, MediaProbeInfo source)
+        {
+            var size = OutputSize(options, source);
+            bool native = size.Width == source.Width && size.Height == source.Height;
+            switch (options.EnhanceMode ?? "Off")
+            {
+                case "Off": return -1;
+                case "Auto": return native ? 23 : 4;
+                case "Q4": return 4;
+                case "Q23": return 23;
+                case "Q21": if (!native) return 21; break;
+                case "Q19": if (!native) return 19; break;
+                case "Denoise": if (native) return 8; break;
+                case "Deblur": if (native) return 12; break;
+            }
+            throw new InvalidDataException("Selected AI mode is incompatible with the output size.");
+        }
+
+        internal static bool HasEnhancement(TrueHdrOptions options)
+        {
+            return (options.EnhanceMode ?? "Off") != "Off" || options.TargetHeight != 0 ||
+                options.Deband || options.Cas || options.Deblock;
+        }
+
+        internal static void AppendEnhancement(List<string> args, TrueHdrOptions options, MediaProbeInfo source)
+        {
+            var size = OutputSize(options, source);
+            int quality = VsrQuality(options, source);
+            if (options.AiInterpolation && HasEnhancement(options))
+                throw new InvalidDataException("AI interpolation cannot be combined with the new enhancement filters in this version.");
+            if (options.VsrStrength < 1 || options.VsrStrength > 100 || options.CasStrength < 1 || options.CasStrength > 100)
+                throw new InvalidDataException("Enhancement strength out of range.");
+            if (quality >= 0 || size.Width != source.Width || size.Height != source.Height)
+            {
+                args.AddRange(new[] { "--output-res", Number(size.Width) + "x" + Number(size.Height),
+                    "--vpp-resize", quality < 0 ? "algo=lanczos3" : "algo=ngx-vsr,vsr-quality=" + Number(quality) +
+                        ",vsr-strength=" + (options.VsrStrength / 100.0).ToString("0.00", CultureInfo.InvariantCulture) });
+            }
+            if (options.Deblock) args.AddRange(new[] { "--vpp-deblock", "qp=24,alpha=0,beta=0,chroma=false" });
+            if (options.Cas) args.AddRange(new[] { "--vpp-cas", "sharpness=" + (options.CasStrength / 100.0).ToString("0.00", CultureInfo.InvariantCulture) });
+            if (options.Deband) args.AddRange(new[] { "--vpp-libplacebo-deband", "iterations=1,threshold=4,radius=16,grain_y=0,grain_c=0" });
+        }
+
+        private static string SdrTag(string value)
+        {
+            return string.IsNullOrWhiteSpace(value) || value == "unknown" || value == "unspecified" ? "bt709" : value;
+        }
+
+        private static void AppendColor(List<string> args, TrueHdrOptions options, MediaProbeInfo source, bool metadata)
+        {
+            if (options.ConvertHdr)
+            {
+                args.AddRange(new[] { "--vpp-ngx-truehdr", PictureArgument(options.Picture), "--colorprim", "bt2020",
+                    "--transfer", "smpte2084", "--colormatrix", "bt2020nc", "--colorrange", "auto" });
+                if (metadata) args.AddRange(new[] { "--master-display",
+                    "G(8500,39850)B(6550,2300)R(35400,14600)WP(15635,16450)L(" + Number(options.Picture[3] * 10000) + ",1)",
+                    "--max-cll", "1000,300" });
+            }
+            else args.AddRange(new[] { "--colorprim", SdrTag(source.ColorPrimaries), "--transfer", SdrTag(source.ColorTransfer),
+                "--colormatrix", SdrTag(source.ColorSpace), "--colorrange", source.ColorRange == "pc" || (source.PixelFormat ?? "").StartsWith("yuvj", StringComparison.Ordinal) ? "full" : "limited" });
+        }
+
+        internal static List<string> EnhancementFrameArguments(string input, string output, TrueHdrOptions options, MediaProbeInfo source)
+        {
+            var args = new List<string> { "--avsw", "--frames", "1", "-i", input, "--codec", "raw",
+                "--output-format", "y4m", "--output-depth", "10", "--output-csp", "yuv420" };
+            AppendEnhancement(args, options, source);
+            AppendColor(args, options, source, false);
+            // One already decoded original frame; no second seek, no AI interpolation in still preview.
+            args.AddRange(new[] { "-o", output });
+            return args;
+        }
+
+        internal static Tuple<System.Drawing.Bitmap, System.Drawing.Bitmap> RenderEnhancementFrame(string nvenc, MediaProbeInfo source,
+            double seconds, TrueHdrOptions options, EnhancementOriginalCache cache, CancellationToken token)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "FGS-Enhance-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string originalPath = Path.Combine(directory, "original.y4m");
+                string filteredPath = Path.Combine(directory, "enhanced.y4m");
+                var original = LiveFrameArguments(source.PathValue, originalPath, seconds, TrueHdrOptions.Defaults, source.IsInterlaced);
+                original.RemoveRange(original.IndexOf("--vpp-ngx-truehdr"), 2);
+                original[original.IndexOf("--colormatrix") + 1] = SdrTag(source.ColorSpace);
+                original[original.IndexOf("--colorprim") + 1] = SdrTag(source.ColorPrimaries);
+                original[original.IndexOf("--transfer") + 1] = SdrTag(source.ColorTransfer);
+                if (cache.Y4m != null && cache.Position == seconds)
+                    File.WriteAllBytes(originalPath, cache.Y4m);
+                else
+                {
+                    RunLiveFrameTool(nvenc, original, token);
+                    token.ThrowIfCancellationRequested();
+                    cache.Y4m = File.ReadAllBytes(originalPath);
+                    cache.Position = seconds;
+                }
+                token.ThrowIfCancellationRequested();
+                var previewOptions = (TrueHdrOptions)options.WithoutClip();
+                previewOptions.AiInterpolation = false;
+                RunLiveFrameTool(nvenc, EnhancementFrameArguments(originalPath, filteredPath, previewOptions, source), token);
+                var originalDisplay = source.InterpolationPlanningView();
+                originalDisplay.ColorSpace = SdrTag(source.ColorSpace);
+                var before = TrueHdrPreviewFrames.Read(originalPath, originalDisplay, false, TrueHdrOptions.Defaults[3], token);
+                try
+                {
+                    var display = source.InterpolationPlanningView();
+                    var size = OutputSize(options, source);
+                    display.Width = size.Width;
+                    display.Height = size.Height;
+                    if (!options.ConvertHdr) display.ColorSpace = SdrTag(source.ColorSpace);
+                    return Tuple.Create(before, TrueHdrPreviewFrames.Read(filteredPath, display, options.ConvertHdr, options.Picture[3], token));
+                }
+                catch { before.Dispose(); throw; }
+            }
+            finally { try { Directory.Delete(directory, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        }
+
+        internal static string EnhancementToken(TrueHdrOptions options, MediaProbeInfo source)
+        {
+            var size = OutputSize(options, source);
+            int quality = VsrQuality(options, source);
+            return (options.ConvertHdr ? "TrueHDR" : "Enhance") + (HasEnhancement(options) ?
+                "_" + Number(size.Width) + "x" + Number(size.Height) + (quality < 0 ? "" : "_VSR" + Number(quality) + "S" + Number(options.VsrStrength)) +
+                (options.Deblock ? "_Deblock" : "") + (options.Cas ? "_CAS" + Number(options.CasStrength) : "") +
+                (options.Deband ? "_Deband" : "") : "");
+        }
+
         internal static string Number(int value) { return value.ToString(CultureInfo.InvariantCulture); }
 
         internal static Dictionary<string, string> RateState(TrueHdrOptions options)
@@ -144,8 +302,12 @@ namespace FilmGrainStudioPreview
         internal static int Bitrate(TrueHdrOptions options, MediaProbeInfo source)
         {
             if (options.Cq) return 0;
-            if (options.Auto) return BitrateRecommendationCore.GetRecommendedBitrate(options.Codec == "AV1" ? 0 : 1,
-                source.Width, source.Height, OutputFps(source, options.AiInterpolation), options.HighMotion);
+            if (options.Auto)
+            {
+                var size = OutputSize(options, source);
+                return BitrateRecommendationCore.GetRecommendedBitrate(options.Codec == "AV1" ? 0 : 1,
+                    size.Width, size.Height, OutputFps(source, options.AiInterpolation), options.HighMotion);
+            }
             int bitrate;
             if (!int.TryParse(options.Target, NumberStyles.None, CultureInfo.InvariantCulture, out bitrate) || bitrate < 100 || bitrate > 500000)
                 throw new InvalidDataException("TrueHDR: target bitrate must be 100–500000 kbps.");
@@ -291,18 +453,15 @@ namespace FilmGrainStudioPreview
             if (!hevc && options.Codec != "AV1") throw new InvalidDataException("TrueHDR requires HEVC or AV1 NVENC.");
             if (Array.IndexOf(new[] { "p1", "p2", "p3", "p4", "p5", "p6", "p7" }, options.Preset) < 0)
                 throw new InvalidDataException("Invalid NVEncC preset.");
-            string picture = PictureArgument(options.Picture);
-            // The avsw reader passes the source VUI to NGX. These color options signal the output.
-            // Preserve the source range through NGX's internal colorspace conversion.
-            // User-approved HDR10 content-light defaults (not measured from the output).
-            var args = new List<string> { "--avsw", "--video-track", "1", "--avsync", "vfr", "--log-opt", "color=off", "-i", input,
+            // Preserve the legacy HDR-only route; use the validated NVDEC path for new progressive enhancement work.
+            var args = new List<string> { HasEnhancement(options) && !source.IsInterlaced && !options.AiInterpolation ? "--avhw" : "--avsw",
+                "--video-track", "1", "--avsync", "vfr", "--log-opt", "color=off", "-i", input,
                 "--codec", hevc ? "hevc" : "av1", "--profile", hevc ? "main10" : "main",
-                "--preset", options.Preset, "--output-depth", "10", "--output-csp", "yuv420",
-                "--vpp-ngx-truehdr", picture, "--colorprim", "bt2020", "--transfer", "smpte2084",
-                "--colormatrix", "bt2020nc", "--colorrange", "auto", "--master-display",
-                "G(8500,39850)B(6550,2300)R(35400,14600)WP(15635,16450)L(" + Number(options.Picture[3] * 10000) + ",1)",
-                "--max-cll", "1000,300", "--vbr", Number(Bitrate(options, source)) };
-            AddDeinterlace(args, source.IsInterlaced);
+                "--preset", options.Preset, "--output-depth", "10", "--output-csp", "yuv420" };
+            if (source.IsInterlaced) args.AddRange(new[] { "--vpp-yadif", "mode=bob" });
+            AppendEnhancement(args, options, source);
+            AppendColor(args, options, source, true);
+            args.AddRange(new[] { "--vbr", Number(Bitrate(options, source)) });
             if (options.AiInterpolation)
             {
                 if (!CanInterpolate(source)) throw new InvalidDataException("This source cannot be used with AI interpolation.");
@@ -403,7 +562,7 @@ namespace FilmGrainStudioPreview
                 { "FG_AUDIO_MODE", config.Get("AUDIO_MODE") }, { "FG_AUDIO_BITRATE", config.Get("AUDIO_BITRATE") }
             };
             string ext = options.Mp4 ? ".mp4" : ".mkv";
-            string output = MediaOutputPath.FromFileName(directory, Path.GetFileNameWithoutExtension(input) + "_TrueHDR_" + options.Codec + "_" +
+            string output = MediaOutputPath.FromFileName(directory, Path.GetFileNameWithoutExtension(input) + "_" + EnhancementToken(options, source) + "_" + options.Codec + "_" +
                 NvencRateControlCore.FileToken(RateState(options), Bitrate(options, source)) + (options.PreviewSeconds > 0 ? "_Preview_" + (options.PreviewStart ?? "").Replace(":", "") +
                     "_" + Number(options.PreviewSeconds) + "s" : "") + ext);
             finalOutput = output;
@@ -417,12 +576,15 @@ namespace FilmGrainStudioPreview
             var stage = new BridgeExecutionStage {
                 ToolPath = exe, WorkingDirectory = Path.GetDirectoryName(exe),
                 DirectArguments = SharedFrucCore.JoinArguments(args), ProgressDurationSeconds = duration,
-                StageCurrent = 1, StageTotal = 1, StageText = (source.IsInterlaced ? "SDR → CUDA YADIF Bob 2× → TrueHDR → " : options.AiInterpolation ? "SDR → NVEncC AI VFG 2× → TrueHDR → " : "SDR → TrueHDR → ") + options.Codec + " HDR10",
+                StageCurrent = 1, StageTotal = 1, StageText = (source.IsInterlaced ? "SDR → CUDA YADIF Bob 2× → " : options.AiInterpolation ? "SDR → NVEncC AI VFG 2× → " : "SDR → ") +
+                    EnhancementToken(options, source) + " → " + options.Codec + (options.ConvertHdr ? " HDR10" : " SDR"),
                 BeforeRunPreparation = delegate {
-                    RequireFilters(exe, options.AiInterpolation);
+                    if (options.ConvertHdr || options.AiInterpolation) RequireFilters(exe, options.AiInterpolation);
+                    // NVEncC initialization validates the actual installed NGX/libplacebo features. No software fallback.
+
                     AudioOutputCore.EstimateMissing(input, probe, source, audio);
                     return (options.AiInterpolation && DownconvertsForAi(source) ? "[TrueHDR] AI VFG: 10-bit SDR → 8-bit SDR before interpolation." + Environment.NewLine : "") +
-                        "[TrueHDR] NGX and codec capability are validated by NVEncC initialization on the selected input.";
+                        "[VideoEnhancement] NVEncC initialization validates the selected filter and codec capabilities.";
                 }
             };
             if (options.AiInterpolation)
@@ -441,7 +603,7 @@ namespace FilmGrainStudioPreview
                 },
                 OutputFiles = new List<string> { staging }, TemporaryFiles = new[] { staging },
                 TrueHdrSourceFps = OutputFps(source, options.AiInterpolation),
-                ProgressDurationSeconds = duration, ExecutionNotice = (wholeSource ? "[Preview] Source shorter than requested clip; encoding the whole source." + Environment.NewLine : "") + "[TrueHDR] Output: " + output
+                ProgressDurationSeconds = duration, ExecutionNotice = (wholeSource ? "[Preview] Source shorter than requested clip; encoding the whole source." + Environment.NewLine : "") + "[VideoEnhancement] Output: " + output
             };
             var original = new FileInfo(input);
             long length = original.Length;
@@ -469,11 +631,14 @@ namespace FilmGrainStudioPreview
                             " fps; expected " + expected.ToString("0.###", CultureInfo.InvariantCulture) + " fps.";
                 }
                 if (actual.IsInterlaced) return "TrueHDR output validation failed: interlaced video.";
+                var size = OutputSize(options, source);
+                bool signal = options.ConvertHdr ? actual.ColorSpace == "bt2020nc" && actual.ColorTransfer == "smpte2084" && actual.ColorPrimaries == "bt2020" :
+                    !actual.IsHdr && actual.ColorSpace == SdrTag(source.ColorSpace) && actual.ColorTransfer == SdrTag(source.ColorTransfer) && actual.ColorPrimaries == SdrTag(source.ColorPrimaries) &&
+                    actual.ColorRange == (source.ColorRange == "pc" || (source.PixelFormat ?? "").StartsWith("yuvj", StringComparison.Ordinal) ? "pc" : "tv");
                 if (actual.VideoCodec != options.Codec.ToLowerInvariant() || actual.PixelFormat != "yuv420p10le" ||
-                    actual.ColorSpace != "bt2020nc" || actual.ColorTransfer != "smpte2084" || actual.ColorPrimaries != "bt2020" ||
-                    actual.Width != source.Width || actual.Height != source.Height ||
+                    !signal || actual.Width != size.Width || actual.Height != size.Height ||
                     AudioOutputCore.Tracks(actual).Count != AudioOutputCore.Tracks(source).Count)
-                    return "TrueHDR output validation failed: video codec, size, HDR10 tags, or audio track count.";
+                    return "Video enhancement output validation failed: video codec, size, color tags, or audio track count.";
                 return null;
             };
             request.PostRunCommit = delegate { File.Move(staging, output); request.OutputFiles[0] = output; };
@@ -484,8 +649,24 @@ namespace FilmGrainStudioPreview
         {
             try
             {
-                if (args.Length != 2 && args.Length != 3) throw new ArgumentException("Usage: --truehdr <input> [options.json]");
-                var options = args.Length == 3 ? new JavaScriptSerializer().Deserialize<TrueHdrOptions>(File.ReadAllText(args[2])) : new TrueHdrOptions();
+                if (args.Length != 2 && args.Length != 3) throw new ArgumentException("Usage: --truehdr|--video-enhance <input> [options.json]");
+                bool enhance = args[0] == "--video-enhance";
+                var options = new TrueHdrOptions();
+                if (enhance) { options.ConvertHdr=false; options.EnhanceMode="Auto"; }
+                if (args.Length == 3)
+                {
+                    var serializer = new JavaScriptSerializer();
+                    string json = File.ReadAllText(args[2]);
+                    options = serializer.Deserialize<TrueHdrOptions>(json);
+                    if (options == null) throw new InvalidDataException("Invalid enhancement options.");
+                    if (enhance)
+                    {
+                        var fields=serializer.Deserialize<Dictionary<string,object>>(json);
+                        var keys=new HashSet<string>(fields.Keys,StringComparer.OrdinalIgnoreCase);
+                        if(!keys.Contains("ConvertHdr"))options.ConvertHdr=false;
+                        if(!keys.Contains("EnhanceMode"))options.EnhanceMode="Auto";
+                    }
+                }
                 var config = new FgsConfig(NativeStartupCore.FindAppRoot(AppDomain.CurrentDomain.BaseDirectory), null);
                 config.Load();
                 var request = Prepare(config, args[1], null, options);

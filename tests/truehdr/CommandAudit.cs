@@ -203,6 +203,52 @@ internal static class CommandAudit
         Field(source, "ColorTransfer", "bt709");
         Field(source, "VideoStreamCount", 2);
         RequireRejected(build, invoke, "NVEncC track selection ambiguity rejected");
+        Field(source, "VideoStreamCount", 1);
+        Field(source, "Width", 1280); Field(source, "Height", 720);
+        Field(source, "PixelFormat", "yuv420p");
+        Field(source, "ColorSpace", "bt709"); Field(source, "ColorPrimaries", "bt709");
+        Field(source, "ColorRange", "tv");
+        Set(options, "ConvertHdr", false);
+        Set(options, "EnhanceMode", "Auto");
+        Set(options, "TargetHeight", 0);
+        Set(options, "VsrStrength", 100);
+        var native = (IList<string>)build.Invoke(null, invoke);
+        Require(Option(native, "--output-res") == "1280x720" && Option(native, "--vpp-resize").Contains("vsr-quality=23") &&
+            native.Contains("--avhw") && !native.Contains("--vpp-ngx-truehdr") && !native.Contains("--master-display") &&
+            !native.Contains("--max-cll") && Option(native, "--transfer") == "bt709", "Native default SDR VSR 23 and no HDR tagging");
+        Set(options, "TargetHeight", 2160);
+        var upscale = (IList<string>)build.Invoke(null, invoke);
+        Require(Option(upscale, "--output-res") == "3840x2160" && Option(upscale, "--vpp-resize").Contains("vsr-quality=4"),
+            "Upscale default VSR 4");
+        Set(options, "Deband", true); Set(options, "Cas", true); Set(options, "Deblock", true); Set(options, "ConvertHdr", true);
+        var stacked = (IList<string>)build.Invoke(null, invoke);
+        Require(stacked.IndexOf("--vpp-resize") < stacked.IndexOf("--vpp-deblock") &&
+            stacked.IndexOf("--vpp-deblock") < stacked.IndexOf("--vpp-cas") &&
+            stacked.IndexOf("--vpp-cas") < stacked.IndexOf("--vpp-libplacebo-deband") &&
+            stacked.IndexOf("--vpp-libplacebo-deband") < stacked.IndexOf("--vpp-ngx-truehdr") &&
+            Option(stacked, "--vpp-libplacebo-deband").Contains("grain_y=0,grain_c=0") && Option(stacked, "--max-cll") == "1000,300",
+            "Enhancement stack and legacy HDR metadata");
+        var previewArgs = core.GetMethod("EnhancementFrameArguments", Flags);
+        var still = (IList<string>)previewArgs.Invoke(null, new object[] { "same-frame.y4m", "enhanced.y4m", options, source });
+        foreach(string filter in new[] {"--vpp-resize","--vpp-deblock","--vpp-cas","--vpp-libplacebo-deband","--vpp-ngx-truehdr"})
+            Require(Option(still, filter) == Option(stacked, filter), "Live preview filter parity: " + filter);
+        Require(!still.Contains("--max-cll") && Option(still,"--frames")=="1", "One decoded frame, no HDR mux metadata in Y4M");
+        Set(options, "EnhanceMode", "Denoise");
+        RequireRejected(build, invoke, "Denoise cannot upscale");
+        Set(options, "TargetHeight", 0);
+        var denoise = (IList<string>)build.Invoke(null, invoke);
+        Require(Option(denoise,"--vpp-resize").Contains("vsr-quality=8"), "Native denoise + HDR");
+        Set(options, "EnhanceMode", "Deblur");
+        var deblur = (IList<string>)build.Invoke(null, invoke);
+        Require(Option(deblur,"--vpp-resize").Contains("vsr-quality=12"), "Native deblur + HDR");
+        Set(options, "EnhanceMode", "Q21");
+        RequireRejected(build, invoke, "Streaming Medium requires resize");
+        Set(options, "EnhanceMode", "Off"); Set(options, "TargetHeight", 2160); Set(options, "ConvertHdr", false);
+        var lanczos = (IList<string>)build.Invoke(null, invoke);
+        Require(Option(lanczos, "--vpp-resize") == "algo=lanczos3", "Non-AI explicit resize");
+        Set(options, "AiInterpolation", true);
+        RequireRejected(build, invoke, "No unvalidated VFG + enhancement combination");
+        Console.WriteLine("PASS Video enhancement defaults, mode exclusivity, SDR/HDR tags, output size and preview filter parity");
         Console.WriteLine("PASS TrueHDR command, input/output state, codec, rate, bounds and effect isolation");
         return 0;
     }

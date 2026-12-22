@@ -132,7 +132,7 @@ namespace FilmGrainStudioPreview
         [STAThread]
         private static void Main(string[] args)
         {
-            if (args.Length > 0 && args[0] == "--truehdr")
+            if (args.Length > 0 && (args[0] == "--truehdr" || args[0] == "--video-enhance"))
             { Environment.ExitCode = TrueHdrCore.RunCli(args); return; }
             if(args.Length>0&&args[0]=="--av1-hdr-ivf-stream")
             { Environment.ExitCode=NvencHdr10StreamCore.Run(args);return; }
@@ -5174,9 +5174,9 @@ namespace FilmGrainStudioPreview
             if (btnHdrShortcut != null)
             {
                 btnHdrShortcut.Visible = single && (info != null && info.IsHdr || trueHdr);
-                btnHdrShortcut.Text = trueHdr ? "SDR → TrueHDR" : "...";
+                btnHdrShortcut.Text = trueHdr ? UiText("视频增强", "Enhancement") : "...";
                 ((TableLayoutPanel)btnHdrShortcut.Parent.Parent).ColumnStyles[1].Width = trueHdr ? 116 : 28;
-                btnHdrShortcut.AccessibleName = trueHdr ? "SDR → TrueHDR" : UiText("打开高级设置：", "Open advanced settings: ") + "HDR";
+                btnHdrShortcut.AccessibleName = trueHdr ? UiText("视频增强", "Video enhancement") : UiText("打开高级设置：", "Open advanced settings: ") + "HDR";
                 UpdateTrueHdrShortcutAvailability(trueHdr);
             }
             if(info!=null&&info.IsHdr&&NewCpuSelected()&&(listFiles==null||listFiles.SelectedItems.Count<=1)) {
@@ -6846,7 +6846,7 @@ namespace FilmGrainStudioPreview {
 
         private void UpdateNvencStatus()
         {
-            if(btnHdrShortcut!=null)UpdateTrueHdrShortcutAvailability(btnHdrShortcut.Text=="SDR → TrueHDR");
+            if(btnHdrShortcut!=null)UpdateTrueHdrShortcutAvailability(btnHdrShortcut.Text==UiText("视频增强", "Enhancement"));
             if(nvencStatusItems==null)return;
             var report=NvencInterpolationCore.Cached(appRoot,config.Get("NVENC_DIR"));
             string[] reasons=NvencToolFeatureReasons(report);

@@ -227,13 +227,80 @@ namespace FilmGrainStudioPreview
     {
         private Bitmap left,right;
         private readonly string final;
+        // Only enabled by the video enhancement dialog; existing preview consumers are unchanged.
+        internal bool LinkedZoom;
+        internal event EventHandler ZoomChanged;
+        private double linkedScale=1, centerX=.5, centerY=.5;
+        private double dragCenterX, dragCenterY;
+        private bool linkedSplitDrag;
+        private Rectangle linkedDragPane;
+        internal bool LinkedZoomed { get { return linkedScale > 1.0001; } }
+        private Rectangle LinkedPane(Point point)
+        {
+            if (!SideBySide || SingleOutput) return ClientRectangle;
+            int mid=Width/2;
+            return point.X<mid ? new Rectangle(0,0,Math.Max(1,mid-2),Height) :
+                new Rectangle(mid+2,0,Math.Max(1,Width-mid-2),Height);
+        }
+        private double LinkedFit(Rectangle pane)
+        {
+            return right == null ? 1 : Math.Min(pane.Width / (right.Width * SampleAspect), pane.Height / (double)right.Height);
+        }
+        private Rectangle LinkedBounds(Rectangle pane)
+        {
+            double scale=LinkedFit(pane)*linkedScale;
+            int w=Math.Max(1,(int)Math.Round(right.Width*SampleAspect*scale));
+            int h=Math.Max(1,(int)Math.Round(right.Height*scale));
+            return new Rectangle((int)Math.Round(pane.X+pane.Width*.5-centerX*w),
+                (int)Math.Round(pane.Y+pane.Height*.5-centerY*h),w,h);
+        }
+        private void ClampLinked(Rectangle pane)
+        {
+            var bounds=LinkedBounds(pane);
+            double x=Math.Min(.5,pane.Width/(2.0*bounds.Width));
+            double y=Math.Min(.5,pane.Height/(2.0*bounds.Height));
+            centerX=Math.Max(x,Math.Min(1-x,centerX));
+            centerY=Math.Max(y,Math.Min(1-y,centerY));
+        }
+        private void NotifyLinked()
+        {
+            Invalidate();
+            if(ZoomChanged!=null)ZoomChanged(this,EventArgs.Empty);
+        }
+        internal void ToggleLinkedZoom()
+        {
+            if (!HasPair) return;
+            var pane=LinkedPane(Point.Empty);
+            linkedScale=LinkedZoomed?1:Math.Min(16,Math.Max(1,1/LinkedFit(pane)));
+            centerX=centerY=.5;
+            NotifyLinked();
+        }
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            if(LinkedZoom && CanFocus)Focus();
+        }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if (!LinkedZoom || !HasPair) return;
+            var pane=LinkedPane(e.Location);
+            var old=LinkedBounds(pane);
+            double u=(e.X-old.X)/(double)old.Width,v=(e.Y-old.Y)/(double)old.Height;
+            linkedScale=Math.Max(1,Math.Min(16,linkedScale*Math.Pow(1.25,e.Delta/120.0)));
+            var next=LinkedBounds(pane);
+            centerX=u-(e.X-pane.X-pane.Width*.5)/next.Width;
+            centerY=v-(e.Y-pane.Y-pane.Height*.5)/next.Height;
+            ClampLinked(pane);
+            NotifyLinked();
+        }
         internal string OriginalCaption { get; set; }
         private float divider=0.5f;
         private Rectangle viewport;
         private Point pan, dragStart, panStart;
         private bool panning;
         private bool CanPan { get { return SingleOutput && ActualSize && right != null && (right.Width > ClientSize.Width || right.Height > ClientSize.Height); } }
-        internal void ResetPan() { pan = Point.Empty; panning = false; Cursor = Cursors.Default; }
+        internal void ResetPan() { pan = Point.Empty; panning = false; centerX=centerY=.5; Cursor = Cursors.Default; }
         internal bool SideBySide;
         internal bool SingleOutput;
         internal bool ActualSize;
@@ -260,6 +327,22 @@ namespace FilmGrainStudioPreview
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (LinkedZoom && HasPair && e.Button==MouseButtons.Left)
+            {
+                Focus();
+                linkedDragPane=LinkedPane(e.Location);
+                int split=viewport.Left+(int)(viewport.Width*divider);
+                linkedSplitDrag=!SideBySide && !SingleOutput && viewport.Contains(e.Location) &&
+                    (!LinkedZoomed || Math.Abs(e.X-split)<14);
+                if(linkedSplitDrag)SetSplit((e.X-viewport.X)/(float)Math.Max(1,viewport.Width));
+                else if(LinkedZoomed)
+                {
+                    dragStart=e.Location;dragCenterX=centerX;dragCenterY=centerY;
+                    panning=true;Cursor=Cursors.SizeAll;
+                }
+                Capture=linkedSplitDrag||panning;
+                return;
+            }
             if (e.Button == MouseButtons.Left && CanPan && viewport.Contains(e.Location))
             {
                 dragStart = e.Location;
@@ -274,6 +357,22 @@ namespace FilmGrainStudioPreview
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (LinkedZoom && HasPair)
+            {
+                if (Capture && e.Button==MouseButtons.Left)
+                {
+                    if(linkedSplitDrag && viewport.Width>0)SetSplit((e.X-viewport.X)/(float)viewport.Width);
+                    else if(panning)
+                    {
+                        var bounds=LinkedBounds(linkedDragPane);
+                        centerX=dragCenterX-(e.X-dragStart.X)/(double)bounds.Width;
+                        centerY=dragCenterY-(e.Y-dragStart.Y)/(double)bounds.Height;
+                        ClampLinked(linkedDragPane);Invalidate();
+                    }
+                }
+                Cursor=panning||LinkedZoomed?Cursors.SizeAll:!SideBySide&&!SingleOutput?Cursors.VSplit:Cursors.Default;
+                return;
+            }
             if (CanPan)
             {
                 if (Capture && panning && e.Button == MouseButtons.Left)
@@ -287,12 +386,12 @@ namespace FilmGrainStudioPreview
             Cursor=!SideBySide && !SingleOutput && viewport.Contains(e.Location)?Cursors.VSplit:Cursors.Default;
             if(Capture && e.Button==MouseButtons.Left && viewport.Width>0)SetSplit((e.X-viewport.X)/(float)viewport.Width);
         }
-        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);panning=false;Capture=false;}
+        protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);panning=false;linkedSplitDrag=false;Capture=false;}
 
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
-            if (!Capture) panning = false;
+            if (!Capture) { panning = false; linkedSplitDrag=false; }
         }
 
         private Point ClampPan(Point value)
@@ -310,6 +409,13 @@ namespace FilmGrainStudioPreview
             g.InterpolationMode=InterpolationMode.HighQualityBilinear;
             var area=ClientRectangle;
             viewport = Rectangle.Empty;
+            if(LinkedZoom && HasPair)
+            {
+                PaintLinked(g,area);
+                if(!SingleOutput)DrawLabel(g,OriginalCaption+" · "+left.Width+"×"+left.Height,false);
+                DrawLabel(g,final+" · "+right.Width+"×"+right.Height,true);
+                return;
+            }
             if(left!=null && right!=null)
             {
                 if (SingleOutput)
@@ -353,6 +459,44 @@ namespace FilmGrainStudioPreview
             DrawLabel(g,final,true);
         }
 
+        private void PaintLinked(Graphics g,Rectangle area)
+        {
+            ClampLinked(LinkedPane(Point.Empty));
+            if(SingleOutput)
+            {
+                var bounds=LinkedBounds(area);
+                viewport=Rectangle.Intersect(area,bounds);
+                DrawLinkedFrame(g,right,bounds,area);
+            }
+            else if(SideBySide)
+            {
+                var a=LinkedPane(Point.Empty);
+                var b=LinkedPane(new Point(Math.Max(0,area.Width-1),0));
+                DrawLinkedFrame(g,left,LinkedBounds(a),a);
+                DrawLinkedFrame(g,right,LinkedBounds(b),b);
+                viewport=Rectangle.Empty;
+            }
+            else
+            {
+                var bounds=LinkedBounds(area);
+                viewport=Rectangle.Intersect(bounds,area);
+                DrawLinkedFrame(g,left,bounds,area);
+                int x=viewport.Left+(int)(viewport.Width*divider);
+                DrawLinkedFrame(g,right,bounds,new Rectangle(x,viewport.Top,Math.Max(0,viewport.Right-x),viewport.Height));
+                g.DrawLine(Pens.White,x,viewport.Top,x,viewport.Bottom);
+            }
+        }
+
+        private static void DrawLinkedFrame(Graphics g, Bitmap image, Rectangle bounds, Rectangle pane)
+        {
+            var visible=Rectangle.Intersect(bounds,pane);
+            if(visible.Width<=0||visible.Height<=0)return;
+            // Map just the visible normalized region; do not scale a huge off-screen bitmap.
+            float sx=image.Width/(float)bounds.Width,sy=image.Height/(float)bounds.Height;
+            var source=new RectangleF((visible.X-bounds.X)*sx,(visible.Y-bounds.Y)*sy,visible.Width*sx,visible.Height*sy);
+            g.DrawImage(image,visible,source,GraphicsUnit.Pixel);
+        }
+
         private void DrawLabel(Graphics g,string text,bool rightSide)
         {
             var size=TextRenderer.MeasureText(text,Font);
@@ -374,6 +518,7 @@ namespace FilmGrainStudioPreview
             get
             {
                 if (right == null) return 0;
+                if (LinkedZoom) return (int)Math.Round(100*LinkedFit(LinkedPane(Point.Empty))*linkedScale);
                 if (ActualSize) return 100;
                 int width = SideBySide ? Math.Max(0, Width / 2 - 2) : Width;
                 return (int)Math.Round(100 * Math.Min(width / (right.Width * SampleAspect), Height / (double)right.Height));
