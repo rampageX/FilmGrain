@@ -1,0 +1,52 @@
+name: FGS SVT Advanced Page Windows Candidate
+on:
+  push:
+    branches: [test/svt-advanced-page]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Verify both advanced settings interfaces
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $exe = Join-Path $env:GITHUB_WORKSPACE $name
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_SVT_UI_Audit
+          path: |
+            dotnet/BuildTools/UiAudit/*/UI_Startup_Result.txt
+            dotnet/BuildTools/UiAudit/*/Visual_R4/*_advanced_*.png
+      - name: Package two EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'SvtAdvancedPage'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          $suffix = $env:GITHUB_SHA.Substring(0,8).ToUpperInvariant()
+          foreach ($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')) {
+            $target = Join-Path $dir ($name + '_' + $suffix + '.exe')
+            Copy-Item -LiteralPath ($name + '.exe') -Destination $target
+            ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($target)) | Add-Content -LiteralPath (Join-Path $dir 'SHA256.txt') -Encoding ascii
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_SVT_Advanced_Page_${{ github.sha }}
+          path: ${{ runner.temp }}/SvtAdvancedPage/
+          if-no-files-found: error

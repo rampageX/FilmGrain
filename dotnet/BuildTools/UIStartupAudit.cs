@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -622,18 +622,17 @@ internal static class UIStartupSmoke {
      }
      foreach(TabPage page in tabs.TabPages) {
       tabs.SelectedTab=page;dialog.Refresh();Application.DoEvents();if(captureTag!=null)Capture(dialog,captureTag+"_advanced_"+tabs.SelectedIndex);
-      if(page.Name=="ENCODER_AV1"){
-       if(!page.AutoScroll||page.HorizontalScroll.Visible)throw new Exception("SVT advanced page must scroll vertically only");
-       var bottom=page.Controls.Find("SVT_PARAMETERS_READONLY",true)[0];page.ScrollControlIntoView(bottom.Parent);Application.DoEvents();
-       var visible=page.RectangleToScreen(page.ClientRectangle);
-       if(!visible.Contains(bottom.RectangleToScreen(bottom.ClientRectangle)))throw new Exception("SVT effective parameters remain clipped after scrolling");
-       page.AutoScrollPosition=new Point(0,0);continue;
-      }
       if(page.AutoScroll||page.HorizontalScroll.Visible||page.VerticalScroll.Visible)throw new Exception("Advanced page has scrolling: "+page.Text);
       foreach(Control control in page.Controls)if(!page.ClientRectangle.Contains(control.Bounds))throw new Exception("Advanced control clipped: "+page.Text+" / "+control.Text+" / "+control.Bounds);
      }
-     if(tabs.TabCount!=7||tabs.TabPages[0].Name!="ENCODER_AV1"||tabs.TabPages[1].Name!="ENCODER_HEVC"||tabs.TabPages[2].Name!="ENCODER_H264"||tabs.TabPages[5].Name!="AUDIO_PAGE")throw new Exception("Expected seven advanced settings pages");
-     tabs.SelectedIndex=0;TabPage enc=tabs.TabPages[0];
+     if(tabs.TabCount!=8||tabs.TabPages[0].Name!="ENCODER_AV1"||tabs.TabPages[1].Name!="ENCODER_SVT"||tabs.TabPages[2].Name!="ENCODER_HEVC"||tabs.TabPages[3].Name!="ENCODER_H264"||tabs.TabPages[6].Name!="AUDIO_PAGE")throw new Exception("Expected eight advanced settings pages in encoder order");
+     tabs.SelectedIndex=1;TabPage enc=tabs.TabPages[1];
+     if(tabs.TabPages[0].Controls.Find("CPU_SVT_PRESET",true).Length!=0||enc.Controls.Find("AV1_MULTIPASS",true).Length!=0)throw new Exception("AV1 and SVT settings must be on separate pages");
+     var surface=enc.Controls[0];
+     foreach(Control a in surface.Controls){
+      if(!surface.ClientRectangle.Contains(a.Bounds))throw new Exception("SVT control clipped: "+a.Text);
+      foreach(Control b in surface.Controls)if(!object.ReferenceEquals(a,b)&&a.Bounds.IntersectsWith(b.Bounds))throw new Exception("Overlapping SVT controls: "+a.Text+" / "+b.Text);
+     }
      var svtScheme=(ComboBox)enc.Controls.Find("CPU_SVT_TUNING",true)[0];
      var svtTune=(ComboBox)enc.Controls.Find("CPU_SVT_TUNE",true)[0];
      var svtPreset=(ComboBox)enc.Controls.Find("CPU_SVT_PRESET",true)[0];
@@ -643,7 +642,7 @@ internal static class UIStartupSmoke {
      svtScheme.SelectedIndex=2;commitSelection.Invoke(svtScheme,new object[]{EventArgs.Empty});
      if(svtTune.SelectedIndex!=6||svtPreset.SelectedIndex!=6)throw new Exception("Hunter must select Grain and preset 6");
      var svtParameters=(TextBox)enc.Controls.Find("SVT_PARAMETERS_READONLY",true)[0];
-     if(svtParameters.ScrollBars!=ScrollBars.None||!svtParameters.WordWrap||!svtParameters.ReadOnly||svtParameters.Parent.Right!=svtPreset.Right)throw new Exception("SVT parameters frame must wrap and align with fields");
+     if(svtParameters.ScrollBars!=ScrollBars.None||!svtParameters.WordWrap||!svtParameters.ReadOnly||svtParameters.Parent.Right!=enc.Controls.Find("CPU_SVT_LOW_MEMORY",true)[0].Right||svtParameters.Parent.Left!=svtPreset.Left)throw new Exception("SVT parameters frame must wrap and align with fields");
      if(captureTag=="DARK"&&svtParameters.BorderStyle!=BorderStyle.None)throw new Exception("SVT native white frame must not be present");
      string hunterArgs=svtParameters.Text;
      if(hunterArgs!="hbd-mds=1:film-grain=0:tune=6:enable-daala=2:enable-daala-rd=1:enable-daala-filtering=0:scd=1:min-keyint=-1:auto-tiling=1:low-memory=0")throw new Exception("Hunter parameters differ: "+hunterArgs);
@@ -672,17 +671,17 @@ internal static class UIStartupSmoke {
       if(!aq.AccessibleDescription.Contains("Spatial AQ")||!aq.AccessibleDescription.Contains("8")||!taq.AccessibleDescription.Contains("Temporal AQ"))throw new Exception("AQ scope/default tooltip missing");
       if(aq.Top!=taq.Top||aq.Right>=taq.Left)throw new Exception("SAQ/TAQ must share a row without overlap");
      }
-     TabPage audioPage=tabs.TabPages[5];
+     TabPage audioPage=tabs.TabPages[6];
      Control audio=audioPage.Controls.Find("AUDIO_BITRATE",false)[0],note=audioPage.Controls.Find("AUDIO_INFO",false)[0];
      if(note.Top<audio.Bottom)throw new Exception("Audio note must be below AAC bitrate");
-     for(int page=0;page<3;page++)foreach(Control a in tabs.TabPages[page].Controls)foreach(Control b in tabs.TabPages[page].Controls)if(!object.ReferenceEquals(a,b)&&a.Bounds.IntersectsWith(b.Bounds))throw new Exception("Overlapping encoding controls: "+a.Text+" / "+b.Text);
-     var svp=(ComboBox)tabs.TabPages[3].Controls.Find("SVP_PRESET",true)[0];
+     for(int page=0;page<4;page++)foreach(Control a in tabs.TabPages[page].Controls)foreach(Control b in tabs.TabPages[page].Controls)if(!object.ReferenceEquals(a,b)&&a.Bounds.IntersectsWith(b.Bounds))throw new Exception("Overlapping encoding controls: "+a.Text+" / "+b.Text);
+     var svp=(ComboBox)tabs.TabPages[4].Controls.Find("SVP_PRESET",true)[0];
      if(svp.TabIndex!=0||svp.Items.Count!=2)throw new Exception("Advanced OpenSVPFlow overall preset is missing or out of order");
      svp.SelectedIndex=1;if(!svp.AccessibleDescription.Contains("mode:3"))throw new Exception("Balanced scene description differs");
      svp.SelectedIndex=0;if(!svp.AccessibleDescription.Contains("mode:0"))throw new Exception("Smooth scene description differs");
      CheckPageDefaults(dialog,tabs);
      inspected=true;
-     lines.Add("PASS advanced dialog: SVT page scrolls vertically; other pages fit without clipped controls; independent page defaults");
+     lines.Add("PASS advanced dialog: independent AV1 and SVT pages, all pages fit without scrolling or clipped controls; independent page defaults");
      lines.Add("PASS audio page: note below AAC bitrate; encoding controls do not overlap");
      lines.Add("PASS twelve FGS recommendation controls expose concrete values; AQ capability state and default/scope tooltips checked");
     }catch(Exception ex){failure=ex;}
@@ -720,10 +719,15 @@ internal static class UIStartupSmoke {
   var hevc=(ComboBox)tabs.Controls.Find("HEVC_SPATIAL_AQ",true)[0];var h264=(ComboBox)tabs.Controls.Find("H264_SPATIAL_AQ",true)[0];
   var ht=(CheckBox)tabs.Controls.Find("HEVC_TEMPORAL_AQ",true)[0];var nt=(CheckBox)tabs.Controls.Find("H264_TEMPORAL_AQ",true)[0];
   var reset=(Button)dialog.Controls.Find("PAGE_DEFAULTS",false)[0];
+  var av1=(ComboBox)tabs.Controls.Find("NVENC_SPATIAL_AQ",true)[0];var svt=(ComboBox)tabs.Controls.Find("CPU_SVT_PRESET",true)[0];
+  av1.SelectedIndex=5;svt.SelectedIndex=9;tabs.SelectedIndex=0;reset.PerformClick();
+  if(av1.SelectedIndex!=2||svt.SelectedIndex!=9)throw new Exception("AV1 reset changed SVT settings");
+  av1.SelectedIndex=5;tabs.SelectedIndex=1;reset.PerformClick();
+  if(svt.SelectedIndex!=6||av1.SelectedIndex!=5)throw new Exception("SVT reset changed AV1 settings");
   hevc.SelectedIndex=5;ht.Checked=true;h264.SelectedIndex=1;nt.Checked=true;
-  tabs.SelectedIndex=1;reset.PerformClick();
+  tabs.SelectedIndex=2;reset.PerformClick();
   if(hevc.SelectedIndex!=2||ht.Checked||h264.SelectedIndex!=1||!nt.Checked)throw new Exception("AV1/HEVC reset changed H264 settings");
-  hevc.SelectedIndex=5;ht.Checked=true;tabs.SelectedIndex=2;reset.PerformClick();
+  hevc.SelectedIndex=5;ht.Checked=true;tabs.SelectedIndex=3;reset.PerformClick();
   if(h264.SelectedIndex!=2||nt.Checked||hevc.SelectedIndex!=5||!ht.Checked)throw new Exception("H264/x264 reset changed HEVC settings");
  }
  private static void CheckToolStatusDetails(Form main,Type type,BindingFlags flags,List<string> lines)

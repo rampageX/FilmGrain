@@ -87,9 +87,9 @@ SVT 的 CRF 支持 0.25 步进。整数沿用 FFmpeg 的 CRF 选项，小数由 
 - Daala / RD / Filtering：分别 0–4、0–1、0–3；DEFAULT 不传参。
 - 内部 Film Grain：默认 0，-1 为自动分析，需关闭 FGS 添加颗粒；不更改既有 Film Preset、Grain Table、Workshop。Seed 留空为默认，-1 为内置池，或逗号分隔 1–65535；Multiplier 为 DEFAULT 或 0–2，仅自动分析时传递。
 - SCD、Auto Tiling 为 DEFAULT / 0 / 1；Min Keyint 为 DEFAULT、-1、0 或正整数帧；Low Memory 为 DEFAULT / 0 / 1 / 2。
-- 参数说明与实际编码字符串在高级窗口底部；AV1 高级页支持纵向滚动。VMAF 等可选功能由实际编码预检决定；未编入 mc-denoise，不开放。
+- 参数说明与实际编码字符串在独立的 SVT-AV1 高级页底部；该页双列排列，无需滚动。VMAF 等可选功能由实际编码预检决定；未编入 mc-denoise，不开放。
 
-高级编码按 AV1、HEVC、H264 各占一页，每页包含对应的 NVENC 硬件与 CPU 软件设置（SVT-AV1-Tritium / x265 / x264）。AV1、HEVC 与 H264 NVENC 的 Spatial AQ（默认8，0关闭）和 Temporal AQ（默认关闭）独立保存，只对该编码器支持的能力生效；不影响另一家族或 CPU 编码。音频为全部编码共用设置，单独放在“音频”页。恢复默认只重置当前页，确定后保存；取消不保存。
+高级编码按 AV1、SVT-AV1、HEVC、H264 排列。AV1 页仅包含 NVENC 硬件设置，SVT-AV1 页包含 SVT-AV1-Tritium 软件设置；HEVC 和 H264 各自保留对应的 NVENC 与 CPU 设置（x265 / x264）。AV1、HEVC 与 H264 NVENC 的 Spatial AQ（默认8，0关闭）和 Temporal AQ（默认关闭）独立保存，只对该编码器支持的能力生效；不影响另一家族或 CPU 编码。音频为全部编码共用设置，单独放在“音频”页。恢复默认只重置当前页，确定后保存；取消不保存。
 
 Lookahead 的数值是请求深度，可能受到编码器、B 帧、驱动及 FFmpeg 缓冲配置约束；不能仅凭可选数值判断实际深度，也不将 27 视为 RTX 4080 的固定上限。
 

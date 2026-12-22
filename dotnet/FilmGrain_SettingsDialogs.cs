@@ -900,7 +900,8 @@ namespace FilmGrainStudioPreview
 
         private void ShowAdvancedSettingsDialog()
         {
-            ShowAdvancedSettingsDialog(CurrentEncoderFamilyIndex());
+            int family=CurrentEncoderFamilyIndex();
+            ShowAdvancedSettingsDialog(family==0?(cmbCodec.SelectedIndex==2?1:0):family+1);
         }
 
         // Shared Classic/Compact UI; the accepted worker and original installer remain unchanged.
@@ -1042,6 +1043,7 @@ namespace FilmGrainStudioPreview
 
                 TabControl tabs = new ThemeTabControl {DarkTheme=selectedDarkTheme}; tabs.SuspendLayout(); tabs.Location = new Point(10, 10); tabs.Size = new Size(740, 490);
                 TabPage enc = new AdvancedSettingsPage(selectedDarkTheme,"AV1");
+                TabPage svtPage = new AdvancedSettingsPage(selectedDarkTheme,"SVT-AV1");
                 TabPage hevcPage = new AdvancedSettingsPage(selectedDarkTheme,"HEVC");
                 TabPage h264Page = new AdvancedSettingsPage(selectedDarkTheme,"H264");
                 TabPage audioPage = new AdvancedSettingsPage(selectedDarkTheme,UiText("音频", "Audio"));
@@ -1060,8 +1062,8 @@ namespace FilmGrainStudioPreview
                 };
                 otherPage.Controls.AddRange(new Control[] { otherFaststart, otherAutoPreview });
                 TabPage hdr = new AdvancedSettingsPage(selectedDarkTheme,"HDR");
-                tabs.Name="ADVANCED_TABS";enc.Name="ENCODER_AV1";hevcPage.Name="ENCODER_HEVC";h264Page.Name="ENCODER_H264";audioPage.Name="AUDIO_PAGE";
-                tabs.TabPages.Add(enc); tabs.TabPages.Add(hevcPage); tabs.TabPages.Add(h264Page); tabs.TabPages.Add(interp); tabs.TabPages.Add(hdr);tabs.TabPages.Add(audioPage);tabs.TabPages.Add(otherPage); dlg.Controls.Add(tabs);
+                tabs.Name="ADVANCED_TABS";enc.Name="ENCODER_AV1";svtPage.Name="ENCODER_SVT";hevcPage.Name="ENCODER_HEVC";h264Page.Name="ENCODER_H264";audioPage.Name="AUDIO_PAGE";
+                tabs.TabPages.Add(enc); tabs.TabPages.Add(svtPage); tabs.TabPages.Add(hevcPage); tabs.TabPages.Add(h264Page); tabs.TabPages.Add(interp); tabs.TabPages.Add(hdr);tabs.TabPages.Add(audioPage);tabs.TabPages.Add(otherPage); dlg.Controls.Add(tabs);
                 foreach(TabPage page in tabs.TabPages)page.SuspendLayout();
 
                 var encodingTip=new ThemeToolTip();dlg.Disposed+=delegate{encodingTip.Dispose();};
@@ -1072,9 +1074,14 @@ namespace FilmGrainStudioPreview
                     var hardware=BuildEncoderOptions(families[i],false,encodingTip);
                     var software=BuildEncoderOptions(families[i],true,encodingTip);
                     encoderEditors[families[i]+"_HW"]=hardware;encoderEditors[families[i]+"_CPU"]=software;
-                    hardware.Surface.Location=new Point(0,0);software.Surface.Location=new Point(0,hardware.Surface.Height+4);
-                    encoderPages[i].Controls.Add(hardware.Surface);encoderPages[i].Controls.Add(software.Surface);
-                    if(i==0){hardware.Surface.Width=software.Surface.Width=700;encoderPages[i].AutoScroll=true;encoderPages[i].AutoScrollMinSize=new Size(0,software.Surface.Bottom+8);}
+                    hardware.Surface.Location=new Point(0,0);encoderPages[i].Controls.Add(hardware.Surface);
+                    if(i==0){
+                        LayoutSvtPage(software);
+                        svtPage.Controls.Add(software.Surface);
+                    }else{
+                        software.Surface.Location=new Point(0,hardware.Surface.Height+4);
+                        encoderPages[i].Controls.Add(software.Surface);
+                    }
                 }
                 var audioModes=new[]{"FGS","SMART","COPY","AAC"};var audioRates=new[]{"SOURCE","128","160","192","256","320"};
                 var audioMode=new ThemeComboBox{Name="AUDIO_MODE",DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(190,42),Size=new Size(490,26)};
@@ -1363,8 +1370,10 @@ namespace FilmGrainStudioPreview
                         if(quickScope=="SVP")resetSvp();else if(quickScope=="FRUC")resetFruc();else if(quickScope=="NVENC_AI")resetAi();else if(quickScope=="ECHOFG")resetEcho();else if(quickScope=="HDR")resetHdr();
                         return;
                     }
-                    if(tabs.SelectedTab==enc||tabs.SelectedTab==hevcPage||tabs.SelectedTab==h264Page) {
-                        string family=tabs.SelectedTab==enc?"AV1":tabs.SelectedTab==hevcPage?"HEVC":"H264";
+                    if(tabs.SelectedTab==enc)encoderEditors["AV1_HW"].RestoreDefaults(config);
+                    else if(tabs.SelectedTab==svtPage)encoderEditors["AV1_CPU"].RestoreDefaults(config);
+                    else if(tabs.SelectedTab==hevcPage||tabs.SelectedTab==h264Page) {
+                        string family=tabs.SelectedTab==hevcPage?"HEVC":"H264";
                         encoderEditors[family+"_HW"].RestoreDefaults(config);encoderEditors[family+"_CPU"].RestoreDefaults(config);
                     }
                     else if(tabs.SelectedTab==audioPage){audioMode.SelectedIndex=0;audioRate.SelectedIndex=4;}
@@ -1617,20 +1626,21 @@ namespace FilmGrainStudioPreview
             internal readonly Panel Surface=new Panel {Width=724,Margin=Padding.Empty};
             internal readonly Dictionary<string,string> StoredValues=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             internal readonly Dictionary<string,Control> Fields=new Dictionary<string,Control>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string,Label> FieldLabels=new Dictionary<string,Label>(StringComparer.OrdinalIgnoreCase);
             private readonly Dictionary<string,string[]> tokens=new Dictionary<string,string[]>(StringComparer.OrdinalIgnoreCase);
             internal Action<IDictionary<string,string>> ValidateHardware;
             internal void AddChoice(string key,string text,string[] values,string[] labels,int y,FgsConfig config,ToolTip tips,string help)
             {
                 var label=new ThemeLabel{Text=text,Location=new Point(28,y+4),Size=new Size(155,24)};
                 var combo=new ThemeComboBox{Name=key,DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(190,y),Size=new Size(260,26),DropDownWidth=390};
-                foreach(string item in labels)combo.Items.Add(item);tokens[key]=values;Fields.Add(key,combo);Surface.Controls.Add(label);Surface.Controls.Add(combo);SetValue(key,config.Get(key));
+                foreach(string item in labels)combo.Items.Add(item);tokens[key]=values;Fields.Add(key,combo);FieldLabels.Add(key,label);Surface.Controls.Add(label);Surface.Controls.Add(combo);SetValue(key,config.Get(key));
                 label.AccessibleDescription=combo.AccessibleDescription=help;tips.SetToolTip(label,help);tips.SetToolTip(combo,help);
             }
             internal void AddText(string key,string text,int y,FgsConfig config,ToolTip tips,string help)
             {
                 var label=new ThemeLabel{Text=text,Location=new Point(28,y+4),Size=new Size(155,24)};
                 var field=new ThemeTextBox{Name=key,AutoSize=false,Location=new Point(190,y),Size=new Size(260,26),Text=config.Get(key)};
-                Fields.Add(key,field);Surface.Controls.Add(label);Surface.Controls.Add(field);
+                Fields.Add(key,field);FieldLabels.Add(key,label);Surface.Controls.Add(label);Surface.Controls.Add(field);
                 label.AccessibleDescription=field.AccessibleDescription=help;tips.SetToolTip(label,help);tips.SetToolTip(field,help);
             }
             internal string GetValue(string key)
@@ -1819,6 +1829,29 @@ namespace FilmGrainStudioPreview
             editor.Surface.Height=212;return editor;
         }
 #endif
+        // Reuse the same SVT controls and bindings, but fit all fourteen fields
+        // and the effective parameter preview into the dedicated advanced page.
+        private static void LayoutSvtPage(EncoderOptionsEditor editor)
+        {
+            var keys=new List<string>(editor.Fields.Keys);
+            keys.Sort(delegate(string a,string b){return editor.Fields[a].Top.CompareTo(editor.Fields[b].Top);});
+            editor.Surface.SuspendLayout();
+            try {
+                for(int i=0;i<keys.Count;i++){
+                    int x=i<7?28:370,y=34+(i%7)*44;
+                    var label=editor.FieldLabels[keys[i]];
+                    var field=editor.Fields[keys[i]];
+                    label.SetBounds(x,y,326,18);
+                    field.SetBounds(x,y+18,326,24);
+                }
+                var title=editor.Surface.Controls.Find("SVT_PARAMETERS_TITLE",false)[0];
+                title.SetBounds(28,344,668,23);
+                var frame=editor.Surface.Controls.Find("SVT_PARAMETERS_READONLY",true)[0].Parent;
+                frame.SetBounds(28,368,668,82);
+                editor.Surface.Size=new Size(724,454);
+            } finally {editor.Surface.ResumeLayout(false);}
+        }
+
         private Label EncoderHelp(string text,int top,int height)
         {return new ThemeLabel{Text=text,Location=new Point(28,top),Size=new Size(668,height),ForeColor=ColorMuted,Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right};}
 
