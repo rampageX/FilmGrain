@@ -122,8 +122,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.6.0";
-        internal const string FileReleaseVersion = "5.6.0.0";
+        internal const string ReleaseVersion = "5.6.1";
+        internal const string FileReleaseVersion = "5.6.1.0";
 #if FGS_COMPACT
         internal const string BuildLabel = "Compact";
 #else

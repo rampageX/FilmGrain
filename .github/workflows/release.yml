@@ -346,6 +346,20 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw ('Video enhancement audit failed: ' + $name) }
           }
 
+      - name: Verify packaged monitor telemetry
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $audit = Join-Path $env:RUNNER_TEMP 'MonitorTelemetryAudit.exe'
+          & $csc /nologo /utf8output ('/out:'+$audit) 'tests\monitor_telemetry\MonitorTelemetryAudit.cs'
+          if ($LASTEXITCODE -ne 0) { throw 'Monitor telemetry audit compilation failed' }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & $audit (Join-Path $runtimeAudit $name)
+            if ($LASTEXITCODE -ne 0) { throw ('Monitor telemetry audit failed: ' + $name) }
+          }
+
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
         shell: powershell
@@ -604,6 +618,9 @@ jobs:
           } elseif ($version -eq '5.6.0') {
             $ref = 'heads/test/video-enhancement'
             $expected = 'd6eb6d3b4e2c1edd111e804b7def6410dc8489f4'
+          } elseif ($version -eq '5.6.1') {
+            $ref = 'heads/test/monitor-telemetry'
+            $expected = 'b0eb3d8be4d0e12d7ba9f40cf2ad2b40eff1635b'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
