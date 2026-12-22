@@ -142,6 +142,7 @@ internal static class UIStartupSmoke {
     tabs.SelectedIndex=0;Application.DoEvents();
     CheckAdvanced(form,type,flags,lines,true,true,theme);
    }
+   CheckSvtEncoderQuick(form,type,flags,lines);
    CheckSvpQuick(form,type,flags,lines);
    CheckEchoQuick(form,type,flags,lines);
    CheckRifeQuick(form,type,flags,lines);
@@ -556,6 +557,46 @@ internal static class UIStartupSmoke {
   var save=cfg.GetType().GetMethod("SaveValue",flags);
   save.Invoke(cfg,new object[]{"ECHO_SCENE_THRESHOLD","10"});save.Invoke(cfg,new object[]{"ECHO_SYNTH_SCALE","2"});save.Invoke(cfg,new object[]{"ECHO_GRAIN_AWARE","false"});save.Invoke(cfg,new object[]{"ECHO_BIDIRECTIONAL","false"});
   lines.Add("PASS EchoFG quick settings and independent persistence");
+ }
+ private static void CheckSvtEncoderQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
+  object cfg=type.GetField("config",flags).GetValue(main);
+  var get=cfg.GetType().GetMethod("Get",flags);
+  var save=cfg.GetType().GetMethod("SaveValue",flags);
+  var codec=(ComboBox)type.GetField("cmbCodec",flags).GetValue(main);
+  int oldCodec=codec.SelectedIndex;
+  string oldCpu=(string)get.Invoke(cfg,new object[]{"CPU_CODEC"});
+  Exception failure=null;bool inspected=false;
+  try{
+   codec.SelectedIndex=1;
+   save.Invoke(cfg,new object[]{"CPU_CODEC","SVT"});
+   codec.SelectedIndex=2;
+   using(var timer=new Timer{Interval=150}){
+    timer.Tick+=delegate{
+     Form dialog=null;
+     foreach(Form candidate in Application.OpenForms)if(candidate.Name=="ENCODER_QUICK_DIALOG"){dialog=candidate;break;}
+     if(dialog==null)return;
+     timer.Stop();
+     try{
+      var surface=dialog.Controls.Find("AV1_CPU_OPTIONS",true).Single();
+      var combos=surface.Controls.OfType<ComboBox>().ToArray();
+      if(combos.Length!=11||combos.Single(c=>c.Name=="CPU_SVT_TUNE").Width!=260)throw new Exception("Expected wide SVT quick editor");
+      foreach(var combo in combos){
+       int native=EncoderComboMessage(combo.Handle,0x015f,IntPtr.Zero,IntPtr.Zero).ToInt32();
+       if(combo.DropDownWidth!=combo.Width||native!=combo.Width)throw new Exception("SVT quick dropdown must match field width: "+combo.Name);
+      }
+      inspected=true;
+     }catch(Exception ex){failure=ex;}
+     finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
+    };
+    timer.Start();
+    type.GetMethod("ShowEncoderQuickSettings",flags).Invoke(main,null);
+   }
+   if(failure!=null||!inspected)throw new Exception("SVT quick editor dropdown regression",failure);
+   lines.Add("PASS all 11 SVT quick editor dropdowns: native and managed widths equal their fields, including encoder tune");
+  }finally{
+   save.Invoke(cfg,new object[]{"CPU_CODEC",oldCpu});
+   codec.SelectedIndex=oldCodec;
+  }
  }
  private static void CheckSvpQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   Exception failure=null;bool inspected=false;
