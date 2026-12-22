@@ -1028,7 +1028,7 @@ namespace FilmGrainStudioPreview
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
             box.Controls.Add(layout);
 
             FlowLayoutPanel buttons = new FlowLayoutPanel();
@@ -1245,7 +1245,7 @@ namespace FilmGrainStudioPreview
             shortcut.Dock = DockStyle.None; shortcut.Anchor=AnchorStyles.Left|AnchorStyles.Right;
             shortcut.Margin = new Padding(0,0,3,0);
             var shortcutButton=shortcut;
-            row.Layout+=delegate {
+            if(tabIndex!=2)row.Layout+=delegate {
                 int h=cmbSpeed!=null?cmbSpeed.PreferredHeight:Math.Max(1,row.Font.Height+6);
                 if(shortcutButton.Height!=h)shortcutButton.Height=h;
             };
@@ -6521,7 +6521,8 @@ namespace FilmGrainStudioPreview
         private double bytes = -1, seconds = -1, lastBytes = -1, lastSeconds = -1, current = -1, average = -1, peak;
         private bool running, tracking, copyOnly, dirty = true, videoPackets, rifeTask, rifeDirect, rifeAv1;
         private readonly RifeDirectBitrateSampler rifeBitrate=new RifeDirectBitrateSampler();
-        private double rifeOutputRate,rifeCompletedFrames;
+        private double rifeOutputRate,rifeCompletedFrames, enhancementOutputRate;
+        private bool enhancementTask;
         private readonly RifePhaseTiming rifeTiming=new RifePhaseTiming();
         private BridgeExecutionRequest rifeRequest;
         private double videoOrigin=double.PositiveInfinity,videoEnd=double.NegativeInfinity;
@@ -6573,8 +6574,10 @@ namespace FilmGrainStudioPreview
                         double.TryParse(rate[1],NumberStyles.None,CultureInfo.InvariantCulture,out d)&&n>0&&d>0)rifeOutputRate=n/d;
                 }
                 string codec=Get(s,"FG_MODE","AV1");
+                enhancementTask=request!=null&&codec.StartsWith("TrueHDR ",StringComparison.Ordinal);
+                enhancementOutputRate=enhancementTask?request.TrueHdrSourceFps:0;
                 config=copy ? "AV1 · "+T("不重编码", "Stream copy") : codec;
-                if(!copy && (codec=="AV1" || codec=="HEVC" || codec=="H264"))
+                if(!copy && (codec=="AV1" || codec=="HEVC" || codec=="H264" || enhancementTask))
                     config += Get(s,"FG_NVENC_RATE_CONTROL","VBR")=="CQ" ? " · CQ "+Get(s,"FG_NVENC_CQ","—") : " · VBR "+Get(s,"FG_BITRATE","—")+" kbps";
                 if(!copy && CpuEncoderCore.IsNewCpu(s))config += CpuEncoderCore.IsCrf(s) ? " · CRF "+Get(s,"FG_NVENC_CQ","—") : " · VBR "+Get(s,"FG_BITRATE","—")+" kbps";
                 dirty=true;
@@ -6665,6 +6668,27 @@ namespace FilmGrainStudioPreview
                 if(stageLine.Success) {stage=stageLine.Groups[1].Value+"/"+stageLine.Groups[2].Value+" · "+stageLine.Groups[3].Value;dirty=true;}
                 if(rifeDirect){FeedRifeDirect(line);return;}
                 if(!tracking)return;
+                if(enhancementTask)
+                {
+                    var sample=NvencEnhancementProgress.Parse(line);
+                    if(sample!=null)
+                    {
+                        double elapsed=sample.Position(enhancementOutputRate);
+                        // NVEncC reports cumulative video kbps, not muxed bytes.
+                        // Derive interval/video size estimates from the same consumer timeline.
+                        if(elapsed>0&&elapsed>=seconds&&elapsed<TimeSpan.MaxValue.TotalSeconds)
+                        {
+                            double estimatedBytes=sample.Kbps*1000/8*elapsed;
+                            if(estimatedBytes>=bytes)
+                            {
+                                bytes=estimatedBytes;seconds=elapsed;
+                                position=TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss");
+                                Sample();dirty=true;
+                            }
+                        }
+                    }
+                    return;
+                }
                 if(line.StartsWith("FGS_VIDEO_PACKET ",StringComparison.Ordinal)){if(videoPackets)FeedVideoPacket(line);return;}
                 int eq=line.IndexOf('='); if(eq<=0)return;
                 string key=line.Substring(0,eq).Trim(), value=line.Substring(eq+1).Trim();
@@ -6727,7 +6751,7 @@ namespace FilmGrainStudioPreview
                     line(metrics=="" ? "FPS: —   Speed: —" : metricParts[0],top+2*gap,text);
                     line("ETA: "+(metricParts.Length>1?metricParts[1]:"—")+"   "+T("耗时 ", "Elapsed ")+clock.Elapsed.ToString(@"hh\:mm\:ss"),top+3*gap,muted);
                     line(T("区间 ", "Interval ")+Rate(current)+"   "+T("平均 ", "Average ")+Rate(average),top+4*gap,accent);
-                    line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+(videoPackets?T("视频 ", "Video "):rifeDirect?T("视频流 ", "Video stream "):T("封装 ", "Muxed "))+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
+                    line(T("峰值 ", "Peak ")+Rate(peak>0?peak:-1)+"   "+(enhancementTask?T("视频估算 ", "Video est. "):videoPackets?T("视频 ", "Video "):rifeDirect?T("视频流 ", "Video stream "):T("封装 ", "Muxed "))+(bytes<0?"—":(bytes/1048576).ToString("0.0",CultureInfo.InvariantCulture)+" MiB"),top+5*gap,text);
                     line(rifeTask?T("预热 ", "Warm-up ")+rifeTiming.WarmText(DateTimeOffset.UtcNow)+"   "+T("处理 ", "Processing ")+rifeTiming.ProcessText(DateTimeOffset.UtcNow):T("位置 ", "Position ")+position,top+6*gap,muted);
                     line(queueElapsedText, top + 7 * gap, muted);
                 }
@@ -6748,7 +6772,7 @@ namespace FilmGrainStudioPreview
             using (var curve = new Pen(accent.Color, 1.5f))
             lock (gate)
             {
-                TextRenderer.DrawText(g, videoPackets?T("视频区间码率", "Video bitrate"):rifeDirect?T("视频流区间码率", "Video transport bitrate"):T("封装区间码率", "Muxed bitrate"), Font, Point.Empty, accent.Color, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, enhancementTask?T("视频区间码率（估算）", "Video bitrate (est.)"):videoPackets?T("视频区间码率", "Video bitrate"):rifeDirect?T("视频流区间码率", "Video transport bitrate"):T("封装区间码率", "Muxed bitrate"), Font, Point.Empty, accent.Color, TextFormatFlags.NoPadding);
                 DrawBitratePlot(g, plot, muted, border, curve, px(4), px(3), px(4), titleHeight);
             }
         }

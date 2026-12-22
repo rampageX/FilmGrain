@@ -19,6 +19,22 @@ internal static class CommandAudit
     private static int Main(string[] args)
     {
         var assembly = Assembly.LoadFrom(args[0]);
+        var nvenc = assembly.GetType("FilmGrainStudioPreview.NvencEnhancementProgress", true);
+        var parseNvenc = nvenc.GetMethod("Parse", Flags);
+        object sample = parseNvenc.Invoke(null, new object[]{"5640 frames: 53.63 fps, 77531 kbps, GPU 76%, VE 53%"});
+        Require(sample != null && (double)nvenc.GetField("Kbps", Flags).GetValue(sample) == 77531, "Consumer NVEncC bitrate");
+        object progress = nvenc.GetMethod("Progress", Flags).Invoke(sample, new object[]{238.585,60.0});
+        var pt = progress.GetType();
+        Require((bool)pt.GetProperty("HasProgress").GetValue(progress,null) &&
+            (int)pt.GetProperty("ProgressPermille").GetValue(progress,null)==394 &&
+            (string)pt.GetProperty("EtaText").GetValue(progress,null)=="00:02:41" &&
+            (string)pt.GetProperty("SpeedText").GetValue(progress,null)=="0.89", "Piped consumer progress, ETA and output FPS");
+        Require(parseNvenc.Invoke(null,new object[]{"[pipe producer] [100.0%] 14313 frames: 54.33 fps, 1492992 kbps, remain 0:00:00"})==null, "Reject raw producer progress");
+        sample = parseNvenc.Invoke(null,new object[]{"[50.0%] 300/600 frames: 60.0 fps, 20000 kbps, remain 0:00:05, GPU 50%"});
+        progress = nvenc.GetMethod("Progress", Flags).Invoke(sample,new object[]{10.0,60.0});
+        Require((int)pt.GetProperty("ProgressPermille").GetValue(progress,null)==500 &&
+            (string)pt.GetProperty("EtaText").GetValue(progress,null)=="0:00:05", "Native percentage and ETA retained");
+        Require(parseNvenc.Invoke(null,new object[]{"encoded 14313 frames, 53.57 fps, 74655.30 kbps, 2123.00 MB"})!=null, "Final encoder counters");
         var core = assembly.GetType("FilmGrainStudioPreview.TrueHdrCore", true);
         var options = Activator.CreateInstance(assembly.GetType("FilmGrainStudioPreview.TrueHdrOptions", true));
         var source = Activator.CreateInstance(assembly.GetType("FilmGrainStudioPreview.MediaProbeInfo", true));

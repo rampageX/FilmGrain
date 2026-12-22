@@ -817,6 +817,28 @@ internal static class UIStartupSmoke {
   var shortcut=(Button)type.GetField("btnHdrShortcut",flags).GetValue(main);
   update.Invoke(main,new[]{source});
   if(!shortcut.Visible||!(shortcut.Text.Contains("Enhancement")||shortcut.Text.Contains("视频增强")))throw new Exception("SDR video enhancement shortcut missing");
+  main.PerformLayout(); shortcut.Parent.PerformLayout();
+  if(shortcut.Height<24||shortcut.Top<0||shortcut.Bottom>shortcut.Parent.ClientSize.Height)
+   throw new Exception("Video enhancement shortcut is vertically clipped: "+shortcut.Height);
+  var monitor=(Control)type.GetField("encodingMonitor",flags).GetValue(main);
+  if(monitor!=null)
+  {
+   var mt=monitor.GetType();
+   var request=Activator.CreateInstance(type.Assembly.GetType("FilmGrainStudioPreview.BridgeExecutionRequest",true),true);
+   request.GetType().GetField("TrueHdrSourceFps",flags).SetValue(request,60.0);
+   var env=new Dictionary<string,string>{{"FG_MODE","TrueHDR HEVC"},{"FG_NVENC_RATE_CONTROL","CQ"},{"FG_NVENC_CQ","21"}};
+   mt.GetMethod("StartTask",flags).Invoke(monitor,new object[]{env,false,request});
+   var feed=mt.GetMethod("Feed",flags);
+   feed.Invoke(monitor,new object[]{"[pipe producer] [100.0%] 14313 frames: 54.33 fps, 1492992 kbps, remain 0:00:00"});
+   if((double)mt.GetField("bytes",flags).GetValue(monitor)!=-1)throw new Exception("Raw producer polluted bitrate");
+   feed.Invoke(monitor,new object[]{"60 frames: 53.63 fps, 70000 kbps, GPU 76%, VE 53%"});
+   feed.Invoke(monitor,new object[]{"120 frames: 53.63 fps, 75000 kbps, GPU 76%, VE 53%"});
+   if((double)mt.GetField("average",flags).GetValue(monitor)!=75000||
+      (double)mt.GetField("current",flags).GetValue(monitor)!=80000||
+      (string)mt.GetField("position",flags).GetValue(monitor)!="00:00:02")
+    throw new Exception("Video enhancement bitrate / position not connected");
+   mt.GetMethod("Finish",flags).Invoke(monitor,new object[]{"Audit complete"});
+  }
   var reason=(string)type.GetMethod("TrueHdrUnavailableReason",flags).Invoke(main,null);
   var tip=(ToolTip)type.GetField("lutToolTip",flags).GetValue(main);
   if(shortcut.Enabled!=(reason.Length==0))throw new Exception("The SDR shortcut did not follow NVEncC readiness");

@@ -57,6 +57,53 @@ namespace FilmGrainStudioPreview
         }
     }
 
+    // NVEncC on a pipe has no input frame total, so its consumer omits % and ETA.
+    // Both progress and the monitor use only encoder records, never raw VFG producer records.
+    internal sealed class NvencEnhancementProgress
+    {
+        internal double Frames, Fps, Kbps, Percent;
+        internal string FpsText, Eta;
+        internal bool Finished;
+        internal static NvencEnhancementProgress Parse(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return null;
+            var m = Regex.Match(line, @"^\s*(?:(?<done>encoded)\s+|\[(?<percent>\d+(?:\.\d+)?)%\]\s*)?(?<frames>\d+)(?:/\d+)? frames[:,]\s*(?<fps>\d+(?:\.\d+)?) fps,\s*(?<kbps>\d+(?:\.\d+)?) kbps(?:.*?, remain (?<eta>\d+:\d{2}:\d{2}))?");
+            if (!m.Success) return null;
+            double percent;
+            return new NvencEnhancementProgress {
+                Frames = double.Parse(m.Groups["frames"].Value, CultureInfo.InvariantCulture),
+                Fps = double.Parse(m.Groups["fps"].Value, CultureInfo.InvariantCulture),
+                FpsText = m.Groups["fps"].Value,
+                Kbps = double.Parse(m.Groups["kbps"].Value, CultureInfo.InvariantCulture),
+                Percent = double.TryParse(m.Groups["percent"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out percent) ? percent : -1,
+                Eta = m.Groups["eta"].Value, Finished = m.Groups["done"].Success
+            };
+        }
+        internal double Position(double outputFps)
+        {
+            return outputFps > 0 && !double.IsInfinity(outputFps) ? Frames / outputFps : -1;
+        }
+        internal BridgeProgressEventArgs Progress(double duration, double outputFps)
+        {
+            double position = Position(outputFps);
+            bool hasProgress = Finished || Percent >= 0 || (duration > 0 && position >= 0);
+            double percent = Finished ? 100 : Percent >= 0 ? Percent :
+                hasProgress ? Math.Min(99.9, position / duration * 100) : 0;
+            string eta = Finished ? "00:00:00" : Eta;
+            if (eta.Length == 0 && duration > 0 && position >= 0 && Fps > 0)
+            {
+                double remaining = Math.Max(0, duration - position) * outputFps / Fps;
+                if (remaining < TimeSpan.MaxValue.TotalSeconds)
+                {
+                    var time = TimeSpan.FromSeconds(remaining);
+                    eta = ((long)time.TotalHours).ToString("00", CultureInfo.InvariantCulture) + time.ToString(@"\:mm\:ss");
+                }
+            }
+            return new BridgeProgressEventArgs(hasProgress, (int)Math.Min(1000, Math.Round(percent * 10)),
+                true, FpsText, TrueHdrCore.Speed(FpsText, outputFps), eta, false, 0, 0, "");
+        }
+    }
+
     // Only flag high-cost paths that the selected runtime graph actually executes.
     // A single software film border, a normal hwdownload, or optional software decode
     // alone do not predict a significant FPS regression.
@@ -872,10 +919,14 @@ namespace FilmGrainStudioPreview
             BridgeProgressEventArgs eventArgs = null;
             lock (progressSync)
             {
+                var active = activeRequest;
+                string activeMode;
+                bool enhancement = active != null && active.Environment != null &&
+                    active.Environment.TryGetValue("FG_MODE", out activeMode) && activeMode.StartsWith("TrueHDR ", StringComparison.Ordinal);
                 Match inputMatch = Regex.Match(line, @"Input\s*:\s*""([^""]+)""");
                 if (!inputMatch.Success)
                     inputMatch = Regex.Match(line, @"^\s*\[\d+\]\s*""([^""]+)""\s*$");
-                if (inputMatch.Success)
+                if (inputMatch.Success && !enhancement)
                 {
                     currentDurationSeconds = 0.0;
                     currentDurationLocked = false;
@@ -887,7 +938,7 @@ namespace FilmGrainStudioPreview
                 }
 
                 Match durationMatch = Regex.Match(line, @"Duration\s*:\s*([0-9.]+)\s*sec", RegexOptions.IgnoreCase);
-                if (durationMatch.Success)
+                if (durationMatch.Success && !enhancement)
                 {
                     double durationValue;
                     if (double.TryParse(durationMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out durationValue) && durationValue > 0.0)
@@ -896,7 +947,7 @@ namespace FilmGrainStudioPreview
                         currentDurationLocked = true;
                     }
                 }
-                else if (!currentDurationLocked)
+                else if (!currentDurationLocked && !enhancement)
                 {
                     Match ffmpegDuration = Regex.Match(line, @"Duration:\s*([0-9]{2}):([0-9]{2}):([0-9]{2}(?:\.[0-9]+)?)", RegexOptions.IgnoreCase);
                     if (ffmpegDuration.Success)
@@ -939,19 +990,12 @@ namespace FilmGrainStudioPreview
                     }
                 }
 
-                string mode;
                 var request = activeRequest;
-                if (request != null && request.Environment != null &&
-                    request.Environment.TryGetValue("FG_MODE", out mode) && mode.StartsWith("TrueHDR ", StringComparison.Ordinal))
+                if (enhancement)
                 {
-                    Match nvenc = Regex.Match(line, @"^\s*(?:\[(?<percent>\d+(?:\.\d+)?)%\]\s*)?\d+(?:/\d+)? frames:\s*(?<fps>\d+(?:\.\d+)?) fps(?:.*?, remain (?<eta>\d+:\d{2}:\d{2}))?");
-                    double percent;
-                    if (nvenc.Success)
-                    {
-                        bool hasPercent = double.TryParse(nvenc.Groups["percent"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out percent);
-                        eventArgs = new BridgeProgressEventArgs(hasPercent, (int)(Math.Min(100.0, percent) * 10),
-                            true, nvenc.Groups["fps"].Value, TrueHdrCore.Speed(nvenc.Groups["fps"].Value, request.TrueHdrSourceFps), nvenc.Groups["eta"].Value, false, 0, 0, "");
-                    }
+                    var nvenc = NvencEnhancementProgress.Parse(line);
+                    if (nvenc != null)
+                        eventArgs = nvenc.Progress(currentDurationSeconds, request.TrueHdrSourceFps);
                 }
 
                 // The frozen RIFE Direct worker reports human-readable frame counts,
