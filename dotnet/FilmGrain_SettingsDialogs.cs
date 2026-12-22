@@ -1041,7 +1041,7 @@ namespace FilmGrainStudioPreview
                 dlg.ClientSize = new Size(760, 568);
                 dlg.Font = UiFont(9f, FontStyle.Regular);
 
-                TabControl tabs = new ThemeTabControl {DarkTheme=selectedDarkTheme}; tabs.SuspendLayout(); tabs.Location = new Point(10, 10); tabs.Size = new Size(740, 490);
+                TabControl tabs = new ThemeTabControl {DarkTheme=selectedDarkTheme,Padding=new Point(14,3)}; tabs.SuspendLayout(); tabs.Location = new Point(10, 10); tabs.Size = new Size(740, 490);
                 TabPage enc = new AdvancedSettingsPage(selectedDarkTheme,"AV1");
                 TabPage svtPage = new AdvancedSettingsPage(selectedDarkTheme,"SVT-AV1");
                 TabPage hevcPage = new AdvancedSettingsPage(selectedDarkTheme,"HEVC");

@@ -627,6 +627,12 @@ internal static class UIStartupSmoke {
      }
      if(tabs.TabCount!=8||tabs.TabPages[0].Name!="ENCODER_AV1"||tabs.TabPages[1].Name!="ENCODER_SVT"||tabs.TabPages[2].Name!="ENCODER_HEVC"||tabs.TabPages[3].Name!="ENCODER_H264"||tabs.TabPages[6].Name!="AUDIO_PAGE")throw new Exception("Expected eight advanced settings pages in encoder order");
      tabs.SelectedIndex=1;TabPage enc=tabs.TabPages[1];
+     using(var graphics=tabs.CreateGraphics()){
+      for(int i=0;i<tabs.TabCount;i++){
+       var rect=tabs.GetTabRect(i);
+       if(rect.Width<Math.Ceiling(graphics.MeasureString(tabs.TabPages[i].Text,tabs.Font).Width)+6||rect.Right>tabs.ClientSize.Width)throw new Exception("Advanced tab label clipped: "+tabs.TabPages[i].Text);
+      }
+     }
      if(tabs.TabPages[0].Controls.Find("CPU_SVT_PRESET",true).Length!=0||enc.Controls.Find("AV1_MULTIPASS",true).Length!=0)throw new Exception("AV1 and SVT settings must be on separate pages");
      var surface=enc.Controls[0];
      foreach(Control a in surface.Controls){
