@@ -634,6 +634,21 @@ internal static class UIStartupSmoke {
       }
      }
      if(tabs.TabPages[0].Controls.Find("CPU_SVT_PRESET",true).Length!=0||enc.Controls.Find("AV1_MULTIPASS",true).Length!=0)throw new Exception("AV1 and SVT settings must be on separate pages");
+     // Check both the managed width and the native combo-box popup width
+     // for every encoder choice, including the resized SVT and Spatial AQ fields.
+     int[] encoderComboCounts={5,11,7,8};
+     for(int pageIndex=0;pageIndex<4;pageIndex++){
+      tabs.SelectedIndex=pageIndex;Application.DoEvents();
+      var combos=tabs.TabPages[pageIndex].Controls.Cast<Control>().SelectMany(c=>c.Controls.OfType<ComboBox>()).ToArray();
+      if(combos.Length!=encoderComboCounts[pageIndex])throw new Exception("Unexpected encoder combo count: "+tabs.TabPages[pageIndex].Text);
+      foreach(var combo in combos){
+       int expected=combo.Name=="CPU_SVT_TUNE"?(combo.Width*3+1)/2:combo.Width;
+       int nativeWidth=EncoderComboMessage(combo.Handle,0x015f,IntPtr.Zero,IntPtr.Zero).ToInt32(); // CB_GETDROPPEDWIDTH
+       if(combo.DropDownWidth!=expected||nativeWidth!=expected)throw new Exception("Encoder dropdown width: "+combo.Name+" / expected "+expected+" / managed "+combo.DropDownWidth+" / native "+nativeWidth);
+      }
+     }
+     lines.Add("PASS all 31 encoder dropdowns: native and managed widths match their fields, except SVT tune at 150 percent");
+     tabs.SelectedIndex=1;
      var surface=enc.Controls[0];
      foreach(Control a in surface.Controls){
       if(!surface.ClientRectangle.Contains(a.Bounds))throw new Exception("SVT control clipped: "+a.Text);
@@ -729,6 +744,8 @@ internal static class UIStartupSmoke {
    lines.Add("PASS actual UI state capture: AV1 preserved; HEVC 4/off; H264 15/on");
   } finally {File.WriteAllBytes(configPath,previous);config.GetType().GetMethod("Load",flags).Invoke(config,null);codec.SelectedIndex=oldCodec;grain.Checked=oldGrain;lut.Checked=oldLut;interpolation.Checked=oldInterpolation;}
  }
+ [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+ private static extern IntPtr EncoderComboMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
  private static void CheckPageDefaults(Form dialog,TabControl tabs){
   var hevc=(ComboBox)tabs.Controls.Find("HEVC_SPATIAL_AQ",true)[0];var h264=(ComboBox)tabs.Controls.Find("H264_SPATIAL_AQ",true)[0];
   var ht=(CheckBox)tabs.Controls.Find("HEVC_TEMPORAL_AQ",true)[0];var nt=(CheckBox)tabs.Controls.Find("H264_TEMPORAL_AQ",true)[0];

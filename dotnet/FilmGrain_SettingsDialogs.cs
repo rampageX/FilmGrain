@@ -1632,7 +1632,11 @@ namespace FilmGrainStudioPreview
             internal void AddChoice(string key,string text,string[] values,string[] labels,int y,FgsConfig config,ToolTip tips,string help)
             {
                 var label=new ThemeLabel{Text=text,Location=new Point(28,y+4),Size=new Size(155,24)};
-                var combo=new ThemeComboBox{Name=key,DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(190,y),Size=new Size(260,26),DropDownWidth=390};
+                var combo=new ThemeComboBox{Name=key,DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(190,y),Size=new Size(260,26)};
+                // Match the actual editor width, including later page layout and DPI changes.
+                Action matchPopupWidth=delegate{if(combo.Width>0)combo.DropDownWidth=key=="CPU_SVT_TUNE"?(combo.Width*3+1)/2:combo.Width;};
+                combo.SizeChanged+=delegate{matchPopupWidth();};
+                matchPopupWidth();
                 foreach(string item in labels)combo.Items.Add(item);tokens[key]=values;Fields.Add(key,combo);FieldLabels.Add(key,label);Surface.Controls.Add(label);Surface.Controls.Add(combo);SetValue(key,config.Get(key));
                 label.AccessibleDescription=combo.AccessibleDescription=help;tips.SetToolTip(label,help);tips.SetToolTip(combo,help);
             }
