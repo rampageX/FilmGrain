@@ -342,7 +342,7 @@ namespace FilmGrainStudioPreview
         {
             Label l = new ThemeLabel();
             l.Dock = DockStyle.Fill;
-            l.TextAlign = ContentAlignment.MiddleLeft;
+            l.TextAlign = ContentAlignment.TopLeft;
             l.ForeColor = ColorMuted;
             l.Margin = new Padding(4, 0, 4, 2);
             l.Text = text;
@@ -460,7 +460,7 @@ namespace FilmGrainStudioPreview
                 table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                 table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
                 table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 38));
-                float[] rowHeights = new float[] { 42, 50, 42, 58, 42, 36, 42, 36, 42, 36, 46, 46, 46 };
+                float[] rowHeights = new float[] { 36, 42, 36, 54, 36, 30, 36, 30, 36, 36, 46, 46, 46 };
                 foreach (float h in rowHeights) table.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
                 table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
                 table.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
@@ -559,7 +559,7 @@ namespace FilmGrainStudioPreview
                 dlg.CancelButton = cancel;
 
                 dlg.ClientSize=new Size(850,742);
-                table.RowCount+=2;table.RowStyles.Insert(4,new RowStyle(SizeType.Absolute,42));table.RowStyles.Insert(5,new RowStyle(SizeType.Absolute,36));
+                table.RowCount+=2;table.RowStyles.Insert(4,new RowStyle(SizeType.Absolute,36));table.RowStyles.Insert(5,new RowStyle(SizeType.Absolute,30));
                 var moveRows=new List<Control>();foreach(Control c in table.Controls)moveRows.Add(c);moveRows.Sort(delegate(Control a,Control b){return table.GetRow(b).CompareTo(table.GetRow(a));});
                 foreach(Control c in moveRows) {int row=table.GetRow(c);if(row>=4)table.SetRow(c,row+2);}
                 TextBox txtNvenc=ConfigTextBox(config.Get("NVENC_DIR"));
