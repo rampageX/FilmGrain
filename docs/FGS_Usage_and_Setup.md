@@ -345,7 +345,7 @@ ffmpeg -hide_banner -h decoder=libdav1d
 不要把外部 FFmpeg 目录中的 DLL 覆盖到 grav1synth 目录，两者的运行时依赖应保持独立。
 
 ## 特殊版 FFmpeg 能力检测
-主 FFmpeg 配置下显示 `fruc_vulkan` 能力，FRUC 状态栏检测及实际编码统一使用主 FFmpeg；特殊版 FFmpeg 刷新显示 SVT-AV1-Tritium、Host Copy 微型设备初始化、rife_gpu 与 fgs_hdr_static 滤镜存在性。overlay_vulkan 时间戳修复需要实际时序验证，不把滤镜存在当作修复证据。SVT 特殊版 检测采用 64×64 单帧 10-bit、hbd-mds=1 / tune=6 微型编码，结果随工具签名缓存；不修改编码配置。单击状态栏 FFmpeg 可查看实际生效的稳定版和特殊版路径、版本，以及显卡和驱动。单击 NVEncC 可查看 FRUC、AI、TrueHDR 能力及工具详情。双击任一标签可定向刷新对应信息。
+主 FFmpeg 配置下显示 `fruc_vulkan` 能力，FRUC 状态栏检测及实际编码统一使用主 FFmpeg；特殊版 FFmpeg 刷新显示实际识别的 SVT-AV1-Tritium 或 SVT-AV1-HDR、自动颗粒状态、Host Copy 微型设备初始化、rife_gpu 与 fgs_hdr_static 滤镜存在性。overlay_vulkan 时间戳修复需要实际时序验证，不把滤镜存在当作修复证据。SVT 特殊版 检测采用 64×64 单帧 10-bit、hbd-mds=1 / tune=6 微型编码，结果随工具签名缓存；识别为 Tritium 后另以 film-grain=-1 进行自动颗粒微型编码检测，不修改编码配置。单击状态栏 FFmpeg 可查看实际生效的稳定版和特殊版路径、版本，以及显卡和驱动。单击 NVEncC 可查看 FRUC、AI、TrueHDR 能力及工具详情。双击任一标签可定向刷新对应信息。
 
 ## 当前默认设置
 

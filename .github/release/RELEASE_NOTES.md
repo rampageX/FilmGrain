@@ -1,5 +1,5 @@
-# Film Grain Studio v5.6.2
+# Film Grain Studio v5.6.3
 
-- AV1 NVENC 与 SVT-AV1-Tritium 高级设置分为独立页面，SVT-AV1 紧跟 AV1；沿用 OpenSVPFlow 的控件尺寸与行距，左侧 14 项参数，右侧实际编码参数，无需滚动。两页分别恢复默认值。
-- AV1 / SVT-AV1 / HEVC / H264 下拉框展开宽度跟随控件；仅独立 SVT-AV1 高级页的编码器微调为 150%，快捷小窗全部同宽。
-- 用户确认 3A4CA737 界面验收并授权发布；Windows CI 51020515808 双入口通过 31 项高级页及 11 项 SVT 快捷小窗原生下拉宽度检查和其它 UI 回归。编码核心、参数、滤镜及外部依赖不变。
+- 修复特殊版 FFmpeg 配置页将旧版 SVT-AV1-HDR 误显示为 Tritium；分别显示实际编码器与自动 Film Grain 检测结果。
+- SVT / x265 输出文件名不再附带 HIGH10；x264 启用 10-bit 时使用 H10 后缀。
+- 调整路径配置窗口的条目与检测信息间距，避免底部说明被遮挡。
