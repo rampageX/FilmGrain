@@ -1,7 +1,7 @@
 name: FGS SVT Tritium Windows Candidate
 on:
   push:
-    branches: [test/svt-tritium]
+    branches: [test/svt-tritium, test/svt-detection-fix]
   workflow_dispatch:
 permissions:
   contents: read

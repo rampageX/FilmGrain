@@ -50,6 +50,8 @@ namespace FilmGrainStudioPreview
         internal HardwareCapabilitySnapshot Clone() { return (HardwareCapabilitySnapshot)MemberwiseClone(); }
         public bool SvtHdrReady { get; set; }
         public bool SvtHdrAvailable { get; set; }
+        public string SvtHdrFlavor { get; set; }
+        public bool SvtAutoGrainAvailable { get; set; }
         public string SvtHdrReason { get; set; }
         public string SvtHdrStamp { get; set; }
         public bool FrucReady { get; set; }
@@ -179,7 +181,7 @@ namespace FilmGrainStudioPreview
             return b.ToString();
         }
         internal static string FrucKey(HardwareCapabilityRequest r)
-        { return ToolBundleStamp(r.FrucFfmpegPath) + "|" + r.FrucPerf + "|" + r.FrucGrid + "|vulkan-selected-gpu-v1|grid-policy-largest-v1|svt-hdr-probe-v2|" + ToolBundleStamp(r.SpecialFfmpegPath); }
+        { return ToolBundleStamp(r.FrucFfmpegPath) + "|" + r.FrucPerf + "|" + r.FrucGrid + "|vulkan-selected-gpu-v1|grid-policy-largest-v1|svt-hdr-probe-v3|" + ToolBundleStamp(r.SpecialFfmpegPath); }
         internal static string RequestKey(HardwareCapabilityRequest r) { return NativeKey(r) + "|FRUC|" + FrucKey(r); }
         private static HardwareCapabilitySnapshot Copy(HardwareCapabilitySnapshot s)
         { return s.Clone(); }
@@ -205,6 +207,7 @@ namespace FilmGrainStudioPreview
                     break;
                 case CapabilityRefresh.SvtHdr:
                     target.SvtHdrReady=source.SvtHdrReady; target.SvtHdrAvailable=source.SvtHdrAvailable;
+                    target.SvtHdrFlavor=source.SvtHdrFlavor; target.SvtAutoGrainAvailable=source.SvtAutoGrainAvailable;
                     target.SvtHdrReason=source.SvtHdrReason; target.SvtHdrStamp=source.SvtHdrStamp;
                     break;
             }
@@ -1212,13 +1215,13 @@ namespace FilmGrainStudioPreview
         internal static void Detect(string tool,HardwareCapabilitySnapshot target,SharedFrucCore.ProbeRunner runner=null,bool force=false)
         {
             if(runner==null)runner=SharedFrucCore.Run;
-            string stamp=HardwareCapabilityCore.ToolBundleStamp(tool)+"|svt-tritium-probe-v2";
+            string stamp=HardwareCapabilityCore.ToolBundleStamp(tool)+"|svt-tritium-probe-v3";
             lock(cache){
                 HardwareCapabilitySnapshot saved;
                 if(!force&&cache.TryGetValue(stamp,out saved)){
-                    target.SvtHdrReady=saved.SvtHdrReady;target.SvtHdrAvailable=saved.SvtHdrAvailable;target.SvtHdrReason=saved.SvtHdrReason;target.SvtHdrStamp=stamp;return;
+                    target.SvtHdrReady=saved.SvtHdrReady;target.SvtHdrAvailable=saved.SvtHdrAvailable;target.SvtHdrFlavor=saved.SvtHdrFlavor;target.SvtAutoGrainAvailable=saved.SvtAutoGrainAvailable;target.SvtHdrReason=saved.SvtHdrReason;target.SvtHdrStamp=stamp;return;
                 }
-                target.SvtHdrReady=true;target.SvtHdrAvailable=false;target.SvtHdrStamp=stamp;
+                target.SvtHdrReady=true;target.SvtHdrAvailable=false;target.SvtHdrFlavor="";target.SvtAutoGrainAvailable=false;target.SvtHdrStamp=stamp;
                 if(!File.Exists(tool)){target.SvtHdrReason="Special FFmpeg executable is missing: "+tool;return;}
                 string output,reason;
                 // The HDR fork's tune=6 and hbd-mds are required by FGS's grain tuning.
@@ -1229,8 +1232,18 @@ namespace FilmGrainStudioPreview
                 catch(Exception ex){target.SvtHdrReason="SVT probe execution failed: "+ex.Message;return;}
                 bool rejected=Regex.IsMatch(output??"",@"(?i)(error parsing|failed to set|unrecognized|unknown)\s+(?:option|parameter)|(?:invalid|unsupported)\s+(?:parameter|tune)");
                 string flavor=CpuEncoderCore.SvtFlavor(output);
+                target.SvtHdrFlavor=flavor;
                 target.SvtHdrAvailable=ok&&!rejected&&flavor.Length>0;
                 target.SvtHdrReason=target.SvtHdrAvailable?flavor+": 10-bit SVT encode with hbd-mds=1, film-grain=0 and tune=6 passed; HDR metadata preservation is not tested.":"SVT-AV1-Tritium / HDR probe failed: "+(reason??"")+"\r\n"+(output??"");
+                if(target.SvtHdrAvailable&&flavor=="SVT-AV1-Tritium"){
+                    string grainOutput,grainReason;
+                    try {
+                        bool grainOk=runner(tool,args.Replace("film-grain=0","film-grain=-1"),30000,out grainOutput,out grainReason);
+                        bool grainRejected=Regex.IsMatch(grainOutput??"",@"(?i)(error parsing|failed to set|error setting|unrecognized|unknown)\s+(?:option|parameter)|(?:invalid|unsupported)\s+(?:parameter|tune)");
+                        target.SvtAutoGrainAvailable=grainOk&&!grainRejected&&CpuEncoderCore.SvtFlavor(grainOutput)=="SVT-AV1-Tritium";
+                        target.SvtHdrReason+="\r\nAutomatic film grain (-1): "+(target.SvtAutoGrainAvailable?"probe passed":"probe failed: "+(grainReason??"")+"\r\n"+(grainOutput??""));
+                    } catch(OperationCanceledException){throw;} catch(Exception ex){target.SvtHdrReason+="\r\nAutomatic film grain probe failed: "+ex.Message;}
+                }
                 // Do not cache transient timeouts or execution failures; capability snapshots
                 // retain the report under the existing hardware cache lifetime.
                 if(ok)cache[stamp]=target.Clone();

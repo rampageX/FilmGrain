@@ -647,7 +647,8 @@ namespace FilmGrainStudioPreview
                         UiText("RIFE / HDR 静态滤镜：仅确认存在。Host Copy：微型设备初始化；overlay_vulkan 时间戳修复不能通过滤镜存在证明，暂不实测。",
                         "RIFE / HDR static filters: presence only. Host Copy: tiny device-init probe; overlay_vulkan timestamp fix requires a separate runtime test and is not claimed."));
                     statusFruc.Text = "ffmpeg.exe  " + (ok ? "✔ " : "✘ ") + version +
-                        Environment.NewLine+"SVT-AV1-Tritium "+(svt.SvtHdrAvailable?"✔":"✘")+"   Host Copy "+(host?"✔":"✘")+
+                        Environment.NewLine+(string.IsNullOrEmpty(svt.SvtHdrFlavor)?"SVT-AV1-Tritium / HDR":svt.SvtHdrFlavor)+" "+(svt.SvtHdrAvailable?"✔":"✘")+
+                        "   "+UiText("自动颗粒","Auto grain")+" "+(svt.SvtAutoGrainAvailable?"✔":"✘")+"   Host Copy "+(host?"✔":"✘")+
                         "   RIFE GPU "+(rife?"✔":"✘")+"   HDR Static "+(hdr?"✔":"✘")+
                         Environment.NewLine+"overlay_vulkan PTS · "+UiText("未实测","not tested");
                 };

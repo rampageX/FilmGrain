@@ -408,7 +408,7 @@ namespace FilmGrainStudioPreview
             string grainFileName = !grainEnabled ? "" : plateMode ? "_FG_" + grainTag + "_STR" + plateStrengthPercent.ToString(CultureInfo.InvariantCulture) : fgsimMode ? "_FG_FGSIM_" + fgsimTag : "_FG_DG" + procStrength.ToString(CultureInfo.InvariantCulture);
             if (grainEnabled && pixelPercent != 100) grainFileName += "_GS" + pixelPercent.ToString(CultureInfo.InvariantCulture);
             string sourceStem = Path.GetFileNameWithoutExtension(input);
-            string settingsSuffix = "_" + (newCpu?Get(state,"FG_MODE"):"X264") + x264Suffix + "_" + (newCpu&&CpuEncoderCore.IsCrf(state)?"CRF"+Get(state,"FG_NVENC_CQ"):bitrate.ToString(CultureInfo.InvariantCulture)+"k") + (high10 ? "_HIGH10" : "") + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + grainFileName + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subSuffix + (filmBorder == null ? "" : filmBorder.FileSuffix) + HardwareDecodeCore.FileSuffix(state);
+            string settingsSuffix = "_" + (newCpu?Get(state,"FG_MODE"):"X264") + x264Suffix + "_" + (newCpu&&CpuEncoderCore.IsCrf(state)?"CRF"+Get(state,"FG_NVENC_CQ"):bitrate.ToString(CultureInfo.InvariantCulture)+"k") + (!newCpu && high10 ? "_H10" : "") + fpsSuffix + deinterlaceSuffix + frame.FileSuffix + grainFileName + colorSuffix + lutNamingSuffix + (hdrToSdr ? "_SDR_" + tonemapLabel : "") + subSuffix + (filmBorder == null ? "" : filmBorder.FileSuffix) + HardwareDecodeCore.FileSuffix(state);
             string extension = mkv ? ".mkv" : ".mp4";
             string output;
             try {
