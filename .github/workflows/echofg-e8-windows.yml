@@ -142,6 +142,38 @@ jobs:
           }
           ('FGS_RIFE_WORKER_AUDIT_DIR=' + $dir) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Retrieve accepted OccFGv2 runtime
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $lock=Get-Content -LiteralPath .github/release/occfgv2-lock.json -Raw | ConvertFrom-Json
+          $base=[string]$lock.acceptedFGSCommit
+          git fetch --depth=1 origin $base
+          if($LASTEXITCODE -ne 0){throw 'Accepted OccFGv2 source baseline missing'}
+          git diff --exit-code $base HEAD -- experiments/OccFGv2 experiments/EchoFG ':(exclude)experiments/OccFGv2/README.md' ':(exclude)experiments/EchoFG/README.md'
+          if($LASTEXITCODE -ne 0){throw 'OccFGv2 source changed; requalification required'}
+          $dir=Join-Path $env:RUNNER_TEMP 'OccAcceptedRuntime'
+          $null=[IO.Directory]::CreateDirectory($dir)
+          gh run download ([string]$lock.acceptedCI) --repo $env:GITHUB_REPOSITORY --name ([string]$lock.artifactName) --dir $dir
+          if($LASTEXITCODE -ne 0){
+            $prior=Join-Path $env:RUNNER_TEMP 'OccPriorStable'
+            $null=[IO.Directory]::CreateDirectory($prior)
+            gh release download --repo $env:GITHUB_REPOSITORY --pattern 'FilmGrain_Studio_v*_Stable.zip' --dir $prior
+            if($LASTEXITCODE -ne 0){throw 'Accepted OccFGv2 runtime unavailable'}
+            $zip=@(Get-ChildItem -LiteralPath $prior -File -Filter '*_Stable.zip')
+            if($zip.Count -ne 1){throw 'Expected one prior Stable'}
+            $dir=Join-Path $prior 'unpacked'
+            Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $dir
+          }
+          $occ=Join-Path $dir '_OccFGv2'
+          foreach($p in $lock.runtimeSHA256.PSObject.Properties){
+            $path=Join-Path $occ $p.Name
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $p.Value){throw "OccFGv2 runtime digest mismatch: $($p.Name)"}
+          }
+          ('FGS_OCC_RUNTIME_DIR='+$occ) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Formal Windows Stable packaging dry run (no publish)
         shell: powershell
         env:
