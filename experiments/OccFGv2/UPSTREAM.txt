@@ -1,0 +1,16 @@
+MPCVR-Plus e92fae0f7c392acc151b3854e6c91457f240d31c
+https://github.com/HumbleUser33/MPCVR-Plus
+Exact upstream blobs, not the retired COccSynth11.
+Git blob SHA  upstream path
+40f6c9445f483bb17935ee5bd0d5344679d02d2e  Source/FrameGen/echo/EchoSynth11.cpp
+60d48a71efc21e743cdbb70b3741afa8aa3b2e58  Source/FrameGen/echo/EchoSynth11.h
+381f04f1dc2e2fe8f61278e5f521741bff8308c2  Source/GpuPass.h
+271df5664450113d6b188e3504631daa08bc01f2  Shaders/d3d11/cs_echo_synth.hlsl
+144367c4b8a71b8d19f65ee5d28416320e8867e5  Shaders/d3d11/cs_echo_judge.hlsl
+b8cd3064711aabc24d2e0f25d0cc434a4c30e0a0  Shaders/d3d11/echo_judge_net.hlsli
+b3a8d678edb7b976e2acdbdefc52400344377a6c  Shaders/d3d11/echo_hdr.hlsli
+1b83d93231ec31e85d512e9e3f4e59b10bb3c671  Source/FrameGen/echo/EchoStorm-LICENSE.txt
+94a9ed024d3859793618152ea559a168bbcbb5e2  LICENSE.txt
+8904a826f39727aabfe7facf6f847a3c093ff1ab  tools/dlssnr_probe/echo_judge/judge.cpp
+775a0532d6d2cb7877cd44b2b2d1c660b304b260  tools/dlssnr_probe/echo_judge/to_hlsl.py
+c5cdffb1eba24c7bcc90204502be30ada71fa901  tools/dlssnr_probe/echo_judge/features.hlsl

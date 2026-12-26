@@ -53,7 +53,7 @@ namespace FilmGrainStudioPreview
             if(engine=="NVENC_AI" && NvencInterpolationCore.Hdr10Eligible(info,state)) return "";
             if(engine=="NVENC_FRUC" || engine=="NVENC_AI") return "NVEncC 插帧使用 SDR 路线";
             if((engine=="SVP" || engine=="") && !SupportsHighDepthSvpHdr(info))
-                return "此 HDR 采样/传递格式未接入 "+(EchoBackendCore.Enabled(state)?"EchoFG":"OpenSVPFlow")+" 高位深路线";
+                return "此 HDR 采样/传递格式未接入 "+EchoBackendCore.ProducerLabel(state)+" 高位深路线";
             return "";
         }
 
@@ -69,7 +69,7 @@ namespace FilmGrainStudioPreview
             string policy=Get(state,"FG_HDR_POLICY");
             if(BypassesInterlacedInput(info,state))
             {
-                string bypassEngine=EchoBackendCore.Enabled(state)?"EchoFG":(engine=="SVP" || engine=="" ? "OpenSVPFlow" : engine);
+                string bypassEngine=EchoBackendCore.Enabled(state)?EchoBackendCore.ProducerLabel(state):(engine=="SVP" || engine=="" ? "OpenSVPFlow" : engine);
                 normalized=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                 normalized["FG_SVP_INTERPOLATE"]="0";
                 normalized["FG_FPS_MODE"]="AUTO";
@@ -133,6 +133,8 @@ namespace FilmGrainStudioPreview
             {
                 if (notice.IndexOf(" 已绕过：隔行输入", StringComparison.Ordinal) >= 0)
                     prepared.ExecutionRequest.DirectStages[0].StageText += " / 隔行源插帧已绕过";
+                else if (notice.Contains("OccFGv2 HDR10:")||notice.Contains("OccFGv2 HLG experimental:"))
+                    prepared.ExecutionRequest.DirectStages[0].StageText += notice.Contains("OccFGv2 HLG experimental:")?" / OccFGv2 HLG 已启用":" / OccFGv2 HDR10 已启用";
                 else if (notice.IndexOf("EchoFG HDR10:", StringComparison.Ordinal) >= 0 ||
                          notice.IndexOf("EchoFG HLG experimental:", StringComparison.Ordinal) >= 0)
                     prepared.ExecutionRequest.DirectStages[0].StageText += notice.IndexOf("EchoFG HLG experimental:", StringComparison.Ordinal) >= 0
@@ -337,7 +339,7 @@ namespace FilmGrainStudioPreview
             if(!noReencode&&EchoBackendCore.Enabled(state)&&svpEnabled=="1")
             {
                 string scene,scale;
-                if(!EchoBackendCore.TryOptions(state,out scene,out scale,out reason)||!EchoBackendCore.TryDependencies(appRoot,out reason))return false;
+                if(!EchoBackendCore.TryOptions(state,out scene,out scale,out reason)||(reason=EchoBackendCore.RuntimeDependencyReason(appRoot,EchoBackendCore.IsOcc(state))).Length!=0)return false;
             }
             if (!noReencode && !EchoBackendCore.Enabled(state) && svpEnabled == "1" && (string.IsNullOrEmpty(svpEngine) || string.Equals(svpEngine, "SVP", StringComparison.OrdinalIgnoreCase)))
             {

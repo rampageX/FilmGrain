@@ -1,10 +1,10 @@
 Film Grain Studio - 文件与发布说明
 ================================
 
-当前产品版本：v5.6.3；构建 Stable。
+当前产品版本：v5.7.0；构建 Stable。
 
 正式运行入口：FilmGrain_Studio.exe。
-Stable.zip 为精简便携运行包，包含默认配置、Lang、必要 Utils 资源、颗粒表、LUT 参考图和 OpenSVPFlow 脚本／插件及第三方声明，以及 _EchoFG 独立运行库（两个 EXE、25 个 Shader、MIT 许可证、来源记录及 SHA256 清单）。
+Stable.zip 为精简便携运行包，包含默认配置、Lang、必要 Utils 资源、颗粒表、LUT 参考图和 OpenSVPFlow 脚本／插件及第三方声明，以及 _EchoFG 独立运行库（两个 EXE、25 个 Shader、MIT 许可证、来源记录及 SHA256 清单）与 _OccFGv2 独立运行库（两个 EXE、34 个 Shader、GPL/MIT 许可证及对应源码链接）。
 _GrainWorkshop 包含两个已验收的颗粒分析器、许可和校验清单；对应第三方源码单独提供在同版本 ThirdParty_CorrespondingSource.zip 中。不要删除许可证。未来本地正式打包从 v5.2.12 Stable 解压该目录到仓库根，或设置 FGS_GRAIN_ANALYZER_DIR 指向该目录。
 RIFE AI · HDR 为可选 TensorRT 引擎，高级设置可选 9 个 FP16 模型（默认 4.6）。RTX 4080 / SM89 与 T600 / SM75 已完成代表性实机测试。在线下载安装、离线安装、校验和修复自动选择对应架构的 TensorRT 10.14.1.48；原始 AiFrameGenerator v1.0.2 portable ZIP 与 NVIDIA 运行库不随包分发。已安装环境通过校验即可复用；升级旧 Worker 时使用修复。特殊 GPU 滤镜另行配置已验证的 Special FFmpeg Master/Nightly；Stable FFmpeg 保持官方构建。T600 不支持 AV1 硬解/硬编，Direct 仍要求 CFR 与 1:1 SAR；其他 GPU 架构及任意 VFR 待验收。详见 dotnet/RifeWorker/RIFE_DISTRIBUTION.md。
 首次运行按提示指定或安装 FFmpeg/FFprobe 与所需依赖；初始运行包不附带个人配置或完整私有环境。

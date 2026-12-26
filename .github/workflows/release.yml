@@ -136,6 +136,38 @@ jobs:
           ('FGS_RIFE_WORKER_AUDIT_DIR=' + $dir) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
           ('FGS_ECHO_RUNTIME_DIR=' + $echo) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Retrieve accepted OccFGv2 runtime
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $lock=Get-Content -LiteralPath .github/release/occfgv2-lock.json -Raw | ConvertFrom-Json
+          $base=[string]$lock.acceptedFGSCommit
+          git fetch --depth=1 origin $base
+          if($LASTEXITCODE -ne 0){throw 'Accepted OccFGv2 source baseline missing'}
+          git diff --exit-code $base HEAD -- experiments/OccFGv2 experiments/EchoFG ':(exclude)experiments/OccFGv2/README.md' ':(exclude)experiments/EchoFG/README.md'
+          if($LASTEXITCODE -ne 0){throw 'OccFGv2 source changed; requalification required'}
+          $dir=Join-Path $env:RUNNER_TEMP 'OccAcceptedRuntime'
+          $null=[IO.Directory]::CreateDirectory($dir)
+          gh run download ([string]$lock.acceptedCI) --repo $env:GITHUB_REPOSITORY --name ([string]$lock.artifactName) --dir $dir
+          if($LASTEXITCODE -ne 0){
+            $prior=Join-Path $env:RUNNER_TEMP 'OccPriorStable'
+            $null=[IO.Directory]::CreateDirectory($prior)
+            gh release download --repo $env:GITHUB_REPOSITORY --pattern 'FilmGrain_Studio_v*_Stable.zip' --dir $prior
+            if($LASTEXITCODE -ne 0){throw 'Accepted OccFGv2 runtime unavailable'}
+            $zip=@(Get-ChildItem -LiteralPath $prior -File -Filter '*_Stable.zip')
+            if($zip.Count -ne 1){throw 'Expected one prior Stable'}
+            $dir=Join-Path $prior 'unpacked'
+            Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $dir
+          }
+          $occ=Join-Path $dir '_OccFGv2'
+          foreach($p in $lock.runtimeSHA256.PSObject.Properties){
+            $path=Join-Path $occ $p.Name
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $p.Value){throw "OccFGv2 runtime digest mismatch: $($p.Name)"}
+          }
+          ('FGS_OCC_RUNTIME_DIR='+$occ) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build and validate formal package
         id: build
         shell: powershell
@@ -299,6 +331,33 @@ jobs:
               & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe (Join-Path $runtimeAudit $name)
               if ($LASTEXITCODE -ne 0) { throw ('Packaged EchoFG production contract failed: ' + $name) }
             }finally{Remove-Item Env:\FGS_VFR_CANDIDATE -ErrorAction SilentlyContinue}
+          }
+
+      - name: Verify packaged OccFGv2 and corresponding source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $lock=Get-Content -LiteralPath .github/release/occfgv2-lock.json -Raw | ConvertFrom-Json
+          foreach($p in $lock.runtimeSHA256.PSObject.Properties){
+            if((Get-FileHash -LiteralPath (Join-Path (Join-Path $root '_OccFGv2') $p.Name) -Algorithm SHA256).Hash -ine $p.Value){throw "Packaged OccFGv2 digest mismatch: $($p.Name)"}
+          }
+          $notice=Get-Content -LiteralPath (Join-Path $root '_OccFGv2/SOURCE_AND_LICENSES.txt') -Raw
+          $sourceHash=(Get-FileHash -LiteralPath $env:FGS_THIRD_SOURCE_ZIP -Algorithm SHA256).Hash
+          if($notice -notmatch $sourceHash){throw 'OccFGv2 corresponding source notice mismatch'}
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive=[IO.Compression.ZipFile]::OpenRead($env:FGS_THIRD_SOURCE_ZIP)
+          try{
+            $entries=@($archive.Entries | ForEach-Object {$_.FullName.Replace('\','/')})
+            foreach($name in @('experiments/OccFGv2/Build_Runtime.ps1','experiments/OccFGv2/prepare.py','experiments/OccFGv2/upstream/LICENSE.txt','experiments/OccFGv2/upstream/cs_echo_judge.hlsl','experiments/OccFGv2/upstream/echo_judge_net.hlsli','experiments/EchoFG/EchoDropIn.cpp','experiments/EchoFG/prepare_dropin.py','occfgv2-lock.json')){
+              if($entries -notcontains ('OccFGv2_Source/'+$name)){throw "Corresponding source missing: $name"}
+            }
+          }finally{$archive.Dispose()}
+          & python.exe tests/echofg_egm06/Test_MotionContract.py --runtime (Join-Path $root '_OccFGv2')
+          if($LASTEXITCODE -ne 0){throw 'OccFGv2 native contract failed'}
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\occfgv2\Test_Host.ps1 -Exe (Join-Path $root $name) -Root $root
+            if($LASTEXITCODE -ne 0){throw "OccFGv2 packaged host contract failed: $name"}
           }
 
       - name: Verify packaged Workshop progress and workspace contracts
@@ -627,6 +686,9 @@ jobs:
           } elseif ($version -eq '5.6.3') {
             $ref = 'heads/test/svt-detection-fix'
             $expected = 'c3d2c98865fe651516cefe76a5df95804b0997ee'
+          } elseif ($version -eq '5.7.0') {
+            $ref = 'heads/test/occfgv2'
+            $expected = '2791fa9f8dcdda5600683bd48b231c71afc44061'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

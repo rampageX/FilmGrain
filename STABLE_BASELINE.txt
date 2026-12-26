@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.6.3
+v5.7.0
 Supersedes:
-v5.6.2
+v5.6.3
 
 GitHub Release asset:
-FilmGrain_Studio_v5.6.3_Stable.zip
+FilmGrain_Studio_v5.7.0_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.6.3_Source.zip
+FilmGrain_Studio_v5.7.0_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -110,3 +110,5 @@ v5.6.1 accepted monitor telemetry candidate B0EB3D8B: b0eb3d8be4d0e12d7ba9f40cf2
 v5.6.2 accepted SVT advanced layout candidate 3A4CA737: 3a4ca7376005e13f001c4479f281a968866f0676; Windows CI 51020515808 PASS; artifact 17530796768 archive SHA256 5a0615d4c3870256880a34a8458457f517a0818d9bf58b3f050ede06b40e44b4. Classic EXE SHA256 4ffc60eb0ac02955f40d4efcac72acbddc7dd9e5609904c614400fe599887c26; Compact EXE SHA256 6ebfa9c554d608b75bb8a468f13aa6e4eacc0d552dd57cfaa0ad28e67ecfe88. User accepted UI and authorized release on 2026-12-22. Both entries passed 31 advanced and 11 SVT quick native dropdown width checks, page layout and default isolation. Encoding core and dependencies unchanged.
 
 v5.6.3 accepted candidate C3D2C988: c3d2c98865fe651516cefe76a5df95804b0997ee; Windows CI 51227933786 PASS; artifact 17618354955 archive SHA256 e5df2b781e0de95bd6c9e9a35e7e26973ea5e89e344ac37c40277b49cd64d47c. Classic EXE SHA256 c58de7eb6c82eb5afb96964c72e3ffbfd578cd7c8a2a8f3759e0a85134e7c21b; Compact EXE SHA256 ea4f8a6492b7261979177e12bce34d05d77effd666fcdd210b8fc02b456444ce. User accepted SVT detection, output suffix and path configuration layout on 2026-12-23.
+
+v5.7.0 accepted OccFGv2 candidate 2791fa9f8dcdda5600683bd48b231c71afc44061, Windows CI 51878085430 PASS, artifact 17884930291 SHA256 e57ba02d93e9b614f320cd41be58c981a55c18ba437cf690c315866acffc2e49. RTX 4080 experiment A/B and integrated GUI accepted by user; T600 not tested. Formal release reuses exact OccFGv2 runtime pinned in .github/release/occfgv2-lock.json. SVT-AV1 border text only changed after acceptance.

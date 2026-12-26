@@ -71,19 +71,19 @@ internal static class UIStartupSmoke {
    lines.Add("PASS T600/RTX4080 AV1 backend defaults, common recommended Film Preset/title, shared selection, isolated HEVC choice, saved SVT plate restoration");
    // Old presets store 3 as NVEncC FRUC and 4 as NVEncC AI.
    var interpolationMode=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(form);
-   if(interpolationMode.Items.Count!=6 || interpolationMode.Items[1].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[2].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[3].ToString().Contains("AI") || interpolationMode.Items[4].ToString()!="RIFE AI · HDR" || !interpolationMode.Items[5].ToString().Contains("FRUC"))throw new Exception("Interpolation display order is incorrect");
+   if(interpolationMode.Items.Count!=7 || interpolationMode.Items[1].ToString()!="OccFGv2 · HDR" || interpolationMode.Items[2].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[3].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[4].ToString().Contains("AI") || interpolationMode.Items[5].ToString()!="RIFE AI · HDR" || !interpolationMode.Items[6].ToString().Contains("FRUC"))throw new Exception("Interpolation display order is incorrect");
    var interpolationCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
    var map=interpolationCore.GetMethod("StoredIndex",BindingFlags.Static|BindingFlags.NonPublic);
    var engine=interpolationCore.GetMethod("Engine",BindingFlags.Static|BindingFlags.NonPublic);
-   for(int display=1;display<=5;display++) {
+   for(int display=1;display<=6;display++) {
     int stored=(int)map.Invoke(null,new object[]{display});
-    string expected=new[]{"SVP","ECHOFG","FRUC","NVENC_AI","RIFE","NVENC_FRUC"}[display];
+    string expected=new[]{"SVP","OCCFGV2","ECHOFG","FRUC","NVENC_AI","RIFE","NVENC_FRUC"}[display];
     if((string)engine.Invoke(null,new object[]{stored})!=expected)throw new Exception("Display engine mapping is incorrect");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=display;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     object editor=type.GetMethod("CaptureFileEditor",flags).Invoke(form,null);
     var controls=(Dictionary<string,string>)editor.GetType().GetField("Controls",flags).GetValue(editor);
-    if(controls["cmbInterpolationMode"]!=new[]{"0","5","2","4","6","3"}[display])throw new Exception("Stored preset index changed meaning");
+    if(controls["cmbInterpolationMode"]!=new[]{"0","7","5","2","4","6","3"}[display])throw new Exception("Stored preset index changed meaning");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=0;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{editor,false});
@@ -145,6 +145,7 @@ internal static class UIStartupSmoke {
    CheckSvtEncoderQuick(form,type,flags,lines);
    CheckSvpQuick(form,type,flags,lines);
    CheckEchoQuick(form,type,flags,lines);
+   CheckOccQuick(form,type,flags,lines);
    CheckRifeQuick(form,type,flags,lines);
    CheckRifePreparationPaint(form,type,flags,lines);
    CheckGrainTableCoverage(type.Assembly,lines);
@@ -458,12 +459,45 @@ internal static class UIStartupSmoke {
   }
   lines.Add("PASS RIFE preparation native list/log painting and editor restoration; exact special filter help detection");
  }
+ private static void CheckOccQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
+  var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);
+  int old=picker.SelectedIndex;
+  Exception failure=null;bool inspected=false;
+  type.GetField("restoringFileEditor",flags).SetValue(main,true);
+  try{picker.SelectedIndex=1;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try {
+   using(var timer=new Timer{Interval=150}){
+    timer.Tick+=delegate{
+     Form dialog=null;
+     foreach(Form candidate in Application.OpenForms)if(candidate.Name=="PROCESSING_QUICK_DIALOG"){dialog=candidate;break;}
+     if(dialog==null)return;
+     timer.Stop();
+     try{
+      var scene=(NumericUpDown)dialog.Controls.Find("ECHO_SCENE_THRESHOLD",true)[0];
+      var motion=(ComboBox)dialog.Controls.Find("ECHO_BIDIRECTIONAL",true)[0];
+      var grain=(CheckBox)dialog.Controls.Find("ECHO_GRAIN_AWARE",true)[0];
+      if(!dialog.Text.Contains("OccFGv2")||dialog.Controls.Find("ECHO_SYNTH_SCALE",true).Any(c=>c.Visible)||
+         !scene.Visible||!motion.Visible||!grain.Visible||motion.Bottom>grain.Top||grain.Bottom>grain.Parent.ClientSize.Height)
+       throw new Exception("OccFGv2 quick scope or layout incorrect");
+      inspected=true;
+     }catch(Exception ex){failure=ex;}
+     finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
+    };
+    timer.Start();type.GetMethod("ShowProcessingQuickSettings",flags).Invoke(main,new object[]{false});
+   }
+  }finally{
+   type.GetField("restoringFileEditor",flags).SetValue(main,true);
+   try{picker.SelectedIndex=old;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  }
+  if(failure!=null||!inspected)throw new Exception("OccFGv2 quick settings regression",failure);
+  lines.Add("PASS OccFGv2 actual shortcut, shared motion controls and fixed synthesis scale");
+ }
  private static void CheckRifeQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);
   int old=picker.SelectedIndex;
   Exception failure=null;bool inspected=false;
   type.GetField("restoringFileEditor",flags).SetValue(main,true);
-  try{picker.SelectedIndex=4;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try{picker.SelectedIndex=5;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
   try {
    using(var timer=new Timer{Interval=150}){
     timer.Tick+=delegate{
@@ -570,6 +604,9 @@ internal static class UIStartupSmoke {
    codec.SelectedIndex=1;
    save.Invoke(cfg,new object[]{"CPU_CODEC","SVT"});
    codec.SelectedIndex=2;
+   type.GetMethod("UpdateFilmBorderButton",flags).Invoke(main,null);
+   var border=(Control)type.GetField("btnFilmBorder",flags).GetValue(main);
+   if(border.Enabled||!border.Text.Contains("SVT-AV1"))throw new Exception("SVT-AV1 border availability label");
    using(var timer=new Timer{Interval=150}){
     timer.Tick+=delegate{
      Form dialog=null;

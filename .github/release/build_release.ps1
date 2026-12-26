@@ -464,6 +464,9 @@ function Test-PackageContent {
     foreach ($relative in @('_EchoFG\EchoProducer.exe','_EchoFG\EchoDropIn.exe','_EchoFG\EchoStorm-LICENSE.txt','_EchoFG\UPSTREAM.txt','_EchoFG\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
     $echoShaders = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot '_EchoFG\dropin') -File -Filter '*.cso')
     if ($echoShaders.Count -ne 25) { throw 'EchoFG staged shader inventory mismatch.' }
+    foreach ($relative in @('_OccFGv2\EchoProducer.exe','_OccFGv2\EchoDropIn.exe','_OccFGv2\EchoStorm-LICENSE.txt','_OccFGv2\GPL-3.0.txt','_OccFGv2\OCC_UPSTREAM.txt','_OccFGv2\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
+    $occShaders = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot '_OccFGv2\dropin') -File -Filter '*.cso')
+    if ($occShaders.Count -ne 34) { throw 'OccFGv2 staged shader inventory mismatch.' }
     $nativeExe = Join-Path $StageRoot 'dotnet/build/FilmGrain_Studio_NET_Preview.exe'
     $rootExe = Join-Path $StageRoot 'FilmGrain_Studio.exe'
     if ((Get-FileHash -LiteralPath $nativeExe -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $rootExe -Algorithm SHA256).Hash) { throw 'Root and compatible EXEs differ.' }
@@ -560,7 +563,7 @@ $RuntimeFiles = @(
     'Utils/_FilmGrainSimplified/THIRD_PARTY_LICENSE_FilmGrainSimplified.txt',
     '_LUT_Tools/LUT_Reference_Default.jpg'
 )
-$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_EchoFG', 'GpuAdvancedPreview', '_GrainWorkshop', '_RifeSetup')
+$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_EchoFG', '_OccFGv2', 'GpuAdvancedPreview', '_GrainWorkshop', '_RifeSetup')
 
 function Get-RuntimeRelativeFiles {
     param([string]$Directory, [string]$Prefix = '')
@@ -691,7 +694,7 @@ function New-ReleaseSourceArchive {
             try { $sourceStream.CopyTo($targetStream) } finally { $targetStream.Dispose(); $sourceStream.Dispose() }
             $expected += $relative
         }
-        foreach ($relative in @($RequiredPackageFiles) + @('release.bat', '.github/release/build_release.ps1', '.github/release/release_layout.ps1', '.github/release/grain_analyzers.sha256', '.github/release/GRAIN_ANALYZER_NOTICE.txt', '.github/workflows/release.yml')) {
+        foreach ($relative in @($RequiredPackageFiles) + @('release.bat', '.github/release/build_release.ps1', '.github/release/release_layout.ps1', '.github/release/grain_analyzers.sha256', '.github/release/occfgv2-lock.json', '.github/release/GRAIN_ANALYZER_NOTICE.txt', '.github/workflows/release.yml')) {
             if ($expected -notcontains $relative.Replace('\', '/')) { throw ('Source ZIP required entry missing: ' + $relative) }
         }
         $info = 'Version=v' + $ReleaseVersion + $CrLf + 'Commit=' + $Commit + $CrLf + 'RuntimeExecutableSHA256=' + $RuntimeExeHash + $CrLf + 'CompactExecutableSHA256=' + $CompactExeHash + $CrLf + 'Source=committed HEAD used for the Stable build' + $CrLf
@@ -774,6 +777,8 @@ try {
     # Validate the committed HEAD before any package-only exclusions are applied.
     Test-SourceLayout -Root $stageRoot -ReleaseVersion $Version
 
+    $occLockBytes=[IO.File]::ReadAllBytes((Join-Path $stageRoot '.github\release\occfgv2-lock.json'))
+    $occLock=[Text.Encoding]::UTF8.GetString($occLockBytes) | ConvertFrom-Json
     Remove-PackageExclusions -StageRoot $stageRoot
     Normalize-PackageTextFiles -StageRoot $stageRoot
     Build-DotNetPreview -StageRoot $stageRoot -ReleaseVersion $Version
@@ -801,6 +806,19 @@ try {
         Copy-Item -LiteralPath $from -Destination $to
         if((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -ine $p.Value){throw "Staged EchoFG digest mismatch: $($p.Name)"}
     }
+    $occInput=$env:FGS_OCC_RUNTIME_DIR
+    if(!$occInput){$occInput=Join-Path $RepositoryRoot '_OccFGv2'}
+    $occDest=Join-Path $stageRoot '_OccFGv2'
+    if(Test-Path -LiteralPath $occDest){throw 'Unexpected committed OccFGv2 runtime'}
+    $null=[IO.Directory]::CreateDirectory($occDest)
+    foreach($p in $occLock.runtimeSHA256.PSObject.Properties){
+        $from=Join-Path $occInput $p.Name
+        if(!(Test-Path -LiteralPath $from -PathType Leaf) -or (Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -ine $p.Value){throw "Accepted OccFGv2 digest mismatch: $($p.Name)"}
+        $to=Join-Path $occDest $p.Name
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+        Copy-Item -LiteralPath $from -Destination $to
+        if((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -ine $p.Value){throw "Staged OccFGv2 digest mismatch: $($p.Name)"}
+    }
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
 
@@ -817,10 +835,23 @@ try {
         }
         Copy-Item -LiteralPath (Join-Path $grain 'licenses') -Destination $thirdStage -Recurse
         Copy-Item -LiteralPath (Join-Path $grain 'SHA256SUMS.txt') -Destination $thirdStage
+        # Full source for the standalone GPL/MIT executable and shaders, including
+        # the exact sibling EchoFG transport used by prepare.py.
+        $occSource=Join-Path $thirdStage 'OccFGv2_Source'
+        $occExperiments=Join-Path $occSource 'experiments'
+        $null=[IO.Directory]::CreateDirectory($occExperiments)
+        foreach($component in @('EchoFG','OccFGv2')){
+            Copy-Item -LiteralPath (Join-Path $stageRoot ('experiments\'+$component)) -Destination $occExperiments -Recurse
+        }
+        [IO.File]::WriteAllBytes((Join-Path $occSource 'occfgv2-lock.json'),$occLockBytes)
+        Copy-Item -LiteralPath (Join-Path $stageRoot 'LICENSE') -Destination $occSource
         if(Test-Path -LiteralPath $thirdSourcePath){Remove-Item -LiteralPath $thirdSourcePath -Force}
         [IO.Compression.ZipFile]::CreateFromDirectory($thirdStage,$thirdSourcePath,[IO.Compression.CompressionLevel]::Optimal,$false)
         $sourceHash=(Get-FileHash -LiteralPath (Join-Path $grain $sourceName) -Algorithm SHA256).Hash.ToLowerInvariant()
         $thirdHash=(Get-FileHash -LiteralPath $thirdSourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $occNotice=Join-Path $runtimeRoot '_OccFGv2\SOURCE_AND_LICENSES.txt'
+        $occText="OccFGv2 standalone runtime: GPL-3.0-or-later; preserved EchoStorm MIT notices. MPCVR-Plus commit $($occLock.upstreamCommit). Accepted FGS source $($occLock.acceptedFGSCommit), Windows CI $($occLock.acceptedCI). Corresponding source and build scripts: OccFGv2_Source/experiments/OccFGv2/Build_Runtime.ps1 and sibling EchoFG in the companion archive. Build with Python and MSVC on Windows using RUNNER_TEMP. Corresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`n"
+        [IO.File]::WriteAllText($occNotice,$occText,$Utf8NoBom)
         $notice=Join-Path $grain 'SOURCE_AND_LICENSES.txt'
         $text=[IO.File]::ReadAllText($notice).Replace('The complete corresponding upstream git archive is included as','The complete corresponding upstream git archive is provided in the companion release asset as')
         $text += "`r`nCorresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`nUpstream archive SHA256: $sourceHash`r`n"
