@@ -11,11 +11,41 @@ $prefix=$type[0].GetMethod('FilePrefix',$flags)
 $state=[Collections.Generic.Dictionary[string,string]]::new()
 $state.Add('FG_INTERPOLATION_ENGINE','ECHOFG');$state.Add('FG_SVP_INTERPOLATE','1')
 $stateArgs=[object[]]::new(1);$stateArgs[0]=$state
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Reflection;
+using System.Collections.Generic;
+public static class OccRouteAudit {
+    const BindingFlags S=BindingFlags.Static|BindingFlags.NonPublic;
+    const BindingFlags I=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+    static Type T(Assembly a,string name){return a.GetType("FilmGrainStudioPreview."+name,true);}
+    static void Set(object o,string n,object v){var p=o.GetType().GetProperty(n,I);if(p!=null)p.SetValue(o,v,null);else o.GetType().GetField(n,I).SetValue(o,v);}
+    static object Get(object o,string n){var p=o.GetType().GetProperty(n,I);return p!=null?p.GetValue(o,null):o.GetType().GetField(n,I).GetValue(o);}
+    public static void Run(Assembly a,string root,string mode){
+        foreach(string signal in new[]{"bt709","smpte2084","arib-std-b67"}){
+            var m=Activator.CreateInstance(T(a,"MediaProbeInfo"),true);
+            bool hdr=signal!="bt709";
+            Set(m,"AvgFrameRate","7895040/263081");Set(m,"NominalFrameRate","0/0");Set(m,"FieldOrder","progressive");
+            Set(m,"PixelFormat",hdr?"yuv420p10le":"yuv420p");Set(m,"ColorRange","tv");Set(m,"ColorTransfer",signal);Set(m,"ColorSpace",hdr?"bt2020nc":"bt709");Set(m,"ColorPrimaries",hdr?"bt2020":"bt709");
+            var stage=Activator.CreateInstance(T(a,"BridgeExecutionStage"),true);
+            string source=Path.Combine(root,"source & ( ) ^ % !.mkv");
+            Set(stage,"ToolPath",@"C:\Tool & ( )\ffmpeg.exe");Set(stage,"DirectArguments","-f yuv4mpegpipe -i pipe:0 -c:v hevc_nvenc output.mkv");
+            var state=new Dictionary<string,string>{{"FG_INTERPOLATION_ENGINE","SVP"},{"FG_SVP_HDR10",hdr?"1":"0"},{"FG_HWD_SOURCE",source},{"FG_HWD_BACKEND","cuda"}};
+            T(a,"SharedSvpCore").GetMethod("AttachProducer",S).Invoke(null,new object[]{stage,@"C:\svp\vspipe.exe",@"C:\svp\script.vpy",@"C:\svp\Plugins",source,state,"60000/1001"});
+            T(a,"EchoBackendCore").GetMethod("AttachStage",S).Invoke(null,new object[]{stage,root,source,m,true});
+            var args=(List<string>)T(a,"HardwareDecodeCore").GetMethod("SplitArguments",S).Invoke(null,new[]{Get(stage,"PipeProducerArguments")});
+            if((string)Get(stage,"PipeProducerPath")!=Path.Combine(root,"_"+mode,"EchoProducer.exe")||args[2]!="7895040"||args[3]!="263081"||args[9]!="vfr"||args[12]!="cuda"||args[13]!=(hdr?"p010le":"nv12"))throw new InvalidOperationException("Experimental VFR producer route mismatch: "+signal);
+        }
+    }
+}
+'@
 try {
     foreach($mode in @('EchoFGProfile','OccFGv2')) {
         $env:FGS_ECHO_EXPERIMENT=$mode
         if($dep.Invoke($null,@($Root)) -ne ''){throw 'Runtime dependency check failed'}
         $verify.Invoke($null,@($Root))
+        [OccRouteAudit]::Run($asm,$Root,$mode)
         if($dir.Invoke($null,@($Root)) -ne (Join-Path $Root ('_'+$mode))){throw 'Incorrect runtime route'}
         if($prefix.Invoke($null,$stateArgs) -ne ('_'+$mode)){throw 'Incorrect output suffix'}
         $shader=Join-Path $Root ('_'+$mode+'\dropin\0.cso')

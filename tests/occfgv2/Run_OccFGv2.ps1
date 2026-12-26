@@ -67,7 +67,7 @@ $rows=[Collections.Generic.List[object]]::new();$summary=[ordered]@{Status='FAIL
 function RunPair([string]$id,[string]$src,[string]$rate){
     $proof=Probe $src (Join-Path $report ($id+'-source.json')) $rate
     $video=$proof.Video
-    $codec=if($video.color_transfer -in @('smpte2084','arib-std-b67')){'HEVC'}else{'H264'}
+    $codec=if((Get-Field $video 'color_transfer') -in @('smpte2084','arib-std-b67')){'HEVC'}else{'H264'}
     $ok=$true
     foreach($mode in @('EchoFGProfile','OccFGv2')){
         $caseId=$id+'-'+$mode;$dir=Join-Path $work $caseId
@@ -131,7 +131,7 @@ try{
     $Python=Pick 'Select Python 3 executable for native exact-frame checks' $Python
     & $Python (Join-Path $PSScriptRoot 'Run_Native.py') --root $root --report (Join-Path $report 'Native')
     if($LASTEXITCODE -ne 0){throw 'Native original/cut/tail regression failed'}
-    foreach($kind in @('4K','VFR','PQ','HLG')){
+    foreach($kind in @('1080p','4K','VFR','PQ','HLG')){
         try{$file=Join-Path $work ($kind+'.mkv');Fixture $file $kind;$null=RunPair $kind $file '60/1'}catch{$rows.Add(@{Case=$kind;Status='FAIL';Error=$_.Exception.Message})}
     }
     $battleRows=@($rows | Where-Object {$_.Case -like 'Battle-*'})
@@ -145,7 +145,16 @@ finally{
     $summary.Cases=$rows.ToArray();ConvertTo-Json -InputObject $summary -Depth 12 | Set-Content -LiteralPath (Join-Path $report 'Summary.json') -Encoding UTF8
     $archive=Join-Path $root ('Report_OccFGv2_'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'_'+[Guid]::NewGuid().ToString('N').Substring(0,6)+'.zip')
     [IO.Compression.ZipFile]::CreateFromDirectory($report,$archive)
-    $zip=[IO.Compression.ZipFile]::OpenRead($archive);try{if(!$zip.GetEntry('Summary.json')){throw 'Report archive missing summary'}}finally{$zip.Dispose()}
+    $zip=[IO.Compression.ZipFile]::OpenRead($archive)
+    try{
+        $files=@(Get-ChildItem -LiteralPath $report -File -Recurse)
+        foreach($file in $files){
+            $rel=$file.FullName.Substring($report.Length+1).Replace('\','/')
+            $entry=$zip.GetEntry($rel);if($null -eq $entry){throw "Report archive missing: $rel"}
+            $stream=$entry.Open();$sha=[Security.Cryptography.SHA256]::Create()
+            try{$digest=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','');if($digest -ine (Hash $file.FullName)){throw "Report archive content differs: $rel"}}finally{$sha.Dispose();$stream.Dispose()}
+        }
+    }finally{$zip.Dispose()}
     Write-Host "Report: $archive";Write-Host "Encoded outputs: $work"
     Start-Process explorer.exe -ArgumentList @('/select,',('"'+$archive+'"'))
 }

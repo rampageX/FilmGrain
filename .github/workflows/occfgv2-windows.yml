@@ -36,10 +36,18 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
+          $tokens=$null;$parseErrors=$null
+          $null=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $env:GITHUB_WORKSPACE 'tests/occfgv2/Run_OccFGv2.ps1'),[ref]$tokens,[ref]$parseErrors)
+          if($parseErrors.Count){throw ($parseErrors | Out-String)}
+          python -m py_compile tests/occfgv2/Run_Native.py
+          if($LASTEXITCODE -ne 0){throw 'Native test syntax failed'}
           foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
             $exe=Join-Path $env:GITHUB_WORKSPACE $name
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
-            if($LASTEXITCODE -ne 0){throw 'Existing EchoFG contract failed'}
+            $env:FGS_VFR_CANDIDATE='0'
+            try {
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
+              if($LASTEXITCODE -ne 0){throw 'Existing EchoFG contract failed'}
+            } finally {Remove-Item Env:FGS_VFR_CANDIDATE -ErrorAction SilentlyContinue}
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\occfgv2\Test_Host.ps1 -Exe $exe -Root $env:OCC_STAGE
             if($LASTEXITCODE -ne 0){throw 'OccFGv2 host contract failed'}
             Copy-Item -LiteralPath $exe -Destination $env:OCC_STAGE
