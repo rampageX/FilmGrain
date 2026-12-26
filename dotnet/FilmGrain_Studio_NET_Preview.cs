@@ -2526,6 +2526,14 @@ namespace FilmGrainStudioPreview
             lutCaption.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             filmStockRecommendation = new LinkLabel { Name="LUT_FILM_STOCK_RECOMMEND", AutoSize=true, Anchor=AnchorStyles.Right,
                 Margin=new Padding(3,0,3,0), TextAlign=ContentAlignment.MiddleRight, Visible=false };
+            // Keep one menu for the owner's lifetime. Registering it on the link
+            // also lets UiTheme handle current and subsequent theme changes.
+            var recommendationMenu=new ContextMenuStrip();
+            recommendationMenu.Opening+=delegate(object sender,System.ComponentModel.CancelEventArgs e) {
+                e.Cancel=!PopulateFilmStockRecommendationMenu(recommendationMenu);
+            };
+            filmStockRecommendation.ContextMenuStrip=recommendationMenu;
+            filmStockRecommendation.Disposed+=delegate {recommendationMenu.Dispose();};
             filmStockRecommendation.LinkClicked += delegate { OpenFilmStockRecommendation(); };
             lutCaption.Controls.Add(lblSelectedLut,0,0);
             lutCaption.Controls.Add(filmStockRecommendation,1,0);
@@ -5760,9 +5768,25 @@ namespace FilmGrainStudioPreview
                 FgsMessageBox.Show(this,UiText("颗粒目录尚未就绪，扫描完成后可选择推荐颗粒。","Grain directory is not ready yet; choose a match after scanning."));
                 return;
             }
+            filmStockRecommendation.ContextMenuStrip.Show(filmStockRecommendation,new Point(0,filmStockRecommendation.Height));
+        }
+
+        private bool PopulateFilmStockRecommendationMenu(ContextMenuStrip menu)
+        {
+            UpdateFilmStockRecommendation();
+            if(filmStockMatch==null||filmStockCatalog==null||cmbCodec==null||cmbCodec.SelectedIndex==4)return false;
+            string root=config.Get("GRAIN_ROOT");
+            if(!string.Equals(plateCatalog.Key,root,StringComparison.OrdinalIgnoreCase)||!plateCatalog.Ready)return false;
+            // Previous click dispatch has finished before the next opening.
+            // Dispose old items, never the drop-down during Closed/OnItemClicked.
+            while(menu.Items.Count>0)
+            {
+                ToolStripItem old=menu.Items[0];
+                menu.Items.RemoveAt(0);
+                old.Dispose();
+            }
             string matchKey=filmStockMatchKey;
             int version=plateCatalog.Version;
-            var menu=new ContextMenuStrip();
             var matches=filmStockCatalog.Recommend(filmStockMatch,plateCatalog.Value);
             if(matches.Count==0)menu.Items.Add(UiText("未发现匹配的 FGG 颗粒文件","No matching FGG grain plates")).Enabled=false;
             foreach(string path in matches)
@@ -5783,8 +5807,7 @@ namespace FilmGrainStudioPreview
             menu.Items.Add(UiText("刷新颗粒目录","Refresh grain directory"),null,delegate {
                 plateCatalog.Request(root,true);ScheduleCatalogWork();UpdateFilmStockRecommendation();
             });
-            menu.Closed+=delegate {menu.Dispose();};
-            menu.Show(filmStockRecommendation,new Point(0,filmStockRecommendation.Height));
+            return true;
         }
 
         private void ApplyFilmStockPlate(string candidate)

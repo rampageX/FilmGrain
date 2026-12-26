@@ -37,7 +37,7 @@ jobs:
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           # MainForm resolves runtime resources through AppDomain.BaseDirectory.
           $test = Join-Path $env:GITHUB_WORKSPACE 'FilmStockUiAudit.exe'
-          & $csc /nologo /target:exe "/out:$test" /reference:System.Windows.Forms.dll tests\film_stock\FilmStockUiAudit.cs
+          & $csc /nologo /target:exe "/out:$test" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll tests\film_stock\FilmStockUiAudit.cs
           if ($LASTEXITCODE -ne 0) { throw 'Stock UI audit build failed.' }
           foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
             & $test (Join-Path $env:GITHUB_WORKSPACE $name)

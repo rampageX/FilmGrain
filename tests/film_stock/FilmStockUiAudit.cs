@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Reflection;
 using System.Windows.Forms;
 
@@ -17,6 +19,26 @@ internal static class FilmStockUiAudit
     }
     private static void Check(bool success,string reason){if(!success)throw new Exception(reason);}
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam);
+
+    // Exercise the actual ToolStripDropDown mouse-up/dismissal pipeline, not
+    // just the application handler (which missed the disposed-menu regression).
+    private static void ClickMenuItem(ContextMenuStrip menu,ToolStripItem item)
+    {
+        Check(menu.Visible&&item.Available&&item.Enabled,"Menu item not clickable");
+        Rectangle bounds=item.Bounds;
+        int x=bounds.Left+bounds.Width/2,y=bounds.Top+bounds.Height/2;
+        IntPtr xy=new IntPtr((y<<16)|(x&0xffff));
+        IntPtr hwnd=menu.Handle;
+        Cursor.Position=menu.PointToScreen(new Point(x,y));
+        SendMessage(hwnd,0x0200,IntPtr.Zero,xy);
+        SendMessage(hwnd,0x0201,new IntPtr(1),xy);
+        SendMessage(hwnd,0x0202,IntPtr.Zero,xy);
+        Check(!menu.IsDisposed,"Menu disposed during click");
+        Check(!menu.Visible,"Menu did not close after click");
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -24,6 +46,7 @@ internal static class FilmStockUiAudit
         Directory.CreateDirectory(root);
         try
         {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Environment.SetEnvironmentVariable("FGS_AUTOMATION","1");
@@ -61,9 +84,29 @@ internal static class FilmStockUiAudit
                 Check((string)Get(main,"selectedGrainPlatePath")==second,"Advisory lookup changed manual selection");
                 Check(!grainCheck.Checked,"Advisory lookup enabled grain");
 
-                // Exercise the same handler invoked by the explicit recommendation menu action.
+                // Show the real window while suppressing the unrelated startup wizard.
+                Set(main,"startupIdleStarted",true);
+                main.Show();
                 int strength=(int)Get(main,"scannedGrainStrengthPercent");
-                Call(main,"ApplyFilmStockPlate",color);
+                ContextMenuStrip menu=link.ContextMenuStrip;
+                Check(menu!=null,"Recommendation must own a persistent themed menu");
+                foreach(string theme in new[]{"LIGHT","DARK"})
+                {
+                    Set(main,"selectedThemeMode",theme);Call(main,"ApplySelectedTheme",true);
+                    Call(main,"OpenFilmStockRecommendation");
+                    Check(menu.Visible&&menu.Items.Count==4,"Real recommendation menu did not open");
+                    var reference=lutCheck.ContextMenuStrip;
+                    Check(reference!=null&&menu.Renderer.GetType()==reference.Renderer.GetType()&&menu.BackColor==reference.BackColor,"Menu theme differs from LUT menu: "+theme);
+                    ToolStripItem target=null;
+                    foreach(ToolStripItem item in menu.Items)
+                        if(item.ToolTipText==color)target=item;
+                    Check(target!=null,"Chromatic menu entry missing");
+                    Check(target.ForeColor==reference.Items[0].ForeColor,"Dynamic item theme differs: "+theme);
+                    if(theme=="LIGHT")target=menu.Items[0];
+                    ClickMenuItem(menu,target);
+                    Check((string)Get(main,"selectedGrainPlatePath")==target.ToolTipText,"Mouse click did not select "+theme+" plate");
+                }
+                Check(link.ContextMenuStrip==menu,"Menu instance was replaced");
                 Check(grainCheck.Checked&&(bool)Call(main,"PlateGrainSelected"),"Explicit apply did not activate plate");
                 Check((string)Get(main,"selectedGrainPlatePath")==color,"Explicit apply did not select chromatic plate");
                 Check((int)Get(main,"scannedGrainStrengthPercent")==strength,"Explicit apply changed strength");
@@ -73,7 +116,8 @@ internal static class FilmStockUiAudit
                 Check(link.Text.EndsWith("(1)"),"Recommendation did not update on LUT switch");
                 lutCheck.Checked=false;
                 Check(Get(main,"filmStockMatch")==null,"Disabled LUT retained stale recommendation");
-                Console.WriteLine("PASS: advisory-only match, explicit application, strength preserved, LUT switch/manual selection protected");
+                Console.WriteLine("PASS: real light/dark menu mouse clicks, persistent lifetime, advisory-only match, strength preserved, LUT switch/manual selection protected");
+                main.Close();
             }
             return 0;
         }
