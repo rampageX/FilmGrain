@@ -1247,15 +1247,48 @@ namespace FilmGrainStudioPreview
                 return notice+"\n[EchoFG HDR SDR transport timeline] original video delay="+timeline.VideoDelay.ToString("0.#########",CultureInfo.InvariantCulture)+"; original audio/subtitles; no HDR workfile";
             };
         }
+        // Experimental process-level selector; no saved preset or stable runtime is changed.
+        internal static string ExperimentMode
+        {get { return Environment.GetEnvironmentVariable("FGS_ECHO_EXPERIMENT")??""; }}
+        static string RuntimeDir(string root)
+        {
+            string mode=ExperimentMode;
+            if(mode=="")return Path.Combine(root,"_EchoFG");
+            if(mode=="OccFGv2"||mode=="EchoFGProfile")return Path.Combine(root,"_"+mode);
+            throw new InvalidDataException("Unknown EchoFG experimental mode: "+mode);
+        }
+        static IEnumerable<string> RuntimeFiles()
+        {
+            yield return "EchoProducer.exe";yield return "EchoDropIn.exe";
+            int count=ExperimentMode=="OccFGv2"?32:23;
+            for(int i=0;i<count;i++)yield return "dropin\\"+i.ToString(CultureInfo.InvariantCulture)+".cso";
+            yield return "dropin\\ToRgb.cso";yield return "dropin\\ToYuv.cso";
+        }
+        static void VerifyExperimentalRuntime(string root)
+        {
+            string dir=RuntimeDir(root);
+            var hashes=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            foreach(string line in File.ReadAllLines(Path.Combine(dir,"SHA256.txt")))
+            {
+                int split=line.IndexOf("  ",StringComparison.Ordinal);
+                if(split!=64)throw new InvalidDataException("Invalid experiment SHA256 manifest");
+                string name=line.Substring(split+2),hash=line.Substring(0,split);
+                if(!System.Text.RegularExpressions.Regex.IsMatch(hash,"^[0-9a-fA-F]{64}$")||hashes.ContainsKey(name))
+                    throw new InvalidDataException("Invalid experiment SHA256 manifest entry: "+name);
+                hashes.Add(name,hash);
+            }
+            foreach(string name in RuntimeFiles())
+            {
+                string hash;if(!hashes.TryGetValue(name,out hash))throw new InvalidDataException("Missing experiment SHA256: "+name);
+                RifeHevcCore.RequireSha(Path.Combine(dir,name),hash);
+            }
+        }
         internal static string DependencyReason(string root)
         {
-            string dir=Path.Combine(root,"_EchoFG");
-            foreach(string file in new[]{"EchoProducer.exe","EchoDropIn.exe"})
-                if(!File.Exists(Path.Combine(dir,file)))return "EchoFG dependency missing: "+file;
-            for(int i=0;i<25;i++){
-                string file=i<23?i.ToString(CultureInfo.InvariantCulture)+".cso":i==23?"ToRgb.cso":"ToYuv.cso";
-                if(!File.Exists(Path.Combine(dir,"dropin",file)))return "EchoFG shader missing: "+file;
-            }
+            string dir=RuntimeDir(root);
+            foreach(string file in RuntimeFiles())
+                if(!File.Exists(Path.Combine(dir,file)))return file.StartsWith("dropin\\",StringComparison.Ordinal)?"EchoFG shader missing: "+Path.GetFileName(file):"EchoFG dependency missing: "+file;
+            if(ExperimentMode!=""&&!File.Exists(Path.Combine(dir,"SHA256.txt")))return "EchoFG experimental manifest missing";
             return "";
         }
         internal static bool TryOptions(IDictionary<string,string> state,out string scene,out string scale,out string reason)
@@ -1286,7 +1319,7 @@ namespace FilmGrainStudioPreview
         internal static string ProducerLabel(IDictionary<string,string> state)
         {return Enabled(state)?"EchoFG": "OpenSVPFlow";}
         internal static string FilePrefix(IDictionary<string,string> state)
-        {return Enabled(state)?"_EchoFG":"_SVP";}
+        {return Enabled(state)?(ExperimentMode==""?"_EchoFG":"_"+ExperimentMode):"_SVP";}
         static string Option(IList<string> args,string key,bool optional=false)
         {
             string found=null;
@@ -1383,7 +1416,7 @@ namespace FilmGrainStudioPreview
             bool hdr=Option(old,"hdr10",true)=="1";
             var consumer=HardwareDecodeCore.SplitArguments(stage.DirectArguments);
             Require(consumer.Contains("yuv4mpegpipe")&&consumer.Contains("pipe:0"),"expected Y4M consumer");
-            string dir=Path.Combine(root,"_EchoFG");
+            string dir=RuntimeDir(root);
             string core=Path.Combine(dir,"EchoDropIn.exe"),producer=Path.Combine(dir,"EchoProducer.exe");
             Require(File.Exists(core),"missing "+core);
             if(upstream)
@@ -1451,7 +1484,7 @@ namespace FilmGrainStudioPreview
                 stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
                 if(sig=="SDR")stage.DirectArguments=StampDirectSdrConsumerSignal(stage.DirectArguments,range);
             }
-            stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow","EchoFG")+" / EchoFG Y4M";
+            stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow","EchoFG")+" / "+(ExperimentMode==""?"EchoFG":ExperimentMode)+" Y4M";
         }
 
         // Reuse the prepared R08b Vulkan/CPU tone mapping graph. Normalize the
@@ -1500,7 +1533,8 @@ namespace FilmGrainStudioPreview
             Require(TryOptions(state,out scene,out scale,out reason),reason);
             var motion=MotionArguments(state);
             Require(TryDependencies(root,out reason),reason);
-            if(VfrCandidateHostCore.Enabled)VfrCandidateHostCore.RequireEchoRuntime(Path.Combine(root,"_EchoFG"));
+            if(ExperimentMode!="")VerifyExperimentalRuntime(root);
+            else if(VfrCandidateHostCore.Enabled)VfrCandidateHostCore.RequireEchoRuntime(Path.Combine(root,"_EchoFG"));
             string hwd;bool hardware=state.TryGetValue("FG_GPU_DECODE",out hwd)&&hwd=="1";
             int count=0;bool exact=VfrCandidateHostCore.Enabled;
             var evidence=new List<BridgeExecutionStage>();
@@ -1544,7 +1578,7 @@ namespace FilmGrainStudioPreview
                     return notice+VfrCandidateHostCore.VerifyOutputGrid(probe,request.PreviewFinalStagingPath??request.OutputFiles[0],frames,target,cancelled,"EchoFG");
                 };
             }
-            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n[EchoFG] D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; grain_aware="+(Array.IndexOf(motion,"--grain-aware")>=0?"1":"0")+" bidirectional="+(Array.IndexOf(motion,"--bidirectional")>=0?"1":"0")+"; producers="+count;
+            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n[EchoFG] mode="+(ExperimentMode==""?"EchoFG":ExperimentMode)+"; D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; grain_aware="+(Array.IndexOf(motion,"--grain-aware")>=0?"1":"0")+" bidirectional="+(Array.IndexOf(motion,"--bidirectional")>=0?"1":"0")+"; producers="+count;
             NativeProcessPolicy.ValidateRequest(request);
         }
     }

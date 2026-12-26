@@ -1,0 +1,67 @@
+name: OccFGv2 experimental Windows
+on:
+  push:
+    branches: [test/occfgv2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both FGS entries
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'FGS build failed'}
+      - name: Build isolated D3D11 runtimes and native contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP ('FGS_OccFGv2_'+$env:GITHUB_SHA.Substring(0,8))
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\experiments\OccFGv2\Build_Runtime.ps1 -DestinationRoot (Join-Path $stage '_OccFGv2')
+          if($LASTEXITCODE -ne 0){throw 'OccFGv2 build failed'}
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\experiments\OccFGv2\Build_Runtime.ps1 -DestinationRoot (Join-Path $stage '_EchoFGProfile') -Reference
+          if($LASTEXITCODE -ne 0){throw 'EchoFG profile build failed'}
+          foreach($runtime in @('_OccFGv2','_EchoFGProfile')){
+            python tests/echofg_egm06/Test_MotionContract.py --runtime (Join-Path $stage $runtime)
+            if($LASTEXITCODE -ne 0){throw 'Native motion contract failed'}
+          }
+          ('OCC_STAGE='+$stage) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Existing and candidate host contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path $env:GITHUB_WORKSPACE $name
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe $exe
+            if($LASTEXITCODE -ne 0){throw 'Existing EchoFG contract failed'}
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\occfgv2\Test_Host.ps1 -Exe $exe -Root $env:OCC_STAGE
+            if($LASTEXITCODE -ne 0){throw 'OccFGv2 host contract failed'}
+            Copy-Item -LiteralPath $exe -Destination $env:OCC_STAGE
+          }
+      - name: Package and hash isolated experiment
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=$env:OCC_STAGE
+          $tools=Join-Path $stage 'Tools'
+          New-Item -ItemType Directory -Path $tools | Out-Null
+          Copy-Item -LiteralPath tests/occfgv2/START.cmd -Destination $stage
+          Copy-Item -LiteralPath tests/occfgv2/Run_OccFGv2.ps1,tests/occfgv2/Run_Native.py -Destination $tools
+          Copy-Item -LiteralPath tests/rife/Run_P04F_Case.ps1,tests/rife/RifeP04BAudit.cs,tests/interpolation_vfr/VfrPhysicalOracle.ps1 -Destination $tools
+          Copy-Item -LiteralPath experiments/OccFGv2/README.md -Destination $tools
+          Copy-Item -LiteralPath FilmGrain_Config.default.ini -Destination $stage
+          git archive --format=zip -o (Join-Path $tools 'Source.zip') HEAD
+          if($LASTEXITCODE -ne 0){throw 'Corresponding source archive failed'}
+          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'Windows compile and host contracts=PASS','GPU=NOT_RUN') | Set-Content -LiteralPath (Join-Path $tools 'BUILD_INFO.txt') -Encoding ascii
+          Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($stage.Length+1) } | Set-Content -LiteralPath (Join-Path $stage 'SHA256.txt') -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OccFGv2-experiment-${{ github.sha }}
+          path: ${{ env.OCC_STAGE }}/
+          if-no-files-found: error
