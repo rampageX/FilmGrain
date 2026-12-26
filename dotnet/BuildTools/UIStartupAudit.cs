@@ -150,6 +150,7 @@ internal static class UIStartupSmoke {
    CheckRifePreparationPaint(form,type,flags,lines);
    CheckGrainTableCoverage(type.Assembly,lines);
    CheckPreviewSeek(form,type.Assembly,lines);
+   CheckWorkshopSeek(form,type.Assembly,lines);
    CheckTrueHdr(form,type,flags,lines);
    CheckToolStatusDetails(form,type,flags,lines);
    CheckAqCapabilities(form,type,flags,lines);
@@ -596,6 +597,74 @@ internal static class UIStartupSmoke {
    dialog.Close();
   }
   lines.Add("PASS preview single-click seek, rail drag, focused frame arrows, long fractional timeline, endpoints, light/dark");
+ }
+ private static void CheckWorkshopSeek(Form owner,Assembly app,List<string> lines) {
+  var flags=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+  var stat=BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public;
+  var type=app.GetType("FilmGrainStudioPreview.NativeGrainWorkshopForm",true);
+  var core=app.GetType("FilmGrainStudioPreview.WorkshopCore",true);
+  var mediaType=app.GetType("FilmGrainStudioPreview.MediaProbeInfo",true);
+  string root=Path.Combine(Path.GetTempPath(),"FGS Workshop seek audit "+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+  try {
+   string target=Path.Combine(root,"audit.mp4"),tbl=Path.Combine(root,"audit.tbl");
+   File.WriteAllText(target,"fixture");
+   File.WriteAllText(tbl,"filmgrn1\nE 0 1200000000 1 100 1\np 0 6 0 8 0 1 0 0 0 0 0 0\nsY 2 0 12 255 24\nsCb 0\nsCr 0\ncY\ncCb 0\ncCr 0\n");
+   object model=core.GetMethod("ReadCancellable",stat).Invoke(null,new object[]{tbl,System.Threading.CancellationToken.None});
+   object sourceMedia=Activator.CreateInstance(mediaType,true),targetMedia=Activator.CreateInstance(mediaType,true);
+   mediaType.GetField("AvgFrameRate",flags).SetValue(sourceMedia,"25/1");
+   mediaType.GetField("AvgFrameRate",flags).SetValue(targetMedia,"60/1");
+   mediaType.GetField("Duration",flags).SetValue(targetMedia,"120");
+   using(var dialog=(Form)Activator.CreateInstance(type,flags,null,new object[]{root,"ffmpeg-placeholder","",""+target,"en-US"},null))
+   using(var gate=new System.Threading.ManualResetEvent(false)) {
+    dialog.Show(owner);dialog.Refresh();Application.DoEvents();
+    type.GetMethod("SetModel",flags).Invoke(dialog,new object[]{model,sourceMedia,tbl});
+    type.GetMethod("SetTargetDuration",flags).Invoke(dialog,new object[]{targetMedia});
+    type.GetMethod("UpdateState",flags).Invoke(dialog,null);
+    var timeline=(Control)type.GetField("targetTimeline",flags).GetValue(dialog);
+    var coverage=(Control)type.GetField("coverage",flags).GetValue(dialog);
+    var strength=(Control)type.GetField("strength",flags).GetValue(dialog);
+    var delay=(Timer)type.GetField("previewDelay",flags).GetValue(dialog);
+    var pos=timeline.GetType().GetProperty("Position",flags);
+    var modelPos=coverage.GetType().GetField("position",flags);
+    var busy=type.GetField("busy",flags);var pending=type.GetField("previewPending",flags);
+    Func<System.Threading.CancellationToken,Action<string>,Action> worker=delegate(System.Threading.CancellationToken token,Action<string> log){
+     if(!gate.WaitOne(5000))throw new Exception("Workshop audit worker timeout");
+     token.ThrowIfCancellationRequested();return delegate{};
+    };
+    Action finish=delegate{
+     gate.Set();var watch=System.Diagnostics.Stopwatch.StartNew();
+     while((bool)busy.GetValue(dialog)&&watch.ElapsedMilliseconds<6000){Application.DoEvents();System.Threading.Thread.Sleep(5);}
+     if((bool)busy.GetValue(dialog))throw new Exception("Workshop audit worker did not finish");
+    };
+    try {
+     PreviewMouse(timeline,0x0201,timeline.Width/2,timeline.Height/2);PreviewMouse(timeline,0x0202,timeline.Width/2,timeline.Height/2);
+     if(!timeline.Focused||!delay.Enabled)throw new Exception("Workshop target click did not seek and focus");
+     type.GetMethod("Job",flags).Invoke(dialog,new object[]{"Preview audit",worker,null,false,true});
+     if(!timeline.Focused||!timeline.Enabled||!coverage.Enabled||strength.Enabled)throw new Exception("Workshop preview disabled a seek strip or enabled non-seek controls");
+     double before=(double)pos.GetValue(timeline,null);
+     for(int n=0;n<3;n++)EncoderComboMessage(timeline.Handle,0x0100,new IntPtr((int)Keys.Right),IntPtr.Zero);
+     if(Math.Abs((double)pos.GetValue(timeline,null)-before-3.0/60)>0.000001||!(bool)pending.GetValue(dialog)||!timeline.Focused)throw new Exception("Workshop busy target frame step lost focus, precision or pending preview");
+     PreviewMouse(coverage,0x0201,coverage.Width/2,coverage.Height/2);PreviewMouse(coverage,0x0202,coverage.Width/2,coverage.Height/2);
+     if(!coverage.Focused)throw new Exception("Workshop model coverage click did not focus");
+     ulong modelBefore=(ulong)modelPos.GetValue(coverage);
+     EncoderComboMessage(coverage.Handle,0x0100,new IntPtr((int)Keys.Left),IntPtr.Zero);
+     if((ulong)modelPos.GetValue(coverage)!=modelBefore-400000||!coverage.Focused||!(bool)pending.GetValue(dialog))throw new Exception("Workshop model frame step lost source FPS or focus");
+     finish();
+     if(!delay.Enabled||!coverage.Focused||(bool)pending.GetValue(dialog))throw new Exception("Workshop latest seek was not scheduled once after render");
+     delay.Stop();gate.Reset();
+     type.GetMethod("Job",flags).Invoke(dialog,new object[]{"Cancel preview audit",worker,null,false,true});
+     EncoderComboMessage(coverage.Handle,0x0100,new IntPtr((int)Keys.Right),IntPtr.Zero);
+     if(!(bool)pending.GetValue(dialog))throw new Exception("Workshop cancel fixture not pending");
+     type.GetMethod("RequestCancel",flags).Invoke(dialog,null);
+     if((bool)pending.GetValue(dialog)||timeline.Enabled||coverage.Enabled)throw new Exception("Workshop cancel retained pending seek");
+     finish();if(delay.Enabled)throw new Exception("Workshop cancelled preview restarted");
+     gate.Reset();type.GetMethod("Job",flags).Invoke(dialog,new object[]{"Non-preview audit",worker,null,false,false});
+     if(timeline.Enabled||coverage.Enabled)throw new Exception("Workshop non-preview job allowed seek");
+     finish();
+    }finally{if((bool)busy.GetValue(dialog))finish();delay.Stop();dialog.Close();}
+   }
+  }finally{Directory.Delete(root,true);}
+  lines.Add("PASS Workshop target/model click focus, frame arrows during busy preview, coalesced latest seek, cancel and non-preview locking");
  }
  private static void CheckGrainTableCoverage(Assembly app,List<string> lines) {
   var type=app.GetType("FilmGrainStudioPreview.GrainTableCoverage",true);

@@ -15,10 +15,11 @@ namespace FilmGrainStudioPreview
         private struct Span { internal ulong A,B;internal bool Enabled; }
         private readonly List<Span> spans=new List<Span>();
         private ulong limit,position;
+        internal ulong FrameStepTicks=(ulong)Math.Round(GrainTable.TicksPerSecond/30.0);
         private byte[] pixels;
         public bool DarkTheme {get;set;}
         internal event Action<ulong> Seeked;
-        internal WorkshopCoverageStrip(){DoubleBuffered=true;ResizeRedraw=true;Height=28;Cursor=Cursors.Hand;AccessibleName="Grain coverage";}
+        internal WorkshopCoverageStrip(){DoubleBuffered=true;ResizeRedraw=true;Height=28;Cursor=Cursors.Hand;AccessibleName="Grain coverage";SetStyle(ControlStyles.Selectable,true);TabStop=true;}
         internal void SetTable(GrainTable table,ulong end)
         {
             limit=end;position=0;spans.Clear();pixels=null;
@@ -64,7 +65,24 @@ namespace FilmGrainStudioPreview
                 }
                 int x=X(position);e.Graphics.FillEllipse(cursor,x-5,y-2,10,10);
             }
+            if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-1,-1));
         }
+        protected override bool IsInputKey(Keys keyData)
+        {return keyData==Keys.Left||keyData==Keys.Right||base.IsInputKey(keyData);}
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if(e.Modifiers==Keys.None&&(e.KeyCode==Keys.Left||e.KeyCode==Keys.Right)) {
+                e.Handled=true;e.SuppressKeyPress=true;
+                if(!Enabled||limit==0||Capture)return;
+                ulong current=Math.Min(position,limit-1),step=Math.Max(1UL,FrameStepTicks);
+                ulong next=e.KeyCode==Keys.Left?current-Math.Min(current,step):current+Math.Min(limit-1-current,step);
+                if(next!=position){Mark(next);if(Seeked!=null)Seeked(position);}
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+        protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+        protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
         private void DragTo(int x)
         {
             if(limit==0)return;
@@ -74,7 +92,7 @@ namespace FilmGrainStudioPreview
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if(e.Button==MouseButtons.Left&&limit>0){Capture=true;DragTo(e.X);}
+            if(e.Button==MouseButtons.Left&&limit>0){Focus();Capture=true;DragTo(e.X);}
         }
         protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);if(Capture)DragTo(e.X);}
         protected override void OnMouseUp(MouseEventArgs e)
@@ -228,6 +246,7 @@ namespace FilmGrainStudioPreview
         private string provenance="";
         private ulong horizon;
         private bool busy,closing;
+        private bool previewRendering,previewPending;
         private bool unsavedExtraction,confirmingDiscard,closeConfirmed,closePromptPending;
         private readonly Random rng=new Random();
         internal bool SavedAny{get;private set;}
@@ -697,7 +716,13 @@ namespace FilmGrainStudioPreview
             if(info!=null&&!double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out d))d=0;
             targetTimeline.FrameStep=NativeSeekStrip.FrameInterval(info==null?null:info.AvgFrameRate);
             targetTimeline.Duration=double.IsNaN(d)||double.IsInfinity(d)||d<=0?0:Math.Max(0,d-targetTimeline.FrameStep);
+            UpdateCoverageStep();
             SyncTargetTimeline();targetTimeline.Invalidate();
+        }
+        private void UpdateCoverageStep()
+        {
+            double step=media!=null?NativeSeekStrip.FrameInterval(media.AvgFrameRate):targetTimeline.FrameStep;
+            coverage.FrameStepTicks=(ulong)Math.Max(1,Math.Round(step*GrainTable.TicksPerSecond));
         }
         private void SyncTargetTimeline()
         {
@@ -714,7 +739,9 @@ namespace FilmGrainStudioPreview
         private void QueuePreview()
         {
             previewDelay.Stop();
-            if(!busy&&!closing&&!confirmingDiscard&&!closePromptPending&&table!=null&&IsHandleCreated&&!string.IsNullOrEmpty(ffmpeg))previewDelay.Start();
+            if(closing||confirmingDiscard||closePromptPending||table==null||!IsHandleCreated||string.IsNullOrEmpty(ffmpeg))return;
+            if(busy){if(previewRendering&&cancellation!=null&&!cancellation.IsCancellationRequested)previewPending=true;return;}
+            previewDelay.Start();
         }
         private void ClearPictures()
         {
@@ -723,7 +750,7 @@ namespace FilmGrainStudioPreview
         }
         private void SetModel(GrainTable value,MediaProbeInfo info,string origin)
         {
-            table=value;media=info;provenance=origin;unsavedExtraction=false;ClearPictures();
+            table=value;media=info;provenance=origin;unsavedExtraction=false;UpdateCoverageStep();ClearPictures();
             if(table==null){horizon=0;coverage.SetTable(null,0);tick.Text="0";summaryName.Text="";summary.Text=T("尚无颗粒表。","No table loaded.");UpdateState();return;}
             var list=table.Events;ulong first=0,last=0;int active=0,disabled=0,gaps=0;bool seen=false;
             foreach(GrainEvent e in list)
@@ -765,16 +792,19 @@ namespace FilmGrainStudioPreview
         private void UpdateState()
         {
             bool ready=!busy,has=table!=null;
-            foreach(Control c in new Control[]{browse,source,start,end,scenes,optimized,analyze,import,mode,chooseTarget,clearTarget,strength,tick,coverage,actualSize})
+            bool seekReady=ready||(previewRendering&&cancellation!=null&&!cancellation.IsCancellationRequested);
+            foreach(Control c in new Control[]{browse,source,start,end,scenes,optimized,analyze,import,mode,chooseTarget,clearTarget,strength,tick,actualSize})
                 c.Enabled=ready;
             analyze.Enabled=ready&&source.Text.Length>0;
             random.Enabled=save.Enabled=ready&&has;
             apply.Enabled=ready&&has&&applyMedia!=null;
-            strength.Enabled=tick.Enabled=coverage.Enabled=ready&&has;
+            strength.Enabled=tick.Enabled=ready&&has;
+            coverage.Enabled=seekReady&&has;
             loopStart.Enabled=loopEnd.Enabled=ready&&has&&mode.SelectedIndex==1;
             length.Enabled=ready&&has&&mode.SelectedIndex!=0;
             currentTarget.Enabled=ready&&File.Exists(currentInput);
-            targetTime.Enabled=ready&&target.Text.Length>0;targetTimeline.Enabled=targetRandom.Enabled=ready&&has&&target.Text.Length>0&&targetTimeline.Duration>0;
+            targetTime.Enabled=ready&&target.Text.Length>0;targetTimeline.Enabled=seekReady&&has&&target.Text.Length>0&&targetTimeline.Duration>0;
+            targetRandom.Enabled=ready&&targetTimeline.Enabled;
             compareView.Enabled=grainView.Enabled=originalView.Enabled=slideView.Enabled=true;
             cancel.Enabled=busy;progress.Visible=busy&&analysisWatch==null;progress.MarqueeAnimationSpeed=progress.Visible?30:0;
             modeInfo.Text=mode.SelectedIndex==0?T("保留原始时间轴，不填补空洞。","Preserve source clock; do not fill gaps."):
@@ -874,14 +904,14 @@ namespace FilmGrainStudioPreview
         private void RequestCancel()
         {
             if(cancellation==null||cancellation.IsCancellationRequested)return;
-            cancellation.Cancel();cancel.Enabled=false;status.Text=T("正在停止并清理临时文件…","Stopping and cleaning temporary files...");
+            previewPending=false;cancellation.Cancel();UpdateState();cancel.Enabled=false;status.Text=T("正在停止并清理临时文件…","Stopping and cleaning temporary files...");
             lock(logText)newest="";
             if(analysisWatch!=null){analysisBar.MarqueeAnimationSpeed=0;analysisStatus.Text=T("正在取消 · 已耗时 ","Cancelling · Elapsed ")+ElapsedText(analysisWatch.Elapsed.TotalSeconds);}
         }
-        private void Job(string phase,Func<CancellationToken,Action<string>,Action> run,Action abandoned=null,bool trackAnalysis=false)
+        private void Job(string phase,Func<CancellationToken,Action<string>,Action> run,Action abandoned=null,bool trackAnalysis=false,bool previewJob=false)
         {
             if(busy)return;
-            previewDelay.Stop();busy=true;cancellation=new CancellationTokenSource();var own=cancellation;
+            previewDelay.Stop();busy=true;previewRendering=previewJob;previewPending=false;cancellation=new CancellationTokenSource();var own=cancellation;
             lock(logText){logText.Clear();newest=phase;logText.AppendLine(phase);analysisProgress=null;analysisUpdated=DateTime.UtcNow;}
             progress.Style=ProgressBarStyle.Marquee;
             if(trackAnalysis)
@@ -903,11 +933,12 @@ namespace FilmGrainStudioPreview
                         AddLog((wasCancelled?T("提取已取消","Extraction cancelled"):failure!=null?T("提取失败","Extraction failed"):T("提取完成","Extraction complete"))+T("  ·  总耗时 ","  ·  Total elapsed ")+elapsed);
                         analysisWatch=null;analysisBar.MarqueeAnimationSpeed=0;analysisPanel.Visible=false;
                     }
-                    busy=false;cancellation=null;own.Dispose();UpdateState();
+                    bool rerender=previewRendering&&previewPending&&!own.IsCancellationRequested&&!wasCancelled&&!closing;
+                    busy=false;previewRendering=false;previewPending=false;cancellation=null;own.Dispose();UpdateState();
                     if(wasCancelled)status.Text=T("已取消。","Cancelled.");
                     else if(failure!=null)status.Text=failure.Message;
                     else if(success!=null)TryUi(success);
-                    if(closing)Close();
+                    if(closing)Close();else if(rerender)QueuePreview();
                 }));}catch(InvalidOperationException){own.Dispose();if(abandoned!=null)abandoned();}
             });worker.IsBackground=true;worker.Name="FGS Grain Workshop";worker.Start();
         }
@@ -961,11 +992,14 @@ namespace FilmGrainStudioPreview
                     try{
                         WorkshopCore.PreviewGpu(root,ffmpeg,gpuCache,model,value,percent,info,p,targetTick,work,token,log);
                         byte[] a=File.ReadAllBytes(Path.Combine(work,"clean.bmp")),b=File.ReadAllBytes(Path.Combine(work,"grain.bmp"));
-                        return delegate{ClearPictures();clean.Image=DecodeBitmap(a);grain.Image=DecodeBitmap(b);SyncPictures();
+                        return delegate{
                             SetTargetDuration(p.Length==0?null:gpuCache.Info);UpdateState();
+                            // Do not display an older frame/model under a newer timeline position.
+                            if(WorkshopCore.ParseSeconds(tick.Text)!=value||(p.Length!=0&&WorkshopCore.ParseSeconds(targetTime.Text)!=targetTick))return;
+                            ClearPictures();clean.Image=DecodeBitmap(a);grain.Image=DecodeBitmap(b);SyncPictures();
                             status.Text=T("GPU · 原始像素 · HDR 仅显示时映射","GPU · Native pixels · HDR display mapping only");};
                     }finally{WorkshopCore.Clean(work);}
-                });
+                },previewJob:true);
             });
         }
         private ulong ReadTime(ThemeTextBox field,string caption)
