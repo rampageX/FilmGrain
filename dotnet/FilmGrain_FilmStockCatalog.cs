@@ -15,6 +15,7 @@ namespace FilmGrainStudioPreview
             public string id { get; set; }
             public string name { get; set; }
             public bool classic { get; set; }
+            public string film_type { get; set; }
             public string[] aliases { get; set; }
             public string[] approximate { get; set; }
             public string[] profiles { get; set; }
@@ -52,13 +53,15 @@ namespace FilmGrainStudioPreview
             internal bool Approximate;
         }
 
+        internal string Source { get; private set; }
+        internal IList<Stock> Stocks { get; private set; }
         private readonly Dictionary<string,Stock> exact = new Dictionary<string,Stock>(StringComparer.Ordinal);
         private readonly Dictionary<string,Stock> near = new Dictionary<string,Stock>(StringComparer.Ordinal);
         private readonly Dictionary<string,Stock> profiles = new Dictionary<string,Stock>(StringComparer.Ordinal);
         private readonly Dictionary<string,Stock> plateNames = new Dictionary<string,Stock>(StringComparer.Ordinal);
         private static readonly Regex Separation = new Regex(@"[^a-z0-9]+",RegexOptions.CultureInvariant);
         private static readonly Regex PrintSuffix = new Regex(@" (?:2383|2393|3513di)(?: [0-9a-f]{8})?$",RegexOptions.CultureInvariant);
-        private static readonly Regex PlateSuffix = new Regex(@" (?:(u[0-9]+) (sim|overlay) )?[0-9]+x[0-9]+ [0-9]+fps(?: (422hq|4444|color4444))?(?: gain[0-9]+ [0-9]+x)?(?: [0-9]+)?(?: soft)?$",RegexOptions.CultureInvariant);
+        private static readonly Regex PlateSuffix = new Regex(@"(?: (?<engine>u[0-9]+) (?<kind>sim|overlay))?(?: (?<size>[0-9]+x[0-9]+))?(?: (?<fps>[0-9]+fps))?(?: (?<format>422hq|4444|color4444))?(?: gain[0-9]+(?: [0-9]+)?x)?(?: [0-9]+)?(?: soft)?$",RegexOptions.CultureInvariant);
         private static readonly Regex StandardSuffix = new Regex(@" (?:standard|neutral|rec ?709|bt ?709|33|65)(?: lut)?$",RegexOptions.CultureInvariant);
 
         internal static string Normalize(string value)
@@ -81,7 +84,7 @@ namespace FilmGrainStudioPreview
             var data=new JavaScriptSerializer().Deserialize<Data>(File.ReadAllText(path));
             if(data==null||data.schema!=1||data.stocks==null||data.stocks.Length==0)
                 throw new InvalidDataException("Invalid film stock map.");
-            var catalog=new FilmStockCatalog();
+            var catalog=new FilmStockCatalog{Source=data.source,Stocks=Array.AsReadOnly(data.stocks)};
             var ids=new HashSet<string>(StringComparer.Ordinal);
             foreach(var stock in data.stocks)
             {
@@ -151,10 +154,14 @@ namespace FilmGrainStudioPreview
             string name=Normalize(Path.GetFileNameWithoutExtension(path));
             System.Text.RegularExpressions.Match suffix=PlateSuffix.Match(name);
             if(!suffix.Success)return null; // partial, alpha, unknown formats and arbitrary names stay manual
-            bool upstream=suffix.Groups[1].Success;
-            if(upstream!=suffix.Groups[3].Success)return null;
-            // FGG exports chromatic ProRes only from Simulation; reject invented Classic/Overlay forms.
-            if(suffix.Groups[3].Value=="color4444"&&suffix.Groups[2].Value!="sim")return null;
+            bool upstream=suffix.Groups["engine"].Success;
+            string kind=suffix.Groups["kind"].Value,format=suffix.Groups["format"].Value;
+            // Simulation never exports alpha; trimmed fps/size/format are safe
+            // when its generator identity survives. Overlay still needs explicit
+            // non-alpha format. Classic needs at least a size or fps marker.
+            if(upstream&&kind=="overlay"&&(format!="422hq"&&format!="4444"))return null;
+            if(!upstream&&(format.Length!=0||(!suffix.Groups["size"].Success&&!suffix.Groups["fps"].Success)))return null;
+            if(format=="color4444"&&kind!="sim")return null;
             Stock stock;
             if(!plateNames.TryGetValue(name.Substring(0,suffix.Index),out stock))return null;
             return upstream||stock.classic?stock:null;

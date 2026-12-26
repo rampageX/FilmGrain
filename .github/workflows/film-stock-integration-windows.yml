@@ -14,6 +14,29 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Read pinned FGG stock source
+        id: fgg_catalog
+        shell: powershell
+        run: |
+          $source = (Get-Content -Raw -LiteralPath '_LUT_Tools/FilmLut/film_stock_map.json' | ConvertFrom-Json).source
+          if ($source -notmatch '^rampageX/FilmGrain-Generator@([a-f0-9]{40})$') { throw 'Invalid FGG source pin.' }
+          "sha=$($Matches[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - uses: actions/checkout@v4
+        with:
+          repository: rampageX/FilmGrain-Generator
+          ref: ${{ steps.fgg_catalog.outputs.sha }}
+          path: _Tests_Local/fgg-catalog
+          sparse-checkout: |
+            /film-grain-generator/fixed.json
+            /film-grain-generator/upstream-120/fixed.json
+            /film-grain-generator/upstream-120/grain_model.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify catalog facts against FGG source
+        shell: powershell
+        run: |
+          python tests/film_stock/sync_fgg_catalog.py --fgg-root _Tests_Local/fgg-catalog --check
+          if ($LASTEXITCODE -ne 0) { throw 'FGG catalog source check failed.' }
       - name: Test stock catalog
         shell: powershell
         run: |

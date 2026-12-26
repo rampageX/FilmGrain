@@ -269,6 +269,8 @@ D:\Film_Grain\
 
 - 独立映射表：`_LUT_Tools/FilmLut/film_stock_map.json`，以 FGG v2.5.0（`bae7fb0cbb2b90b3aa3907344458b5bf1e7d115a`）Simulation 的 57 个型号为主索引，Classic 的 37 个型号为子集。不修改任何旧文件名、颗粒算法或配方结构。
 - 只匹配确切胶片名称、核对后的别名、内置胶片配置和明确标记的近似别名。不同乳剂/速度不能仅凭名称相似合并。FGG 的中性灰和彩色 MOV 导出名保留引擎及尺寸等信息。Simulation 彩色 ProRes 4444（`_U140_Sim_..._Color4444[_Gain...][_序号].mov`，FGG 验收基线 `ece2dd6464ae0d6d8b37f18a83073d16512737d0`）与灰度板同等推荐，由用户明确选择；不额外修改混合算法或强度，也不自动优先彩色板。Alpha、未完成产物不自动推荐，其他手工命名素材仍能正常手选。
+- LUT 标题旁的 `[?]` 始终提供只读 FGG 胶片目录（BW/C、NEG/REV、Classic/Unified 支持）。型号、类型和引擎支持直接从 FGG Fork 指定 Git 提交的三份模型 JSON 生成；更新时运行 `python tests/film_stock/sync_fgg_catalog.py --fgg-root <FGG checkout> --ref <FGG commit>`，CI 使用 `--check` 核对。运行时不联网。
+- 历史 Simulation 文件名可省略尺寸、fps、编码标记，保留完整型号和 Uxxx_Sim 标识；Classic 至少保留尺寸或 fps；Overlay 仍须保留明确的非 Alpha 格式。
 - Spektrafilm 的标准 1-LUT `bundle.json` 可用于识别同目录、明确列为 combined / input_rgb → output_rgb 的 CUBE 所对应负片。元数据仅用于推荐；不会改变 LUT 色彩空间转换、准入或 GPU 路线。Spektrafilm Rec.709 以 BT.1886 EOTF 编码，不能仅凭 Rec.709 字样等同于 FGS 原有 BT.709 输入编码。未验证的 LUT 不宣称兼容或替换现有内置资源。
 
 ## AV1 NVENC 扫描 Grain Plate

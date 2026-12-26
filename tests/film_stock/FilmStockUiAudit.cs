@@ -65,8 +65,9 @@ internal static class FilmStockUiAudit
                 string first=Path.Combine(root,"Kodak_Portra_400_1920x1080_24fps.mov");
                 string second=Path.Combine(root,"Kodak_Portra_800_1920x1080_24fps.mov");
                 string color=Path.Combine(root,"Kodak_Portra_400_U140_Sim_1920x1080_24fps_Color4444_Gain4.0x.mov");
-                File.WriteAllBytes(first,new byte[0]);File.WriteAllBytes(second,new byte[0]);File.WriteAllBytes(color,new byte[0]);
-                var files=new List<string>{first,second,color};
+                string trimmed=Path.Combine(root,"Kodak_Portra_400_U120_Sim_1920x1080_Gain4.0x.mov");
+                File.WriteAllBytes(trimmed,new byte[0]);File.WriteAllBytes(first,new byte[0]);File.WriteAllBytes(second,new byte[0]);File.WriteAllBytes(color,new byte[0]);
+                var files=new List<string>{first,second,color,trimmed};
                 var catalog=Get(main,"plateCatalog");
                 Set(catalog,"Key",root);Set(catalog,"Ready",true);Set(catalog,"Value",files);
                 var list=(List<string>)Get(main,"grainPlateFiles");list.Clear();list.AddRange(files);
@@ -80,7 +81,7 @@ internal static class FilmStockUiAudit
                 lutCheck.Checked=true;
                 Call(main,"UpdateFilmStockRecommendation");
                 var link=(LinkLabel)Get(main,"filmStockRecommendation");
-                Check(link.Text.EndsWith("(2)"),"Expected gray and chromatic plates: "+link.Text);
+                Check(link.Text.EndsWith("(3)"),"Expected gray and chromatic plates: "+link.Text);
                 Check((string)Get(main,"selectedGrainPlatePath")==second,"Advisory lookup changed manual selection");
                 Check(!grainCheck.Checked,"Advisory lookup enabled grain");
 
@@ -94,7 +95,7 @@ internal static class FilmStockUiAudit
                 {
                     Set(main,"selectedThemeMode",theme);Call(main,"ApplySelectedTheme",true);
                     Call(main,"OpenFilmStockRecommendation");
-                    Check(menu.Visible&&menu.Items.Count==4,"Real recommendation menu did not open");
+                    Check(menu.Visible&&menu.Items.Count==5,"Real recommendation menu did not open");
                     var reference=lutCheck.ContextMenuStrip;
                     Check(reference!=null&&menu.Renderer.GetType()==reference.Renderer.GetType()&&menu.BackColor==reference.BackColor,"Menu theme differs from LUT menu: "+theme);
                     ToolStripItem target=null;
@@ -114,7 +115,29 @@ internal static class FilmStockUiAudit
                 Call(main,"UpdateFilmStockRecommendation");
                 Check((string)Get(main,"selectedGrainPlatePath")==color,"LUT switch overwrote plate");
                 Check(link.Text.EndsWith("(1)"),"Recommendation did not update on LUT switch");
+                var help=(LinkLabel)Get(main,"filmStockHelp");
+                Check(help.Visible&&help.Text=="[?]","Stock help missing");
+                string unmatched=Path.Combine(root,"unmatched.cube");
+                File.WriteAllText(unmatched,"LUT_3D_SIZE 2\n");
+                Set(main,"selectedLutPath",unmatched);Call(main,"UpdateFilmStockRecommendation");
+                Check(help.Visible&&!link.Visible,"Help must remain available with no recommendation");
+                using(var dialog=(Form)Call(main,"BuildFilmStockCatalogHelp"))
+                {
+                    var stocks=(ListView)dialog.Controls.Find("FGG_STOCK_LIST",true)[0];
+                    Check(stocks.Items.Count==57,"Missing FGG stocks");
+                    int bw=0,neg=0,rev=0;
+                    foreach(ListViewItem row in stocks.Items)
+                    {
+                        string type=row.SubItems[1].Text;
+                        if(type=="BW / NEG")bw++;
+                        if(type=="C / NEG")neg++;
+                        if(type=="C / REV")rev++;
+                    }
+                    Check(bw==15&&neg==30&&rev==12,"FGG stock classification");
+                    Check(stocks.BackColor.GetBrightness()<0.4f&&stocks.ForeColor.GetBrightness()>0.5f,"Help list not dark");
+                }
                 lutCheck.Checked=false;
+                Check(help.Visible,"Help missing with LUT disabled");
                 Check(Get(main,"filmStockMatch")==null,"Disabled LUT retained stale recommendation");
                 Console.WriteLine("PASS: real light/dark menu mouse clicks, persistent lifetime, advisory-only match, strength preserved, LUT switch/manual selection protected");
                 main.Close();

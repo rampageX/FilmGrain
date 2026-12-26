@@ -21,10 +21,14 @@ internal static class FilmStockAudit
     {
         var c=FilmStockCatalog.Read(args[0]);
         var data=new JavaScriptSerializer().Deserialize<FilmStockCatalog.Data>(File.ReadAllText(args[0]));
-        int classic=0;
+        int classic=0,bw=0,neg=0,rev=0;
         foreach(var stock in data.stocks)
         {
             if(stock.classic)classic++;
+            if(stock.film_type=="bw_neg")bw++;
+            else if(stock.film_type=="color_neg")neg++;
+            else if(stock.film_type=="color_rev")rev++;
+            else throw new Exception("Unknown FGG film type: "+stock.name);
             Lut(c,stock.name+".cube",stock.id);
             string stem=stock.name.Replace(' ','_').Replace('-','_');
             Plate(c,stem+"_U140_Sim_4096x2160_24fps_422HQ_Gain4.0x.mov",stock.id);
@@ -33,10 +37,21 @@ internal static class FilmStockAudit
             Plate(c,stem+"_U140_Sim_4096x2160_60fps_Color4444_Gain3.5x_2.MOV",stock.id);
             Require(c.ResolvePlate(stem+"_U140_Overlay_1920x1080_24fps_Color4444.mov")==null,"Color4444 must be Simulation");
             Require(c.ResolvePlate(stem+"_1920x1080_24fps_Color4444.mov")==null,"Color4444 must include engine identity");
-            if(stock.classic)Plate(c,stem+"_3840x2160_24fps_2_Soft.mov",stock.id);
+            Plate(c,stem+"_U120_Sim_1920x1080_Gain4.0x.mov",stock.id);
+            Plate(c,stem+"_U120_Sim_Gain4.0x.mov",stock.id);
+            Plate(c,stem+"_U140_Sim_1920x1080_Color4444.mov",stock.id);
+            Plate(c,stem+"_U140_Overlay_1920x1080_422HQ.mov",stock.id);
+            Require(c.ResolvePlate(stem+"_U140_Overlay_1920x1080.mov")==null,"Ambiguous overlay format");
+            Require(c.ResolvePlate(stem+".mov")==null,"Bare stock name");
+            if(stock.classic) {
+                Plate(c,stem+"_3840x2160_24fps_2_Soft.mov",stock.id);
+                Plate(c,stem+"_1920x1080.mov",stock.id);
+                Plate(c,stem+"_24fps.mov",stock.id);
+            }
             else Require(c.ResolvePlate(stem+"_3840x2160_24fps.mov")==null,"Classic stock not supported: "+stock.name);
         }
-        Require(data.stocks.Length==57&&classic==37,"FGG stock coverage");
+        Require(data.stocks.Length==57&&classic==37&&bw==15&&neg==30&&rev==12,"FGG stock coverage/types");
+        Plate(c,"Kodak_T_Max_400_U120_Sim_1920x1080_Gain4.0x.mov","kodak_t_max_400");
         Lut(c,"Kodak Professional Portra 400.cube","kodak_portra_400");
         Lut(c,"Fuji 400H.cube","fuji_pro_400h");
         Lut(c,"Kodak Vision3 500T + 2393.cube","kodak_vision3_500t");

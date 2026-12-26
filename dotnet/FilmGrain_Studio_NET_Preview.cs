@@ -526,6 +526,7 @@ namespace FilmGrainStudioPreview
         private bool? selectedLutIsCanonical;
         private Label lblSelectedLut;
         private LinkLabel filmStockRecommendation;
+        private LinkLabel filmStockHelp;
         private FilmStockCatalog filmStockCatalog;
         private bool filmStockCatalogLoaded;
         private FilmStockCatalog.Match filmStockMatch;
@@ -2521,9 +2522,14 @@ namespace FilmGrainStudioPreview
             FormClosed+=delegate {lutThumbnail.Dispose();lutSessionReference.Dispose();};
             picLutPreview.Cursor=Cursors.Hand;picLutPreview.Click+=delegate {OpenLutStrengthPreview();};
             lblSelectedLut = new ThemeLabel(); lblSelectedLut.Text = lang.T("lut.none"); lblSelectedLut.Dock = DockStyle.Fill; lblSelectedLut.AutoEllipsis = true; lblSelectedLut.TextAlign = ContentAlignment.MiddleCenter; lblSelectedLut.ForeColor = ColorMuted; lblSelectedLut.Padding = new Padding(4, 0, 4, 0);
-            var lutCaption = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=Padding.Empty, ColumnCount=2, RowCount=1 };
+            var lutCaption = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=Padding.Empty, ColumnCount=3, RowCount=1 };
             lutCaption.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             lutCaption.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            lutCaption.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            filmStockHelp = new LinkLabel { Name="LUT_FILM_STOCK_HELP", Text="[?]", AutoSize=true, Anchor=AnchorStyles.Right,
+                Margin=new Padding(2,0,0,0), AccessibleName=UiText("FGG 胶片型号","FGG film stocks") };
+            filmStockHelp.LinkClicked+=delegate { OpenFilmStockCatalogHelp(); };
+            lutToolTip.SetToolTip(filmStockHelp,UiText("查看 FGG 胶片型号及类型","View FGG film stocks and types"));
             filmStockRecommendation = new LinkLabel { Name="LUT_FILM_STOCK_RECOMMEND", AutoSize=true, Anchor=AnchorStyles.Right,
                 Margin=new Padding(3,0,3,0), TextAlign=ContentAlignment.MiddleRight, Visible=false };
             // Keep one menu for the owner's lifetime. Registering it on the link
@@ -2536,7 +2542,8 @@ namespace FilmGrainStudioPreview
             filmStockRecommendation.Disposed+=delegate {recommendationMenu.Dispose();};
             filmStockRecommendation.LinkClicked += delegate { OpenFilmStockRecommendation(); };
             lutCaption.Controls.Add(lblSelectedLut,0,0);
-            lutCaption.Controls.Add(filmStockRecommendation,1,0);
+            lutCaption.Controls.Add(filmStockHelp,1,0);
+            lutCaption.Controls.Add(filmStockRecommendation,2,0);
             preview.Controls.Add(picLutPreview, 0, 0); preview.Controls.Add(lutCaption, 0, 1);
 #if FGS_COMPACT
             preview.Layout += delegate {
@@ -5723,13 +5730,7 @@ namespace FilmGrainStudioPreview
             bool available=chkLut!=null&&chkLut.Checked&&!string.IsNullOrEmpty(selectedLutPath)&&File.Exists(selectedLutPath)&&
                 cmbCodec!=null&&cmbCodec.SelectedIndex>=0&&cmbCodec.SelectedIndex!=4;
             if(!available){filmStockRecommendation.Visible=false;filmStockMatch=null;filmStockMatchKey=null;return;}
-            if(!filmStockCatalogLoaded)
-            {
-                filmStockCatalogLoaded=true;
-                try {filmStockCatalog=FilmStockCatalog.Read(Path.Combine(appRoot,"_LUT_Tools","FilmLut","film_stock_map.json"));}
-                catch(Exception ex){if(log!=null)AppendLog("[FilmStock] "+ex.Message+Environment.NewLine);}
-            }
-            if(filmStockCatalog==null)return;
+            if(!EnsureFilmStockCatalog())return;
             string profile=selectedLutSource=="FilmLut"&&activeFilmLutSettings!=null?activeFilmLutSettings.ProfileId:"";
             string key=selectedLutPath+"|"+profile;
             if(filmStockMatchKey!=key)
@@ -5754,6 +5755,78 @@ namespace FilmGrainStudioPreview
             lutToolTip.SetToolTip(filmStockRecommendation,filmStockMatch.Stock.name+" · "+
                 (ready?UiText("点击选择匹配颗粒或刷新目录。","Choose a matching plate or refresh the folder."):
                 UiText("点击刷新／查看颗粒目录。","Click to refresh/check the grain folder.")));
+        }
+
+        private bool EnsureFilmStockCatalog()
+        {
+            if(!filmStockCatalogLoaded)
+            {
+                filmStockCatalogLoaded=true;
+                try {filmStockCatalog=FilmStockCatalog.Read(Path.Combine(appRoot,"_LUT_Tools","FilmLut","film_stock_map.json"));}
+                catch(Exception ex){if(log!=null)AppendLog("[FilmStock] "+ex.Message+Environment.NewLine);}
+            }
+            return filmStockCatalog!=null;
+        }
+
+        private void OpenFilmStockCatalogHelp()
+        {
+            if(!EnsureFilmStockCatalog())
+            {
+                FgsMessageBox.Show(this,UiText("未找到有效的 FGG 胶片目录，请检查 film_stock_map.json。","FGG catalog unavailable; check film_stock_map.json."));
+                return;
+            }
+            using(var dialog=BuildFilmStockCatalogHelp())ModalWindowGroup.Show(dialog,this);
+        }
+
+        private Form BuildFilmStockCatalogHelp()
+        {
+            var dialog=new SettingsDialogForm(false) {Font=Font,AutoScaleMode=AutoScaleMode.Dpi,
+                Text=UiText("FGG 胶片型号","FGG film stocks"),Size=new Size(660,700),MinimumSize=new Size(550,420),
+                StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false};
+            var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(14)};
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var list=new ThemeListView {Name="FGG_STOCK_LIST",View=View.Details,FullRowSelect=true,MultiSelect=false,
+                Dock=DockStyle.Fill,HeaderStyle=ColumnHeaderStyle.Nonclickable,HideSelection=false,Margin=new Padding(0,8,0,8)};
+            list.Columns.Add(UiText("胶片型号","Film stock"),330);
+            list.Columns.Add(UiText("类型","Type"),90);
+            list.Columns.Add(UiText("引擎","Engine"),150);
+            int bw=0,color=0;
+            foreach(var stock in filmStockCatalog.Stocks)
+            {
+                string type="?";
+                switch(stock.film_type)
+                {
+                    case "bw_neg": type="BW / NEG";bw++;break;
+                    case "color_neg": type="C / NEG";color++;break;
+                    case "color_rev": type="C / REV";color++;break;
+                }
+                var item=new ListViewItem(stock.name);
+                item.SubItems.Add(type);
+                item.SubItems.Add(stock.classic?"Classic + Unified":"Unified");
+                list.Items.Add(item);
+            }
+            var heading=new ThemeLabel {AutoSize=true,Margin=new Padding(0,0,0,2),
+                Text=filmStockCatalog.Stocks.Count+UiText(" 种胶片"," film stocks")+"  ·  BW "+bw+"  ·  C "+color+
+                (bw+color==filmStockCatalog.Stocks.Count?"":"  ·  ? "+(filmStockCatalog.Stocks.Count-bw-color))};
+            string source=filmStockCatalog.Source??"";
+            int at=source.LastIndexOf('@');
+            string revision=at>=0&&source.Length>at+8?source.Substring(at+1,8):source;
+            var footer=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var legend=new ThemeLabel {AutoSize=true,Anchor=AnchorStyles.Left,Margin=Padding.Empty,
+                Text=UiText("BW 黑白 · C 彩色 · NEG 负片 · REV 反转片","BW black & white · C color · NEG negative · REV reversal")+
+                Environment.NewLine+"FGG Fork @ "+revision};
+            var close=new ThemeButton {Text=UiText("关闭","Close"),AutoSize=true,Anchor=AnchorStyles.Right,DialogResult=DialogResult.OK};
+            footer.Controls.Add(legend,0,0);footer.Controls.Add(close,1,0);
+            grid.Controls.Add(heading,0,0);grid.Controls.Add(list,0,1);grid.Controls.Add(footer,0,2);
+            dialog.Controls.Add(grid);dialog.AcceptButton=close;dialog.CancelButton=close;
+            AttachOwnedTheme(dialog,this,list);
+            list.Resize+=delegate {list.Columns[0].Width=Math.Max(160,list.ClientSize.Width-list.Columns[1].Width-list.Columns[2].Width-SystemInformation.VerticalScrollBarWidth-4);};
+            return dialog;
         }
 
         private void OpenFilmStockRecommendation()
