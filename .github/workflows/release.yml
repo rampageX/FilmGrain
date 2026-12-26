@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: film-grain-studio-release
-  cancel-in-progress: ${{ github.event_name == 'push' && github.event.head_commit.message == 'Retry v5.7.0 Windows release with bounded checkout' }}
+  cancel-in-progress: false
 
 jobs:
   release:

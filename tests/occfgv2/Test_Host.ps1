@@ -23,6 +23,12 @@ public static class OccRouteAudit {
     static Type T(Assembly a,string name){return a.GetType("FilmGrainStudioPreview."+name,true);}
     static void Set(object o,string n,object v){var p=o.GetType().GetProperty(n,I);if(p!=null)p.SetValue(o,v,null);else o.GetType().GetField(n,I).SetValue(o,v);}
     static object Get(object o,string n){var p=o.GetType().GetProperty(n,I);return p!=null?p.GetValue(o,null):o.GetType().GetField(n,I).GetValue(o);}
+    public static void CheckMissing(Assembly a,string root){
+        string missing=Path.Combine(root,"missing-"+Guid.NewGuid().ToString("N"));
+        var dep=T(a,"EchoBackendCore").GetMethod("RuntimeDependencyReason",S);
+        foreach(bool occ in new[]{false,true})
+            if((string)dep.Invoke(null,new object[]{missing,occ})=="")throw new InvalidOperationException("Missing runtime silently substituted");
+    }
     public static void Run(Assembly a,string root,string mode){
         foreach(string signal in new[]{"bt709","smpte2084","arib-std-b67"}){
             var m=Activator.CreateInstance(T(a,"MediaProbeInfo"),true);
@@ -64,8 +70,7 @@ try {
     if($prefix.Invoke($null,$stateArgs) -ne '_EchoFG'){throw 'Stable suffix changed'}
     if($dep.Invoke($null,@($Root,$false)) -ne ''){throw 'Packaged EchoFG runtime dependency check failed'}
     [OccRouteAudit]::Run($asm,$Root,'EchoFG')
-    $missing=Join-Path $Root ('missing-'+[Guid]::NewGuid().ToString('N'))
-    if($dep.Invoke($null,@($missing,$false)) -eq '' -or $dep.Invoke($null,@($missing,$true)) -eq ''){throw 'Missing runtime silently substituted'}
+    [OccRouteAudit]::CheckMissing($asm,$Root)
     $state['FG_INTERPOLATION_ENGINE']='OCCFGV2'
     if($prefix.Invoke($null,$stateArgs) -ne '_OccFGv2'){throw 'Switch back failed'}
     Write-Host 'PASS independent task selection, VFR routes, SHA256, corrupt shader rejection, EchoFG isolation (GPU NOT_RUN)'
