@@ -981,10 +981,24 @@ namespace FilmGrainStudioPreview
             return value;
         }
         private static Bitmap DecodeBitmap(byte[] bytes){using(var s=new MemoryStream(bytes))using(var image=Image.FromStream(s))return new Bitmap(image);}
+        private void ReplacePictures(byte[] cleanBytes,byte[] grainBytes)
+        {
+            // Decode the complete pair first. Neither a slow render nor a failed
+            // decode may blank the last valid preview or split the comparison.
+            Bitmap nextClean=null,nextGrain=null;
+            try{
+                nextClean=DecodeBitmap(cleanBytes);nextGrain=DecodeBitmap(grainBytes);
+            }catch{
+                if(nextClean!=null)nextClean.Dispose();if(nextGrain!=null)nextGrain.Dispose();throw;
+            }
+            Image oldClean=clean.Image,oldGrain=grain.Image;
+            clean.Image=nextClean;grain.Image=nextGrain;SyncPictures();
+            if(oldClean!=null)oldClean.Dispose();if(oldGrain!=null)oldGrain.Dispose();
+        }
         private void Render()
         {
             TryUi(delegate{
-                previewDelay.Stop();ClearPictures();
+                previewDelay.Stop();
                 ulong value=SelectedTick(),targetTick=target.Text.Length==0?0:WorkshopCore.ParseSeconds(targetTime.Text);
                 string p=target.Text;int percent=strength.Value;GrainTable model=table;MediaProbeInfo info=media;
                 Job(T("GPU 预览…","GPU preview..."),delegate(CancellationToken token,Action<string> log){
@@ -996,7 +1010,7 @@ namespace FilmGrainStudioPreview
                             SetTargetDuration(p.Length==0?null:gpuCache.Info);UpdateState();
                             // Do not display an older frame/model under a newer timeline position.
                             if(WorkshopCore.ParseSeconds(tick.Text)!=value||(p.Length!=0&&WorkshopCore.ParseSeconds(targetTime.Text)!=targetTick))return;
-                            ClearPictures();clean.Image=DecodeBitmap(a);grain.Image=DecodeBitmap(b);SyncPictures();
+                            ReplacePictures(a,b);
                             status.Text=T("GPU · 原始像素 · HDR 仅显示时映射","GPU · Native pixels · HDR display mapping only");};
                     }finally{WorkshopCore.Clean(work);}
                 },previewJob:true);

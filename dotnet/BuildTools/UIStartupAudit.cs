@@ -628,6 +628,31 @@ internal static class UIStartupSmoke {
     var pos=timeline.GetType().GetProperty("Position",flags);
     var modelPos=coverage.GetType().GetField("position",flags);
     var busy=type.GetField("busy",flags);var pending=type.GetField("previewPending",flags);
+    var clean=(PictureBox)type.GetField("clean",flags).GetValue(dialog);
+    var grain=(PictureBox)type.GetField("grain",flags).GetValue(dialog);
+    var alternate=grain.GetType().GetField("Alternate",flags);
+    var replace=type.GetMethod("ReplacePictures",flags);
+    Func<Color,byte[]> picture=delegate(Color color){
+     using(var bitmap=new Bitmap(32,32))using(var stream=new MemoryStream()){
+      using(var g=Graphics.FromImage(bitmap))g.Clear(color);
+      bitmap.Save(stream,ImageFormat.Bmp);return stream.ToArray();
+     }
+    };
+    replace.Invoke(dialog,new object[]{picture(Color.Red),picture(Color.Blue)});
+    Image oldClean=clean.Image,oldGrain=grain.Image;
+    Action retained=delegate{
+     if(!Object.ReferenceEquals(clean.Image,oldClean)||!Object.ReferenceEquals(grain.Image,oldGrain)||
+        !Object.ReferenceEquals(alternate.GetValue(grain),oldClean)||((Bitmap)oldClean).GetPixel(16,16).ToArgb()!=Color.Red.ToArgb()||
+        ((Bitmap)oldGrain).GetPixel(16,16).ToArgb()!=Color.Blue.ToArgb())
+      throw new Exception("Workshop lost the previous picture pair before a complete replacement");
+    };
+    // Exercise the real Render entrance with an invalid model position: it
+    // must report the error without clearing the last valid pictures.
+    var tick=(Control)type.GetField("tick",flags).GetValue(dialog);
+    string selectedTick=tick.Text;tick.Text="9999";
+    type.GetMethod("Render",flags).Invoke(dialog,null);
+    retained();if((bool)busy.GetValue(dialog))throw new Exception("Invalid Workshop preview unexpectedly started");
+    tick.Text=selectedTick;
     Func<System.Threading.CancellationToken,Action<string>,Action> worker=delegate(System.Threading.CancellationToken token,Action<string> log){
      if(!gate.WaitOne(5000))throw new Exception("Workshop audit worker timeout");
      token.ThrowIfCancellationRequested();return delegate{};
@@ -642,6 +667,7 @@ internal static class UIStartupSmoke {
      if(!timeline.Focused||!delay.Enabled)throw new Exception("Workshop target click did not seek and focus");
      type.GetMethod("Job",flags).Invoke(dialog,new object[]{"Preview audit",worker,null,false,true});
      if(!timeline.Focused||!timeline.Enabled||!coverage.Enabled||strength.Enabled)throw new Exception("Workshop preview disabled a seek strip or enabled non-seek controls");
+     dialog.Refresh();retained();
      double before=(double)pos.GetValue(timeline,null);
      for(int n=0;n<3;n++)EncoderComboMessage(timeline.Handle,0x0100,new IntPtr((int)Keys.Right),IntPtr.Zero);
      if(Math.Abs((double)pos.GetValue(timeline,null)-before-3.0/60)>0.000001||!(bool)pending.GetValue(dialog)||!timeline.Focused)throw new Exception("Workshop busy target frame step lost focus, precision or pending preview");
@@ -650,7 +676,7 @@ internal static class UIStartupSmoke {
      ulong modelBefore=(ulong)modelPos.GetValue(coverage);
      EncoderComboMessage(coverage.Handle,0x0100,new IntPtr((int)Keys.Left),IntPtr.Zero);
      if((ulong)modelPos.GetValue(coverage)!=modelBefore-400000||!coverage.Focused||!(bool)pending.GetValue(dialog))throw new Exception("Workshop model frame step lost source FPS or focus");
-     finish();
+     finish();retained();
      if(!delay.Enabled||!coverage.Focused||(bool)pending.GetValue(dialog))throw new Exception("Workshop latest seek was not scheduled once after render");
      delay.Stop();gate.Reset();
      type.GetMethod("Job",flags).Invoke(dialog,new object[]{"Cancel preview audit",worker,null,false,true});
@@ -658,7 +684,19 @@ internal static class UIStartupSmoke {
      if(!(bool)pending.GetValue(dialog))throw new Exception("Workshop cancel fixture not pending");
      type.GetMethod("RequestCancel",flags).Invoke(dialog,null);
      if((bool)pending.GetValue(dialog)||timeline.Enabled||coverage.Enabled)throw new Exception("Workshop cancel retained pending seek");
-     finish();if(delay.Enabled)throw new Exception("Workshop cancelled preview restarted");
+     finish();retained();if(delay.Enabled)throw new Exception("Workshop cancelled preview restarted");
+     // If only one BMP is valid, neither pane nor wipe reference may change.
+     bool decodeFailed=false;
+     try{replace.Invoke(dialog,new object[]{picture(Color.Green),new byte[]{0,1,2}});}
+     catch(TargetInvocationException){decodeFailed=true;}
+     if(!decodeFailed)throw new Exception("Workshop invalid BMP was not rejected");
+     retained();
+     replace.Invoke(dialog,new object[]{picture(Color.Green),picture(Color.Yellow)});
+     if(Object.ReferenceEquals(clean.Image,oldClean)||Object.ReferenceEquals(grain.Image,oldGrain)||
+        !Object.ReferenceEquals(alternate.GetValue(grain),clean.Image)||
+        ((Bitmap)clean.Image).GetPixel(16,16).ToArgb()!=Color.Green.ToArgb()||
+        ((Bitmap)grain.Image).GetPixel(16,16).ToArgb()!=Color.Yellow.ToArgb())
+      throw new Exception("Workshop replacement did not switch both pictures and wipe reference together");
      gate.Reset();type.GetMethod("Job",flags).Invoke(dialog,new object[]{"Non-preview audit",worker,null,false,false});
      if(timeline.Enabled||coverage.Enabled)throw new Exception("Workshop non-preview job allowed seek");
      finish();
@@ -666,6 +704,7 @@ internal static class UIStartupSmoke {
    }
   }finally{Directory.Delete(root,true);}
   lines.Add("PASS Workshop target/model click focus, frame arrows during busy preview, coalesced latest seek, cancel and non-preview locking");
+  lines.Add("PASS Workshop picture pair retained during seek/render/cancel and invalid decode; complete replacement and wipe reference");
  }
  private static void CheckHdrSdrPreviewWithoutBorder(Assembly app,List<string> lines) {
   var flags=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
