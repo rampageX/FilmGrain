@@ -157,10 +157,10 @@ namespace FilmGrainStudioPreview
             }
             bool filmBorder = selectedBorder && (av1Plate ||
                 (borderRoute && (!chkInterpolation.Checked || FilmBorderExpandPx()>0 || r28SdrPicture)));
-            bool sdrPicture=sdrBorder&&filmBorder||r28SdrPicture||(av1Plate&&media.IsHdr&&!hdrPreview);
+            bool sdrPicture=UseHdrSdrPreviewPicture(media,hdrPreview,selectedBorder,filmBorder,sdrBorder,r28SdrPicture,av1Plate);
             if(media.IsHdr && !hdrPreview && !sdrPicture) {
-                FgsMessageBox.Show(this,UiText("HDR 转 SDR 的高级 GPU 预览要求逐行及受支持的边框组合；其他路线请使用原有预览。",
-                    "HDR-to-SDR advanced GPU preview requires a supported progressive border combination."));return;
+                FgsMessageBox.Show(this,UiText("当前边框组合不支持 HDR 转 SDR 的高级 GPU 预览；请关闭边框或使用原有预览。",
+                    "The current border combination is not supported for HDR-to-SDR advanced GPU preview. Disable the border or use the original preview."));return;
             }
             string borderTone=HdrToneSettings.Normalize(config.Get("TONE_MAP_ALGO"));
             string borderToneSettings=config.Get(HdrToneSettings.Key(borderTone));
@@ -326,7 +326,7 @@ namespace FilmGrainStudioPreview
                         "-f","rawvideo",frame});
                     if(!sdrPicture)ApplyExpandPreviewFilter(ffArgs,expandPreview);
                     string sdrFilter="",sdrDevice="";
-                    if(sdrPicture) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview,av1Plate?parity:"");
+                    if(sdrPicture) sdrFilter=PrepareHdrSdrBorderPreview(ffArgs,ffmpeg,input,media,borderTone,borderToneSettings,width,height,out sdrDevice,expandPreview,(av1Plate||!selectedBorder)?parity:"");
                     else if(pcSdrPreview && expandPreview==null) sdrFilter=ApplyPcSdrPreview(ffArgs,media,width,height,parity);
                     else if(sdr601Preview && expandPreview==null) sdrFilter=ApplySdr601OrDefaultPreview(ffArgs,media,width,height,parity);
                     // Start both independent FFmpeg decoders before waiting for
@@ -926,6 +926,16 @@ namespace FilmGrainStudioPreview
         {
             internal int Width,Height,SarNum,SarDen;
             internal string Filter="",Device="",PlateFilter="";
+        }
+
+        // Tone mapping is independent of border compositing. Only a selected
+        // border needs its combination-specific admission; plain SDR pictures
+        // use the same production tone mapper for first frame and every seek.
+        private static bool UseHdrSdrPreviewPicture(MediaProbeInfo media,bool preserve,bool selectedBorder,
+            bool filmBorder,bool sdrBorder,bool normalized,bool av1Plate)
+        {
+            return media!=null && media.IsHdr && !preserve &&
+                (!selectedBorder || (filmBorder&&sdrBorder) || normalized || av1Plate);
         }
 
         // Reuse the production tone mapper, including its existing capability decision.

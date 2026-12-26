@@ -151,6 +151,7 @@ internal static class UIStartupSmoke {
    CheckGrainTableCoverage(type.Assembly,lines);
    CheckPreviewSeek(form,type.Assembly,lines);
    CheckWorkshopSeek(form,type.Assembly,lines);
+   CheckHdrSdrPreviewWithoutBorder(type.Assembly,lines);
    CheckTrueHdr(form,type,flags,lines);
    CheckToolStatusDetails(form,type,flags,lines);
    CheckAqCapabilities(form,type,flags,lines);
@@ -665,6 +666,55 @@ internal static class UIStartupSmoke {
    }
   }finally{Directory.Delete(root,true);}
   lines.Add("PASS Workshop target/model click focus, frame arrows during busy preview, coalesced latest seek, cancel and non-preview locking");
+ }
+ private static void CheckHdrSdrPreviewWithoutBorder(Assembly app,List<string> lines) {
+  var flags=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+  var inst=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+  var main=app.GetType("FilmGrainStudioPreview.MainForm",true);
+  var mediaType=app.GetType("FilmGrainStudioPreview.MediaProbeInfo",true);
+  var core=app.GetType("FilmGrainStudioPreview.SharedHdrPreprocessCore",true);
+  var choose=main.GetMethod("UseHdrSdrPreviewPicture",flags);
+  var build=core.GetMethod("BuildTunedToSdr",flags);
+  var apply=main.GetMethod("ApplyHdrSdrBorderPreview",flags);
+  var add=main.GetMethod("AddPicturePreviewArguments",flags);
+  foreach(string transfer in new[]{"smpte2084","arib-std-b67","bt709"}) {
+   var media=Activator.CreateInstance(mediaType,true);
+   foreach(var kv in new Dictionary<string,object>{{"ColorTransfer",transfer},{"ColorPrimaries","bt2020"},{"ColorSpace","bt2020nc"},{"ColorRange","tv"},{"Width",1280},{"Height",720},{"PixelFormat","yuv420p10le"},{"FieldOrder","progressive"}})
+    mediaType.GetField(kv.Key,inst).SetValue(media,kv.Value);
+   bool hdr=transfer!="bt709";
+   Func<bool,bool,bool,bool,bool,bool,bool> route=delegate(bool preserve,bool selected,bool rendered,bool supported,bool normalized,bool plate){
+    return (bool)choose.Invoke(null,new object[]{media,preserve,selected,rendered,supported,normalized,plate});
+   };
+   if(route(false,false,false,false,false,false)!=hdr||route(true,false,false,false,false,false)||
+      route(false,true,true,true,false,false)!=hdr||route(false,true,false,true,false,false)||
+      route(false,true,true,false,false,false)||route(false,true,false,false,true,false)!=hdr||
+      route(false,true,false,false,false,true)!=hdr)
+    throw new Exception("HDR-to-SDR advanced preview admission changed: "+transfer);
+   if(!hdr)continue;
+   foreach(string algorithm in new[]{"hable","spline"}) foreach(bool interlaced in new[]{false,true}) {
+    mediaType.GetField("FieldOrder",inst).SetValue(media,interlaced?"tt":"progressive");
+    mediaType.GetField("ColorRange",inst).SetValue(media,interlaced?"pc":"tv");
+    string deint=interlaced?"bwdif=mode=send_frame:parity=tff:deint=all,":"";
+    // Build the real production filter, then apply the existing initial/seek
+    // wrapper with NO Expand plan or border texture, without probing a GPU.
+    var production=(IList<string>)build.Invoke(null,new object[]{"sample.mkv","-",media,algorithm,false,deint,""});
+    var initial=new List<string>{"-i","sample.mkv","-vf","scale=1280:720","-f","rawvideo","frame.yuv"};
+    object[] arguments={initial,production,1280,720,null};
+    string filter=(string)apply.Invoke(null,arguments);string device=(string)arguments[4];
+    var seek=new List<string>();
+    add.Invoke(null,new object[]{seek,filter,device});
+    if(initial[initial.IndexOf("-vf")+1]!=filter||!filter.Contains("setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709")||
+       !filter.EndsWith("format=yuv420p10le")||filter.Contains("bwdif=mode=send_frame:parity=tff:deint=all,")!=interlaced||seek.IndexOf("--picture-filter")<0||
+       seek[seek.IndexOf("--picture-filter")+1]!=filter||seek.Contains("--film-border")||seek.Contains("--source-color"))
+     throw new Exception("HDR-to-SDR borderless first/seek frame signal mismatch: "+algorithm);
+    if(algorithm=="spline"&&(!filter.Contains("libplacebo=tonemapping=spline")||!device.StartsWith("vulkan=vk:")||
+       !seek.Contains("--picture-device")||seek[seek.IndexOf("--picture-device")+1]!=device))
+     throw new Exception("HDR-to-SDR borderless spline lost Vulkan tone mapper");
+    if(algorithm=="hable"&&(!filter.Contains("tonemap=tonemap=hable")||device.Length!=0))
+     throw new Exception("HDR-to-SDR borderless CPU tone map changed");
+   }
+  }
+  lines.Add("PASS HDR-to-SDR advanced preview without border/LUT/plate; existing border restrictions; PQ/HLG first/seek SDR filter and spline Vulkan arguments");
  }
  private static void CheckGrainTableCoverage(Assembly app,List<string> lines) {
   var type=app.GetType("FilmGrainStudioPreview.GrainTableCoverage",true);
