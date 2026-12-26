@@ -112,6 +112,7 @@ static bool s_lut_enabled = false;
 static int s_swap_width, s_swap_height;
 static bool s_display_grain = true, s_first = true, s_benchmark = false;
 static int s_drag_kind = 0;
+static bool s_seek_focus = false;
 static HBRUSH s_panel_brush;
 static HBRUSH s_edit_brush;
 static HFONT s_panel_font;
@@ -1111,7 +1112,7 @@ static void paint_sliders(HWND window)
     int y = panel.top+28;
     if (s_video_path) {
         wchar_t duration[80];
-        swprintf(duration,80,L"%.1f / %.1f s",s_pending_seconds,s_duration_seconds);
+        swprintf(duration,80,L"%.3f / %.1f s",s_pending_seconds,s_duration_seconds);
         draw_slider(dc,&client,y,L"选择视频帧",
                     s_duration_seconds>0?s_pending_seconds/s_duration_seconds:0.0,true,duration,true);
         y+=40;
@@ -2059,6 +2060,7 @@ static LRESULT CALLBACK view_proc(HWND window, UINT msg, WPARAM wparam, LPARAM l
     case WM_KEYDOWN:
         return SendMessageW(s_window, msg, wparam, lparam);
     case WM_LBUTTONDOWN:
+        s_seek_focus=false;
         SetFocus(s_window);
         if(s_border_settings && s_compose_mode) {
             double u,v;
@@ -2138,10 +2140,24 @@ static LRESULT CALLBACK view_proc(HWND window, UINT msg, WPARAM wparam, LPARAM l
     }
 }
 
+static bool is_seek_step_key(WPARAM key)
+{
+    return s_seek_focus && s_video_path && (key==VK_LEFT || key==VK_RIGHT);
+}
+
+static double frame_step_target(double seconds,double duration,uint32_t num,uint32_t den,int direction)
+{
+    if(!num || !den || duration<=0) return seconds;
+    double next=seconds+direction*(double)den/num;
+    if(next>=duration)return seconds; /* Do not seek beyond the final decodable frame. */
+    return fmax(0.0,next);
+}
+
 static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam)
 {
     switch (msg) {
     case WM_LBUTTONDOWN: {
+        s_seek_focus=false;
         if(s_border_settings && (GetFocus()==s_focus_x_edit || GetFocus()==s_focus_y_edit))
             SetFocus(window);
         RECT client; GetClientRect(window, &client);
@@ -2259,6 +2275,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wparam, LPARAM
         if (kind == 2 && !s_lut_source) kind = 0;
         if (!kind) return 0;
         SetFocus(window);
+        s_seek_focus=kind==3;
         s_drag_kind = kind;
         SetCapture(window);
         change_slider(kind, x);
@@ -2429,7 +2446,17 @@ static LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wparam, LPARAM
     case MSG_SEEK_FRAME:
         seek_frame_from_edit();
         return 0;
+    case WM_KILLFOCUS:
+        s_seek_focus=false;
+        return DefWindowProcW(window,msg,wparam,lparam);
     case WM_KEYDOWN:
+        if(is_seek_step_key(wparam)) {
+            if(!s_drag_kind && !s_frame_loading) {
+                double next=frame_step_target(s_frame_seconds,s_duration_seconds,s_fps_num,s_fps_den,wparam==VK_LEFT?-1:1);
+                if(fabs(next-s_frame_seconds)>0.0000001)decode_selected_frame(next);
+            }
+            return 0;
+        }
         if (wparam == VK_ESCAPE) { DestroyWindow(window); return 0; }
         if (wparam == VK_RETURN && s_result_path) {
             if (write_result()) DestroyWindow(window);
@@ -2582,6 +2609,22 @@ static bool frame_rate_arg(const wchar_t *text, uint32_t *num, uint32_t *den)
         return false;
     *num=(uint32_t)numerator;*den=(uint32_t)denominator;
     return true;
+}
+
+static int audit_preview_frame_step(void)
+{
+    s_video_path=L"audit.mkv";
+    if(is_seek_step_key(VK_LEFT))return 9;
+    s_seek_focus=true;
+    if(!is_seek_step_key(VK_LEFT)||!is_seek_step_key(VK_RIGHT)||is_seek_step_key(VK_UP))return 9;
+    double start=3600.123456;
+    double next=frame_step_target(start,7200,24000,1001,1);
+    if(fabs(next-start-1001.0/24000)>1e-9 || fabs(frame_step_target(next,7200,24000,1001,-1)-start)>1e-9)return 9;
+    if(frame_step_target(0,10,25,1,-1)!=0 || frame_step_target(9.98,10,25,1,1)!=9.98)return 9;
+    if(fabs(frame_step_target(5,10,60,1,1)-5-1.0/60)>1e-9)return 9;
+    s_video_path=NULL;
+    if(is_seek_step_key(VK_RIGHT))return 9;
+    puts("PASS preview frame-step focus, source FPS, reversible step and endpoints");return 0;
 }
 
 static int compare_latency(const void *left, const void *right)
@@ -2828,6 +2871,7 @@ int wmain(int argc, wchar_t **argv)
         if(!natural_expand_geometry(320,180,1680,990,&l,&t,&r,&b) || l!=22 || r!=22 || t!=8 || b!=8)return 9;
         puts("PASS natural Expand Canvas geometry");return 0;
     }
+    if (argc == 2 && !wcscmp(argv[1], L"--audit-preview-frame-step")) return audit_preview_frame_step();
     if (argc == 2 && !wcscmp(argv[1], L"--audit-border-thumbnails")) return audit_border_thumbnails();
     if (argc == 2 && !wcscmp(argv[1], L"--audit-border-framing")) return audit_border_framing();
     if (argc == 2 && !wcscmp(argv[1], L"--audit-film-border")) return audit_film_border(NULL);

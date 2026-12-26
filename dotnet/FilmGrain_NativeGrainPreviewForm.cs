@@ -66,10 +66,10 @@ namespace FilmGrainStudioPreview
                 panel.Controls.Add(choose[i],0,0);panel.Controls.Add(panes[i],0,1);layout.Controls.Add(panel,i%2,i/2);
             }
             var bar=new SettingsFlowPanel {Dock=DockStyle.Fill,WrapContents=true};
-            start.Text="00:00:00";start.Width=80;
+            start.Text="00:00:00";start.Width=124;
             render.Text=T("生成四档","Render four strengths");render.AutoSize=true;render.Click+=delegate {if(!running)StartRender();};
             play.Text=T("播放","Play");play.AutoSize=true;play.Enabled=false;play.Click+=delegate {playback.Enabled=!playback.Enabled;play.Text=playback.Enabled?T("暂停","Pause"):T("播放","Play");};
-            frame.Width=180;frame.Maximum=0;frame.TickStyle=TickStyle.None;frame.Enabled=false;frame.ValueChanged+=delegate {ShowFrame();};
+            frame.Width=180;frame.Maximum=0;frame.SmallChange=1;frame.TickStyle=TickStyle.None;frame.Enabled=false;frame.ValueChanged+=delegate {ShowFrame();};
             actualSize.Text=ResizeCore.Enabled(preprocessingState)?T("1:1 输出像素","1:1 output pixels"):T("1:1 居中","1:1 centered");actualSize.AutoSize=true;
             actualSize.CheckedChanged+=delegate {foreach(var box in panes)box.SizeMode=actualSize.Checked?PictureBoxSizeMode.CenterImage:PictureBoxSizeMode.Zoom;};
             actualSize.Checked=true;
@@ -77,11 +77,12 @@ namespace FilmGrainStudioPreview
             showClean.Text=T("查看原图","Show original");showClean.AutoSize=true;showClean.Enabled=false;showClean.CheckedChanged+=delegate {ShowFrame();};
             bar.Controls.Add(new ThemeLabel {Text=T("起始","Start"),AutoSize=true,Padding=new Padding(0,7,0,0)});bar.Controls.Add(start);bar.Controls.Add(render);bar.Controls.Add(play);bar.Controls.Add(frame);bar.Controls.Add(actualSize);bar.Controls.Add(skipBlack);bar.Controls.Add(showClean);
             double sourceDuration;double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out sourceDuration);
-            timeline.Duration=double.IsNaN(sourceDuration)||double.IsInfinity(sourceDuration)?0:Math.Min(359999,Math.Max(0,sourceDuration));
+            timeline.FrameStep=NativeSeekStrip.FrameInterval(info.AvgFrameRate);
+            timeline.Duration=double.IsNaN(sourceDuration)||double.IsInfinity(sourceDuration)?0:Math.Min(359999,Math.Max(0,sourceDuration-timeline.FrameStep));
             timeline.AccessibleName=T("视频时间轴","Video timeline");timeline.Dock=DockStyle.Fill;
-            timeline.PositionChanged+=delegate {start.Text=NativeSeekStrip.FormatTime(timeline.Position);};
+            timeline.PositionChanged+=delegate {start.Text=NativeSeekStrip.FormatPreciseTime(timeline.Position);};
             timeline.SeekCommitted+=delegate {if(!running)StartRender();};
-            start.TextChanged+=delegate {double seconds;if(SharedEncodePreviewCore.TryParseStart(start.Text.Trim(),out seconds))timeline.Position=seconds;};
+            start.TextChanged+=delegate {double seconds;if(NativeSeekStrip.TryParseTime(start.Text.Trim(),out seconds))timeline.Position=seconds;};
             var seekLayout=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=Padding.Empty};
             seekLayout.RowStyles.Add(new RowStyle(SizeType.Absolute,30));seekLayout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             seekLayout.Controls.Add(timeline,0,0);seekLayout.Controls.Add(bar,0,1);
@@ -144,13 +145,16 @@ namespace FilmGrainStudioPreview
             try { if(info.Identity==null)throw new InvalidOperationException(T("视频探测尚未完成。","Video probing is not ready.")); info.Identity.RequireCurrent(); }
             catch(Exception ex){status.Text=ex.Message;return;}
             double seconds;
-            if(!SharedEncodePreviewCore.TryParseStart(start.Text.Trim(),out seconds)) {FgsMessageBox.Show(this,T("起始时间格式应为：00:00:00","Start time format: 00:00:00"));return;}
+            if(!NativeSeekStrip.TryParseTime(start.Text.Trim(),out seconds)) {FgsMessageBox.Show(this,T("起始时间格式应为：00:00:00[.ffffff]","Start time format: 00:00:00[.ffffff]"));return;}
             double duration;
             if(double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration)&&duration>0&&seconds>=duration) {FgsMessageBox.Show(this,T("起始时间超出视频时长。","Start time exceeds the video duration."));return;}
             bool automatic=automaticRequest;automaticRequest=false;
-            string requestedTime=NativeSeekStrip.FormatTime(seconds);
-            running=true;timeline.Enabled=false;render.Enabled=start.Enabled=false;playback.Stop();play.Text=T("播放","Play");play.Enabled=frame.Enabled=showClean.Enabled=false;
+            string requestedTime=NativeSeekStrip.FormatPreciseTime(seconds);
+            bool restoreSeekFocus=timeline.Focused;
+            running=true;timeline.Enabled=false;render.Enabled=start.Enabled=false;
+            playback.Stop();play.Text=T("播放","Play");play.Enabled=frame.Enabled=showClean.Enabled=false;
             foreach(var button in choose)button.Enabled=false;
+            Control focusAfterDisable=ActiveControl;
             ReleaseImages();cleanFrames.Clear();foreach(var list in variants)list.Clear();
             renderLocation=(automatic?T("已随机选点：","Random position: "):T("请求起始：","Requested start: "))+requestedTime;
             status.Text=renderLocation+T("；正在生成四档预览…","; rendering four strengths...");
@@ -244,6 +248,7 @@ namespace FilmGrainStudioPreview
                     else try {BeginInvoke(new Action(delegate {
                         running=false;if(closing){Cleanup();return;}
                         timeline.Enabled=true;render.Enabled=start.Enabled=true;
+                        if(restoreSeekFocus&&ActiveControl==focusAfterDisable&&Form.ActiveForm==this)timeline.Focus();
                         if(error.Length>0){status.Text=T("预览失败：","Preview failed: ")+error;return;}
                         try {
                             info.Identity.RequireCurrent();
@@ -476,10 +481,55 @@ namespace FilmGrainStudioPreview
         internal event EventHandler PositionChanged;
         internal event EventHandler SeekCommitted;
         internal double Duration;
+        internal double FrameStep=1.0/30;
         private double position;
         internal double Position {get{return position;}set{double next=Math.Max(0,Math.Min(Duration,value));if(Math.Abs(next-position)<0.00001)return;position=next;Invalidate();if(PositionChanged!=null)PositionChanged(this,EventArgs.Empty);}}
         internal static string FormatTime(double seconds){int s=(int)Math.Max(0,Math.Min(359999,seconds));return (s/3600).ToString("00",CultureInfo.InvariantCulture)+":"+((s/60)%60).ToString("00",CultureInfo.InvariantCulture)+":"+(s%60).ToString("00",CultureInfo.InvariantCulture);}
-        internal NativeSeekStrip(){DoubleBuffered=true;Height=30;Cursor=Cursors.Hand;AccessibleName="视频时间轴 / Video timeline";ResizeRedraw=true;}
+        // Preview time only: do not change the production encode-preview HH:mm:ss parser.
+        internal static bool TryParseTime(string value,out double seconds)
+        {
+            seconds=0;
+            if(string.IsNullOrEmpty(value)||value.Length<8||value.Length>15)return false;
+            if(!SharedEncodePreviewCore.TryParseStart(value.Substring(0,8),out seconds))return false;
+            if(value.Length==8)return true;
+            if(value[8]!='.'||value.Length==9)return false;
+            double part;
+            string fraction=value.Substring(9);
+            foreach(char c in fraction)if(c<'0'||c>'9')return false;
+            if(!double.TryParse("0."+fraction,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out part))return false;
+            seconds+=part;return true;
+        }
+        internal static string FormatPreciseTime(double seconds)
+        {
+            long us=(long)Math.Round(Math.Max(0,Math.Min(359999,seconds))*1000000.0);
+            long whole=us/1000000,part=us%1000000;
+            return FormatTime(whole)+(part==0?"":"."+part.ToString("D6",CultureInfo.InvariantCulture).TrimEnd('0'));
+        }
+        internal static double FrameInterval(string rate)
+        {
+            string[] parts=(rate??"").Split('/');double n,d=1;
+            if(!double.TryParse(parts[0],NumberStyles.Float,CultureInfo.InvariantCulture,out n)||
+                (parts.Length==2&&!double.TryParse(parts[1],NumberStyles.Float,CultureInfo.InvariantCulture,out d))||parts.Length>2)
+                return 1.0/30;
+            double fps=d>0?n/d:0;
+            return fps>=1&&fps<=240?1/fps:1.0/30;
+        }
+        internal NativeSeekStrip(){DoubleBuffered=true;Height=30;Cursor=Cursors.Hand;AccessibleName="视频时间轴 / Video timeline";ResizeRedraw=true;SetStyle(ControlStyles.Selectable,true);TabStop=true;}
+        protected override bool IsInputKey(Keys keyData)
+        {return keyData==Keys.Left||keyData==Keys.Right||base.IsInputKey(keyData);}
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if(e.Modifiers==Keys.None&&(e.KeyCode==Keys.Left||e.KeyCode==Keys.Right)) {
+                e.Handled=true;e.SuppressKeyPress=true;
+                if(!Enabled||Duration<=0||Capture)return;
+                double before=Position;Position+=e.KeyCode==Keys.Left?-FrameStep:FrameStep;
+                if(Position!=before&&SeekCommitted!=null)SeekCommitted(this,EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+        protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+        protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);int left=9,right=Math.Max(10,Width-10),y=Height/2;
@@ -487,9 +537,10 @@ namespace FilmGrainStudioPreview
             Color color=Enabled?(DarkTheme?UiTheme.Accent:Color.FromArgb(35,120,220)):(DarkTheme?UiTheme.Muted:SystemColors.GrayText);
             using(var rail=new Pen(DarkTheme?UiTheme.Border:Color.FromArgb(175,180,188),4))using(var fill=new Pen(color,4))using(var brush=new SolidBrush(color))
             {e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;rail.StartCap=rail.EndCap=fill.StartCap=fill.EndCap=System.Drawing.Drawing2D.LineCap.Round;e.Graphics.DrawLine(rail,left,y,right,y);e.Graphics.DrawLine(fill,left,y,x,y);e.Graphics.FillEllipse(brush,x-7,y-7,14,14);}
+            if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(ClientRectangle,-1,-1));
         }
         private void Seek(int x){Position=Duration*Math.Max(0,Math.Min(1,(x-9.0)/Math.Max(1,Width-19)));}
-        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(e.Button==MouseButtons.Left){Capture=true;Seek(e.X);}}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(e.Button==MouseButtons.Left){Focus();Capture=true;Seek(e.X);}}
         protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);if(Capture)Seek(e.X);}
         protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(e.Button==MouseButtons.Left && Capture){Seek(e.X);Capture=false;if(SeekCommitted!=null)SeekCommitted(this,EventArgs.Empty);}}
     }
@@ -700,20 +751,21 @@ namespace FilmGrainStudioPreview
 
             double duration;
             double.TryParse(info.Duration, NumberStyles.Float, CultureInfo.InvariantCulture, out duration);
-            timeline.Duration = Math.Min(359999, Math.Max(0, duration - 0.05));
+            timeline.FrameStep=NativeSeekStrip.FrameInterval(info.AvgFrameRate);
+            timeline.Duration = Math.Min(359999, Math.Max(0, duration - timeline.FrameStep));
             timeline.Dock = DockStyle.Fill;
-            timeline.PositionChanged += delegate { time.Text = NativeSeekStrip.FormatTime(timeline.Position); };
+            timeline.PositionChanged += delegate { time.Text = NativeSeekStrip.FormatPreciseTime(timeline.Position); };
             timeline.SeekCommitted += delegate { RequestFrame(); };
             layout.Controls.Add(timeline, 0, 1);
 
             var controls = new SettingsFlowPanel { Dock = DockStyle.Fill, WrapContents = false };
             time.Text = "00:00:00";
-            time.Width = 90;
+            time.Width = 130;
             time.KeyDown += delegate(object sender, KeyEventArgs e) {
                 if (e.KeyCode != Keys.Enter) return;
                 e.SuppressKeyPress = true;
                 double sec;
-                if (!SharedEncodePreviewCore.TryParseStart(time.Text.Trim(), out sec) || sec >= timeline.Duration + 0.05)
+                if (!NativeSeekStrip.TryParseTime(time.Text.Trim(), out sec) || sec > timeline.Duration)
                 { status.Text = S("时间无效或超出视频时长", "Invalid time or outside the video duration"); return; }
                 timeline.Position = sec;
                 RequestFrame();
@@ -1089,7 +1141,7 @@ namespace FilmGrainStudioPreview
                 try {
                     if(media.Identity==null)throw new InvalidOperationException(S("媒体探测尚未完成", "Probe is not ready"));media.Identity.RequireCurrent();
                     Directory.CreateDirectory(temporary);string output=Path.Combine(temporary,"frame.png");
-                    var args=new List<string>{"-v","error","-y","-ss",seconds.ToString("0.###",CultureInfo.InvariantCulture),"-i",input,"-map","0:v:0","-vf",NativeGrainPreviewForm.PreviewFilter(media)+",scale=w='min(1280,iw)':h=-2","-frames:v","1","-threads","1",output};
+                    var args=new List<string>{"-v","error","-y","-ss",seconds.ToString("0.######",CultureInfo.InvariantCulture),"-i",input,"-map","0:v:0","-vf",NativeGrainPreviewForm.PreviewFilter(media)+",scale=w='min(1280,iw)':h=-2","-frames:v","1","-threads","1",output};
                     using(var process=new Process()) {
                         process.StartInfo=new ProcessStartInfo(ffmpeg,SharedFrucCore.JoinArguments(args)){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
                         lock(processSync){if(closing)throw new OperationCanceledException();process.Start();active=process;}
@@ -1215,9 +1267,10 @@ namespace FilmGrainStudioPreview
                 pictures[i].Dock=DockStyle.Fill;pictures[i].BackColor=Color.Black;pictures[i].SizeMode=PictureBoxSizeMode.Zoom;
                 card.Controls.Add(apply[i],0,0);card.Controls.Add(pictures[i],0,1);layout.Controls.Add(card,i%2,i/2);
             }
-            double duration;if(media!=null&&double.TryParse(media.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration))timeline.Duration=Math.Max(0,duration);
-            timeline.Dock=DockStyle.Fill;timeline.PositionChanged+=delegate {time.Text=NativeSeekStrip.FormatTime(timeline.Position);};timeline.SeekCommitted+=delegate {RequestRender();};layout.Controls.Add(timeline,0,2);layout.SetColumnSpan(timeline,2);
-            var options=new SettingsFlowPanel {Dock=DockStyle.Fill};time.Width=85;time.Text="00:00:00";
+            timeline.FrameStep=NativeSeekStrip.FrameInterval(media==null?null:media.AvgFrameRate);
+            double duration;if(media!=null&&double.TryParse(media.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out duration)&&!double.IsInfinity(duration)&&!double.IsNaN(duration))timeline.Duration=Math.Max(0,duration-timeline.FrameStep);
+            timeline.Dock=DockStyle.Fill;timeline.PositionChanged+=delegate {time.Text=NativeSeekStrip.FormatPreciseTime(timeline.Position);};timeline.SeekCommitted+=delegate {RequestRender();};layout.Controls.Add(timeline,0,2);layout.SetColumnSpan(timeline,2);
+            var options=new SettingsFlowPanel {Dock=DockStyle.Fill};time.Width=128;time.Text="00:00:00";
             render.Text=T("生成四档","Render four strengths");render.AutoSize=true;render.Click+=delegate {RequestRender();};time.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;RequestRender();}};
             options.Controls.Add(new ThemeLabel {Text=T("时刻","Time"),AutoSize=true,Padding=new Padding(0,6,0,0)});options.Controls.Add(time);options.Controls.Add(render);
             showOriginal.Text=T("查看原图","Show original");showOriginal.AutoSize=true;actualSize.Text=T("1:1 居中","1:1 centered");actualSize.AutoSize=true;actualSize.Checked=false;
@@ -1300,9 +1353,9 @@ namespace FilmGrainStudioPreview
         {
             if(closing)return;
             double position;
-            if(!SharedEncodePreviewCore.TryParseStart(time.Text.Trim(),out position)||(timeline.Duration>0&&position>=timeline.Duration)) {status.Text=T("时刻无效或超出视频时长。","Invalid time or beyond video duration.");return;}
+            if(!NativeSeekStrip.TryParseTime(time.Text.Trim(),out position)||(timeline.Duration>0&&position>timeline.Duration+0.000001)) {status.Text=T("时刻无效或超出视频时长。","Invalid time or beyond video duration.");return;}
             desiredPosition=position;timeline.Position=position;generation++;foreach(var button in apply)button.Enabled=false;
-            status.Text=T("正在生成时刻 ","Rendering time ")+NativeSeekStrip.FormatTime(position)+T(" 的四档对照…","...");
+            status.Text=T("正在生成时刻 ","Rendering time ")+NativeSeekStrip.FormatPreciseTime(position)+T(" 的四档对照…","...");
             if(running){CancelActive();return;}StartRender();
         }
         private void StartRender()
@@ -1373,7 +1426,7 @@ namespace FilmGrainStudioPreview
                             try {
                                 nextOriginal=LoadCopy(Path.Combine(dir,"original.png"));for(int i=0;i<4;i++)next.Add(LoadCopy(Path.Combine(dir,"preview"+i+".png")));
                                 ReleaseImages();original=nextOriginal;nextOriginal=null;rendered.AddRange(next);next.Clear();ShowImages();foreach(var b in apply)b.Enabled=true;
-                                status.Text=T("视频取帧时刻：","Video frame time: ")+NativeSeekStrip.FormatTime(position)+(normalizedLut?
+                                status.Text=T("视频取帧时刻：","Video frame time: ")+NativeSeekStrip.FormatPreciseTime(position)+(normalizedLut?
                                     (preserveHdr?T("；HDR GPU Normalized → SDR 显示，同一编码 LUT 核心；不含几何/CC，非 HDR 亮度校准。","; HDR GPU Normalized → SDR display, same encoding LUT core; geometry/CC excluded, not HDR luminance calibration."):
                                     media!=null&&media.IsHdr?T("；HDR → SDR BT.709 TV · GPU Normalized，和编码使用同一转换及 LUT 核心。","; HDR → SDR BT.709 TV · GPU Normalized, same conversion and LUT core as encoding."): 
                                     T("；GPU Normalized，原始分辨率，和编码使用同一 LUT 核心。","; GPU Normalized, native resolution, same LUT core as encoding.")):preserveHdr?T("；先在HDR上应用LUT，再转SDR显示；不含CC，非HDR亮度校准。","; LUT on HDR before SDR display; CC excluded, not HDR luminance calibration."):T("；同一基础帧，仅比较 LUT。HDR 输入先转为 SDR 供预览。","; one shared frame, LUT only. HDR input is converted to SDR for preview."));

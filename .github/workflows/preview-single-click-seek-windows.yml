@@ -1,4 +1,4 @@
-name: FGS Preview Single Click Seek Windows
+name: FGS Preview Single Click and Frame Step Windows
 on:
   push:
     branches: [test/preview-single-click-seek]
@@ -25,6 +25,26 @@ jobs:
             & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
             if (-not $?) { throw ('UI audit failed: ' + $name) }
           }
+      - name: Set up UCRT64 GPU preview toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          release: false
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libplacebo
+      - name: Build and audit native GPU preview
+        shell: msys2 {0}
+        run: |
+          cd experiments/GpuSingleFrame
+          ./build_ucrt64.sh
+          ./fgs_gpu_preview.exe --audit-preview-frame-step
+          ./fgs_gpu_preview.exe --audit-border-framing
+          ./fgs_gpu_preview.exe --audit-border-thumbnails
+          ./fgs_gpu_preview.exe --audit-border-modes
       - name: Package test EXEs
         shell: powershell
         run: |
@@ -35,9 +55,12 @@ jobs:
           foreach ($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')) {
             Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE ($name + '.exe')) -Destination (Join-Path $dir ($name + '_' + $suffix + '.exe'))
           }
+          $native = Join-Path $dir 'GpuAdvancedPreview'
+          [void](New-Item -ItemType Directory -Path $native -Force)
+          Copy-Item -LiteralPath 'experiments\GpuSingleFrame\fgs_gpu_preview.exe' -Destination $native
           @('Commit=' + $env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
-          foreach ($exe in @(Get-ChildItem -LiteralPath $dir -Filter '*.exe')) {
-            ((Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash + '  ' + $exe.Name) | Add-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+          foreach ($exe in @(Get-ChildItem -LiteralPath $dir -Recurse -Filter '*.exe')) {
+            ((Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash + '  ' + $exe.FullName.Substring($dir.Length+1)) | Add-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
           }
       - uses: actions/upload-artifact@v4
         with:

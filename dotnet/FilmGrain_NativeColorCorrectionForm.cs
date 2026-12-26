@@ -176,7 +176,8 @@ namespace FilmGrainStudioPreview
 
         private double duration = 1.0;
         private int sourceWidth,sourceHeight;
-        private int timelineValue;
+        private double timelineValue;
+        private readonly double timelineFrameStep;
         private bool syncing;
         private bool originalHeld;
         private bool spaceOriginalHeld,mouseOriginalHeld;
@@ -230,6 +231,7 @@ namespace FilmGrainStudioPreview
         {
             this.matchStrength = Math.Max(0,Math.Min(100,matchStrength));
             this.videoPath = videoPath;
+            timelineFrameStep=NativeSeekStrip.FrameInterval(mediaInfo==null?null:mediaInfo.AvgFrameRate);
             hdrPreviewInfo=mediaInfo!=null&&mediaInfo.IsHdr?mediaInfo:null;
             preserveHdrColor=preserveHdr;previewTonemap=tonemap; previewToneSettings=toneSettings;
             this.ffmpegPath = ffmpegPath;
@@ -297,7 +299,7 @@ namespace FilmGrainStudioPreview
             double initialSeconds = NativeGrainPreviewForm.ChooseInitialSeconds(probedDuration,
                 new Random(Guid.NewGuid().GetHashCode()).NextDouble());
             duration = probedDuration > 0 && !double.IsInfinity(probedDuration) ? probedDuration : 1.0;
-            timelineValue = (int)Math.Round(10000.0 * initialSeconds / duration);
+            timelineValue = initialSeconds;
 
             string[] dimensions=ProbeText("-v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 " + QuoteArg(videoPath)).Split('x');
             if(dimensions.Length==2)
@@ -412,13 +414,13 @@ namespace FilmGrainStudioPreview
                 "Double-click for 1:1 native pixels; drag to pan at 1:1"));
             Controls.Add(pic);
 
-            // Retain the existing 0..10000 timeline normalization with the shared seek interaction.
-            timelinePanel = new NativeSeekStrip { Duration = 10000, Position = timelineValue };
+            // Keep real source seconds: 1/10000 of a long movie is too coarse for frame stepping.
+            timelinePanel = new NativeSeekStrip { Duration = Math.Max(0,duration-timelineFrameStep), FrameStep=timelineFrameStep, Position = timelineValue };
             timelinePanel.Location = new Point(14, timelineY);
             timelinePanel.Size = new Size(previewWidth, 34);
             timelinePanel.BackColor = BackColor;
             timelinePanel.Cursor = Cursors.Hand;
-            timelinePanel.PositionChanged += delegate { SetTimelineValue((int)Math.Round(timelinePanel.Position), false); };
+            timelinePanel.PositionChanged += delegate { SetTimelineValue(timelinePanel.Position, false); };
             timelinePanel.SeekCommitted += delegate { RequestRender(true); };
             Controls.Add(timelinePanel);
 
@@ -949,12 +951,12 @@ namespace FilmGrainStudioPreview
 
         private double CurrentTime()
         {
-            return duration * ((double)timelineValue / 10000.0);
+            return timelineValue;
         }
 
-        private void SetTimelineValue(int value, bool immediate)
+        private void SetTimelineValue(double value, bool immediate)
         {
-            int next = Math.Max(0, Math.Min(10000, value));
+            double next = Math.Max(0, Math.Min(timelinePanel.Duration, value));
             if(timelineValue!=next)gradeRevision++;
             timelineValue = next;
             UpdateTimeLabel();
@@ -1445,7 +1447,7 @@ namespace FilmGrainStudioPreview
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardError = true;
-            psi.Arguments = "-hide_banner -loglevel error -y "+(gradingOnGpu?"-init_hw_device "+QuoteArg(VulkanDevicePolicy.Spec("gradevk"))+" -filter_hw_device gradevk ":"")+"-ss " + state.Position.ToString("0.000", CultureInfo.InvariantCulture) +
+            psi.Arguments = "-hide_banner -loglevel error -y "+(gradingOnGpu?"-init_hw_device "+QuoteArg(VulkanDevicePolicy.Spec("gradevk"))+" -filter_hw_device gradevk ":"")+"-ss " + state.Position.ToString("0.######", CultureInfo.InvariantCulture) +
                             " -i " + QuoteArg(videoPath) + " -an -sn -dn -frames:v 1 -vf " + QuoteArg(filter) + " -q:v 2 " + QuoteArg(output);
 
             string error;

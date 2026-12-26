@@ -679,6 +679,11 @@ namespace FilmGrainStudioPreview
                     AddExpandPreviewArguments(args,expandPreview,expandPx,!sdrBorder);
                     if(duration>0)args.AddRange(new[]{"--video",input,"--ffmpeg",ffmpeg,"--duration",
                         Math.Min(86400,duration).ToString("0.######",CultureInfo.InvariantCulture)});
+                    string[] previewRate=(media.AvgFrameRate??"").Split('/');int rateNum,rateDen;
+                    if(previewRate.Length==2&&int.TryParse(previewRate[0],NumberStyles.Integer,CultureInfo.InvariantCulture,out rateNum)&&
+                        int.TryParse(previewRate[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out rateDen)&&
+                        rateNum>0&&rateNum<=1000000&&rateDen>0&&rateDen<=1000000&&(double)rateNum/rateDen>=1&&(double)rateNum/rateDen<=240)
+                        args.AddRange(new[]{"--fps",media.AvgFrameRate});
                     AddPicturePreviewArguments(args,sdrFilter,sdrDevice);
                     if(media.IsHdr && borderHdrPreserved)args.AddRange(new[]{"--source-color",
                         (media.ColorTransfer=="smpte2084"?"pq":"hlg")+(pcHdrBorder?"-full":"")});

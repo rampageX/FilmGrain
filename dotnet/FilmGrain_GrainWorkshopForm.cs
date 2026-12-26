@@ -695,7 +695,8 @@ namespace FilmGrainStudioPreview
         {
             double d=0;
             if(info!=null&&!double.TryParse(info.Duration,NumberStyles.Float,CultureInfo.InvariantCulture,out d))d=0;
-            targetTimeline.Duration=double.IsNaN(d)||double.IsInfinity(d)||d<=0?0:Math.Max(0,d-0.05);
+            targetTimeline.FrameStep=NativeSeekStrip.FrameInterval(info==null?null:info.AvgFrameRate);
+            targetTimeline.Duration=double.IsNaN(d)||double.IsInfinity(d)||d<=0?0:Math.Max(0,d-targetTimeline.FrameStep);
             SyncTargetTimeline();targetTimeline.Invalidate();
         }
         private void SyncTargetTimeline()

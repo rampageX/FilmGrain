@@ -420,7 +420,7 @@ namespace FilmGrainStudioPreview
                 double mediaLength;
                 double.TryParse(source.Duration, NumberStyles.Float, CultureInfo.InvariantCulture, out mediaLength);
                 var seek = new NativeSeekStrip { Location = new Point(12, 522), Width = 493,
-                    Duration = Math.Max(0, mediaLength - 1), Enabled = mediaLength > 1 };
+                    Duration = Math.Max(0, mediaLength - 1), FrameStep=NativeSeekStrip.FrameInterval(source.AvgFrameRate), Enabled = mediaLength > 1 };
                 var displayStatus = new ThemeLabel { Location = new Point(12, 557), Size = new Size(800, 36), AutoEllipsis = true };
                 string[] previewInfo = null;
                 string sourceDepth = TrueHdrCore.DownconvertsForAi(source) ? "10-bit" : MediaSummaryCore.FormatVideoBitDepth(source);
@@ -525,13 +525,13 @@ namespace FilmGrainStudioPreview
                         scaleText();
                         if (toSdr)
                         {
-                            displayStatus.Text = NativeSeekStrip.FormatTime(position) + " · " + image.Item2.Width + "×" +
+                            displayStatus.Text = NativeSeekStrip.FormatPreciseTime(position) + " · " + image.Item2.Width + "×" +
                                 image.Item2.Height + " · BT.709 SDR · " + image.Item2.Tag;
                             return;
                         }
                         if (!enhancement.ConvertHdr)
                         {
-                            displayStatus.Text = NativeSeekStrip.FormatTime(position) + " · " + image.Item2.Width + "×" +
+                            displayStatus.Text = NativeSeekStrip.FormatPreciseTime(position) + " · " + image.Item2.Width + "×" +
                                 image.Item2.Height + " · SDR · " + image.Item2.Tag;
                             return;
                         }
@@ -539,7 +539,7 @@ namespace FilmGrainStudioPreview
                         string output = (string)image.Item2.Tag;
                         int depthStart = output.LastIndexOf(' ') + 1;
                         previewInfo = new[] {
-                            NativeSeekStrip.FormatTime(position) + " · " + image.Item2.Width + "×" + image.Item2.Height,
+                            NativeSeekStrip.FormatPreciseTime(position) + " · " + image.Item2.Width + "×" + image.Item2.Height,
                             " · " + fps + " fps · SAR " + source.SampleAspectRatio,
                             output.Substring(0, depthStart), output.Substring(depthStart)
                         };

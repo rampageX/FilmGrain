@@ -558,6 +558,26 @@ internal static class UIStartupSmoke {
     if((double)position.GetValue(seek,null)!=100||commits!=before+2||seek.Capture)throw new Exception("Time strip drag failed to clamp or commit");
     PreviewMouse(seek,0x0201,0,15);PreviewMouse(seek,0x0202,0,15);
     if((double)position.GetValue(seek,null)!=0||commits!=before+3)throw new Exception("Time strip start endpoint failed");
+    // Long source: a 23.976fps single-frame interval must not disappear into a coarse slider unit.
+    seekType.GetField("Duration",flags).SetValue(seek,7200.0);
+    var interval=(double)seekType.GetMethod("FrameInterval",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{"24000/1001"});
+    if(Math.Abs(interval-1001.0/24000)>1e-12)throw new Exception("Source FPS interval was rounded");
+    seekType.GetField("FrameStep",flags).SetValue(seek,interval);
+    position.SetValue(seek,3600.123456,null);
+    if(!seek.Focused)throw new Exception("Time strip did not acquire focus on single click");
+    int keyboardBefore=commits;
+    EncoderComboMessage(seek.Handle,0x0100,new IntPtr((int)Keys.Right),IntPtr.Zero);
+    if(Math.Abs((double)position.GetValue(seek,null)-3600.123456-interval)>1e-9||commits!=keyboardBefore+1)throw new Exception("Right did not step exactly one source frame interval");
+    EncoderComboMessage(seek.Handle,0x0100,new IntPtr((int)Keys.Left),IntPtr.Zero);
+    if(Math.Abs((double)position.GetValue(seek,null)-3600.123456)>1e-9||commits!=keyboardBefore+2)throw new Exception("Left did not reverse the frame step");
+    var fmt=seekType.GetMethod("FormatPreciseTime",BindingFlags.Static|BindingFlags.NonPublic);
+    var parse=seekType.GetMethod("TryParseTime",BindingFlags.Static|BindingFlags.NonPublic);
+    object[] parsed={fmt.Invoke(null,new object[]{3600.123456+interval}),0.0};
+    if(!(bool)parse.Invoke(null,parsed)||Math.Abs((double)parsed[1]-3600.123456-interval)>0.000001)throw new Exception("Fractional preview time was lost through the text field");
+    position.SetValue(seek,0.0,null);keyboardBefore=commits;
+    EncoderComboMessage(seek.Handle,0x0100,new IntPtr((int)Keys.Left),IntPtr.Zero);
+    if((double)position.GetValue(seek,null)!=0||commits!=keyboardBefore)throw new Exception("Frame step crossed the start endpoint");
+    seekType.GetField("Duration",flags).SetValue(seek,100.0);
     int changes=0;EventHandler changed=delegate{changes++;};frames.ValueChanged+=changed;
     try {
      PreviewMouse(frames,0x0201,240,15);PreviewMouse(frames,0x0202,240,15);
@@ -566,11 +586,16 @@ internal static class UIStartupSmoke {
      if(frames.Value!=100||frames.Capture)throw new Exception("Frame track rail drag failed to clamp");
      PreviewMouse(frames,0x0201,0,15);PreviewMouse(frames,0x0202,0,15);
      if(frames.Value!=0)throw new Exception("Frame track start endpoint failed");
+     if(!frames.Focused)throw new Exception("Frame track did not acquire keyboard focus");
+     EncoderComboMessage(frames.Handle,0x0100,new IntPtr((int)Keys.Right),IntPtr.Zero);
+     if(frames.Value!=1)throw new Exception("Frame track Right must select the next cached frame");
+     EncoderComboMessage(frames.Handle,0x0100,new IntPtr((int)Keys.Left),IntPtr.Zero);
+     if(frames.Value!=0)throw new Exception("Frame track Left must select the preceding cached frame");
     }finally{frames.ValueChanged-=changed;}
    }
    dialog.Close();
   }
-  lines.Add("PASS preview single-click seek and rail drag, both endpoints, capture release, light/dark");
+  lines.Add("PASS preview single-click seek, rail drag, focused frame arrows, long fractional timeline, endpoints, light/dark");
  }
  private static void CheckGrainTableCoverage(Assembly app,List<string> lines) {
   var type=app.GetType("FilmGrainStudioPreview.GrainTableCoverage",true);
