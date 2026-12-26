@@ -231,6 +231,17 @@ jobs:
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio.exe')
           & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $runtimeAudit 'FilmGrain_Studio_Compact.exe')
 
+      - name: Verify packaged native preview seek
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $preview = Join-Path $runtimeAudit 'GpuAdvancedPreview\fgs_gpu_preview.exe'
+          foreach ($audit in @('--audit-preview-frame-step','--audit-border-framing','--audit-border-thumbnails','--audit-border-modes')) {
+            & $preview $audit
+            if ($LASTEXITCODE -ne 0) { throw ('Native preview contract failed: ' + $audit) }
+          }
+
       - name: Verify packaged GPU Zero-Copy II contracts
         shell: powershell
         run: |
@@ -689,6 +700,9 @@ jobs:
           } elseif ($version -eq '5.7.0') {
             $ref = 'heads/test/occfgv2'
             $expected = '2791fa9f8dcdda5600683bd48b231c71afc44061'
+          } elseif ($version -eq '5.7.1') {
+            $ref = 'heads/test/preview-single-click-seek'
+            $expected = '42ed27c295c73d4ad0764b79091842462acc731c'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
