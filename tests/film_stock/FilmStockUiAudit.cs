@@ -135,6 +135,15 @@ internal static class FilmStockUiAudit
                     }
                     Check(bw==15&&neg==30&&rev==12,"FGG stock classification");
                     Check(stocks.BackColor.GetBrightness()<0.4f&&stocks.ForeColor.GetBrightness()>0.5f,"Help list not dark");
+                    dialog.Show(main);
+                    var legend=(Label)dialog.Controls.Find("FGG_STOCK_LEGEND",true)[0];
+                    foreach(Size size in new[]{dialog.Size,dialog.MinimumSize})
+                    {
+                        dialog.Size=size;dialog.PerformLayout();Application.DoEvents();
+                        Size preferred=legend.GetPreferredSize(Size.Empty);
+                        Check(legend.Width>=preferred.Width&&legend.Height<=preferred.Height+2,"Stock legend wraps/clips at "+size);
+                    }
+                    dialog.Close();
                 }
                 lutCheck.Checked=false;
                 Check(help.Visible,"Help missing with LUT disabled");

@@ -122,8 +122,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.7.1";
-        internal const string FileReleaseVersion = "5.7.1.0";
+        internal const string ReleaseVersion = "5.7.2";
+        internal const string FileReleaseVersion = "5.7.2.0";
 #if FGS_COMPACT
         internal const string BuildLabel = "Compact";
 #else
@@ -5783,10 +5783,11 @@ namespace FilmGrainStudioPreview
             var dialog=new SettingsDialogForm(false) {Font=Font,AutoScaleMode=AutoScaleMode.Dpi,
                 Text=UiText("FGG 胶片型号","FGG film stocks"),Size=new Size(660,700),MinimumSize=new Size(550,420),
                 StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false};
-            var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(14)};
+            var grid=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(14)};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var list=new ThemeListView {Name="FGG_STOCK_LIST",View=View.Details,FullRowSelect=true,MultiSelect=false,
                 Dock=DockStyle.Fill,HeaderStyle=ColumnHeaderStyle.Nonclickable,HideSelection=false,Margin=new Padding(0,8,0,8)};
@@ -5817,12 +5818,12 @@ namespace FilmGrainStudioPreview
             var footer=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var legend=new ThemeLabel {AutoSize=true,Anchor=AnchorStyles.Left,Margin=Padding.Empty,
-                Text=UiText("BW 黑白 · C 彩色 · NEG 负片 · REV 反转片","BW black & white · C color · NEG negative · REV reversal")+
-                Environment.NewLine+"FGG Fork @ "+revision};
+            var legend=new ThemeLabel {Name="FGG_STOCK_LEGEND",AutoSize=true,Anchor=AnchorStyles.Left,Margin=new Padding(0,0,0,2),
+                Text=UiText("BW 黑白 · C 彩色 · NEG 负片 · REV 反转片","BW B&W · C Color · NEG Negative · REV Reversal")};
+            var sourceLabel=new ThemeLabel {AutoSize=true,Anchor=AnchorStyles.Left,Margin=Padding.Empty,Text="FGG Fork @ "+revision};
             var close=new ThemeButton {Text=UiText("关闭","Close"),AutoSize=true,Anchor=AnchorStyles.Right,DialogResult=DialogResult.OK};
-            footer.Controls.Add(legend,0,0);footer.Controls.Add(close,1,0);
-            grid.Controls.Add(heading,0,0);grid.Controls.Add(list,0,1);grid.Controls.Add(footer,0,2);
+            footer.Controls.Add(sourceLabel,0,0);footer.Controls.Add(close,1,0);
+            grid.Controls.Add(heading,0,0);grid.Controls.Add(list,0,1);grid.Controls.Add(legend,0,2);grid.Controls.Add(footer,0,3);
             dialog.Controls.Add(grid);dialog.AcceptButton=close;dialog.CancelButton=close;
             AttachOwnedTheme(dialog,this,list);
             list.Resize+=delegate {list.Columns[0].Width=Math.Max(160,list.ClientSize.Width-list.Columns[1].Width-list.Columns[2].Width-SystemInformation.VerticalScrollBarWidth-4);};

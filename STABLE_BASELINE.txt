@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.7.1
+v5.7.2
 Supersedes:
-v5.7.0
+v5.7.1
 
 GitHub Release asset:
-FilmGrain_Studio_v5.7.1_Stable.zip
+FilmGrain_Studio_v5.7.2_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.7.1_Source.zip
+FilmGrain_Studio_v5.7.2_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -114,3 +114,5 @@ v5.6.3 accepted candidate C3D2C988: c3d2c98865fe651516cefe76a5df95804b0997ee; Wi
 v5.7.0 accepted OccFGv2 candidate 2791fa9f8dcdda5600683bd48b231c71afc44061, Windows CI 51878085430 PASS, artifact 17884930291 SHA256 e57ba02d93e9b614f320cd41be58c981a55c18ba437cf690c315866acffc2e49. RTX 4080 experiment A/B and integrated GUI accepted by user; T600 not tested. Formal release reuses exact OccFGv2 runtime pinned in .github/release/occfgv2-lock.json. SVT-AV1 border text only changed after acceptance.
 
 v5.7.1 accepted preview UI candidate 42ed27c295c73d4ad0764b79091842462acc731c, Windows CI 51909347938 PASS, artifact 17897281448 SHA256 b2da752b562fe56e42cb2f06fc7fde4fcb058ab47b4bac5cdd85a499de294029. Classic EXE SHA256 4c044c73a32d3f7433622fee03cede00bdc21c365c09a04aeaf3681d7f81767a; Compact EXE SHA256 cfa2336d7d343a0c44c9457f0da468e8f4eaf11a888e535865b54cc27974cb0d. Native GPU preview frame-step audit: candidate 2fbf1307e033b52184816fed664fa2dabb11904a, Windows CI 51905632032 PASS; native renderer unchanged after that candidate. User accepted single-click seek, frame arrows, borderless HDR-to-SDR preview and retained Workshop picture updates on 2026-12-26. Encoding core and external dependencies unchanged.
+
+v5.7.2 accepted film stock integration candidate 5eb8073fc338745658be5c36aaba85ae41e03571, Windows CI 51956191299 PASS; maintainer accepted recommendations, legacy names and dark FGG directory, authorized final legend layout correction without another manual test. FGG v2.5.1 stock source 1aff6c5d6c21b7bf297938e86cb9092ed5a99de7. Encoding core and external dependencies unchanged.

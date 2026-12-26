@@ -430,6 +430,26 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw ('Monitor telemetry audit failed: ' + $name) }
           }
 
+      - name: Verify packaged film stock recommendation and help
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          $catalogAudit = Join-Path $env:RUNNER_TEMP 'FilmStockAudit.exe'
+          & $csc /nologo /target:exe "/out:$catalogAudit" /reference:System.Web.Extensions.dll dotnet/FilmGrain_FilmStockCatalog.cs tests/film_stock/FilmStockAudit.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Stock catalog test build failed.' }
+          & $catalogAudit (Join-Path $runtimeAudit '_LUT_Tools/FilmLut/film_stock_map.json')
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged stock catalog failed.' }
+          $audit = Join-Path $runtimeAudit 'FilmStockUiAudit.exe'
+          & $csc /nologo /target:exe "/out:$audit" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll tests/film_stock/FilmStockUiAudit.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Stock UI test build failed.' }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & $audit (Join-Path $runtimeAudit $name)
+            if ($LASTEXITCODE -ne 0) { throw ('Packaged stock UI failed: ' + $name) }
+          }
+          Remove-Item -LiteralPath $audit
+
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.publish == true)
         shell: powershell
@@ -703,6 +723,11 @@ jobs:
           } elseif ($version -eq '5.7.1') {
             $ref = 'heads/test/preview-single-click-seek'
             $expected = '42ed27c295c73d4ad0764b79091842462acc731c'
+          } elseif ($version -eq '5.7.2') {
+            $ref = 'heads/test/film-stock-integration'
+            $expected = $env:GITHUB_SHA
+            git merge-base --is-ancestor 5eb8073fc338745658be5c36aaba85ae41e03571 $expected
+            if ($LASTEXITCODE -ne 0) { throw 'Accepted film stock candidate missing; refusing deletion.' }
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
