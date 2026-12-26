@@ -1414,7 +1414,7 @@ namespace FilmGrainStudioPreview
                 interpSection("FRUC Vulkan",386,6);
                 interpSection("NVEncC AI",386,90);
                 interpSection("OpenSVPFlow HDR10",386,146);
-                interpSection("EchoFG",386,252);
+                interpSection("EchoFG / OccFGv2",386,252);
                 interpLine(365,8,1,390);
                 Action<Control,Control,int,int> interpRow=delegate(Control label,Control field,int x,int y) {
                     label.Location=new Point(x,y);label.Size=new Size(158,22);
@@ -1448,7 +1448,7 @@ namespace FilmGrainStudioPreview
                 setInterpTip(echoMotion,echoMotionLabel,UiText("单向为原版默认。双向独立估计反向运动，可能改善遮挡与细线条，增加 GPU 开销。","Single is the original default. Bidirectional estimates reverse motion independently; may improve occlusions and thin detail at additional GPU cost."));
                 setInterpTip(echoGrain,echoGrain,UiText("仅对运动分析亮度使用 Fixed5 低通；不模糊原始合成画面，也不移除原片颗粒。默认关闭。","Fixed5 low-pass only on motion-analysis luma; no filtering of synthesis inputs or source grain removal. Off by default."));
                 setInterpTip(echoScene,echoSceneLabel,UiText("切镜保护阈值 0–100，默认 10。越小越敏感；0 关闭保护。触发时使用最近原始帧，避免跨镜头合成。","Scene-cut guard, 0–100; default 10. Lower is more sensitive; 0 disables the guard. On a cut, use the nearest original frame."));
-                setInterpTip(echoScale,echoScaleLabel,UiText("帧合成分析网格缩放：2（默认，更细）或 4（更快、更粗）。不改变光流分析分辨率及输出尺寸。","Synthesis analysis grid: 2 (default, finer) or 4 (coarser, faster). Does not change optical-flow resolution or output dimensions."));
+                setInterpTip(echoScale,echoScaleLabel,UiText("仅 EchoFG：帧合成分析网格缩放 2（默认，更细）或 4（更快、更粗）。不改变光流分析分辨率及输出尺寸。","EchoFG only: synthesis analysis grid 2 (default, finer) or 4 (coarser, faster). Does not change optical-flow resolution or output dimensions."));
                 foreach(Control field in new Control[]{algoLabel,algo,analyseLabel,analyse,maskLabel,mask,speedLabel,svpSpeed,tuningLabel,svpTuning,blockLabel,svpBlock,svpFast,svpLean,dedupLabel,dedup,still,stillLimitLabel,stillLimit,stillEdgeLabel,stillEdge,stillToleranceLabel,stillTolerance})
                     field.Top+=24;
                 Control[] interpOrder={svpPreset,algo,analyse,mask,svpSpeed,svpTuning,svpBlock,svpFast,svpLean,dedup,still,stillLimit,stillEdge,stillTolerance,peel,peelLimit,frucPerf,frucGrid,aiMode,svpHdrBackend,echoScene,echoScale,echoMotion,echoGrain};

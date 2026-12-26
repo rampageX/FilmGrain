@@ -1580,7 +1580,7 @@ namespace FilmGrainStudioPreview
                     return notice+VfrCandidateHostCore.VerifyOutputGrid(probe,request.PreviewFinalStagingPath??request.OutputFiles[0],frames,target,cancelled,label);
                 };
             }
-            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n["+label+"] mode="+label+"; D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; grain_aware="+(Array.IndexOf(motion,"--grain-aware")>=0?"1":"0")+" bidirectional="+(Array.IndexOf(motion,"--bidirectional")>=0?"1":"0")+"; producers="+count;
+            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n["+label+"] mode="+label+"; D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+(occ?"auto":scale)+"; grain_aware="+(Array.IndexOf(motion,"--grain-aware")>=0?"1":"0")+" bidirectional="+(Array.IndexOf(motion,"--bidirectional")>=0?"1":"0")+"; producers="+count;
             NativeProcessPolicy.ValidateRequest(request);
         }
     }

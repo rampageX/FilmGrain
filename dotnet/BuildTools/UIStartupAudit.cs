@@ -476,7 +476,7 @@ internal static class UIStartupSmoke {
       var scene=(NumericUpDown)dialog.Controls.Find("ECHO_SCENE_THRESHOLD",true)[0];
       var motion=(ComboBox)dialog.Controls.Find("ECHO_BIDIRECTIONAL",true)[0];
       var grain=(CheckBox)dialog.Controls.Find("ECHO_GRAIN_AWARE",true)[0];
-      if(!dialog.Text.Contains("OccFGv2")||dialog.Controls.Find("ECHO_SYNTH_SCALE",true).Length!=0||
+      if(!dialog.Text.Contains("OccFGv2")||dialog.Controls.Find("ECHO_SYNTH_SCALE",true).Any(c=>c.Visible)||
          !scene.Visible||!motion.Visible||!grain.Visible||motion.Bottom>grain.Top||grain.Bottom>grain.Parent.ClientSize.Height)
        throw new Exception("OccFGv2 quick scope or layout incorrect");
       inspected=true;
