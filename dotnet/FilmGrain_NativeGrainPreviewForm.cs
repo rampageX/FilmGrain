@@ -30,7 +30,7 @@ namespace FilmGrainStudioPreview
         private string pixelKind="";
         private readonly Button[] choose = {new ThemeButton(),new ThemeButton(),new ThemeButton(),new ThemeButton()};
         private readonly Label status = new ThemeLabel();
-        private readonly TrackBar frame = new ThemeTrackBar();
+        private readonly TrackBar frame = new ThemeTrackBar { JumpToClick = true };
         private readonly List<string> cleanFrames = new List<string>();
         private readonly System.Windows.Forms.Timer playback = new System.Windows.Forms.Timer();
         private readonly Button play = new ThemeButton(), render = new ThemeButton();

@@ -1,0 +1,52 @@
+name: FGS Preview Single Click Seek Windows
+on:
+  push:
+    branches: [test/preview-single-click-seek]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Dual UI build failed.' }
+      - name: Verify startup and preview seek in both EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if (-not $?) { throw ('UI audit failed: ' + $name) }
+          }
+      - name: Package test EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'PreviewSeekDelivery'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          $suffix = $env:GITHUB_SHA.Substring(0,8).ToUpperInvariant()
+          foreach ($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')) {
+            Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE ($name + '.exe')) -Destination (Join-Path $dir ($name + '_' + $suffix + '.exe'))
+          }
+          @('Commit=' + $env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+          foreach ($exe in @(Get-ChildItem -LiteralPath $dir -Filter '*.exe')) {
+            ((Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash + '  ' + $exe.Name) | Add-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_PreviewSeek_${{ github.sha }}
+          path: ${{ runner.temp }}/PreviewSeekDelivery/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_PreviewSeek_Audit_${{ github.sha }}
+          path: dotnet/BuildTools/UiAudit/
+          if-no-files-found: warn

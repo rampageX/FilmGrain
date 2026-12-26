@@ -149,6 +149,7 @@ internal static class UIStartupSmoke {
    CheckRifeQuick(form,type,flags,lines);
    CheckRifePreparationPaint(form,type,flags,lines);
    CheckGrainTableCoverage(type.Assembly,lines);
+   CheckPreviewSeek(form,type.Assembly,lines);
    CheckTrueHdr(form,type,flags,lines);
    CheckToolStatusDetails(form,type,flags,lines);
    CheckAqCapabilities(form,type,flags,lines);
@@ -529,6 +530,47 @@ internal static class UIStartupSmoke {
   }
   if(failure!=null||!inspected)throw new Exception("RIFE quick settings regression",failure);
   lines.Add("PASS RIFE actual shortcut and fixed TensorRT scope");
+ }
+ private static void PreviewMouse(Control control,int message,int x,int y) {
+  EncoderComboMessage(control.Handle,message,new IntPtr(message==0x0202?0:1),new IntPtr((y<<16)|(x&0xffff)));
+ }
+ private static void CheckPreviewSeek(Form owner,Assembly app,List<string> lines) {
+  var flags=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+  var seekType=app.GetType("FilmGrainStudioPreview.NativeSeekStrip",true);
+  var trackType=app.GetType("FilmGrainStudioPreview.ThemeTrackBar",true);
+  using(var dialog=new Form{ClientSize=new Size(360,120),ShowInTaskbar=false}) {
+   var seek=(Control)Activator.CreateInstance(seekType,true);
+   seek.SetBounds(10,10,320,30);seekType.GetField("Duration",flags).SetValue(seek,100.0);
+   var position=seekType.GetProperty("Position",flags);
+   int commits=0;EventHandler committed=delegate{commits++;};
+   seekType.GetEvent("SeekCommitted",flags).GetAddMethod(true).Invoke(seek,new object[]{committed});
+   var frames=(TrackBar)Activator.CreateInstance(trackType,true);
+   frames.SetBounds(10,55,320,35);frames.AutoSize=false;frames.TickStyle=TickStyle.None;frames.Maximum=100;
+   trackType.GetProperty("JumpToClick",flags).SetValue(frames,true,null);
+   dialog.Controls.Add(seek);dialog.Controls.Add(frames);dialog.Show(owner);dialog.Refresh();Application.DoEvents();
+   foreach(bool dark in new[]{false,true}) {
+    seekType.GetProperty("DarkTheme").SetValue(seek,dark,null);
+    trackType.GetProperty("DarkTheme").SetValue(frames,dark,null);
+    position.SetValue(seek,0.0,null);frames.Value=0;int before=commits;
+    PreviewMouse(seek,0x0201,240,15);PreviewMouse(seek,0x0202,240,15);
+    if(Math.Abs((double)position.GetValue(seek,null)-75)>3||commits!=before+1||seek.Capture)throw new Exception("Time strip single click did not jump and commit once");
+    PreviewMouse(seek,0x0201,80,15);PreviewMouse(seek,0x0200,400,15);PreviewMouse(seek,0x0202,400,15);
+    if((double)position.GetValue(seek,null)!=100||commits!=before+2||seek.Capture)throw new Exception("Time strip drag failed to clamp or commit");
+    PreviewMouse(seek,0x0201,0,15);PreviewMouse(seek,0x0202,0,15);
+    if((double)position.GetValue(seek,null)!=0||commits!=before+3)throw new Exception("Time strip start endpoint failed");
+    int changes=0;EventHandler changed=delegate{changes++;};frames.ValueChanged+=changed;
+    try {
+     PreviewMouse(frames,0x0201,240,15);PreviewMouse(frames,0x0202,240,15);
+     if(Math.Abs(frames.Value-75)>5||changes!=1||frames.Capture)throw new Exception("Frame track single click did not jump once");
+     PreviewMouse(frames,0x0201,80,15);PreviewMouse(frames,0x0200,400,15);PreviewMouse(frames,0x0202,400,15);
+     if(frames.Value!=100||frames.Capture)throw new Exception("Frame track rail drag failed to clamp");
+     PreviewMouse(frames,0x0201,0,15);PreviewMouse(frames,0x0202,0,15);
+     if(frames.Value!=0)throw new Exception("Frame track start endpoint failed");
+    }finally{frames.ValueChanged-=changed;}
+   }
+   dialog.Close();
+  }
+  lines.Add("PASS preview single-click seek and rail drag, both endpoints, capture release, light/dark");
  }
  private static void CheckGrainTableCoverage(Assembly app,List<string> lines) {
   var type=app.GetType("FilmGrainStudioPreview.GrainTableCoverage",true);

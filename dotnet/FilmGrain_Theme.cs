@@ -2222,6 +2222,47 @@ namespace FilmGrainStudioPreview
                 Invalidate();
             }
         }
+        // Only opt in for frame selection; ordinary parameter sliders retain native paging.
+        internal bool JumpToClick { get; set; }
+        private bool railDragging;
+        private void SetRailValue(int x)
+        {
+            NativeRect channel = new NativeRect();
+            SendMessage(Handle,0x041A,IntPtr.Zero,ref channel);
+            int width=channel.Right-channel.Left;
+            if(width<=0)return;
+            double fraction=Math.Max(0,Math.Min(1,(x-channel.Left)/(double)width));
+            if(RightToLeft==RightToLeft.Yes && RightToLeftLayout)fraction=1-fraction;
+            int next=(int)Math.Round(Minimum+(Maximum-(double)Minimum)*fraction);
+            if(next!=Value){Value=next;OnScroll(EventArgs.Empty);}
+        }
+        protected override void WndProc(ref Message m)
+        {
+            const int mouseMove=0x0200, leftDown=0x0201, leftUp=0x0202, leftDouble=0x0203, captureChanged=0x0215;
+            int x=unchecked((short)(m.LParam.ToInt64()&0xffff));
+            if(JumpToClick && Enabled && Orientation==Orientation.Horizontal && Minimum<Maximum &&
+                (m.Msg==leftDown || m.Msg==leftDouble)) {
+                NativeRect thumb=new NativeRect();
+                SendMessage(Handle,0x0419,IntPtr.Zero,ref thumb);
+                int y=unchecked((short)((m.LParam.ToInt64()>>16)&0xffff));
+                // The native thumb keeps its normal drag offset and keyboard behavior.
+                if(!thumb.Bounds.Contains(x,y)) {
+                    Focus();railDragging=true;Capture=true;SetRailValue(x);m.Result=IntPtr.Zero;return;
+                }
+            }
+            if(railDragging) {
+                if(m.Msg==mouseMove) {
+                    if(Capture && (m.WParam.ToInt64()&1)!=0)SetRailValue(x);
+                    m.Result=IntPtr.Zero;return;
+                }
+                if(m.Msg==leftUp) {
+                    if(Capture)SetRailValue(x);
+                    railDragging=false;Capture=false;m.Result=IntPtr.Zero;return;
+                }
+                if(m.Msg==captureChanged)railDragging=false;
+            }
+            base.WndProc(ref m);
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
             if(!dark || Orientation!=Orientation.Horizontal) { base.OnPaint(e); return; }

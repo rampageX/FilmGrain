@@ -149,7 +149,7 @@ namespace FilmGrainStudioPreview
         [DllImport("gdi32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool DeleteObject(IntPtr handle);
-        private Panel timelinePanel;
+        private NativeSeekStrip timelinePanel;
         private Label timeLabel;
         private Label status;
         private Label lutLabel;
@@ -175,12 +175,8 @@ namespace FilmGrainStudioPreview
         private System.Windows.Forms.Timer renderTimer;
 
         private double duration = 1.0;
-        private double fps = 24.0;
         private int sourceWidth,sourceHeight;
         private int timelineValue;
-        private bool timelineDragging;
-        private long timelineLastClickTicks;
-        private int timelineLastClickX = -1000;
         private bool syncing;
         private bool originalHeld;
         private bool spaceOriginalHeld,mouseOriginalHeld;
@@ -310,20 +306,6 @@ namespace FilmGrainStudioPreview
                 if(int.TryParse(dimensions[0],out w)&&int.TryParse(dimensions[1],out h)&&w>0&&h>0)
                 {sourceWidth=w;sourceHeight=h;}
             }
-
-            string rate = ProbeText("-v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=nw=1:nk=1 " + QuoteArg(videoPath));
-            double parsed = 24.0;
-            if (!string.IsNullOrWhiteSpace(rate))
-            {
-                string[] parts = rate.Trim().Split('/');
-                double a, b;
-                if (parts.Length == 2 && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out a) &&
-                    double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out b) && b != 0)
-                    parsed = a / b;
-                else if (!double.TryParse(rate.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsed))
-                    parsed = 24.0;
-            }
-            fps = parsed > 0 ? parsed : 24.0;
         }
 
         private double ProbeDouble(string arguments, double fallback)
@@ -430,16 +412,14 @@ namespace FilmGrainStudioPreview
                 "Double-click for 1:1 native pixels; drag to pan at 1:1"));
             Controls.Add(pic);
 
-            timelinePanel = new Panel();
+            // Retain the existing 0..10000 timeline normalization with the shared seek interaction.
+            timelinePanel = new NativeSeekStrip { Duration = 10000, Position = timelineValue };
             timelinePanel.Location = new Point(14, timelineY);
             timelinePanel.Size = new Size(previewWidth, 34);
             timelinePanel.BackColor = BackColor;
             timelinePanel.Cursor = Cursors.Hand;
-            timelinePanel.Paint += TimelinePaint;
-            timelinePanel.MouseDown += TimelineMouseDown;
-            timelinePanel.MouseMove += TimelineMouseMove;
-            timelinePanel.MouseUp += TimelineMouseUp;
-            timelinePanel.MouseLeave += TimelineMouseLeave;
+            timelinePanel.PositionChanged += delegate { SetTimelineValue((int)Math.Round(timelinePanel.Position), false); };
+            timelinePanel.SeekCommitted += delegate { RequestRender(true); };
             Controls.Add(timelinePanel);
 
             timeLabel = new ThemeLabel();
@@ -977,80 +957,8 @@ namespace FilmGrainStudioPreview
             int next = Math.Max(0, Math.Min(10000, value));
             if(timelineValue!=next)gradeRevision++;
             timelineValue = next;
-            timelinePanel.Invalidate();
             UpdateTimeLabel();
             RequestRender(immediate);
-        }
-
-        private void TimelinePaint(object sender, PaintEventArgs e)
-        {
-            int left = 9;
-            int right = Math.Max(left + 1, timelinePanel.ClientSize.Width - 10);
-            int y = timelinePanel.ClientSize.Height / 2;
-            int thumbX = left + (int)Math.Round((right - left) * ((double)timelineValue / 10000.0));
-            using (Pen rail = new Pen(DarkTheme ? UiTheme.Border : Color.FromArgb(175, 180, 188), 4F))
-            using (Pen fill = new Pen(DarkTheme ? UiTheme.Accent : Color.FromArgb(35, 120, 220), 4F))
-            using (SolidBrush brush = new SolidBrush(DarkTheme ? UiTheme.Accent : Color.FromArgb(35, 120, 220)))
-            {
-                rail.StartCap = System.Drawing.Drawing2D.LineCap.Round;
-                rail.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                fill.StartCap = System.Drawing.Drawing2D.LineCap.Round;
-                fill.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                e.Graphics.DrawLine(rail, left, y, right, y);
-                e.Graphics.DrawLine(fill, left, y, thumbX, y);
-                e.Graphics.FillEllipse(brush, thumbX - 7, y - 7, 14, 14);
-            }
-        }
-
-        private void TimelineMouseDown(object sender, MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Left) return;
-            long now = DateTime.UtcNow.Ticks;
-            int elapsed = timelineLastClickTicks == 0 ? int.MaxValue : (int)((now - timelineLastClickTicks) / TimeSpan.TicksPerMillisecond);
-            bool isDouble = elapsed <= SystemInformation.DoubleClickTime && Math.Abs(e.X - timelineLastClickX) <= SystemInformation.DoubleClickSize.Width;
-            timelineLastClickTicks = now;
-            timelineLastClickX = e.X;
-
-            int left = 9;
-            int right = Math.Max(left + 1, timelinePanel.ClientSize.Width - 10);
-            int target = Math.Max(0, Math.Min(10000, (int)Math.Round(((e.X - left) / (double)(right - left)) * 10000.0)));
-            int thumbX = left + (int)Math.Round((right - left) * ((double)timelineValue / 10000.0));
-            int frameStep = Math.Max(1, (int)Math.Round(10000.0 / (duration * fps)));
-
-            if (isDouble)
-            {
-                timelineDragging = false;
-                timelineLastClickTicks = 0;
-                SetTimelineValue(target, true);
-            }
-            else if (Math.Abs(e.X - thumbX) <= 10)
-            {
-                timelineDragging = true;
-            }
-            else if (target > timelineValue) SetTimelineValue(timelineValue + frameStep, true);
-            else if (target < timelineValue) SetTimelineValue(timelineValue - frameStep, true);
-        }
-
-        private void TimelineMouseMove(object sender, MouseEventArgs e)
-        {
-            if (!timelineDragging || e.Button != MouseButtons.Left) return;
-            int left = 9;
-            int right = Math.Max(left + 1, timelinePanel.ClientSize.Width - 10);
-            int target = Math.Max(0, Math.Min(10000, (int)Math.Round(((e.X - left) / (double)(right - left)) * 10000.0)));
-            SetTimelineValue(target, false);
-        }
-
-        private void TimelineMouseUp(object sender, MouseEventArgs e)
-        {
-            if (!timelineDragging) return;
-            timelineDragging = false;
-            RequestRender(true);
-        }
-
-        private void TimelineMouseLeave(object sender, EventArgs e)
-        {
-            if (Control.MouseButtons == MouseButtons.None) timelineDragging = false;
         }
 
         // WinForms hosts the controls; WPF's D3D compositor owns only the preview
