@@ -42,6 +42,7 @@ def main():
                 match=re.search(rb'ECHO_STATS=(\{[^\r\n]+\})',run.stderr);assert match,name
                 stat=json.loads(match[1]);assert stat['guarded_frames']>=1 and stat['generated_frames']>=1,name
                 assert b'ECHO_GPU_TIMING ' in run.stderr,name
+                assert re.search(rb'ECHO_GPU_TIMING [^\r\n]*\r?\nECHO_STATS=',run.stderr),name
                 if mode=='OccFGv2':assert b'OCCFGV2 upstream=' in run.stderr,name
                 print('PASS',name,stat,flush=True)
 if __name__=='__main__':main()

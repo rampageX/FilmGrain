@@ -23,5 +23,5 @@ struct GpuTiming {
      c->GetData(last,&z,sizeof(z),D3D11_ASYNC_GETDATA_DONOTFLUSH)!=S_OK||a>b||b>z){++invalid;return;}
   ++valid;motionMs+=1000.0*double(b-a)/double(freq.Frequency);synthMs+=1000.0*double(z-b)/double(freq.Frequency);
  }
- void report(){std::cerr<<"ECHO_GPU_TIMING valid="<<valid<<" invalid="<<invalid<<" motion_ms_total="<<motionMs<<" synth_ms_total="<<synthMs<<"\\n";}
+ void report(){std::cerr<<"ECHO_GPU_TIMING valid="<<valid<<" invalid="<<invalid<<" motion_ms_total="<<motionMs<<" synth_ms_total="<<synthMs<<"\n";}
 };
