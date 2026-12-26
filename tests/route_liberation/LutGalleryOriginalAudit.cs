@@ -84,6 +84,38 @@ internal static class LutGalleryOriginalAudit
                 Require(currentPic.Image!=null&&!ReferenceEquals(oldImage,currentPic.Image),"modified reference refreshed");
                 ((TextBox)Field(gallery,"search")).Text="no matching LUT";
                 Require(CountBound(slots)==0&&pages.Items.Count==1&&currentPic.Image!=null,"empty filter retains original only");
+                // Verify real search events in All, Recent and Favorites, without
+                // changing the reference slot, ordering, or folder constraints.
+                string[] names={"Kodak Vision3 250D","Kodak 250D 2383","Kodak Vision3 500T","Fujifilm Eterna 250D","Agfa 250D"};
+                for(int i=0;i<names.Length;i++){
+                    string folder=i==1?"BornGraded":"Classic";
+                    string relative=Path.Combine(folder,names[i]+".cube");
+                    string lut=Path.Combine(root,relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(lut));
+                    File.WriteAllText(lut,"LUT_3D_SIZE 2\n");
+                    object entry=Activator.CreateInstance(entryType,true);
+                    foreach(var item in new[]{new[]{"Name",names[i]},new[]{"Relative",relative},new[]{"LutPath",lut},new[]{"PreviewPath",preview}})
+                        entryType.GetProperty(item[0]).SetValue(entry,item[1],null);
+                    entries.Add(entry);
+                    records.GetMethod("Recent",S).Invoke(null,new object[]{previews,lut});
+                    records.GetMethod("ToggleFavorite",S).Invoke(null,new object[]{previews,lut});
+                }
+                var search=(TextBox)Field(gallery,"search");
+                var folders=(ComboBox)Field(gallery,"folders");
+                folders.Items.AddRange(new object[]{"All","BornGraded","Classic"});folders.SelectedIndex=0;
+                foreach(string mode in new[]{"All","Recent","Favorites"}){
+                    Set(gallery,"mode",mode);Call(gallery,"Filter");
+                    foreach(string q in new[]{"250 K","K 250","kOdAk 250d","250--Kodak","Kodak_250"}){
+                        search.Text=q;
+                        Require(CountBound(slots)==2&&Field(slots[0],"Entry")==null,mode+" unordered query: "+q);
+                    }
+                    search.Text="250 K 2383";Require(CountBound(slots)==1,mode+" all terms required");
+                    search.Text="250 K";folders.SelectedIndex=1;Require(CountBound(slots)==1,mode+" folder intersects search");
+                    folders.SelectedIndex=0;
+                    search.Text="250 K 500";Require(CountBound(slots)==0,mode+" missing term excluded");
+                    search.Text="250 K";Require(CountBound(slots)==2,mode+" repeat search");
+                }
+                search.Text="no matching LUT";
                 File.Delete(current);File.Delete(original);Call(gallery,"RenderPage");
                 Require(currentPic.Image==null&&Field(slots[0],"ImagePath")==null,"missing reference does not display stale cache");
             }

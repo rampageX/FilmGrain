@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -347,6 +348,34 @@ namespace FilmGrainStudioPreview
                 try{NativeLutRecords.Key(Convert.ToString(x["LutPath"]));return true;}catch{return false;}
             }).ToList();}catch{return new List<Dictionary<string,object>>();}
         }
+        // Search is deliberately permissive, independent of the strict film-stock
+        // identity used for recommendations. Tokenize the query only once per edit.
+        private static readonly Regex SearchTerms=new Regex(@"[\p{L}\p{Nd}]+",RegexOptions.CultureInvariant);
+        private static bool SearchTermMatches(string text,string term)
+        {
+            // A single Latin initial in a multi-term query (e.g. "250 K")
+            // must start a word; do not match the K inside unrelated words.
+            bool initial=term.Length==1&&((term[0]>='A'&&term[0]<='Z')||(term[0]>='a'&&term[0]<='z'));
+            int start=0;
+            do {
+                int index=text.IndexOf(term,start,StringComparison.OrdinalIgnoreCase);
+                if(index<0)return false;
+                if(!initial||index==0||!char.IsLetterOrDigit(text[index-1]))return true;
+                start=index+1;
+            } while(start<text.Length);
+            return false;
+        }
+        private static Func<LutGalleryEntry,bool> BuildGallerySearch(string query)
+        {
+            string q=(query??"").Trim();
+            if(q.Length==0)return x=>true;
+            string[] terms=SearchTerms.Matches(q).Cast<Match>().Select(m=>m.Value).ToArray();
+            return x=>{
+                string text=x.Name+" "+x.Relative;
+                if(text.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)return true;
+                return terms.Length>0&&terms.All(term=>SearchTermMatches(text,term));
+            };
+        }
         void Filter(){RefreshFilter(false);}
         void RefreshFilter(bool keepPage)
         {
@@ -357,9 +386,10 @@ namespace FilmGrainStudioPreview
                 var lookup=all.ToDictionary(x=>NativeLutRecords.Key(x.LutPath),StringComparer.OrdinalIgnoreCase);
                 source=ReadRecords("_LUT_GALLERY_RECENT.json").Select(x=>NativeLutRecords.Key(Convert.ToString(x["LutPath"]))).Distinct(StringComparer.OrdinalIgnoreCase).Where(x=>lookup.ContainsKey(x)).Take(25).Select(x=>lookup[x]);
             }
-            string folder=folders.SelectedIndex>0?Convert.ToString(folders.SelectedItem):"",q=search.Text.Trim();
+            string folder=folders.SelectedIndex>0?Convert.ToString(folders.SelectedItem):"";
+            var searchMatches=BuildGallerySearch(search.Text);
             filtered=source.Where(x=> (folder.Length==0||x.Relative.StartsWith(folder+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) &&
-                (q.Length==0||(x.Name+" "+x.Relative).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0) && (!smartEnabled||!classes[x.LutPath].Technical)).ToList();
+                searchMatches(x) && (!smartEnabled||!classes[x.LutPath].Technical)).ToList();
             wheelDirection=0;wheelRemainder=0;if(!keepPage)page=0;
             if(!keepPage||!filtered.Contains(selected))selected=null;RenderPage();
         }
