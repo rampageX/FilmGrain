@@ -29,6 +29,10 @@ internal static class FilmStockAudit
             string stem=stock.name.Replace(' ','_').Replace('-','_');
             Plate(c,stem+"_U140_Sim_4096x2160_24fps_422HQ_Gain4.0x.mov",stock.id);
             Plate(c,stem+"_U140_Overlay_1920x1080_30fps_4444_2.mov",stock.id);
+            Plate(c,stem+"_U140_Sim_1920x1080_24fps_Color4444.mov",stock.id);
+            Plate(c,stem+"_U140_Sim_4096x2160_60fps_Color4444_Gain3.5x_2.MOV",stock.id);
+            Require(c.ResolvePlate(stem+"_U140_Overlay_1920x1080_24fps_Color4444.mov")==null,"Color4444 must be Simulation");
+            Require(c.ResolvePlate(stem+"_1920x1080_24fps_Color4444.mov")==null,"Color4444 must include engine identity");
             if(stock.classic)Plate(c,stem+"_3840x2160_24fps_2_Soft.mov",stock.id);
             else Require(c.ResolvePlate(stem+"_3840x2160_24fps.mov")==null,"Classic stock not supported: "+stock.name);
         }
@@ -53,8 +57,10 @@ internal static class FilmStockAudit
         var matches=c.Recommend(c.ResolveLut("Kodak Portra 400.cube",null),new[]{
             @"D:\Film Grain & (test)\Kodak_Portra_400_3840x2160_24fps.mov",
             @"D:\Film Grain\Kodak_Portra_400_U140_Sim_1920x1080_24fps_422HQ_Gain2.0x.mov",
+            @"D:\Film Grain\Kodak_Portra_400_U140_Sim_1920x1080_24fps_Color4444_Gain4.0x.mov",
             @"D:\Film Grain\Kodak_Portra_800_3840x2160_24fps.mov"});
-        Require(matches.Count==2,"Multiple engines and historical files");
+        Require(matches.Count==3,"Multiple engines, gray and chromatic files");
+        Require(c.ResolvePlate("Kodak_Portra_400_U140_Sim_1920x1080_24fps_Color4444.partial.mov")==null,"Color partial excluded");
 
         string temp=Path.Combine(Path.GetTempPath(),"FGS_Stock_Audit_"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);

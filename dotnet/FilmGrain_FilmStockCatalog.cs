@@ -58,7 +58,7 @@ namespace FilmGrainStudioPreview
         private readonly Dictionary<string,Stock> plateNames = new Dictionary<string,Stock>(StringComparer.Ordinal);
         private static readonly Regex Separation = new Regex(@"[^a-z0-9]+",RegexOptions.CultureInvariant);
         private static readonly Regex PrintSuffix = new Regex(@" (?:2383|2393|3513di)(?: [0-9a-f]{8})?$",RegexOptions.CultureInvariant);
-        private static readonly Regex PlateSuffix = new Regex(@" (?:(u[0-9]+) (sim|overlay) )?[0-9]+x[0-9]+ [0-9]+fps(?: (422hq|4444))?(?: gain[0-9]+ [0-9]+x)?(?: [0-9]+)?(?: soft)?$",RegexOptions.CultureInvariant);
+        private static readonly Regex PlateSuffix = new Regex(@" (?:(u[0-9]+) (sim|overlay) )?[0-9]+x[0-9]+ [0-9]+fps(?: (422hq|4444|color4444))?(?: gain[0-9]+ [0-9]+x)?(?: [0-9]+)?(?: soft)?$",RegexOptions.CultureInvariant);
         private static readonly Regex StandardSuffix = new Regex(@" (?:standard|neutral|rec ?709|bt ?709|33|65)(?: lut)?$",RegexOptions.CultureInvariant);
 
         internal static string Normalize(string value)
@@ -153,6 +153,8 @@ namespace FilmGrainStudioPreview
             if(!suffix.Success)return null; // partial, alpha, unknown formats and arbitrary names stay manual
             bool upstream=suffix.Groups[1].Success;
             if(upstream!=suffix.Groups[3].Success)return null;
+            // FGG exports chromatic ProRes only from Simulation; reject invented Classic/Overlay forms.
+            if(suffix.Groups[3].Value=="color4444"&&suffix.Groups[2].Value!="sim")return null;
             Stock stock;
             if(!plateNames.TryGetValue(name.Substring(0,suffix.Index),out stock))return null;
             return upstream||stock.classic?stock:null;

@@ -41,8 +41,9 @@ internal static class FilmStockUiAudit
                 grainCheck.Checked=false;
                 string first=Path.Combine(root,"Kodak_Portra_400_1920x1080_24fps.mov");
                 string second=Path.Combine(root,"Kodak_Portra_800_1920x1080_24fps.mov");
-                File.WriteAllBytes(first,new byte[0]);File.WriteAllBytes(second,new byte[0]);
-                var files=new List<string>{first,second};
+                string color=Path.Combine(root,"Kodak_Portra_400_U140_Sim_1920x1080_24fps_Color4444_Gain4.0x.mov");
+                File.WriteAllBytes(first,new byte[0]);File.WriteAllBytes(second,new byte[0]);File.WriteAllBytes(color,new byte[0]);
+                var files=new List<string>{first,second,color};
                 var catalog=Get(main,"plateCatalog");
                 Set(catalog,"Key",root);Set(catalog,"Ready",true);Set(catalog,"Value",files);
                 var list=(List<string>)Get(main,"grainPlateFiles");list.Clear();list.AddRange(files);
@@ -56,19 +57,19 @@ internal static class FilmStockUiAudit
                 lutCheck.Checked=true;
                 Call(main,"UpdateFilmStockRecommendation");
                 var link=(LinkLabel)Get(main,"filmStockRecommendation");
-                Check(link.Text.EndsWith("(1)"),"Expected one matching plate: "+link.Text);
+                Check(link.Text.EndsWith("(2)"),"Expected gray and chromatic plates: "+link.Text);
                 Check((string)Get(main,"selectedGrainPlatePath")==second,"Advisory lookup changed manual selection");
                 Check(!grainCheck.Checked,"Advisory lookup enabled grain");
 
                 // Exercise the same handler invoked by the explicit recommendation menu action.
                 int strength=(int)Get(main,"scannedGrainStrengthPercent");
-                Call(main,"ApplyFilmStockPlate",first);
+                Call(main,"ApplyFilmStockPlate",color);
                 Check(grainCheck.Checked&&(bool)Call(main,"PlateGrainSelected"),"Explicit apply did not activate plate");
-                Check((string)Get(main,"selectedGrainPlatePath")==first,"Explicit apply did not select plate");
+                Check((string)Get(main,"selectedGrainPlatePath")==color,"Explicit apply did not select chromatic plate");
                 Check((int)Get(main,"scannedGrainStrengthPercent")==strength,"Explicit apply changed strength");
                 Set(main,"selectedLutPath",lut800);
                 Call(main,"UpdateFilmStockRecommendation");
-                Check((string)Get(main,"selectedGrainPlatePath")==first,"LUT switch overwrote plate");
+                Check((string)Get(main,"selectedGrainPlatePath")==color,"LUT switch overwrote plate");
                 Check(link.Text.EndsWith("(1)"),"Recommendation did not update on LUT switch");
                 lutCheck.Checked=false;
                 Check(Get(main,"filmStockMatch")==null,"Disabled LUT retained stale recommendation");
