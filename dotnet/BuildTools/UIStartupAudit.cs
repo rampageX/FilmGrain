@@ -145,6 +145,7 @@ internal static class UIStartupSmoke {
    CheckSvtEncoderQuick(form,type,flags,lines);
    CheckSvpQuick(form,type,flags,lines);
    CheckEchoQuick(form,type,flags,lines);
+   CheckOccQuick(form,type,flags,lines);
    CheckRifeQuick(form,type,flags,lines);
    CheckRifePreparationPaint(form,type,flags,lines);
    CheckGrainTableCoverage(type.Assembly,lines);
@@ -458,12 +459,45 @@ internal static class UIStartupSmoke {
   }
   lines.Add("PASS RIFE preparation native list/log painting and editor restoration; exact special filter help detection");
  }
+ private static void CheckOccQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
+  var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);
+  int old=picker.SelectedIndex;
+  Exception failure=null;bool inspected=false;
+  type.GetField("restoringFileEditor",flags).SetValue(main,true);
+  try{picker.SelectedIndex=1;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try {
+   using(var timer=new Timer{Interval=150}){
+    timer.Tick+=delegate{
+     Form dialog=null;
+     foreach(Form candidate in Application.OpenForms)if(candidate.Name=="PROCESSING_QUICK_DIALOG"){dialog=candidate;break;}
+     if(dialog==null)return;
+     timer.Stop();
+     try{
+      var scene=(NumericUpDown)dialog.Controls.Find("ECHO_SCENE_THRESHOLD",true)[0];
+      var motion=(ComboBox)dialog.Controls.Find("ECHO_BIDIRECTIONAL",true)[0];
+      var grain=(CheckBox)dialog.Controls.Find("ECHO_GRAIN_AWARE",true)[0];
+      if(!dialog.Text.Contains("OccFGv2")||dialog.Controls.Find("ECHO_SYNTH_SCALE",true).Length!=0||
+         !scene.Visible||!motion.Visible||!grain.Visible||motion.Bottom>grain.Top||grain.Bottom>grain.Parent.ClientSize.Height)
+       throw new Exception("OccFGv2 quick scope or layout incorrect");
+      inspected=true;
+     }catch(Exception ex){failure=ex;}
+     finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
+    };
+    timer.Start();type.GetMethod("ShowProcessingQuickSettings",flags).Invoke(main,new object[]{false});
+   }
+  }finally{
+   type.GetField("restoringFileEditor",flags).SetValue(main,true);
+   try{picker.SelectedIndex=old;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  }
+  if(failure!=null||!inspected)throw new Exception("OccFGv2 quick settings regression",failure);
+  lines.Add("PASS OccFGv2 actual shortcut, shared motion controls and fixed synthesis scale");
+ }
  private static void CheckRifeQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);
   int old=picker.SelectedIndex;
   Exception failure=null;bool inspected=false;
   type.GetField("restoringFileEditor",flags).SetValue(main,true);
-  try{picker.SelectedIndex=4;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try{picker.SelectedIndex=5;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
   try {
    using(var timer=new Timer{Interval=150}){
     timer.Tick+=delegate{
