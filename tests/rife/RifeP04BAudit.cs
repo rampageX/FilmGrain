@@ -103,9 +103,9 @@ public static class RifeP04BAudit
     }
     public static void Contract(string exe,string root){
         asm=Assembly.LoadFrom(exe);logPath=null;
-        Must((int)Call("NvencInterpolationCore","StoredIndex",4)==6&&(int)Call("NvencInterpolationCore","DisplayIndex",6)==4,"RIFE editor index");
+        Must((int)Call("NvencInterpolationCore","StoredIndex",5)==6&&(int)Call("NvencInterpolationCore","DisplayIndex",6)==5,"RIFE editor index");
         Must((string)Call("NvencInterpolationCore","Engine",6)=="RIFE","RIFE shared selection");
-        Must((int)Call("NvencInterpolationCore","StoredIndex",5)==3&&(int)Call("NvencInterpolationCore","DisplayIndex",3)==5,"NVEncC FRUC stored index unchanged");
+        Must((int)Call("NvencInterpolationCore","StoredIndex",6)==3&&(int)Call("NvencInterpolationCore","DisplayIndex",3)==6,"NVEncC FRUC stored index unchanged");
         Must((string)Call("ProcessingQuickSettingsPolicy","Scope",6)=="RIFE","RIFE quick scope");
         foreach(string id in new[]{"rife-v4.6","rife-v4.7","rife-v4.9","rife-v4.10","rife-v4.22","rife-v4.22.lite","rife-v4.25","rife-v4.25.lite","rife-v4.26"}){
             var model=(string[])Call("RifeModelCore","Find",id);

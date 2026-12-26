@@ -1203,7 +1203,11 @@ namespace FilmGrainStudioPreview
     internal static class EchoBackendCore
     {
         internal const string StateKey="FG_INTERPOLATION_BACKEND";
-        internal const string EngineName="ECHOFG";
+        internal const string EngineName="ECHOFG", OccEngineName="OCCFGV2";
+        internal static bool IsEngine(string engine){return engine==EngineName||engine==OccEngineName;}
+        internal static bool IsStoredIndex(int index){return index==5||index==7;}
+        internal static string Backend(string engine){return engine==OccEngineName?"OccFGv2":"EchoFG";}
+        internal static bool IsOcc(IDictionary<string,string> state){return Value(state,"FG_INTERPOLATION_ENGINE")==OccEngineName||Value(state,StateKey)=="OccFGv2";}
         internal const string SceneKey="FG_ECHO_SCENE_THRESHOLD",ScaleKey="FG_ECHO_SYNTH_SCALE";
         internal const string GrainAwareKey="FG_ECHO_GRAIN_AWARE",BidirectionalKey="FG_ECHO_BIDIRECTIONAL";
         static string Value(IDictionary<string,string> state,string key)
@@ -1211,7 +1215,7 @@ namespace FilmGrainStudioPreview
         internal static bool Enabled(IDictionary<string,string> state)
         {
             return state!=null&&Value(state,"FG_SVP_INTERPOLATE")!="0"&&
-                (Value(state,StateKey)=="EchoFG"||Value(state,"FG_INTERPOLATION_ENGINE")==EngineName);
+                (Value(state,StateKey)=="EchoFG"||IsOcc(state)||Value(state,"FG_INTERPOLATION_ENGINE")==EngineName);
         }
         // The existing SVP consumer plan describes Y4M transport, not the engine
         // implementation. Normalize at the common request boundary, never persist
@@ -1219,11 +1223,11 @@ namespace FilmGrainStudioPreview
         internal static IDictionary<string,string> NormalizeState(IDictionary<string,string> state)
         {
             if(state==null)return state;
-            bool selected=Value(state,"FG_INTERPOLATION_ENGINE")==EngineName;
+            bool selected=IsEngine(Value(state,"FG_INTERPOLATION_ENGINE"));
             if(!selected&&!Enabled(state))return state;
             if(!selected&&Value(state,"FG_SVP_HDR_BACKEND")=="GPU16")return state;
             var copy=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
-            copy["FG_INTERPOLATION_ENGINE"]="SVP";copy[StateKey]="EchoFG";
+            copy["FG_INTERPOLATION_ENGINE"]="SVP";copy[StateKey]=IsOcc(state)?"OccFGv2":"EchoFG";
             copy["FG_SVP_HDR_BACKEND"]="GPU16";
             return copy;
         }
@@ -1247,26 +1251,19 @@ namespace FilmGrainStudioPreview
                 return notice+"\n[EchoFG HDR SDR transport timeline] original video delay="+timeline.VideoDelay.ToString("0.#########",CultureInfo.InvariantCulture)+"; original audio/subtitles; no HDR workfile";
             };
         }
-        // Experimental process-level selector; no saved preset or stable runtime is changed.
-        internal static string ExperimentMode
-        {get { return Environment.GetEnvironmentVariable("FGS_ECHO_EXPERIMENT")??""; }}
-        static string RuntimeDir(string root)
-        {
-            string mode=ExperimentMode;
-            if(mode=="")return Path.Combine(root,"_EchoFG");
-            if(mode=="OccFGv2"||mode=="EchoFGProfile")return Path.Combine(root,"_"+mode);
-            throw new InvalidDataException("Unknown EchoFG experimental mode: "+mode);
-        }
-        static IEnumerable<string> RuntimeFiles()
+        // Runtime choice belongs to the frozen task, never to the process environment.
+        static string RuntimeDir(string root,bool occ)
+        {return Path.Combine(root,occ?"_OccFGv2":"_EchoFG");}
+        static IEnumerable<string> RuntimeFiles(bool occ)
         {
             yield return "EchoProducer.exe";yield return "EchoDropIn.exe";
-            int count=ExperimentMode=="OccFGv2"?32:23;
+            int count=occ?32:23;
             for(int i=0;i<count;i++)yield return "dropin\\"+i.ToString(CultureInfo.InvariantCulture)+".cso";
             yield return "dropin\\ToRgb.cso";yield return "dropin\\ToYuv.cso";
         }
-        static void VerifyExperimentalRuntime(string root)
+        static void VerifyOccRuntime(string root)
         {
-            string dir=RuntimeDir(root);
+            string dir=RuntimeDir(root,true);
             var hashes=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             foreach(string line in File.ReadAllLines(Path.Combine(dir,"SHA256.txt")))
             {
@@ -1277,18 +1274,20 @@ namespace FilmGrainStudioPreview
                     throw new InvalidDataException("Invalid experiment SHA256 manifest entry: "+name);
                 hashes.Add(name,hash);
             }
-            foreach(string name in RuntimeFiles())
+            foreach(string name in RuntimeFiles(true))
             {
                 string hash;if(!hashes.TryGetValue(name,out hash))throw new InvalidDataException("Missing experiment SHA256: "+name);
                 RifeHevcCore.RequireSha(Path.Combine(dir,name),hash);
             }
         }
-        internal static string DependencyReason(string root)
+        internal static string DependencyReason(string root){return RuntimeDependencyReason(root,false);}
+        internal static string RuntimeDependencyReason(string root,bool occ)
         {
-            string dir=RuntimeDir(root);
-            foreach(string file in RuntimeFiles())
-                if(!File.Exists(Path.Combine(dir,file)))return file.StartsWith("dropin\\",StringComparison.Ordinal)?"EchoFG shader missing: "+Path.GetFileName(file):"EchoFG dependency missing: "+file;
-            if(ExperimentMode!=""&&!File.Exists(Path.Combine(dir,"SHA256.txt")))return "EchoFG experimental manifest missing";
+            string dir=RuntimeDir(root,occ);
+            string label=occ?"OccFGv2":"EchoFG";
+            foreach(string file in RuntimeFiles(occ))
+                if(!File.Exists(Path.Combine(dir,file)))return file.StartsWith("dropin\\",StringComparison.Ordinal)?label+" shader missing: "+Path.GetFileName(file):label+" dependency missing: "+file;
+            if(occ&&!File.Exists(Path.Combine(dir,"SHA256.txt")))return "OccFGv2 manifest missing";
             return "";
         }
         internal static bool TryOptions(IDictionary<string,string> state,out string scene,out string scale,out string reason)
@@ -1298,6 +1297,7 @@ namespace FilmGrainStudioPreview
             double n;
             if(!double.TryParse(scene,NumberStyles.Float,CultureInfo.InvariantCulture,out n)||double.IsNaN(n)||double.IsInfinity(n)||n<0||n>100)
             {reason="EchoFG scene threshold must be 0..100";return false;}
+            if(IsOcc(state))scale="2"; // Judged synthesis uses its own fixed scale.
             if(scale!="2"&&scale!="4"){reason="EchoFG analysis scale must be 2 or 4";return false;}
             foreach(string key in new[]{GrainAwareKey,BidirectionalKey}) {
                 string v=Value(state,key);bool flag;
@@ -1317,9 +1317,9 @@ namespace FilmGrainStudioPreview
         internal static bool IsEchoProducer(string path)
         {string name=Path.GetFileName(path??"");return name.Equals("EchoProducer.exe",StringComparison.OrdinalIgnoreCase)||name.Equals("EchoDropIn.exe",StringComparison.OrdinalIgnoreCase);}
         internal static string ProducerLabel(IDictionary<string,string> state)
-        {return Enabled(state)?"EchoFG": "OpenSVPFlow";}
+        {return Enabled(state)?(IsOcc(state)?"OccFGv2":"EchoFG"): "OpenSVPFlow";}
         internal static string FilePrefix(IDictionary<string,string> state)
-        {return Enabled(state)?(ExperimentMode==""?"_EchoFG":"_"+ExperimentMode):"_SVP";}
+        {return Enabled(state)?"_"+ProducerLabel(state):"_SVP";}
         static string Option(IList<string> args,string key,bool optional=false)
         {
             string found=null;
@@ -1391,8 +1391,8 @@ namespace FilmGrainStudioPreview
             return SharedFrucCore.JoinArguments(args);
         }
         internal static void AttachStage(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware)
-        {AttachStageWithOptions(stage,root,source,info,hardware,"10","2",new string[0]);}
-        private static void AttachStageWithOptions(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware,string scene,string scale,string[] motion)
+        {AttachStageWithOptions(stage,root,source,info,hardware,"10","2",new string[0],false);}
+        internal static void AttachStageWithOptions(BridgeExecutionStage stage,string root,string source,MediaProbeInfo info,bool hardware,string scene,string scale,string[] motion,bool occ)
         {
             var old=HardwareDecodeCore.SplitArguments(stage.PipeProducerArguments);
             Require(Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase)&&old.Contains("y4m"),"expected SVP Y4M plan");
@@ -1416,7 +1416,7 @@ namespace FilmGrainStudioPreview
             bool hdr=Option(old,"hdr10",true)=="1";
             var consumer=HardwareDecodeCore.SplitArguments(stage.DirectArguments);
             Require(consumer.Contains("yuv4mpegpipe")&&consumer.Contains("pipe:0"),"expected Y4M consumer");
-            string dir=RuntimeDir(root);
+            string dir=RuntimeDir(root,occ);
             string core=Path.Combine(dir,"EchoDropIn.exe"),producer=Path.Combine(dir,"EchoProducer.exe");
             Require(File.Exists(core),"missing "+core);
             if(upstream)
@@ -1484,7 +1484,8 @@ namespace FilmGrainStudioPreview
                 stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
                 if(sig=="SDR")stage.DirectArguments=StampDirectSdrConsumerSignal(stage.DirectArguments,range);
             }
-            stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow","EchoFG")+" / "+(ExperimentMode==""?"EchoFG":ExperimentMode)+" Y4M";
+            string label=occ?"OccFGv2":"EchoFG";
+            stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow",label)+" / "+label+" Y4M";
         }
 
         // Reuse the prepared R08b Vulkan/CPU tone mapping graph. Normalize the
@@ -1532,8 +1533,9 @@ namespace FilmGrainStudioPreview
             string scene,scale,reason;
             Require(TryOptions(state,out scene,out scale,out reason),reason);
             var motion=MotionArguments(state);
-            Require(TryDependencies(root,out reason),reason);
-            if(ExperimentMode!="")VerifyExperimentalRuntime(root);
+            bool occ=IsOcc(state);string label=ProducerLabel(state);
+            reason=RuntimeDependencyReason(root,occ);Require(reason.Length==0,reason);
+            if(occ)VerifyOccRuntime(root);
             else if(VfrCandidateHostCore.Enabled)VfrCandidateHostCore.RequireEchoRuntime(Path.Combine(root,"_EchoFG"));
             string hwd;bool hardware=state.TryGetValue("FG_GPU_DECODE",out hwd)&&hwd=="1";
             int count=0;bool exact=VfrCandidateHostCore.Enabled;
@@ -1541,7 +1543,7 @@ namespace FilmGrainStudioPreview
             if(request.DirectStages!=null)foreach(var stage in request.DirectStages)
                 if(!string.IsNullOrEmpty(stage.PipeProducerPath)&&Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase))
                 {
-                    AttachStageWithOptions(stage,root,source,info,hardware,scene,scale,motion);count++;
+                    AttachStageWithOptions(stage,root,source,info,hardware,scene,scale,motion,occ);count++;
                     if(exact){stage.PipeClockEvidence=new List<string>();evidence.Add(stage);}
                 }
             Require(count>0,"no compatible EchoFG Y4M producer in the selected production graph");
@@ -1575,10 +1577,10 @@ namespace FilmGrainStudioPreview
                         frames=n;
                     }
                     string notice=prior==null?"":prior(cancelled)+"\n";
-                    return notice+VfrCandidateHostCore.VerifyOutputGrid(probe,request.PreviewFinalStagingPath??request.OutputFiles[0],frames,target,cancelled,"EchoFG");
+                    return notice+VfrCandidateHostCore.VerifyOutputGrid(probe,request.PreviewFinalStagingPath??request.OutputFiles[0],frames,target,cancelled,label);
                 };
             }
-            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n[EchoFG] mode="+(ExperimentMode==""?"EchoFG":ExperimentMode)+"; D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; grain_aware="+(Array.IndexOf(motion,"--grain-aware")>=0?"1":"0")+" bidirectional="+(Array.IndexOf(motion,"--bidirectional")>=0?"1":"0")+"; producers="+count;
+            request.ExecutionNotice=(request.ExecutionNotice??"")+"\n["+label+"] mode="+label+"; D3D11; shared Y4M consumer; scene="+scene+" analysis_scale="+scale+"; grain_aware="+(Array.IndexOf(motion,"--grain-aware")>=0?"1":"0")+" bidirectional="+(Array.IndexOf(motion,"--bidirectional")>=0?"1":"0")+"; producers="+count;
             NativeProcessPolicy.ValidateRequest(request);
         }
     }
@@ -1804,13 +1806,13 @@ namespace FilmGrainStudioPreview
         // Preset/editor indices 0 and 1 both select OpenSVPFlow; their scene presets remain distinct.
         internal static int DisplayIndex(int storedIndex)
         {
-            switch(storedIndex) { case 0: case 1:return 0; case 5:return 1; case 2:return 2; case 4:return 3; case 3:return 5; case 6:return 4; default:return -1; }
+            switch(storedIndex) { case 0: case 1:return 0; case 7:return 1; case 5:return 2; case 2:return 3; case 4:return 4; case 3:return 6; case 6:return 5; default:return -1; }
         }
         internal static int StoredIndex(int displayIndex)
         {
-            switch(displayIndex) { case 1:return 5; case 2:return 2; case 3:return 4; case 4:return 6; case 5:return 3; default:return 0; }
+            switch(displayIndex) { case 1:return 7; case 2:return 5; case 3:return 2; case 4:return 4; case 5:return 6; case 6:return 3; default:return 0; }
         }
-        internal static string Engine(int index) { return index==6?RifeHevcCore.Engine:index==5?EchoBackendCore.EngineName:index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
+        internal static string Engine(int index) { return index==7?EchoBackendCore.OccEngineName:index==6?RifeHevcCore.Engine:index==5?EchoBackendCore.EngineName:index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
         internal static bool IsEngine(string engine) { return engine=="NVENC_FRUC" || engine=="NVENC_AI"; }
         internal static bool Enabled(IDictionary<string,string> s) { return Get(s,"FG_SVP_INTERPOLATE")=="1" && IsEngine(Get(s,"FG_INTERPOLATION_ENGINE")); }
         // NVEnc 9.42 uses the input VUI range in both P010 <-> RGB10A2 kernels.
@@ -1848,7 +1850,7 @@ namespace FilmGrainStudioPreview
         internal static bool UseHdr10(MediaProbeInfo info,IDictionary<string,string> state) {
             return Hdr10Eligible(info,state) && !HdrColorProcessingCore.NvencToSdr(info,state);
         }
-        internal static string Label(string engine) { return engine==RifeHevcCore.Engine?"RIFE AI · HDR":engine==EchoBackendCore.EngineName?"EchoFG · HDR":engine=="NVENC_AI"?"NVEncC AI":engine=="NVENC_FRUC"?"NVEncC FRUC":engine=="FRUC"?"FRUC Vulkan · HDR":"OpenSVPFlow"; }
+        internal static string Label(string engine) { return engine==EchoBackendCore.OccEngineName?"OccFGv2 · HDR":engine==RifeHevcCore.Engine?"RIFE AI · HDR":engine==EchoBackendCore.EngineName?"EchoFG · HDR":engine=="NVENC_AI"?"NVEncC AI":engine=="NVENC_FRUC"?"NVEncC FRUC":engine=="FRUC"?"FRUC Vulkan · HDR":"OpenSVPFlow"; }
         internal static string Get(IDictionary<string,string> s,string key) { string v;return s!=null&&s.TryGetValue(key,out v)?v??"":""; }
         internal static string Exe(string directory) { return string.IsNullOrWhiteSpace(directory)?"":Path.Combine(directory,"NVEncC64.exe"); }
         static string Stamp(string directory) {

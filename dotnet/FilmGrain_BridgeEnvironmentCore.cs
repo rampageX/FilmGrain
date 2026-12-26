@@ -198,9 +198,9 @@ namespace FilmGrainStudioPreview
             state["FG_HIGH_MOTION"] = snapshot.HighMotion ? "1" : "0";
             state["FG_FPS_MODE"] = snapshot.FpsMode;
             state["FG_SVP_INTERPOLATE"] = snapshot.SvpInterpolate ? "1" : "0";
-            bool echo=snapshot.InterpolationEngine==EchoBackendCore.EngineName;
+            bool echo=EchoBackendCore.IsEngine(snapshot.InterpolationEngine);
             state["FG_INTERPOLATION_ENGINE"] = echo?"SVP":snapshot.InterpolationEngine;
-            if(echo)state[EchoBackendCore.StateKey]="EchoFG";
+            if(echo)state[EchoBackendCore.StateKey]=EchoBackendCore.Backend(snapshot.InterpolationEngine);
             state[EchoBackendCore.SceneKey]=snapshot.EchoSceneThreshold;
             state[EchoBackendCore.ScaleKey]=snapshot.EchoAnalysisScale;
             state[EchoBackendCore.GrainAwareKey]=snapshot.EchoGrainAware;

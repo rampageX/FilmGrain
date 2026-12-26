@@ -1158,11 +1158,11 @@ namespace FilmGrainStudioPreview
                 state["FG_DEINTERLACE"]=cmbDeint==null||cmbDeint.SelectedIndex==0||chkInterpolation.Checked?"AUTO":"OFF";
                 bool interpolating=chkInterpolation.Checked&&!media.IsInterlaced;
                 int producer=NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex);
-                bool supportedProducer=interpolating && (producer==0 || producer==4 || producer==5);
+                bool supportedProducer=interpolating && (producer==0 || producer==4 || EchoBackendCore.IsStoredIndex(producer));
                 if(IsGrainEnabled()){
                     state["FG_GRAIN_ENGINE"]=PlateGrainSelected()?(codec=="AV1"?"PLATE":"NATIVE"):"PROCEDURAL";
-                    state["FG_INTERPOLATION_ENGINE"]=producer==5?"SVP":NvencInterpolationCore.Engine(producer);
-                    if(producer==5)state[EchoBackendCore.StateKey]="EchoFG";
+                    state["FG_INTERPOLATION_ENGINE"]=EchoBackendCore.IsStoredIndex(producer)?"SVP":NvencInterpolationCore.Engine(producer);
+                    if(EchoBackendCore.IsStoredIndex(producer))state[EchoBackendCore.StateKey]=EchoBackendCore.Backend(NvencInterpolationCore.Engine(producer));
                     state["FG_LUT_PATH"]=IsLutEffectEnabled()?selectedLutPath:"";
                     state["FG_LUT_STRENGTH"]=GetLutStrength().ToString(CultureInfo.InvariantCulture);
                     state["FG_COLOR_ENABLED"]=StudioColorEnabled()?"1":"0";

@@ -9,7 +9,7 @@ namespace FilmGrainStudioPreview
     {
         internal bool SetupTest;
         internal bool CheckOnly;
-        internal bool EchoInterpolation;
+        internal bool EchoInterpolation, OccInterpolation;
         internal bool RifeInterpolation;
         internal string RifeModel;
         internal readonly List<string> Inputs = new List<string>();
@@ -58,14 +58,16 @@ namespace FilmGrainStudioPreview
                 if (!filesOnly && argument == "--") { filesOnly = true; continue; }
                 if (!filesOnly && string.Equals(argument, "--setup-test=missing", StringComparison.OrdinalIgnoreCase))
                 { options.SetupTest = true; continue; }
+                if (!filesOnly && string.Equals(argument, "--interpolation=occfgv2", StringComparison.OrdinalIgnoreCase))
+                { options.OccInterpolation = true; options.EchoInterpolation = options.RifeInterpolation = false; continue; }
                 if (!filesOnly && string.Equals(argument, "--interpolation=echofg", StringComparison.OrdinalIgnoreCase))
-                { options.EchoInterpolation = true; options.RifeInterpolation = false; continue; }
+                { options.EchoInterpolation = true; options.OccInterpolation = options.RifeInterpolation = false; continue; }
                 if (!filesOnly && string.Equals(argument, "--interpolation=rife", StringComparison.OrdinalIgnoreCase))
-                { options.RifeInterpolation = true; options.EchoInterpolation = false; continue; }
+                { options.RifeInterpolation = true; options.OccInterpolation = options.EchoInterpolation = false; continue; }
                 if (!filesOnly && argument.StartsWith("--rife-model=",StringComparison.OrdinalIgnoreCase))
                 {
                     string id=argument.Substring("--rife-model=".Length);
-                    try {options.RifeModel=RifeModelCore.Find(id)[0];options.RifeInterpolation=true;options.EchoInterpolation=false;}
+                    try {options.RifeModel=RifeModelCore.Find(id)[0];options.RifeInterpolation=true;options.OccInterpolation=options.EchoInterpolation=false;}
                     catch(InvalidDataException ex){options.Notices.Add(ex.Message);}
                     continue;
                 }

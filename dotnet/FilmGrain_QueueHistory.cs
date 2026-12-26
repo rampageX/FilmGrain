@@ -168,7 +168,7 @@ namespace FilmGrainStudioPreview
                         if (framed && afterResize) parts.Add("缩放后画幅 " + Get(state,"FG_FRAME_MODE") + "（" + frame.ActiveWidth + "×" + frame.ActiveHeight + "）");
                     }
                 }
-                if (Get(state,"FG_SVP_INTERPOLATE") == "1") parts.Add("插帧 " + (EchoBackendCore.Enabled(state)?"EchoFG":RifeHevcCore.Selected(state)?RifeModelCore.Resolve(state)[1]:Get(state,"FG_INTERPOLATION_ENGINE","SVP")) + " / " + Get(state,"FG_INTERPOLATION_TARGET_FPS") + " fps");
+                if (Get(state,"FG_SVP_INTERPOLATE") == "1") parts.Add("插帧 " + (EchoBackendCore.Enabled(state)?EchoBackendCore.ProducerLabel(state):RifeHevcCore.Selected(state)?RifeModelCore.Resolve(state)[1]:Get(state,"FG_INTERPOLATION_ENGINE","SVP")) + " / " + Get(state,"FG_INTERPOLATION_TARGET_FPS") + " fps");
                 // These are effective prepared settings; exact stage order is recorded separately.
                 if (media != null && media.IsHdr) {
                     string arguments = request.DirectArguments ?? "";
