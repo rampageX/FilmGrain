@@ -435,14 +435,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $runtimeAudit = Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
-          $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $catalogAudit = Join-Path $env:RUNNER_TEMP 'FilmStockAudit.exe'
-          & $csc /nologo /target:exe "/out:$catalogAudit" /reference:System.Web.Extensions.dll dotnet/FilmGrain_FilmStockCatalog.cs tests/film_stock/FilmStockAudit.cs
+          & $csc /nologo /target:exe "/out:$catalogAudit" /reference:System.Web.Extensions.dll dotnet\FilmGrain_FilmStockCatalog.cs tests\film_stock\FilmStockAudit.cs
           if ($LASTEXITCODE -ne 0) { throw 'Stock catalog test build failed.' }
           & $catalogAudit (Join-Path $runtimeAudit '_LUT_Tools/FilmLut/film_stock_map.json')
           if ($LASTEXITCODE -ne 0) { throw 'Packaged stock catalog failed.' }
           $audit = Join-Path $runtimeAudit 'FilmStockUiAudit.exe'
-          & $csc /nologo /target:exe "/out:$audit" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll tests/film_stock/FilmStockUiAudit.cs
+          & $csc /nologo /target:exe "/out:$audit" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll tests\film_stock\FilmStockUiAudit.cs
           if ($LASTEXITCODE -ne 0) { throw 'Stock UI test build failed.' }
           foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
             & $audit (Join-Path $runtimeAudit $name)
