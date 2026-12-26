@@ -525,6 +525,11 @@ namespace FilmGrainStudioPreview
         private bool selectedLutIsCompound;
         private bool? selectedLutIsCanonical;
         private Label lblSelectedLut;
+        private LinkLabel filmStockRecommendation;
+        private FilmStockCatalog filmStockCatalog;
+        private bool filmStockCatalogLoaded;
+        private FilmStockCatalog.Match filmStockMatch;
+        private string filmStockMatchKey;
         private PictureBox picLutPreview;
         private Button btnLutGallery;
         private Button btnColorCorrection;
@@ -1823,8 +1828,9 @@ namespace FilmGrainStudioPreview
         {
             if (plateCatalog.SetKey(config.Get("GRAIN_ROOT"))) grainPlateFiles.Clear();
             if (lutCatalog.SetKey(LutRoot)) SetLutListPlaceholder(false);
-            // Inactive resources stay invalid but are not scanned.
+            // Inactive resources stay invalid but are not scanned, except a recognized LUT's advisory plate list.
             EnsureCurrentGrainCatalog(false);
+            UpdateFilmStockRecommendation();
         }
 
         private void EnsureLutRecords(bool force)
@@ -1855,7 +1861,7 @@ namespace FilmGrainStudioPreview
                     delegate(List<string> value) {
                         bool changed = !SameCatalog(grainPlateFiles, value);
                         grainPlateFiles.Clear(); grainPlateFiles.AddRange(value);
-                        if ((!independentFiles || string.IsNullOrEmpty(selectedGrainPlatePath)) && !value.Exists(delegate(string path) { return string.Equals(path, selectedGrainPlatePath, StringComparison.OrdinalIgnoreCase); }))
+                        if (RequiredGrainCatalog()==2 && (!independentFiles || string.IsNullOrEmpty(selectedGrainPlatePath)) && !value.Exists(delegate(string path) { return string.Equals(path, selectedGrainPlatePath, StringComparison.OrdinalIgnoreCase); }))
                             selectedGrainPlatePath = value.Count > 0 ? value[0] : "";
                         return changed;
                     });
@@ -2515,7 +2521,15 @@ namespace FilmGrainStudioPreview
             FormClosed+=delegate {lutThumbnail.Dispose();lutSessionReference.Dispose();};
             picLutPreview.Cursor=Cursors.Hand;picLutPreview.Click+=delegate {OpenLutStrengthPreview();};
             lblSelectedLut = new ThemeLabel(); lblSelectedLut.Text = lang.T("lut.none"); lblSelectedLut.Dock = DockStyle.Fill; lblSelectedLut.AutoEllipsis = true; lblSelectedLut.TextAlign = ContentAlignment.MiddleCenter; lblSelectedLut.ForeColor = ColorMuted; lblSelectedLut.Padding = new Padding(4, 0, 4, 0);
-            preview.Controls.Add(picLutPreview, 0, 0); preview.Controls.Add(lblSelectedLut, 0, 1);
+            var lutCaption = new TableLayoutPanel { Dock=DockStyle.Fill, Margin=Padding.Empty, ColumnCount=2, RowCount=1 };
+            lutCaption.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            lutCaption.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            filmStockRecommendation = new LinkLabel { Name="LUT_FILM_STOCK_RECOMMEND", AutoSize=true, Anchor=AnchorStyles.Right,
+                Margin=new Padding(3,0,3,0), TextAlign=ContentAlignment.MiddleRight, Visible=false };
+            filmStockRecommendation.LinkClicked += delegate { OpenFilmStockRecommendation(); };
+            lutCaption.Controls.Add(lblSelectedLut,0,0);
+            lutCaption.Controls.Add(filmStockRecommendation,1,0);
+            preview.Controls.Add(picLutPreview, 0, 0); preview.Controls.Add(lutCaption, 0, 1);
 #if FGS_COMPACT
             preview.Layout += delegate {
                 int[] heights = preview.GetRowHeights();
@@ -3790,6 +3804,7 @@ namespace FilmGrainStudioPreview
             finally { updatingGrainEnableUi=false; }
             if(cmbGrainMode!=null)cmbGrainMode.Enabled=IsGrainEnabled();
             if(grainContent!=null)grainContent.Enabled=IsGrainEnabled();
+            UpdateFilmStockRecommendation();
             lutToolTip.SetToolTip(chkGrainEnabled,dedicated ? UiText("此模式用于添加/更换 AV1 颗粒元数据，颗粒必须开启。", "This mode changes AV1 grain metadata; grain must stay enabled.") : UiText("关闭后不添加 FGS 颗粒；不会消除输入已有颗粒。", "Disabling skips FGS grain addition; existing input grain is not removed."));
         }
 
@@ -5692,6 +5707,100 @@ namespace FilmGrainStudioPreview
             catch(Exception ex){FgsMessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }
 
+        // Recommendation is advisory. In particular, inspecting a LUT must never enable
+        // grain or overwrite the saved/editor plate path.
+        private void UpdateFilmStockRecommendation()
+        {
+            if(filmStockRecommendation==null||filmStockRecommendation.IsDisposed||restoringFileEditor)return;
+            bool available=chkLut!=null&&chkLut.Checked&&!string.IsNullOrEmpty(selectedLutPath)&&File.Exists(selectedLutPath)&&
+                cmbCodec!=null&&cmbCodec.SelectedIndex>=0&&cmbCodec.SelectedIndex!=4;
+            if(!available){filmStockRecommendation.Visible=false;filmStockMatch=null;filmStockMatchKey=null;return;}
+            if(!filmStockCatalogLoaded)
+            {
+                filmStockCatalogLoaded=true;
+                try {filmStockCatalog=FilmStockCatalog.Read(Path.Combine(appRoot,"_LUT_Tools","FilmLut","film_stock_map.json"));}
+                catch(Exception ex){if(log!=null)AppendLog("[FilmStock] "+ex.Message+Environment.NewLine);}
+            }
+            if(filmStockCatalog==null)return;
+            string profile=selectedLutSource=="FilmLut"&&activeFilmLutSettings!=null?activeFilmLutSettings.ProfileId:"";
+            string key=selectedLutPath+"|"+profile;
+            if(filmStockMatchKey!=key)
+            {
+                filmStockMatchKey=key;
+                filmStockMatch=filmStockCatalog.ResolveLut(selectedLutPath,profile);
+            }
+            filmStockRecommendation.Visible=filmStockMatch!=null;
+            if(filmStockMatch==null)return;
+            string root=config.Get("GRAIN_ROOT");
+            bool current=string.Equals(plateCatalog.Key,root,StringComparison.OrdinalIgnoreCase);
+            bool ready=current&&plateCatalog.Ready;
+            bool pending=current&&(plateCatalog.Requested||plateCatalog.Running);
+            if(startupCatalogReady&&!startupClosing&&!string.IsNullOrWhiteSpace(root)&&!ready&&!pending&&(!current||plateCatalog.Error==null))
+            {
+                plateCatalog.Request(root,false);
+                ScheduleCatalogWork();
+            }
+            string prefix=filmStockMatch.Approximate?UiText("近似颗粒","Approx. grain"):UiText("推荐颗粒","Match grain");
+            int count=ready?filmStockCatalog.Recommend(filmStockMatch,plateCatalog.Value).Count:0;
+            filmStockRecommendation.Text=prefix+(ready?" ("+count.ToString(CultureInfo.InvariantCulture)+")":"");
+            lutToolTip.SetToolTip(filmStockRecommendation,filmStockMatch.Stock.name+" · "+
+                (ready?UiText("点击选择匹配颗粒或刷新目录。","Choose a matching plate or refresh the folder."):
+                UiText("点击刷新／查看颗粒目录。","Click to refresh/check the grain folder.")));
+        }
+
+        private void OpenFilmStockRecommendation()
+        {
+            UpdateFilmStockRecommendation();
+            if(filmStockMatch==null||filmStockCatalog==null||cmbCodec==null||cmbCodec.SelectedIndex==4)return;
+            string root=config.Get("GRAIN_ROOT");
+            if(!string.Equals(plateCatalog.Key,root,StringComparison.OrdinalIgnoreCase)||!plateCatalog.Ready)
+            {
+                if(!string.IsNullOrWhiteSpace(root)&&!plateCatalog.Running&&!plateCatalog.Requested)
+                {plateCatalog.Request(root,true);ScheduleCatalogWork();}
+                FgsMessageBox.Show(this,UiText("颗粒目录尚未就绪，扫描完成后可选择推荐颗粒。","Grain directory is not ready yet; choose a match after scanning."));
+                return;
+            }
+            string matchKey=filmStockMatchKey;
+            int version=plateCatalog.Version;
+            var menu=new ContextMenuStrip();
+            var matches=filmStockCatalog.Recommend(filmStockMatch,plateCatalog.Value);
+            if(matches.Count==0)menu.Items.Add(UiText("未发现匹配的 FGG 颗粒文件","No matching FGG grain plates")).Enabled=false;
+            foreach(string path in matches)
+            {
+                string candidate=path;
+                var item=new ToolStripMenuItem(GrainFileCatalogCore.RelativeDisplayPath(root,path));
+                item.ToolTipText=path;
+                item.Checked=string.Equals(path,selectedGrainPlatePath,StringComparison.OrdinalIgnoreCase);
+                item.Click+=delegate {
+                    UpdateFilmStockRecommendation();
+                    if(filmStockMatchKey!=matchKey||plateCatalog.Version!=version||!plateCatalog.Ready||
+                        cmbCodec.SelectedIndex==4||!File.Exists(candidate))return;
+                    ApplyFilmStockPlate(candidate);
+                };
+                menu.Items.Add(item);
+            }
+            if(matches.Count>0)menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(UiText("刷新颗粒目录","Refresh grain directory"),null,delegate {
+                plateCatalog.Request(root,true);ScheduleCatalogWork();UpdateFilmStockRecommendation();
+            });
+            menu.Closed+=delegate {menu.Dispose();};
+            menu.Show(filmStockRecommendation,new Point(0,filmStockRecommendation.Height));
+        }
+
+        private void ApplyFilmStockPlate(string candidate)
+        {
+            if(cmbCodec==null||cmbGrainMode==null||chkGrainEnabled==null||cmbCodec.SelectedIndex==4)return;
+            // The explicit click uses the existing mode and enable handlers. Do not change strength.
+            int mode=cmbCodec.SelectedIndex==0?5:SvtSelected()?SvtGrainOrderCore.DisplayIndex(1):SvtGrainOrderCore.PixelIndex(1);
+            if(mode<0||mode>=cmbGrainMode.Items.Count)return;
+            selectedGrainPlatePath=candidate;
+            cmbGrainMode.SelectedIndex=mode;
+            if(!chkGrainEnabled.Checked)chkGrainEnabled.Checked=true;
+            BuildGrainContent();
+            UpdateGrainEnableUi();
+            UpdateHdrRouteStatus(GetSelectedMediaInfo());
+        }
+
         private void UpdateLutUi()
         {
             if (lblSelectedLut == null || picLutPreview == null || chkLut == null) return;
@@ -5731,6 +5840,7 @@ namespace FilmGrainStudioPreview
             lutToolTip.SetToolTip(lblLutMode,lutModeTip);
             trackLutStrength.Enabled = enabled;
             lblLutStrength.Enabled = enabled;
+            UpdateFilmStockRecommendation();
             UpdateHdrRouteStatus(GetSelectedMediaInfo());
         }
 

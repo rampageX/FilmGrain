@@ -1,0 +1,602 @@
+{
+  "schema": 1,
+  "source": "rampageX/FilmGrain-Generator@bae7fb0cbb2b90b3aa3907344458b5bf1e7d115a",
+  "stocks": [
+    {
+      "id": "agfa_aviphot_color_x100_pe1",
+      "name": "Agfa Aviphot Color X100 PE1",
+      "classic": false,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfa_ct_precisa_100",
+      "name": "Agfa CT Precisa 100",
+      "classic": true,
+      "aliases": [
+        "Agfachrome CT Precisa 100"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfa_vista_200",
+      "name": "Agfa Vista 200",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfa_vista_400",
+      "name": "Agfa Vista 400",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfachrome_ctprecisa_200",
+      "name": "Agfachrome CTprecisa 200",
+      "classic": false,
+      "aliases": [
+        "Agfachrome CT Precisa 200",
+        "Agfa CT Precisa 200"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfacolor_vista_100",
+      "name": "Agfacolor Vista 100",
+      "classic": false,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfacolor_vista_200",
+      "name": "Agfacolor Vista 200",
+      "classic": false,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfacolor_vista_400",
+      "name": "Agfacolor Vista 400",
+      "classic": false,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfacolor_vista_800",
+      "name": "Agfacolor Vista 800",
+      "classic": false,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "agfapan_apx_400",
+      "name": "Agfapan APX 400",
+      "classic": false,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "cinestill_400d",
+      "name": "CineStill 400D",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "cinestill_50d",
+      "name": "CineStill 50D",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "cinestill_800t",
+      "name": "CineStill 800T",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "cinestill_bwxx",
+      "name": "CineStill BwXX",
+      "classic": false,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_acros_100",
+      "name": "Fuji Acros 100",
+      "classic": true,
+      "aliases": [
+        "Fuji Neopan Acros 100",
+        "Fujifilm Neopan Acros 100",
+        "Fujifilm Acros 100"
+      ],
+      "approximate": [
+        "Fuji Neopan Acros II 100",
+        "Fuji Acros II 100",
+        "Fujifilm Neopan Acros II 100",
+        "Fujifilm Acros II 100"
+      ],
+      "profiles": []
+    },
+    {
+      "id": "fuji_astia_100f",
+      "name": "Fuji Astia 100F",
+      "classic": false,
+      "aliases": [
+        "Fujichrome Astia 100F",
+        "Fujifilm Astia 100F"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_c200",
+      "name": "Fuji C200",
+      "classic": true,
+      "aliases": [
+        "Fujicolor C200",
+        "Fujifilm C200"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_natura_1600",
+      "name": "Fuji Natura 1600",
+      "classic": true,
+      "aliases": [
+        "Fujifilm Natura 1600"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_neopan_1600",
+      "name": "Fuji Neopan 1600",
+      "classic": true,
+      "aliases": [
+        "Fujifilm Neopan 1600"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_neopan_400",
+      "name": "Fuji Neopan 400",
+      "classic": true,
+      "aliases": [
+        "Fujifilm Neopan 400"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_pro_160s",
+      "name": "Fuji Pro 160S",
+      "classic": true,
+      "aliases": [
+        "Fuji 160S",
+        "Fujifilm 160S",
+        "Fujicolor Pro 160S",
+        "Fujifilm Pro 160S"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_pro_400h",
+      "name": "Fuji Pro 400H",
+      "classic": true,
+      "aliases": [
+        "Fuji 400H",
+        "Fujifilm 400H",
+        "Fujicolor Pro 400H",
+        "Fujifilm Pro 400H"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_pro_800z",
+      "name": "Fuji Pro 800Z",
+      "classic": false,
+      "aliases": [
+        "Fuji 800Z",
+        "Fujifilm 800Z",
+        "Fujicolor Pro 800Z",
+        "Fujifilm Pro 800Z"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_provia_100f",
+      "name": "Fuji Provia 100F",
+      "classic": true,
+      "aliases": [
+        "Fujichrome Provia 100F",
+        "Fujifilm Provia 100F"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_provia_400x",
+      "name": "Fuji Provia 400X",
+      "classic": true,
+      "aliases": [
+        "Fujichrome Provia 400X",
+        "Fujifilm Provia 400X"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_sensia_400",
+      "name": "Fuji Sensia 400",
+      "classic": false,
+      "aliases": [
+        "Fujichrome Sensia 400",
+        "Fujifilm Sensia 400"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_superia_1600",
+      "name": "Fuji Superia 1600",
+      "classic": false,
+      "aliases": [
+        "Fujicolor Superia 1600",
+        "Fujifilm Superia 1600"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_superia_200",
+      "name": "Fuji Superia 200",
+      "classic": false,
+      "aliases": [
+        "Fujicolor Superia 200",
+        "Fujifilm Superia 200"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_superia_400",
+      "name": "Fuji Superia 400",
+      "classic": true,
+      "aliases": [
+        "Fujicolor Superia 400",
+        "Fujifilm Superia 400"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_velvia_100",
+      "name": "Fuji Velvia 100",
+      "classic": true,
+      "aliases": [
+        "Fujichrome Velvia 100",
+        "Fujifilm Velvia 100"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fuji_velvia_50",
+      "name": "Fuji Velvia 50",
+      "classic": true,
+      "aliases": [
+        "Fujichrome Velvia 50",
+        "Fujifilm Velvia 50"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fujichrome_provia_400f",
+      "name": "Fujichrome Provia 400F",
+      "classic": false,
+      "aliases": [
+        "Fuji Provia 400F",
+        "Fujifilm Provia 400F"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fujicolor_npc_160_professional",
+      "name": "Fujicolor NPC 160 Professional",
+      "classic": false,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "fujicolor_superia_x_tra_800",
+      "name": "Fujicolor Superia X-TRA 800",
+      "classic": false,
+      "aliases": [
+        "Fuji Superia X-Tra 800",
+        "Fujifilm Superia X-Tra 800"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "ilford_delta_100",
+      "name": "Ilford Delta 100",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "ilford_delta_3200",
+      "name": "Ilford Delta 3200",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "ilford_delta_400",
+      "name": "Ilford Delta 400",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "ilford_fp4_plus",
+      "name": "Ilford FP4 Plus",
+      "classic": true,
+      "aliases": [
+        "Ilford FP4 Plus 125",
+        "Ilford FP4+ 125",
+        "Ilford FP4+"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "ilford_hp5_plus",
+      "name": "Ilford HP5 Plus",
+      "classic": true,
+      "aliases": [
+        "Ilford HP5 Plus 400",
+        "Ilford HP5+ 400",
+        "Ilford HP5+"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "ilford_pan_f_plus_50",
+      "name": "Ilford Pan F Plus 50",
+      "classic": true,
+      "aliases": [],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_aerocolor_iv_2460",
+      "name": "Kodak Aerocolor IV 2460",
+      "classic": false,
+      "aliases": [
+        "Kodak Professional Aerocolor IV 2460"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_ektachrome_e100",
+      "name": "Kodak Ektachrome E100",
+      "classic": true,
+      "aliases": [
+        "Kodak Professional Ektachrome E100"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_ektachrome_e100vs",
+      "name": "Kodak Ektachrome E100VS",
+      "classic": false,
+      "aliases": [
+        "Kodak Ektachrome 100 VS",
+        "Kodak Ektachrome E100 VS",
+        "Kodak Professional Ektachrome E100VS"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_ektachrome_e200",
+      "name": "Kodak Ektachrome E200",
+      "classic": false,
+      "aliases": [
+        "Kodak Ektachrome 200",
+        "Kodak Professional Ektachrome E200"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_ektar_100",
+      "name": "Kodak Ektar 100",
+      "classic": true,
+      "aliases": [
+        "Kodak Professional Ektar 100"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_gold_200",
+      "name": "Kodak Gold 200",
+      "classic": true,
+      "aliases": [
+        "Kodak Professional Gold 200"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_portra_160",
+      "name": "Kodak Portra 160",
+      "classic": true,
+      "aliases": [
+        "Kodak Professional Portra 160"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_portra_400",
+      "name": "Kodak Portra 400",
+      "classic": true,
+      "aliases": [
+        "Kodak Professional Portra 400"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_portra_800",
+      "name": "Kodak Portra 800",
+      "classic": true,
+      "aliases": [
+        "Kodak Professional Portra 800"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_t_max_100",
+      "name": "Kodak T-Max 100",
+      "classic": true,
+      "aliases": [
+        "Kodak TMax 100",
+        "Kodak Professional T-Max 100"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_t_max_400",
+      "name": "Kodak T-Max 400",
+      "classic": true,
+      "aliases": [
+        "Kodak TMax 400",
+        "Kodak Professional T-Max 400"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_t_max_p3200",
+      "name": "Kodak T-Max P3200",
+      "classic": false,
+      "aliases": [
+        "Kodak TMax P3200",
+        "Kodak Professional T-Max P3200"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_tri_x_400",
+      "name": "Kodak Tri-X 400",
+      "classic": true,
+      "aliases": [
+        "Kodak Tri X 400",
+        "Kodak TriX 400",
+        "Kodak Professional Tri-X 400"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_ultramax_400",
+      "name": "Kodak UltraMax 400",
+      "classic": true,
+      "aliases": [
+        "Kodak Professional UltraMax 400"
+      ],
+      "approximate": [],
+      "profiles": []
+    },
+    {
+      "id": "kodak_vision3_250d",
+      "name": "Kodak Vision3 250D",
+      "classic": true,
+      "aliases": [
+        "Kodak Vision 3 250D",
+        "Kodak Vision3 250D 5207",
+        "Kodak 250D 5207",
+        "Vision3 250D",
+        "Kodak Professional Vision3 250D"
+      ],
+      "approximate": [],
+      "profiles": [
+        "Vision3_250D_2383"
+      ]
+    },
+    {
+      "id": "kodak_vision3_500t",
+      "name": "Kodak Vision3 500T",
+      "classic": true,
+      "aliases": [
+        "Kodak Vision 3 500T",
+        "Kodak Vision3 500T 5219",
+        "Kodak 500T 5219",
+        "Vision3 500T",
+        "Kodak Professional Vision3 500T"
+      ],
+      "approximate": [],
+      "profiles": [
+        "Vision3_500T_2383",
+        "Vision3_500T_2393"
+      ]
+    },
+    {
+      "id": "kodak_vision3_50d",
+      "name": "Kodak Vision3 50D",
+      "classic": true,
+      "aliases": [
+        "Kodak Vision 3 50D",
+        "Kodak Vision3 50D 5203",
+        "Kodak 50D 5203",
+        "Vision3 50D",
+        "Kodak Professional Vision3 50D"
+      ],
+      "approximate": [],
+      "profiles": [
+        "Vision3_50D_2383"
+      ]
+    }
+  ]
+}

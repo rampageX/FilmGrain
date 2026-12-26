@@ -1,0 +1,75 @@
+name: FGS Film Stock Integration Windows
+
+on:
+  push:
+    branches: [test/film-stock-integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test stock catalog
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $test = Join-Path $env:RUNNER_TEMP 'FilmStockAudit.exe'
+          & $csc /nologo /target:exe "/out:$test" /reference:System.Web.Extensions.dll dotnet\FilmGrain_FilmStockCatalog.cs tests\film_stock\FilmStockAudit.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Stock test build failed.' }
+          & $test '_LUT_Tools\FilmLut\film_stock_map.json'
+          if ($LASTEXITCODE -ne 0) { throw 'Stock test failed.' }
+      - name: Build both main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Dual UI build failed.' }
+      - name: Verify both production entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+          }
+      - name: Package candidate and identity
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $suffix = $env:GITHUB_SHA.Substring(0,8).ToUpperInvariant()
+          $stage = Join-Path $env:RUNNER_TEMP ('FGS_FilmStock_' + $suffix)
+          New-Item -ItemType Directory -Path (Join-Path $stage '_LUT_Tools\FilmLut') -Force | Out-Null
+          Copy-Item -LiteralPath 'FilmGrain_Studio.exe' -Destination (Join-Path $stage ('FilmGrain_Studio_' + $suffix + '.exe'))
+          Copy-Item -LiteralPath 'FilmGrain_Studio_Compact.exe' -Destination (Join-Path $stage ('FilmGrain_Studio_Compact_' + $suffix + '.exe'))
+          Copy-Item -LiteralPath '_LUT_Tools\FilmLut\film_stock_map.json' -Destination (Join-Path $stage '_LUT_Tools\FilmLut')
+          Set-Content -LiteralPath (Join-Path $stage 'BUILD_INFO.txt') -Value ('Commit=' + $env:GITHUB_SHA) -Encoding ascii
+          foreach ($file in @(Get-ChildItem -LiteralPath $stage -Recurse -File)) {
+            ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash + '  ' + $file.FullName.Substring($stage.Length+1)) | Add-Content -LiteralPath (Join-Path $stage 'SHA256SUMS.txt') -Encoding ascii
+          }
+          $source = Join-Path $env:RUNNER_TEMP ('FGS_FilmStock_Source_' + $suffix + '.zip')
+          git archive --format=zip --output=$source HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed.' }
+          "FGS_STOCK_STAGE=$stage" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "FGS_STOCK_SOURCE=$source" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_FilmStock_${{ github.sha }}
+          path: ${{ env.FGS_STOCK_STAGE }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_FilmStock_Source_${{ github.sha }}
+          path: ${{ env.FGS_STOCK_SOURCE }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_FilmStock_UI_Audit_${{ github.sha }}
+          path: dotnet/BuildTools/UiAudit/
+          if-no-files-found: ignore
