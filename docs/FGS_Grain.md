@@ -263,6 +263,14 @@ D:\Film_Grain\
 └─ TDCAT-Heavy\
 ```
 
+## LUT 与 FGG 胶片联动
+
+选择已启用的 LUT 后，主界面 LUT 名称旁可显示推荐颗粒数。点击推荐入口，从现有 Grain 根目录的匹配 MOV 中选择一个；此操作显式启用扫描颗粒模式，保留原强度。切换 LUT、仅查看推荐、无匹配或关闭 LUT 不会主动覆盖已选颗粒。所有版本由同一颗粒目录缓存提供，新增文件可从推荐菜单刷新。AV1 不重编码模式不提供像素颗粒联动。
+
+- 独立映射表：`_LUT_Tools/FilmLut/film_stock_map.json`，以 FGG v2.5.0（`bae7fb0cbb2b90b3aa3907344458b5bf1e7d115a`）Simulation 的 57 个型号为主索引，Classic 的 37 个型号为子集。不修改任何旧文件名、颗粒算法或配方结构。
+- 只匹配确切胶片名称、核对后的别名、内置胶片配置和明确标记的近似别名。不同乳剂/速度不能仅凭名称相似合并。FGG 的中性灰 MOV 导出名保留引擎及尺寸等信息，Alpha、未完成产物不自动推荐，其他手工命名素材仍能正常手选。
+- Spektrafilm 的标准 1-LUT `bundle.json` 可用于识别同目录、明确列为 combined / input_rgb → output_rgb 的 CUBE 所对应负片。元数据仅用于推荐；不会改变 LUT 色彩空间转换、准入或 GPU 路线。Spektrafilm Rec.709 以 BT.1886 EOTF 编码，不能仅凭 Rec.709 字样等同于 FGS 原有 BT.709 输入编码。未验证的 LUT 不宣称兼容或替换现有内置资源。
+
 ## AV1 NVENC 扫描 Grain Plate
 
 AV1 NVENC 的扫描 Grain Plate 直接合成至 P010 像素，复用 MOV 扫描、循环、缩放和连续强度调节。正式编码及预览编码已扩展至 Cinematic Frame、Resize/Crop、CPU/GPU LUT、Bilateral、色彩纠正、Grade、字幕、Classic Overlay、Expand Canvas、PQ/HLG Preserve（包括 PC Range 边框）与 HDR→SDR；支持符合各自能力条件的 OpenSVPFlow、EchoFG、FRUC Vulkan、NVEncC AI / FRUC 及 BWDIF CUDA / Vulkan、W3FDIF。先处理画面再按有效几何缩放 Plate，保留实际色彩信号和独立时钟；Vulkan 合成后直通 CUDA/AV1 Main10，沿用 IVF/remux 和音轨策略，不添加 AV1 metadata grain。需要 AV1 NVENC、Vulkan P010→CUDA 互操作能力、有效偶数尺寸、兼容纹理及可确定的有限时长；不静默转软编。高级 GPU 单帧混合预览仍按已验证范围使用，新增组合及未知时长素材的 EOF 安全准入见 [当前待办](todo/README.md)。

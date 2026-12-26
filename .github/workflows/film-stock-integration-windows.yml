@@ -30,6 +30,19 @@ jobs:
           $ErrorActionPreference = 'Stop'
           & .\dotnet\build_NET_Preview.bat both
           if ($LASTEXITCODE -ne 0) { throw 'Dual UI build failed.' }
+      - name: Verify recommendation UI contract
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          # MainForm resolves runtime resources through AppDomain.BaseDirectory.
+          $test = Join-Path $env:GITHUB_WORKSPACE 'FilmStockUiAudit.exe'
+          & $csc /nologo /target:exe "/out:$test" /reference:System.Windows.Forms.dll tests\film_stock\FilmStockUiAudit.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Stock UI audit build failed.' }
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & $test (Join-Path $env:GITHUB_WORKSPACE $name)
+            if ($LASTEXITCODE -ne 0) { throw ('Stock UI audit failed: ' + $name) }
+          }
       - name: Verify both production entry points
         shell: powershell
         run: |
