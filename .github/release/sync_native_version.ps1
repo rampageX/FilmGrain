@@ -48,26 +48,37 @@ if ($committedVersion) {
     $previous = $committedVersion
 }
 $change = Read-ReleaseText 'CHANGELOG.md'
-if ([version]$Version -lt [version]$previous -or ([version]$Version -eq [version]$previous -and $change -match '(?m)^##[ \t]+未发布累计修订')) { throw 'Pending changes require a newer version than the published baseline.' }
+$changeZh = Read-ReleaseText 'CHANGELOG.zh-CN.md'
+$pendingEnPattern = '(?m)^##[ \t]+Unreleased cumulative changes[^\r\n]*'
+$pendingZhPattern = '(?m)^##[ \t]+未发布累计修订[^\r\n]*'
+if ([version]$Version -lt [version]$previous -or ([version]$Version -eq [version]$previous -and ($change -match $pendingEnPattern -or $changeZh -match $pendingZhPattern))) { throw 'Pending changes require a newer version than the published baseline.' }
 $section = '(?ms)^##[ \t]+v' + [regex]::Escape($Version) + '(?=[ \t\r\n]|$)[^\r\n]*\r?\n(?<body>.*?)(?=^##[ \t]+|\z)'
-$m = [regex]::Match($change,$section)
-if (-not $m.Success) {
+$matchesEn = [regex]::Matches($change,$section)
+$matchesZh = [regex]::Matches($changeZh,$section)
+if ($matchesEn.Count -eq 0 -and $matchesZh.Count -eq 0) {
     if ([version]$Version -le [version]$previous) { throw 'Published version cannot consume pending changes; choose a newer version.' }
-    $pending = [regex]::Matches($change,'(?m)^##[ \t]+未发布累计修订[^\r\n]*')
-    if ($pending.Count -ne 1) { throw ('CHANGELOG requires an explicit v' + $Version + ' section or one pending cumulative section.') }
-    $change = $change.Substring(0,$pending[0].Index) + '## v' + $Version + ' — 完全 .NET 迁移' + $change.Substring($pending[0].Index+$pending[0].Length)
-    $change = [regex]::Replace($change,'(?m)^产品版本暂保持[^\r\n]*','本版完成应用运行时 .NET 迁移。以下历史测试条目保留当时状态，当前验收结果以本条为准。')
-    $m = [regex]::Match($change,$section)
+    $pendingEn = [regex]::Matches($change,$pendingEnPattern)
+    $pendingZh = [regex]::Matches($changeZh,$pendingZhPattern)
+    if ($pendingEn.Count -ne 1 -or $pendingZh.Count -ne 1) { throw ('Both CHANGELOG files require an explicit v' + $Version + ' section or one matching pending cumulative section.') }
+    $change = $change.Substring(0,$pendingEn[0].Index) + '## v' + $Version + ' — Complete .NET migration' + $change.Substring($pendingEn[0].Index+$pendingEn[0].Length)
+    $changeZh = $changeZh.Substring(0,$pendingZh[0].Index) + '## v' + $Version + ' — 完全 .NET 迁移' + $changeZh.Substring($pendingZh[0].Index+$pendingZh[0].Length)
+    $change = [regex]::Replace($change,'(?m)^Product version remains[^\r\n]*','This release completes the application runtime migration to .NET. Historical test entries retain their original status; see this entry for current acceptance results.')
+    $changeZh = [regex]::Replace($changeZh,'(?m)^产品版本暂保持[^\r\n]*','本版完成应用运行时 .NET 迁移。以下历史测试条目保留当时状态，当前验收结果以本条为准。')
+    $matchesEn = [regex]::Matches($change,$section)
+    $matchesZh = [regex]::Matches($changeZh,$section)
 }
-if (-not $m.Success -or [string]::IsNullOrWhiteSpace($m.Groups['body'].Value)) { throw 'Release changelog section missing or empty.' }
-$notes = '# Film Grain Studio v' + $Version + $crlf + $crlf + $m.Groups['body'].Value.Trim() + $crlf
-$readme = Read-ReleaseText 'README.md'
-# Keep the README body and layout intact; synchronize only its version marker.
-$intro = [regex]::Match($readme,'(?m)^> \*\*Film Grain Studio v[0-9.]+')
-if (-not $intro.Success) { throw 'Unexpected README version marker.' }
-$marker = '> **Film Grain Studio v' + $Version
-$readme = $readme.Substring(0,$intro.Index) + $marker + $readme.Substring($intro.Index+$intro.Length)
-$readme = [regex]::Replace($readme,'产品版本仍为 4\.8\.14[^\r\n]*','产品版本与实际 EXE 显示为 v' + $Version + '，构建标签 Stable。')
+if ($matchesEn.Count -ne 1 -or $matchesZh.Count -ne 1 -or [string]::IsNullOrWhiteSpace($matchesEn[0].Groups['body'].Value) -or [string]::IsNullOrWhiteSpace($matchesZh[0].Groups['body'].Value)) { throw 'Release changelog sections must exist exactly once and be nonempty in both languages.' }
+$notes = '# Film Grain Studio v' + $Version + $crlf + $crlf + '## English' + $crlf + $crlf + $matchesEn[0].Groups['body'].Value.Trim() + $crlf + $crlf + '## 简体中文' + $crlf + $crlf + $matchesZh[0].Groups['body'].Value.Trim() + $crlf
+# Keep both README bodies and layouts intact; synchronize only their version markers.
+function Update-ReadmeVersion([string]$Text) {
+    $intro = [regex]::Matches($Text,'(?m)^> \*\*Film Grain Studio v[0-9.]+')
+    if ($intro.Count -ne 1) { throw 'Unexpected README version marker.' }
+    $marker = '> **Film Grain Studio v' + $Version
+    return $Text.Substring(0,$intro[0].Index) + $marker + $Text.Substring($intro[0].Index+$intro[0].Length)
+}
+$readme = Update-ReadmeVersion (Read-ReleaseText 'README.md')
+$readmeZh = Update-ReadmeVersion (Read-ReleaseText 'README.zh-CN.md')
+$readmeZh = [regex]::Replace($readmeZh,'产品版本仍为 4\.8\.14[^\r\n]*','产品版本与实际 EXE 显示为 v' + $Version + '，构建标签 Stable。')
 $studio = Read-ReleaseText 'README_FilmGrain_Studio.txt'
 $toolkit = Read-ReleaseText 'README_Toolkit.txt'
 foreach ($name in @('studio','toolkit')) {
@@ -101,8 +112,10 @@ $baseline = @(
 Write-ReleaseText 'dotnet/FilmGrain_Studio_NET_Preview.cs' $native
 Write-ReleaseText '.github/release/version.txt' ($Version + $crlf)
 Write-ReleaseText 'CHANGELOG.md' $change
+Write-ReleaseText 'CHANGELOG.zh-CN.md' $changeZh
 Write-ReleaseText '.github/release/RELEASE_NOTES.md' $notes
 Write-ReleaseText 'README.md' $readme
+Write-ReleaseText 'README.zh-CN.md' $readmeZh
 Write-ReleaseText 'README_FilmGrain_Studio.txt' $studio
 Write-ReleaseText 'README_Toolkit.txt' $toolkit
 Write-ReleaseText 'STABLE_BASELINE.txt' ($baseline + $crlf)

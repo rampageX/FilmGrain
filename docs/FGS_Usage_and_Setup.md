@@ -1,329 +1,373 @@
-# 安装、配置与工作流
+# Installation, configuration, and workflow
 
-运行包、依赖、预设、任务队列、诊断和源码构建的参考。
+Reference for runtime packages, dependencies, presets, task queues, diagnostics, and building from source.
 
-[项目首页](../README.md) · [版本记录](../CHANGELOG.md)
+English · [简体中文](FGS_Usage_and_Setup.zh-CN.md)
 
-## 下载与包的区别
+[Project home](../README.md) · [Changelog](../CHANGELOG.md)
 
-从 [Releases](https://github.com/rampageX/FilmGrain/releases) 下载 `FilmGrain_Studio_v版本_Stable.zip`，解压后启动根目录的 EXE，首次运行按提示指定或安装依赖。下载文件的 SHA256 以 GitHub Release 提供的校验信息为准。
+<a name="下载与包的区别"></a>
 
-Stable 不附带开发源码、Legacy 历史实现或项目截图，也不预装完整外部依赖环境；但已随包提供 `GpuAdvancedPreview/fgs_gpu_preview.exe` 及其 UCRT64 运行 DLL，无须用户安装 MSYS2。请将开发目录和日常运行副本分开；升级运行副本时保留个人配置及已安装依赖。
+## Downloads and package differences
 
-维护者执行 `release.bat 版本号` 后，当前开发目录会生成 Stable、Source 及各自 SHA256。Source 包含源码、构建与发布工具、项目图片及运行资源，不含编译后的 EXE；维护者可通过 Windows runner 的临时 Release_and_Source 整合包取得与正式版匹配的完整源码。Source 不单独上传到 Release 页面。GitHub 自带的 Source code 下载入口仍指向版本 Tag。
+Download `FilmGrain_Studio_v<version>_Stable.zip` from [Releases](https://github.com/rampageX/FilmGrain/releases), extract it, and start the EXE in the root directory. On first run, follow the prompts to specify or install dependencies. Use the checksum information provided on GitHub Release to verify the SHA256 of downloaded files.
 
-Source 与 Stable 来自同一次已提交源码归档，`SOURCE_BUILD_INFO.txt` 记录源码 commit 和对应运行 EXE 的 SHA256。当前磁盘状态的 `Working_Source_日期时间.zip` 用于开发交接，按导出规则包含未提交修改和新文件，不会自动上传为 Release 附件。
+Stable does not include development source code, historical Legacy implementations, project screenshots, or a preinstalled complete external dependency environment. It does include `GpuAdvancedPreview/fgs_gpu_preview.exe` and its UCRT64 runtime DLLs, so users do not need to install MSYS2. Keep the development directory separate from the daily-use copy; preserve personal configuration and installed dependencies when upgrading the runtime copy.
 
-## 快速开始
+When the maintainer runs `release.bat <version>`, Stable and Source archives and their respective SHA256 checksums are generated in the current development directory. Source includes source code, build and release tools, project images, and runtime resources, but not compiled EXEs. The maintainer can obtain complete source matching the official release via the Windows runner's temporary combined Release_and_Source package. Source is not uploaded separately to the Release page. GitHub's own Source code download remains tied to the version tag.
 
-### 首次运行与依赖准备
+Source and Stable come from the same committed source archive; `SOURCE_BUILD_INFO.txt` records the source commit and SHA256 of corresponding runtime EXEs. `Working_Source_<date-time>.zip` reflects the current disk state for development handoff, including uncommitted changes and new files according to export rules; it is not automatically uploaded as a Release attachment.
 
-首次启动 .NET 图形界面时会检查已配置的 FFmpeg / ffprobe 与 grav1synth 路径，按需打开“首次运行设置”。FFmpeg 和 ffprobe 是主编码必需工具；grav1synth 用于 AV1 Film Grain。可以指定已有程序，也可以在 FGS 副本中下载：FFmpeg 采用 gyan.dev 的 Full 构建，grav1synth 使用 [Windows 修订版发布包](https://github.com/rampageX/grav1synth/releases/latest) 的完整文件目录。新工具默认安装在 FGS 根目录的 `_Dependencies` 下。发现系统 PATH 中的 FFmpeg 时，由用户决定是否使用。
+<a name="快速开始"></a>
 
-OpenSVPFlow 是可选的插帧功能，目标帧率默认 60，可使用支持的绝对帧率或倍率，需要 Python 3.12+、VapourSynth 和插件。安装时默认使用 FGS 内的 Python，只有勾选“使用系统 Python”才尝试系统现有安装；插帧的虚拟环境位于 `_OpenSVPFlow\.venv`，VapourSynth 的 Python 路径配置保存在 `_OpenSVPFlow\_UserConfig`。启用插帧但环境缺失时，.NET 界面会提示打开设置。Grain Plate 与 LUT 是自备素材目录，无须在首次运行时安装；“配置”中的两个 `[?]` 分别指向项目首页对应入口，说明分别见 [扫描 Grain Plate](FGS_Grain.md#hevc真实扫描-grain-plate) 和 [LUT Gallery](FGS_Video_Processing.md#lut-gallery-与-film-look) 章节。
+## Quick start
 
-下载与更新使用统一的网络代理设置，可选择系统代理、自定义 HTTP 代理或直连。首次运行安装由 .NET 直接完成，保留下载验证、私有 Python 环境与现有插件保护；`--setup-test=missing` 只模拟首次扫描缺失，使用独立临时配置，可测试指定路径和界面流程，不会在该模式执行安装。常规启动继续使用根目录 `FilmGrain_Config.ini`；已完成设置后仍会快速检查核心工具路径，路径失效会重新提示，耗时硬件能力检测复用有效缓存，普通主EXE替换不使缓存失效；显卡／驱动、工具及DLL／插件、相关检测规则或配置改变时仍按对应范围刷新，手动强制检测保留。检测规则更新成功写回缓存后不重复执行；请不要为升级主动清除硬件缓存。.NET只执行当前原生实现，不支持的组合、输入错误、探测未就绪、依赖不足和准备异常均说明实际原因并停止。
+<a name="首次运行与依赖准备"></a>
 
-### GUI 图形界面
+### First run and dependency preparation
 
-启动根目录的 `FilmGrain_Studio.exe`（Classic）或 `FilmGrain_Studio_Compact.exe`（Compact）。两者共享配置与资源，主窗口位置及大小独立记忆。
+On first launch, the .NET GUI checks configured FFmpeg / ffprobe and grav1synth paths and opens First Run Setup if needed. FFmpeg and ffprobe are required for main encoding; grav1synth is used for AV1 Film Grain. Existing programs may be specified, or downloaded within the FGS copy: FFmpeg uses the Full build from gyan.dev, and grav1synth uses the complete file directory from the [Windows revised release](https://github.com/rampageX/grav1synth/releases/latest). New tools are installed under `_Dependencies` in FGS root by default. If FFmpeg is found on system PATH, the user decides whether to use it.
 
-支持将一个或多个视频拖到 EXE，或通过快捷方式 / 命令行传入文件；相对路径按启动工作目录解析，重复输入保留首个位置。启动只导入列表，不自动编码。请保持完整应用目录，不要只复制 EXE。
+OpenSVPFlow is an optional interpolation feature, with default target frame rate 60 and support for absolute frame rates or multipliers. It requires Python 3.12+, VapourSynth and plugins. Installation uses Python within FGS by default and only tries existing system Python if Use System Python is checked. The virtual environment is in `_OpenSVPFlow\.venv`; VapourSynth Python path configuration is stored in `_OpenSVPFlow\_UserConfig`. If interpolation is enabled but the environment is missing, .NET prompts opening settings. Grain Plate and LUT are user-supplied material directories and need not be installed on first run. The two `[?]` buttons in Configuration link to corresponding entries on the project home page; see [Scanned Grain Plate](FGS_Grain.md#hevc真实扫描-grain-plate) and [LUT Gallery](FGS_Video_Processing.md#lut-gallery-与-film-look) respectively.
 
-源码包本地构建后，`dotnet\build\FilmGrain_Studio_NET_Preview.exe` 与根目录 Classic EXE 内容一致。Stable ZIP 提供根目录的 Classic 与 Compact 两个入口。
+Downloads and updates use shared network proxy settings: system proxy, custom HTTP proxy, or direct connection. .NET directly performs first-run installation while retaining download verification, private Python environment, and existing plugin protection. `--setup-test=missing` only simulates missing dependencies during first scan, uses a separate temporary configuration, and allows testing path specification and UI without installing anything in that mode. Normal startup continues using root `FilmGrain_Config.ini`; after setup completion, core tool paths are still checked quickly and invalid paths cause setup prompts to recur. Time-consuming hardware capability checks reuse valid cache; ordinary replacement of main EXE does not invalidate cache. Changes to GPU/driver, tools and DLLs/plugins, related probing rules or configuration refresh the applicable scope; manual forced probing remains available. Successfully updated detection rules are written back to cache without repeated execution. Do not proactively clear hardware cache when upgrading. .NET executes only the current native implementation, explaining actual reasons and stopping for unsupported combinations, input errors, incomplete probes, insufficient dependencies, and preparation exceptions.
 
-启动重复 GUI 时提示切换到现有窗口。同一 Windows 会话中的根 EXE、兼容 EXE 和不同目录副本共用单实例限制，内部检测子进程不受影响。
+<a name="gui-图形界面"></a>
 
-基本流程：
+### GUI
 
-1. 添加或拖入一个或多个视频。
-2. 编码家族选择 AV1、HEVC 或 H264；勾选 CPU 使用 SVT-AV1-Tritium、x265 或 x264；颗粒方式在下方独立选择。
-3. 按需勾选或关闭“启用颗粒”，设置输出容器、码率、输出帧率和反交错方式。
-4. 按需启用 Cinematic Style、LUT、字幕、OpenSVPFlow / FRUC Vulkan、HDR 处理等功能。
-5. 点击“开始编码”。右键“开始编码”或打开「高级 → 其它」可设置“MP4 网页播放优化 (faststart)”：默认关闭，全局记忆；启用时仅为 MP4 成品添加 `-movflags +faststart`，方便网页渐进式播放，但大文件会增加封装读写时间。MKV 不受影响。
-6. 在任务区查看当前阶段、进度、`fps`、`speed`、`ETA` 与完整日志；Task Log 会单独保存，便于定位单次任务问题。
+Start root `FilmGrain_Studio.exe` (Classic) or `FilmGrain_Studio_Compact.exe` (Compact). They share configuration and resources, with independently remembered main window position and size.
 
-文件列表的长文件名按实际列宽在中间显示 `...`，保留开头和更多末尾文字，便于辨认版本号及扩展名；加宽窗口／列时自动显示更多内容。完整名称、排序依据和完整路径保持，悬停仍使用原完整路径提示。
+Drop one or more videos onto the EXE, or pass files through a shortcut/command line. Relative paths resolve against the startup working directory, preserving first occurrence of duplicate inputs. Startup only imports the list and does not automatically begin encoding. Keep the entire application directory intact, not just the EXE.
 
-GUI 输出默认保存在源视频所在目录，也可以在右上角“配置”中选择统一的自定义输出目录；已有同名输出时会跳过，不直接覆盖。
+After local build from the Source package, `dotnet\build\FilmGrain_Studio_NET_Preview.exe` is identical in content to root Classic EXE. Stable ZIP provides two entry points at root, Classic and Compact.
 
-日志窗口聚焦阶段、结果、警告与失败原因；成功硬件探测的长段 FFmpeg 诊断、参数转储和逐行进度不再刷屏。原始内容继续写入完整 Session / Task 日志文件，任务状态区仍显示进度、fps、speed 和 ETA；未知诊断不会被一律隐藏。
+Launching a duplicate GUI prompts switching to existing window. Root EXE, compatibility EXE, and copies in different directories share the single-instance limit within the same Windows session; internal detection subprocesses are unaffected.
 
-FGS 运行日志保存在根目录 `Logs`。主界面的“日志目录”按钮左键用于打开该目录，右键可清理 FGS 自己生成的 `FGS_*.log`；不会删除 `Logs` 目录或其中的其他文件。配置中的“日志条目限制”控制自动保留数量，默认 `100`，可设置 `0–10000`，其中 `0` 表示不限制；创建新的 Session / Task 日志时会自动清理超出上限的旧日志。
+Basic workflow:
 
-完整 Session 日志保留版本、完整日志路径和显卡名称；能力状态与失败原因仍通过原能力区及完整日志查看。FRUC 启动检测详情写入完整 Session 日志；实际状态与失败原因在插帧下拉框及状态栏 tooltip 查看。阶段显示与总耗时保留在日志工具栏，四个日志按钮独立显示。
+1. Add or drop one or more videos.
+2. Select AV1, HEVC, or H264 encoding family; check CPU to use SVT-AV1-Tritium, x265, or x264. Choose grain method independently below.
+3. Enable or disable Enable Grain as desired and set output container, bitrate, output frame rate, and deinterlacing method.
+4. Enable Cinematic Style, LUT, subtitles, OpenSVPFlow / FRUC Vulkan, HDR processing, etc. as required.
+5. Click Start Encoding. Right-click Start Encoding or open Advanced → Other to configure MP4 web playback optimization (faststart): disabled by default and remembered globally; adds `-movflags +faststart` only to completed MP4 output for progressive web playback, though large files incur additional muxing I/O time. MKV unaffected.
+6. Monitor current stage, progress, `fps`, `speed`, `ETA`, and full logs in task area; Task Log is saved separately for single-task troubleshooting.
 
-高级设置各页的“恢复默认”位于确定左侧，只恢复当前页、确定后保存；插帧说明使用控件/标签tooltip，插件更新按钮仅在插帧页显示。
+Long filenames in file list are truncated with `...` in the middle according to actual column width, retaining the beginning and more of the ending so versions/extensions are easier to distinguish. Widening the window/column reveals more text automatically. Full filename, sort key, and complete path remain; hovering still shows original full-path tooltip.
 
-### 预览编码：先处理一小段
+GUI output defaults to source video directory; a unified custom output directory is available in Configuration at upper right. Existing same-name output is skipped rather than overwritten directly.
 
-主界面底部、进度条前提供“预览编码”复选框。勾选后设置：
+Log window focuses on stages, results, warnings, and failures. Long successful hardware FFmpeg diagnostics, parameter dumps, and per-line progress no longer flood display. Original content continues in complete Session / Task log files; task status area still displays progress, fps, speed, and ETA. Unknown diagnostics are not indiscriminately hidden.
 
-| 项目 | 输入 | 默认值 |
+FGS runtime logs live in root `Logs`. Left-click Log Directory in main UI to open it, right-click to clean FGS-generated `FGS_*.log` only. The `Logs` directory and its other files are never deleted. Configuration's Log Entry Limit controls auto retention, default `100`, range `0–10000`, with `0` unlimited. Creating new Session / Task log automatically removes older logs beyond limit.
+
+Full Session log retains version, complete log path, and GPU name; capability status and failure reasons remain available through original capability area and full log. FRUC startup probe details go to full Session log; actual status and failures are available in interpolation dropdown and status bar tooltip. Stage and total elapsed time remain in log toolbar with four independent log buttons.
+
+Restore Defaults on each Advanced Settings page is to the left of OK, resets only the current page, and saves on confirmation; interpolation descriptions use control/label tooltips, and plugin update button appears only on Interpolation page.
+
+<a name="预览编码先处理一小段"></a>
+
+### Preview encoding: process a short clip first
+
+The Preview Encoding checkbox is located near the bottom of main window before progress bar. Once checked, configure:
+
+| Item | Input | Default |
 | --- | --- | --- |
-| 起始 | 可编辑的 `HH:MM:SS`，例如 `01:33:20` | `00:00:00` |
-| 持续 | 正整数秒，范围 1–86400 | `30` 秒 |
+| Start | Editable `HH:MM:SS`, e.g. `01:33:20` | `00:00:00` |
+| Duration | Positive integer seconds, range 1–86400 | `30` seconds |
 
-再点击原有“开始编码”按钮。AV1、HEVC、x264、H.264 NVENC 先共用关键帧 stream-copy 裁剪，再运行当前所选处理。开始时间不是固定值；实际片段起点和持续时间允许因关键帧、封装索引与时间戳产生偏差，不以重新编码或精确帧裁剪强行补齐。
+Then click existing Start Encoding button. AV1, HEVC, x264, and H.264 NVENC first share a keyframe-aligned stream-copy cut, then run currently selected processing. Start time is not fixed. Actual clip start and duration may differ due to keyframes, container index, and timestamps rather than being forced exact through re-encoding or precise-frame cutting.
 
-输出名含 `_PREVIEW_HHMMSS_Ns`，其中 `Ns` 表示请求的秒数，不保证最终时长精确相等。输出位置沿用当前配置。临时裁剪片段在成功、失败或取消后清理；不勾选时继续处理全片。参数只保留在当前窗口中，不写入正式预设。多文件队列对各文件使用同一时间设置，超出任一输入时长会阻止准备。
+Output name contains `_PREVIEW_HHMMSS_Ns`, with `Ns` indicating requested seconds, not a guarantee that final duration is precisely equal. Output location follows current configuration. Temporary cut clip is cleaned after success, failure, or cancellation; unchecked processes entire source. Parameters remain in current window only, not saved in formal presets. Multi-file queue uses same time settings per file and prevents preparation if any input's duration is exceeded.
 
-外挂字幕根据实际复制的首个视频包校准时间偏移，内嵌字幕随源流裁剪。该功能用于检验当前处理效果，与颗粒对照、调色实时预览是不同入口。
+External subtitle timing offset is calibrated to actual first copied video packet; embedded subtitles are cut along with source streams. This function validates current processing effect and is separate from grain comparison and live color correction preview.
 
-### 高级设置快捷入口
+<a name="高级设置快捷入口"></a>
 
-| 主界面位置 | 点击箭头后打开 |
+### Advanced Settings shortcuts
+
+| Main UI location | Arrow opens |
 | --- | --- |
-| HDR 输入的处理流程信息 | 独立 HDR 设置小窗 |
-| AV1 / HEVC / H264 速度与质量 | 当前编码方式的独立高级小窗，仅显示当前 NVENC 或 CPU 设置 |
-| 插帧 | 当前插帧方式的小窗；OpenSVP 两种模式共用参数，NVEncC FRUC 提示无独立高级参数 |
-| 已启用的影院样式 | 打开按原版 2.39:1 加黑边设置的可视化裁剪窗口 |
+| HDR input processing workflow information | Independent compact HDR settings window |
+| AV1 / HEVC / H264 speed and quality | Independent advanced compact window for current encoding method, showing current NVENC or CPU settings only |
+| Interpolation | Compact window for current interpolation method; two OpenSVP modes share parameters; NVEncC FRUC indicates no independent advanced parameters |
+| Enabled Cinematic Style | Opens visual cropping window configured with original 2.39:1 letterboxing |
 
-“LUT 工坊”按钮右键可切换“大界面”；重新打开工坊窗口时生效。
+Right-click LUT Workshop button to toggle Large Interface; takes effect on reopening workshop window.
 
-### 预设配置系统
+<a name="预设配置系统"></a>
 
-旧版 v1 预设缺少后来新增的 NVEncC AI 质量字段时，读取副本按 medium 补齐，不改写原文件；已有质量值保留。
+### Preset system
 
-在“独立配置”所在行选择预设可立即应用；“预设管理”左键打开管理器，右键选择五个快捷预设。管理器浏览列表不会修改当前配置，点击“应用”才生效。统一模式作用于统一设置；独立模式作用于明确选中的文件；支持 Shift 连选、Ctrl 加选后批量应用同一预设。
+When a legacy v1 preset lacks the subsequently added NVEncC AI quality field, fill medium in the loaded copy without rewriting original file; retain existing quality value.
 
-- **简单预设**：主界面处理流程、HDR/音频策略、裁剪数值、调色及字幕样式；不包含编码与插帧的高级调优。未包含的高级参数保持当前设置，因此不同高级设置可能得到不同输出。
-- **完整预设**：增加高级编码、CQ 上限、插帧调优、色调映射等配置；不包含工具路径、资源库根目录、输出/临时目录、机器能力、界面偏好或预览编码范围。
-- 支持新建、更新保存、另存为、重命名/说明、删除、导入/导出和五个快捷绑定。绑定使用稳定 ID，重命名后继续有效。
-- 统一模式可从管理器或队列右键保存当前统一配置，无须启用独立配置；独立模式则保存明确选中文件的配置。
-- 独立模式下，单选文件右键可复制完整处理配置，再用 Shift／Ctrl 多选目标文件批量粘贴。菜单显示目标数量，管理器列出目标文件；保存／更新预设仍要求单选来源。简单预设分别保留每个目标未包含的高级参数；整批校验通过后才修改配置。字幕具体文件/轨道属于目标视频，不跨视频复制。预设字幕策略保存“关闭”“自动匹配”，或对指定字幕使用“保留目标绑定”，并保存样式。
-- LUT、颗粒表和扫描颗粒保存相对资源库引用；库外资源显式使用外部文件引用。缺失时指出具体资源并允许重新定位；重新定位后可从当前配置更新保存预设。
-- `Presets/Initial` 仅存放五份随附初始方案；个人预设保存在程序目录的 `Presets\User/*.fgspreset.json`，五个快捷绑定保存在 `Presets\User/quick.json`。分享请使用管理器导出，不必复制整份 INI。请自行备份 `Presets\User`。
-- 详情仅展示当前编码器和当前算法的生效参数；关闭项只显示“关闭”，备用设置仍保存在预设中。资源缺失或兼容性问题单独提示。
-- 初始方案首次复制到本机预设目录；之后升级不覆盖用户修改或删除。完整说明与参数在管理器右侧详情框查看；快捷菜单与主界面选择器的悬停提示仅显示主要流程和必要问题。管理器列表不显示重复悬停提示。
+Select preset on same row as Independent Settings to apply instantly. Left-click Preset Manager to open manager; right-click to choose five quick presets. Browsing manager list does not alter current configuration; click Apply to take effect. Unified mode applies to unified settings; independent mode targets explicitly selected files. Shift range-select and Ctrl multi-select allow batch applying same preset.
 
-### .NET 执行范围与多文件队列
+- **Simple preset**: main UI processing workflow, HDR/audio policy, crop dimensions, color correction, and subtitle style; excludes advanced encoding/interpolation tuning. Omitted advanced parameters retain current values, so different advanced settings may produce different output.
+- **Complete preset**: adds advanced encoding, CQ limit, interpolation tuning, tone mapping, etc.; excludes tool paths, material library roots, output/temp directories, machine capabilities, UI preferences, and preview encode range.
+- Supports create, update/save, save as, rename/description, delete, import/export, and five quick bindings. Bindings use stable IDs and remain valid after rename.
+- Unified mode can save current unified config from manager or queue right-click without enabling independent config. Independent mode saves the explicitly selected file's configuration.
+- In independent mode, right-click a single source file to copy full processing configuration, then Shift/Ctrl multi-select targets to paste in batch. Menu displays target count, manager lists target files; save/update preset still requires single selected source. Simple presets separately preserve omitted advanced parameters of each target; config changes only after validation of entire batch. Actual subtitle files/tracks belong to the target video and are not copied across videos. Presets save subtitle policy Off, Auto Match, or Keep Target Binding for specified subtitles, and save style.
+- LUT, grain tables, and scanned grain store relative library references; external resources explicitly store external file references. Missing resources are identified and may be relocated; once relocated, update preset from current config.
+- `Presets/Initial` contains only five bundled starter presets; personal presets saved in application directory `Presets\User/*.fgspreset.json`, five quick bindings in `Presets\User/quick.json`. Share via manager export, without copying entire INI. Back up `Presets\User` yourself.
+- Details show only active parameters of current encoder and algorithm; disabled items display Off only, while standby settings remain in preset. Missing resources or compatibility problems indicated separately.
+- Initial presets are copied to local preset directory upon first use; later upgrades do not overwrite user changes or deletions. Full descriptions and parameters available in manager's right detail box. Hover tooltips in quick menu and main selector show only main workflow and necessary issues. Manager list does not show duplicate hover tips.
 
-AV1、HEVC、x264、H.264 NVENC 共用 .NET 串行队列。每个输入分别探测、准备并判断 Native 支持范围，再按冻结的任务参数执行；不会把上一项的预处理状态沿用到下一项。队列显示当前文件编号、实际阶段、进度与最终结果。失败或取消停止后续项，保留已成功输出；取消期间不会继续把进度更新为成功。
+<a name="net-执行范围与多文件队列"></a>
 
-共享预处理按实际路线处理 FRUC、OpenSVPFlow、HDR 转 SDR、时间轴与工作文件；最终封装和验证继续保留各编码器的职责。日志显示实际原生执行阶段。只有最终验证完成后才显示成功。
+### .NET execution scope and multi-file queue
 
-四线共用的辅助功能包括硬件能力检测、LUT 图库与预览、参考图及索引同步、Grain Plate MOV 扫描、首次运行依赖安装、OpenSVPFlow 插件更新，以及 FGSIM 纹理 / hook 准备。这些入口由 .NET 原生实现执行。
+AV1, HEVC, x264, H.264 NVENC share .NET serial queue. Each input is separately probed/prepared and checked for Native support, then executed with frozen task parameters; preprocessing state from a previous item does not carry over. Queue displays current file number, actual phase, progress, and final result. Failure or cancellation stops later items, retaining successful outputs; while cancelling, progress is not subsequently changed to success.
 
-Native 按当前处理组合选择 HDR 保留或 SDR 转换。隔行 HDR/HLG 通过 BWDIF CUDA、BWDIF Vulkan、W3FDIF 的已测试路线直通；隔行启用任一插帧器时，自动跳过插帧并按所选反交错算法输出 2x 场率。逐行 10-bit BT.2020/PQ 的 OpenSVPFlow 高位深路线已验证；HLG 使用相同高位深采样路径，用户已反馈更新 DLL 后 GPU16 与 CPU10 两条路线通过实测（其它格式仍需逐项验证）。H.264/x264、CPU FGSIM、仅支持 SDR 的 NVEncC 插帧或不兼容的 SVP 格式在 AUTO 下转 SDR；显式选择「保持 HDR」时拒绝不兼容组合，提示具体原因，不改变输出策略。硬件/依赖缺失及其它真正的准备失败仍明确报错，不尝试 BAT。
+Shared preprocessing handles FRUC, OpenSVPFlow, HDR-to-SDR, timeline, and working files according to actual path. Each encoder retains its own final muxing and verification responsibilities. Logs show actual native execution phases; success is displayed only after final verification completes.
 
-AV1 不重编码添加／替换颗粒仅对已确认 AV1 的单文件开放；独立配置时按当前单选文件判断，HEVC／H.264、媒体信息未就绪、无选择或多选时不提供该选项。现有不适用的队列请求在启动前停止并提示，不把它当作普通重编码执行。
+Shared auxiliary functionality across four paths includes hardware capability detection, LUT Gallery and preview, reference image and index sync, Grain Plate MOV scanning, first-run dependency installation, OpenSVPFlow plugin update, and FGSIM texture/hook preparation. These entries execute in native .NET implementation.
 
-AV1 不重编码添加 / 替换颗粒由 .NET 执行独立的视频 stream-copy 工作流。Legacy GUI、CLI 保留在源码包的 Legacy 目录，与根 EXE 独立，不进入 Stable 运行包。Source 包提供 `dotnet\` C# 源码及 `build_NET_Preview.bat`；Windows 构建会同时更新两处 EXE。运行资源和实际算法依赖应保持原位置。
+Native chooses HDR preservation or SDR conversion based on current processing combination. Interlaced HDR/HLG passes through tested BWDIF CUDA, BWDIF Vulkan, and W3FDIF paths. Interlaced input with any interpolator enabled automatically skips interpolation and uses selected deinterlacer to output 2x field rate. Progressive 10-bit BT.2020/PQ OpenSVPFlow high-bit-depth path validated; HLG uses the same high-bit-depth sampling path, with the user reporting GPU16 and CPU10 passed actual tests after DLL update (other formats still require individual validation). H.264/x264, CPU FGSIM, SDR-only NVEncC interpolation, and incompatible SVP formats convert to SDR under AUTO. Explicit Preserve HDR rejects incompatible combinations, indicating specific reason without changing output policy. Hardware/dependency shortages and other genuine preparation failures still report explicit errors and do not try BAT.
 
-### 队列耗时与完成记录
+AV1 no-re-encode grain addition/replacement is available only for a confirmed single AV1 file; in independent settings, judge currently single-selected file. HEVC/H.264, unready media info, no selection, or multiple selections do not offer the option. Existing inapplicable queue requests stop before launch with notification rather than performing ordinary re-encoding.
 
-任务日志上方显示全队列耗时，包含点击开始后的准备、文件间切换及收尾，切换文件不归零；结束或取消后保留，下一次开始重新计时。实时编码面板中的耗时属于当前文件；任务日志另外记录末项耗时与全队列总耗时。
+AV1 no-re-encode grain addition/replacement uses a standalone .NET video stream-copy workflow. Legacy GUI/CLI remain in Source package Legacy directory, independent of root EXE and excluded from Stable runtime package. Source includes `dotnet\` C# source and `build_NET_Preview.bat`; Windows builds update EXEs in both locations. Runtime resources and actual algorithm dependencies should retain original locations.
 
-文件列表下方的 **队列完成后显示详细记录** 默认关闭，按本次点击开始时的勾选状态生效。勾选后，正常结束或失败终止时显示独立记录窗口，主动取消不弹窗。记录包含各项输入与输出、状态、处理项目、实际执行阶段、完成时间和单项耗时，并汇总全队列总耗时、成功／失败／取消／未执行数量及成功输出总大小；未完成的输出只标为目标，不当作成功文件。
+<a name="队列耗时与完成记录"></a>
 
-统一模式的流程集中显示在记录末尾；相同流程合并，因素材而异的流程注明适用队列序号。独立模式每项显示自己的流程。处理项目来自任务设置，执行阶段按实际运行顺序记录。
+### Queue timing and completion records
 
-窗口默认 16:9，随主题显示，只读且无滚动条；可用滚轮、方向键及 Page Up／Page Down 浏览。底部居中的“复制记录”复制全文，“关闭”或 Esc 关闭；也可 Ctrl+A／Ctrl+C 复制。窗口内容固定为本次任务，不随后续设置修改。
+Above task log, elapsed time covers entire queue including preparation after starting, switching files, and finalization; it does not reset when changing files. Retained after completion/cancellation, starts anew next run. Elapsed time in live encoding panel applies to current file; task log additionally records last item and total queue times.
 
-文件列表的完整路径悬停提示仍可能偶发不显示，留待后续处理。
+**Show detailed record after queue completes** below file list is off by default and uses state at Start click. If enabled, a separate record window is shown on normal completion or termination due to failure, not on deliberate cancellation. Records include each input/output, status, processing items, actual execution phases, completion time, and per-item elapsed. Summarize total queue elapsed, counts of successes/failures/cancellations/unexecuted tasks, and total size of successful outputs; incomplete outputs listed as target only, not successful files.
 
-### 从命令行导入视频
+Unified mode workflow appears together at end of record; identical workflows merged, workflows differing by source labelled with corresponding queue indexes. Independent mode shows each item's own workflow. Processing items come from task settings, execution stages recorded in actual running order.
+
+The default 16:9 window follows theme, is read-only, and has no scrollbar; browse with mouse wheel, arrows, or Page Up / Page Down. Copy Record centered at bottom copies all text; Close/Esc closes. Ctrl+A/Ctrl+C also supported. Window content is fixed to this task and does not follow later settings changes.
+
+Full-path hover tooltip in file list may still occasionally fail to display; deferred for later.
+
+<a name="从命令行导入视频"></a>
+
+### Import videos from command line
 
 ```bat
 FilmGrain_Studio.exe "D:\Videos\sample.mp4"
 ```
 
-该参数只导入图形界面的输入列表，不自动编码；当前不提供旧交互CLI、Bridge BAT或旧参数兼容入口。
+Argument only imports into GUI input list, without automatically encoding. Old interactive CLI, Bridge BAT, and legacy parameter compatibility entries are not currently provided.
 
-## 输入文件与媒体信息
+<a name="输入文件与媒体信息"></a>
 
-媒体信息缓存会核对文件路径、长度、最后写入时间等元数据及 FFprobe 配置。同路径文件被替换或探测工具变化后，旧信息不会继续用于任务准备。若任务执行前输入已变化，程序停止并提示重新探测；请重新选择该视频并重新准备任务，原有用户参数保留。已经打开的预览窗口提示输入变化时，请关闭窗口、重新选择视频后再打开。
+## Input files and media information
 
-## 多语言界面
+Media information cache checks metadata such as path, length, last-write time, plus FFprobe configuration. If file at same path is replaced or probing tool changes, old info is no longer used in task preparation. If input changes before task execution, program stops and prompts re-probing. Reselect video and prepare task again, retaining original user parameters. If an open preview window reports input change, close it, reselect video, and reopen.
 
-GUI 使用独立语言资源文件：
+<a name="多语言界面"></a>
+
+## Multilingual interface
+
+GUI uses standalone language resource files:
 
 ```text
 Lang\zh-CN.ini
 Lang\en-US.ini
 ```
 
-其中：
+Where:
 
-- `zh-CN.ini`：简体中文，同时作为缺失翻译的 fallback；
-- `en-US.ini`：English；
+- `zh-CN.ini`: Simplified Chinese, also fallback for missing translations;
+- `en-US.ini`: English;
 
-右上角可以选择界面语言。保存后重新打开 Film Grain Studio 生效。
+Select UI language at upper right. Save and reopen Film Grain Studio to take effect.
 
-多语言只影响 GUI 显示文字，不改变：
+Localization affects GUI display text only, not:
 
-- 原生任务执行判断；
-- 编码器内部 ID；
-- 码率模式；
-- 配置协议；
-- 输出命名。
+- native task execution decisions;
+- internal encoder IDs;
+- bitrate modes;
+- configuration protocol;
+- output naming.
 
-简体中文保持原来的主窗口布局；English 使用更宽的默认 / 最小窗口宽度，以避免较长英文文本压缩右侧控件。未来新增语言时，也可以在语言文件中定义适合该语言的窗口宽度。
+Simplified Chinese retains original main-window layout; English uses wider default/minimum window width to prevent longer English text from compressing right-side controls. Future languages may define suitable window widths in their language files too.
 
-## 自动选择界面语言
+<a name="自动选择界面语言"></a>
 
-语言下拉提供自动、中文、English 三档，保存后重新打开生效。新配置默认 AUTO，按 Windows 当前显示语言选择（中文系统使用中文，其它使用英文），不依据地区格式或键盘语言。已有手动设置保留。中文日志字体为 Microsoft YaHei UI 9 pt，英文为 Consolas 9 pt；外部工具原始日志保持原文。
+## Automatic UI language selection
 
-## 界面主题
+Language dropdown offers Auto, Chinese, and English, applied after save and reopen. New configs default to AUTO based on current Windows display language (Chinese for Chinese systems, otherwise English), not locale formatting or keyboard language. Existing manual settings preserved. Chinese logs use Microsoft YaHei UI 9 pt and English logs use Consolas 9 pt; external tools' original logs remain unchanged.
 
-高级设置各分页在显示前完成主题底色、目标页控件与布局准备，并使用背景缓冲；快捷入口直接打开对应页。
+<a name="界面主题"></a>
 
-应用内确认、信息、警告和错误提示统一使用暗色弹框；宽度为 400 逻辑像素，随 DPI 缩放，高度随文字增长，按钮整组居中。文字与框体同底色；超出屏幕可容纳高度的长消息使用暗色滚动条，支持选择和 Ctrl+C 复制。文件和目录选择仍使用系统窗口。
+## UI theme
 
-普通设置窗和高级设置快捷小窗使用统一的子控件合成绘制与背景缓冲；列表、日志及图片预览保留独立更新，仅对适合的操作区应用局部缓冲。
+Advanced Settings pages prepare theme background, destination page controls/layout before display and use background buffering; shortcut entries open corresponding page directly.
 
-程序自身的确认、信息、警告和错误弹框统一使用暗色窗口、现有主题控件及 FGS 图标；按钮含义、默认焦点和返回结果沿用原调用。长内容可滚动，Ctrl+C 复制标题和消息。文件及文件夹选择器使用 Windows 原生窗口。
+In-app confirmations, information, warnings, and errors use unified dark dialog boxes. Width is 400 logical pixels, DPI-scaled; height increases with text, buttons centered as a group. Text and dialog share background. Messages taller than available screen height use dark scrollbars with selection and Ctrl+C support. File and directory pickers still use system windows.
 
-状态栏太阳/月亮单击切换浅色或暗色，并固定为手动选择；右键选择“跟随系统／浅色／暗色”，菜单显示当前模式，悬停提示显示实际生效主题。选择自动保存，首次无配置启动默认跟随 Windows 应用主题；升级保留原有浅色或暗色选择及其他个人参数。
+Ordinary settings windows and advanced shortcuts use unified child-control compositing and background buffering. Lists, logs, and picture previews retain independent updates; only suitable operation areas use local buffering.
 
-跟随系统时，启动读取 Windows 默认应用模式，并在运行期间响应系统变化；手动指定时不受系统变化影响。系统读取失败使用浅色，监听失败保留启动读取结果。恢复路径或编码参数默认值不改变主题；恢复主题默认请右键选择“跟随系统”。
+Program confirmations, information, warning, and error dialogs use unified dark windows, existing themed controls, and FGS icon. Button semantics, default focus, and return results retain original invocation. Long content scrolls; Ctrl+C copies title and message. File/folder pickers use native Windows windows.
 
-统一主题覆盖主界面、网络代理、AV1 颗粒烘焙、路径配置、高级设置、依赖向导、工具任务、字幕设置、颗粒预览、裁剪、调色及 LUT 图库。已打开与随后打开的应用窗口、应用右键菜单随主题更新，窗体统一使用 FGS 图标。视频、缩略图、颗粒纹理及字幕色块保持实际内容。
+Click sun/moon in status bar to switch light/dark and pin manual selection; right-click to select Follow System / Light / Dark, with menu showing current mode and tooltip showing active theme. Selection auto-saved; fresh launch without config defaults to Windows app theme; upgrade retains previous light/dark selection and other personal parameters.
 
-工具提示跟随当前窗口的深浅主题，长文本自动换行并限制宽度。主窗口、设置、字幕、LUT 图库、资源监控、工具栏、文件列表与底部硬件状态标签共用提示绘制。提示在鼠标附近显示，靠近屏幕边缘时自动调整到当前显示器工作区内；包括高级设置中的 Lookahead 与 OpenSVPFlow 调教预设。
+When following system, read default Windows app mode at startup and respond to system changes while running; manual selection ignores system changes. System read failure uses light; listener failure retains startup result. Resetting paths/encoding parameters does not change theme; to restore theme default, right-click Follow System.
 
-系统文件、颜色、字体和消息对话框、系统菜单及标题栏采用 Windows 自身外观，部分原生控件边缘与焦点显示受 Windows 版本影响。完整日志通过系统关联程序打开，外部程序外观由其自身决定。
+Unified theme covers main UI, network proxy, AV1 grain baking, path configuration, Advanced Settings, dependency wizard, utility tasks, subtitle settings, grain preview, cropping, color correction, and LUT Gallery. Open and subsequently opened app windows and right-click menus update with theme; all forms use FGS icon. Videos, thumbnails, grain textures, and subtitle color patches retain actual content.
 
-主界面百分比颗粒强度从 15% 起、每步 5%，四档对比统一为 15% / 40% / 70% / 100%，选中值原样同步；FGSIM 保留命名档位；预览时长提供 30/60/120 秒，可手动输入 1～86400 整数秒。文件列表列宽适配窗口，完整路径可通过悬停提示查看；日志自动换行，保留垂直滚动。
+Tooltips follow current window light/dark theme; long text wraps with limited width. Main window, settings, subtitles, LUT Gallery, resource monitor, toolbar, file list, and bottom hardware labels share tooltip painting. Tooltip displays near mouse and adjusts within current monitor working area near edges; includes Lookahead and OpenSVPFlow tuning presets in Advanced Settings.
 
-## 环境与统一路径配置
+System file, color, font and message dialogs, system menus, and title bars use Windows own appearance; some native control borders/focus display depend on Windows version. Full logs open through system association and external app appearance is its own.
 
-外部路径统一保存在根目录：
+Main UI percentage grain strength begins at 15%, step 5%; four-level comparison uses 15% / 40% / 70% / 100%, selected value synchronized unchanged. FGSIM retains named levels. Preview duration offers 30/60/120 seconds or manual integer 1–86400. File columns fit window, full paths available on hover. Log wraps automatically and retains vertical scrolling.
+
+<a name="环境与统一路径配置"></a>
+
+## Environment and unified path configuration
+
+External paths are stored together in root:
 
 ```text
 FilmGrain_Config.ini
 ```
 
-GUI 右上角的 **配置** 可以修改并保存。当前GUI、原生任务及实际辅助功能读取同一份配置。
+**Configuration** at upper right in GUI allows modification and saving. Current GUI, native tasks, and actual auxiliary features read the same configuration.
 
-FilmGrain_Config.ini 同时是 FGS 唯一的用户自定义配置文件，不再使用独立的语言偏好配置文件。除外部工具路径外，还保存临时目录与输出目录策略、当前 GUI 语言、LUT Gallery“智能过滤”状态、“高级设置”中的全部可修改项目，以及色彩纠正参数。高级设置界面包含 AV1、HEVC、H264、插帧、HDR、音频和其它七页，每页的“恢复默认”只影响当前页面。自定义画幅在前处理的剪裁页设置；调色窗口大小在色彩纠正按钮右键设置。
+FilmGrain_Config.ini is also FGS's sole user-customized config file; a separate language preferences file is no longer used. Besides paths to external tools, it saves temporary/output directory policies, current GUI language, LUT Gallery Intelligent Filtering state, all configurable Advanced Settings items, and color correction parameters. Advanced Settings interface has seven pages: AV1, HEVC, H264, Interpolation, HDR, Audio, and Other. Restore Defaults on each page affects only that page. Custom framing is set on Preprocessing → Crop; color correction window size on right-click of Color Correction button.
 
-主要配置分组：
+Main configuration groups:
 
-- [Paths]：FFmpeg、grav1synth、Grain、LUT 路径，以及临时目录、输出目录模式与自定义路径；
-- [General]：GUI语言、统一网络代理、日志限制、颗粒总开关GRAIN_ENABLED；
-- [LUTGallery]：智能过滤状态；
-- [Advanced.RateControl]：三个 NVENC 编码器独立的 VBR / CQ 模式、CQ 手动数值、自动推荐开关，以及可选 CQ 码率上限；
-- [Advanced.Encoding]：H.264 High10、x264 Preset / VBR 模式、HEVC Spatial AQ / Temporal AQ；
-- [Advanced.Interpolation]：插帧目标 FPS / 倍率、FRUC perf / grid、SmoothFps Algo、Analyse Profile、Artifact Mask Area；
-- [Advanced.HDR]：HDR 输入处理、Tone Mapping；
-- [Advanced.Other]：Cinematic Style 自定义画幅、色彩调整 1280×700 大界面；
-- [ColorCorrection]：色彩纠正启用状态、对比度、亮度、饱和度、Gamma 与黑白模式。
+- [Paths]: FFmpeg, grav1synth, Grain, LUT paths, and temporary/output directory modes and custom paths;
+- [General]: GUI language, unified network proxy, log limit, global grain toggle GRAIN_ENABLED;
+- [LUTGallery]: intelligent filtering state;
+- [Advanced.RateControl]: independent VBR/CQ modes, manual CQ value, automatic recommendation toggle, and optional CQ bitrate cap for three NVENC encoders;
+- [Advanced.Encoding]: H.264 High10, x264 Preset / VBR mode, HEVC Spatial AQ / Temporal AQ;
+- [Advanced.Interpolation]: interpolation target FPS / multiplier, FRUC perf / grid, SmoothFps Algo, Analyse Profile, Artifact Mask Area;
+- [Advanced.HDR]: HDR input treatment, Tone Mapping;
+- [Advanced.Other]: Cinematic Style custom framing, 1280×700 large color adjustment interface;
+- [ColorCorrection]: enabled state, contrast, brightness, saturation, Gamma, and monochrome.
 
-升级旧版本时，如果检测到旧的 Lang\FilmGrain_Language.ini，启动时会自动把语言选择迁移到 FilmGrain_Config.ini。
+When upgrading older versions, if old Lang\FilmGrain_Language.ini is detected, language choice is automatically migrated to FilmGrain_Config.ini at startup.
 
-默认值：
+Defaults:
 
 ```text
-GPU：NVIDIA GPU 自动检测
-FFmpeg 目录：E:\EnCoder\FFMpeg\x64\bin
-grav1synth：E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe
-HEVC Grain 库：D:\Film_Grain
-LUT 根目录：E:\Adobe Portable\LUTs
-临时目录：视频当前目录；可选系统临时目录或自定义目录
-输出目录：视频当前目录；可选自定义目录
+GPU: NVIDIA GPU auto-detection
+FFmpeg directory: E:\EnCoder\FFMpeg\x64\bin
+grav1synth: E:\EnCoder\FFMpeg\grav1synth\grav1synth.exe
+HEVC Grain library: D:\Film_Grain
+LUT root directory: E:\Adobe Portable\LUTs
+Temporary directory: current video directory; system temp or custom directory optional
+Output directory: current video directory; custom directory optional
 ```
 
-配置界面中：
+In Configuration:
 
-- Grain 与 LUT 路径标签旁的 `[?]` 使用系统默认浏览器打开项目 README 的对应说明；
-- FFmpeg / FFprobe 显示版本；
-- grav1synth 显示版本；
-- Grain 根目录统计 MOV 颗粒文件，直接使用所选 MOV；
-- LUT 根目录统计 `.cube` LUT 与 Gallery 预览；
-- 临时目录与输出目录分别检查目录创建、写入权限与可用空间；
-- 浏览选择后立即检测；
-- 手工输入后由用户点击 `↻` 再检测；
-- 保存时不重新执行长时间扫描。
+- `[?]` beside Grain and LUT path labels opens relevant project README instructions in default system browser;
+- FFmpeg / FFprobe display versions;
+- grav1synth displays version;
+- Grain root directory counts MOV grain files, using selected MOV directly;
+- LUT root directory counts `.cube` LUTs and Gallery previews;
+- Temporary/output directories separately check directory creation, write permission and available space;
+- Detect immediately after browsing;
+- After manual entry, click `↻` to detect again;
+- On save, do not repeat lengthy scanning.
 
-`FilmGrain_Config.ini` 使用UTF-8无BOM，由当前.NET配置层读写，支持中文、空格及特殊字符路径。
+`FilmGrain_Config.ini` uses UTF-8 without BOM and is read/written by current .NET config layer, supporting paths with Chinese, spaces, and special characters.
 
-#### 临时目录与输出目录
+<a name="临时目录与输出目录"></a>
 
-Film Grain Studio 支持独立配置运行时临时文件位置与最终输出位置。
+#### Temporary and output directories
 
-临时目录可选择源视频目录、系统临时目录或自定义目录。使用系统临时目录或自定义目录时，中间文件统一放入对应位置的 `FilmGrain_Studio` 子目录。
+Film Grain Studio supports independent configuration of runtime temporary file location and final output location.
 
-最终输出默认仍保存在源视频所在目录，也可以指定自定义输出目录。
+Temporary directory may be source video directory, system temporary directory, or a custom directory. For system or custom temporary directories, intermediate files go into `FilmGrain_Studio` subdirectory at selected location.
 
-相关设置统一保存到根目录 `FilmGrain_Config.ini`，当前原生任务共用，并应用于 AV1、HEVC、x264、H.264 NVENC以及 AV1 不重编码添加/替换颗粒流程。
+Final output still defaults to the source video directory; a custom output directory can also be specified.
 
-任务开始前会检查相关目录的有效性、写入条件和可用空间；批量任务会按预计总输出需求进行空间判断。
+Related settings are uniformly saved in root `FilmGrain_Config.ini`, shared by current native tasks, and applied to AV1, HEVC, x264, H.264 NVENC, and AV1 no-re-encode grain addition/replacement.
+
+Before task starts, check directory validity, writability, and available space. Batch jobs check space according to estimated total output requirements.
 
 
-开始任务前，FGS 会根据输入文件大小和实际处理路线分别估算临时空间与输出空间，并额外保留安全余量。批量任务按目标磁盘汇总或取峰值检查；检测到空间可能不足时会先提示，由用户决定是否继续。
+Before starting, FGS independently estimates temporary and output space according to input size and actual processing path, reserving additional safety margin. Batch tasks aggregate or take peak space usage per target disk; if potential shortage detected, prompt before proceeding for user decision.
+
+<a name="grav1synth-022"></a>
 
 ### grav1synth 0.2.2+
 
-启用AV1 Film Grain metadata处理时使用 **grav1synth 0.2.2 或更高版本**；关闭颗粒的普通AV1编码/SFE不要求仅用于颗粒的grav1synth。0.2.2 修复 NVENC Split Frame Encoding 输出中 standalone `OBU_FRAME_HEADER / OBU_TILE_GROUP` 的兼容问题。
+AV1 Film Grain metadata processing uses **grav1synth 0.2.2 or later**; ordinary AV1 encoding/SFE with grain disabled does not require grain-only grav1synth. 0.2.2 fixes standalone `OBU_FRAME_HEADER / OBU_TILE_GROUP` compatibility in NVENC Split Frame Encoding output.
 
-下载最新版：
+Download latest:
 
 [rampageX / grav1synth Releases](https://github.com/rampageX/grav1synth/releases/latest)
 
-## 可选 RIFE 运行环境
+<a name="可选-rife-运行环境"></a>
 
-RIFE AI · HDR 为可选 TensorRT 引擎，高级设置可选 9 个 FP16 模型（默认 4.6）。RTX 4080 / SM89 与 T600 / SM75 已完成代表性实机测试。在线下载安装、离线安装、校验和修复自动选择对应架构的 TensorRT 10.14.1.48；原始 AiFrameGenerator v1.0.2 portable ZIP 与 NVIDIA 运行库不随包分发。已安装环境通过校验即可复用；升级旧 Worker 时使用修复。特殊 GPU 滤镜另行配置已验证的 Special FFmpeg Master/Nightly；Stable FFmpeg 保持官方构建。T600 不支持 AV1 硬解/硬编，Direct 仍要求 CFR 与 1:1 SAR；其他 GPU 架构及任意 VFR 待验收。详见 dotnet/RifeWorker/RIFE_DISTRIBUTION.md。
+## Optional RIFE runtime environment
 
-## 插帧工作空间预检
+RIFE AI · HDR is an optional TensorRT engine; Advanced Settings offers 9 FP16 models (default 4.6). RTX 4080 / SM89 and T600 / SM75 have completed representative actual testing. Online download/installation, offline installation, validation, and repair automatically select TensorRT 10.14.1.48 matching the architecture. Original AiFrameGenerator v1.0.2 portable ZIP and NVIDIA runtime are not redistributed with the package. Installed environment reused if verification passes; use Repair when upgrading old Worker. For special GPU filters, configure verified Special FFmpeg Master/Nightly separately; Stable FFmpeg retains official build. T600 does not support AV1 hardware decoding/encoding; Direct still requires CFR and 1:1 SAR; other GPU architectures and arbitrary VFR await validation. See dotnet/RifeWorker/RIFE_DISTRIBUTION.md for details.
 
-v5.0.92 起，**工作空间预检**依据实际执行计划识别需要生成的整片 FFV1 工作文件：FRUC Vulkan、OpenSVPFlow Y4M 和 NVEncC AI NUT 等 AV1 直连路径不再因“AV1＋插帧”被额外预留整片 FFV1；仍需 FFV1 的回退路径继续按实际计划收费。保留输出、颗粒/预览缓存、安全保留量与多文件队列临时峰值/输出累计量。上游 OpenSVPFlow HDR 59.94→60、NVEncC FRUC raw EOF 异常不在 R05 改动范围。
+<a name="插帧工作空间预检"></a>
 
-## 硬件能力自动探测
+## Interpolation workspace preflight
 
-.NET界面直接执行受控的短编码、设备与子进程探测。
+Since v5.0.92, **workspace preflight** recognizes full-length FFV1 work files actually required by execution plan. AV1 direct paths such as FRUC Vulkan, OpenSVPFlow Y4M, and NVEncC AI NUT no longer reserve extra full-length FFV1 for "AV1 + interpolation". Fallback paths requiring FFV1 continue accounting for actual plan. Retain output, grain/preview cache, safety reserve, multi-file queue peak temp space/cumulative output. Upstream OpenSVPFlow HDR 59.94→60 and NVEncC FRUC raw EOF anomalies are outside R05 changes.
 
-通过小型实际编码测试判断当前 GPU、NVIDIA 驱动与 FFmpeg 的真实能力，而不是根据 GPU 型号写死参数。
+<a name="硬件能力自动探测"></a>
 
-| 能力 | 自动处理 |
+## Automatic hardware capability detection
+
+.NET GUI directly runs controlled short encoding, device, and subprocess probes.
+
+Determine true capabilities of current GPU, NVIDIA driver, and FFmpeg via small actual encode tests rather than hard-coding parameters based on GPU model.
+
+| Capability | Automatic handling |
 |---|---|
-| AV1 / HEVC / H.264 NVENC + x264 Grain | 实际验证编码路径；不可用时禁用相关选择或明确停止 |
-| Main10 / High10 | 验证 AV1 / HEVC 10-bit、x264 High10 与 10→8bit dither |
-| B-frame / B-reference | 不支持时不传递相关参数 |
-| Spatial AQ / Temporal AQ | 分别探测并按能力启用 |
-| Lookahead / Multipass | 按 fullres / qres 实际支持情况选择 |
-| NVDEC CUDA / Vulkan | 只在实际路径通过后启用 |
-| AV1 UHQ | `-tune uhq` 微型编码成功时才显示 |
-| AV1 / HEVC SFE | 分别检测对应编码器引擎数量并预检 `-split_encode_mode N`；H.264 不提供 |
-| FRUC Vulkan | 独立检查实际 FFmpeg 滤镜、Vulkan 光流运行和当前 perf / grid；不可用时说明原因 |
-| OpenSVPFlow GPU/OpenCL | 本地 VSPipe、插件与 GPU/OpenCL smoke test 均通过后才启用 |
+| AV1 / HEVC / H.264 NVENC + x264 Grain | Actually validate encoding path; disable relevant choices or explicitly stop if unavailable |
+| Main10 / High10 | Validate AV1/HEVC 10-bit, x264 High10, and 10→8-bit dither |
+| B-frame / B-reference | Do not pass associated parameters if unsupported |
+| Spatial AQ / Temporal AQ | Probe independently and enable according to capability |
+| Lookahead / Multipass | Select according to actual fullres/qres support |
+| NVDEC CUDA / Vulkan | Enable only after actual route passes |
+| AV1 UHQ | Display only when `-tune uhq` micro-encode succeeds |
+| AV1 / HEVC SFE | Independently detect respective encoder engine counts and preflight `-split_encode_mode N`; not offered for H.264 |
+| FRUC Vulkan | Independently check actual FFmpeg filter, Vulkan optical flow execution, and current perf/grid; explain reasons if unavailable |
+| OpenSVPFlow GPU/OpenCL | Enable only after local VSPipe, plugins, and GPU/OpenCL smoke test pass |
 
-检测结果缓存到：
+Detection results are cached at:
 
 ```text
-Utils\_HardwareCaps_NET.json（.NET）
+Utils\_HardwareCaps_NET.json (.NET)
 ```
 
-GPU、驱动、FFmpeg、相关依赖或探测规则变化后会重新检测；符合签名条件时复用缓存，FRUC 仍独立复查。可主动重检测，任务运行时延后刷新。当前两处 .NET EXE 路径参与缓存签名，切换根目录 / build 入口可能触发重检测；这不表示硬件实际能力被清空。
+GPU, driver, FFmpeg, related dependencies or probe-rule changes trigger redetection. Reuse cache when signature matches; FRUC independently rechecked. Manual redetection available, delayed while tasks run. Current two .NET EXE paths participate in cache signature; switching root/build entrance may trigger redetection, not indicating actual hardware capability cleared.
 
-.NET 底部状态栏使用独立绿色勾 / 红色叉显示编码与插帧能力；完整版本、驱动、缓存状态及不可用原因在悬浮提示中查看。
+.NET bottom status bar uses independent green check / red cross for encoding and interpolation capabilities; full version, driver, cache status and unavailable reasons available in hover tooltip.
 
-## FFmpeg 与 NVIDIA 驱动
+<a name="ffmpeg-与-nvidia-驱动"></a>
 
-当前已验证环境使用：
+## FFmpeg and NVIDIA drivers
+
+Current validated environment:
 
 ```text
 NVIDIA Driver 617.14
 FFmpeg Stable 9.1.git-FGS (rampageX/FFmpeg Windows x64 static)
 ```
 
-默认 FFmpeg / FFprobe 目录：
+Default FFmpeg / FFprobe directory:
 
 ```text
 E:\EnCoder\FFMpeg\x64\bin
 ```
 
-项目不根据固定 GPU 型号或 NVENC API 版本直接决定功能开关，实际可用能力仍由启动时的小型编码测试决定。最低驱动要求取决于当前 FFmpeg 构建采用的 NVENC API / `nv-codec-headers`。
+Project does not decide feature switches directly from fixed GPU model or NVENC API version; actual capabilities remain determined by startup micro-encode tests. Minimum driver requirements depend on NVENC API / `nv-codec-headers` used by current FFmpeg build.
 
-更换 GPU、升级 NVIDIA 驱动或替换 FFmpeg 后，能力缓存会自动失效并重新检测。
+Replacing GPU, updating NVIDIA driver, or replacing FFmpeg automatically invalidates capability cache and triggers redetection.
 
-混合显卡机器上的 Vulkan 序号与 NVENC/CUDA 序号互不等同。FGS 的 Vulkan 处理统一按现有检测识别的 NVIDIA 显卡名称选择设备，相关能力检查与编码／预览共用策略；不因独显初始化失败改用核显。任务日志中的 `[GPU] requested Vulkan adapter=...` 记录请求设备，FFmpeg 详细报告中的 `Using device:` 可核实实际设备。
+On mixed-GPU machines, Vulkan device indices are not equivalent to NVENC/CUDA indices. FGS uniformly selects Vulkan processing device by NVIDIA GPU name identified through existing detection, sharing policy among related capability checks and encoding/preview; discrete GPU initialization failure does not cause fallback to integrated GPU. Task log `[GPU] requested Vulkan adapter=...` records requested device; FFmpeg verbose report `Using device:` verifies actual one.
 
-底部仅展示 NVENC 能力，以及安装／更换组件后可扩展 FGS 的能力，顺序为 `H.264 / HEVC / AV1 / AV1-UHQ | FRUC / SVP-GPU | SVT-AV1`。组间以分隔符区分，无分类标题；悬停查看依赖与不可用原因。SVT-AV1 项检查本项目所需的特殊 10-bit SVT 构建及参数，不承诺 HDR 元数据保留。普通 x264／High10 不再占用底部空间，也不再执行启动时的五项 x264 能力测试；High10 高级选项仍在实际使用前校验，软件编码不会因旧硬件能力缓存被禁用。
+Bottom displays only NVENC capability and capabilities that can expand FGS after installing/replacing components, in order `H.264 / HEVC / AV1 / AV1-UHQ | FRUC / SVP-GPU | SVT-AV1`. Groups divided by separators, no category headings; hover to inspect dependencies and unavailability reasons. SVT-AV1 checks specialized 10-bit SVT build and parameters needed by this project, without promising HDR metadata preservation. Ordinary x264/High10 no longer occupy bottom space or perform five x264 capability tests at startup. High10 advanced option still verified before actual use; software encoding is not disabled by stale hardware cache.
 
 
-需要人工检查时可以使用：
+For manual checks, use:
 
 ```bat
 ffmpeg -hide_banner -encoders | findstr /i "hevc_nvenc av1_nvenc"
@@ -332,138 +376,163 @@ ffmpeg -hide_banner -hwaccels | findstr /i "cuda vulkan"
 ffmpeg -hide_banner -h decoder=libdav1d
 ```
 
-升级驱动或 FFmpeg 后建议至少重新测试：
+After updating driver or FFmpeg, retest at least:
 
-- HEVC / AV1 Main10；
-- 29.97i → 59.94p、25i → 50p；
-- Vulkan Grain 合成；
-- 23.976 / 24 fps 转换后的时长与音画同步；
-- MP4 / MKV 音频、字幕、附件与章节行为；
-- AV1 最终 `grav1synth inspect`；
-- 实际编码速度。
+- HEVC / AV1 Main10;
+- 29.97i → 59.94p, 25i → 50p;
+- Vulkan Grain compositing;
+- Duration and A/V sync after 23.976 / 24 fps conversion;
+- MP4 / MKV audio, subtitles, attachments, and chapter behavior;
+- AV1 final `grav1synth inspect`;
+- Actual encoding speed.
 
-不要把外部 FFmpeg 目录中的 DLL 覆盖到 grav1synth 目录，两者的运行时依赖应保持独立。
+Do not overwrite grav1synth directory with DLLs from external FFmpeg directory; their runtime dependencies should remain separate.
 
-## 特殊版 FFmpeg 能力检测
-主 FFmpeg 配置下显示 `fruc_vulkan` 能力，FRUC 状态栏检测及实际编码统一使用主 FFmpeg；特殊版 FFmpeg 刷新显示实际识别的 SVT-AV1-Tritium 或 SVT-AV1-HDR、自动颗粒状态、Host Copy 微型设备初始化、rife_gpu 与 fgs_hdr_static 滤镜存在性。overlay_vulkan 时间戳修复需要实际时序验证，不把滤镜存在当作修复证据。SVT 特殊版 检测采用 64×64 单帧 10-bit、hbd-mds=1 / tune=6 微型编码，结果随工具签名缓存；识别为 Tritium 后另以 film-grain=-1 进行自动颗粒微型编码检测，不修改编码配置。单击状态栏 FFmpeg 可查看实际生效的稳定版和特殊版路径、版本，以及显卡和驱动。单击 NVEncC 可查看 FRUC、AI、TrueHDR 能力及工具详情。双击任一标签可定向刷新对应信息。
+<a name="特殊版-ffmpeg-能力检测"></a>
 
-## 当前默认设置
+## Special FFmpeg capability detection
 
-| 项目 | 默认值 |
+Main FFmpeg configuration displays `fruc_vulkan` capability; FRUC status-bar probe and actual encoding both use main FFmpeg. Special FFmpeg refresh shows actually detected SVT-AV1-Tritium or SVT-AV1-HDR, automatic grain status, Host Copy micro-device initialization, and presence of rife_gpu and fgs_hdr_static filters. overlay_vulkan timestamp fix requires actual timeline verification; filter presence is not fix evidence. Special SVT detection uses 64×64 single-frame 10-bit micro-encode, hbd-mds=1 / tune=6, result cached with tool signature; after Tritium detection, separately probe automatic grain with film-grain=-1 micro-encode without altering encoding settings. Click FFmpeg on status bar to view actual active Stable and Special paths/versions, GPU and driver. Click NVEncC to see FRUC, AI, TrueHDR capabilities and tool details. Double-click either label to refresh corresponding info specifically.
+
+<a name="当前默认设置"></a>
+
+## Current default settings
+
+| Item | Default |
 |---|---|
-| 编码与 Grain 方式 | AV1 Main10 + grav1synth；选择支持的 NVENC 或 CPU·SVT |
-| 启用颗粒 | 开启；旧INI缺少GRAIN_ENABLED时同样开启 |
-| 输出容器 | MP4 |
-| 音频 | 默认 AAC 256 kbps，可在高级编码中调整 |
-| 速度模式 | FAST：p5 / qres multipass / lookahead 16 |
-| Cinematic Style | 关闭 |
-| 反交错 | 自动；BWDIF CUDA |
-| 输出帧率 | 保持原帧率；隔行自动反交错使用 Field-rate ×2 |
-| 插帧 | 关闭；目标默认 60 fps，可设置有效帧率或倍率 |
-| GPU | 自动检测 |
-| LUT | 关闭 |
+| Encoding and Grain method | AV1 Main10 + grav1synth; select supported NVENC or CPU·SVT |
+| Enable Grain | Enabled; also enabled if old INI lacks GRAIN_ENABLED |
+| Output container | MP4 |
+| Audio | Default AAC 256 kbps, adjustable in advanced encoding |
+| Speed mode | FAST: p5 / qres multipass / lookahead 16 |
+| Cinematic Style | Off |
+| Deinterlacing | Auto; BWDIF CUDA |
+| Output frame rate | Keep source frame rate; automatic interlaced deinterlacing uses Field-rate ×2 |
+| Interpolation | Off; default target 60 fps, valid frame rate or multiplier configurable |
+| GPU | Auto-detect |
+| LUT | Off |
 | AV1 Grain | Film Preset |
 | AV1 Film Preset | Classic35 / Fujifilm Eterna 250D |
-| 视频码率 | 自动推荐并直接显示 |
-| 高动态 | 关闭 |
+| Video bitrate | Auto-recommend and directly display |
+| High Motion | Off |
 | x264 Preset | Faster |
-| x264 码率模式 | VBR 单次 |
-| H.264 High10 | 关闭 |
-| 界面语言 | 自动，跟随 Windows 显示语言 |
-| 日志条目限制 | 100；`0` 表示不限制 |
+| x264 bitrate mode | VBR single-pass |
+| H.264 High10 | Off |
+| UI language | Auto, follows Windows display language |
+| Log entry limit | 100; `0` unlimited |
 
-## 文件队列设置模式
+<a name="文件队列设置模式"></a>
 
-文件区提供“独立配置”勾选框，启动时默认不勾选，即统一设置模式。统一模式为列表中所有文件使用当前设置；独立模式下单选文件即可在原主界面和高级窗口编辑，切换文件会保留该文件的设置。多选用于批量应用预设或粘贴配置，不把主界面手动编辑自动广播给所有选中文件。切回统一模式不会删除已有独立配置，再次进入独立模式会恢复。
+## File queue settings modes
 
-首次进入独立模式及新加入的文件，先从进入该模式时的统一设置创建独立副本；首次手动选中尚未设置的文件时，继承上一文件当前流程。返回已设置文件则恢复自身配置；显式应用预设或粘贴的配置保留。工具路径、输出/临时目录、主题、代理和硬件能力仍为应用全局设置。文件队列与独立配置仅在当前会话中保留。点击开始后冻结本轮配置，按列表顺序执行。
+File area provides Independent Settings checkbox, unchecked by default at startup, i.e. unified settings mode. Unified mode uses current settings for all listed files; in independent mode select one file to edit in existing main UI/advanced windows, preserving its settings when switching. Multi-select is for applying presets or pasting config in batch, not automatically broadcasting manual main-UI edits to all selected files. Switching to unified mode does not delete existing independent configs; re-entering independent mode restores them.
 
-文件列表显示文件名、大小和状态（等待、处理中、结束、失败、已取消或未执行）；完整路径保留在悬停提示中。开始执行后自动选中正在处理的文件并滚动到该行，完成后跟随下一项。
+On initial entry into independent mode and for newly added files, create independent copy from unified settings at mode entry. When first manually selecting a file not yet configured, inherit previous file's current workflow. Returning to a configured file restores own config; explicit preset or pasted config retained. Tool paths, output/temp directories, theme, proxy, and hardware capabilities remain application-global. File queue and independent settings retained only in current session. Starting freezes this round's configuration and processes list order.
 
-底部“预览编码／起始／持续”为当前主窗口共用设置。切换文件、切换统一或独立模式、队列自动选择下一项时均保留当前值，只有主动编辑才改变；开始时仍将这组值冻结到本轮任务。
+File list displays name, size and status (Waiting, Processing, Finished, Failed, Cancelled, or Not Executed); full path remains accessible by hover tooltip. After starting, automatically select/scroll to processing file and follow next item after completion.
 
-## 批量队列的媒体信息读取
+Preview Encoding / Start / Duration at bottom are common settings for current main window. Retain values when switching files, switching unified/independent mode, or auto-selecting next queue item; changed only by active editing. At start, freeze these values into current task.
 
-添加多个文件后，FGS 在后台按队列顺序串行读取媒体信息。选中或多选文件只更新界面，不取消其它文件正在进行的读取；已完成且文件身份未变化的结果直接复用。主 FFmpeg 或输入文件改变时，已有结果会失效。
+<a name="批量队列的媒体信息读取"></a>
 
-编码开始前会检查本轮未完成的队列文件。若还有文件正在读取，界面显示剩余数量，不冻结不完整的逐文件配置；就绪后再次点击开始。真正读取失败的文件会汇总提示，可将对应文件移除后重新添加来重试。普通/独立队列共用此就绪检查。日志的 `[Media probe] start/complete` 用于核对实际读取次数，不增加编码或硬件检测。
+## Media information reading in batch queues
 
-### 独立模式连续设置
-首次选中尚未独立设置的文件时，继承当前文件的处理流程，便于连续只改一两项。再次选中已设置的文件会恢复其自身配置；预设和粘贴明确分配的配置也会保留。字幕绑定仍属于目标文件，预览开关、起点和时长继续共用。未选中过的队列文件仍保留原始默认配置，继承仅发生于手动选中时。
+After adding multiple files, FGS reads media information sequentially in background according to queue order. Selecting single/multiple files only updates UI, does not cancel reading of other files; reuse completed results with unchanged file identity. Changing main FFmpeg or input invalidates existing results.
 
-## 队列失败、续跑与重新处理
-高级 → 其它 → **跳过队列中失败的文件**：默认关闭；开启后，执行失败保留“失败”状态并继续下一项。该选项属于整个队列，在开始时固定，不跟随逐文件配置或预设变化；用户取消始终停止整个队列。存在失败时，最终结果仍报告失败，日志保留逐项结果。启动前的配置、媒体信息和空间检查仍须通过。
+Before encoding, inspect unfinished queued files this round. If files still being read, UI shows remaining count, without freezing incomplete per-file config; click Start again when ready. Actual read failures are summarized; retry by removing and re-adding affected files. Normal/independent queues share this readiness check. Log `[Media probe] start/complete` checks actual read count without additional encoding or hardware detection.
 
-再次点击开始时，跳过当前列表中已完成的文件，按原列表顺序重试失败、取消和未执行项；移除失败项后可直接继续剩余项。完成状态保留到重置状态、移除或清空列表，不跨程序重启保存。需要重做文件时，选中后右键选择“重置状态”，状态恢复为“等待”，再点击开始即可。支持单选、多选及统一/独立模式；只重置所选文件的队列状态，不改变配置、预设、字幕绑定、裁剪、预览范围或已生成的文件。队列运行期间不可重置。修改配置本身不会自动重做已完成文件。
+<a name="独立模式连续设置"></a>
 
-## 系统与编码监控
+### Continuous configuration in independent mode
 
-主界面右侧分为“编码设置”和“运行监控”两个标签页，左侧文件列表、媒体信息和底部编码操作始终共用。首个任务通过预检并进入运行状态时自动切到运行监控，预检拒绝或取消时不切换；运行中可随时切换，后续队列项不强制切回；窗口大小保持不变。原有边框预览位于编码与画幅下方，使用腾出的高度等比放大。
+First selection of file not yet independently configured inherits current file's processing workflow, allowing consecutive edits of only one or two items. Selecting previously configured file restores own settings; explicit preset/pasted configs also retained. Subtitle binding belongs to target file, preview switch/start/duration stay shared. Queue files never selected retain original default config; inheritance only occurs on manual selection.
 
-运行监控页左侧提供整机 CPU、GPU、物理内存及专用显存监控。CPU 优先使用任务管理器对应的 Processor Utility 口径，不可用时回退时间占用口径。GPU 优先显示当前监控显卡的 Windows 最忙引擎占用；悬停可查看设备名称和统计来源，`GPU*` 表示已回退 NVIDIA NVML 口径，与任务管理器可能存在差异。各物理引擎按 Windows GPU Engine 计数器动态列出，同一引擎的进程用量合计；未提供有效采样的引擎显示“—”。
+<a name="队列失败续跑与重新处理"></a>
 
-运行监控页右侧提供实时编码监控、下方横跨两列显示任务日志，支持鼠标滚轮、方向键和翻页键（Compact 保持无滚动条）：目标 CQ/CRF/VBR、编码器反馈 Q、FPS、Speed、ETA、视频位置、编码输出大小及当前文件耗时。反馈 Q 与设定 CQ 的含义不同，无有效反馈显示“—”。绿色曲线表示按输出字节与视频时间差计算的区间码率，保留最近 240 个采样点；码率仅来自最终编码进程，排除中间渲染、分析遍、插帧生产端及其他辅助进程。普通 FFmpeg 路线为封装码率（受音轨、封装及写入缓冲影响），SVT 为纯视频包，RIFE Direct 为视频流，视频增强为 NVEncC 视频码率估算。没有有效反馈或仅复制流时显示“—”；颗粒注入、重封装及完成后保留已有编码曲线。时间或计数重置时重新采样。“编码输出”指编码阶段输出大小，可能与最终文件大小不同。
+## Queue failures, resumption, and reprocessing
 
-## 任务栏处理进度
+Advanced → Other → **Skip failed files in queue**: disabled by default. When enabled, execution failure keeps Failed status and proceeds to next item. This option applies to whole queue, frozen on Start and not following per-file configs or preset changes. User cancellation always stops entire queue. If any failures occur, final result still reports failure, with per-item results retained in log. Pre-start config, media info, and space checks must still pass.
 
-任务栏图标同步主界面处理进度：无明确百分比时显示滚动动画，有明确进度后显示进度条。多文件沿用现有队列总进度，统一/独立模式均支持；完成、失败、取消及启动失败后清除。最小化后仍可查看，不增加媒体探测或改变编码流程。
+On another Start, skip files completed in current list and retry failed, cancelled, and unexecuted items in original list order. After removing failed items, continue remaining directly. Completion status persists until reset, removal, or list clear, but not across application restart. To redo a file, select it and right-click Reset Status to restore Waiting, then click Start. Supports single/multi-selection and unified/independent modes; resets only selected queue status, not config, presets, subtitle bindings, crop, preview range, or generated files. Cannot reset during queue run. Configuration changes alone do not automatically redo completed files.
 
-任务日志显示 FGS 自身的准备、文件切换、处理阶段、进度及完成/失败/取消结果；阶段变化新增记录，当前总进度、FPS、Speed、ETA 原位更新（最多每秒一次）。蓝色为正在处理，黄色为 CPU 高开销提示或取消，绿色为成功，红色为失败；已离开的阶段采用低对比度颜色。复制/清空仅操作可见阶段记录，完整日志按钮打开未删减的原始日志文件。右侧实时编码监视器、任务栏进度、磁盘 Session/Task 日志及编码流程不变。
+<a name="系统与编码监控"></a>
 
-## 已知限制
+## System and encoding monitoring
 
-- 当前应用面向 Windows / .NET Framework WinForms；
-- HEVC/AV1 NVENC需要NVIDIA GPU；x264使用CPU，实际CUDA/Vulkan/插帧能力另按所选功能检查；AV1、UHQ、B-frame、AQ和NVDEC等取决于GPU、驱动及FFmpeg组合；
-- HEVC / H.264 扫描 Grain 会增加编码压力和码率需求；
-- H.264 x264 Grain 使用 CPU 编码，选择 Medium / Slow 或 2-Pass 会显著增加耗时；
-- AV1 Film Grain 的显示依赖播放器和解码器正确实现 Film Grain Synthesis；
-- 部分平台和转码软件会移除 AV1 Film Grain metadata；
-- MP4 兼容模式不会保留字幕、附件和数据流；
-- 启用 LUT 时，部分处理链会转为软件滤镜路径，速度可能下降；
-- 自动反交错依赖 FFprobe `field_order`，异常标记素材需要人工确认；
-- OpenSVPFlow 逐行 SDR 继续使用 YUV420P8；AUTO/Preserve 下符合条件的逐行 BT.2020/PQ 或 HLG 10-bit 4:2:0 输入可使用 CPU10 / GPU16 并保持 10-bit 输出，默认目标 60 fps；隔行按原规则绕过；
-- RL-R02k 候选：明确 PC/TV 的 12-bit BT.2020 PQ/HLG 4:2:0 可进入 OpenSVPFlow 高位深路线，GPU16 从 P12 直接转 P16 渲染后输出 P10；CPU10 先转 P10。保留实际 HDR 范围，最终为 10-bit；12-bit TV PQ GPU16 已通过实机及视觉/音画同步验收。须同时更新匹配的 `.vpy`。
-- OpenSVPFlow 高位深路线采用 8-bit 运动分析与高位深渲染分离：GPU16 输出经 P16 转回 P10；T600 上已有 HDR10 实机成功记录，用户更新 DLL 后报告 HLG GPU16/CPU10 通过，其它未测 HDR 格式不能据此推断支持；
-- H.264 High10 为实验功能，兼容性明显低于标准 H.264 High 8-bit；
-- HDR Preserve 的 AV1 静态 HDR10 核验限于前述明确准入路线；HEVC Main10 沿用现有处理。Dolby Vision RPU 与 HDR10+ 动态 metadata 不在当前处理范围；
-- LUT 智能过滤属于保守启发式分类，不保证能从任意 `.cube` 数值表完全推断创作者意图；
-- 特殊 HDR、VFR、多视频流和非常规容器建议先使用短片验证；
-- 强制取消任务可能留下未完成输出或 `__AV1GS_TMP_*` 临时目录；
-- 重要素材应保留原文件，并在归档前检查画面、音频、时长、流信息和 Film Grain 验证结果。
+Right side of main UI divided into Encoding Settings and Runtime Monitor tabs; left file list, media info, and bottom encoding operations always shared. Automatically switch to Runtime Monitor when first task passes preflight and runs; no switch on preflight refusal/cancellation. Switch tabs anytime while running; subsequent queue items do not force return. Window size unchanged. Original border preview sits below encoding/framing, scaled proportionally within available height.
 
-## 工具包结构
+Runtime Monitor left side shows whole-system CPU, GPU, physical memory, and dedicated VRAM. CPU prefers Processor Utility definition matching Task Manager; fallback to time-used definition if unavailable. GPU prefers Windows busiest-engine utilization for current monitored adapter; hover to see device name and statistics source; `GPU*` indicates fallback to NVIDIA NVML measurement, which may differ from Task Manager. Physical engines listed dynamically from Windows GPU Engine counters, summing process usage for same engine; engines lacking valid samples display "—".
 
-以下为 Source／开发仓库的目录示意；Stable 只携带必需运行文件和 `GpuAdvancedPreview/`，不包含 `dotnet/`、`experiments/`、`images/` 或 `Legacy/`。
+Right side of Runtime Monitor provides live encoding monitoring with task log spanning both columns below, supporting wheel, arrows, and page keys (Compact retains no scrollbar): target CQ/CRF/VBR, encoder feedback Q, FPS, Speed, ETA, video position, encoding output size, and current file elapsed. Feedback Q differs semantically from configured CQ; displays "—" without valid feedback. Green curve indicates interval bitrate calculated from output bytes and video-time differences, keeping last 240 samples. Bitrate comes solely from final encoding process, excluding intermediate rendering, analysis passes, interpolation producers, and other helpers. Ordinary FFmpeg path reports muxed bitrate (affected by audio, container, write buffering), SVT pure video packets, RIFE Direct video stream, and video enhancement NVEncC video bitrate estimate. No valid feedback or stream-copy only displays "—"; grain injection/remuxing and completed tasks retain prior encoding curve. Time or counter reset starts sampling anew. Encoding Output is size of encoding-stage output, potentially different from final size.
+
+<a name="任务栏处理进度"></a>
+
+## Taskbar processing progress
+
+Taskbar icon synchronizes main UI progress: scrolling animation without definite percentage, progress bar once progress known. Multi-file uses existing total queue progress in both unified/independent modes. Clear after completion, failure, cancellation, or launch failure. Visible when minimized, without increasing media probes or altering encoding workflow.
+
+Task log displays FGS's own preparation, file switches, stages, progress, and success/failure/cancellation. Add a line on stage changes; update current total progress, FPS, Speed, and ETA in place (at most once per second). Blue for processing, yellow for high CPU overhead warning or cancellation, green for success, red for failure; previous stages use lower-contrast colors. Copy/Clear operates only on visible stage records; full log button opens untrimmed original logs. Live encoding monitor on right, taskbar progress, disk Session/Task logs, and encoding workflow unchanged.
+
+<a name="已知限制"></a>
+
+## Known limitations
+
+- Current app targets Windows / .NET Framework WinForms;
+- HEVC/AV1 NVENC requires NVIDIA GPU; x264 uses CPU. Actual CUDA/Vulkan/interpolation capability checked separately according to selected feature; AV1, UHQ, B-frame, AQ, and NVDEC depend on GPU, driver, and FFmpeg combination;
+- HEVC / H.264 scanned Grain increases encoding load and bitrate requirements;
+- H.264 x264 Grain uses CPU encoding; Medium/Slow or 2-Pass significantly increases elapsed time;
+- AV1 Film Grain display depends on correct Film Grain Synthesis implementation by player and decoder;
+- Some platforms/transcoding software remove AV1 Film Grain metadata;
+- MP4 compatibility mode does not retain subtitles, attachments, and data streams;
+- Enabling LUT may switch some chains to software filters and reduce speed;
+- Automatic deinterlacing relies on FFprobe `field_order`; anomalously tagged media requires manual confirmation;
+- Progressive SDR OpenSVPFlow continues using YUV420P8. Qualifying progressive BT.2020/PQ or HLG 10-bit 4:2:0 input under AUTO/Preserve may use CPU10 / GPU16 and retain 10-bit output, default target 60 fps; interlaced bypass follows original rules;
+- RL-R02k candidate: explicit PC/TV 12-bit BT.2020 PQ/HLG 4:2:0 may enter OpenSVPFlow high-bit-depth path. GPU16 converts P12 directly to P16 for rendering then outputs P10; CPU10 converts to P10 first. Retain actual HDR range, final 10-bit. 12-bit TV PQ GPU16 passed actual hardware and visual/A/V sync validation. Matching `.vpy` must also update.
+- OpenSVPFlow high-bit-depth path separates 8-bit motion analysis and high-bit-depth rendering: GPU16 output converts P16 back to P10. T600 has successful actual HDR10 records; user reports HLG GPU16/CPU10 passed after DLL update. Other untested HDR formats cannot be inferred supported;
+- H.264 High10 experimental, clearly less compatible than standard H.264 High 8-bit;
+- AV1 static HDR10 validation under HDR Preserve limited to explicitly admitted paths described above; HEVC Main10 uses existing processing. Dolby Vision RPU and HDR10+ dynamic metadata outside current scope;
+- LUT intelligent filtering is conservative heuristic classification, not guaranteed to fully infer creator intent from arbitrary `.cube` numerical tables;
+- For unusual HDR, VFR, multi-video streams, and nonstandard containers, validate a short clip first;
+- Forced task cancellation may leave incomplete output or `__AV1GS_TMP_*` temporary directories;
+- Keep important original media and check image, audio, duration, stream info, and Film Grain validation before archiving.
+
+<a name="工具包结构"></a>
+
+## Toolkit structure
+
+Below is a directory overview for Source/development repository. Stable includes only required runtime files and `GpuAdvancedPreview/`, without `dotnet/`, `experiments/`, `images/`, or `Legacy/`.
 
 ```text
 FilmGrain_Studio.exe / FilmGrain_Studio_Compact.exe
-GpuAdvancedPreview/（独立实时预览 EXE、运行 DLL、第三方许可）
+GpuAdvancedPreview/ (standalone live preview EXE, runtime DLLs, third-party licenses)
 FilmGrain_Config.default.ini
-FilmGrain_Config.ini（用户生成；交付包不携带）
+FilmGrain_Config.ini (user-generated; not provided in delivery package)
 README.md / CHANGELOG.md
 README_FilmGrain_Studio.txt / README_Toolkit.txt
-STABLE_BASELINE.txt（原始基线与当前验收说明）
-dotnet/（C# 源码、build_NET_Preview.bat、build/兼容 EXE）
-experiments/GpuSingleFrame/（GPU 预览 C 源码与 UCRT64 构建、测试；仅 Source 包）
-Lang/（zh-CN.ini、en-US.ini）
-Utils/（FGS.ico、_FilmGrainSimplified/模板与备用纹理）
-_LUT_Tools/（LUT 参考图；Current 为用户生成）
-_AV1_Grain_Tables/（颗粒表）
-_OpenSVPFlow/（.vpy、Plugins；私有环境按需安装）
+STABLE_BASELINE.txt (original baseline and current validation notes)
+dotnet/ (C# source, build_NET_Preview.bat, build/ compatibility EXE)
+experiments/GpuSingleFrame/ (GPU preview C source, UCRT64 build and tests; Source package only)
+Lang/ (zh-CN.ini, en-US.ini)
+Utils/ (FGS.ico, _FilmGrainSimplified/ templates and fallback textures)
+_LUT_Tools/ (LUT reference image; Current generated by user)
+_AV1_Grain_Tables/ (grain tables)
+_OpenSVPFlow/ (.vpy, Plugins; private environment installed as needed)
 Legacy/
     FilmGrain_Universal_CLI.bat
     FilmGrain_Universal_GUI.bat
-    Utils/（旧 Bridge、不重编码 BAT、旧 GUI 和助手）
-    _LUT_Tools/（旧图库 PS1）
-    _OpenSVPFlow/（旧安装/更新脚本）
+    Utils/ (old Bridge, no-re-encode BAT, old GUI and helpers)
+    _LUT_Tools/ (old Gallery PS1)
+    _OpenSVPFlow/ (old install/update scripts)
     dotnet/Setup_Dependencies.ps1
-Tests_Shared/（仅本地测试；不提交、不进入正式 Stable ZIP）
+Tests_Shared/ (local testing only; not committed or included in official Stable ZIP)
 ```
 
-根 .NET EXE 运行时保持配置、`Lang`、`Utils` 资源、`_LUT_Tools` 参考图、`_AV1_Grain_Tables` 和 `_OpenSVPFlow` 运行资源的相对位置。`Legacy` 是可选独立归档目录，移走它不会让 .NET 改用脚本；缺少真正依赖时显示实际原因。
+At runtime, root .NET EXE retains relative locations of config, `Lang`, `Utils` resources, `_LUT_Tools` reference images, `_AV1_Grain_Tables`, and `_OpenSVPFlow` runtime resources. `Legacy` is an optional standalone archive directory; removing it does not cause .NET to use scripts, and missing genuine dependencies display actual reasons.
 
-## 构建与发布
+<a name="构建与发布"></a>
 
-本地构建运行 `dotnet\build_NET_Preview.bat`。正式 Stable 由 Windows runner 从同一源码构建两处 EXE，并执行 Microsoft Framework API 成品审计；审计失败会停止构建或发布。
+## Build and release
 
-维护者使用 `release.bat --dry-run <版本号>` 检查发布准备，通过后执行 `release.bat <版本号>`。版本变化与验证范围见 [CHANGELOG.md](../CHANGELOG.md)。
+Local build runs `dotnet\build_NET_Preview.bat`. Official Stable builds EXEs in both locations from the same source on Windows runner and performs Microsoft Framework API binary audit; audit failure stops build or release.
+
+The maintainer uses `release.bat --dry-run <version>` to check release preparation, then executes `release.bat <version>` after passing. See [CHANGELOG.md](../CHANGELOG.md) for version changes and validation scope.

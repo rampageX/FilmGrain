@@ -107,8 +107,9 @@ function Test-ReleaseMetadata {
     $notesFile = Join-Path $Root '.github\release\RELEASE_NOTES.md'
     $baselineFile = Join-Path $Root 'STABLE_BASELINE.txt'
     $changeFile = Join-Path $Root 'CHANGELOG.md'
+    $changeZhFile = Join-Path $Root 'CHANGELOG.zh-CN.md'
 
-    foreach ($path in @($versionFile, $notesFile, $baselineFile, $changeFile)) {
+    foreach ($path in @($versionFile, $notesFile, $baselineFile, $changeFile, $changeZhFile)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "Release metadata file missing: $path"
         }
@@ -127,14 +128,21 @@ function Test-ReleaseMetadata {
         throw "STABLE_BASELINE.txt version does not match v$ReleaseVersion"
     }
 
-    $change = [System.IO.File]::ReadAllText($changeFile)
-    if ($change -notmatch ('(?m)^##\s+v' + $escapedVersion + '\b')) {
-        throw "CHANGELOG.md has no top-level entry for v$ReleaseVersion"
+    $sectionPattern = '(?ms)^##[ \t]+v' + $escapedVersion + '(?=[ \t\r\n]|$)[^\r\n]*\r?\n(?<body>.*?)(?=^##[ \t]+|\z)'
+    foreach ($path in @($changeFile, $changeZhFile)) {
+        $sections = [regex]::Matches([System.IO.File]::ReadAllText($path), $sectionPattern)
+        if ($sections.Count -ne 1 -or [string]::IsNullOrWhiteSpace($sections[0].Groups['body'].Value)) {
+            throw "Missing, empty or duplicate changelog entry for v$ReleaseVersion in $path"
+        }
     }
 
     $notes = [System.IO.File]::ReadAllText($notesFile)
     if ($notes -notmatch ('(?m)^#\s+Film Grain Studio v' + $escapedVersion + '\s*$')) {
         throw "RELEASE_NOTES.md title does not match v$ReleaseVersion"
+    }
+    $bilingualNotes = [regex]::Match($notes, '(?ms)^## English[ \t]*\r?\n(?<en>.*?)^## 简体中文[ \t]*\r?\n(?<zh>.*)\z')
+    if (-not $bilingualNotes.Success -or [string]::IsNullOrWhiteSpace($bilingualNotes.Groups['en'].Value) -or [string]::IsNullOrWhiteSpace($bilingualNotes.Groups['zh'].Value)) {
+        throw 'RELEASE_NOTES.md must contain nonempty English and Simplified Chinese sections in that order.'
     }
 
     $native = [System.IO.File]::ReadAllText((Join-Path $Root 'dotnet\FilmGrain_Studio_NET_Preview.cs'))
@@ -547,7 +555,7 @@ function Test-PackageContent {
 # Runtime packaging is independent of repository source staging.
 $RuntimeFiles = @(
     'FilmGrain_Studio.exe', 'FilmGrain_Studio_Compact.exe', 'FilmGrain_Config.default.ini',
-    'CHANGELOG.md', 'LICENSE', 'README_FilmGrain_Studio.txt',
+    'CHANGELOG.md', 'CHANGELOG.zh-CN.md', 'LICENSE', 'README_FilmGrain_Studio.txt',
     'Utils/FGS.ico',
     # Original verified Dark artwork must be checked in before any Stable build.
     # Do not stage the developer's personal User/ directory or generate stand-ins.

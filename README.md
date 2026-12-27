@@ -1,38 +1,42 @@
 # Film Grain Studio
 
-> **Film Grain Studio v5.7.2 · Stable** 是一款 Windows 视频处理工具，可为视频添加胶片颗粒、调整色彩和画幅，并批量编码输出。版本记录见 [CHANGELOG.md](CHANGELOG.md)。
+English · [简体中文](README.zh-CN.md)
+
+> **Film Grain Studio v5.7.2 · Stable** is a Windows video-processing tool for adding film grain, adjusting color and framing, and encoding videos in batches. See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 <table>
   <tr>
-    <td width="50%" align="center"><a href="images/Film_Grain_Studio.jpg"><img src="images/Film_Grain_Studio.jpg" width="100%" alt="Film Grain Studio 浅色界面"></a></td>
-    <td width="50%" align="center"><a href="images/Film_Grain_Studio_Dark.jpg"><img src="images/Film_Grain_Studio_Dark.jpg" width="100%" alt="Film Grain Studio 深色界面"></a></td>
+    <td width="50%" align="center"><a href="images/Film_Grain_Studio.jpg"><img src="images/Film_Grain_Studio.jpg" width="100%" alt="Film Grain Studio light interface"></a></td>
+    <td width="50%" align="center"><a href="images/Film_Grain_Studio_Dark.jpg"><img src="images/Film_Grain_Studio_Dark.jpg" width="100%" alt="Film Grain Studio dark interface"></a></td>
   </tr>
 </table>
 
-从 [Releases](https://github.com/rampageX/FilmGrain/releases/latest) 下载并解压 Stable ZIP，打开 Classic（`FilmGrain_Studio.exe`）或 Compact（`FilmGrain_Studio_Compact.exe`），按首次运行提示配置依赖，再拖入视频开始。
+Download and extract the Stable ZIP from [Releases](https://github.com/rampageX/FilmGrain/releases/latest), launch Classic (`FilmGrain_Studio.exe`) or Compact (`FilmGrain_Studio_Compact.exe`), configure the dependencies as prompted on first launch, and drag in your videos to get started.
 
-## 功能
+<a name="功能"></a>
+## Features
 
-**编码与封装**支持 AV1、HEVC、H.264 的硬件或 CPU 编码，可按目标质量或码率输出 MP4、MKV，并设置音轨保留、转码和字幕烧录。
+**Encoding and muxing** supports hardware and CPU encoding of AV1, HEVC and H.264, MP4 and MKV output at a target quality or bitrate, audio-track retention and transcoding, and subtitle burn-in.
 
 <a name="hevc真实扫描-grain-plate"></a>
 
-**胶片颗粒**可选胶片预设、ISO、Grain Table、真实扫描 Grain Plate、数字颗粒及 GPU 颗粒。颗粒工坊可从视频提取颗粒模型，预览、选段并移植到其他视频。已有 AV1 视频可以免重编码添加或替换颗粒参数，也可将解码后的颗粒烘焙进画面。[扫描颗粒说明](docs/FGS_Grain.md#hevc真实扫描-grain-plate)
+**Film grain** offers film presets, ISO, Grain Tables, real scanned Grain Plates, digital grain and GPU grain. The Grain Workshop extracts grain models from video, previews and selects segments, and transfers them to other videos. Existing AV1 videos can have grain parameters added or replaced without re-encoding, or have decoded grain baked into the picture. [Scanned grain documentation](docs/FGS_Grain.md#hevc真实扫描-grain-plate)
 
 <a name="lut-gallery-与-film-look"></a>
 
-**LUT 与色彩纠正**可在图库挑选 LUT，也可在 LUT 工坊调整色彩、套用经典胶片风格并保存自定义 LUT。[LUT 图库说明](docs/FGS_Video_Processing.md#lut-gallery-与-film-look)
+**LUTs and color correction** lets you select LUTs from the gallery or use the LUT Workshop to adjust color, apply classic film looks, and save custom LUTs. [LUT Gallery documentation](docs/FGS_Video_Processing.md#lut-gallery-与-film-look)
 
-**HDR**支持在兼容路线保留 HDR10 或 HLG，也可把 HDR 转为 SDR。支持 TrueHDR 的设备可把 SDR 转为 HDR。
+**HDR** preserves HDR10 or HLG on compatible paths and converts HDR to SDR. Devices supporting TrueHDR can convert SDR to HDR.
 
-**反交错与插帧**可把隔行素材转为逐行视频，也可用 OpenSVPFlow、EchoFG、FRUC 或 NVEncC AI 提高帧率。
+**Deinterlacing and frame interpolation** converts interlaced footage to progressive video and increases frame rates using OpenSVPFlow, EchoFG, FRUC or NVEncC AI.
 
-**前处理与胶片边框**支持降噪、裁剪、缩放和电影画幅。胶片边框可覆盖或扩展画面，支持静态、动态及自定义样式。
+**Preprocessing and film borders** supports denoising, cropping, resizing and cinematic aspect ratios. Film borders can overlay or expand the canvas and come in static, animated and custom styles.
 
-**预览**提供颗粒和 LUT 的四档对照、高级 GPU 单帧调整及短片编码预览，方便在处理整片前确认效果。
+**Preview** provides four-way grain and LUT comparisons, advanced single-frame GPU adjustment and short encoded previews, so you can confirm results before processing the full video.
 
-**批量处理**可给整批视频套用相同设置，也可逐个配置。支持保存常用预设、查看编码进度和任务日志。
+**Batch processing** applies the same settings to multiple videos or configures each individually. Save frequently used presets and view encoding progress and task logs.
 
-## 技术文档
+<a name="技术文档"></a>
+## Technical Documentation
 
-[安装与工作流](docs/FGS_Usage_and_Setup.md) · [编码、音轨与封装](docs/FGS_Encoding.md) · [胶片颗粒](docs/FGS_Grain.md) · [画面处理](docs/FGS_Video_Processing.md)
+[Installation and workflow](docs/FGS_Usage_and_Setup.md) · [Encoding, audio and muxing](docs/FGS_Encoding.md) · [Film grain](docs/FGS_Grain.md) · [Video processing](docs/FGS_Video_Processing.md)

@@ -19,6 +19,8 @@ FGS 是面向个人审美表达的数码视频电影化创意工作室，不是�
 - Git 中所有文本使用 LF，包括 BAT、CMD、PS1 和 VBS。直接写入 GitHub API 也须先规范化并核对实际 Git blob。Windows 工作区由 `.gitattributes` 转换 CRLF。
 - BAT／CMD／VBS 无 BOM，PS1 使用 UTF-8 BOM，禁止中文弯引号。路径须支持中文、空格、合法特殊字符和末尾反斜杠。优先使用参数数组和 `LiteralPath`，禁止把未转义路径拼进 CMD 命令。BAT 检查 `@echo off`、括号块和续行，`^` 后不得留空白，避免改动已验证的转义。PowerShell 反射避免把列表包装为 PSObject。
 - 首页 `README.md` 只保留软件简介、截图、下载入口、每个模块一段简述和技术文档链接。常规发布只同步首页版本标记，禁止用发布说明或技术细节覆盖、扩写首页正文。功能、参数、兼容性和实现细节更新到 `docs/` 下对应模块文档，版本变更记录到 `CHANGELOG.md`。技术术语沿用行业或上游写法。
+- 正式公开文档采用英文默认页与独立简体中文版：`README.md` / `README.zh-CN.md`、`CHANGELOG.md` / `CHANGELOG.zh-CN.md` 及 `docs/FGS_*.md` / 对应 `*.zh-CN.md`。每页顶部提供 English / 简体中文双向跳转，中文技术文档优先链接中文对应页，英文默认页保留既有外部锚点兼容性。更新功能、参数、兼容性及验收记录时同步维护两种语言，保持版本条目、日期、限制和证据一致，不把更新说明堆入 README。
+- 正式发布的 GitHub Release Notes 必须英文在前、简体中文在后，由同一版本的两份 CHANGELOG 自动生成；两种语言必须均有有效内容，缺失时停止发布。发布版本标记同步更新两份 README；Source 包包含两种语言正式文档，Stable 保留两份 CHANGELOG。内部实验记录、TODO、许可证和原始验收证据不要求翻译。
 - 可复用测试留在 `tests/` 或 `dotnet/BuildTools/`，临时测试和结果放入 `_Tests_Local/`。专项证据保留在对应技术文档、测试记录或固定 Git Commit；当前待办统一维护在 `docs/todo/README.md`，按优先级排列，不新增重复 TODO 文档。
 
 ## 验证与交付

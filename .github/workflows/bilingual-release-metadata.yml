@@ -1,0 +1,44 @@
+name: Bilingual Release Metadata
+
+on:
+  push:
+    paths:
+      - 'README.md'
+      - 'README.zh-CN.md'
+      - 'CHANGELOG.md'
+      - 'CHANGELOG.zh-CN.md'
+      - '.github/release/sync_native_version.ps1'
+      - '.github/release/build_release.ps1'
+      - '.github/release/release_layout.ps1'
+      - '.github/release/version.txt'
+      - 'STABLE_BASELINE.txt'
+      - '.github/release/RELEASE_NOTES.md'
+      - '.github/workflows/bilingual-release-metadata.yml'
+      - 'tests/release_metadata/Test_BilingualMetadata.ps1'
+  pull_request:
+    paths:
+      - 'README.md'
+      - 'README.zh-CN.md'
+      - 'CHANGELOG.md'
+      - 'CHANGELOG.zh-CN.md'
+      - '.github/release/sync_native_version.ps1'
+      - '.github/release/build_release.ps1'
+      - '.github/release/release_layout.ps1'
+      - '.github/release/version.txt'
+      - 'STABLE_BASELINE.txt'
+      - '.github/release/RELEASE_NOTES.md'
+      - '.github/workflows/bilingual-release-metadata.yml'
+      - 'tests/release_metadata/Test_BilingualMetadata.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-metadata:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify bilingual release synchronization
+        shell: powershell
+        run: .\tests\release_metadata\Test_BilingualMetadata.ps1

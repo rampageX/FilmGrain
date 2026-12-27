@@ -1,2261 +1,2268 @@
-## v5.7.2 — LUT 与 FGG 胶片联动（2026-12-26）
+# Changelog
 
-- LUT 工坊支持多关键词、任意顺序的模糊搜索；胶片与颗粒联动保持准确型号、核对别名及明确标记的近似对应，避免跨乳剂误匹配。
-- 新增 LUT 推荐颗粒入口，按已扫描的 Grain 根目录显示匹配 MOV；显式选择才启用颗粒，不自动替换当前颗粒或改变强度。
-- 同等支持 FGG Classic、Simulation 灰度与彩色 Color4444 板；兼容省略部分附加命名字段的历史 MOV，排除 Alpha 和未完成文件。
-- 新增 `[?]` 暗黑胶片目录，直接同步 FGG v2.5.1 的 57 个型号、BW/C 和负片/反转片分类、引擎支持；无推荐时仍可查看。
-- 支持识别明确的 Spektrafilm 1-LUT bundle 元数据，推荐功能不改变色彩转换、GPU 路线、编码核心或外部依赖。
-- 用户确认 5EB8073F 实机验收通过，授权修正目录说明文字布局后直接发布；Windows CI 51956191299 双入口及型号映射回归通过。
+English · [简体中文](CHANGELOG.zh-CN.md)
 
-## v5.7.1 — 预览选帧交互与 HDR→SDR 修复（2026-12-26）
+## v5.7.2 — LUT and FGG Film Stock Integration (2026-12-26)
 
-- 统一视频预览选帧交互：单击时间轴直接定位，拖动连续定位，滑条获得焦点后按左右方向键逐帧微调。适用于 LUT 工坊、颗粒预览／工坊、视频增强及独立高级 GPU 预览等；VFR 时按已知名义帧率步进，不宣称精确 PTS 逐帧。
-- 颗粒工坊的颗粒模型与目标视频时间轴独立响应方向键，GPU 预览期间保持滑条焦点、合并连续选帧请求；原图与颗粒图在新帧完整就绪后同时替换，不再主动清屏，避免切帧及调整颗粒强度时闪黑。
-- 修复 HDR→SDR 高级 GPU 预览错误依赖胶片边框的准入条件。不选边框、LUT 或扫描颗粒也可走现有色调映射；首帧与后续选帧使用同一滤镜，保留所选边框组合和色彩能力限制。
-- 编码核心、插帧引擎及外部依赖不变。
-- 用户确认 42ED27C2 最终实机 UI 验收并授权发布；Windows CI 51909347938 双入口回归通过，独立 GPU 预览单帧步进原生测试 CI 51905632032 通过。
+- The LUT Workshop now supports fuzzy search with multiple keywords in any order; film/grain integration retains exact stock identities, verified aliases and explicitly marked approximate mappings to avoid mismatching emulsions.
+- Added a recommended grain entry from the LUT interface. It displays matching MOV files found under the scanned Grain root directory; grain is enabled only by an explicit selection, without automatically replacing the current grain or changing its strength.
+- Equally supports FGG Classic and Simulation grayscale and color Color4444 plates; accepts older MOV files with some optional naming fields omitted, excluding Alpha and unfinished files.
+- Added a dark-themed film stock catalog via `[?]`, directly synchronized with the 57 stocks, BW/C and negative/reversal classifications, and engine support in FGG v2.5.1; the catalog is available even when no recommendation exists.
+- Recognizes explicit Spektrafilm 1-LUT bundle metadata. Recommendations do not change color conversion, GPU routes, the encoding core or external dependencies.
+- User confirmed real-machine acceptance of 5EB8073F and authorized release directly after correcting the catalog-description layout; Windows CI 51956191299 passed both entry points and stock-mapping regression tests.
 
-## v5.7.0 — OccFGv2 独立插帧引擎（2026-12-26）
+## v5.7.1 — Preview Frame Selection and HDR→SDR Fixes (2026-12-26)
 
-- 新增 OccFGv2 · HDR 独立 D3D11 插帧引擎，位于 EchoFG 前面；保留现有 EchoFG 及已保存预设。移植 MPCVR-Plus 3.6 的遮挡判定与合成算法，沿用 FGS 已有运动分析、切镜保护、HDR/SDR 及精确 CFR/VFR 时序。
-- RTX 4080 实机 A/B 中，用户确认《战车》横移片段的观众头手边缘及遮挡表现更佳；非普遍画质或性能保证。支持共享切镜、双向运动与抗颗粒运动分析选项；OccFGv2 自动选择合成分析尺度。
-- 独立运行库直接复用已验收的 Windows CI 二进制及着色器，新增约 1.4 MiB 解压体积。对应源码和 GPL/MIT 许可证随发布提供；能力不足时报错，不静默切换引擎。
-- 修正 SVT-AV1 边框按钮提示为“SVT-AV1 暂时未开放”；不改变边框功能准入。
-- 用户确认 2791FA9F 界面及实机编码通过并授权发布；Windows CI 51878085430 双入口、引擎契约及 UI 回归通过。T600 尚未实机验收。
+- Unified video preview frame selection: click the timeline to seek directly, drag to seek continuously, and use the left/right arrow keys for frame-by-frame adjustment once the slider has focus. Applies to the LUT Workshop, grain preview/Workshop, video enhancement, independent Advanced GPU Preview and other interfaces; VFR steps use the known nominal frame rate and do not claim exact PTS frame stepping.
+- The Grain Workshop grain-model and target-video timelines respond independently to arrow keys, retain slider focus during GPU preview and coalesce successive frame selection requests. Original and grained images are replaced simultaneously once the new frame is fully ready; no deliberate clearing, avoiding black flashes when changing frames or adjusting grain strength.
+- Fixed the incorrect prerequisite requiring a film border for advanced HDR→SDR GPU preview. Existing tone mapping is available without borders, LUTs or scanned grain; the first frame and subsequent frame selections use the same filter while retaining selected border-combination and color-capability restrictions.
+- Encoding core, interpolation engines and external dependencies unchanged.
+- User confirmed final real-machine UI acceptance of 42ED27C2 and authorized release; Windows CI 51909347938 passed both entry points' regression tests, and independent GPU preview native single-frame stepping CI 51905632032 passed.
 
-## v5.6.3 — SVT 检测与配置界面修复（2026-12-23）
+## v5.7.0 — OccFGv2 Independent Interpolation Engine (2026-12-26)
 
-- 修复特殊版 FFmpeg 配置页将旧版 SVT-AV1-HDR 误显示为 Tritium；分别显示实际编码器与自动 Film Grain 检测结果。
-- SVT / x265 输出文件名不再附带 HIGH10；x264 启用 10-bit 时使用 H10 后缀。
-- 调整路径配置窗口的条目与检测信息间距，避免底部说明被遮挡。
+- Added the independent D3D11 OccFGv2 · HDR interpolation engine ahead of EchoFG; retained existing EchoFG and saved presets. Ported occlusion detection and compositing algorithms from MPCVR-Plus 3.6 and retained FGS motion analysis, scene-cut protection, HDR/SDR and precise CFR/VFR timing.
+- In real-machine RTX 4080 A/B testing, the user confirmed better spectator head/hand edges and occlusion handling in a lateral-panning Rammstein clip; not a universal quality or performance guarantee. Supports shared scene-cut, bidirectional motion and grain-resistant motion analysis options; OccFGv2 automatically selects the compositing analysis scale.
+- The independent runtime directly reuses accepted Windows CI binaries and shaders, adding about 1.4 MiB unpacked. Corresponding source and GPL/MIT licenses are provided with the release; insufficient capabilities produce an error without silently switching engines.
+- Corrected the SVT-AV1 border button message to “SVT-AV1 is not yet available”; border feature eligibility unchanged.
+- User confirmed 2791FA9F UI and real-machine encoding acceptance and authorized release; Windows CI 51878085430 passed both entry points, engine contracts and UI regression tests. T600 has not yet undergone real-machine acceptance.
 
-## v5.6.2 — 高级编码设置布局与下拉框优化（2026-12-22）
+## v5.6.3 — SVT Detection and Configuration UI Fixes (2026-12-23)
 
-- AV1 NVENC 与 SVT-AV1-Tritium 高级设置分为独立页面，SVT-AV1 紧跟 AV1；沿用 OpenSVPFlow 的控件尺寸与行距，左侧 14 项参数，右侧实际编码参数，无需滚动。两页分别恢复默认值。
-- AV1 / SVT-AV1 / HEVC / H264 下拉框展开宽度跟随控件；仅独立 SVT-AV1 高级页的编码器微调为 150%，快捷小窗全部同宽。
-- 用户确认 3A4CA737 界面验收并授权发布；Windows CI 51020515808 双入口通过 31 项高级页及 11 项 SVT 快捷小窗原生下拉宽度检查和其它 UI 回归。编码核心、参数、滤镜及外部依赖不变。
+- Fixed the special FFmpeg configuration page incorrectly identifying older SVT-AV1-HDR as Tritium; actual encoder and automatic Film Grain detection results are displayed separately.
+- SVT / x265 output filenames no longer include HIGH10; x264 uses the H10 suffix when 10-bit is enabled.
+- Adjusted spacing between path configuration entries and detection information so the bottom explanations are not obscured.
 
-## v5.6.1 — 运行监控数据源修复（2026-12-22）
+## v5.6.2 — Advanced Encoding Settings Layout and Dropdown Improvements (2026-12-22)
 
-- 统一运行监控数据源：仅最终编码进程更新码率、输出大小与曲线，排除 FFV1 中间渲染、多遍分析、原始视频管道、后续颗粒注入及重新封装，修复部分数字颗粒、FGSIM 和插帧组合的异常码率。
-- FFmpeg 统计按同一完整进度块计算；时钟回退和计数重置独立重新采样，无反馈显示“—”，不限制真实高码率。保留 SVT 纯视频包、RIFE Direct、NVEncC 视频增强估算和原有阶段进度。
-- 用户确认 B0EB3D8B 实机运行监控修复并授权发布；Windows CI 50983155549 双入口各 17 项监控回归、RIFE/SVT、视频增强及 UI 验证通过。编码参数、滤镜、GPU 路线及外部依赖不变。
+- Split AV1 NVENC and SVT-AV1-Tritium advanced settings into separate pages, with SVT-AV1 immediately after AV1; reused OpenSVPFlow control dimensions and row spacing, with 14 parameters on the left and actual encoding parameters on the right, without scrolling. Each page restores its own defaults.
+- AV1 / SVT-AV1 / HEVC / H264 expanded dropdown widths follow their controls; only Encoder Tuning on the dedicated SVT-AV1 advanced page uses 150%. All quick popups use matching widths.
+- User confirmed 3A4CA737 UI acceptance and authorized release; Windows CI 51020515808 passed 31 advanced-page and 11 SVT quick-popup native dropdown width checks for both entry points, plus other UI regressions. Encoding core, parameters, filters and external dependencies unchanged.
 
-## v5.6.0 — 视频增强模块（2026-12-22）
+## v5.6.1 — Runtime Monitoring Data Source Fix (2026-12-22)
 
-- 原独立 SDR→TrueHDR 扩展为视频增强模块，支持 SDR 保持或转 HDR10、HEVC/AV1 10-bit、MKV/MP4、CQ/VBR 与高级编码选项；主编码链、旧 TrueHDR CLI 和 HDR→SDR 路线不变。
-- RTX VSR 默认 Auto：原分辨率采用 Streaming Ultra (23)，放大采用 VSR (4)；可选其他 VSR 模式、Deblock、CAS、无新增颗粒的 libplacebo Deband。AI 2× 可与空间滤镜及 TrueHDR 组合；隔行 SDR 自动 CUDA YADIF Bob 2×，不叠加 AI 插帧。
-- 同帧预览支持滑动比较、并排、同步缩放与 1:1、10 秒试压；复用已解码原帧，保留 NVEncC 原生 16-bit 4:4:4 增强预览，修复 Y4M 范围参数和绿色显示问题。
-- 运行监控接入最终 NVEncC 编码器的进度、速度、ETA、位置和视频码率估算曲线，排除 AI 插帧 NUT 原始数据统计；修正按钮高度及高级编码布局。
-- RTX 4080 / NVEncC 9.44 实机验收：AI 2× + VSR4 + TrueHDR + HEVC、AV1 4K60 路线输出验证通过；720p SDR VFR → AV1 4K60 实测 103.72 fps（仅该素材及设置）。用户确认 D6EB6D3B 并授权发布；Windows CI 50960828036 双入口、预览参数、组合及监控回归通过。
+- Unified runtime monitoring data sources: only final encoding processes update bitrate, output size and graphs, excluding intermediate FFV1 rendering, multipass analysis, raw video pipes, subsequent grain injection and remuxing; fixes anomalous bitrates in some Digital Grain, FGSIM and interpolation combinations.
+- FFmpeg statistics are calculated from the same complete progress block; clock rollback and counter resets are resampled independently, missing feedback displays “—”, and genuinely high bitrates remain unrestricted. Retained SVT video-only packets, RIFE Direct, NVEncC video enhancement estimates and existing stage progress.
+- User confirmed the B0EB3D8B real-machine monitoring fix and authorized release; Windows CI 50983155549 passed 17 monitoring regressions per entry point, RIFE/SVT, video enhancement and UI checks. Encoding parameters, filters, GPU routes and external dependencies unchanged.
 
-## v5.5.7 — SVT-AV1-Tritium 与 RIFE 运行监控（2026-12-20）
+## v5.6.0 — Video Enhancement Module (2026-12-22)
 
-- CPU AV1 迁移至 SVT-AV1-Tritium（特殊版 FFmpeg Master，Tritium df7cd89）；兼容旧 SVT-AV1-HDR 的受支持参数，保留原有 HDR 与 Film Grain 工作流、FGS 默认值，Stable FFmpeg 仍为官方构建。
-- 新增 FGS Grain Hunter 调校方案、编码器微调以及 Daala、自动 Film Grain 分析、FGS Seed/Multiplier、场景检测、Min Keyint、Auto Tiling、Low Memory 等高级选项；HandBrake 调校联动 VQ，修正参数预览暗色边框及布局。不开放未编入的 GPL mc-denoise。
-- 修复 SVT CRF 小数被 FFmpeg 整数选项截断的问题，支持 0.25 步进并核验实际生效值；SVT 实时码率以纯视频包计量。
-- RIFE 独立显示预热与实际视频处理耗时；Direct 实时码率读取视频专用 TS/IVF 临时流的已完成编码时钟及字节数（含视频流轻量封装开销、不含音轨），最终音频封装不覆盖统计；Filtered 保留原统计路径。RIFE Worker、EchoFG 及其他已验收 GPU 路线不变。
-- 用户确认 0BAAEBD0 验收版本并授权正式发布；Windows CI 50590839365 双入口编译、SVT 参数、CRF、监控计时与码率、UI 启动回归全部通过。
+- Expanded standalone SDR→TrueHDR into a video enhancement module supporting SDR preservation or conversion to HDR10, HEVC/AV1 10-bit, MKV/MP4, CQ/VBR and advanced encoding options; main encoding chain, old TrueHDR CLI and HDR→SDR routes unchanged.
+- RTX VSR defaults to Auto: Streaming Ultra (23) at native resolution and VSR (4) for upscaling; other VSR modes, Deblock, CAS and libplacebo Deband without added grain are selectable. AI 2× can be combined with spatial filters and TrueHDR; interlaced SDR automatically uses CUDA YADIF Bob 2× without additional AI interpolation.
+- Same-frame preview supports slider comparison, side-by-side, synchronized zoom and 1:1, and 10-second trial encoding; reuses decoded originals, retains NVEncC native 16-bit 4:4:4 enhancement preview and fixes Y4M range parameters and green display.
+- Runtime monitoring uses progress, speed, ETA, position and estimated video bitrate graphs from the final NVEncC encoder, excluding raw AI interpolation NUT statistics; corrected button heights and advanced encoding layout.
+- RTX 4080 / NVEncC 9.44 real-machine acceptance: output verification passed for AI 2× + VSR4 + TrueHDR + HEVC and AV1 4K60 routes; 720p SDR VFR → AV1 4K60 measured 103.72 fps (only the tested material and settings). User confirmed D6EB6D3B and authorized release; Windows CI 50960828036 passed both entry points, preview parameters, combinations and monitoring regressions.
 
-## v5.5.6 — LUT 图库原图对比与增量预览（2026-12-20）
+## v5.5.7 — SVT-AV1-Tritium and RIFE Runtime Monitoring (2026-12-20)
 
-- LUT 图库每页第一格固定显示未经 LUT 处理的参考原图，其余最多 23 个 LUT；全部 LUT、最近使用、我的最爱一致。原图支持查看大图，不参与收藏、最近使用或 LUT 数量统计。
-- 更新预览图时依据源 LUT、当前参考图与预览 JPG 的修改时间补建缺失或刷新过期预览，保留未变化的有效缩略图；同名替换且更新时间较新的 LUT 无需清空图库缓存。
-- 用户验收 F8DC386A 并确认发布；Windows CI 50578548509 双入口编译、图库分页与兼容性、增量预览更新及启动检查全部通过。编码核心、外部依赖不变。
+- CPU AV1 migrated to SVT-AV1-Tritium (special FFmpeg Master, Tritium df7cd89); supports the old SVT-AV1-HDR's supported parameters, retains existing HDR and Film Grain workflows and FGS defaults; Stable FFmpeg remains the official build.
+- Added FGS Grain Hunter tuning, Encoder Tuning and advanced options including Daala, automatic Film Grain analysis, FGS Seed/Multiplier, scene detection, Min Keyint, Auto Tiling and Low Memory; HandBrake tuning links to VQ; corrected dark borders and layout in parameter preview. GPL mc-denoise, which is not compiled in, is not exposed.
+- Fixed truncation of fractional SVT CRF by the FFmpeg integer option, supports 0.25 steps and verifies the actual applied value; live SVT bitrate is measured using video-only packets.
+- RIFE shows warm-up and actual video processing time separately; Direct live bitrate uses the completed encoding clock and bytes of the video-only temporary TS/IVF stream (including lightweight video encapsulation overhead but excluding audio); final audio muxing does not overwrite statistics. Filtered retains its original statistics route. RIFE Worker, EchoFG and other accepted GPU routes unchanged.
+- User confirmed the 0BAAEBD0 accepted build and authorized formal release; Windows CI 50590839365 passed both entry point builds, SVT parameters, CRF, monitoring timing and bitrate, and UI startup regressions.
 
-## v5.5.5 — 字幕烧录与 GPU 边框（2026-12-19）
+## v5.5.6 — LUT Gallery Original Comparison and Incremental Previews (2026-12-20)
 
-- SDR BT.709 TV 逐行素材：HEVC / H.264 NVENC 扩展 Classic Overlay 与 Expand Canvas 的字幕烧录 GPU 边框路径，兼容受支持的 Grain Plate 或关闭颗粒、Resize/Crop、色彩纠正及 CPU LUT 组合。
-- 在边框前完成裁剪与 libass 字幕烧录，颗粒路线只在该边界下载并重新上传画面；复用 S4 Vulkan/libplacebo → CUDA 合成，HEVC 保持 P010，H.264 在 GPU 转 NV12。日志标明 CPU 字幕与 GPU 边框；原有 HDR、插帧及已验收组合保持保护条件。
-- 用户通过 84934154 实机测试并确认发布；Windows CI 50504289937 双入口编译、原有 S4 边框回归及新字幕图顺序检查通过。依赖不变。
+- The first cell on each LUT Gallery page always displays the untreated reference original, followed by up to 23 LUTs; All LUTs, Recent and Favorites behave consistently. The original can be viewed enlarged and is excluded from favorites, recent history and LUT counts.
+- When updating preview images, missing or outdated previews are built/refreshed according to source LUT, current reference image and preview JPG modification times, retaining unchanged valid thumbnails. A same-name replacement LUT with a newer modification time no longer requires clearing the gallery cache.
+- User accepted F8DC386A and confirmed release; Windows CI 50578548509 passed both entry point builds, gallery paging and compatibility, incremental preview updates and startup checks. Encoding core and external dependencies unchanged.
 
-## v5.5.4 — 主界面双标签页（2026-12-19）
+## v5.5.5 — Subtitle Burning and GPU Borders (2026-12-19)
 
-- Classic / Compact 主界面分为编码设置、运行监控两个标签页；共享输入文件列表、视频信息和编码操作，降低主窗口高度，扩大边框预览。
-- 运行监控动态列出当前 GPU 的全部 Windows 物理引擎，保留 CPU、GPU、内存、显存及实时码率统计；任务日志横跨两列，支持滚轮及键盘浏览。
-- 首项任务实际进入运行状态才自动切换，预检拒绝或取消不切换；编码期间可自由切换。修复日志绘制空引用、残留列线及 Compact 隐藏滚动条后的滚轮响应，保留暗色与原生快速绘制。
-- 用户确认最终 D510B9 测试，Classic / Compact Windows CI 50346789157 全绿；编码核心及外部依赖不变。
+- For progressive SDR BT.709 TV-range material, HEVC / H.264 NVENC extend the subtitle-burning GPU-border route to Classic Overlay and Expand Canvas, compatible with supported Grain Plate or disabled grain, Resize/Crop, color correction and CPU LUT combinations.
+- Crop and libass subtitle burning are completed before borders, with the grain route downloading and re-uploading images only at this boundary; reused S4 Vulkan/libplacebo → CUDA compositing, retaining P010 for HEVC and converting to NV12 on GPU for H.264. Logs identify CPU subtitles and GPU borders; original HDR, interpolation and accepted combination safeguards remain.
+- User passed the 84934154 real-machine test and confirmed release; Windows CI 50504289937 passed both entry point builds, existing S4 border regression and new subtitle graph ordering checks. Dependencies unchanged.
 
-## v5.5.3 — GPU Zero-Copy II（2026-12-18）
+## v5.5.4 — Two Main UI Tabs (2026-12-19)
 
-- GPU Zero-Copy II：普通同位深 NVDEC → NVENC 硬解硬编直通；兼容 HDR→SDR 图使用 Vulkan/CUDA 互操作，并融合等位深 Vulkan 滤镜之间的主机往返。GPU 路径按实际源、滤镜和硬编能力探测，保留原信号、编码设置及已验收独立路线。
-- 切换 Special FFmpeg 时保留原 MKV 1 ms 时基；未证明像素等价的 8-bit 位深转换及不满足准入的图保留原硬件编码路线，不自动转软编。
-- RTX 4080 实机 A/B：第一轮 9/9、第二轮 6/6 编码成功；第二轮 5 组启用优化、1 组保持原路线，帧数、PTS、色彩及音轨信息一致，每组前 12 帧编码前像素哈希一致。4K HDR→SDR＋Resize、AV1、HEVC 的第二轮编码阶段吞吐分别约 +142%、+25%、+16%；短样本准入开销及 HLG 波动不计入收益承诺。
-- Classic/Compact Windows CI 50289104889 全绿；沿用已验收的 RIFE/EchoFG 与现有依赖，不增加用户配置项。
+- Classic / Compact main UI now has Encoding Settings and Runtime Monitoring tabs sharing the input file list, video information and encoding actions, reducing main window height and enlarging border preview.
+- Runtime Monitoring dynamically lists all Windows physical engines of the current GPU, retaining CPU, GPU, RAM, VRAM and live bitrate statistics; the task log spans two columns and supports wheel and keyboard navigation.
+- Automatically switches tabs only when the first task actually starts, not if preflight rejects or is canceled; users can freely switch while encoding. Fixed null references in log painting, lingering column lines and wheel response after Compact hides its scrollbar, retaining dark theme and native fast painting.
+- User confirmed final D510B9 test; Classic / Compact Windows CI 50346789157 all green. Encoding core and external dependencies unchanged.
 
-## v5.5.2 — 媒体兼容性（2026-12-17）
+## v5.5.3 — GPU Zero-Copy II (2026-12-18)
 
-- 支持受验证的普通 SDR 单输入 MP4 编码图中原样复制单个 PNG/MJPEG 内嵌封面：X264、H.264/HEVC NVENC 非隔行直接图及 AV1 NVENC 已支持的直接封装图。主视频编码参数、音轨、章节及原有时间轴策略不变。
-- 直接 FFmpeg 阶段识别指定 H.264/HEVC NAL 损伤诊断；成功退出仍明确显示完成警告、保留成品，非零退出及原有失败清理/保留策略不变。不进行 NAL 码流修复。
-- RTX 4080 封面 A/B 44 次编码通过，16/16 封面包哈希原样保留，22/22 主视频压缩包哈希及时间戳一致；六个 NAL 实机警告用例通过。Classic/Compact Windows CI 50035178331 全绿。
-- PTS/DTS 单调保护、NVDEC 缓冲、AV1 IVF 时钟、其他特殊数据轨及无损 remux 暂不修改，详见专项 TODO。
+- GPU Zero-Copy II: direct same-bit-depth NVDEC → NVENC hardware decode/encode in ordinary routes; compatible HDR→SDR graphs use Vulkan/CUDA interoperability and fuse host round-trips between same-bit-depth Vulkan filters. GPU paths are probed according to actual source, filters and hardware encoder capabilities, retaining original signals, encoding settings and accepted independent routes.
+- Switching Special FFmpeg retains the original 1 ms MKV time base; 8-bit bit-depth conversions without proven pixel equivalence and ineligible graphs retain the original hardware encoding route, without automatic software fallback.
+- RTX 4080 real-machine A/B: first round 9/9 and second round 6/6 successful encodes; second round enabled optimization for five groups and retained the original route for one. Frame count, PTS, color and audio information matched, with identical pre-encode pixel hashes for the first 12 frames of every group. Second-round encoding-stage throughput for 4K HDR→SDR + Resize, AV1 and HEVC was approximately +142%, +25% and +16%, respectively; short-sample eligibility overhead and HLG fluctuation are not promised gains.
+- Classic/Compact Windows CI 50289104889 all green; retains accepted RIFE/EchoFG and existing dependencies, without new user configuration options.
 
-## v5.5.1 — AV1 NVENC 高级编码参数（2026-12-16）
+## v5.5.2 — Media Compatibility (2026-12-17)
 
-- AV1 NVENC 开放 B-frames、B-reference、Lookahead、Spatial AQ 与 Temporal AQ；默认编码行为保持不变。快捷与完整高级设置共用现有主题控件；UHQ 保留自动帧结构、Lookahead 和 TAQ，FAST / STD 的手动设置独立保存。FFmpeg / RIFE 共用编码参数。
+- Supports unchanged copying of one embedded PNG/MJPEG cover in verified ordinary SDR single-input MP4 encoding graphs: X264, non-interlaced direct H.264/HEVC NVENC graphs and supported direct AV1 NVENC muxing graphs. Main video parameters, audio tracks, chapters and original timeline strategy unchanged.
+- Direct FFmpeg stages recognize specified H.264/HEVC NAL damage diagnostics; successful exit still explicitly displays a completion warning and retains the result, while nonzero exit and existing failure cleanup/retention strategies remain unchanged. No NAL bitstream repair is performed.
+- RTX 4080 cover A/B passed 44 encodes, preserved all 16/16 cover packet hashes, and matched 22/22 main video compressed packet hashes and timestamps; six real-machine NAL warning cases passed. Classic/Compact Windows CI 50035178331 all green.
+- PTS/DTS monotonicity protection, NVDEC buffers, AV1 IVF clock, other special data tracks and lossless remux remain unchanged for now; see dedicated TODO.
 
-## v5.5.0 — RIFE / EchoFG VFR 插帧（2026-12-14）
+## v5.5.1 — AV1 NVENC Advanced Encoding Parameters (2026-12-16)
 
-- RIFE AI · HDR 与 EchoFG · HDR 正式支持基于实际显示 PTS 的 VFR 插帧，按目标有理数帧率输出 CFR。RIFE 对完整压缩包时钟证明为 CFR 的素材沿用原快速路线；非 CFR 按真实显示间隔计算，不按平均帧率重排时间轴。
-- 保留原视频、音轨相对时间轴及实际末帧时长；增加最终帧数和压缩视频 CFR 格点校验。RIFE Direct 保留 GPU 驻留，修复 AVC/HEVC 解码图片身份绑定；EchoFG HDR→SDR 复用定时色调映射管道，不生成中间 HDR 工作文件。
-- 编码预览、队列取消与重试、Classic/Compact 共用核心；按实际设备能力准入 AV1，不自动转软编。插帧引擎及运行库复用已实机验收的固定哈希。
-- RTX 4080 16/16、T600 8/8（含 HDR 定向复测），双 UI 通过。原始 Fractal 60 FPS VFR 录屏两引擎均输出 4161 帧 / 69.35 s；本轮不评价速度，不宣称所有格式、模型及长片组合已经验证。
-- 旧版 RIFE 运行环境需通过高级设置的校验/修复更新 Worker；上游模型与 TensorRT 版本保持不变。Stable FFmpeg 仍为官方构建，特殊图使用既有 Master/Nightly。
+- AV1 NVENC exposes B-frames, B-reference, Lookahead, Spatial AQ and Temporal AQ; default encoding behavior unchanged. Quick and full advanced settings share existing themed controls; UHQ retains automatic frame structure, Lookahead and TAQ, with separate persistent FAST / STD manual settings. FFmpeg / RIFE share encoding parameters.
 
-## v5.4.0 — RIFE 多模型与 T600 兼容（2026-12-14）
+## v5.5.0 — RIFE / EchoFG VFR Interpolation (2026-12-14)
 
-- RIFE AI · HDR 支持 9 个 FP16 模型（默认 4.6），自动识别 SM75/SM89 并按需安装锁定的 TensorRT 10.14.1.48。T600 代表性 H.264/HEVC SDR、HDR、4K Lite 及 LUT Filtered 路线已完成实机测试；AV1 硬解/硬编仍按设备能力拒绝，不静默降级。
-- 修复 RIFE / EchoFG 标称帧率与平均帧率不一致时的有理数时钟选择及倍率解析；保留原有 PTS 和硬件准入保护。任意 VFR 支持作为独立待办。
-- 修复 RIFE Filtered GPU Bridge 进程映像路径别名导致的误拒绝；改为 Windows 文件身份校验，不放宽安全检查。
-- 恢复从启动到退出的完整会话日志，独立任务日志继续保留；修复 Compact 日志列表在热身/刷新期间拖动窗口露出白色滚动条的故障。
-- Classic / Compact Windows CI 与代表性实机验收通过；未宣称全部模型组合或长片稳定性已验证。
+- RIFE AI · HDR and EchoFG · HDR now officially support VFR interpolation based on actual display PTS, producing CFR at a target rational frame rate. RIFE retains the original fast route for material proven CFR by the complete compressed-packet clock; non-CFR calculations use real display intervals rather than rearranging the timeline by average frame rate.
+- Preserves original video/audio relative timelines and actual final-frame duration; adds final frame-count and compressed-video CFR grid checks. RIFE Direct remains GPU-resident and fixes AVC/HEVC decoded-picture identity binding; EchoFG HDR→SDR reuses the timed tone mapping pipeline without generating intermediate HDR working files.
+- Encoding preview, queue cancellation and retries, and Classic/Compact share the core; AV1 admission follows actual device capability without automatic software fallback. Interpolation engines/runtimes reuse fixed hashes accepted on real hardware.
+- RTX 4080 16/16 and T600 8/8 (including targeted HDR retests), both UIs passed. Both engines output 4161 frames / 69.35 s from the original Fractal 60 FPS VFR recording; this round does not evaluate speed or claim verification of all formats, models or long-video combinations.
+- Older RIFE environments require a Worker update via check/repair in Advanced Settings; upstream models and TensorRT versions unchanged. Stable FFmpeg remains the official build; special graphs use existing Master/Nightly.
 
-## v5.3.5 — RIFE 运行环境安装与 AV1 截取修复（2026-12-13）
+## v5.4.0 — RIFE Multiple Models and T600 Compatibility (2026-12-14)
 
-- RIFE AI 高级设置新增在线下载安装、离线安装、完整性校验及修复；缺失运行环境时可直接选择「现在安装」打开该界面。沿用已验收的 SM89 Worker 与锁定版本，仅下载必要的 TensorRT 文件，不捆绑运行库。
-- 修复部分 AV1 素材无损截取时封装器移除 Temporal Delimiter 等非画面 OBU 导致关键帧匹配失败的问题；保留关键帧 PTS、编码数据完整性及 DTS 时间轴保护。
-- Classic / Compact 双入口编译、Windows CI 与用户实机安装、弹窗及截取验收通过。T600/SM75 及 DirectML 仍未启用。
+- RIFE AI · HDR supports nine FP16 models (default 4.6), automatically detects SM75/SM89 and installs pinned TensorRT 10.14.1.48 as needed. Representative T600 H.264/HEVC SDR, HDR, 4K Lite and LUT Filtered routes tested on real hardware; AV1 hardware decoding/encoding is still rejected according to device capability, without silent downgrade.
+- Fixed rational clock selection and multiplier parsing when nominal and average frame rates differ in RIFE / EchoFG; retains existing PTS and hardware admission safeguards. Arbitrary VFR support remains a separate TODO.
+- Fixed false rejections caused by RIFE Filtered GPU Bridge process image path aliases; switched to Windows file identity verification without relaxing security checks.
+- Restored full session logs from startup to exit, retaining separate task logs; fixed white scrollbars appearing when dragging the Compact window during log warm-up/refresh.
+- Classic / Compact Windows CI and representative real-machine acceptance passed; no claim that all model combinations or long-video stability have been verified.
 
-## v5.3.4 — 颗粒工坊拖放（2026-12-13）
+## v5.3.5 — RIFE Runtime Installation and AV1 Cut Fix (2026-12-13)
 
-- 颗粒工坊：分析素材和独立预览素材支持从资源管理器拖放单个视频文件，保留原有浏览入口、未保存颗粒表保护及忙碌状态限制。
-- Classic / Compact 共用交互逻辑；Windows 双入口编译与工坊 UI 回归通过，用户实机拖放验收通过。颗粒提取、GPU 预览、编码核心及依赖不变。
+- RIFE AI advanced settings add online download/install, offline install, integrity checks and repair; when the runtime is missing, selecting “Install Now” directly opens this UI. Retains accepted SM89 Worker and pinned version; downloads only necessary TensorRT files without bundling the runtime.
+- Fixed lossless cutting of some AV1 material where the muxer removed non-picture OBUs such as Temporal Delimiter, causing keyframe-match failure; retains keyframe PTS, encoded data integrity and DTS timeline protection.
+- Classic / Compact dual entry point builds, Windows CI and user real-machine installation, popup and cutting acceptance passed. T600/SM75 and DirectML remain disabled.
 
-## v5.3.3 — RIFE 与颗粒表交互修复（2026-12-13）
+## v5.3.4 — Grain Workshop Drag and Drop (2026-12-13)
 
-- RIFE：修复高级设置快捷入口异常，调整插帧菜单顺序，保留原预设存储编号；显示 Warm Up、Direct FPS、Speed 和 ETA。
-- 修复 RIFE 后台准备期间暗色文件列表和日志区域白屏，保持原生绘制启用，同时锁定队列编辑。
-- 特殊 FFmpeg 配置刷新使用与生产准入一致的 rife_gpu、fgs_hdr_static 滤镜帮助检测，并保留 SVT-AV1-HDR 与 Host Copy 检测；overlay_vulkan 时间戳修复不以滤镜存在性代替实测。
-- Grain Table：Workshop 优先，其余按名称排序；提示 Full／Loop／Model 的实际覆盖时长和风险，限制高级预览随机选点及结束范围。
-- 修复 RIFE 零秒预览遇到首视频关键帧 PTS 晚于容器起点的情况，保留 DTS/PTS、无损裁剪及压缩包哈希保护。
-- V9H2 与之前 N6T3 用户验收通过；RIFE Worker 保持不变。
+- Grain Workshop: analysis and independent preview material support dragging and dropping a single video file from Explorer, retaining the existing browse entry, unsaved grain-table protection and busy-state restriction.
+- Classic / Compact share interaction logic; Windows dual entry point builds and Workshop UI regression passed, as did user real-machine drag-and-drop acceptance. Grain extraction, GPU preview, encoding core and dependencies unchanged.
 
-## v5.3.2 — 阶段审核稳定性修复（2026-12-13）
+## v5.3.3 — RIFE and Grain Table Interaction Fixes (2026-12-13)
 
-- 修复 AV1／CPU 输出暂存、无覆盖提交及失败／取消时的成品保护。
-- 分离片段预览和全片状态，仅在实际消费颗粒工坊临时表并成功提交后释放绑定。
-- 修复 H.264 NVENC 自动 VBR 档位、插帧倍率筛选和同卷磁盘空间峰值估算。
-- Classic／Compact：修复队列历史、末项耗时、CPU 警示及重置提示；RIFE 耗时准备移至后台并复用同队列的依赖校验。
-- 修复边框和 EchoFG 手动打包工作流缺失锁定依赖的情况。不改变 RIFE Worker 或已验收硬件范围。
-- A7K9 测试版获用户验收；正式包由 Windows runner 重建。
+- RIFE: fixed advanced settings shortcut errors; reordered the interpolation menu while retaining original preset storage IDs; displays Warm Up, Direct FPS, Speed and ETA.
+- Fixed white flashes in dark file lists and the log area during RIFE background preparation; native painting remains enabled while queue editing is locked.
+- Special FFmpeg configuration refresh uses the same rife_gpu and fgs_hdr_static filter help detection as production admission, and retains SVT-AV1-HDR and Host Copy detection; filter presence is not used as a substitute for actual overlay_vulkan timestamp-fix testing.
+- Grain Table: Workshop first, others sorted by name; shows actual coverage and risks of Full / Loop / Model and restricts Advanced Preview random selection/end ranges.
+- Fixed RIFE zero-second preview when initial video keyframe PTS is later than the container start, preserving DTS/PTS, lossless crop and compressed packet hash protection.
+- V9H2 and preceding N6T3 passed user acceptance; RIFE Worker unchanged.
 
-## v5.3.1 — TrueHDR 静态元数据完善（2026-12-12）
+## v5.3.2 — Interim Audit Stability Fixes (2026-12-13)
 
-- SDR → TrueHDR：HEVC／AV1 输出补充 MaxCLL 1000、MaxFALL 300 默认静态元数据（非实测值），不改变色彩转换、峰值设置或 HDR 保留路线。
+- Fixed AV1 / CPU output staging, no-overwrite commits and finished-product protection on failure/cancellation.
+- Separated clip preview and full-video state; releases grain Workshop temporary-table binding only after actual consumption and successful commit.
+- Fixed H.264 NVENC automatic VBR tiers, interpolation multiplier filtering and same-volume disk space peak estimation.
+- Classic / Compact: fixed queue history, final item elapsed time, CPU warning and reset notification; moved lengthy RIFE preparation to the background and reuses dependency validation for the same queue.
+- Fixed missing pinned dependencies in manual border and EchoFG packaging workflows. RIFE Worker and accepted hardware scope unchanged.
+- User accepted A7K9 test build; formal package rebuilt by Windows runner.
 
-- HEVC 实机 MediaInfo 验证通过；HEVC／AV1 参数契约、旧 FRUC／NVEncC AI／Bilateral 回归及 Windows 专项 CI 通过。RIFE Worker 不变。
+## v5.3.1 — TrueHDR Static Metadata Improvements (2026-12-12)
 
-## v5.3.0 — RIFE GPU 插帧（2026-12-12）
+- SDR → TrueHDR: adds default MaxCLL 1000 and MaxFALL 300 static metadata to HEVC / AV1 output (not measured values), without changing color conversion, peak settings or HDR preservation routes.
 
-- 新增 RIFE 4.6 TensorRT GPU 插帧，Direct / Filtered 路线接入 HEVC、H.264、AV1 NVENC 编码参数、预览及队列。
-- 支持已验收的 SDR、PQ/HLG 保留、HDR→SDR 和兼容滤镜组合；AV1 颗粒工坊采用参考槽感知元数据写入，强度一次应用，无额外像素编码。
-- 修复 Classic / Compact 的 RIFE HDR AUTO 显示与实际路线不一致的问题。
-- RTX 4080 / SM89 实机 28 PASS / 1 N/A / 0 FAIL，双界面 HDR AUTO 通过。T600/SM75 及其他 GPU 架构延后。
-- 可选 _RifeSetup 复用已验收 Worker，不捆绑原始上游 portable、TensorRT 或特殊 FFmpeg；Stable FFmpeg 保持官方构建。
+- HEVC real-machine MediaInfo verification passed; HEVC / AV1 parameter contracts, old FRUC / NVEncC AI / Bilateral regressions and dedicated Windows CI passed. RIFE Worker unchanged.
 
-## v5.2.22 — 弹窗主题一致性修复（2026-12-11）
+## v5.3.0 — RIFE GPU Interpolation (2026-12-12)
 
-- 修复 Classic / Compact 公共确认框、提示框、警告框及错误框的配色，使其跟随当前 FGS 主题，包括嵌套窗口和标题栏。
-- 保留暗色首次绘制及防白闪机制，修复设置窗口和标签页的浅色恢复。
-- Windows 双入口 UI 回归及用户实机验收通过。
+- Added RIFE 4.6 TensorRT GPU interpolation, with Direct / Filtered routes integrated into HEVC, H.264 and AV1 NVENC encoding parameters, preview and queue.
+- Supports accepted SDR, PQ/HLG preservation, HDR→SDR and compatible filter combinations; AV1 Grain Workshop uses reference-slot-aware metadata writing, applying strength once without additional pixel encoding.
+- Fixed the inconsistency between Classic / Compact RIFE HDR AUTO display and the actual route.
+- RTX 4080 / SM89 real-machine 28 PASS / 1 N/A / 0 FAIL, with HDR AUTO passing on both UIs. T600/SM75 and other GPU architectures deferred.
+- Optional _RifeSetup reuses accepted Worker, without bundling the original upstream portable distribution, TensorRT or special FFmpeg; Stable FFmpeg remains the official build.
 
-## v5.2.21 — Compact 日志滚动条修复（2026-12-11）
+## v5.2.22 — Popup Theme Consistency Fix (2026-12-11)
 
-- 修复 Compact 主界面任务日志在拖动、放大或缩小窗口时重新出现白色滚动条的问题，保留原有日志滚动及自动定位。
-- Windows 双入口 UI 回归、连续 12 次移动及缩放测试和用户实机验收通过。
+- Fixed colors of common confirmation, information, warning and error dialogs in Classic / Compact to follow the current FGS theme, including nested windows and title bars.
+- Retained dark first paint and white-flash prevention; fixed restoration of light theme in settings windows and tabs.
+- Windows UI regressions for both entry points and user real-machine acceptance passed.
 
-## v5.2.20 — 恢复原有 OpenSVPFlow 运行机制（2026-12-10）
+## v5.2.21 — Compact Log Scrollbar Fix (2026-12-11)
 
-- 撤回 v5.2.18 引入的 OpenSVPFlow 完整便携化，恢复 v5.2.17 的 Python/VapourSynth 虚拟环境初始化、维护及运行机制，以及原有 Windows 发行构建流程。
-- 保留 v5.2.19 已验收的 LUT 工坊和边框工坊布局。既有发行版及对应第三方源码附件保持不变。
+- Fixed white scrollbar reappearance in the Compact main task log when moving, enlarging or shrinking the window, retaining original scrolling and automatic positioning.
+- Windows UI regressions for both entry points, 12 consecutive move/resize tests and user real-machine acceptance passed.
 
-## v5.2.19 — LUT 与边框工坊布局优化（2026-12-10）
+## v5.2.20 — Restore Original OpenSVPFlow Runtime Mechanism (2026-12-10)
 
-- LUT 工坊色彩纠正页改用四等宽列，统一按钮高度与对齐；导出 LUT、重置、导入 .cube、全部重置及原图对比入口重新排列，保留其他页面原有操作。
-- 边框工坊统一模式、时间跳转及素材管理控件尺寸，增大字体，修复外扩式画面构图 X/Y 输入框禁用态白底。
-- Classic / Compact 共用修改；Windows 双 UI 专项 CI 与用户实机验收通过。编码、调色、边框及 OpenSVPFlow 处理逻辑不变。
-- Stable 继续采用独立第三方对应源码附件，不在运行包内重复存放大体积 OpenSVPFlow 源码。
+- Reverted full OpenSVPFlow portability introduced in v5.2.18, restoring v5.2.17 Python/VapourSynth virtual environment initialization, maintenance and execution, and original Windows release build process.
+- Retains accepted v5.2.19 LUT and Border Workshop layouts. Existing releases and corresponding third-party source attachments remain unchanged.
 
-## v5.2.18 — OpenSVPFlow 完整便携化（2026-12-10）
+## v5.2.19 — LUT and Border Workshop Layout Improvements (2026-12-10)
 
-- OpenSVPFlow · HDR 运行环境完整便携化：内置独立 Python、VapourSynth R82、BestSource R21 与应用本地 CRT，无需初始化、安装 Python 或联网重建环境。
-- 更新与回滚只维护便携插件；重建、迁移、更新后的离线校验路径同步调整。
-- Classic / Compact 共用运行环境。T600 SDR/PQ/HLG、CPU10/GPU16、特殊字符目录迁移验收通过；固定源码重建、对应源码与许可证归档、完整离线封包 Windows CI 通过。
+- LUT Workshop Color Correction page uses four equal-width columns and unified button heights/alignment; rearranged Export LUT, Reset, Import .cube, Reset All and Original Comparison entries, retaining original operations on other pages.
+- Border Workshop unifies mode, time seeking and asset management control sizes, enlarges fonts and fixes white background of disabled X/Y composition inputs in Expand Canvas.
+- Classic / Compact share the changes; special Windows dual-UI CI and user real-machine acceptance passed. Encoding, grading, borders and OpenSVPFlow processing unchanged.
+- Stable continues to use separate corresponding third-party source attachments without duplicating large OpenSVPFlow source inside the runtime package.
 
-## v5.2.17 — 窗口联动与颗粒提取保护（2026-12-10）
+## v5.2.18 — Fully Portable OpenSVPFlow (2026-12-10)
 
-- 修复颗粒工坊、LUT 图库、色彩纠正等模态子窗口最小化与主窗口不同步的问题；恢复时保留原窗口状态和模态关系。
-- 颗粒工坊新增未保存提取结果保护：关闭工坊、重新提取、更换分析素材、导入其他表或应用到当前任务前，提示保存完整原表、不保存或取消（默认）。保存失败或取消不丢失原表；仅导出衍生表不视为保存完整原表。
-- 整理预置 Grain Table，更新首页截图，保留用户提交的资源目录及文件命名。
-- Classic / Compact 共享修复。两项功能通过 Windows 双 UI 专项 CI 和用户实机验收；颗粒分析器及编码算法不变。
+- Fully portable OpenSVPFlow · HDR runtime: independent bundled Python, VapourSynth R82, BestSource R21 and application-local CRT; no initialization, Python installation or online environment reconstruction required.
+- Updates and rollbacks maintain only portable plugins; offline verification paths after rebuilding, migration and updates adjusted together.
+- Classic / Compact share the runtime. T600 SDR/PQ/HLG, CPU10/GPU16 and special-character directory migration acceptance passed; pinned source rebuild, corresponding source/license archive and complete offline packaging Windows CI passed.
 
-## v5.2.16 — 颗粒工坊提取进度与临时目录（2026-12-09）
+## v5.2.17 — Window Coordination and Extracted Grain Protection (2026-12-10)
 
-- 颗粒工坊新增实时提取进度：百分比、实际管道吞吐 fps、已耗时、预计剩余和预计完成时刻。进度显示位于右侧颗粒表信息下方，仅提取时显示；场景检测分阶段估算，未知时长和收尾阶段不伪造 ETA。
-- 提取工作目录遵从 FGS 临时目录配置（分析素材所在目录、系统临时目录或自定义目录），独立随机子目录及自动清理策略保留。
-- 修正保存模式说明文字空间不足导致的遮挡。
-- Classic / Compact 共用改动。Windows 双 UI 编译、布局与进度/目录契约验证通过；用户已确认 4K 素材实时提取界面。颗粒分析器、提取算法及编码核心不变。
+- Fixed minimization of modal child windows such as Grain Workshop, LUT Gallery and Color Correction not matching the main window; restoration preserves original state and modality.
+- Grain Workshop adds unsaved extraction-result protection: when closing Workshop, extracting again, changing input, importing another table or applying to current task, prompts to save the full original table, discard or cancel (default). Failed/canceled saving does not lose the original; exporting derived tables alone is not considered saving the full original.
+- Organized preset Grain Tables and updated homepage screenshots, retaining user-submitted resource directories and filenames.
+- Classic / Compact share fixes. Both features passed Windows dedicated dual-UI CI and user real-machine acceptance; grain analyzers and encoding algorithms unchanged.
 
-## v5.2.15 — EchoFG 抗颗粒与双向运动估计（2026-12-09）
+## v5.2.16 — Grain Workshop Extraction Progress and Temporary Directory (2026-12-09)
 
-- EchoFG · HDR 新增两个独立高级选项：抗颗粒运动分析（Fixed5）及完整双向运动估计。默认均关闭，保持原版单向算法及旧配置行为。
-- 抗颗粒处理仅作用于运动分析亮度，不模糊原始合成画面；双向模式独立计算反向运动场，可改善部分遮挡和细节，但增加计算开销。按素材选择，不承诺普遍画质提升。
-- Classic / Compact 共享配置、预设、任务核心和统一原生运行库；无新增外部依赖。
-- RTX 4080 验收：12 组 SDR/PQ/HLG 四组合与科研版共 732 帧逐像素一致；7 组实际 H.264、HEVC、AV1 NVENC 编码通过，音频包、时间轴及色彩标签校验通过。T600 已完成科研版兼容性测试。
-- EchoFG 重颗粒运动估计专项结项，未采用的实验路线归档；保留可复用回归测试。
+- Grain Workshop adds live extraction progress: percentage, actual pipeline throughput fps, elapsed time, ETA and estimated completion time. Displayed below the table information on the right, only during extraction; scene detection estimates separately, without fabricated ETA for unknown duration or finalization.
+- Extraction working directory follows FGS temporary directory configuration (analysis material directory, system temporary directory or custom directory), retaining independent random subdirectories and automatic cleanup.
+- Fixed overlapping Save Mode explanation text due to insufficient space.
+- Classic / Compact share changes. Windows dual-UI builds, layout and progress/directory contract checks passed; user confirmed 4K live extraction interface. Grain analyzers, extraction algorithm and encoding core unchanged.
 
-## v5.2.14 — 颗粒工坊冷启动绘制修复（2026-12-08）
+## v5.2.15 — EchoFG Grain Resistance and Bidirectional Motion Estimation (2026-12-09)
 
-- 修复颗粒工坊冷启动时的白闪，特别是 4K 输入场景。
-- 修复窗口边框先显示、客户区短暂透出主界面的闪烁；首次绘制完成后整体显示。
-- Classic / Compact 共用修复，双界面 Windows CI 和用户视觉验收通过。颗粒算法、GPU 预览与编码流程保持不变。
+- EchoFG · HDR adds two independent advanced options: grain-resistant motion analysis (Fixed5) and full bidirectional motion estimation. Both disabled by default to preserve original unidirectional algorithm and existing settings.
+- Grain resistance affects only motion-analysis luma and does not blur the original composited image; bidirectional mode calculates the reverse motion field independently and can improve some occlusions/details at added computational cost. Select per material; no universal quality improvement promised.
+- Classic / Compact share configuration, presets, task core and unified native runtime; no new external dependencies.
+- RTX 4080 acceptance: 12 SDR/PQ/HLG groups with four combinations matched the research build pixel-for-pixel across 732 frames; seven actual H.264, HEVC and AV1 NVENC encodes passed, including audio packet, timeline and color-tag validation. T600 completed research-build compatibility testing.
+- EchoFG heavy-grain motion estimation project concluded, with unused experimental routes archived; reusable regression tests retained.
 
-## v5.2.13 — AV1 快速检测与颗粒工坊临时表（2026-12-08）
+## v5.2.14 — Grain Workshop Cold Startup Painting Fix (2026-12-08)
 
-- 优化 AV1 颗粒信息检测。拖入视频后，后台限时抽查片头视频包。抽查结果未定时仍可使用 AV1 不重编码处理。
-- 颗粒工坊「应用」生成当前任务专用的临时 TBL。排队、失败和取消时保留供重试，任务成功或移出队列后清理。启动时回收异常退出的残留。「保存颗粒…」用于永久入库，导入的原表保持只读。
-- Stable 和源码均提供 MSYS2 UCRT64 分析器编译脚本，可使用随包固定源码或自行修改的源码。
+- Fixed Grain Workshop white flash on cold startup, particularly with 4K input.
+- Fixed the flicker where the window border appeared before the client area, briefly revealing the main window; now displays the complete window after first paint.
+- Classic / Compact share the fix; dual-UI Windows CI and user visual acceptance passed. Grain algorithm, GPU preview and encoding workflow unchanged.
 
-## v5.2.12 — 颗粒工坊（2026-12-08）
+## v5.2.13 — AV1 Fast Detection and Grain Workshop Temporary Tables (2026-12-08)
 
-- 新增颗粒工坊（Grain Workshop）：从视频提取或导入标准 TBL，支持场景检测、独立分析与预览时间、完整表保存、动态循环和单一模型风格移植；强度一次性写入普通可复用颗粒表，可保存到 Workshop 图库或应用于当前 AV1 任务。
-- GPU 实时原图／颗粒预览提供并排、仅颗粒、仅原图及滑动对比，默认滑动对比；支持 1:1 平移、随机时间、自动刷新、窗口位置和尺寸记忆。隔行素材先用 BWDIF 单帧率反交错，保留分析时间轴；主编码反交错策略不变。
-- Classic / Compact 共用工坊及编码核心，Grain Table 下拉列表悬停显示完整路径。Stable 自带固定 SvtFgEssential、SvtScdEssential 分析器及对应源码、完整许可和 SHA256 清单，不依赖测试工具目录。
-- 通过真实 CFR/VFR、TFF/BFF、大表、双界面及 AV1 编码回归；用户确认 1080p AV1 NVENC 动态颗粒移植和 MKV 封装成功。普通 SVT Random Access 动态表不承诺逐帧精确还原，参考帧感知写入器保留研究，不作为正式依赖。
+- Optimized AV1 grain information detection. After a video is dropped in, a time-limited background sample examines packets near the beginning. AV1 no-reencode processing remains available when sampling is inconclusive.
+- Grain Workshop “Apply” generates a temporary TBL specific to the current task. Retained for retries when queued, failed or canceled, cleaned after success or queue removal. Startup reclaims abnormal-exit remnants. “Save Grain…” adds to the permanent library; imported original tables remain read-only.
+- Stable and source both provide MSYS2 UCRT64 analyzer build scripts supporting the supplied pinned source or independently modified source.
 
-## v5.2.11 — MKV 封装与长文件名修复（2026-12-06）
+## v5.2.12 — Grain Workshop (2026-12-08)
 
-- 修复带多条音轨和稀疏软字幕的 MKV 封装时间戳回跳。FFmpeg 独立读取要复制的字幕，按原时间轴封装，保留源音轨及字幕。AV1 恢复原有 B 帧设置。
-- 各编码路线、TrueHDR、HDR→SDR 和编码预览共用长文件名保护。生成的文件名超限时自动缩短并附区分后缀。SVT Grain Table 成品按最终输出目录命名，优先保留 CRF、LUT、调色及颗粒标签。
-- 预设管理器支持双击应用预设。Stable ZIP 同时提供 Classic 和 Compact。
+- Added Grain Workshop: extracts or imports standard TBL from video, supports scene detection, independent analysis/preview times, full table saving, dynamic loop and single-model style transfer; strength is written once to a normal reusable grain table, which can be saved to the Workshop library or applied to the current AV1 task.
+- Real-time GPU original/grained preview offers side-by-side, grain-only, original-only and slider comparisons (default slider); supports 1:1 panning, random time, automatic refresh, remembered window position and size. Interlaced material first uses BWDIF at single frame rate to retain analysis timeline; main encoding deinterlacing strategy unchanged.
+- Classic / Compact share Workshop and encoding core; hovering Grain Table dropdown shows full paths. Stable bundles pinned SvtFgEssential and SvtScdEssential analyzers, corresponding source, full licenses and SHA256 manifest, without dependence on test tool directories.
+- Passed real CFR/VFR, TFF/BFF, large-table, dual-UI and AV1 encoding regressions; user confirmed 1080p AV1 NVENC dynamic grain transfer and MKV muxing success. Normal SVT Random Access dynamic tables do not promise exact reconstruction frame by frame; reference-frame-aware writer remains research, not a formal dependency.
 
-## v5.2.10 — Compact Grain Table 界面修复（2026-12-06）
+## v5.2.11 — MKV Muxing and Long Filename Fixes (2026-12-06)
 
-- Compact 的现成 Grain Table 行对齐标题、下拉框、刷新按钮及分辨率筛选框。
-- 展开列表按行宽收窄，滚动条跟随暗色主题。刷新按钮为与下拉框等高、上下边缘对齐的正方形。
-- Stable ZIP 同时提供 Classic 和 Compact。
+- Fixed MKV muxing timestamp rollback with multiple audio tracks and sparse soft subtitles. FFmpeg reads subtitles to be copied independently, muxing according to original timeline while retaining source audio and subtitles. AV1 restores original B-frame settings.
+- All encoding routes, TrueHDR, HDR→SDR and encoding preview share long-filename protection. Overlong generated filenames are automatically shortened with distinguishing suffixes. SVT Grain Table results are named in the final output directory, prioritizing CRF, LUT, color grading and grain tags.
+- Preset Manager supports double-clicking to apply presets. Stable ZIP provides both Classic and Compact.
 
-## v5.2.09 — 双界面主题与布局修复（2026-12-06）
+## v5.2.10 — Compact Grain Table UI Fix (2026-12-06)
 
-- 修复 Classic 和 Compact 在亮色主题下的编码状态区黑底，码率图同步调整配色。
-- 两版 FFmpeg 详情窗口按文本长度自动换行和增高，完整显示路径及版本。
-- Classic 顶部改用单行技术说明，编码状态区顶部对齐，反馈 Q 放在编码设置前，全队列耗时移到末行。
+- Compact's existing Grain Table row aligns title, dropdown, refresh and resolution filter controls.
+- Expanded list narrows to row width and scrollbar follows the dark theme. Refresh button is square and matches the dropdown's height and top/bottom edges.
+- Stable ZIP provides both Classic and Compact.
 
-## v5.2.08 — Compact 任务区布局（2026-12-05）
+## v5.2.09 — Dual UI Theme and Layout Fixes (2026-12-06)
 
-- Compact 任务日志加宽，编码状态和区间码率图重新对齐，反馈 Q 移到状态首行。
-- 全队列耗时和完成状态在编码状态区末行单行显示。
+- Fixed black background in Classic and Compact encoding status area under light theme; bitrate graph colors adjusted accordingly.
+- FFmpeg Details windows in both builds automatically wrap and grow with text length to fully show paths and versions.
+- Classic top uses a single-line technical explanation, encoding status aligns at the top, Q feedback moves before encoding settings, and total queue time moves to the last row.
 
-## v5.2.07 — Classic / Compact 双界面统一发行（2026-12-05）
+## v5.2.08 — Compact Task Area Layout (2026-12-05)
 
-- 同一 Stable ZIP 提供 Classic 和 Compact 两个入口，共用编码核心、GPU 预览组件、配置和资源。
-- 两个界面独立记忆主窗口位置、尺寸和最大化状态；保留单实例保护。
-- Compact 增加实际视频合成边框缩略图、紧凑布局及恢复优化；两个界面均复制完整日志。
-- 修复带偏移时间戳的 TS 预览编码起点。
-- 修复 Compact 任务日志边缘滚动条白闪，以及缩放窗口时码率曲线的边框残影。
+- Widened Compact task log, realigned encoding status and interval bitrate graph; Q feedback moved to the first status row.
+- Total queue time and completion state displayed on one line at the bottom of encoding status.
 
-## v5.2.06 — 成品保护与阶段收尾（2026-12-05）
+## v5.2.07 — Unified Classic / Compact Dual UI Release (2026-12-05)
 
-**本轮开发与验收正式完结。** v5.2.06 收录阶段性代码审查后的三项修复，用户已确认测试版通过。
+- The same Stable ZIP provides Classic and Compact entry points, sharing the encoding core, GPU preview component, settings and resources.
+- Each UI independently remembers main window position, size and maximized state; retains single-instance protection.
+- Compact adds composited real-video border thumbnails, compact layout and restoration improvements; both interfaces copy complete logs.
+- Fixed TS preview encoding start for offset timestamps.
+- Fixed Compact task log edge scrollbar white flash and bitrate-graph border ghosting during window resize.
 
-- HEVC／H.264 NVENC 使用任务专用暂存文件。检测到同名成品时保留已有文件，失败或取消只清理本任务的暂存输出。
-- TrueHDR 提交成功后收到取消，已完成的成品会保留。队列中尚未开始的任务会停止。
-- 正式发布统一运行包内 UI 启动检查和 AV1 Grain Plate 生产契约检查。
-- 精简项目开发约定，自动验收与测试包细则收录在测试说明。
+## v5.2.06 — Completed Output Protection and Phase Closure (2026-12-05)
 
-## v5.2.05 — AV1 Grain Plate 高级预览与 EOF（2026-12-05）
+**This development and acceptance round is formally complete.** v5.2.06 includes three fixes after interim code review; user has confirmed the test build passed.
 
-- 高级 GPU 单帧预览支持 AV1 Grain Plate 的裁剪／缩放、PQ／HLG 保留或转 SDR、PC Range HDR 边框及实时 LUT／Grade。未知时长素材可显示首帧并应用参数。
-- 普通逐行 SDR Matroska → MKV 保持源帧率时，未知时长的 AV1 Grain Plate 由主画面 EOF 限定颗粒循环。沿用源 A/V 对齐和 IVF → MKV 封装。
-- RTX 4080 上，J7V4 四组画面与应用通过，三个有时长用例跳帧通过。M4T8 + L7P2 的两组生产编码自然结束并保留 48 帧，逐帧 PTS 完全一致，带音轨样片保留全部 106 个音频包。生产取消在第 7 帧触发，清理通过。
+- HEVC / H.264 NVENC use task-specific staging files. Existing same-name finished files are preserved; failure or cancellation cleans only this task's staged outputs.
+- If cancellation arrives after successful TrueHDR commit, completed output is preserved. Queued tasks not yet started stop.
+- Formal releases unify runtime package UI startup checks and AV1 Grain Plate production contract checks.
+- Streamlined project development conventions; automatic acceptance and test-package details are in the test instructions.
 
-## v5.2.04 — AV1 Grain Plate 混合编码路线解限（2026-12-05）
+## v5.2.05 — AV1 Grain Plate Advanced Preview and EOF (2026-12-05)
 
-- 解除 AV1 NVENC Grain Plate 正式编码与预览编码的历史混合功能限制：Cinematic Frame、Resize/Crop、CPU/GPU LUT、Bilateral、色彩纠正、Grade、字幕、Classic Overlay、Expand Canvas，以及符合各自真实能力的 OpenSVPFlow HDR、EchoFG HDR、FRUC Vulkan、NVEncC AI / FRUC 和三种反交错。
-- 扩展 PQ/HLG Preserve、PC Range Plate 边框、HDR→SDR Plate；保持有效色彩域、处理后的 Plate 几何、画面与纹理独立时钟、P010 Vulkan→CUDA/AV1 Main10、IVF/remux 和音轨策略。实际硬件、纹理、格式、尺寸和 EOF 安全限制保留，不静默转软编。
-- GUI 提示及正式准备共享准入检查；修复预览编码先裁剪后被笼统组合 gate 拒绝的问题，以及相对路径 LUT 的颗粒强度预览工作目录。
-- RTX 4080 集中验收 25/25 PASS（含两例真实预览编码及配对像素验证）。Q4M8/M7K2/N4T7 保留有效成品、按实际 PTS/音频及有限 EOF 复核；最后 PQ Crop + GPU LUT 在三个同 PTS 帧上通过像素 A/B、AV1 无 metadata grain 和人工画质验收。Windows 候选 CI 47396517609、47400701131 PASS。
-- 本轮未结项：新增混合路线的高级 GPU 单帧预览兼容性及未知时长素材的 EOF 安全准入，保留 TODO。
-- AGENTS.md 强制所有 Git 文本（含直接 GitHub API 写入）使用 LF，Windows 工作区 CRLF 由 .gitattributes 转换；保留脚本 BOM 规范。正式合并规范化本轮提交的文本并清理临时测试启动器与专用 CI。
+- Advanced GPU single-frame preview supports AV1 Grain Plate crop/resize, PQ/HLG preservation or SDR conversion, PC Range HDR borders and live LUT/Grade. Unknown-duration material can display its first frame and apply settings.
+- For ordinary progressive SDR Matroska → MKV at source frame rate, the main image EOF limits the grain loop of AV1 Grain Plate with unknown duration. Retains original A/V alignment and IVF → MKV muxing.
+- On RTX 4080, J7V4 passed four image/application groups and three known-duration frame-seek cases. Two production encodes with M4T8 + L7P2 ended naturally, retained 48 frames, matched PTS frame by frame, and preserved all 106 audio packets in the sample with audio. Production cancellation triggered at frame 7 and cleanup passed.
 
-## v5.2.03 — EchoFG 界面、日志与 UCRT64 本地构建（2026-12-05）
+## v5.2.04 — AV1 Grain Plate Mixed Encoding Route Liberation (2026-12-05)
 
-- 插帧菜单将 EchoFG · HDR 移至 OpenSVPFlow · HDR 下方，保留原有预设编号及兼容映射。
-- 修正 EchoFG HDR 路线、任务状态及时间轴日志中的 OpenSVPFlow 残留显示；补充切镜保护阈值和帧合成分析缩放的悬停说明。
-- 新增 `experiments/EchoFG/build_ucrt64.sh`：使用 MSYS2 UCRT64 GCC 独立编译 `_EchoFG`，不需要 Visual Studio/ATL；保留正式 Windows MSVC 打包方式。两个原生 EXE、25 个 Shader、许可证和 SHA256 清单自动验证。
-- Git Bash 脚本强制 LF 检出，避免 Windows CRLF 造成 `set -o pipefail` 失败；本地生成的 EchoFG 运行库及临时构建目录不进入 Git。
-- 用户确认 X8R3 菜单、日志及 GPU 编码验收通过，本机 UCRT64 编译及自检通过。Windows CI 47379715586 和 47383272065 的 MSVC、GCC、生产契约与打包演练均通过；MSVC/GCC 的 25 个 Shader SHA256 一致。
-- AV1 Grain Plate 与额外几何、插帧、调色、字幕等组合的现有准入限制不变；本轮发现的限制集中列入路线解放后续任务。
+- Removed historical mixed-feature restrictions on AV1 NVENC Grain Plate production and preview encoding: Cinematic Frame, Resize/Crop, CPU/GPU LUT, Bilateral, Color Correction, Grade, subtitles, Classic Overlay, Expand Canvas, and OpenSVPFlow HDR, EchoFG HDR, FRUC Vulkan, NVEncC AI / FRUC and three deinterlacing methods within their actual individual capabilities.
+- Extended PQ/HLG Preserve, PC Range Plate borders and HDR→SDR Plate; retains effective color domain, processed Plate geometry, independent image/texture clocks, P010 Vulkan→CUDA/AV1 Main10, IVF/remux and audio strategy. Actual hardware, texture, format, size and EOF safeguards remain, without silent software fallback.
+- GUI notices and production preparation share admission checks; fixed overly broad combination gate rejecting preview encoding after clipping, and the grain-strength preview working directory for relative-path LUTs.
+- RTX 4080 consolidated acceptance 25/25 PASS (including two actual preview encodes and paired pixel validation). Q4M8/M7K2/N4T7 retained valid outputs and were rechecked against actual PTS/audio and bounded EOF; final PQ Crop + GPU LUT passed pixel A/B on three matching-PTS frames, no AV1 metadata grain and manual visual acceptance. Windows candidate CI 47396517609 and 47400701131 PASS.
+- Not closed this round: advanced GPU single-frame preview compatibility for new mixed routes and safe EOF admission for unknown-duration material, retained as TODO.
+- AGENTS.md requires LF for all Git text (including direct GitHub API writes), Windows working tree CRLF conversion via .gitattributes; retains script BOM conventions. Formal merge normalizes this round's committed text and cleans up temporary test launchers and special CI.
 
-## v5.2.02 — EchoFG · HDR 独立插帧引擎（2026-12-04）
+## v5.2.03 — EchoFG UI, Logs and Local UCRT64 Build (2026-12-05)
 
-- 独立 EchoFG HDR 插帧引擎，复用正式 Y4M 编码链，独立高级/快捷设置与预设；输出 `_EchoFG<fps>`，不依赖 OpenSVPFlow。
-- 修正插帧旁路及格式提示中的引擎名称，明确高级预览仅渲染源帧，实际生成帧通过预览编码观察。
-- Windows CI 与正式打包复用 EchoFG 原生构建脚本，验证两个 EXE、25 个 Shader、MIT 许可证及 SHA256 清单。
-- E9 的两条 HLG 路线及 E10 的 4K SDR/H.264、PC/P12 PQ/HEVC、GUI PQ/AV1 实际预览编码通过实机及人工画质验收。修正 E10 测试器对 AV1 HDR 封装第二个生产者的误判；独立 PQ/AV1 批处理用例本身未执行，不重复要求实机。
-- E10b 修复 SDR Y4M 消费端 BT.709 色彩信号传递；实机 4K H.264 NVENC、CUDA/NV12、192→383 帧、BT.709 三项及 TV Range、PTS/音频包校验全部 PASS。新旧解码像素 SHA256 完全一致，保留 E10 人工画质验收。验收源码 `8dcbf2a5d4028affe0df7506f105323825509e25`，Windows CI `47367641209`（验证及正式打包演练均 PASS），原生运行库沿用 E10 `feba243949023fadac68441dc886c0aef944348b`；实机结果 `Results_EchoFG_E10b_6f7906c7.zip`。
+- Interpolation menu moves EchoFG · HDR below OpenSVPFlow · HDR, retaining existing preset IDs and compatibility mappings.
+- Corrected residual OpenSVPFlow labels in EchoFG HDR routes, task status and timeline logs; added hover explanations of scene-cut protection threshold and frame-synthesis analysis scale.
+- Added `experiments/EchoFG/build_ucrt64.sh`: builds `_EchoFG` independently using MSYS2 UCRT64 GCC without Visual Studio/ATL; retains formal Windows MSVC packaging. Automatically verifies both native EXEs, 25 shaders, license and SHA256 manifest.
+- Git Bash scripts enforce LF checkout to avoid Windows CRLF breaking `set -o pipefail`; locally generated EchoFG runtime and temporary build directories do not enter Git.
+- User confirmed X8R3 menu, logs and GPU encoding acceptance, local UCRT64 build and self-check. Windows CI 47379715586 and 47383272065 passed MSVC/GCC, production contracts and packaging rehearsal; MSVC/GCC SHA256 matched for all 25 shaders.
+- Existing eligibility restrictions for AV1 Grain Plate combined with additional geometry, interpolation, color grading, subtitles, etc. unchanged; restrictions discovered this round are consolidated in subsequent route liberation tasks.
 
-## v5.2.01 — 状态栏与日常操作调整（2026-12-04）
+## v5.2.02 — EchoFG · HDR Independent Interpolation Engine (2026-12-04)
 
-- 状态栏的 FFmpeg 与 NVEncC 详情改用紧凑窗口，单击查看、双击定向刷新。FFmpeg 显示实际生效的稳定版和特殊版路径及版本，并列出显卡和驱动。NVEncC 分别显示 FRUC、AI 和 TrueHDR 能力。
-- 启动时检查 NVEncC TrueHDR 能力。不可用时，SDR → TrueHDR 入口置灰，悬停可查看原因。
-- 切换编码格式时优先选用该格式可用的硬件编码器，避免沿用上一格式的 CPU 选择。
-- 打开 LUT 图库时显示可取消的后台扫描窗口，图库内容就绪后再打开。
+- Independent EchoFG HDR interpolation engine reuses formal Y4M encoding chain with independent advanced/quick settings and presets; output uses `_EchoFG<fps>`, with no OpenSVPFlow dependency.
+- Corrected engine names in interpolation bypass and format messages; clarified that Advanced Preview renders only source frames and actual generated frames can be observed through preview encoding.
+- Windows CI and formal packaging reuse EchoFG native build script, verifying two EXEs, 25 shaders, MIT license and SHA256 manifest.
+- Two E9 HLG routes and E10 4K SDR/H.264, PC/P12 PQ/HEVC and GUI PQ/AV1 actual preview encodes passed hardware and manual visual acceptance. Fixed E10 tester's mistaken identification of a second producer in AV1 HDR muxing; standalone PQ/AV1 batch case itself was not executed, with no repeated real-machine request.
+- E10b fixes BT.709 color signaling to SDR Y4M consumer; real-machine 4K H.264 NVENC, CUDA/NV12, 192→383 frames, all three BT.709 tags and TV Range, PTS/audio packet validation all PASS. New and old decoded pixel SHA256 exactly match, preserving E10 manual visual acceptance. Accepted source `8dcbf2a5d4028affe0df7506f105323825509e25`, Windows CI `47367641209` (verification and packaging rehearsal both PASS), native runtime retains E10 `feba243949023fadac68441dc886c0aef944348b`; hardware results `Results_EchoFG_E10b_6f7906c7.zip`.
 
-## v5.2.0 — Route Liberation 结项（2026-12-04）
+## v5.2.01 — Status Bar and Daily Operation Adjustments (2026-12-04)
 
-- 完成 Route Liberation 结项。验收记录和未开放组合见 [路线文档](https://github.com/rampageX/FilmGrain/blob/v5.2.0/docs/todo/FGS_Route_Liberation_TODO.md)。
-- AV1 NVENC Grain Plate 启用 Overlay 时，纹理缺失或尺寸错误会在颗粒强度下方提前提示。预判与正式编码共用纹理检查。
-- 文档已同步 Stable 的命令行入口。普通文件参数导入 GUI，TrueHDR 仍可独立从命令行运行。
+- FFmpeg and NVEncC details in the status bar use compact windows; click to view and double-click for targeted refresh. FFmpeg displays actual effective Stable and Special paths/versions, with GPU and driver. NVEncC displays FRUC, AI and TrueHDR capabilities separately.
+- Checks NVEncC TrueHDR capability on startup; when unavailable, SDR → TrueHDR entry is disabled with reason on hover.
+- Switching encoding format prefers the available hardware encoder for that format, avoiding carrying over CPU choice from previous format.
+- Opening the LUT Gallery displays a cancelable background scan window, then opens the gallery once content is ready.
 
-## v5.1.26 — AV1 NVENC Grain Plate（2026-12-04）
+## v5.2.0 — Route Liberation Closure (2026-12-04)
 
-- AV1 NVENC 新增真实扫描 Grain Plate，直接烘焙像素，不写入新的 Film Grain metadata。扫描 MOV、循环、缩放与 1–100% 强度复用既有 Plate 机制；原有五种 AV1 颗粒模式及已保存选择保持兼容。
-- 已验收 SDR 独立 Plate、SDR GPU Normalized LUT + Plate、HLG Preserve Plate、PQ Preserve GPU LUT + Plate、SDR Classic Overlay + Plate、PQ Preserve GPU LUT + Plate + Expand Canvas。P010 Vulkan 合成后直通 CUDA/AV1 Main10，无合成后的整帧 CPU 回读；保留 IVF/remux、源画面时钟和原音轨策略。
-- HDR Preserve 保留实际 PQ/HLG BT.2020 信号；PQ 继续使用源证据驱动的 HDR10 OBU 元数据处理，不虚构缺失的 MDCV/CLLI。动态边框复用合成前源画面时钟。
-- GUI 与 CLI 共用 Plate 生产核心；高级 GPU 预览支持已验收的 SDR LUT + Plate 与 PQ LUT + Plate + Expand 交互，沿用静帧渲染、Seek 及强度应用机制。
-- 六条编码路线实机及画面验收通过；F6V2 UI 由用户确认正常，测试器会话日志文件共享异常独立保留，原始日志证明 Seek 和 Apply 成功。PC 边框、插帧及 HDR→SDR Plate 组合暂未开放。
+- Completed Route Liberation. See [route documentation](https://github.com/rampageX/FilmGrain/blob/v5.2.0/docs/todo/FGS_Route_Liberation_TODO.md) for acceptance records and unopened combinations.
+- When AV1 NVENC Grain Plate uses Overlay, missing textures or wrong dimensions are signaled in advance below grain strength. Preliminary assessment and formal encoding share texture checking.
+- Documentation synchronized with Stable command-line entry. Ordinary file arguments import into GUI; TrueHDR still supports standalone command-line operation.
 
-详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
+## v5.1.26 — AV1 NVENC Grain Plate (2026-12-04)
 
-## v5.1.25 — AV1 GPU 路线与 HDR LUT 预览（2026-12-04）
+- AV1 NVENC adds real scanned Grain Plate, baked directly into pixels without new Film Grain metadata. Scanned MOV, looping, resizing and 1–100% strength reuse existing Plate mechanism; five existing AV1 grain modes and saved choices remain compatible.
+- Accepted SDR standalone Plate, SDR GPU Normalized LUT + Plate, HLG Preserve Plate, PQ Preserve GPU LUT + Plate, SDR Classic Overlay + Plate and PQ Preserve GPU LUT + Plate + Expand Canvas. P010 Vulkan compositing passes directly to CUDA/AV1 Main10 without full-frame CPU readback after compositing; retains IVF/remux, source image clock and original audio strategy.
+- HDR Preserve retains actual PQ/HLG BT.2020 signal; PQ continues source-evidence-driven HDR10 OBU metadata handling without fabricating missing MDCV/CLLI. Dynamic borders reuse the source image clock before compositing.
+- GUI and CLI share Plate production core; Advanced GPU Preview supports accepted SDR LUT + Plate and PQ LUT + Plate + Expand interactions, retaining still-frame rendering, Seek and strength application.
+- Six encoding routes passed real-machine and visual acceptance; user confirmed F6V2 UI worked. Tester session log file-sharing anomaly retained separately; original logs prove successful Seek and Apply. PC borders, interpolation and HDR→SDR Plate combinations not yet enabled.
 
-- AV1 NVENC 的 SDR Digital Grain 支持 GPU Classic Overlay，颗粒与边框在 Vulkan 内完成后直通 CUDA/NVENC；复用源画面 PTS 驱动边框纹理。
-- HDR Preserve GPU Normalized LUT 扩展至 TV PQ/HLG 的 Resize/Crop、Classic Overlay、Expand Canvas 已验收组合，以及 PC PQ/HLG 独立 LUT。保留 BT.2020、原 HDR 传输特性及范围，PQ 源 MDCV/CLLI 继续写入并验证。LUT 后不回读整帧。
-- SDR BT.709 TV 的 GPU LUT + Digital Grain 优化：Vulkan P010 → Nearest NV12 量化 → 颗粒 Shader → CUDA → AV1 Main10，消除 LUT 与颗粒之间的整帧 CPU 回读，保持既有 8-bit 颗粒输入语义。
-- HDR Preserve LUT 四档对照使用正式 Normalized LUT 后转 SDR 显示；独立 HDR LUT 高级 GPU 单帧交互预览将 canonical CUBE 绑定至源帧 Normalized LUT，保留 D3D11 显示、强度调整与 Seek。
-- Q7M4、K8V3、P4N8 编码及 V5N8 四档对照实机通过；T9H4 高级预览由用户确认主体功能通过，测试器判定异常单独记录。AV1 NVENC Grain Plate 仍为独立待开发功能。
+See [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md) for detailed evidence.
 
-详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
+## v5.1.25 — AV1 GPU Routes and HDR LUT Preview (2026-12-04)
 
-## v5.1.24 — AV1 HDR 保留 GPU LUT 与图库兼容性（2026-12-03）
+- AV1 NVENC SDR Digital Grain supports GPU Classic Overlay; grain and border are completed in Vulkan then pass directly to CUDA/NVENC; reuses source image PTS to drive border textures.
+- HDR Preserve GPU Normalized LUT extends to accepted Resize/Crop, Classic Overlay and Expand Canvas combinations for TV PQ/HLG, and standalone LUT for PC PQ/HLG. Retains BT.2020, original HDR transfer and range; PQ source MDCV/CLLI continue to be written and verified. No full-frame readback after LUT.
+- Optimized SDR BT.709 TV GPU LUT + Digital Grain: Vulkan P010 → Nearest NV12 quantization → grain shader → CUDA → AV1 Main10, eliminating full-frame CPU readback between LUT and grain and preserving existing 8-bit grain input semantics.
+- HDR Preserve LUT four-way comparison displays SDR after production Normalized LUT; standalone HDR LUT advanced GPU single-frame interactive preview binds canonical CUBE to source-frame Normalized LUT, retaining D3D11 display, strength adjustment and Seek.
+- Q7M4, K8V3, P4N8 encodes and V5N8 four-way comparison passed hardware tests; user confirmed main T9H4 Advanced Preview functions passed, with tester misjudgment recorded separately. AV1 NVENC Grain Plate remains an independent future feature.
 
-- LUT 图库及预览重建共用 GPU Normalized CUBE 校验。不兼容项在重建日志中计为不支持，旧索引和缩略图无法将其带回图库。原始 CUBE 可继续手工选择。
-- AV1 NVENC 的 SDR Digital Grain 可与 GPU Expand Canvas 合用。颗粒处理和外扩合成在 Vulkan 内完成，再经 CUDA 交给 AV1 Main10。
-- AV1 NVENC 新增单独的 PQ HDR10／HLG Preserve GPU Normalized LUT 路线，适用于已准入的 TV 范围 HEVC Main10 片源。保留 BT.2020 与原 HDR 传输标签，PQ 输出继续写入并验证源片已有的 MDCV 和 CLLI。
-- 四档 GPU Normalized LUT 对照、75% 回填、SDR Color Grade 与 75% 基础 LUT 合成均完成实机验收。PQ／HLG 与 CPU LUT 对照时，95% 采样点偏差不超过 1 个 10-bit 码值，最大 3 码。
+See [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md) for detailed evidence.
 
-详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
+## v5.1.24 — AV1 HDR Preserve GPU LUT and Gallery Compatibility (2026-12-03)
 
-## v5.1.23 — AV1 GPU Normalized LUT 混合路线（2026-12-03）
+- LUT Gallery and preview rebuilding share GPU Normalized CUBE validation. Incompatible items are counted as unsupported in rebuild logs; old indexes/thumbnails cannot restore them to gallery. Original CUBE files may still be selected manually.
+- AV1 NVENC SDR Digital Grain can be combined with GPU Expand Canvas. Grain processing and expansion compositing complete in Vulkan, then CUDA feeds AV1 Main10.
+- AV1 NVENC adds standalone PQ HDR10 / HLG Preserve GPU Normalized LUT route for admitted TV-range HEVC Main10 sources. Retains BT.2020 and original HDR transfer tags; PQ output continues writing and verifying source MDCV and CLLI.
+- Four-way GPU Normalized LUT comparison, 75% application, SDR Color Grade and 75% base LUT compositing passed real-machine acceptance. In PQ/HLG comparisons against CPU LUT, 95% of sample points differed by at most one 10-bit code value, maximum three codes.
 
-- AV1 NVENC 支持 GPU Normalized LUT 与 Resize/Crop、Classic Overlay、Expand Canvas 及 AV1 Film Grain metadata 的已验收组合。符合实际 Vulkan/P010→CUDA 能力及处理图约束时，LUT 后不下载整帧至 CPU；metadata grain 仍在 AV1 编码后注入，保留原片封装音轨策略。
-- AV1 PQ/HLG→SDR 支持 GPU Normalized LUT；HDR→SDR＋NVEncC AI 支持 LUT 与 Classic Overlay 的已验收混合路线。保留 HDR→SDR 工作文件与 8-bit AI NUT 边界，最终输出 BT.709 TV AV1 Main10。
-- 主界面 AV1 GPU LUT 直通提示与生产准入共享边框校验；高级 GPU 预览开放相应 SDR 外扩、HDR→SDR LUT 和 AI Overlay 组合，仍使用既有静帧及 Seek 渲染器。
-- R28 RTX 4080 编码及画面 10/10 PASS，代表性高级预览及用户画面确认 3/3 PASS。帧数、PTS、色彩、几何、音轨及 AV1 grain headers 通过；MP4 Opus 采用既有 SMART 转 AAC 策略。LUT 图库兼容性过滤、四档 LUT 单独视觉验收及其他未开放 AV1 组合留待后续。
+See [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md) for detailed evidence.
 
-详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
+## v5.1.23 — AV1 GPU Normalized LUT Mixed Routes (2026-12-03)
 
-## v5.1.22 — HDR 转 SDR AI 混合 GPU 直通（2026-12-03）
+- AV1 NVENC supports accepted GPU Normalized LUT combinations with Resize/Crop, Classic Overlay, Expand Canvas and AV1 Film Grain metadata. When actual Vulkan/P010→CUDA capabilities and graph constraints are met, no full-frame download to CPU occurs after LUT; metadata grain is still injected after AV1 encoding, preserving original muxing/audio strategy.
+- AV1 PQ/HLG→SDR supports GPU Normalized LUT; HDR→SDR + NVEncC AI supports accepted mixed LUT and Classic Overlay routes. Retains HDR→SDR working file and 8-bit AI NUT boundary, outputting BT.709 TV AV1 Main10.
+- Main UI AV1 GPU LUT passthrough indication and production admission share border checks; Advanced GPU Preview opens corresponding SDR expanded, HDR→SDR LUT and AI Overlay combinations, retaining existing still-frame and Seek renderers.
+- R28 RTX 4080 encoding and visual acceptance 10/10 PASS; representative Advanced Preview and user visual confirmation 3/3 PASS. Frame counts, PTS, color, geometry, audio and AV1 grain headers passed; MP4 Opus uses existing SMART AAC conversion. LUT Gallery compatibility filtering, separate four-way LUT visual acceptance and other unopened AV1 combinations remain for later.
 
-- HEVC NVENC 的 HDR→SDR＋NVEncC AI 支持 GPU Normalized LUT、Grain Plate 及 Expand Canvas 混合路线。沿用 HDR→SDR 工作文件与 8-bit AI NUT，按 BT.709 TV 解释画面；LUT、Plate 和外扩合成完成后通过 Vulkan→CUDA 送入 HEVC Main10，无额外整帧回读或中间视频。
-- 修复该混合外扩路线中普通时间轴与 HDR 管道重复绑定的问题；保留原片音轨、AI 画面时钟、动态边框独立纹理时钟和 PTS 保护。
-- R25–R27 RTX 4080 实机及画面验收通过：PQ 59.94→119.88 fps，3597/3597 帧，AI 图片时钟最大相对 PTS 误差 0.5 ms，原 AAC 1292/1292 包一致；R27 动态外扩 1920×1080→2196×1460。PQ/HLG 静态与动态外扩生产图契约通过。
-- 高级 GPU 预览开放相应混合组合，首次显示、5 次 seek、色彩、颗粒和外扩画面经实机与用户确认通过；仍沿用原有静帧交互渲染器。详细证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
+See [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md) for detailed evidence.
 
-## v5.1.21 — NVEncC AI 的 SDR LUT 色彩修正（2026-12-03）
+## v5.1.22 — HDR to SDR AI Mixed GPU Passthrough (2026-12-03)
 
-- PQ 转 SDR 后使用 NVEncC AI 插帧再应用 CPU LUT 时，显式按 BT.709 limited 做 LUT 前后的 YUV/RGB 转换。RTX 4080 实机确认 75% LUT、10-bit SDR 输出、帧时间戳和原音轨通过。
-- HLG 保留 HDR＋NVEncC AI＋Grain Plate＋Expand Canvas 完成 RTX 4080 实机验收。50 fps 片源输出 100 fps，保留 10-bit BT.2020 HLG 和原音轨。
+- HEVC NVENC HDR→SDR + NVEncC AI supports mixed GPU Normalized LUT, Grain Plate and Expand Canvas routes. Retains HDR→SDR working file and 8-bit AI NUT, interpreting picture as BT.709 TV; after LUT, Plate and expansion compositing, passes via Vulkan→CUDA to HEVC Main10 without additional full-frame readback or intermediate video.
+- Fixed duplicate binding of ordinary timeline and HDR pipeline in this mixed expansion route; retains source audio, AI image clock, independent dynamic-border texture clock and PTS protection.
+- R25–R27 RTX 4080 real-machine and visual acceptance passed: PQ 59.94→119.88 fps, 3597/3597 frames, AI picture clock maximum relative PTS error 0.5 ms, original AAC 1292/1292 packets identical; R27 dynamic expansion 1920×1080→2196×1460. PQ/HLG static and dynamic expansion production graph contracts passed.
+- Advanced GPU Preview opens corresponding mixed combination; first display, five seeks, color, grain and expanded picture passed real-machine and user confirmation; still uses original interactive still-frame renderer. See [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md) for detailed evidence.
 
-## v5.1.20 — NVEncC AI 边框组合与 OpenSVPFlow 总体预设（2026-12-03）
+## v5.1.21 — NVEncC AI SDR LUT Color Correction (2026-12-03)
 
-- 插帧下拉框合并为「OpenSVPFlow · HDR」。高级设置和快捷小窗顶部共享「总体预设」，可选平滑或平衡；悬停显示 SmoothFps 算法号和实际场景参数。旧预设与队列任务保留原选择。
-- HEVC NVENC 保留 PQ／HLG HDR 时，NVEncC AI 可与 Grain Plate、S4 Classic Overlay 和 HDR 调色组合。PQ + Grain Plate + Expand Canvas 通过实机验收；HLG + 外部 LUT + Color Grade + Plate + Classic Overlay 通过实机验收。
-- PQ／HLG 转 SDR 支持 Vulkan Spline → NVEncC AI → S4 Classic Overlay。AI 中间段为 8-bit，成品为 BT.709 TV HEVC Main10，音轨取自原片。
-- 修复 PQ 高帧率 AI + Plate + Overlay 偶发多一帧的问题。边框纹理由画面 PTS 驱动。
+- When CPU LUT follows NVEncC AI interpolation after PQ-to-SDR conversion, YUV/RGB conversion before/after LUT explicitly uses BT.709 limited. RTX 4080 hardware confirms 75% LUT, 10-bit SDR output, frame timestamps and original audio passed.
+- HLG HDR Preserve + NVEncC AI + Grain Plate + Expand Canvas completed RTX 4080 real-machine acceptance. 50 fps source produces 100 fps while preserving 10-bit BT.2020 HLG and original audio.
 
-## v5.1.19 — LUT 界面优化与任务日志重做（2026-12-03）
+## v5.1.20 — NVEncC AI Border Combinations and OpenSVPFlow Global Preset (2026-12-03)
 
-- 主界面任务日志改为 FGS 阶段时间线：显示文件、阶段、限频原位更新的总进度和指标、成功/失败/取消结果；不再显示工具原始输出。原始 Session/Task 文件日志、右侧编码监视器和编码流程保持不变。
+- Interpolation dropdown merges as “OpenSVPFlow · HDR”. Advanced settings and quick popup share a top “Global Preset” with Smooth or Balanced; hover shows SmoothFps algorithm ID and actual scene parameters. Old presets and queued tasks retain original choices.
+- When HEVC NVENC preserves PQ / HLG HDR, NVEncC AI can combine with Grain Plate, S4 Classic Overlay and HDR grading. PQ + Grain Plate + Expand Canvas passed hardware acceptance; HLG + external LUT + Color Grade + Plate + Classic Overlay passed hardware acceptance.
+- PQ / HLG to SDR supports Vulkan Spline → NVEncC AI → S4 Classic Overlay. AI intermediate stage is 8-bit, finished output is BT.709 TV HEVC Main10 with audio from source.
+- Fixed occasional extra frame in PQ high-frame-rate AI + Plate + Overlay. Border texture driven by image PTS.
 
-- LUT 图库双击打开完整尺寸预览图，不直接应用；Enter 或原有应用按钮确认。主界面 LUT 复选框缩短为 LUT，模式完整显示为绿色 (GPU) 或黄色 (CPU)，保留右键切换。
+## v5.1.19 — LUT UI Improvements and Task Log Redesign (2026-12-03)
 
-## v5.1.18 — AV1 免重编码 MKV/WebM 快速替换（2026-12-03）
+- Main UI task log now uses FGS stage timeline, displaying file, stage, rate-limited in-place total progress and metrics, and success/failure/cancellation result; no longer displays raw tool output. Original Session/Task file logs, right-side encoding monitor and encoding workflow unchanged.
 
-- AV1 免重编码添加/替换 Film Grain：单视频流、零起点的 MKV/WebM → MKV/MP4 支持直接处理（CFR/VFR），省去整片 IVF 提取；ISO 保留开头四包色彩核对，静态 Grain Table 支持强度调整。MP4 原准入及动态表、非零/未知起点、多视频流和不支持的输出容器保护保持不变。
-- R22c Windows 无 GPU 真实生产执行 6/6 PASS；核验原始底图、PTS/DTS/duration、FLAC/Opus 音频与字幕 payload、输出命名和源文件完整性。详见 Route Liberation TODO。
-- R22d HDR CICP、章节和附件专项 3/3 PASS；R22e MKV → MP4 4/4 PASS，视频 PTS 最大相对误差 0 ms，AAC COPY 和 FLAC/Opus 转 AAC 与独立源直封参考一致。
-- R22f HDR10 Mastering Display/MaxCLL/MaxFALL 在 MKV/MP4 实际 AV1 OBU 中完整保留；静态 Grain Table 70% 跨容器替换通过。
-- R22g WebM VFR/Opus、无音轨未标注 SDR 的 MKV/MP4 快速路径 3/3 PASS；视频底图和时序、原音轨或 SMART 转 AAC 策略保持一致。
-- 测试框架识别双进程 encoder 日志；R22b T600 PC/TV HLG → SDR Overlay 像素补证通过，生产路线未变。
+- Double-clicking the LUT Gallery opens full-size preview without directly applying; Enter or existing Apply button confirms. Main UI LUT checkbox shortened to LUT, mode fully displayed as green (GPU) or yellow (CPU), retaining right-click switching.
 
-## v5.1.17 — PC Range 电平验证与 NVEncC AI Overlay（2026-12-03）
+## v5.1.18 — AV1 No-Reencode Quick MKV/WebM Replacement (2026-12-03)
 
-- 完成 R21 四条真实 GPU 路线的 PC/TV Range 像素级验收：PC PQ → SDR Classic Overlay、TV PQ → SDR Classic Overlay、PC SDR Full → NVEncC AI FrameGen 2× → Classic Overlay、TV SDR Limited → NVEncC AI FrameGen 2× → Classic Overlay。
-- PQ PC/TV 输出均为 HEVC Main10、BT.709 TV Limited，灰阶最大差异 1 个 P010 code。AI PC/TV 输出分别保持 PC Full / TV Limited；PC 在 AI 前执行 Full→Limited 归一化，TV 不执行 PC 专用归一化。48 帧输入按 NVVFX 相邻帧插值规则输出 95 帧，48 fps progressive；两路归一化灰阶最大差异 0.001142（阈值 0.04）。
-- R21 仅验证既有生产行为，不修改生产编码核心，不扩大未验收组合准入。自动后置检查器仍有双进程日志识别缺陷，已由独立离线像素核验确认成品正确；测试框架缺陷留待后续统一修复。人工视觉状态为 NOT_RUN。
-- HDR temporal、OpenSVPFlow 与 FRUC 插帧组合继续 Deferred；后续优先审查实际有价值的 NVEncC AI FrameGen 组合，不做全排列。NVEncC 9.42 保持当前验证基线，不主动升级 9.43。
+- AV1 Film Grain add/replace without reencoding: direct processing for single-video-stream, zero-start MKV/WebM → MKV/MP4 (CFR/VFR), avoiding full-video IVF extraction; ISO retains color checks of the first four packets, static Grain Table supports strength adjustment. Original MP4 eligibility and dynamic table, nonzero/unknown-start, multiple-video-stream and unsupported output container safeguards remain.
+- R22c actual Windows production execution without GPU 6/6 PASS; validated original base image, PTS/DTS/duration, FLAC/Opus audio and subtitle payload, output naming and source integrity. See Route Liberation TODO.
+- R22d HDR CICP, chapters and attachments 3/3 PASS; R22e MKV → MP4 4/4 PASS, maximum relative video PTS error 0 ms, AAC COPY and FLAC/Opus to AAC matched independent direct source-mux reference.
+- R22f HDR10 Mastering Display/MaxCLL/MaxFALL fully preserved in actual MKV/MP4 AV1 OBUs; static Grain Table 70% cross-container replacement passed.
+- R22g WebM VFR/Opus and no-audio untagged SDR MKV/MP4 fast path 3/3 PASS; base image/timing and original audio or SMART AAC conversion remain consistent.
+- Test framework recognizes dual-process encoder logs; R22b T600 PC/TV HLG → SDR Overlay supplementary pixel evidence passed, production route unchanged.
 
-## v5.1.16 — HDR 插帧与 AI 插帧扫描颗粒外扩（2026-12-02）
+## v5.1.17 — PC Range Level Verification and NVEncC AI Overlay (2026-12-03)
 
-- HEVC NVENC 保留 TV PQ/HLG HDR 时，支持高位深 OpenSVPFlow 插帧、扫描 Grain Plate 和 GPU Expand Canvas 外扩边框组合。PQ、HLG 均通过实际编码、画面、时间轴和音轨校验。
-- HEVC NVENC BT.709 TV SDR 支持 NVEncC AI 插帧、扫描 Grain Plate 和 GPU Expand Canvas 组合。动态边框及缺失部分色彩标记的静态边框均通过实际编码、画面、时间轴与音轨校验；缺失的 SDR 色彩标记按 BT.709 解释。
-- 此次组合要求纯扫描颗粒，未混合缩放、裁剪、调色、LUT、预处理和烧录字幕。其他未验收路线保持原有行为。详细验收记录见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
+- Completed R21 pixel-level PC/TV Range acceptance on four real GPU routes: PC PQ → SDR Classic Overlay, TV PQ → SDR Classic Overlay, PC SDR Full → NVEncC AI FrameGen 2× → Classic Overlay, TV SDR Limited → NVEncC AI FrameGen 2× → Classic Overlay.
+- Both PQ PC/TV outputs are HEVC Main10, BT.709 TV Limited, with maximum gray difference of one P010 code. AI PC/TV outputs retain PC Full / TV Limited respectively; PC performs Full→Limited normalization before AI, TV does not perform PC-specific normalization. 48 input frames output 95 frames under NVVFX adjacent-frame interpolation rules, 48 fps progressive; maximum normalized grayscale difference between routes 0.001142 (threshold 0.04).
+- R21 only verifies existing production behavior, without changing production encoding core or expanding unaccepted combination admission. Automatic post-checker still has a dual-process log identification flaw; independent offline pixel verification confirmed correct results; test framework defect deferred for unified repair. Manual visual status NOT_RUN.
+- HDR temporal, OpenSVPFlow and FRUC interpolation combinations remain Deferred; subsequent review prioritizes practically valuable NVEncC AI FrameGen combinations without exhaustive permutations. NVEncC 9.42 remains current verification baseline; no proactive upgrade to 9.43.
 
-## v5.1.15 — AV1 GPU 胶片边框与时间轴修复（2026-12-02）
+## v5.1.16 — HDR Interpolation and AI Interpolation with Scanned Grain Expansion (2026-12-02)
 
-- AV1 NVENC 胶片边框正式集成：已验收逐行 SDR/PQ/HLG 的 Overlay 与 Expand Canvas 路线，覆盖 AV1 metadata grain、Digital Grain、FGSIM、HDR Preserve／HDR→SDR，以及 MKV／MP4。首轮 13/13 生产路线及人工画面验收通过；metadata grain 作用于完整解码画面（包括边框），像素颗粒在边框前完成。
-- AV1 S4 GPU 边框：符合条件的 P010 路线采用 Vulkan/libplacebo → CUDA → AV1 NVENC，不下载整帧到 CPU。S4 GPU 8/8 自动及视觉验收通过。复用 R17d source-PTS texture clock 修复 PQ 59.94 Overlay Off 的 EOF 多一帧，最终 481/481 帧、最大相对 PTS 误差 1 ms，AAC COPY 通过。
-- PC HDR、BT.601、隔行／temporal、AV1 Copy／SVT 等未验收组合仍保留原限制。Windows CI：[46882913690](https://github.com/rampageX/FilmGrain/actions/runs/46882913690)、[46885030440](https://github.com/rampageX/FilmGrain/actions/runs/46885030440)。详细边界与证据见 [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md)。
+- HEVC NVENC preserving TV PQ/HLG HDR supports combining high-bit-depth OpenSVPFlow interpolation, scanned Grain Plate and GPU Expand Canvas borders. PQ and HLG both passed real encoding, visuals, timeline and audio verification.
+- HEVC NVENC BT.709 TV SDR supports NVEncC AI interpolation, scanned Grain Plate and GPU Expand Canvas. Dynamic borders and static borders lacking some color tags passed real encoding, visuals, timeline and audio validation; missing SDR color tags interpreted as BT.709.
+- These combinations require pure scanned grain, without mixed resize, crop, grading, LUT, preprocessing or burned-in subtitles. Other unaccepted routes retain original behavior. See [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md) for detailed acceptance records.
 
-## v5.1.14 — Classic Overlay、时间序列 Plate 与 S4 硬解（2026-12-02）
+## v5.1.15 — AV1 GPU Film Borders and Timeline Fixes (2026-12-02)
 
-- HEVC NVENC Classic Overlay：SDR BT.709 TV 的 CPU LUT 与色彩纠正组合保留 Vulkan/CUDA 边框合成；静态纹理由真实画面时钟驱动，修复非等间隔 PTS 导致的多余尾帧。
-- BT.709 TV 的自动 Bob 或 OpenSVPFlow 与扫描 Grain Plate、动态 Expand Canvas 组合使用 GPU 边框合成。Bob 分支在运动边框渲染后恢复原画时钟，再精确复制中心画面，避免尾帧 PTS 重复。
-- 普通 SDR HEVC S4 外扩支持已验证的源文件硬件解码：解码后软件帧上传 Vulkan，边框处理后 CUDA/NVENC；不宣称跨进程 GPU 零回读。GUI/CLI 共用准入及生产核心。
-- R17 四条代表性生产路线实机及画质验收通过。Classic 202→202 帧、PTS 零误差；Bob 219 解码帧→438 帧，全部中心 Y/UV 平面校验值与 Plate 原图一致，原始图 PTS 零误差，编码 PTS 最大 0.5 ms；SVP Plate、实际 CUDA 硬解和音频校验通过。Windows CI [46835047687](https://github.com/rampageX/FilmGrain/actions/runs/46835047687)。
-- AV1 胶片边框、HDR 时间序列＋Plate、NVEncC AI＋Plate 和其他未验收组合仍保留原限制；BT.601 延期项目不变。详细证据见 [R17 固定验收记录](https://github.com/rampageX/FilmGrain/blob/86b8741a9e46f05a8ef11e00a393a65e3874f804/docs/todo/FGS_Route_Liberation_TODO.md)。
+- Formal AV1 NVENC film border integration: accepted progressive SDR/PQ/HLG Overlay and Expand Canvas routes covering AV1 metadata grain, Digital Grain, FGSIM, HDR Preserve / HDR→SDR and MKV / MP4. Initial 13/13 production routes and manual visuals passed; metadata grain applies to entire decoded image including borders, pixel grain is completed before borders.
+- AV1 S4 GPU borders: eligible P010 routes use Vulkan/libplacebo → CUDA → AV1 NVENC without downloading full frames to CPU. S4 GPU 8/8 automatic and visual acceptance passed. Reuses R17d source-PTS texture clock fix for extra EOF frame on PQ 59.94 Overlay Off, yielding 481/481 frames, max relative PTS error 1 ms and AAC COPY pass.
+- PC HDR, BT.601, interlaced/temporal, AV1 Copy/SVT and other unaccepted combinations retain original restrictions. Windows CI: [46882913690](https://github.com/rampageX/FilmGrain/actions/runs/46882913690), [46885030440](https://github.com/rampageX/FilmGrain/actions/runs/46885030440). See [Route Liberation TODO](https://github.com/rampageX/FilmGrain/blob/24559a94b86cd0a2cd6cb7a824ef2806dec48565/docs/todo/FGS_Route_Liberation_TODO.md) for detailed limits and evidence.
 
-## v5.1.13 — BT.601 GPU LUT 路线与混合效果稳定版（2026-12-02）
+## v5.1.14 — Classic Overlay, Temporal Plate and S4 Hardware Decoding (2026-12-02)
 
-- BT.601（PAL/NTSC）源域 GPU Normalized LUT：HEVC NVENC 的独立 LUT、Grain Plate、Digital Grain、烧录字幕，以及对应 Resize/Crop＋动态 Expand Canvas 组合扩展；保留实际 matrix、primaries、transfer、PC/TV 范围与原始时间轴。字幕在已处理画面之后烧录，随后进行外扩；无需 CPU LUT 回退。Digital Grain 保持既有 8-bit 颗粒量化边界。
-- 四档 LUT 强度预览与正式编码共用 BT.601 GPU Normalized LUT 核心，显示转换不改变正式输出的源域信号。真实 PAL PC 四档预览两次取帧与人工确认通过。
-- HDR→SDR Hable＋Resize/Crop＋GPU Normalized LUT/Color Grade 后烧录字幕，再进入 Vulkan 动态外扩；SDR BT.709 TV 的 GPU LUT、Plate/Digital Grain 后烧录字幕并外扩。高级 GPU 预览 HDR→SDR Resize/Crop 与动态 Expand 实机 UI 验收通过。
-- 验收：R15m/n 共 4 条新增生产路线、R16a/b/c 共 15 组编码验收；两项预览 UI 通过。NTSC TV/PAL PC 原始标签、音频 payload、PTS 与必要几何检查通过；独立 BT.601 CPU/GPU LUT 色块最大差 1 个 10-bit code。Windows 生产图、历史回归与 35 项单测通过，验收过程中的测试器修复不修改已通过生产核心。
-- 保留真实硬件、色彩与格式限制。BT.601 Color Grade、BT.601 FRUC 混合 GPU LUT 的源域色彩和中间像素验证延后，AV1 胶片边框仍未开放；不将这些组合列为本次已验收。详细结项及测试证据见 [固定验收记录](https://github.com/rampageX/FilmGrain/blob/9cdc5ba9efcb31907bddfbe6ef3be1012b4ac606/docs/todo/FGS_Route_Liberation_TODO.md)。
+- HEVC NVENC Classic Overlay: SDR BT.709 TV CPU LUT + Color Correction combinations retain Vulkan/CUDA border composition; static textures driven by actual picture clock, fixing excess trailing frames caused by uneven PTS.
+- BT.709 TV automatic Bob or OpenSVPFlow combined with scanned Grain Plate and dynamic Expand Canvas uses GPU border composition. Bob branch restores original image clock after motion-border rendering then copies center image exactly, avoiding duplicate trailing PTS.
+- Ordinary SDR HEVC S4 expansion supports verified source hardware decoding: decoded software frames upload to Vulkan with CUDA/NVENC after border processing; no claim of cross-process GPU zero-readback. GUI/CLI share admission and production core.
+- R17 four representative production routes passed real-machine and visual acceptance. Classic 202→202 frames, zero PTS error; Bob 219 decoded→438 frames, all center Y/UV plane checksums match Plate original, zero original PTS error and maximum encoded PTS 0.5 ms; SVP Plate, actual CUDA hardware decoding and audio validation passed. Windows CI [46835047687](https://github.com/rampageX/FilmGrain/actions/runs/46835047687).
+- AV1 film borders, HDR temporal + Plate, NVEncC AI + Plate and other unaccepted combinations retain original restrictions; BT.601 deferred items unchanged. See [R17 pinned acceptance record](https://github.com/rampageX/FilmGrain/blob/86b8741a9e46f05a8ef11e00a393a65e3874f804/docs/todo/FGS_Route_Liberation_TODO.md) for detailed evidence.
 
-## v5.1.12 — Route Liberation 阶段性稳定版（2026-12-01）
+## v5.1.13 — BT.601 GPU LUT Routes and Mixed Effects Stable Release (2026-12-02)
 
-- GPU 路线解限：以真实 Vulkan/P010→CUDA/HEVC 能力探测替代固定显卡型号门槛；拆分 Grain Plate 与 GPU Normalized LUT 准入，扩展 PC/TV BT.709、非 1:1 SAR、缺失 SDR 标签及兼容像素格式；独立 LUT 及已验收的 Resize/Crop、调色、FRUC、Plate 组合保留实际 GPU 直通路径。
-- 色彩与输出策略：SDR 缺失矩阵/原色/传输按 BT.709 解释，范围未知默认 TV，明确 PC/yuvj 保留 Full Range 语义，日志记录缺失项；显式保持 HDR 不再悄悄改为 SDR。扩展已验收的 PC HDR NVEncC AI、12-bit HDR OpenSVPFlow GPU16 及 PC/BT.601/未标注 SDR 预览路线。
-- Digital Grain：扩展已验收的 SDR、HDR→SDR HEVC/H.264/AV1 及选定 LUT、调色、FRUC、字幕、CUDA/D3D11VA 解码组合；HDR Preserve 保持 10-bit luma-only 颗粒与原 chroma，采用验证过的等价 seed 优化，不使用 SDR 8-bit 颗粒链。
-- 胶片边框：扩展已验收的 HEVC NVENC PC/TV、BT.601、HDR Preserve、HDR→SDR、自动 Bob、SVP/NVEncC AI、Resize/Crop、CPU/GPU LUT、Color Grade、Grain Plate、Digital Grain 与 CPU LUT 烧录字幕等代表性组合。动态外扩使用独立画面/纹理时钟及原画精确区域复制；修复 Plate EOF 重复尾帧和边框时钟问题，保留实际音视频 PTS、音频 payload、位深与色彩信令。不是所有参数的任意组合均已开放。
-- UI 与稳定性：同步 GUI/CLI 核心、直通预判、原帧率选择、PC/BT.601 高级预览首帧与 seek；支持 VFR、合法特殊字符路径，保持真实能力、格式与处理顺序约束。未完成的 HDR→SDR GPU LUT 后烧录字幕（R15m）、混合高级预览 UI 验收、AV1 胶片边框及其它残余组合不计为已验收。
-- 阶段验收：Route Liberation R01–R15l 的详细 L0–L3 证据保留在 [历史任务卡](https://github.com/rampageX/FilmGrain/blob/317e7c1de1696ed710e88a76fa3a69efb2652566/docs/todo/FGS_Route_Liberation_TODO.md)；R15a–l 36 条新增路线实机验收通过。正式生产基线为 R15l `7244cdb5f97a1cee2246fcf671a4a5452bfc150e`，对应 Windows CI [46663233832](https://github.com/rampageX/FilmGrain/actions/runs/46663233832)。
+- BT.601 (PAL/NTSC) source-domain GPU Normalized LUT: extends HEVC NVENC standalone LUT, Grain Plate, Digital Grain, burned-in subtitles and corresponding Resize/Crop + dynamic Expand Canvas combinations; retains actual matrix, primaries, transfer, PC/TV range and original timeline. Subtitles are burned after processed picture, followed by expansion; no CPU LUT fallback needed. Digital Grain retains existing 8-bit grain quantization boundary.
+- Four-way LUT strength preview and production encoding share BT.601 GPU Normalized LUT core; display conversion does not change source-domain signal of formal output. Real PAL PC four-way preview passed two frame selections and manual confirmation.
+- Subtitles burn after HDR→SDR Hable + Resize/Crop + GPU Normalized LUT/Color Grade, followed by Vulkan dynamic expansion; SDR BT.709 TV similarly burns subtitles after GPU LUT and Plate/Digital Grain then expands. Advanced GPU Preview HDR→SDR Resize/Crop and dynamic Expand passed real-machine UI acceptance.
+- Acceptance: four new production routes in R15m/n and 15 encoding groups in R16a/b/c; two preview UIs passed. NTSC TV/PAL PC original tags, audio payload, PTS and necessary geometry passed; independent BT.601 CPU/GPU LUT color patches differ by at most one 10-bit code. Windows production graphs, historical regressions and 35 unit tests passed; tester fixes during acceptance do not modify passed production core.
+- Actual hardware, color and format restrictions retained. BT.601 Color Grade and BT.601 FRUC mixed GPU LUT source-domain color and intermediate pixel validation deferred, AV1 film borders still unopened; these combinations are not counted as accepted. See [pinned acceptance record](https://github.com/rampageX/FilmGrain/blob/9cdc5ba9efcb31907bddfbe6ef3be1012b4ac606/docs/todo/FGS_Route_Liberation_TODO.md) for detailed closure and evidence.
 
-## v5.1.11 — Digital Grain GPU 加速与 CUDA 直通（2026-11-29）
+## v5.1.12 — Route Liberation Interim Stable Release (2026-12-01)
 
-- 符合条件的普通 SDR HEVC NVENC Digital Grain 使用 GPU Shader 动态噪声、形态学整形及 Cubic 缩小，P010 经 Vulkan → CUDA 直通 NVENC；保留原强度公式、8bit 中间处理策略与 Main10 输出，无需修改 FFmpeg。
-- 颗粒强度下方显示预计 GPU 直通或原 CPU 路线，实际执行日志记录原因；GUI/CLI 共用编码核心。HDR、插帧、硬解、LUT/色彩纠正及其它未接入组合仍使用既有处理图。
-- G05b 独立 A/B：4K Digital Grain 55 吞吐 15.58 → 38.62 FPS；G05c 直通 38.65 → 42.55 FPS。J6R4 实机验收通过：4K 23.98/24p、1080p PC/TV、8/10bit、缺失色彩标签、AV1/H.264/VP9、强度55/75/90，保留范围与色彩标签；四文件队列全部成功，LUT + Digital Grain CPU 路线回归通过。用户确认音画同步、色彩正确，GPU 颗粒更柔和自然。
-- G03b NV12 → P010 等价 GPU 格式转换暂时搁置，保留原 CPU 转换；FGSIM 延后。
+- GPU route liberation: replaced fixed GPU model gates with actual Vulkan/P010→CUDA/HEVC capability probing; separated Grain Plate and GPU Normalized LUT admission, expanding PC/TV BT.709, non-1:1 SAR, missing SDR tags and compatible pixel formats; standalone LUT and accepted Resize/Crop, grading, FRUC and Plate combinations retain actual GPU passthrough.
+- Color and output strategy: missing SDR matrix/primaries/transfer interpreted as BT.709, unknown range defaults to TV, explicitly PC/yuvj retains Full Range semantics, missing items logged; explicit HDR preservation no longer silently converts to SDR. Extended accepted PC HDR NVEncC AI, 12-bit HDR OpenSVPFlow GPU16 and PC/BT.601/untagged SDR preview routes.
+- Digital Grain: extended accepted SDR, HDR→SDR HEVC/H.264/AV1 and selected LUT, grading, FRUC, subtitle, CUDA/D3D11VA decoding combinations; HDR Preserve retains 10-bit luma-only grain and original chroma, using verified equivalent seed optimization rather than SDR 8-bit grain chain.
+- Film borders: expanded representative accepted HEVC NVENC PC/TV, BT.601, HDR Preserve, HDR→SDR, auto Bob, SVP/NVEncC AI, Resize/Crop, CPU/GPU LUT, Color Grade, Grain Plate, Digital Grain and CPU LUT subtitle burning combinations. Dynamic expansion uses separate image/texture clocks and exact original-picture region copying; fixed duplicate trailing Plate EOF frame and border clock issues, retaining actual A/V PTS, audio payload, bit depth and color signaling. Arbitrary combinations of all parameters are not enabled.
+- UI and stability: synchronized GUI/CLI core, passthrough prediction, original frame-rate selection, PC/BT.601 Advanced Preview first frame and seek; supports VFR and paths with legal special characters, retaining actual capability, format and processing order constraints. Unfinished subtitle burning after HDR→SDR GPU LUT (R15m), mixed Advanced Preview UI acceptance, AV1 film borders and other remaining combinations are not counted as accepted.
+- Interim acceptance: detailed L0–L3 evidence for Route Liberation R01–R15l retained in [historical task card](https://github.com/rampageX/FilmGrain/blob/317e7c1de1696ed710e88a76fa3a69efb2652566/docs/todo/FGS_Route_Liberation_TODO.md); all 36 new R15a–l routes passed real-machine acceptance. Formal production baseline is R15l `7244cdb5f97a1cee2246fcf671a4a5452bfc150e`, corresponding Windows CI [46663233832](https://github.com/rampageX/FilmGrain/actions/runs/46663233832).
 
-## v5.1.10 — FRUC Vulkan + Grain Plate GPU 直通（2026-11-29）
+## v5.1.11 — Digital Grain GPU Acceleration and CUDA Passthrough (2026-11-29)
 
-- HEVC NVENC + FRUC Vulkan + 普通扫描 Grain Plate：HDR 保留（PQ/HLG）启用 FRUC → Plate → CUDA 双段 GPU 直通；SDR 与 HDR→SDR 启用 Plate → CUDA 尾段直通，保留原 NV12→P010 转换与 HDR 色调映射。
-- 同尺寸 Plate 及双向 GPU bilinear 缩放均适用；保留原编码参数、色彩策略、帧率和音画时间轴。缺失色彩/场序标签、8bit/10bit、PC/TV、SAR、合法 FRUC 档位/grid/倍率不再是额外准入限制；日志记录源信息及实际传输路径。
-- M6V3 Windows CI #46208931981 通过；用户确认 PQ/HLG、SDR 8/10bit、Untagged PC/TV、Fast/Medium、同尺寸/异尺寸 Plate 的画面与色彩正常；50 VFR→100 FPS MPEG-TS 音画同步实测通过。4K PQ 同参 8 秒预览耗时 11.546→7.228 秒。
-- AGENTS.md 新增生产快速路径准入规范；G04/G06/S4 原有生产路线保留。
+- Eligible ordinary SDR HEVC NVENC Digital Grain uses GPU shader dynamic noise, morphological shaping and Cubic downscaling, with P010 Vulkan → CUDA passthrough to NVENC. Retains original strength formula, 8bit intermediate processing and Main10 output without FFmpeg modifications.
+- Below grain strength, displays predicted GPU passthrough or original CPU route; actual log records reason. GUI/CLI share encoding core. HDR, interpolation, hardware decode, LUT/Color Correction and other unintegrated combinations continue using existing graphs.
+- Independent G05b A/B: 4K Digital Grain 55 throughput 15.58 → 38.62 FPS; G05c passthrough 38.65 → 42.55 FPS. J6R4 real-machine acceptance passed: 4K 23.98/24p, 1080p PC/TV, 8/10bit, missing color tags, AV1/H.264/VP9, strength 55/75/90, with range and color tags retained; all four queued files succeeded and LUT + Digital Grain CPU regression passed. User confirmed A/V sync, correct colors and softer, more natural GPU grain.
+- G03b equivalent NV12 → P010 GPU format conversion shelved temporarily, retaining original CPU conversion; FGSIM deferred.
 
-## v5.1.09 — HDR→SDR 双端 GPU 直通与快捷设置（2026-11-28）
+## v5.1.10 — FRUC Vulkan + Grain Plate GPU Passthrough (2026-11-29)
 
-- RTX 4080 符合条件的 HEVC Main10 HDR→SDR 路线支持 Vulkan→CUDA 双端 GPU 直通，适用于 Hable、Spline、BT.2390、无 Plate、同尺寸及 GPU 缩放 Plate。保留 bilinear、色调参数、时间轴及两个 Vulkan 标志；不扩大至插帧、边框、LUT 等未经验证的组合。
-- 颗粒选择界面显示实际尺寸及当前 GPU 直通／GPU 缩放／常规处理路线，不要求为宽银幕另制 Plate。
-- HDR→SDR 快捷高级设置新增 HDR 输入处理，与主高级设置同步；独立转换仍执行 HDR→SDR。
-- K8H3 Windows CI 及用户实机验收通过；G04 GPU/CPU LUT、S4 内外边框、FRUC、取消清理、特殊字符路径和音画同步回归通过。
+- HEVC NVENC + FRUC Vulkan + ordinary scanned Grain Plate: HDR Preserve (PQ/HLG) enables dual-stage FRUC → Plate → CUDA GPU passthrough; SDR and HDR→SDR enable final Plate → CUDA passthrough, retaining original NV12→P010 conversion and HDR tone mapping.
+- Supports same-size Plate and bidirectional GPU bilinear scaling, retaining original encoding parameters, color strategy, frame rate and A/V timeline. Missing color/field order tags, 8bit/10bit, PC/TV, SAR and valid FRUC modes/grid/multipliers are no longer extra eligibility restrictions; logs record source information and actual transfer path.
+- M6V3 Windows CI #46208931981 passed; user confirmed normal pictures and color with PQ/HLG, SDR 8/10bit, Untagged PC/TV, Fast/Medium, same/different-size Plate; 50 VFR→100 FPS MPEG-TS A/V sync passed real-machine testing. Same-parameter 4K PQ eight-second preview time 11.546→7.228 seconds.
+- AGENTS.md adds production fast-path admission rules; retains original G04/G06/S4 production routes.
 
-## v5.1.08 — GPU LUT、Plate CUDA 直通与 Grain Table 排序（2026-11-28）
+## v5.1.09 — HDR→SDR Dual-End GPU Passthrough and Quick Settings (2026-11-28)
 
-- RTX 4080 上，符合条件的 SDR BT.709 Limited HEVC Main10 默认使用 GPU Normalized LUT，可切换 CPU tetrahedral。复选框显示所选 G/C，输出名称按实际路线添加 _G/_C。
-- 普通扫描 Grain Plate 支持 Vulkan → CUDA 直通。实测通过 GPU／CPU LUT 加 Kodak Plate，以及 4K60 10-bit SDR 和 1080p 独立 GPU LUT。
-- AV1 Grain Table 默认显示全部，勾选才按分辨率筛选。两份 Dune2 表原样移入 2160p，新增 00_3840x2160_ 前缀。
-- 修复 AV1 被已保存的 HEVC 外框参数拦截的问题，统一 BT.2390 显示名称。
+- Eligible RTX 4080 HEVC Main10 HDR→SDR routes support Vulkan→CUDA dual-end GPU passthrough for Hable, Spline, BT.2390, without Plate, same-size and GPU-scaled Plate. Retains bilinear, tone parameters, timeline and both Vulkan flags; does not expand to unverified interpolation, border or LUT combinations.
+- Grain selection UI displays actual dimensions and current GPU passthrough/GPU scaling/ordinary processing route; no separate Plate for widescreen required.
+- HDR→SDR quick advanced settings add HDR input handling, synchronized with main Advanced Settings; standalone conversion still performs HDR→SDR.
+- K8H3 Windows CI and user real-machine acceptance passed; G04 GPU/CPU LUT, S4 internal/external borders, FRUC, cancellation cleanup, special-character path and A/V sync regressions passed.
 
-## v5.1.07 — Vulkan Spline / BT.2390 与 TrueHDR 队列（2026-11-28）
+## v5.1.08 — GPU LUT, Plate CUDA Passthrough and Grain Table Sorting (2026-11-28)
 
-- HDR → SDR 新增 Vulkan Spline 和 BT.2390，主流程、独立转换及同帧预览共用色调映射参数。
-- Spline 曲线对比度、BT.2390 高光拐点适配当前 FFmpeg/libplacebo 参数；不支持独立 Spline 斜率时禁用该滑条。支持亮度、饱和度和 Vulkan 对比度恢复调节，独立预览滑条支持单项重置。
-- SDR → TrueHDR 队列仅在勾选 AI 插帧 2× 时对符合条件的逐行素材插帧；隔行素材仍自动 Bob 2×，未勾选时逐行保持原帧率。
-- CB8F27 候选版已由用户实机验收通过。
+- On RTX 4080, eligible SDR BT.709 Limited HEVC Main10 defaults to GPU Normalized LUT, switchable to CPU tetrahedral. Checkbox displays selected G/C; output name adds _G/_C according to actual route.
+- Ordinary scanned Grain Plate supports Vulkan → CUDA passthrough. GPU/CPU LUT plus Kodak Plate, 4K60 10-bit SDR and 1080p standalone GPU LUT passed real testing.
+- AV1 Grain Table displays all by default; resolution filtering enabled only when checked. Two Dune2 tables moved unchanged into 2160p with new 00_3840x2160_ prefix.
+- Fixed AV1 blocked by saved HEVC outer-border parameters; unified BT.2390 display name.
 
-## v5.1.06 — NVEncC Hable 同帧参照（2026-11-28）
+## v5.1.07 — Vulkan Spline / BT.2390 and TrueHDR Queue (2026-11-28)
 
-- HDR → SDR 的 Hable 预览新增「NVEncC Hable 参照」。配置目录中存在 NVEncC64.exe 时可选，使用 vpp-colorspace 的默认 Hable 参数，只影响左图。
-- NVEncC 参照与右图共用同一张无损 HDR 抽帧，避免分割对比时画面错位。NVEncC 参照使用 8-bit Y4M 显示。
-- 参数区新增 Hable 和 Mobius 算法说明。Windows 实机已确认 NVEncC 同帧对照及默认色调映射效果。
+- HDR → SDR adds Vulkan Spline and BT.2390, sharing tone mapping parameters between main workflow, standalone conversion and same-frame preview.
+- Spline curve contrast and BT.2390 highlight knee adapt to current FFmpeg/libplacebo parameters; Spline slope slider disabled if independent adjustment unsupported. Supports brightness, saturation and Vulkan contrast restoration adjustments, with individual reset for standalone preview sliders.
+- SDR → TrueHDR queue interpolates eligible progressive material only if AI Interpolation 2× is checked; interlaced material still automatically Bob 2×, progressive retains source frame rate when unchecked.
+- Candidate CB8F27 passed user real-machine acceptance.
 
-## v5.1.05 — HDR → SDR 预览与独立批量转换（2026-11-28）
+## v5.1.06 — NVEncC Hable Same-Frame Reference (2026-11-28)
 
-- HDR 输入信息旁的快捷按钮打开 HDR → SDR 窗口，支持同帧滑动、并排和单图预览。「确定」将色调映射参数应用于主流程；也可使用窗口当前参数独立批量转换。
-- Hable 预览新增「CPU Hable 参照」，左侧使用 CPU 默认 Hable，右侧显示当前路径及参数。Hable 优先使用 Vulkan，其它算法按所选方式处理。
-- 独立转换支持 HEVC／AV1 NVENC、MKV／MP4、VBR／CQ 和全队列截取。素材短于设定截取时长时处理整段，起点越界的素材从片头截取。
-- RTX 4080 实机验收了 CPU／Vulkan Hable 预览；独立队列以 Mobius＋HEVC NVENC 完成 4 条 PQ／HLG 素材，包含 12-bit 4:4:4 和特殊字符路径，4 条输出均通过成品校验。
+- HDR → SDR Hable preview adds “NVEncC Hable Reference,” selectable when NVEncC64.exe exists in configured directory; uses vpp-colorspace default Hable parameters, affecting only left image.
+- NVEncC reference and right image use same lossless extracted HDR frame, avoiding offset during split comparisons. NVEncC reference displays using 8-bit Y4M.
+- Added Hable and Mobius algorithm explanations to parameter area. Windows hardware confirmed NVEncC same-frame comparison and default tone-mapping effect.
 
-## v5.1.04 — 外扩边框支持缩放与画面裁剪（2026-11-28）
+## v5.1.05 — HDR → SDR Preview and Standalone Batch Conversion (2026-11-28)
 
-- 外扩式胶片边框支持单独缩放、单独裁剪、先裁后缩和先缩后裁。缩放或裁剪后的画面保持原尺寸进入片基画窗。
-- 修复边框设置窗口按源视频尺寸校验抽帧的问题。预览首帧和时间轴抽帧使用处理后的几何，前处理变化后刷新画布尺寸提示。
-- Windows 候选 V6K9R3（CI #46028885998）通过，带颗粒的实机组合已验收。
+- Shortcut next to HDR input information opens HDR → SDR window, supporting same-frame slider, side-by-side and single-image preview. “OK” applies tone mapping parameters to main workflow; alternatively independently batch-converts using current window parameters.
+- Hable preview adds “CPU Hable Reference”: left uses CPU default Hable, right displays current route and parameters. Hable prefers Vulkan; other algorithms follow selection.
+- Standalone conversion supports HEVC / AV1 NVENC, MKV / MP4, VBR / CQ and whole-queue clipping. Material shorter than requested clip duration processes the entire clip; material with out-of-bounds start clips from beginning.
+- RTX 4080 accepted CPU/Vulkan Hable previews; standalone queue with Mobius + HEVC NVENC completed four PQ/HLG clips including 12-bit 4:4:4 and special-character paths, and all four outputs passed verification.
 
-## v5.1.03 — 外扩式胶片边框（2026-11-27）
+## v5.1.04 — Expanded Border Supports Resize and Crop (2026-11-28)
 
-- 新增「外扩式」胶片边框。原画保持原尺寸，片基加在四周。支持已验收的 HEVC NVENC、H.264 NVENC、x264 和 x265 路线。
-- 外扩按素材开窗调整片基取样，按齿距重复完整片段，并限制动态位移。修复自制 300 DPI PNG 外扩时缩到左上角的问题，更新自制边框手册。
-- Windows P8D3 候选 CI #46007906070 通过，用户确认实机测试通过。
+- Expand Canvas film borders support standalone resizing, standalone cropping, crop then resize, and resize then crop. Resized/cropped picture retains processed dimensions when entering film-gate opening.
+- Fixed border settings window verifying extracted frames against source dimensions. Preview first frame and timeline frame extraction use processed geometry; canvas dimension hint refreshes after preprocessing changes.
+- Windows candidate V6K9R3 (CI #46028885998) passed; real-machine combination with grain accepted.
 
-## v5.1.02 — NVEncC 上游修复与 HDR→SDR FRUC 直连（2026-11-27）
+## v5.1.03 — Expand Canvas Film Borders (2026-11-27)
 
-- 移除 NVEncC FRUC（上游 #813）及 10-bit HDR AI VFG（上游 #811）的 Fork 专用二进制指纹检测、缓存和 HDR 构建状态提示。要求使用包含两项上游修复的最新 NVEncC 构建，不保留旧构建兼容分支；当前正式 NVEncC 9.41 早于两项修复，用户需自行配置已更新构建。
-- 修复插帧时间轴探测遇到视频流 start_time 缺失时失败的问题：按需从首个解码视频帧获取实际时间戳，保留原音画补偿；无法取得有效时间戳则明确失败。
-- R08b 补齐 HDR→SDR → NVEncC FRUC → AV1 NVENC 直连：保留已验证的 HEVC 无损 SDR 工作文件，取消 FFV1 编解码与整片中转，恢复 BT.709 标记。RTX 4080 同参 4K 30→60fps、8 秒 PQ→SDR 实测由 36.616 秒降至 16.228 秒（耗时减少 55.7%）；479 帧，用户确认音画正常。
-- #813 原故障素材 H.264 SDR 50fps MPEG-TS 8 秒预览→100fps AV1 直连成功，NVEncC 输出 803 帧；另外三项 SDR 成品实际解码帧数 480/600/2635，均无解码报错。FRUC NUT 已知尾部告警继续记录，不屏蔽。
-- HDR AI VFG 4K PQ 30 秒→60fps AV1 10-bit 直通成功，NVEncC 输出 1799 帧，BT.2020/PQ/TV 标记和成品校验通过，用户确认音画同步；本次素材未验证静态 MDCV/CLLI 保留。
-- Windows 候选 CI #45858333067 通过（13 组回归脚本）；时间轴 10 项测试、R04c、R08b 和既有路线通过。最新依赖原则写入 AGENTS.md。
+- Added “Expand Canvas” film borders. Original image retains its size with film base added around it. Supports accepted HEVC NVENC, H.264 NVENC, x264 and x265 routes.
+- Expansion adjusts film base sampling to material opening, repeats full segments at perforation pitch and limits dynamic displacement. Fixed custom 300 DPI PNG shrinking to top left on expansion; updated custom-border manual.
+- Windows P8D3 candidate CI #46007906070 passed, user confirmed hardware test passed.
 
-## v5.1.01 — R04c NVEncC FRUC → AV1 NVENC 直连（2026-11-25）
+## v5.1.02 — NVEncC Upstream Fixes and HDR→SDR FRUC Direct Connection (2026-11-27)
 
-- R04c：识别含 NVEncC #813 修复的构建后，逐行 SDR NVEncC FRUC → AV1 NVENC 使用 raw NUT 管道直连，取消整片 FFV1 中转；未知或旧构建保留原路线。保留 IVF、grav1synth 参数颗粒、封装和音画补偿；不自动替换 NVEncC。
-- RTX 4080 实机：8 秒 60fps（486 帧）、10 秒 47.952fps＋Classic35（487 帧）、完整 215 秒 60fps（12,896 帧），均正常完成，用户确认音画同步。完整任务 96.824 秒；特殊字符路径通过。
-- Windows 测试 CI #45569568503 通过，Framework API 3037/3037，R01～R04c 等回归通过。上游 PR #814 待审核，NUT 管道既有告警仍保留；未独立确认下游逐帧完整性。
+- Removed fork-specific binary fingerprint detection, caching and HDR build status notices for NVEncC FRUC (upstream #813) and 10-bit HDR AI VFG (upstream #811). Requires newest NVEncC build including both upstream fixes without retaining old compatibility branch; current formal NVEncC 9.41 predates both fixes, users must configure an updated build themselves.
+- Fixed interpolation timeline probing when video stream start_time is missing: retrieves actual timestamp from first decoded video frame as needed, retains original A/V compensation; fails explicitly if no valid timestamp is obtainable.
+- R08b completes HDR→SDR → NVEncC FRUC → AV1 NVENC direct connection: retains verified lossless HEVC SDR working file, removes FFV1 encode/decode and whole-video intermediate, restores BT.709 tags. RTX 4080 same-parameter 4K 30→60fps, eight-second PQ→SDR hardware time decreased from 36.616 to 16.228 seconds (55.7% elapsed-time reduction); 479 frames, user confirmed normal A/V.
+- #813 original failing H.264 SDR 50fps MPEG-TS eight-second preview → 100fps AV1 direct route succeeded, NVEncC output 803 frames; three additional SDR outputs had actual decoded frame counts 480/600/2635, all without decoder errors. Existing FRUC NUT trailing warnings are still logged, not suppressed.
+- HDR AI VFG 4K PQ 30 seconds → 60fps AV1 10-bit passthrough succeeded, NVEncC output 1799 frames; BT.2020/PQ/TV tags and output validation passed, user confirmed A/V sync; this material did not verify preservation of static MDCV/CLLI.
+- Windows candidate CI #45858333067 passed (13 regression scripts); 10 timeline tests, R04c, R08b and existing routes passed. Latest-dependency principle recorded in AGENTS.md.
 
-## v5.1.00 — TrueHDR 路径兼容修复（2026-11-24）
+## v5.1.01 — R04c NVEncC FRUC → AV1 NVENC Direct Connection (2026-11-25)
 
-- 修复 TrueHDR 编码结束后，中文输出路径可能导致 FFprobe JSON 解析失败的问题。成品校验复用主界面探测字段。
-- Windows 回归以真实 HDR10 双音轨样片覆盖中文路径、I:\-=Converter=- 及文件名内的特殊字符。
+- R04c: after detecting a build with NVEncC #813 fix, progressive SDR NVEncC FRUC → AV1 NVENC connects via raw NUT pipe, eliminating whole-video FFV1 intermediate; unknown or old builds retain original route. Retains IVF, grav1synth parameter grain, muxing and A/V compensation; does not automatically replace NVEncC.
+- RTX 4080 hardware: eight seconds 60fps (486 frames), ten seconds 47.952fps + Classic35 (487 frames), full 215 seconds 60fps (12,896 frames), all completed normally and user confirmed A/V sync. Full task 96.824 seconds; special-character path passed.
+- Windows test CI #45569568503 passed, Framework API 3037/3037, R01–R04c and other regressions passed. Upstream PR #814 pending review; existing NUT pipeline warnings retained; downstream frame-by-frame completeness not independently confirmed.
 
-## v5.0.99 — TrueHDR 队列与 AI 2×（2026-11-24）
+## v5.1.00 — TrueHDR Path Compatibility Fix (2026-11-24)
 
-- TrueHDR 支持统一设置批量编码，跳过 HDR，隔行 SDR 自动 Bob，符合条件的逐行 SDR 自动 AI 2×，其余可转换的 SDR 直接转 HDR10。
-- 支持 10-bit SDR 在 AI 2× 前降为 8-bit，最终输出 10-bit HDR10。实时预览在现有信息行橙色标示 10-bit 与 8-bit。
-- TrueHDR 视频截取可应用到整个队列。主界面和 TrueHDR 遇到短于设定截取时长的素材时，自动处理整片。
+- Fixed FFprobe JSON parsing failure potentially caused by Chinese output paths after TrueHDR encoding. Output verification reuses main UI probing fields.
+- Windows regression uses real dual-audio HDR10 sample covering Chinese paths, I:\-=Converter=- and special characters within filenames.
 
-## v5.0.98 — TrueHDR 隔行 SDR 2× 反交错（2026-11-24）
+## v5.0.99 — TrueHDR Queue and AI 2× (2026-11-24)
 
-- SDR → TrueHDR 自动对隔行 SDR 启用 CUDA YADIF Bob，每场输出一帧。1080i 29.97 帧／59.94 场可输出 1080p59.94 HDR10。
-- 反交错、TrueHDR 和 HEVC／AV1 编码由同一个 NVEncC 进程完成，无需中间视频文件。对比预览两侧也使用 Bob。
+- TrueHDR supports batch encoding with unified settings, skips HDR, automatically applies Bob to interlaced SDR, automatically AI 2× to eligible progressive SDR, and directly converts other convertible SDR to HDR10.
+- Supports reducing 10-bit SDR to 8-bit before AI 2×, outputting final 10-bit HDR10. Live preview marks 10-bit and 8-bit in orange on existing information line.
+- TrueHDR video clipping can apply to entire queue. Main UI and TrueHDR automatically process the full video if material is shorter than requested clip duration.
 
-## v5.0.97 — SDR → TrueHDR（2026-11-24）
+## v5.0.98 — TrueHDR Interlaced SDR 2× Deinterlacing (2026-11-24)
 
-- 新增 SDR → TrueHDR，支持 NVEncC HEVC Main10 和 AV1 10-bit HDR10 输出、VBR/CQ 与独立参数。
-- 实时画面采用 NVEncC Y4M 与 HWEncVppPreview 的 PQ→SDR 显示逻辑。左侧 16:10 预览默认滑动比较，单张 1:1 可拖动。
-- 支持预览编码、FPS 与倍速显示，实时取帧遇到关键帧偏移时自动重试。
-- GUI 与 `--truehdr` 命令行共享执行和输出校验。RTX 4080 已验收 HEVC、AV1 与预览界面。
+- SDR → TrueHDR automatically enables CUDA YADIF Bob for interlaced SDR, producing one frame per field. 1080i 29.97 frames / 59.94 fields can output 1080p59.94 HDR10.
+- Deinterlacing, TrueHDR and HEVC / AV1 encoding complete within one NVEncC process, without intermediate video files. Both sides of comparison preview also use Bob.
 
-## v5.0.96 — HDR→SDR 调节与高级设置（2026-11-24）
+## v5.0.97 — SDR → TrueHDR (2026-11-24)
 
-- HDR 快捷设置与「高级 → HDR」加入六种 HDR→SDR 算法的独立调节。亮度和饱和度优先显示，每项可单独复位。
-- Hable 优先使用 Vulkan/libplacebo，CPU 路线的亮度和饱和度在 10-bit SDR 上处理。HDR 页说明更新，并在滑条与页底之间等距布局。
-- 「高级 → 其它」新增 MP4 网页播放优化及编码时自动打开输出预览，与各自的右键菜单共用设置。
+- Added SDR → TrueHDR, supporting NVEncC HEVC Main10 and AV1 10-bit HDR10 output, VBR/CQ and independent parameters.
+- Live image uses NVEncC Y4M and HWEncVppPreview PQ→SDR display logic. Left 16:10 preview defaults to slider comparison, with draggable single-image 1:1.
+- Supports trial encoding, FPS and speed multiplier display, and automatic retry when live frame retrieval encounters keyframe offset.
+- GUI and `--truehdr` command line share execution and output validation. RTX 4080 accepted HEVC, AV1 and preview interface.
 
-## v5.0.95 — OpenSVPFlow 更新检查与运行环境重建（2026-11-24）
+## v5.0.96 — HDR→SDR Adjustment and Advanced Settings (2026-11-24)
 
-- 高级设置与 OpenSVPFlow 快捷设置同步加入「检查更新」和「重建运行环境」。
-- 检查更新只比较当前插件与远程版本，确认后才更新到显示的版本。
-- 重建复用初始化安装流程，默认使用 FGS 独立 Python。现有虚拟环境和私有配置先备份，失败时恢复。
+- HDR quick settings and “Advanced → HDR” add independent adjustment of six HDR→SDR algorithms. Brightness and saturation displayed first, each individually resettable.
+- Hable prefers Vulkan/libplacebo; CPU-route brightness and saturation processed in 10-bit SDR. Updated HDR page explanation and evenly spaced layout between sliders and page bottom.
+- “Advanced → Other” adds MP4 web playback optimization and automatic output preview while encoding, sharing settings with their respective right-click menus.
 
-## v5.0.94 — R08 HDR→SDR 直连与 OpenSVPFlow 更新（2026-11-24）
+## v5.0.95 — OpenSVPFlow Update Check and Runtime Rebuild (2026-11-24)
 
-- R08a：符合条件的单遍隔行 HDR→SDR 编码直接串联反交错与 Hable，去掉整片 HEVC 工作文件。
-- R08b：符合条件的逐行 HDR→SDR → OpenSVPFlow 或 NVEncC AI → AV1 NVENC 走全程管道，去掉 HEVC 和 FFV1 两份整片工作文件。原有多遍、像素颗粒和不兼容路线继续使用工作文件。
-- 随包 OpenSVPFlow Windows DLL 成对更新至 `nightly-20261123-badc0debd33f`。该 nightly 修复 [OpenSVPFlow #16](https://github.com/Z1xus/open-svpflow/issues/16) 的 HDR 插帧问题，已由用户实测确认。
-- RTX 4080 已通过三种反交错路线、NVEncC AI NUT 直连和 OpenSVPFlow Y4M 直连的预览验收。
+- Added “Check for Updates” and “Rebuild Runtime” to both Advanced Settings and OpenSVPFlow quick settings.
+- Update check only compares current plugin and remote versions; updates to the shown version after confirmation.
+- Rebuild reuses initial installation workflow, defaulting to independent FGS Python. Existing virtual environment and private configuration backed up first and restored on failure.
 
-## v5.0.93 — R07 HDR→SDR Hable 探针（2026-11-23）
+## v5.0.94 — R08 HDR→SDR Direct Connection and OpenSVPFlow Update (2026-11-24)
 
-- R07：HDR→SDR 的 Vulkan/libplacebo Hable 探针用实际源和滤镜链处理三帧，通过 wrapped_avframe 检查滤镜。成品编码器按各路线原有规则检查。
-- 仅需要独立 HDR→SDR 中间文件的路线，单独用 1920×1080 P010 检查 HEVC NVENC Main10 无损编码。
-- Windows 2022 候选 CI #45208621662 通过。RTX 4080 实机通过 PQ→AV1 NVENC 单遍、HLG→x265 单遍及 1080i29.97 PQ 隔行→HEVC 无损中间文件→AV1 NVENC，音画同步已确认。
+- R08a: eligible single-pass interlaced HDR→SDR encoding directly chains deinterlacing and Hable, removing the full-video HEVC working file.
+- R08b: eligible progressive HDR→SDR → OpenSVPFlow or NVEncC AI → AV1 NVENC uses end-to-end pipe, removing both full-video HEVC and FFV1 working files. Existing multipass, pixel grain and incompatible routes keep using working files.
+- Bundled OpenSVPFlow Windows DLL pair updated to `nightly-20261123-badc0debd33f`. This nightly resolves HDR interpolation in [OpenSVPFlow #16](https://github.com/Z1xus/open-svpflow/issues/16), confirmed by user hardware testing.
+- RTX 4080 passed preview acceptance for three deinterlacing routes, NVEncC AI NUT direct connection and OpenSVPFlow Y4M direct connection.
 
-## v5.0.92 — R05 工作空间预检按实际执行计划估算（2026-11-23）
+## v5.0.93 — R07 HDR→SDR Hable Probe (2026-11-23)
 
-- AV1 + 插帧不再无条件预留整片 FFV1 工作文件；预检读取已经准备完成的执行计划，只有实际需要写出的 FFV1 中转阶段才计费。保留成品、颗粒及预览缓存、安全空闲预留与原保护性回退。
-- GUI 单任务、统一队列、独立配置队列共享预算核心；多文件临时盘峰值与输出盘累计量分别处理，安全不足继续阻断。直连 OpenSVPFlow Y4M → AV1 NVENC 实机通过；NVEncC FRUC 原 FFV1 回退全长成品亦通过，未误删其磁盘计费。
-- Windows 2022 R05 CI #45174501386 success：.NET Framework 4.8，7/7 静态路线、3/3 CLR、5 组 Windows 磁盘边界模拟及 R01–R04b 回归均通过。GUI 独立队列冻结/准备、跳过失败继续后项已有实机日志。
-- 取消清理、实际磁盘峰值与同参旧路性能差异未专项测量，不填提速百分比。NVEncC 9.41 FRUC raw EOF 故障及 OpenSVPFlow HDR 59.94→60 边界故障均为独立上游问题，本版未动生产者；R04c/R04 仍未完成。
+- R07: HDR→SDR Vulkan/libplacebo Hable probe processes three frames with actual source and filter chain, checks filter via wrapped_avframe. Final encoder checked under each route's original rules.
+- Only routes requiring standalone HDR→SDR intermediate files independently check HEVC NVENC Main10 lossless encoding with 1920×1080 P010.
+- Windows 2022 candidate CI #45208621662 passed. RTX 4080 hardware passed PQ→AV1 NVENC single-pass, HLG→x265 single-pass and 1080i29.97 interlaced PQ→HEVC lossless intermediate→AV1 NVENC with A/V sync confirmed.
 
-## v5.0.91 — NVEncC AI（含 HDR 10-bit）→ AV1 NVENC NUT 直连（2026-11-23）
+## v5.0.92 — R05 Workspace Preflight Budgeted from Actual Execution Plan (2026-11-23)
 
-- R04b：NVEncC AI 插帧生产者的 NUT 原始视频流直接交给 AV1 NVENC 编码阶段，不再生成整片 FFV1/MKV 工作视频；最终仍使用 IVF→可选 grav1synth→原 remux 与音视频起点补偿。
-- 保持既有 AI 10-bit HDR PQ／HLG、P010/BT.2020、源静态 MDCV/CLLI 注入与原保护门槛；不放宽 HDR→SDR、不改 NVEncC FRUC（R04c）和 R05 工作空间预检。
-- Windows 2022 R04b CI #45142687854 success，.NET Framework 4.8、Framework API 2996/2996、R01–R04b/HDR 回归通过。RTX 4080 实片 SDR 23.976→47.952、PQ 24→48（有 MDCV/CLLI）、HLG 29.97→59.94 共 3/3 exit=0，用户确认画面声音正常；均显示 NVEncC AI NUT direct to AV1，无整片 FFV1。
-- 三项完整队列 11.261 秒；未取得 v5.0.90 同参数旧路总耗时、CPU/GPU 峰值、工作文件峰值、失败/取消清理以及本轮 grav1synth 成品实测，不计算提速百分比。R04b 已验收，R04 总项在 R04c 验收前仍未完成。
+- AV1 + interpolation no longer unconditionally reserves a whole-video FFV1 working file; preflight reads prepared execution plan and budgets only FFV1 intermediate stages actually written. Retains finished output, grain and preview caches, safety free-space reservation and original protective fallback.
+- GUI single task, unified queue and independently configured queue share budget core; multi-file temporary-volume peaks and cumulative output-volume sizes handled separately, insufficient safe space still blocks. Direct OpenSVPFlow Y4M → AV1 NVENC passed hardware; full-length NVEncC FRUC original FFV1 fallback result also passed without erroneously removing its disk-space budget.
+- Windows 2022 R05 CI #45174501386 success: .NET Framework 4.8, 7/7 static routes, 3/3 CLR, five Windows disk-boundary simulations and R01–R04b regressions passed. Real-machine logs available for GUI independent queue freeze/preparation and skipping failed tasks while continuing to later ones.
+- Cancellation cleanup, actual disk peak and same-parameter original-route performance difference not specifically measured; no speedup percentage supplied. NVEncC 9.41 FRUC raw EOF failure and OpenSVPFlow HDR 59.94→60 boundary failure are independent upstream issues; this version does not change producers; R04c/R04 remain unfinished.
 
-## v5.0.90 — AV1 NVENC＋OpenSVPFlow Y4M 直连移除整片 FFV1 中转（2026-11-23）
+## v5.0.91 — NVEncC AI (Including HDR 10-bit) → AV1 NVENC NUT Direct Connection (2026-11-23)
 
-- R04a：OpenSVPFlow 的 Y4M 帧直接通过管道输入 AV1 NVENC，省去原完整 FFV1/MKV 工作文件的编码、写盘和重读。编码阶段仍输出 IVF，沿用原 grav1synth 颗粒、音轨 remux、帧率归一化及 A/V 起点补偿。
-- 直连只对原 OpenSVPFlow 插帧器启用，禁止 HDR→SDR 或 Y4M 输出位深与 HDR Preserve 合同不匹配的场景；NVEncC AI/FRUC 和其它保护性回退维持旧路径，R04b/c 与 R05 未修改。
-- Windows 2022 R04a CI #45136177066 success：Framework API 2996/2996、R04a 管道/分数时间轴与 R01–R03、HDR、回调回归。RTX 4080 实机 SDR 1080p、PQ HDR10 4K、HLG 4K＋Classic35 参数颗粒三项皆 exit=0，用户确认画面及音画同步正常；三项队列 64.884 秒。
-- 当前无 v5.0.89 旧路同参数整任务耗时、CPU/GPU 峰值及工作空间峰值，也未独立实测真实 HDR10 MDCV/CLLI 或非零时钟偏移专门片源，不宣称提速百分比。
+- R04b: raw NUT video stream from NVEncC AI interpolation producer passes directly to AV1 NVENC encoding, without generating whole-video FFV1/MKV working video; final stage still uses IVF→optional grav1synth→original remux and A/V start compensation.
+- Retains existing AI 10-bit HDR PQ / HLG, P010/BT.2020, source static MDCV/CLLI injection and original protective thresholds; does not relax HDR→SDR or change NVEncC FRUC (R04c) and R05 workspace preflight.
+- Windows 2022 R04b CI #45142687854 success: .NET Framework 4.8, Framework API 2996/2996, R01–R04b/HDR regression passed. RTX 4080 real clips SDR 23.976→47.952, PQ 24→48 (with MDCV/CLLI) and HLG 29.97→59.94 3/3 exit=0, user confirmed image and sound normal; all showed NVEncC AI NUT direct to AV1, no whole-video FFV1.
+- Complete three-item queue took 11.261 seconds; no same-parameter v5.0.90 original-route total duration, CPU/GPU peaks, working-file peaks, failure/cancellation cleanup or this round's grav1synth output hardware tests were obtained, so no speedup percentage calculated. R04b accepted; overall R04 remains unfinished before R04c acceptance.
 
-## v5.0.89 — AV1 NVENC＋FRUC Vulkan 直连编码解除不必要容器回退（2026-11-23）
+## v5.0.90 — AV1 NVENC + OpenSVPFlow Y4M Direct Connection Removes Whole-Video FFV1 Intermediate (2026-11-23)
 
-- R03：AV1 NVENC＋FRUC Vulkan 的编码直连资格与 `SimpleSource` 最终容器直出资格分离；符合保护条件时，MP4（含 B 帧）与 MKV 输入无需生成整片 FFV1 中转，保持原 IVF 编码及最终 remux／参数颗粒路径。
-- 沿用原有视频／音频起点补偿、SOURCE／AUTO 时钟、SDR 与 P010 HDR10 PQ／HLG 色彩标签；隔行、SFE、HDR→SDR、数字／FGSIM 像素颗粒、LUT、Resize、字幕、边框等原有保护条件不放开。
-- Windows 2022 R03 CI #45126794637 通过：.NET 4.8 构建、Framework API 2996/2996、R03 12 组选路与保护门槛、R02／R01／HLG-PQ／回调回归。RTX 4080 实际 AV1 NVENC＋FRUC Vulkan 25→50 fps 六段编码均 exit=0，用户确认画面、声音与音画同步正常；六项队列共 9.895 秒。
-- 本次合成 PQ10 样本不携带 MDCV／CLLI，未实测真实 HDR10 静态元数据源、参数颗粒 GPU 成品或旧版同参完整任务性能对照；不宣称旧路提速百分比。
+- R04a: OpenSVPFlow Y4M frames directly piped to AV1 NVENC, eliminating encoding, writing and rereading original full FFV1/MKV working file. Encoding still produces IVF, retaining original grav1synth grain, audio remux, frame-rate normalization and A/V start compensation.
+- Direct connection enabled only for original OpenSVPFlow interpolator, disallowed for HDR→SDR or where Y4M output bit depth does not meet HDR Preserve contract; NVEncC AI/FRUC and other protective fallbacks retain old route; R04b/c and R05 unchanged.
+- Windows 2022 R04a CI #45136177066 success: Framework API 2996/2996, R04a pipeline/fractional timeline and R01–R03, HDR, callback regressions. RTX 4080 hardware SDR 1080p, PQ HDR10 4K and HLG 4K + Classic35 parameter grain all exit=0, user confirmed normal images and A/V sync; three-item queue 64.884 seconds.
+- No same-parameter v5.0.89 old-route whole-task duration, CPU/GPU peaks or workspace peak available; real HDR10 MDCV/CLLI and specifically nonzero clock-offset sources not independently tested; no speedup percentage claimed.
 
-## v5.0.88 — CPU Bilateral＋SDR Grain Plate 保留 GPU S4 胶片边框（2026-11-23）
+## v5.0.89 — AV1 NVENC + FRUC Vulkan Direct Encoding Removes Unnecessary Container Fallback (2026-11-23)
 
-- R02：仅在无插帧、逐行 SDR、真实扫描 Grain Plate、原已允许 GPU S4 的条件下，允许与原构造精确一致的 CPU Bilateral 前处理；其它前处理仍受原 S4 保护性门槛限制。
-- 保留原 Bilateral 的 10-bit 软件滤镜及 sigmaS/sigmaR/planes 参数、相对 LUT／调色／颗粒顺序；后续颗粒在 Vulkan blend_vulkan 混合，边框由 libplacebo 合成后经 CUDA/NVENC 编码。HEVC Main10 与 H.264 High 保持原输出格式、Alpha／尺寸／时间轴合同。
-- Windows 2022 R02 CI #45121702403 通过：Framework API 2996/2996、32 组选路断言、已有 S4 静态／动态／Alpha 画幅、R01 PTS／场序、HLG/PQ 及回调回归；软件中间段对照 8/8，每组 6 帧一致。
-- T600 带 AAC 素材，HEVC/H.264 NVENC × Bilateral 开/关 × 静/动态边框真实任务 8/8 exit_code=0，均生成包含音轨的成品，用户确认“目测都正常”。完整队列时间（Bilateral 开/关）：HEVC 静态 9.752/7.069 秒、动态 8.750/6.971 秒；H.264 静态 9.010/7.075 秒、动态 17.503/7.183 秒。无第二次软件边框／hwdownload。
-- 本轮未取得 v5.0.87 旧路径同参数整任务耗时、CPU/GPU 峰值、工作空间峰值及独立音画同步量测；不计算或推定优化提速百分比。HDR、FGSIM、其它 Bilateral 组合仍沿用保护性限制。
+- R03: separated AV1 NVENC + FRUC Vulkan direct encoding eligibility from `SimpleSource` final direct-container output eligibility; when safeguards are met, MP4 (including B-frames) and MKV inputs need no whole-video FFV1 intermediate, retaining original IVF encoding and final remux/parameter grain route.
+- Retains original video/audio start compensation, SOURCE/AUTO clock, SDR and P010 HDR10 PQ/HLG color tags; existing safeguards for interlacing, SFE, HDR→SDR, Digital/FGSIM pixel grain, LUT, Resize, subtitles, borders, etc. not relaxed.
+- Windows 2022 R03 CI #45126794637 passed: .NET 4.8 build, Framework API 2996/2996, 12 R03 route-selection and protection threshold groups, R02/R01/HLG-PQ/callback regressions. RTX 4080 actual AV1 NVENC + FRUC Vulkan 25→50 fps six encodes all exit=0; user confirmed normal image, sound and A/V sync; six-item queue 9.895 seconds.
+- Synthetic PQ10 sample this round contains no MDCV/CLLI; real source HDR10 static metadata, parameter-grain GPU output and old-version same-parameter whole-task performance comparison not tested on hardware; no speedup percentage against old route claimed.
 
-## v5.0.87 — BWDIF Vulkan＋扫描 Grain Plate 移除整片 FFV1 中转（2026-11-23）
+## v5.0.88 — CPU Bilateral + SDR Grain Plate Retains GPU S4 Film Borders (2026-11-23)
 
-- R01：HEVC/H.264 NVENC 与共用 CPU 编码扫描路径中，非 HDR→SDR、无插帧的 BWDIF Vulkan＋真实扫描 Grain Plate 复用同一 Vulkan 滤镜图进行逐场反交错及颗粒合成，不再先写整片 `__FGS_FIELDS_*.mkv` CPU FFV1 再读取。
-- 保持 TFF/BFF、2× Field-rate、分数场率的 FFV1/MKV 原有时钟量化语义、视频/音频起点、10-bit PQ/HLG 色彩标记与原有保护条件。FGSIM、HDR→SDR、插帧 Plate、HDR Preserve＋边框隔行限制保持原行为。
-- 修复测试期间 GPU 过滤图输出标签前多余逗号导致的 `No such filter: ''`，增加场序冲突回退 auto、整数/分数场率及输出标签拼接断言。
-- Windows 2022 CI [#45117181714](https://github.com/rampageX/FilmGrain/actions/runs/45117181714) 通过：.NET Framework 4.8 编译及 API 2996/2996、R01 时钟/场序检查、HDR PQ/HLG 图及 S4 GPU 边框回归；T600 对 SDR TFF/BFF、PQ TFF 各 Vulkan/CUDA 共 6 次编码成功，输出 59.94p，用户确认画面及带音频素材音画同步正常。
-- 未作新版对原 5.0.86 整片 FFV1 路线的同条件性能百分比结论；HLG、25i 等非本次 GPU 成品样本的覆盖情况见独立任务卡。
+- R02: permits CPU Bilateral preprocessing exactly matching original construction only under no interpolation, progressive SDR, real scanned Grain Plate and previously permitted GPU S4 conditions; other preprocessing remains subject to original S4 safeguards.
+- Retains original Bilateral 10-bit software filter, sigmaS/sigmaR/planes parameters and relative LUT/grading/grain order; subsequent grain mixes in Vulkan blend_vulkan and borders are composited with libplacebo before CUDA/NVENC encoding. HEVC Main10 and H.264 High retain original output format, Alpha, dimensions and timeline contracts.
+- Windows 2022 R02 CI #45121702403 passed: Framework API 2996/2996, 32 route assertions, existing S4 static/dynamic/Alpha framing, R01 PTS/field order, HLG/PQ and callback regressions; software intermediate section comparison 8/8, six matching frames per group.
+- T600 sample with AAC, HEVC/H.264 NVENC × Bilateral on/off × static/dynamic border real tasks 8/8 exit_code=0, all resulting outputs included audio; user confirmed “all visually normal”. Full queue times (Bilateral on/off): HEVC static 9.752/7.069 seconds, dynamic 8.750/6.971 seconds; H.264 static 9.010/7.075 seconds, dynamic 17.503/7.183 seconds. No second software border/hwdownload.
+- Same-parameter v5.0.87 old-route full-task duration, CPU/GPU peaks, workspace peak and independent A/V sync measurement not obtained this round; no optimization-speedup percentage calculated or inferred. HDR, FGSIM and other Bilateral combinations retain protective restrictions.
 
-## v5.0.86 — HDR 调色及 SDR 缩放／剪裁组合的 GPU 边框（2026-11-23）
+## v5.0.87 — BWDIF Vulkan + Scanned Grain Plate Removes Whole-Video FFV1 Intermediate (2026-11-23)
 
-- HEVC NVENC 的逐行 BT.2020 TV Limited PQ／HLG 视频，可将 LUT、色彩纠正或两者同时与扫描 Grain Plate、静态／动态胶片边框组合，经原高位深调色流程进入 S4 Vulkan/libplacebo→CUDA GPU 边框通道。
-- SDR BT.709 TV Limited 的 HEVC／H.264 NVENC 扫描 Grain Plate＋胶片边框支持 Resize、先剪后缩、先缩后剪及偶数起点的单独剪裁。Resize 按输出画布定位边框，单独剪裁保留源尺寸的颗粒混合。H.264 在 CUDA 内输出 NV12。
-- R6K4P9 的两项新增组合已通过 RTX 4080 实机验收。字幕烧录组合沿用现有处理顺序。
+- R01: in HEVC/H.264 NVENC and shared CPU encoding scan route, non-HDR→SDR, no-interpolation BWDIF Vulkan + real scanned Grain Plate reuses same Vulkan filter graph for per-field deinterlacing and grain composition, no longer writing and reading whole-video `__FGS_FIELDS_*.mkv` CPU FFV1 first.
+- Preserves TFF/BFF, 2× Field-rate, original FFV1/MKV fractional-field-rate clock quantization semantics, video/audio start, 10-bit PQ/HLG tags and existing safeguards. FGSIM, HDR→SDR, interpolation Plate, and HDR Preserve + interlaced border restrictions retain original behavior.
+- Fixed `No such filter: ''` caused by excess comma before GPU filter graph output label during testing; added field order conflict fallback to auto, integer/fractional field rate and output-label concatenation assertions.
+- Windows 2022 CI [#45117181714](https://github.com/rampageX/FilmGrain/actions/runs/45117181714) passed: .NET Framework 4.8 compile and API 2996/2996, R01 clock/field order, HDR PQ/HLG graph and S4 GPU border regressions. T600 six successful encodes for SDR TFF/BFF and PQ TFF each using Vulkan/CUDA, output 59.94p; user confirmed normal images and A/V sync with audio material.
+- No same-condition performance percentage conclusion comparing new version to original 5.0.86 full FFV1 route; for coverage of HLG, 25i and other samples outside this round's GPU outputs, see separate task card.
 
-## v5.0.85 — SDR 多效果组合保持 GPU 边框快速通道（2026-11-23）
+## v5.0.86 — HDR Grading and SDR Resize/Crop Combinations with GPU Borders (2026-11-23)
 
-- 修复 SDR BT.709 TV Limited 的扫描 Grain Plate＋胶片边框叠加 LUT／色彩纠正时，S4 GPU 通道被 `lutCompatName` 或 `colorFilter` 条件错误排除、退回 CPU 边框合成的问题。
-- 保留原有色彩纠正→3D LUT（含强度与混合透明度）→扫描颗粒→边框顺序；由 GPU 上传前的 CPU 色彩/LUT 滤镜直接进入 Vulkan 颗粒混合和 libplacebo 边框，再经 CUDA/NVENC 编码。HEVC 保持 P010；H.264 仍在 CUDA 中转换为 NV12。
-- 修复仅放开非插帧、逐行 SDR BT.709 TV Limited Grain Plate 组合；HDR PQ/HLG、Resize/剪裁、字幕烧录、FGSIM、数字颗粒等其它路线保持原保护条件，后续单独研究。
-- 用户已确认 L8Q3W7 测试版通过；Windows CI 编译及正反例测试通过，包括 S4 GPU 边框、PQ/HLG 图、Native UI 构图、缩略图和多效果组合滤镜顺序。
-- 待研究的三项 GPU 组合在 `docs/film-border/FGS_GPU_COMBINATION_FALLBACK_AUDIT.md` 跟踪。
+- Progressive BT.2020 TV Limited PQ/HLG HEVC NVENC video can combine LUT, Color Correction or both with scanned Grain Plate and static/dynamic film borders via original high-bit-depth grading into S4 Vulkan/libplacebo→CUDA GPU border channel.
+- SDR BT.709 TV Limited HEVC / H.264 NVENC scanned Grain Plate + film borders supports Resize, crop then resize, resize then crop and standalone crop with even origin. Resize positions border according to output canvas; standalone crop retains source-size grain mixing. H.264 outputs NV12 within CUDA.
+- Two new R6K4P9 combinations passed RTX 4080 hardware acceptance. Subtitle-burning combinations retain existing processing order.
 
-## v5.0.84 — 扫描颗粒＋边框 GPU 加速及 CPU 性能警示（2026-11-23）
+## v5.0.85 — Keep GPU Border Fast Path with Multiple SDR Effects (2026-11-23)
 
-- SDR BT.709 TV Limited 的 HEVC/H.264 NVENC＋扫描 Grain Plate＋胶片边框改走既有 Vulkan 颗粒合成、libplacebo 边框及 CUDA/NVENC 直通；去除组合路径中的 `hwdownload` 和 CPU 边框叠加。H.264 在 CUDA 内转 NV12，HDR HEVC PQ/HLG S4 GPU 路线及已验证动态边框参数保持不变。
-- RTX 4080 1080p 扫描颗粒＋动态边框组合实测由约 15 fps 恢复至约 142 fps；用户确认效果。单独边框约 150+ fps 的 CPU 合成不再误报严重回退。
-- 任务日志上方阶段栏增加高开销 CPU 路线橙色提示，匹配实际 FFmpeg 滤镜图与 OpenSVPFlow 后端：GPU 颗粒后 CPU 边框、数字颗粒＋CPU 边框、CPU Bilateral、HDR 软件色调映射、HDR SVP CPU10。普通 CPU 编码、单独 SDR 边框、普通硬解回退及单一 `hwdownload` 不触发高风险提示。
-- Windows CI 增加上述性能提示正反例回归；已通过完整编译、PQ/HLG、S4 GPU 边框、Native UI 构图/缩略图及 CPU 性能警示检查。
+- Fixed SDR BT.709 TV Limited scanned Grain Plate + film borders with LUT/Color Correction incorrectly excluded from S4 GPU by `lutCompatName` or `colorFilter` checks and falling back to CPU border compositing.
+- Retains original Color Correction→3D LUT (including strength and blending opacity)→scanned grain→border order; pre-upload CPU color/LUT filters feed directly into Vulkan grain blending and libplacebo borders, then CUDA/NVENC encoding. HEVC retains P010; H.264 converts to NV12 in CUDA.
+- Fix only opens non-interpolated progressive SDR BT.709 TV Limited Grain Plate combinations; HDR PQ/HLG, Resize/Crop, subtitle burning, FGSIM, Digital Grain and other routes retain original safeguards for separate later study.
+- User confirmed L8Q3W7 test build passed; Windows CI builds and positive/negative checks passed, including S4 GPU border, PQ/HLG graphs, Native UI composition, thumbnails and combined-effect filter ordering.
+- Three GPU combinations requiring investigation tracked in `docs/film-border/FGS_GPU_COMBINATION_FALLBACK_AUDIT.md`.
 
+## v5.0.84 — Scanned Grain + Border GPU Acceleration and CPU Performance Warnings (2026-11-23)
 
+- SDR BT.709 TV Limited HEVC/H.264 NVENC + scanned Grain Plate + film borders now uses existing Vulkan grain composition, libplacebo borders and CUDA/NVENC passthrough; removes `hwdownload` and CPU border overlay from combination path. H.264 converts to NV12 in CUDA; HDR HEVC PQ/HLG S4 GPU route and verified dynamic border parameters unchanged.
+- RTX 4080 1080p scanned grain + dynamic border combination measured restored from around 15 fps to around 142 fps; user confirmed results. Standalone CPU border composition at about 150+ fps no longer incorrectly reports severe fallback.
+- Stage bar above task log adds orange high-cost CPU route warnings matching actual FFmpeg filter graph and OpenSVPFlow backend: CPU border after GPU grain, Digital Grain + CPU border, CPU Bilateral, HDR software tone mapping, HDR SVP CPU10. Ordinary CPU encoding, standalone SDR border, ordinary hardware-decoding fallback and single `hwdownload` do not trigger high-risk warnings.
+- Windows CI adds positive/negative performance-warning regressions; full compilation, PQ/HLG, S4 GPU borders, Native UI composition/thumbnails and CPU performance-warning checks passed.
 
-- 主界面“开始编码”按钮右键菜单新增 MP4 Faststart（网页播放优化）开关，默认关闭并记忆；不是独立文件预设，不修改视频画质或其它编码参数。
-- AV1／HEVC／H.264 NVENC、SVT-AV1／x265／x264 CPU、AV1 不重编码颗粒替换及 AV1 烘焙的 MP4 输出共用同一执行状态开关。关闭时不再自动追加 `-movflags +faststart`；开启时仅在 MP4 成品封装追加，不影响 MKV 和中间文件。
-- 保留 SVT AV1 参数颗粒单遍编码后的最终流复制封装与既有时序校验；`RetargetMetadataEncode` 同时兼容开启或关闭 faststart 的原始参数。
 
-## v5.0.83 — LUT 图库文件夹交互及智能过滤修正（2026-11-22）
 
-- 文件夹下拉框由 250px 加宽至 500px；下拉列表按最长名称自动扩展（不超出屏幕），鼠标悬停显示完整已选文件夹路径。
-- 修复 Dehancer 胶片 LUT 文件头 `Rec.709 input transform: enabled` 被技术关键词 `transform` 误判过滤的问题。支持 `Film Profile` 胶片标记识别，并修复下划线分隔的 `Kodak_2383` / `Teal_Orange` 创意词匹配。
-- 保留 `Technical` / `Creative` / `Combined` 判定及技术 LUT 隐藏规则；Rec709→LogC、Utility Transform、Gamut Map 等技术用例继续识别为 Technical。9 项回归测试覆盖创意、技术与 Combined。
-- 沿用图库已有暗黑主题、预览缓存、用户收藏／最近使用、双入口及窗口记忆，不变更视频编码核心.
-## v5.0.82 — FFmpeg 9.1 稳定构建、FRUC 主版统一及 AV1 颗粒兼容（2026-11-22）
+- Main “Start Encoding” button right-click menu adds MP4 Faststart (web playback optimization), disabled by default and remembered; not a per-file preset, does not modify video quality or other encoding parameters.
+- AV1/HEVC/H.264 NVENC, SVT-AV1/x265/x264 CPU, AV1 no-reencode grain replacement and AV1 grain-baking MP4 outputs share same runtime toggle. When off, no automatic `-movflags +faststart`; when enabled, only added to final MP4 muxing, not MKV or intermediate files.
+- Retains final stream-copy muxing and existing timing verification after single-pass SVT AV1 parameter-grain encoding; `RetargetMetadataEncode` handles original parameters with faststart enabled or disabled.
 
-- 支持基于官方 FFmpeg Stable `release/9.1` 的 FGS Windows x64 静态构建。GPU 边框使用 Vulkan/CUDA 互操作补丁时，仅对支持新设备选项的 FFmpeg 自动追加 `disable_host_image_copy=1`；旧 FFmpeg 不增加未知参数。RTX 4080 实测通过 PQ、HLG GPU 边框以及 SVP／NVEncC AI 与动态边框组合。
-- `fruc_vulkan` 统一由主 FFmpeg 提供：AV1、HEVC、H.264、CPU 路线与能力检测不再使用特殊版 FRUC。特殊版 FFmpeg 配置、SVT-AV1-HDR 试验编码器和独立 SVT-HDR 能力检测保留；独立 SVT-HDR 与主 FFmpeg FRUC 同时组合明确拒绝，不暗中切换执行程序。
-- SVT AV1 容器颗粒及 AV1 ISO 强度优化的 `grav1synth` 版本门槛统一为 **≥0.2.2**，修复 v0.2.3 被误判不兼容而中止预览的问题。版本无效或低于门槛仍明确拒绝。
-- 继续保留 v5.0.81 已验收的 S4 GPU 边框、PQ/HLG、SVP/AI、15 款内置边框和现有不支持组合限制；本版不打包 FFmpeg 或 grav1synth。
+## v5.0.83 — LUT Gallery Folder Interaction and Smart Filtering Fixes (2026-11-22)
 
-## v5.0.81 — FGB-02 插帧＋GPU 胶片边框及失败弹窗
+- Folder dropdown widened from 250px to 500px; expanded list automatically fits longest name without exceeding screen; hovering shows full selected folder path.
+- Fixed Dehancer film LUT header `Rec.709 input transform: enabled` mistakenly filtered by technical keyword `transform`. Recognizes `Film Profile` film marker and fixes creative keyword matching for underscore-separated `Kodak_2383` / `Teal_Orange`.
+- Retains `Technical` / `Creative` / `Combined` classification and hiding rules for technical LUTs; Rec709→LogC, Utility Transform, Gamut Map and other technical cases remain Technical. Nine regression tests cover creative, technical and Combined.
+- Retains Gallery dark theme, preview cache, user Favorites/Recent, dual entry points and window memory; video encoding core unchanged.
+## v5.0.82 — FFmpeg 9.1 Stable Build, Unified Main FRUC and AV1 Grain Compatibility (2026-11-22)
 
-- HEVC NVENC 新增 OpenSVPFlow／NVEncC AI FrameGen 与胶片边框的正式组合管线；插帧视频先经 S4 Vulkan/libplacebo GPU 合成，再由 CUDA/NVENC 编码，原始音频沿用公共 PTS/同步逻辑。
-- 修正插帧后素材流重编号、GPU 之前的目标帧率及色彩标记；支持已验收的 SDR BT.709、PQ HDR10 与 HLG（均 TV Limited），静态／动态边框、自定义构图及 15 款素材。HLG 保留原有两阶段 GPU 转换。
-- 任务准备失败显示明确中文原因及原始错误，运行中组合失败每轮一次提示。无 GPU 支持不静默切换 CPU 路线。
-- PC Full Range 继续保护性拒绝并转入 `docs/todo/` 追踪；不解除 AV1、FRUC Vulkan 或 HDR→SDR 边框限制。
-- 编码器、预览和独立插帧／独立边框的已验收路径不重构。
+- Supports FGS Windows x64 static build based on official FFmpeg Stable `release/9.1`. GPU border Vulkan/CUDA interop patch automatically adds `disable_host_image_copy=1` only for FFmpeg supporting new device option; no unknown parameter for older FFmpeg. RTX 4080 hardware passed PQ, HLG GPU borders and SVP / NVEncC AI combined with dynamic borders.
+- `fruc_vulkan` is now uniformly provided by main FFmpeg: AV1, HEVC, H.264, CPU routes and capability detection no longer use Special FRUC. Special FFmpeg configuration, SVT-AV1-HDR experimental encoder and separate SVT-HDR capability detection remain; combined independent SVT-HDR with main FFmpeg FRUC explicitly rejected, without secretly switching executable.
+- Unified `grav1synth` version threshold for SVT AV1 container grain and AV1 ISO strength optimization to **≥0.2.2**, fixing v0.2.3 false incompatibility aborting preview. Invalid versions or below threshold still explicitly rejected.
+- Retains v5.0.81 accepted S4 GPU border, PQ/HLG, SVP/AI, 15 included borders and existing unsupported combination restrictions; does not package FFmpeg or grav1synth.
 
-## v5.0.80 — GPU HLG 胶片边框修复及 15 款预装边框
+## v5.0.81 — FGB-02 Interpolation + GPU Film Borders and Failure Popups
 
-- HLG HDR10-bit 胶片边框改用两阶段 Vulkan/libplacebo 全 GPU 合成：先在 GPU 合成，再转换为 HLG P010 并直通 CUDA/NVENC；修复原 HLG GPU 路线输出绿色块的问题。静态／动态边框与构图功能均保留，不增加 NVEncC 依赖，也不使用 CPU `zscale`／`hwdownload`。
-- PQ HDR 保留已验证的单阶段 GPU 路线，不改既有编码、色彩和 HDR 信令逻辑。
-- 胶片边框预览采用已验收的缩略图图库和暗黑导航交互，保留现有静态／动态切换、滚轮缩放、拖动与 X/Y 构图操作。
-- 正式 Stable 首次预装 15 款已验收的 1920×1080 RGBA 胶片边框（9 款左右齿孔、6 款上下齿孔）。每款含 PNG、RAW、名称及画窗元数据，共 60 个文件；Windows 构建以固定清单逐文件校验 SHA256，并检查 Stable ZIP 不缺项。
-- 15 款边框来自固定源包，打包到运行目录 `Utils/_FilmBorders/User`；不使用开发者个人 User 目录作为发布源。两款原内置边框和旧用户导入记录继续兼容。
-- 三份胶片边框设计文档移至 `docs/film-border/`，根目录保持整洁；新增项目根目录 `AGENTS.md` 作为开发、测试和发布约定。
-- 维持 AV1 边框、边框与插帧、HDR→SDR 边框等现有不支持组合的限制；本版不纳入 Windows HDR/MPO 拖动问题的实验代码。
+- HEVC NVENC adds formal combined pipeline for OpenSVPFlow / NVEncC AI FrameGen and film borders; interpolated video goes through S4 Vulkan/libplacebo GPU compositing then CUDA/NVENC encoding, original audio retains shared PTS/sync logic.
+- Corrected post-interpolation stream renumbering, target frame rate and color tags before GPU; supports accepted SDR BT.709, PQ HDR10 and HLG (all TV Limited), static/dynamic borders, custom composition and 15 assets. HLG retains original two-stage GPU conversion.
+- Task preparation failures display explicit Chinese reason and original error, in-process combined failures show one notice per round. No silent CPU fallback when GPU unsupported.
+- PC Full Range remains protectively rejected and tracked in `docs/todo/`; AV1, FRUC Vulkan and HDR→SDR border restrictions unchanged.
+- Accepted encoder, preview, standalone interpolation and standalone border routes not restructured.
 
-## v5.0.79 — 自定义胶片边框左右／上下齿孔导入 v1.2
+## v5.0.80 — GPU HLG Film Border Fix and 15 Preinstalled Borders
 
-- 「添加边框 → 导入」可选择左右齿孔或上下齿孔，分别应用中心画窗范围：左右宽 1600–1780、高 900–1020；上下宽 1600–1910、高 700–860。
-- 两种布局的上次成功导入画窗宽高分别记忆；新素材 .aperture 保存宽／高／布局三列。
-- 兼容旧版两列 .aperture（原导入宽 1630–1730、高 698–798）、无 .aperture 的 1680×748 老素材以及两款原有内置边框，不改变既有画面和编码路线。
-- 保留 1920×1080 RGBA8 PNG 要求、Alpha 半透明效果、防遮挡检查和同步的 GPU 预览／正式编码合成。用户已验证 15 款转换素材、两类导入、预览、静态／动态与 HEVC 编码。
-- 本版不解除 AV1 边框、边框与插帧、HDR→SDR 边框等现有防护限制；不合入已停止的 HDR 拖动画面研究。
+- HLG HDR 10-bit film borders use two-stage all-GPU Vulkan/libplacebo composition: first composited on GPU, then converted to HLG P010 and passed directly to CUDA/NVENC; fixes green blocks in original HLG GPU output. Static/dynamic border and composition retained, no added NVEncC dependency and no CPU `zscale`/`hwdownload`.
+- PQ HDR retains verified single-stage GPU route without changing existing encoding, color and HDR signaling logic.
+- Film-border preview uses accepted thumbnail gallery and dark navigation interaction, retaining existing static/dynamic switching, wheel zoom, dragging and X/Y composition.
+- Formal Stable first preinstalls 15 accepted 1920×1080 RGBA film borders (nine left/right perforation types and six top/bottom). Each includes PNG, RAW, name and aperture metadata, 60 files total; Windows build verifies SHA256 for each using pinned manifest and checks Stable ZIP completeness.
+- 15 borders originate from pinned source package, deployed to runtime directory `Utils/_FilmBorders/User`; developer's personal User directory is not a release source. Two original built-in borders and old user-import entries remain compatible.
+- Three film-border design docs moved to `docs/film-border/`, keeping root tidy; new project-root `AGENTS.md` contains development, testing and release conventions.
+- Existing unsupported AV1 borders, borders with interpolation, HDR→SDR border combinations remain restricted; Windows HDR/MPO drag issue experimental code not included.
 
-## v5.0.78 — 自定义边框命名及 AV1 不可用提示修复
+## v5.0.79 — Custom Film Border Left/Right and Top/Bottom Perforation Import v1.2
 
-- NVENC_AV1、SVT-AV1 和 AV1 仅替换颗粒路线禁用“添加边框”，灰色显示“暂不可用”；切回 HEVC/H.264/x265/x264 自动恢复原有边框选择。
-- AV1 编码计划忽略不适用的保留边框配置，避免原先的 WinForms 未处理异常；其余尚未支持的组合仍由 FGS 标准消息框提示。
-- SVT-AV1 胶片边框与 Film Grain 联合接入记入 FGB-04 TODO，继续保持编码端禁止。
-- 自定义边框输出采用 `_FILMUSER_<边框名称>_S` 或 `_FILMUSER_<边框名称>_D`，不附加 GUID/短 ID；保留内置边框现有命名。
-- 导入命名对话框在确认时直接拒绝重名，包括大小写差异、Windows 非法文件名字符替换后的冲突；导入前及旧边框编码前重复校验。
-- 仅修改显示名称的传递、输出文件名与相关校验，不修改已验收的 FFmpeg 滤镜和 GPU 合成路径。
+- “Add Border → Import” can choose left/right or top/bottom perforations, applying respective central aperture limits: left/right width 1600–1780, height 900–1020; top/bottom width 1600–1910, height 700–860.
+- Last successfully imported aperture width/height remembered separately for each layout; new asset .aperture saves width/height/layout in three columns.
+- Compatible with older two-column .aperture (original import width 1630–1730, height 698–798), old 1680×748 assets without .aperture and two original built-in borders, without changing existing images and encoding routes.
+- Retains 1920×1080 RGBA8 PNG requirement, semi-transparent Alpha, obstruction checks and synchronized GPU preview/production encoding composition. User verified 15 converted assets, both import types, preview, static/dynamic and HEVC encoding.
+- Existing safeguards for AV1 borders, borders with interpolation and HDR→SDR borders not lifted; stopped HDR image-dragging research not merged.
 
-## v5.0.77 — GPU 胶片边框与交互式构图
+## v5.0.78 — Custom Border Naming and AV1 Unavailable Notice Fixes
 
-- 正式接入内置 Dark 35mm／Classic Black 胶片边框、自定义 PNG 导入／删除与边印文字；静态／动态模式和晃动幅度、速度、随机频率进入独立 GPU 预览与编码配置。
-- 电影胶片构图支持实时平移、缩放、X/Y 定位和重置；主界面「添加边框」按钮显示样式、启用高亮及右键清空。
-- 修复剪裁页「确定」报 `未定义的预设参数: CINEMATIC_CROP_PRESET`：补齐预设校验和 Simple/Full 预设的可选字段兼容。直接选择 2.39:1、IMAX 等预设后优先保留用户明确选择，尤其是源画面已接近目标比例时不再跳回「原始画幅」；手动或可视化编辑仍显示「自定义」。
-- 「添加边框」GPU 预览将时间输入、随机一帧、跳转及 1:1 提示一起移到「选择视频帧」滑条下方，整体水平居中；边框选择、运动滑杆、构图、X/Y、应用按钮顺序不变并向下顺移，增加面板高度防止重叠。普通高级 GPU 预览布局保持不变。
+- NVENC_AV1, SVT-AV1 and AV1 grain-replacement-only routes disable “Add Border” with gray “Unavailable”; switching back to HEVC/H.264/x265/x264 automatically restores previous border selection.
+- AV1 encoding plan ignores inapplicable retained border settings, avoiding previous WinForms unhandled exception; other unsupported combinations still use standard FGS dialog.
+- SVT-AV1 film border and Film Grain integration recorded in FGB-04 TODO, remaining prohibited at encoder side.
+- Custom border output uses `_FILMUSER_<border name>_S` or `_FILMUSER_<border name>_D` with no GUID/short ID; built-in border naming retained.
+- Import naming dialog rejects duplicates directly on confirmation, including case differences and conflicts after replacing illegal Windows filename characters; validates again before import and encoding old borders.
+- Only changes display name propagation, output filename and related validation, not accepted FFmpeg filters or GPU compositing routes.
 
-- 「前处理」按钮追加实际选定的剪裁预设名称（去掉比例前缀，如 `[剪裁 IMAX]`）；手动输入、可视化修改或重置后改为 `[剪裁 自定义]`。预设身份单独记录，不凭画幅比例推测。
-- 前处理剪裁页两个下拉框与可视化剪裁按钮统一控件高度并水平对齐。
-- 边框 GPU 预览 X/Y 标签及数值框作为整体水平居中；数值框高度沿用帧时间输入框，改变窗口尺寸后保持对齐。
+## v5.0.77 — GPU Film Borders and Interactive Composition
 
-- 影院样式首次默认关闭，使用独立的全局 INI 设置记住最后一次开关状态；不再根据剪裁配置反推默认开启。保留原有剪裁迁移及编码行为。
-- 「添加边框」复用「前处理」的 SetEffectButtonState 高亮底色及 ContextMenuStrip 右键清空样式；清空仅设置模式 OFF，保留用户边框素材、运动参数和构图设置。
+- Formally integrates built-in Dark 35mm / Classic Black film borders, custom PNG import/deletion and edge-print text; static/dynamic modes and shake amplitude, speed and random frequency are included in independent GPU preview and encoding configuration.
+- Cinematic film composition supports live panning, zooming, X/Y positioning and reset; main “Add Border” button shows style, active highlighting and right-click clearing.
+- Fixed Crop page “OK” error `Undefined preset parameter: CINEMATIC_CROP_PRESET`: completed preset validation and optional field compatibility for Simple/Full presets. Explicit selection of 2.39:1, IMAX and other presets takes precedence, particularly when source geometry is near target ratio instead of reverting to “Original Aspect”; manual/visual editing still displays “Custom”.
+- “Add Border” GPU preview moves time input, random frame, seek and 1:1 hint together below “Select Video Frame” slider, centered horizontally; border selection, motion sliders, composition, X/Y and Apply order unchanged and moved downward, with increased panel height against overlap. Ordinary Advanced GPU Preview layout unchanged.
 
-- 恢复已验收 S4 GPU 边框 Vulkan/libplacebo P010 → CUDA → NVENC **全 GPU 直通**。撤销 6ac6f389 的 `hwdownload` 中转（RTX 4080 上 4K 降至 4–5 fps）和 6f9bf215 的三平面映射试验，编码核心与 a6a88201 一致；UI、画窗导入、构图、配置记忆及其他后续功能不回退。实机对照：2026-11-07 的 Stable `n9.0.2-48-gd4070a14ce` 能正常运行 GPU 直通，而同日 Git master `N-128546-g2d7eacee24` 报 CUDA 外部显存映射错误。推荐主 FFmpeg 指向 Stable，特殊版 FFmpeg 指向 Git master（取消「与主 FFmpeg 相同」）；FRUC Vulkan / SVT-AV1-HDR 保留特殊版探测。现有 `FGS_S4_GPU_FFMPEG` 测试环境变量仍可单独指定 GPU 边框 FFmpeg。此前已完成 RTX 4080 实机验证，后续 UI 变更由 Windows CI 回归验证。
+- “Preprocessing” button appends actually selected crop preset name (removes ratio prefix, e.g. `[Crop IMAX]`); after manual entry, visual modification or reset becomes `[Crop Custom]`. Preset identity recorded separately, not inferred from aspect ratio.
+- Unified control heights and horizontal alignment for two dropdowns and Visual Crop button on the preprocessing Crop page.
+- Border GPU Preview X/Y labels and numeric inputs centered as a group; numeric input height matches frame time input, maintaining alignment after window resize.
 
-- 用户 PNG 导入画窗首次预填改为 **1650×720**，记忆上一次成功导入时的宽高；取消/失败不修改记忆，内置边框及旧素材的 1680×748 兼容参数不变。
+- Cinematic Style initially disabled by default, with independent global INI setting remembering last toggle; no longer infers default enabled from crop configuration. Retains original crop migration and encoding behavior.
+- “Add Border” reuses “Preprocessing” SetEffectButtonState highlight background and ContextMenuStrip right-click clear style; clearing sets only mode OFF, retaining user border assets, motion parameters and composition settings.
 
-- 「添加边框」内新增构图编辑模式：透明画窗内拖动视频、滚轮鼠标锚点连续缩放、1.00–3.00 倍滑杆、X/Y 精确编辑及恢复居中。
-- 构图参数统一保存为 FocusX/FocusY/Zoom，预览、CPU x264/x265、NVENC 和适用的 HDR GPU libplacebo 路线共用。默认 0.5/0.5/1.0 继续沿用旧 FFmpeg 几何图。
-- 边框 PNG、边印、齿孔不参与构图变换；旧动态 Gate Weave 继续作用于最终合成画面。构图模式独立于原来的双击 1:1 检视。
-- Windows CI 增加构图参数/FFmpeg 图、Native 鼠标锚点、边界数学检查。保留 FGB-01、FGB-02、FGB-03 延期限制。
+- Restored accepted S4 GPU border Vulkan/libplacebo P010 → CUDA → NVENC **all-GPU passthrough**. Reverted 6ac6f389 `hwdownload` intermediate (RTX 4080 4K dropped to 4–5 fps) and 6f9bf215 three-plane mapping experiment, with encoding core matching a6a88201; UI, aperture import, composition, configuration memory and other later features not reverted. Hardware comparison: 2026-11-07 Stable `n9.0.2-48-gd4070a14ce` runs GPU passthrough correctly, same-day Git master `N-128546-g2d7eacee24` reports CUDA external VRAM mapping error. Recommend main FFmpeg point to Stable, Special FFmpeg to Git master (uncheck “Same as Main FFmpeg”); FRUC Vulkan / SVT-AV1-HDR retain Special detection. Existing `FGS_S4_GPU_FFMPEG` test environment variable can independently point to GPU-border FFmpeg. RTX 4080 hardware verification previously completed; later UI changes regression-verified by Windows CI.
 
-## v5.0.76 — LUT 图库显示修复
+- User PNG import aperture initial prefilled size changed to **1650×720**, remembering last successfully imported width/height; cancellation/failure does not change memory; built-in borders and old 1680×748 asset compatibility unchanged.
 
-- 修复从 LUT 工坊打开图库时，图库界面加载前短暂显示不完整窗体的问题。
+- “Add Border” adds composition editing mode: drag video within transparent aperture, continuous mouse-anchor wheel zoom, 1.00–3.00× slider, precise X/Y editing and recenter.
+- Composition parameters uniformly saved as FocusX/FocusY/Zoom, shared by preview, CPU x264/x265, NVENC and applicable HDR GPU libplacebo routes. Default 0.5/0.5/1.0 retains old FFmpeg geometry graph.
+- Border PNG, edge prints and perforations excluded from composition transforms; old dynamic Gate Weave still acts on final composite. Composition mode independent of existing double-click 1:1 inspection.
+- Windows CI adds composition parameters/FFmpeg graph, Native mouse-anchor and boundary math checks. Retains deferred FGB-01, FGB-02 and FGB-03 restrictions.
 
-## v5.0.75 — GPU 预览与界面优化
+## v5.0.76 — LUT Gallery Display Fix
 
-- GPU 预览的滑杆、按钮与 FGS 暗色主题统一；视频帧、颗粒和 LUT 滑杆重新排列，时间输入、跳转和提示调整为居中布局。
-- 关闭 FGS 主窗口时同步关闭 GPU 预览窗口，关闭期间不再启动新的预览进程。
-- NVEncC AI 插帧选项标记 HDR 并排在 NVEncC FRUC 前；兼容已有预设和独立配置。
-- 主界面快捷设置入口显示省略号，右键菜单入口增加功能提示。
+- Fixed brief display of an incomplete Gallery window before loading when opening it from LUT Workshop.
 
-## v5.0.74 — NVEncC AI HDR 能力自动识别
+## v5.0.75 — GPU Preview and UI Improvements
 
-- 取消 NVEncC HDR VFG 的 .enable 标记文件，改为直接识别 NVEncC64.exe 内 10-bit CUDA 路线的专有代码特征。
-- 配置窗口显示 HDR VFG 10-bit 的支持／不支持／未检测结果；右下角 NVEncC 悬停提示新增 AI HDR ✓／✗。
-- 两处显示共用已有检测结果及路径/文件信息缓存；切换路径和强制刷新时同步更新，不额外跑 GPU 基准。
-- RTX 4080 实验版 NVEncC 可无需标记直接运行 HDR 插帧，普通版会正确拒绝 HDR VFG；原 SDR 与 HDR 插帧处理路线保持不变。
-- 更新说明与发布清单，正式运行包不再带无效的 .enable 文件。
+- GPU preview sliders and buttons unified with FGS dark theme; video frame, grain and LUT sliders rearranged, with centered time input, seek and hints.
+- Closing FGS main window closes GPU preview windows too, without starting new preview processes during shutdown.
+- NVEncC AI interpolation tagged HDR and placed before NVEncC FRUC, compatible with existing presets and independent configurations.
+- Main UI quick settings show ellipsis; added feature tips for right-click menu entry.
 
-## v5.0.73 — NVEncC AI 10-bit HDR 插帧
+## v5.0.74 — NVEncC AI HDR Automatic Capability Detection
 
-- PQ/HLG、BT.2020 NCL、TV 范围、10-bit 4:2:0 逐行素材正式接入 AI VFG HDR 保留，用于 HEVC/AV1。
-- VFG NUT 视频管道和 AV1 FFV1 中间文件保持 10-bit，并传递实际 HDR 色彩标记。
-- 原有 Low/Medium/High 及整数 2～8 倍帧率选项不变。
-- PC HDR、12-bit/4:4:4 HDR 不启用 HDR VFG；保留既有自动 SDR 回退。
-- HDR VFG 需配置经过 RTX 4080 实测的实验版 NVEncC，并将随包的 .enable 文件放在该 NVEncC64.exe 同目录；未替换普通 NVEncC 安装。
-- HDR 静态 SEI、不同音画时间轴与 HLG 色度精度仍需按素材继续验证。
+- Removed NVEncC HDR VFG .enable marker file, directly detects proprietary 10-bit CUDA route code characteristics inside NVEncC64.exe.
+- Configuration window displays supported/unsupported/not detected HDR VFG 10-bit results; bottom-right NVEncC hover adds AI HDR ✓/✗.
+- Both displays share existing detection result and path/file information cache; updated together when changing path and forcing refresh, without extra GPU benchmark.
+- RTX 4080 experimental NVEncC runs HDR interpolation without marker and normal build correctly rejects HDR VFG; original SDR and HDR interpolation routes unchanged.
+- Updated docs and release manifest; formal runtime no longer carries obsolete .enable file.
 
-## v5.0.72 — 可视化剪裁与缩放顺序
+## v5.0.73 — NVEncC AI 10-bit HDR Interpolation
 
-- 剪裁预设增加用途说明，并新增 1.43:1 和 1.90:1 两档 IMAX 画幅。
-- 修复缩放后剪裁在奇数起点精确裁剪 10-bit 画面时出现的色度花屏。
-- 剪裁页新增缩放后剪裁。缩放完整画面后，以新的画布尺寸取景；两种坐标各自保存。
-- 前处理新增剪裁页，可直接设置模式、比例和四边，或打开可视化剪裁。主界面的影院样式固定为原有约 2.39:1 加黑边效果。
-- 可视化裁剪支持八点和边线缩放、框内平移、四边独立输入、比例锁定与对边同步。新增画幅预设、偶数尺寸对齐与中英文界面切换。
+- Progressive PQ/HLG, BT.2020 NCL, TV range, 10-bit 4:2:0 material formally supports AI VFG HDR preservation for HEVC/AV1.
+- VFG NUT video pipe and AV1 FFV1 intermediate preserve 10-bit and actual HDR color tags.
+- Existing Low/Medium/High and integer 2–8× frame rate choices unchanged.
+- PC HDR and 12-bit/4:4:4 HDR do not use HDR VFG; retains existing automatic SDR fallback.
+- HDR VFG requires experimental NVEncC verified on RTX 4080 and supplied .enable file beside its NVEncC64.exe; no replacement of the ordinary NVEncC installation.
+- HDR static SEI, differing A/V timelines and HLG chroma precision still require further sample-specific verification.
 
-## v5.0.71 — 风格迁移与预览体验
+## v5.0.72 — Visual Crop and Resize Order
 
-- LUT 工坊新增风格迁移，支持参考图自动匹配、总强度、色彩匹配和明暗曲线。主界面显示 C／L／S，并可右键分别清除。
-- LUT 工坊打开时随机选帧，统一单项和页面重置，色彩纠正和风格迁移直接导出 33³ LUT。预览复用当前合成 LUT，进入 1:1 时按需解码原图。
-- 高级 GPU 预览开放 BT.709 SDR 隔行素材。合成调色用星号与窗口内提示标明预览强度，独立 LUT 强度仍可回传。
-- 实时输出对照按各自场序处理隔行素材，区分首帧、封装和最终输出等待。右键可记忆是否随编码自动打开。
-- CPU、GPU 监控条加入缓动，HDR 状态栏标明 OpenSVPFlow 的 PQ／HLG 路线与 CPU10／GPU16 后端。
+- Added use-case descriptions to crop presets, plus 1.43:1 and 1.90:1 IMAX ratios.
+- Fixed chroma corruption when post-resize cropping 10-bit images precisely at odd origin positions.
+- Crop page adds crop after resize. Frame the full resized picture using new canvas dimensions; each coordinate set saved separately.
+- Preprocessing adds Crop page for direct mode, aspect ratio and four-side settings or opening Visual Crop. Main UI Cinematic Style fixed to original approximately 2.39:1 letterbox effect.
+- Visual Crop supports eight-handle and edge resizing, in-frame movement, independently entered four sides, aspect lock and opposite-edge sync. Added aspect presets, even-dimension alignment and Chinese/English UI switching.
 
-## v5.0.70 — 实时输出预览
+## v5.0.71 — Style Transfer and Preview Experience
 
-- 默认输出改为 MKV，已保存的预设仍按预设选择格式。
-- 编码开始时自动打开输出预览，关闭窗口后编码继续，可从开始编码右侧重新打开。
-- 普通 MP4 输出支持实时对照，编码包分流至临时预览文件。
+- LUT Workshop adds style transfer with automatic reference-image matching, overall strength, color matching, and tonal curves. The main interface shows C/L/S, each of which can be cleared individually by right-clicking.
+- LUT Workshop selects a random frame on opening, unifies individual and page resets, and directly exports 33³ LUTs for color correction and style transfer. Preview reuses the current composite LUT and decodes the original image on demand when entering 1:1 mode.
+- Advanced GPU preview now accepts BT.709 SDR interlaced material. Composite grading identifies preview strength with an asterisk and an in-window hint; independent LUT strength can still be sent back.
+- Live output comparison processes interlaced material according to each stream's field order and distinguishes waits for the first frame, muxing, and final output. The automatic opening preference during encoding can be remembered via right-click.
+- CPU and GPU monitor bars add easing; the HDR status bar identifies the OpenSVPFlow PQ/HLG route and CPU10/GPU16 backend.
 
-- 新增独立输出预览窗口，支持滑动对照和左右并排。读取实际编码输出帧，PQ／HLG 在预览中映射到 SDR。
+## v5.0.70 — Live Output Preview
 
-- AV1 内置颗粒等多阶段路线在最终输出阶段显示预览。
+- The default output is now MKV; saved presets continue to select their specified format.
+- Output preview opens automatically when encoding begins. Encoding continues if the window is closed, and it can be reopened from the right side of Start Encoding.
+- Standard MP4 output supports live comparison, with encoded packets branched into a temporary preview file.
 
-## v5.0.69 — LUT 工坊与参考图调色
+- Added a standalone output preview window with a sliding comparison and side-by-side comparison. It reads actual encoded output frames; PQ/HLG is mapped to SDR in the preview.
 
-- LUT 工坊在显示前完成主题和首轮绘制，首帧就绪后再切换到 GPU 预览容器。
+- Multistage routes such as AV1 built-in grain display the preview at the final output stage.
 
-- 修复仅启用色彩纠正时应用后主界面缩略图黑屏。
+## v5.0.69 — LUT Workshop and Reference-Image Grading
 
-- 经典胶片开关随当前任务恢复，切页和改胶片参数时保持开关状态。选参考图后自动匹配，强度默认 35%，可改为 0–100%。
+- LUT Workshop completes theme and initial drawing before becoming visible and switches to the GPU preview container only when the first frame is ready.
 
-- 工坊加宽参数滑杆，独立显示导入和旧版色彩纠正按钮。调色与经典胶片统一从 `FGS_FilmLUT` 子目录开始保存。
-- 主界面用 C／L 显示工坊启用项，右键可清除。前处理启用后高亮，右键可关闭 Bilateral、缩放或全部。
+- Fixed a black main-window thumbnail after applying only color correction.
 
-- LUT 工坊新增 12 项调色、当前帧参考图匹配及 33³／65³ .cube 导出。调色参数随简单或完整预设保存，也可用于单文件独立配置。
-- 工坊和高级 GPU 预览使用同一套合成 LUT。正式编码沿用现有 LUT 路径与 HDR 策略。
+- The Classic Film switch is restored from the current task and retains its state when changing pages or film parameters. Selecting a reference image automatically matches it; the default strength is 35%, adjustable from 0–100%.
+
+- Widened Workshop parameter sliders and displayed the Import and Legacy Color Correction buttons separately. Color grading and Classic Film both start saving in the `FGS_FilmLUT` subdirectory.
+- The main interface displays enabled Workshop items as C/L, which can be cleared via right-click. Preprocessing is highlighted when enabled; right-clicking can turn off Bilateral, resizing, or all preprocessing.
+
+- LUT Workshop adds 12 grading controls, current-frame reference-image matching, and 33³/65³ .cube export. Grading parameters are saved with simple or full presets and can also be used in per-file independent configurations.
+- Workshop and advanced GPU preview use the same composite LUT. Production encoding continues using the existing LUT route and HDR strategy.
 
 ## v5.0.68
 
-- 前处理缩放新增 Vulkan EWA Lanczos Sharp 和单段 SharpHQ，直接缩放到目标尺寸，支持保留 PQ／HLG。
-- 缩放目标新增 2×、4×、1/2 和 1/4，自定义支持像素尺寸、倍数及分数。
-- 扫描颗粒强度支持 1–100%，主界面和 GPU 高级预览均以 1% 为步进，预览可回传实际强度。
+- Preprocessing resizing adds Vulkan EWA Lanczos Sharp and single-stage SharpHQ, resizes directly to the target dimensions, and supports PQ/HLG preservation.
+- Resize targets add 2×, 4×, 1/2, and 1/4; custom targets accept pixel dimensions, multiples, and fractions.
+- Scanned grain strength supports 1–100%, with 1% increments in both the main interface and advanced GPU preview; preview can send the actual strength back.
 
-## v5.0.67 — FGSIM 与 Digital Grain 高级 GPU 预览（2026-11-12）
+## v5.0.67 — FGSIM and Digital Grain Advanced GPU Preview (2026-11-12)
 
-- 高级 GPU 预览新增 FGSIM 四档（Light、Normal、Medium、Heavy）和 Digital Grain（0.15–1.00，步进 0.05），拖动强度时直接重绘当前帧。
-- 在保留 HDR 的兼容组合中支持 PQ／HLG。FGSIM 复用原颗粒纹理与计算规则，HDR 合成 10-bit 亮度差分。Digital Grain 在换帧时生成固定种子的噪声底图，调节强度时由 GPU 计算遮罩与混合。
-- 两种模式均可与 LUT 一起预览，按 G 切换颗粒，点击「应用到 FGS」回传设置。
+- Advanced GPU preview adds four FGSIM levels (Light, Normal, Medium, Heavy) and Digital Grain (0.15–1.00, increment 0.05), directly redrawing the current frame while dragging the strength control.
+- Supports PQ/HLG in compatible HDR-preserving combinations. FGSIM reuses the original grain texture and calculation rules, compositing a 10-bit luminance difference for HDR. Digital Grain generates a noise base image with a fixed seed when changing frames; masks and blending are calculated on the GPU when adjusting strength.
+- Both modes can be previewed together with a LUT. Press G to toggle grain, and click "Apply to FGS" to send settings back.
 
-## v5.0.66 — 隔行 HDR 高级 GPU 预览（2026-11-12）
+## v5.0.66 — Advanced GPU Preview for Interlaced HDR (2026-11-12)
 
-- 高级 GPU 预览支持隔行 BT.2020 PQ／HLG。首次打开和窗口内换帧均按场序执行 BWDIF 反交错，向 GPU 提交保留原传递函数的 10-bit 逐行帧。
-- LUT 与颗粒滑杆继续在已上传的单帧上实时重绘。
+- Advanced GPU preview supports interlaced BT.2020 PQ/HLG. Both the initial opening and subsequent frame changes within the window use BWDIF deinterlacing according to field order and submit a 10-bit progressive frame retaining the original transfer function to the GPU.
+- LUT and grain sliders continue to redraw the already-uploaded single frame in real time.
 
-## v5.0.65 — HDR LUT、色彩纠正与 GPU 预览（2026-11-12）
+## v5.0.65 — HDR LUT, Color Correction, and GPU Preview (2026-11-12)
 
-- HDR 自动模式支持高位深色彩纠正及 3D LUT。AV1／HEVC NVENC、SVT-AV1 与 x265 在兼容组合下保留 PQ／HLG 输出。
-- LUT 工坊的五套经典胶片可用于 HDR 素材，支持曝光、冷暖、饱和度及 LUT 强度。LUT 工坊和四格对照先应用效果，再转换为 SDR 图片显示。
-- 高级 GPU 预览接入逐行 BT.2020 PQ／HLG，支持实时调整 LUT 和切换原片帧。Windows HDR 显示启用时请求 HDR 输出，SDR 显示使用 GPU 色调映射。
+- HDR AUTO mode supports high-bit-depth color correction and 3D LUTs. AV1/HEVC NVENC, SVT-AV1, and x265 preserve PQ/HLG output in compatible combinations.
+- The five Classic Film sets in LUT Workshop can be used with HDR material, supporting exposure, warmth, saturation, and LUT strength. LUT Workshop and four-way comparison apply effects first, then convert to SDR images for display.
+- Advanced GPU preview adds progressive BT.2020 PQ/HLG, with real-time LUT adjustment and source-frame switching. When Windows HDR display is enabled, it requests HDR output; SDR display uses GPU tone mapping.
 
-## v5.0.64 — 硬件专项刷新与 HDR 插帧修正（2026-11-12）
+## v5.0.64 — Targeted Hardware Refresh and HDR Interpolation Fixes (2026-11-12)
 
-- SVP-GPU、FRUC 和 SVT-HDR 状态栏按钮各自只复检对应项目。OpenSVPFlow 插件更新成功后只刷新 SVP 能力。
-- NVEncC 插帧检测缓存迁入 `Utils`。匹配当前工具的旧根目录缓存会自动迁移。
-- 插帧下拉列表跟随控件宽度。OpenSVP 两项改为「平滑 · HDR」和「平衡 · HDR」。
-- 修正 AV1 插帧队列的 FFV1 临时空间估算。高位深 HDR 按 16-bit 样本存储估算，只有实际绕过插帧的隔行源才跳过这项估算。
-- 修正 HDR AUTO 转 SDR 时传入 SVP 的渲染标记。编码预览按裁剪后重新探测的输入判定路线。
+- The SVP-GPU, FRUC, and SVT-HDR status-bar buttons recheck only their respective components. Successful OpenSVPFlow plugin updates refresh only SVP capability.
+- The NVEncC interpolation detection cache moves to `Utils`. Old caches in the root matching the current tool are migrated automatically.
+- Interpolation dropdown width follows the control width. The two OpenSVP options are renamed "Smooth · HDR" and "Balanced · HDR".
+- Corrected FFV1 temporary-space estimation for AV1 interpolation queues. High-bit-depth HDR is estimated using 16-bit sample storage; only interlaced sources where interpolation is actually bypassed skip this estimate.
+- Corrected the render flag passed to SVP when HDR AUTO converts to SDR. Encoding preview determines the route from input reprobed after trimming.
 
-## v5.0.63 — HDR/HLG 自动直通与 OpenSVPFlow 插帧（2026-11-12）
+## v5.0.63 — Automatic HDR/HLG Passthrough and OpenSVPFlow Interpolation (2026-11-12)
 
-- 修正状态栏 SVP-GPU 自检与在线更新自检不一致的问题：原状态栏将 FFmpeg 的 `NUL` 输出目标传给 `vspipe`，现统一使用在线更新已经采用的 `--` 丢弃输出目标；同时使旧检测缓存失效一次。点击 SVP-GPU 可手动强制刷新并悬停查看失败原因；插件在线更新成功后自动刷新一次检测，平时不反复检测。
-- HDR 高位深 SVP 输出名补 C/G：`_SVP50C` 表示 CPU10、`_SVP50G` 表示 GPU16；AV1、HEVC/H.264 及 CPU 编码路线共用，避免切换后端产生同名误跳过。原有 SDR 8-bit SVP 文件名维持不变。
-- HDR/HLG 隔行源使用 BWDIF CUDA、BWDIF Vulkan、W3FDIF 时，AUTO 不再因启用插帧而强制转 SDR；隔行自动绕过 OpenSVPFlow、FRUC Vulkan、NVEncC 插帧，执行 2x 场率反交错并记录实际原因。
-- 逐行 BT.2020/PQ HDR10 的 OpenSVPFlow 高位深处理接入 AUTO；同样开放 10-bit BT.2020/HLG，保持源 HLG 标签。用户反馈更新 OpenSVPFlow 后 HLG + SVP CPU10/GPU16 两条路线均通过播放测试；其它未测试格式不据此扩展。不兼容的 HDR Preserve 编码/插帧组合自动转 SDR，实际硬件或依赖错误仍停止。
-- HDR 状态整行使用加粗绿色（直通）、橙色（转 SDR）、红色（处理条件错误）；去除笼统的“部分处理旁路”和“当前组合暂不支持”。补全输出目录提示、设置说明、运行日志。
-- 修正输入区提示：根据 `OUTPUT_MODE` 显示源目录或可点击的「自定义目录」链接（调用资源管理器打开已配置路径）；配置保存后即时刷新。输入栏右侧仅在实际出现同名输出冲突时显示醒目红色「文件已存在！」，平时隐藏，不占用新增行高；长路径通过鼠标悬停查看。
-- 用户确认本轮测试通过。
-- 随正式包提供用户在线更新并实测的 `nightly-20261106-badc0de392ac` Windows DLL 对，更新哈希清单和原生升级说明；用户反馈旧 DLL 在 HLG GPU16 出现右半黑绿，新 DLL 下 GPU16/CPU10 均通过。两只 DLL 均与上游同标签 Windows 发布资产逐字节一致。
+- Fixed inconsistent SVP-GPU self-tests between the status bar and online updates: the original status bar passed FFmpeg's `NUL` output target to `vspipe`; both now use the discard target `--` already used by online updates. Old detection caches are invalidated once. Clicking SVP-GPU forces a manual refresh and hovering shows the failure reason. Successful online plugin updates automatically refresh detection once, without repeatedly checking in normal operation.
+- Added C/G to high-bit-depth HDR SVP output filenames: `_SVP50C` denotes CPU10 and `_SVP50G` denotes GPU16. AV1, HEVC/H.264, and CPU encoding routes share this convention, avoiding false skips due to identical names when switching backends. Existing SDR 8-bit SVP filenames remain unchanged.
+- When HDR/HLG interlaced sources use BWDIF CUDA, BWDIF Vulkan, or W3FDIF, AUTO no longer forces SDR conversion merely because interpolation is enabled. Interlaced input automatically bypasses OpenSVPFlow, FRUC Vulkan, and NVEncC interpolation, performs 2x field-rate deinterlacing, and logs the actual reason.
+- AUTO now includes OpenSVPFlow high-bit-depth processing for progressive BT.2020/PQ HDR10; 10-bit BT.2020/HLG is also enabled, preserving the source HLG tag. After updating OpenSVPFlow, the user reported playback tests passed on both HLG + SVP CPU10/GPU16 routes; this is not extended to other untested formats. Incompatible HDR Preserve encoding/interpolation combinations automatically convert to SDR; actual hardware or dependency errors still stop processing.
+- The entire HDR status line uses bold green (passthrough), orange (convert to SDR), or red (processing condition error). Removed the vague "some processing bypassed" and "current combination not supported" messages. Completed output directory hints, setting descriptions, and runtime logs.
+- Corrected the input-area hint: displays either the source directory or a clickable "Custom Directory" link (opens the configured path in Explorer) based on `OUTPUT_MODE` and refreshes immediately after saving the configuration. A prominent red "File already exists!" appears to the right of the input bar only for an actual same-name output conflict; otherwise it is hidden without adding row height. Hover to inspect long paths.
+- The user confirmed this round of testing passed.
+- The official package includes the `nightly-20261106-badc0de392ac` Windows DLL pair updated online and tested by the user, with updated hash manifest and native upgrade instructions. The user reported the old DLLs showed a black/green right half on HLG GPU16, while GPU16 and CPU10 both passed with the new DLLs. Both DLLs are byte-for-byte identical to the upstream Windows release assets for the same tag.
 
-## v5.0.62 — OpenSVPFlow HDR10 高位深插帧（2026-11-11）
+## v5.0.62 — OpenSVPFlow HDR10 High-Bit-Depth Interpolation (2026-11-11)
 
-- 保留 SDR 既有插帧流程；显式 HDR Preserve 的逐行 10-bit PQ/BT.2020 4:2:0 输入支持 OpenSVPFlow 0.1.3 的高位深渲染。高级设置默认 GPU16，也可选 CPU10，光流分析均用独立 P8 副本；渲染和 Main10 输出不降到 8-bit。
-- AV1 插帧 FFV1 中间文件改用 10-bit；HEVC/AV1/CPU 共用 SVP Producer 传参；不改变 FRUC、NVEncC 或隔行绕过规则。不支持的 HDR 输入明确停止。
-- FGS 私有 VapourSynth 安装与插件在线更新改为 R82 + BestSource 21.0，在已有 .venv 原地升级并保留配置；新增 CPU10/GPU16 高位深插件探测，避免旧插件误判。
-- 修正 HDR10 开通标记触发的执行阶段误报：实际启用时标记「OpenSVP HDR10 已启用」，仅隔行真正旁路才显示「OpenSVP 已绕过」；执行通知同步区分 GPU16 与 CPU10 渲染。
-- CPU10 实测启动失败修复：该分支显式传 `cubic:0`，避免 `SVSmoothFps: 'cubic' mode isn't available with CPU rendering`；GPU16 与 SDR 的 `cubic:1` 配置不动。用户确认 CPU10 适配后其它测试 OK。
-- CPU10 高级设置互斥：完整和快捷 SVP 设置中，选择 CPU10 自动取消并禁用「实验性高速分析」与「精简 Super」，切回 GPU16 恢复可选；保存时强制 `SVP_EXACT=true`/`SVP_LEAN=false`。共享 Producer 对旧预设和队列快照也强制使用 CPU10 兼容参数，不修改 GPU16 或 SDR 的执行参数。
-- 用户实机验证：T600 上 GPU16 的 HEVC HDR10 29.97→59.94 fps 任务输出 1237 帧、exit 0；CPU10 经修正 cubic 与参数冲突后，用户反馈其它 SVP 测试 OK，GUI 互斥测试亦已验收。Python 语法及 SDR/GPU16/CPU10 模拟管线通过；未逐项确认的音画同步、HDR 元数据和其它硬件组合不作扩大推断。
-- 随包保留本轮测试所用的 OpenSVPFlow DLL 基线，记录两只 DLL 的 SHA-256；提供原生 R82 环境及 DLL 原地升级、验证、回退指引。在线更新仍会获取上游最新 Windows 配套插件，并执行暂存自检与失败回滚。
+- The existing SDR interpolation workflow is retained. Explicit HDR Preserve with progressive 10-bit PQ/BT.2020 4:2:0 input supports OpenSVPFlow 0.1.3 high-bit-depth rendering. Advanced settings default to GPU16 and also allow CPU10; both use a separate P8 copy for optical flow analysis, while rendering and Main10 output are not reduced to 8-bit.
+- AV1 interpolation FFV1 intermediates are now 10-bit; HEVC/AV1/CPU share SVP Producer arguments. FRUC, NVEncC, and interlaced bypass rules are unchanged. Unsupported HDR input explicitly stops.
+- FGS private VapourSynth installation and online plugin updates now use R82 + BestSource 21.0, upgrading the existing .venv in place and preserving configuration. Added CPU10/GPU16 high-bit-depth plugin detection to avoid misidentifying old plugins.
+- Corrected a false execution-stage notification triggered by the HDR10 enable flag: actual activation is marked "OpenSVP HDR10 enabled"; "OpenSVP bypassed" only appears when interlaced input is genuinely bypassed. Execution notifications now also distinguish GPU16 from CPU10 rendering.
+- Fixed a real-world CPU10 startup failure: this branch explicitly passes `cubic:0` to avoid `SVSmoothFps: 'cubic' mode isn't available with CPU rendering`; GPU16 and SDR retain their `cubic:1` settings. The user confirmed other tests OK after adapting CPU10.
+- CPU10 advanced settings are mutually exclusive: selecting CPU10 in full or quick SVP settings automatically clears and disables "Experimental High-Speed Analysis" and "Lean Super", which become selectable again when switching back to GPU16. Saving enforces `SVP_EXACT=true`/`SVP_LEAN=false`. The shared Producer also enforces CPU10-compatible arguments for old presets and queue snapshots; GPU16 or SDR execution parameters are unchanged.
+- User hardware verification: HEVC HDR10 29.97→59.94 fps with GPU16 on a T600 output 1237 frames, exit 0. After fixing cubic and parameter conflicts for CPU10, the user reported other SVP tests OK; GUI mutual-exclusion testing was also accepted. Python syntax and simulated SDR/GPU16/CPU10 pipelines passed; A/V sync, HDR metadata, and other hardware combinations not individually confirmed are not extrapolated.
+- The package retains the OpenSVPFlow DLL baseline used in this round of testing and records SHA-256 for both DLLs, with guidance for in-place upgrades, verification, and rollback of the native R82 environment and DLLs. Online updates still fetch the latest upstream matching Windows plugins, perform staged self-tests, and roll back failures.
 
-## v5.0.61 — LUT 与颗粒操作顺序、经典胶片命名
+## v5.0.61 — LUT/Grain Operation Order and Classic Film Naming
 
-- 主界面右侧调整为 LUT → 颗粒 → GPU 高级预览，交换两区布局比例与边距；不改变 LUT/颗粒处理顺序、参数绑定、预设或编码流程。
-- LUT 工坊的五套经典胶片恢复柯达／富士品牌前缀（英文 Kodak/Fujifilm）；直接应用生成的临时 CUBE 与手动保存的默认文件名统一为胶片名加 8 位随机十六进制后缀，不再使用长 GUID 通用名称。
-- 更新高级设置的启动回归检查以匹配当前七页界面。用户已确认常用功能测试通过；未据此宣称所有硬件、格式和组合均经过验证。
+- Rearranged the right side of the main interface to LUT → Grain → Advanced GPU Preview and exchanged the layout proportions and margins of the two sections; LUT/grain processing order, parameter binding, presets, and encoding workflow remain unchanged.
+- Restored Kodak/Fujifilm brand prefixes for the five Classic Film sets in LUT Workshop. Temporary CUBEs generated by direct application and default manually saved filenames both use the film name plus an 8-digit random hexadecimal suffix rather than long generic GUID names.
+- Updated the advanced-settings startup regression check for the current seven-page interface. The user has confirmed commonly used functions passed testing; this does not claim verification of all hardware, formats, or combinations.
 
-## v5.0.60 — 修复经典胶片 LUT 运行包缺失
+## v5.0.60 — Fix Missing Classic Film LUT Runtime Assets
 
-- 修复 v5.0.59 Stable 运行包未包含 `_LUT_Tools/FilmLut` 的问题：将五套经典胶片 CUBE、`profiles.json`、许可证和来源说明一同打包；正式源码本身并未丢失这些文件。
-- Windows runner 发布前直接检查最终 Stable ZIP 内五个 CUBE 及随附元数据，缺失即中止发布，避免仅检查源码阶段而漏检实际运行包。
-- 不改变 LUT 工坊预览与编码算法、参数、界面、GPU 缓存、HDR/SDR 或其他已验证功能。
+- Fixed v5.0.59 Stable omitting `_LUT_Tools/FilmLut`: the five Classic Film CUBEs, `profiles.json`, licenses, and source notes are packaged together. The official source itself had not lost these files.
+- Before publishing, the Windows runner directly checks the final Stable ZIP for all five CUBEs and accompanying metadata and stops publication if anything is missing, avoiding omissions when checking only the source stage.
+- LUT Workshop preview and encoding algorithms, parameters, interface, GPU cache, HDR/SDR, and other validated features are unchanged.
 
-## v5.0.59 — LUT 工坊与色彩纠正、GPU 缓存预览
+## v5.0.59 — LUT Workshop, Color Correction, and GPU-Cached Preview
 
-- 主界面并列提供「LUT 图库」与「LUT 工坊」；工坊整合原色彩纠正、选帧时间线、LUT 强度与「经典胶片」两页。五套由 Spectral Film LUT 离线生成的 SDR BT.709 胶片组合可调整曝光、冷暖及饱和度，无需运行上游 200 MB 的独立程序；胶片仅用于 SDR，HDR 原处理分支保持原样。
-- 工坊支持 LUT 强度 1% 步进、原图按住旁路（含空格）、双击切换原像素 1:1 与窗口适应、鼠标拖动平移；保存胶片 LUT／配方与「应用」独立，取消不覆盖主界面设置。
-- 修复 1:1 拖动反复启动 FFmpeg 取帧、裁剪、调色及生成 Bitmap 的卡顿：缓存原始和调色后的完整帧，WPF GPU 纹理仅做显示与平移，不重复解码／计算 LUT／上传纹理；硬件图形合成不可用时回退缓存 GDI 绘制，关闭窗口时释放显存与图像句柄。
-- 参数或时间改变仍使用现有 FFmpeg 滤镜链产生预览，不新增 GPU 调色算法；独立的 libplacebo+D3D11 高级预览、正式编码的色彩／LUT 数学、配置、HDR/SDR 和编码参数均保持不变。
-- 自动检查：.NET Framework v4.8 全量编译、框架 API 审计、5586 项胶片 LUT 数值断言与 12 项平移缓存架构检查通过。用户 T600 4 GB 实测 1080p 平移流畅、强度／参数刷新约 600–700 ms、切换 1:1 约 500 ms、首次取帧约 1–1.8 秒，无异常；RTX 4080 此版尚待实测。
+- The main interface now offers "LUT Gallery" and "LUT Workshop" side-by-side. The Workshop integrates the former color correction, frame selection timeline, and LUT strength with two pages, including "Classic Film". Five SDR BT.709 film combinations generated offline by Spectral Film LUT support exposure, warmth, and saturation adjustment without running the upstream standalone 200 MB program; Classic Film is SDR-only, and the existing HDR processing branch remains unchanged.
+- Workshop supports LUT strength in 1% increments, press-and-hold original-image bypass (including Space), double-click switching between native pixels at 1:1 and fit-to-window, and dragging to pan. Saving a film LUT/recipe is independent of "Apply"; Cancel does not overwrite main-window settings.
+- Fixed stutter during 1:1 dragging caused by repeatedly launching FFmpeg to extract frames, crop, grade, and generate Bitmaps: caches the complete original and graded frames. WPF GPU textures are used only for display and panning, without repeated decoding/LUT calculation/texture uploading. If hardware graphics composition is unavailable, falls back to cached GDI drawing, freeing VRAM and image handles on window closure.
+- Parameter or time changes continue to use the existing FFmpeg filter chain for preview, without adding a GPU grading algorithm. Standalone libplacebo+D3D11 advanced preview, production encoding color/LUT math, configuration, HDR/SDR, and encoding parameters remain unchanged.
+- Automated checks passed: complete .NET Framework v4.8 compilation, Framework API audit, 5,586 film LUT numerical assertions, and 12 panning cache architecture checks. The user tested on T600 4 GB: smooth 1080p panning, strength/parameter refresh about 600–700 ms, switching to 1:1 about 500 ms, and initial frame extraction about 1–1.8 seconds, without anomalies. RTX 4080 was not yet tested on this version.
 
-## v5.0.58 — AV1 快捷转码与颗粒烘焙增强
+## v5.0.58 — Enhanced AV1 Quick Transcoding and Grain Baking
 
-- 扩展「AV1 烘焙...」为 AV1 成片快捷转码：HEVC NVENC、H.264 NVENC、CPU x265、CPU x264 四种输出，各自显示适用的高级编码设置；CQ/CRF、VBR、Preset、Lookahead、Multipass、HEVC SFE 与硬解控制复用现有参数校验，保留编码器切换记忆。原 AV1 颗粒合成逻辑和主编码处理路线不变。
-- HDR10 AV1 可烘焙到 HEVC NVENC Main10 或 x265 Main10，保留 PQ/BT.2020 和源中实际存在的 Mastering Display、MaxCLL/MaxFALL；按实际码流核对后再提交输出，不强制转 SDR。H.264 8-bit 仍明确拒绝 HDR 保留，不伪造源缺失的静态信息。
-- 新增可选的 AV1 NVDEC 颗粒合成实验路径，逐文件实际预检 CUDA 硬解；HEVC NVENC 进一步允许 8-bit AV1 经 `scale_cuda` 在显存内转换 NV12→P010 后编码 Main10。10-bit 直通路线保留；不兼容组合按编码器能力禁用，预检失败不静默回退。
-- AV1 烘焙接入共用队列计时与详细完成记录，支持单／多文件、实际编码参数与逐项结果；启动准备失败时正确结束计时。队列记录开关继续按原设置生效。
-- 「所选视频信息」统一显示 SDR/HDR 实际位深，扫描标记仅在存在明确值时显示并放至行尾；未知状态不再显示「扫描标记 —」。无法可靠探测的视频流码率仍显示未知，不使用陈旧的 MKV 统计标签伪造数值。
-- AV1 烘焙入口仅在选中视频和待处理队列均已确认是 AV1 时启用；非 AV1、混合队列及待探测文件直接将按钮置灰，添加／删除／切换文件、探测完成和队列状态变化时自动刷新。执行前的 AV1 校验仍保留。
-- 用户在 RTX 4080 上确认 AV1 烘焙主要转码路线、R3 队列功能、R4 8-bit→HEVC Main10 NVDEC 和 R5 信息栏调整通过。此反馈不等同于所有 NVDEC Film Grain 与 libdav1d 逐像素一致、所有 HDR 源或所有编码参数组合已验证；正式运行包由 Windows runner 构建与审计。
+- Extended "AV1 Bake..." into quick transcoding of finished AV1 videos: HEVC NVENC, H.264 NVENC, CPU x265, and CPU x264, each showing its applicable advanced encoding settings. CQ/CRF, VBR, Preset, Lookahead, Multipass, HEVC SFE, and hardware decoding controls reuse existing parameter validation and remember encoder switches. Original AV1 grain synthesis logic and main encoding routes are unchanged.
+- HDR10 AV1 can be baked to HEVC NVENC Main10 or x265 Main10, preserving PQ/BT.2020 and Mastering Display, MaxCLL/MaxFALL actually present in the source; output is committed only after checking the actual bitstream, without forcing SDR conversion. H.264 8-bit still explicitly rejects HDR preservation, without fabricating static information absent in the source.
+- Added an optional experimental AV1 NVDEC grain synthesis route with actual per-file CUDA hardware decoding prechecks. HEVC NVENC additionally permits 8-bit AV1 to convert NV12→P010 in VRAM via `scale_cuda` before Main10 encoding. The 10-bit passthrough route is retained. Incompatible combinations are disabled based on encoder capability; precheck failure does not silently fall back.
+- AV1 baking integrates shared queue timing and detailed completion records, supporting single/multiple files, actual encoding parameters, and per-item outcomes. Startup preparation failures end timing correctly. The queue logging switch continues to follow the existing settings.
+- "Selected Video Information" consistently shows actual SDR/HDR bit depth. Scan tags appear only when an explicit value is present and are placed at the end of the line; unknown status no longer displays "Scan tag —". Video stream bitrate that cannot be reliably detected remains unknown instead of being fabricated using stale MKV statistics tags.
+- The AV1 baking entry point is enabled only when the selected video and pending queue are confirmed to be AV1. The button is grayed out for non-AV1, mixed queues, or files awaiting probing, and refreshes automatically when adding/removing/switching files, probing completes, or queue state changes. AV1 validation before execution is retained.
+- The user confirmed the main AV1 baking transcode routes, R3 queue functions, R4 8-bit→HEVC Main10 NVDEC, and R5 information-bar adjustments on RTX 4080. This feedback does not imply pixel-for-pixel identity between all NVDEC Film Grain and libdav1d output, or verification of all HDR sources or encoding parameter combinations. The official runtime is built and audited by the Windows runner.
 
-## v5.0.57 — 高级 GPU 实时预览
-
-- 新增独立的高级 GPU 单帧预览：AV1／SVT 内置胶片预设和 Grain Table、HEVC／H.264／x264／SVT 的扫描 Grain Plate，以及 3D LUT 支持同窗拖动即时预览。应用后回传原有主界面强度，取消不修改参数；正式编码核心与原四档预览不变。
-- AV1 参数颗粒与 LUT 可按 1% 调整，Grain Plate 按 5% 档位调整；窗口记忆位置／大小，随机选取初始帧，提供精确时间跳转与重新随机选帧。仅支持有限范围逐行 SDR BT.709；ISO／Digital／FGSIM、HDR 和连续播放仍由原有功能处理。
-- 优化 ProRes Grain Plate 在循环素材中的定位及并行抽帧，避免每次从长视频起点线性解码。RTX 4080 用户测试颗粒抽帧由约 3–4.5 秒降到约 0.28 秒，初次视频抽帧约 0.7 秒；滑杆调整无需重新抽帧，画面效果与正式输出接近但不保证逐像素一致。
-- 正式 Windows 发布链新增 MSYS2 UCRT64 构建、辅助 EXE 与递归 DLL 依赖收集、libplacebo 许可及包内容校验；Stable 携带独立运行目录，Source 包含 C 源码、构建脚本与测试。不改变既有编码工作流及 Legacy 隔离。
+## v5.0.57 — Advanced GPU Real-Time Preview
+
+- Added standalone advanced GPU single-frame preview: AV1/SVT built-in film presets and Grain Table, scanned Grain Plate for HEVC/H.264/x264/SVT, and 3D LUTs support immediate sliding preview in one window. Applying sends strength back to the existing main interface; Cancel leaves parameters unchanged. Production encoding core and the original four-level preview are unchanged.
+- AV1 parametric grain and LUTs can be adjusted in 1% increments; Grain Plate uses 5% increments. The window remembers position/size, selects an initial frame randomly, and provides precise time jumping and random frame reselection. Supports limited-range progressive SDR BT.709 only. ISO/Digital/FGSIM, HDR, and continuous playback remain handled by existing functionality.
+- Optimized positioning and parallel frame extraction of ProRes Grain Plates in looping material to avoid decoding linearly from the beginning of a long video each time. The user tested on RTX 4080: grain frame extraction reduced from about 3–4.5 seconds to about 0.28 seconds, with initial video frame extraction about 0.7 seconds. Slider adjustment requires no new frame extraction; appearance is close to production output, without guaranteeing pixel-for-pixel equality.
+- Official Windows release pipeline adds MSYS2 UCRT64 compilation, collection of helper EXEs and recursive DLL dependencies, libplacebo licensing, and package contents validation. Stable includes a standalone runtime directory; Source includes the C source, build scripts, and tests. Existing encoding workflows and Legacy isolation are unchanged.
 
-## v5.0.56 — 快捷设置与窗口绘制完善
-
-- 逐窗审核绘制策略：完整高级设置、各快捷设置及普通配置弹框复用设置窗体合成缓冲；长列表/日志窗口仅缓冲背景和静态操作区，图像/播放窗口及主窗保持原有局部策略。
-- 修复 SVP 快捷小窗首次及反复打开时的原生子控件白闪；统一普通设置窗绘制策略，预览仅优化操作条，不改编码及参数逻辑。
-- 修复旧预设及随附初始预设缺少 NVENC_AI_MODE 时无法打开预设窗口：读取时在副本补 medium，不改写原文件；已有质量值保留，非法值及其它必填缺失仍拒绝。
-- HDR 和插帧快捷按钮改为对应功能的小窗口，统一按钮与主题；OpenSVP 两种模式共用 SVP 参数，FRUC Vulkan、NVEncC AI 分开显示，NVEncC FRUC 明确无独立高级参数。
-- 复用原控件和默认值，小窗仅保存或恢复当前功能参数；完整高级设置仍保留，编码执行逻辑不变。
-
-## v5.0.55 — 高级设置首次绘制优化
-
-- 分析方案下拉列表取消独立 360 像素宽度，跟随控件宽度，与本页其它下拉框一致。
-- 高级设置窗体及所有分页提前设置主题底色并缓冲背景绘制；批量完成控件布局与主题应用后选择目标页，改善首次打开与快捷入口的白底闪现。
-- 不改编码参数、控件布局、页面保存、恢复默认与硬件检测逻辑。
-
-## v5.0.54 — 插帧设置布局
-
-- OpenSVPFlow 参数集中到左列，FRUC Vulkan 与 NVEncC AI 设置在右列分组，统一控件尺寸、对齐及键盘顺序。
-- 移除插帧页常驻说明段落，说明与限制合并到对应控件提示；保留设置值、联动、恢复默认与执行参数。
-
-## v5.0.53 — 统一暗色提示框与文档整理
-
-- 长消息提示框接入既有原生暗色滚动条主题，随句柄重建重新应用。
-- 统一提示框调整为 400 逻辑像素宽，文字与框体同底色，按钮整组居中。
-- 统一应用内确认、信息、警告和错误弹框为暗色窗口，复用现有主题控件；保留按钮、默认焦点及返回值，长文本可滚动和复制。
-- 将两张软件截图前的 AV1/SVT、HDR、LUT/CC 和中间文件说明分别移回相关章节；顶部仅保留简介和 CHANGELOG 指引。
-- 在项目约定中固定 README 截图前的内容边界。
-
-## v5.0.52 — 可选 NVEncC 插帧
-
-- 状态条独立显示 NVEncC 版本和检测状态，悬停查看 FRUC/AI；点击仅刷新可选工具。
-
-- 插帧选项显示名称调整：仅 FRUC Vulkan 标注 HDR，NVEncC 两项不再附加 SDR；处理范围与检测规则不变。
-
-- 修复长帮助输出被 64KB 截断导致 FRUC 错误显示不可用；优先识别明确编译标志，并刷新可选工具检测缓存。
-
-- 可选 NVEncC 目录、按需版本/功能缓存、两条 SDR 插帧选项与 AI 质量设置。
-- 复用现有二进制管道、音画时间轴、失败/取消清理，保持原编码核心及既有缓存阶段。
-- AI 整数倍率、HDR 保留/隔行/高位深 SDR 的明确拦截；已知不支持硬件不开放。
-- 同步配置快照、逐文件队列、预设与编码预览；不发布、不修改远端。
-
-## v5.0.51 — HDR预览修复与预览显示统一
-
-- 调色窗口、LUT基础帧及四档图片缩放统一约束偶数宽高，修复HDR预览因奇数尺寸触发zscale采样尺寸错误；不改变正式编码尺寸或色彩路线。
-- 颗粒表预览支持无符号64-bit时间戳，跳过零时长事件并保留模型继承，修复随包Netflix表在非零起点预览时报Invalid grain event的问题；倒序、格式错误或缺少有效覆盖仍明确失败。原表及正式编码路线保持。
-- 调色窗口确定后，把最后成功预览时刻的原始视频参考帧传回主窗，刷新LUT缩略图；取消或没有成功帧时保留原图。参考帧不含CC或LUT，避免重复套用；按时刻缓存，调参数时复用。
-- 参数颗粒与像素颗粒统一显示1/4至4/4及当前强度，Digital Grain和FGSIM保留实际数值/档位；强度百分比不再容易误读为总进度。生成算法、命令与阶段不变。
-- 整理当前预览说明及旧HDR限制表述；保留既有编码、硬解回退、硬件缓存及独立AV1不重编码功能。
-- 本地完成FFmpeg合成图片尺寸短测、颗粒表数据/时间轴检查及源码差异检查；用户反馈预览显示统一通过。本轮环境无.NET编译器，不将源码检查记为Windows构建或RTX4080编码实测；正式包仍由Windows runner构建。
-
-## v5.0.50 — HDR调色与LUT、SVT AV1输入、界面刷新
-
-- AV1/HEVC NVENC、SVT-AV1和x265在显式选择「保持HDR」时支持LUT和CC；修复NVENC HDR分支跳过LUT及错误旁路提示。HDR CC使用16-bit YUV计算，中性参数直接通过；HDR LUT使用显式矩阵/范围转换和16-bit RGB处理。SDR算法、AUTO和明确转SDR策略保持。
-- 调色窗口与LUT四档先执行对应HDR处理，再转SDR供图片显示，并说明显示用途。四档仍只比较LUT，不含CC；新增的是单帧高位深缓存，不增加正式编码阶段或整片媒体文件。源MDCV/CLLI沿用原保留能力，不伪造、不重新测量。
-- SVT外部参数颗粒接受AV1输入，不再按格式一律拒绝。使用libdav1d关闭源颗粒合成，只删除颗粒帧side data，避免旧模型烘焙后叠加新模型。硬解请求明确软件回退，GPU滤镜保持；颗粒OFF、专用烘焙及独立不重编码替换不变。
-- 修复颗粒区切换编码/软硬后端时的菜单闪烁与强度滑杆白底闪烁；重选相同编码/后端不重复重建控件，菜单编号、默认值及保存选择保持。
-- 修复SVT/x265启动或切换时，因无关参数尚未就绪导致HDR提示误显示转SDR。保存Resize后立即刷新Grain Table尺寸筛选、当前选择和HDR提示，无需切换其它控件。
-- 修复上一阶段成功后，后续准备或验证异常仍报告exit_code=0的问题；保留原异常并报告非零结果。
-- 更新主README、运行包说明、语言提示和发布说明，清除AV1 HDR尚未修复等过时表述；延续临时交付文件排除规则。
-- 用户在当前T600笔记本正常使用确认界面防闪烁、SVT AV1源处理，以及HDR+LUT+CC+颗粒组合画面通过。这些反馈不扩展为RTX4080/NVENC或所有组合均已实测。
-- 本地完成46模块C#5/.NET Framework4.8参考编译、HDR状态/命令检查、带颗粒AV1解码参照、10-bit渐变与LUT滤镜短测、选择性side data及异常退出检查。Windows runner正式构建结果以发布工作流为准；不新增SVP/FGSIM能力，不扩展动态HDR保留范围。
+## v5.0.56 — Quick Settings and Improved Window Rendering
+
+- Audited rendering strategies window by window: full advanced settings, all quick settings, and normal configuration dialogs reuse the settings-window compositing buffer. Long list/log windows buffer only their backgrounds and static operation areas; image/playback windows and the main window retain existing partial-buffer strategies.
+- Fixed native child controls flashing white on the first and subsequent openings of the SVP quick dialog. Unified normal settings rendering; preview optimizes only the toolbar, without changing encoding or parameter logic.
+- Fixed old presets and bundled initial presets missing NVENC_AI_MODE preventing the preset window from opening. Adds medium to the copy during reading, without rewriting the original file. Existing quality values are preserved; invalid values and other missing required fields are still rejected.
+- HDR and interpolation quick buttons now open their respective feature dialogs, with consistent buttons and themes. Both OpenSVP modes share SVP parameters; FRUC Vulkan and NVEncC AI are displayed separately, and NVEncC FRUC explicitly has no independent advanced parameters.
+- Existing controls and defaults are reused. Quick dialogs only save or restore parameters for the current feature. Full advanced settings are retained, with no changes to encoding execution logic.
+
+## v5.0.55 — Optimized Initial Rendering of Advanced Settings
+
+- Removed the analysis-strategy dropdown's independent 360-pixel width so it follows the control width, consistent with other dropdowns on the page.
+- Advanced-settings window and all tabs set their theme backgrounds early and buffer background drawing. The target page is selected after batch completion of control layout and theme application, improving white-background flashes on first opening or quick-entry opening.
+- No changes to encoding parameters, control layout, page saving, restore defaults, or hardware detection logic.
+
+## v5.0.54 — Interpolation Settings Layout
+
+- OpenSVPFlow parameters are centralized in the left column, with FRUC Vulkan and NVEncC AI grouped in the right column. Control sizes, alignment, and keyboard order are unified.
+- Removed the persistent explanatory paragraph on the interpolation page; descriptions and limitations are incorporated into the relevant control tooltips. Settings, dependencies, restore defaults, and execution arguments are retained.
+
+## v5.0.53 — Unified Dark Dialogs and Documentation Cleanup
+
+- Long-message dialogs use the existing native dark scrollbar theme and reapply it on handle recreation.
+- Unified dialogs now have a width of 400 logical pixels, with the text and dialog sharing a background color and the button group centered.
+- Unified in-app confirmation, information, warning, and error popups into dark windows, reusing existing themed controls. Buttons, default focus, and return values are retained; long texts can be scrolled and copied.
+- Moved explanations of AV1/SVT, HDR, LUT/CC, and intermediate files that preceded the two screenshots back to their respective sections; only the introduction and CHANGELOG link remain at the top.
+- Documented the boundary for content before README screenshots in the project conventions.
+
+## v5.0.52 — Optional NVEncC Interpolation
+
+- The status bar displays NVEncC version and detection status independently; hovering shows FRUC/AI, clicking refreshes only the optional tool.
+
+- Renamed displayed interpolation options: only FRUC Vulkan is labelled HDR; neither NVEncC option carries the SDR suffix. Processing scope and detection rules remain unchanged.
+
+- Fixed long help output being truncated at 64 KB and causing FRUC to be incorrectly reported unavailable. Explicit compile flags are recognized first and the optional tool detection cache is refreshed.
+
+- Optional NVEncC directory, on-demand version/capability cache, two SDR interpolation options, and AI quality setting.
+- Reuses existing binary pipelines, A/V timeline, failure/cancellation cleanup, and retains the original encoding core and cache stages.
+- Explicit integer AI multipliers and blocks for HDR preservation, interlaced, and high-bit-depth SDR; known unsupported hardware is not enabled.
+- Synchronized configuration snapshots, per-file queues, presets, and encoding preview; no release or remote modifications.
+
+## v5.0.51 — HDR Preview Fixes and Unified Preview Displays
+
+- Uniformly constrained color-grading window, LUT base frame, and four-level comparison image resizing to even width/height, fixing zscale sampling-size errors when an HDR preview has odd dimensions. Production encoding dimensions or color routes are unchanged.
+- Grain Table preview supports unsigned 64-bit timestamps, skips zero-duration events, and retains model inheritance. This fixes an Invalid grain event error when previewing bundled Netflix tables from non-zero start times. Out-of-order events, malformed data, or absence of valid coverage still fail explicitly. Original tables and production encoding routes are preserved.
+- When confirming the grading window, the original video reference frame from the last successful preview time is returned to the main window to refresh the LUT thumbnail. Cancel or absence of a successful frame preserves the original image. Reference frames include neither CC nor LUT to avoid duplicate application; they are cached by time and reused on parameter adjustment.
+- Parametric and pixel grain uniformly display 1/4 through 4/4 and current strength; Digital Grain and FGSIM retain actual numbers/levels. Strength percentages are no longer easily mistaken for overall progress. Generation algorithms, commands, and stages are unchanged.
+- Cleaned up current preview instructions and outdated HDR limitation wording. Existing encoding, hardware-decoding fallback, hardware caching, and standalone AV1 no-reencoding functionality are retained.
+- Local short tests of FFmpeg composited image dimensions, Grain Table data/timeline checks, and source-difference checks completed. The user reported unified preview display passed. This environment had no .NET compiler; source checks are not counted as Windows builds or actual RTX4080 encoding tests. Official packages continue to be built by the Windows runner.
+
+## v5.0.50 — HDR Color Correction and LUT, SVT AV1 Input, UI Refresh
+
+- AV1/HEVC NVENC, SVT-AV1, and x265 support LUT and CC with explicit "Preserve HDR"; fixed the NVENC HDR branch bypassing LUT and showing an incorrect bypass hint. HDR CC uses 16-bit YUV calculations, passing neutral parameters directly through; HDR LUT uses explicit matrix/range conversion and 16-bit RGB processing. SDR algorithms, AUTO, and explicit SDR conversion strategies are retained.
+- The color-grading window and four-level LUT comparison perform the respective HDR processing before converting to SDR for display, and explain this display purpose. Four-level comparison continues to compare LUT only, excluding CC. The added cache is single-frame high-bit-depth, without adding a production encoding stage or whole-video media file. Source MDCV/CLLI follows existing preservation capability without fabrication or remeasurement.
+- SVT external parametric grain accepts AV1 input instead of rejecting it solely by format. libdav1d disables source grain synthesis, and only grain frame side data is removed to avoid baking the old model before applying the new one. Hardware-decoding requests explicitly fall back to software, while GPU filters remain. Grain OFF, dedicated baking, and standalone no-reencoding replacement are unchanged.
+- Fixed menu flicker and strength slider white-background flicker when switching encoders or software/hardware backend in the grain section. Reselecting the same encoder/backend no longer rebuilds controls; menu numbering, defaults, and saved selection are retained.
+- Fixed HDR hints incorrectly reporting SDR conversion when SVT/x265 starts or switches before unrelated parameters are ready. After saving Resize, Grain Table size filtering, current selection, and HDR hint refresh immediately without switching other controls.
+- Fixed subsequent preparation or validation errors still reporting exit_code=0 after a successful previous stage. Retains the original exception and reports a nonzero result.
+- Updated main README, runtime package notes, localized hints, and release notes, removing outdated wording about AV1 HDR not being fixed. Continued temporary delivery file exclusion rules.
+- The user confirmed in normal use on the current T600 laptop that anti-flicker UI, SVT AV1 source processing, and picture output for HDR+LUT+CC+grain passed. These reports are not extended to actual testing of RTX4080/NVENC or all combinations.
+- Local checks completed: 46-module C#5/.NET Framework4.8 reference compilation, HDR status/command checks, grain-bearing AV1 decode reference, 10-bit gradient and LUT short filter tests, selective side data, and exceptional-exit checks. Windows runner official build results are determined by the release workflow; no SVP/FGSIM capability is added, and dynamic HDR preservation is not expanded.
 
-## v5.0.49 — SVT / x265 默认保留 HDR
-
-- SVT 与 x265 的 AUTO 默认保留 HDR；移除仅因源编码、位深/采样、硬解、帧率、缩放、画幅或静态信息不全而拒绝保留的限制。GUI、CLI、统一/独立队列共用判断，界面提示同步。
-- 显式转 SDR 和已知 SDR 调色/LUT、CPU FGSIM shader、OpenSVPFlow 路线仍按实际能力转换或说明冲突；保留既有 FRUC P010 精度校验与失败停止。x264 的 HDR 策略不变。
-- HEVC PQ 源已有 MDCV/CLLI 按项传入 SVT mastering-display/content-light 或 x265 master-display/max-cll；分别采用各编码器要求的单位，不编造缺失值。x265 缺少 CLLI 时关闭其默认零值占位。读取不到静态信息继续保留 HDR，不把颜色标签完整等同于所有 metadata 已保留。
-- 修复 SVT 参数颗粒中间文件重复继承长源名称导致的 PathTooLongException；内部改用唯一任务目录下的短名，正式输出命名不变。更正颗粒前校验日志，不再声称已核验完整静态 OBU。
-- 不增加视频编码或整片媒体文件；沿用 NVENC HDR 修复、颗粒强度优化、不重编码颗粒功能和硬件缓存。共用预览裁剪、最终输出及极深临时目录的长路径边界仍存在，README 已明确。
-- Windows/RTX4080 用户正常使用确认 SVT HDR 及路径修复通过；x265 实测输出为 720p Main10、BT.2020/PQ，保留 Display P3、0.0001–1000 cd/m²、MaxCLL 1505/MaxFALL 1012，用户确认画面正常。
-- 本地完成 46 模块 C#5/.NET Framework 4.8 参考编译、SVT/x265 策略与命令计划、颗粒阶段/强度回归、源静态值提取和参数合并，以及 x265 四组短片的实际 HEVC SEI/颜色/帧数检查。正式 Windows runner 构建结果以发布工作流为准；上述检查不扩展为 DV/HDR10+ 动态信息或任意组合验证。
-- 发布排除规则覆盖本轮临时说明、清单、路径报告及交付ZIP，不混入正式运行包或源码发布包。
-
-## v5.0.48 — AV1 HDR 静态信息保留
-
-- 保留 v5.0.47 的 SVT 参数颗粒、统一默认值和菜单顺序，不改变硬件检测与缓存策略。
-- 修正 NVENC AV1 HDR 静态信息保留入口：与帧率处理分开，不再因硬解、遮黑边、缩放、插帧或颗粒选择而跳过；开始读入真实源 metadata，最后封装写入并核对实际 AV1 OBU。
-- 源中只有 MDCV 或只有 CLLI 时分别保留，缺少的项不伪造、不因此拒绝普通 HDR 输入；移除仅为元数据读取而设置的源10-bit/4:2:0限制。SVT 原严格读取入口行为保持。
-- 复用已有编码、颗粒强度和管道／封装流程，无新增整片媒体中间文件或编码。HDR→SDR不使用此HDR写入；不重编码添加／替换AV1颗粒保持独立。
-- 不改已有帧率执行规则；保留此前受控 SOURCE/KEEP 和 MP4 末包时长修复，NVENC HDR ISO 非100%继续原 CFR。
-- 本地六组计划对照确认原编码参数不变，覆盖硬解、遮黑边、二者加预设75%、颗粒OFF和数字颗粒；实际回传IVF验证完整／部分／缺失静态metadata的写入、封装及解码画面不变，46模块参考程序集编译通过。这些检查与下述用户实测分开记录；正式Windows runner构建仍以发布工作流结果为准。
-- RTX4080 Windows 用户实际验收通过：AV1 HDR＋硬解＋遮黑边＋预设颗粒，追加缩放后同样通过。本条为实际使用反馈，不冒充对全部处理组合或所有元数据逐字节一致的证明。
-- 整理README和本轮测试文件清理规则；不再附带逐轮编码测试包。正式运行包仍由Windows runner构建。
-
-## v5.0.47 — SVT 参数颗粒与受限 HDR10 保留
-
-- SVT-AV1 新增 Film Preset / Photon ISO / Grain Table，复用 grav1synth 0.2.2 和颗粒强度处理；关闭 SVT 内部颗粒，避免重复加颗粒。旧像素颗粒模式继续保留。
-- 统一默认 AV1 家族及推荐胶片预设；无 NVENC AV1 时使用 SVT，保留已有预设/队列的显式选择，不新增重复硬件检测。
-- 全部颗粒菜单按胶片预设、ISO、扫描颗粒、Grain Table、Digital、GPU Film Grain 的相对顺序排列，仅显示各路线已有能力；保留存储编号和默认值。
-- SVT 参数颗粒复用一次 CPU 编码，输出 clean MKV 后应用模型并复制封装；音频按输出策略处理一次。保留 NVENC 的既有落盘优化及严格回退条件。
-- 修复 SVT 参数颗粒输出重定向在合法路径/引号形式下误报执行边界改变的问题。
-- HEVC 探测缺少颜色字段时，使用有界 VUI 证据补全缺失项；不覆盖明确冲突。
-- 有条件开放普通 HEVC HDR10 的 SVT 保留：软件解码、源帧率、无额外画面处理，颗粒 OFF 或外部参数模型；核对输入 MDCV/CLLI 和输出实际 metadata OBU，失败停止，不伪造元数据。
-- Windows/T600 短测覆盖 HDR10 颗粒 OFF、Film/ISO/Table 100%与50%、MP4、受控变帧率、复制音频、模型失败及应用前取消。运行中取消、任意长片及所有处理组合未据此验证。最后菜单排序已完成本地编译和编号检查，Windows 构建/实际界面仍需发布前确认。
-- 不扩大 HLG、DV、HDR10+ 保留范围；源 AV1 重编码参数颗粒暂不开放；独立不重编码功能不变。
-- 已知问题：NVENC AV1 HDR 静态信息丢失与固定帧率问题尚未修复，待 RTX 4080 分别定位。HDR ISO 非100%可能使用原整片强度回退，相关中间文件与 seed 行为见 README。
-
-## v5.0.46 — 减少 AV1 重复落盘与启动缓存改进
-
-- 简单、逐行SDR且关闭颗粒／插帧的部分固定节奏MOV／MP4来源，可直接输出AV1容器，省去clean IVF及独立remux；沿用音频、章节及MKV附属流映射策略，复用现有源时钟适配。严格准入，复杂情况保留原路线。
-- 同一FFmpeg、简单逐行SDR且关闭颗粒的FRUC路线可直接接AV1编码，省去FFV1中间文件；保留IVF／remux及原有8-bit 4:2:0、毫秒时间基边界，不改变插帧精度策略。
-- grav1synth 0.2.2、逐行SDR、无插帧的普通编码中，Photon ISO低于100%强度可从实际clean码流的小前缀取得静态模型，缩放后整片只apply一次，减少整片grain IVF、inspect及第二次apply。模型／上下文不符合要求时，在整片apply前选择原路线；取消直接停止。
-- ISO日志明确区分编码／封装路线与颗粒元数据路线，说明模型检查前阶段总数暂定，避免将动态阶段数变化误认为重复处理。
-- 主文件列表长文件名按实际列宽中间省略，保留开头及更多末尾文字，便于辨认后缀／版本号；完整名称、路径、排序依据和悬停内容不变。浅色／暗色均支持。
-- 启动成功日志只显示显卡名称，移除不完整的AV1／HEVC标记；能力状态和失败诊断保留。
-- 普通FGS EXE替换不再使两层原生能力缓存失效；改用独立检测规则版本，并严格兼容当前有效旧启动缓存。环境、工具／DLL／插件、相关策略变化、手动强制检测及失败重试保持；成功缓存确认后不重复检测。
-- GUI与CLI继续共享处理核心；未新增硬件探测，未改其它编码路线、HDR元数据或提前清理策略。不为统一流程扩大优化范围。
-
-### 验证范围
-
-- RTX4080 Windows六组4秒720p实际核心旧／新对照通过，覆盖MP4／MKV、整数／分数帧率和两组ISO／强度／chroma设置；预期整片中间文件减少，新旧画面／音频哈希、ISO完整表、包时间轴通过。
-- 正式共享准备入口、CUDA硬解选择与正式执行器三组通过，登记临时文件清理完成。新旧包PTS／duration最大差值0；源音频在MKV约0.333ms量化偏差，不能称相对源零偏差。
-- 本地53项处理／文件名检查及29项隔离缓存检查通过；缓存检查使用模拟环境和检测结果，文件名检查使用模拟字符宽度。参考程序集编译及Framework API审计通过；正式成品仍由Windows runner构建与审计。
-- UI／缓存逻辑检查不替代所有Windows字体／DPI／注册表环境；短样本结果不扩张为所有GUI交互、多轨附件、HDR／VFR／SVP、混合显卡及长片持续资源行为全部验收。
-- 短片ISO方案有固定准备成本，本轮部分4秒样本稍慢；不承诺所有片长提速，不推导未经实测的百分比。
-
-### 保留边界与已知事项
-
-- 直接容器／直接FRUC目前仅对通过既有MOV固定时间表检查的简单来源启用；许多带重排／编辑时间表的文件及MKV来源继续旧路线。
-- 完整路径悬停提示此前偶发不显示的问题，本版不宣称修复；中间省略不改动提示来源。
-- AV1 NVENC的MDCV／CLLI元数据问题仍为独立遗留项；HDR、高位深、SVP等精度与兼容性策略未因此整体调整。
-
-## v5.0.45 — Vulkan 显卡绑定与能力区精简
-
-- 修正混合显卡环境中的 Vulkan 设备选择：复用现有硬件检测得到的 NVIDIA 显卡名称，避免把 Vulkan 设备 0 误认为 NVENC/CUDA 的设备 0。覆盖 Resize、扫描颗粒、HDR Tonemap、Vulkan 反交错、FRUC、FGSIM、相关预览与能力检查。
-- 移除 FGSIM 验证失败后尝试设备 0 的路径；指定显卡初始化失败时不转用核显。原有明确的软件处理回退策略保留，设备选择本身不增加探测进程。
-- 相关缓存按所选显卡／新策略区分，避免沿用其他显卡的验证结果；首次更新允许刷新一次。任务日志增加请求使用的 Vulkan 显卡名称。
-- 精简底部能力区，以分隔符区分 NVENC、插帧组件和特殊 SVT 构建；不显示分类标题。保留 H.264、HEVC、AV1、AV1-UHQ、FRUC、SVP-GPU、SVT-AV1，依赖说明通过悬停查看；去掉 x264 与 High10 状态项。
-- 删除启动时的五项 x264 能力测试及相关缓存字段、界面／预设限制；CPU 编码选项不再由硬件能力缓存禁用。高级 High10 选项与执行前校验保留，配置捕获不再因旧能力结果静默关闭该选项。
-- 恢复已确认的前处理两页界面（滤波／缩放）、加宽尺寸、统一灰色说明及分页面恢复默认值；修正发布准备时遗漏 UI 补丁的基线问题。
-- 主窗口以默认尺寸为最小尺寸，仅允许放大；恢复之前保存的较小窗口时自动提升至此下限。撤销为启动水平滚动条新增的延迟列宽校正及强制宽度刷新，避免白条先出现再消失。Windows 外观待实机确认。
-- 本轮不改变缩放算法、颗粒强度、像素格式、编码质量参数或时间戳处理。同步保留 Windows 构建清单的 QueueHistory 修复，防止发布构建缺少队列记录模块。
-
-### 验证范围
-
-- 使用微软 .NET Framework 4.8 参考程序集完成编译；28 项实际参数构造／设备策略检查与 Framework API 审计通过。
-- T600 Windows 返回日志确认 HEVC NVENC、x264 的 Vulkan 处理均选中 NVIDIA T600 Laptop GPU，两个 30 秒任务各完成 721 帧并正常退出。
-- 上述日志不能证明像素无异常；原有闪烁问题的全部组合尚未完成画面回归，不作“所有闪烁已消除”的承诺。RTX 4080 的本轮回归待实机确认。
-
-### 已知待处理项
+## v5.0.49 — SVT / x265 Preserve HDR by Default
+
+- SVT and x265 AUTO preserve HDR by default; removed restrictions rejecting preservation solely due to source encoding, bit depth/subsampling, hardware decoding, frame rate, resizing, framing, or incomplete static information. GUI, CLI, and unified/independent queues share the decision logic, with synchronized UI hints.
+- Explicit SDR conversion and known SDR grading/LUT, CPU FGSIM shader, and OpenSVPFlow routes still convert or explain conflicts according to actual capabilities. Existing FRUC P010 precision validation and fail-stop behavior are retained. x264 HDR strategy remains unchanged.
+- Existing HEVC PQ source MDCV/CLLI is passed field-by-field to SVT mastering-display/content-light or x265 master-display/max-cll, using each encoder's required units without fabricating absent values. If x265 lacks CLLI, its default zero placeholder is disabled. HDR is still preserved when static information cannot be read; complete color labels are not treated as proof that all metadata is preserved.
+- Fixed PathTooLongException caused by SVT parametric grain intermediates repeatedly inheriting long source names. Internally uses short names inside unique task directories; official output naming remains unchanged. Corrected pre-grain validation logs, no longer claiming complete static OBU verification.
+- Adds no video encoding or whole-video media files. Continues using fixes for NVENC HDR, grain strength optimization, no-reencoding grain functionality, and hardware caching. Long-path limitations for shared preview trimming, final output, and extremely deep temporary directories still exist and are documented in README.
+- Windows/RTX4080 user confirmed SVT HDR and path fixes in normal use; actual x265 output was 720p Main10, BT.2020/PQ, retaining Display P3, 0.0001–1000 cd/m², MaxCLL 1505/MaxFALL 1012, and the user confirmed normal picture output.
+- Local checks completed: 46-module C#5/.NET Framework 4.8 reference compilation, SVT/x265 strategies and command plans, grain-stage/strength regressions, extraction and merging of source static values, and actual HEVC SEI/color/frame-count checks for four x265 short clips. Official Windows runner build results come from the release workflow; the checks above are not extended to DV/HDR10+ dynamic metadata or arbitrary combinations.
+- Release exclusion rules cover this round's temporary instructions, manifests, path reports, and delivery ZIP, keeping them out of official runtime and source release packages.
+
+## v5.0.48 — AV1 HDR Static Metadata Preservation
+
+- Retains v5.0.47 SVT parametric grain, unified defaults, and menu order; hardware detection and caching strategies are unchanged.
+- Corrected the entry point for NVENC AV1 HDR static metadata preservation. Separated it from frame-rate handling so it no longer skips due to hardware decoding, black-bar masking, resizing, interpolation, or grain selection. Reads real source metadata at the start, writes it during final muxing, and checks actual AV1 OBUs.
+- Preserves MDCV or CLLI individually when only one exists in the source; does not fabricate missing fields or reject ordinary HDR input for their absence. Removed the source 10-bit/4:2:0 restriction applied solely to metadata reading. The original strict SVT reading entry point retains its behavior.
+- Reuses existing encoding, grain strength, and pipeline/muxing processes, without additional full-video media intermediates or encoding. HDR→SDR does not use this HDR writing process. Standalone no-reencoding addition/replacement of AV1 grain remains separate.
+- Existing frame-rate execution rules are unchanged. Retains prior controlled SOURCE/KEEP and MP4 last-packet-duration fixes, and NVENC HDR ISO strength below 100% continues using the original CFR route.
+- Six groups of local plan comparisons confirmed unchanged original encoding parameters, covering hardware decoding, black-bar masking, both plus preset 75%, grain OFF, and digital grain. Actual returned IVF validated writing/muxing with complete/partial/missing static metadata and unchanged decoded images. Reference assemblies for 46 modules compiled successfully. These checks are recorded separately from user hardware testing below; the formal Windows runner build is still determined by release workflow results.
+- RTX4080 Windows user actual acceptance passed: AV1 HDR + hardware decoding + black-bar masking + preset grain, also passed with additional resizing. This is actual usage feedback, not proof of all processing combinations or byte-for-byte identity of all metadata.
+- Cleaned up README and this round's test-file cleanup rules; individual round encoding test packages are no longer bundled. Official runtime package continues to be built by the Windows runner.
+
+## v5.0.47 — SVT Parametric Grain and Limited HDR10 Preservation
+
+- SVT-AV1 adds Film Preset / Photon ISO / Grain Table, reusing grav1synth 0.2.2 and grain strength handling. SVT internal grain is disabled to avoid adding grain twice. Older pixel-grain modes are retained.
+- Unified default AV1 family and recommended film presets; uses SVT when NVENC AV1 is unavailable. Preserves explicit selections in existing presets/queues without redundant hardware detection.
+- All grain menus arranged in the relative order Film Preset, ISO, scanned grain, Grain Table, Digital, GPU Film Grain, showing only existing capabilities of each route. Storage numbers and defaults are preserved.
+- SVT parametric grain uses one CPU encode, outputs clean MKV, then applies the model and stream-copies into the output container. Audio is processed once according to the output strategy. Retains existing NVENC disk-write optimization and strict fallback conditions.
+- Fixed SVT parametric-grain output redirection falsely reporting a changed execution boundary with legal path/quoting forms.
+- When HEVC probing lacks color fields, bounded VUI evidence supplements missing fields without overwriting explicit conflicts.
+- Conditionally enables SVT preservation for ordinary HEVC HDR10: software decode, source frame rate, no extra picture processing, and grain OFF or external parametric model. Checks input MDCV/CLLI and actual output metadata OBUs; stops on failure without fabricating metadata.
+- Windows/T600 short tests cover HDR10 grain OFF, Film/ISO/Table 100% and 50%, MP4, controlled variable frame rate, audio copying, model failure, and cancellation before application. In-progress cancellation, arbitrary long videos, and all processing combinations are not thereby validated. Final menu ordering completed local compilation and numbering checks; Windows build/actual UI still require pre-release confirmation.
+- Scope of HLG, DV, and HDR10+ preservation is not expanded. Parametric grain when reencoding AV1 sources is not yet enabled. Standalone no-reencoding functionality is unchanged.
+- Known issues: NVENC AV1 HDR static metadata loss and constant frame-rate issues are not yet fixed and await separate RTX 4080 investigation. HDR ISO strength below 100% may use the original full-video strength fallback; see README for associated intermediate files and seed behavior.
+
+## v5.0.46 — Reduced Repeated AV1 Disk Writes and Improved Startup Cache
+
+- Some simple, progressive SDR, fixed-cadence MOV/MP4 sources with grain/interpolation disabled can directly output AV1 containers, avoiding clean IVF and separate remux. Retains audio, chapter, and MKV ancillary-stream mapping strategy and reuses existing source-clock adaptation. Strict eligibility; complex cases keep the original route.
+- With the same FFmpeg, a simple progressive SDR FRUC route with grain disabled can connect directly to AV1 encoding, avoiding an FFV1 intermediate. Retains IVF/remux and existing 8-bit 4:2:0/millisecond time-base boundaries; interpolation precision strategy is unchanged.
+- In normal encoding with grav1synth 0.2.2, progressive SDR, and no interpolation, Photon ISO below 100% strength can extract a static model from a small prefix of the actual clean bitstream, scale it, and apply it to the whole video only once, reducing full-video grain IVF, inspect, and second apply. If the model/context requirements are not met, selects the original route before full-video application; cancellation stops immediately.
+- ISO logging clearly distinguishes encoding/muxing routes from grain metadata routes and explains that the stage count before model inspection is tentative to avoid confusing changing stage counts with duplicate processing.
+- Long filenames in the main file list now use middle ellipsis according to the actual column width, preserving the beginning and more trailing text for easier recognition of suffixes/version numbers. Full names, paths, sort keys, and tooltip contents remain unchanged. Supports light and dark themes.
+- Successful startup logs display only the GPU name, removing incomplete AV1/HEVC markers; capability status and failure diagnostics are retained.
+- Ordinary FGS EXE replacements no longer invalidate the two layers of native capability caches. Uses an independent detection-rule version and is strictly compatible with currently valid old startup caches. Changes to environment, tools/DLLs/plugins, related strategies, forced manual detection, and failure retries are retained; confirmed successful caches do not trigger repeated detection.
+- GUI and CLI continue to share the processing core. No additional hardware probes, no changes to other encoding routes, HDR metadata, or early cleanup policies. Optimization scope is not expanded merely for workflow unification.
+
+### Verification Scope
+
+- Six old/new actual-core comparisons with 4-second 720p samples passed on RTX4080 Windows, covering MP4/MKV, integer/fractional frame rates, and two groups of ISO/strength/chroma settings. Expected reduction in whole-video intermediates, old/new picture/audio hashes, complete ISO tables, and packet timelines passed.
+- Three groups covering the official shared preparation entry point, CUDA hardware decode selection, and official executor passed. Registered temporary files were cleaned up completely. Maximum difference in old/new packet PTS/duration was 0. Source audio in MKV has about 0.333 ms quantization deviation, which cannot be described as zero deviation relative to the source.
+- 53 local processing/filename checks and 29 isolated cache checks passed. Cache checks use simulated environment and detection results; filename checks use simulated character widths. Reference assembly compilation and Framework API audit passed. Official products continue to be built and audited by the Windows runner.
+- UI/cache logic checks do not replace validation of all Windows font/DPI/registry environments. Short-sample results are not expanded into acceptance of all GUI interactions, multiple tracks/attachments, HDR/VFR/SVP, hybrid graphics, or sustained long-video resource behavior.
+- The short-video ISO route has fixed preparation overhead, and some 4-second samples in this round were slightly slower. No acceleration promised for all lengths or untested percentages inferred.
+
+### Retained Boundaries and Known Items
+
+- Direct-container/direct-FRUC routes are currently enabled only for simple sources passing the existing MOV fixed-timetable check. Many files with reordering/edit lists and MKV sources continue using the old route.
+- The occasional previously missing full-path hover tooltip is not claimed fixed in this version; middle ellipsis does not change the tooltip source.
+- AV1 NVENC MDCV/CLLI metadata remains a separate outstanding issue. HDR, high-bit-depth, SVP, and similar precision/compatibility policies have not been comprehensively altered.
+
+## v5.0.45 — Vulkan GPU Binding and Simplified Capability Area
+
+- Fixed Vulkan device selection on hybrid graphics systems: reuse the NVIDIA GPU name from existing hardware detection to avoid confusing Vulkan device 0 with NVENC/CUDA device 0. Covers Resize, scanned grain, HDR Tonemap, Vulkan deinterlacing, FRUC, FGSIM, related previews, and capability checks.
+- Removed the path trying device 0 after FGSIM verification failure; initialization failure on the specified GPU does not switch to integrated graphics. Existing explicit software-processing fallback remains; the device selection itself adds no probes.
+- Relevant caches distinguish selected GPU/new strategy to avoid using results from another GPU; first update allows a one-time refresh. Task logs add the requested Vulkan GPU name.
+- Simplified bottom capability area with separators for NVENC, interpolation components, and special SVT builds, without category headings. Retains H.264, HEVC, AV1, AV1-UHQ, FRUC, SVP-GPU, and SVT-AV1, with dependency notes available on hover. Removed x264 and High10 status items.
+- Removed five startup x264 capability tests and related cache fields, interface/preset restrictions. CPU encoding options are no longer disabled by the hardware capability cache. Advanced High10 option and pre-execution validation are retained; configuration capture no longer silently disables that option based on old capability results.
+- Restored the confirmed two-page Preprocessing UI (Filter/Resize), widened dimensions, consistent gray explanatory text, and per-page restore defaults. Fixed the baseline issue of an omitted UI patch during release preparation.
+- Main window uses its default dimensions as its minimum size, allowing enlargement only. Previously saved smaller sizes are automatically raised to this minimum. Reverted delayed column-width correction and forced width refresh added for the startup horizontal scrollbar to prevent a white bar appearing and then disappearing. Windows appearance awaits real-world confirmation.
+- This round does not change scaling algorithms, grain strength, pixel format, encoding quality parameters, or timestamp processing. The QueueHistory fix in the Windows build manifest is retained to avoid omitting the queue-record module in release builds.
+
+### Verification Scope
+
+- Compilation completed using Microsoft .NET Framework 4.8 reference assemblies; 28 actual parameter construction/device-strategy checks and Framework API audit passed.
+- Returned T600 Windows logs confirm that both HEVC NVENC and x264 Vulkan processing selected NVIDIA T600 Laptop GPU; two 30-second tasks each completed 721 frames and exited normally.
+- The logs above cannot prove the absence of pixel anomalies. Picture regressions for all combinations with the original flicker issue are not yet complete; no promise that "all flicker has been eliminated." RTX 4080 regressions for this round await hardware confirmation.
+
+### Known Pending Issues
 
-- 文件列表的完整路径悬停提示仍偶发不显示。
-- AV1 NVENC 的 MDCV／CLLI 元数据缺失仍属独立遗留项，本轮未修改。
-
-## v5.0.44 — 队列显示与完成记录
-
-- 修复长时间重负载后恢复／切回主窗口时，文件列表可能黑屏、需鼠标划过才显示或行位置错位的问题；保留队列内容与正常滚动位置。
-- 新增全队列耗时，从点击开始计入准备、文件切换与收尾，完成或取消后保留结果；日志区分末项耗时与全队列总耗时。
-- 文件列表下新增默认关闭的“队列完成后显示详细记录”。记录输入／输出、状态、处理项目、实际执行阶段、每项完成时间与耗时，并汇总全队列耗时、文件统计及成功输出总大小。统一模式流程集中在末尾，相同流程合并；独立模式逐项显示。主动取消不弹窗。
-- 完成记录采用默认 16:9 的主题窗口，无原生亮色文本边框及滚动条；用色阶、分段和留白区分信息，支持滚轮／键盘浏览及全文复制。删除实时编码监控底部摘要行并均衡间距。
-- 修复独立配置下非 AV1 素材仍可选择“AV1 不重编码”的入口问题。只有当前单选且已确认 AV1 时提供该选项；切换文件及恢复配置同步检查，沿用启动前校验，不新增硬件检测或媒体探测。
-- 本轮用户已验收重负载恢复显示、完成记录排版及 AV1 入口修正；28 项记录／资格逻辑检查、深浅主题富文本数据检查、Framework 编译与 API 审计通过。验证结论限于已测组合。
+- The full-path hover tooltip in the file list is still occasionally missing.
+- Missing AV1 NVENC MDCV/CLLI metadata remains a separate outstanding item, untouched this round.
+
+## v5.0.44 — Queue Display and Completion Records
+
+- Fixed file lists sometimes becoming black, requiring mouseover to display, or having misaligned rows when restoring/switching back to the main window after prolonged heavy load. Retains queue contents and normal scroll position.
+- Added total queue duration, counting preparation, file switches, and finalization from the Start click and retaining the result after completion or cancellation. Logs distinguish the last item's duration from total queue duration.
+- Added a default-off "Show detailed records after queue completes" option below the file list. Records input/output, status, processing items, actual execution stages, completion time and duration for each item, with overall queue duration, file statistics, and total successful output size. In unified mode, workflow is grouped at the end and matching workflows are merged; independent mode displays each item. No popup on deliberate cancellation.
+- Completion records use a themed 16:9 default window, without native bright text borders and scrollbars. Color levels, sections, and whitespace distinguish information; supports scroll wheel/keyboard browsing and copying the entire text. Removed the summary row at the bottom of real-time encoding monitoring and balanced spacing.
+- Fixed the ability to select "AV1 No Reencoding" for non-AV1 material under independent configuration. The option is only available when a single selected item is confirmed to be AV1. File switching and configuration restoration synchronize checks; retains pre-start validation with no new hardware checks or media probing.
+- The user accepted display restoration after heavy load, completion record layout, and AV1 entry-point fixes in this round. 28 records/eligibility logic checks, light/dark-theme rich-text data checks, Framework compilation and API audit passed. Verification conclusions are limited to tested combinations.
 
-### 已知待处理项
+### Known Pending Issues
 
-- 文件列表的完整路径悬停提示仍偶发不显示，本版不宣称已解决。
-- AV1 NVENC 的 MDCV／CLLI 元数据缺失仍属独立遗留项，本轮未扩大修改范围。
+- The full-path hover tooltip in the file list is still occasionally missing; this version does not claim it is resolved.
+- Missing AV1 NVENC MDCV/CLLI metadata is a separate outstanding item; modification scope has not expanded this round.
 
-## v5.0.43 — Resize 画面缩放
+## v5.0.43 — Resize Picture Dimensions
 
-- 新增 Vulkan/libplacebo Lanczos 画面缩放，支持 720p、1080p、1440p、2160p 与自定义尺寸，默认关闭；保持显示宽高比默认开启，支持 SAR 与偶数对齐。
-- Resize 接入六条主编码路线、统一/独立配置、简单/完整预设、编码预览及四档颗粒预览；旧预设未记录 Resize 时自动关闭。
-- 画幅实际裁剪先于缩放，新增颗粒在最终尺寸下生成；自动码率、字幕布局及颗粒缓冲区同步使用输出尺寸，文件名增加 _RS宽x高。
-- 前处理窗口分为「滤波／缩放」两页，说明文字配色统一，各页独立恢复默认值；修正窄窗口右侧控件与底部按钮遮挡，保留窗口尺寸位置记忆。
-- 不支持硬件 AV1 时，用户主动选择 AV1 自动启用 CPU·SVT；启动时的硬件回退策略保留，复用已有硬件能力缓存，不增加检测。
-- 输出帧率默认「保持原帧率」，已有预设继续按记录恢复；反交错和插帧原有帧率约束不变。
-- Windows 本机构建与 Framework API 审计通过，10 组尺寸／帧数／时间戳及 HEVC PQ/HLG 10-bit 标签检查通过，用户人工验收通过。Resize 关闭时 24 组编码计划与原基线一致；验证结论限于已测组合。
-- 保留现有 HDR、硬解和插帧处理架构；AV1 NVENC MDCV/CLLI 元数据缺失仍为独立遗留项，本版未修改。
+- Added Vulkan/libplacebo Lanczos picture resizing with 720p, 1080p, 1440p, 2160p, and custom dimensions, disabled by default. Preserve display aspect ratio is enabled by default, with support for SAR and even alignment.
+- Resize is integrated into all six main encoding routes, unified/independent configurations, simple/full presets, encoding preview, and four-level grain preview. Old presets without recorded Resize settings default to disabled.
+- Actual framing crop occurs before resizing; new grain is generated at the final dimensions. Automatic bitrate, subtitle layout, and grain buffers use output dimensions, adding the filename suffix _RSwidthxheight.
+- The Preprocessing window is split into Filter/Resize pages, with unified explanatory text colors and separate restoration of defaults for each page. Fixed right-side controls and bottom buttons being obscured in narrow windows while retaining window position/size memory.
+- When hardware AV1 is not supported, manually selecting AV1 automatically enables CPU·SVT. Startup hardware fallback strategy is retained, reusing the existing capability cache and adding no probes.
+- Output frame rate defaults to "Keep Source Frame Rate"; existing presets continue to restore recorded settings. Original deinterlacing and interpolation frame-rate restrictions remain unchanged.
+- Native Windows build and Framework API audit passed, as did 10 groups of dimension/frame-count/timestamp and HEVC PQ/HLG 10-bit tag checks, and the user's manual acceptance. With Resize disabled, 24 encoding plans match the original baseline. Verification conclusions are limited to tested combinations.
+- Existing HDR, hardware decoding, and interpolation processing architecture is retained; missing AV1 NVENC MDCV/CLLI metadata remains a separate outstanding item, unchanged here.
 
-## v5.0.42 — 前处理框架与 CPU Bilateral
+## v5.0.42 — Preprocessing Framework and CPU Bilateral
 
-- 新增「前处理」设置窗口，首项为 CPU Bilateral 双边滤波；默认关闭，启用默认参数为 sigmaS=3、sigmaR=0.05、planes=1。
-- 前处理支持参数持久化、统一/独立配置、逐任务快照及简单/完整预设；旧配置与旧预设按关闭状态兼容。
-- Bilateral 接入现有六条编码路线、编码预览与颗粒四档对照，位于调色、LUT 和新增颗粒之前；沿用现有软硬件帧转换及编码器输出格式。
-- 编码区顶部新增全宽前处理按钮，启用时显示 [bilateral]；字幕移至画幅选项前方，编码设置整体下移一行。
-- 设置窗沿用深色主题，支持确认/取消、恢复默认值及窗口位置大小记忆；运行前按实际 FFmpeg 检查 CPU 10-bit bilateral 支持。
-- Windows 构建、Framework API 审计与 303 项自动检查通过；修正测试控件后 UI 自动回归通过，用户人工验收通过。验证结论限于已测组合。
+- Added a "Preprocessing" settings window with CPU Bilateral filtering as the first feature, disabled by default. Default enabled parameters are sigmaS=3, sigmaR=0.05, planes=1.
+- Preprocessing supports persistent parameters, unified/independent configurations, per-task snapshots, and simple/full presets. Old configurations and old presets are compatible as disabled.
+- Bilateral integrates with the existing six encoding routes, encoding preview, and four-level grain comparison, before grading, LUTs, and new grain. Retains existing hardware/software frame conversion and encoder output formats.
+- Added a full-width Preprocessing button at the top of the encoding area, showing [bilateral] when enabled. Subtitles move before framing options, and the encoding settings move down by one row.
+- The settings window uses the existing dark theme with OK/Cancel, restore defaults, and memory for window position and size. Actual FFmpeg support for CPU 10-bit bilateral is checked before execution.
+- Windows build, Framework API audit, and 303 automated checks passed. UI regression automation passed after fixing test controls, and the user's manual acceptance passed. Verification conclusions are limited to tested combinations.
 
-## v5.0.41 — 烘焙自动码率显示
+## v5.0.41 — Automatic Baking Bitrate Display
 
-- AV1 颗粒烘焙窗口在自动模式显示实际计算的目标码率，随所选烘焙编码器更新，不再灰显固定的 16000 占位值。
-- 明确自动码率使用源视频帧率和普通档；多文件目标不同时显示范围，数字框显示最低值。
-- 自动／手动切换保留手动输入；编码参数及其他处理流程不变。
-- 烘焙码率显示及切换已由用户人工测试通过。
+- The AV1 grain baking window in automatic mode displays the actual calculated target bitrate, updates with the selected baking encoder, and no longer grays out a fixed 16000 placeholder.
+- Clarified that automatic bitrate uses the source video's frame rate and the normal tier. If targets differ across multiple files, displays their range; the numeric field displays the lowest value.
+- Switching between automatic and manual retains manual input; encoding parameters and other processing workflows remain unchanged.
+- Baking bitrate display and switching passed the user's manual testing.
 
-## v5.0.40 — AV1颗粒强度加速与预览补齐
+## v5.0.40 — Faster AV1 Grain Strength and Completed Preview Coverage
 
-- 加速 AV1 非100%颗粒强度：外部 Grain Table 与14种内置胶片预设先缩放原始表，再一次写入颗粒，省去强度调整专用的整段模型提取和第二次视频流重写。普通编码与不重编码添加/替换共用；100%和ISO原路径保留。
-- AV1胶片预设、ISO、Grain Table四档预览支持H.264、HEVC等非AV1片源：准确截取最多40帧转为一段临时AV1，四档共用，优先复用已有NVENC能力，无AV1硬编码时使用软件转换。
-- 内置预设与外部表四档预览直接读取原表，省去模型提取；保留完整事件时间轴和末段延续。
-- 百分比颗粒强度统一15%起、5%步进，四档对比统一15% / 40% / 70% / 100%，预览选择与主界面数值一致；FGSIM保留原命名档位。
-- 恢复编码方式下拉框中遗漏的“AV1不重编码 · 添加/替换胶片颗粒”入口，并支持切回普通编码。
-- 内置预设数据与grav1synth v0.2.2对应；14种模型的实际应用一致性及优化后应用/解码已测试。未改变预设约10秒后沿用最后模型、随机种子继续递增的设计。
+- Accelerated AV1 grain strength below 100%: external Grain Tables and 14 built-in film presets first scale the original table, then write grain once, eliminating whole-segment model extraction and the second video-stream rewrite dedicated to strength adjustment. Shared by ordinary encoding and no-reencoding addition/replacement; original routes retained for 100% and ISO.
+- AV1 Film Preset, ISO, and Grain Table four-level previews support non-AV1 sources such as H.264 and HEVC. Accurately extract up to 40 frames into one temporary AV1 segment shared by all four levels, prioritizing existing NVENC capability and using software conversion when AV1 hardware encoding is unavailable.
+- Four-level preview for built-in presets and external tables reads the original tables directly, eliminating model extraction and retaining complete event timelines and final-segment continuation.
+- Standardized percentage grain strength to start at 15% in 5% increments; four-level comparison uses 15% / 40% / 70% / 100%. Preview selections match main-window values; FGSIM retains named levels.
+- Restored the missing "AV1 No Reencoding · Add/Replace Film Grain" entry in the encoding dropdown and supports switching back to ordinary encoding.
+- Built-in preset data corresponds to grav1synth v0.2.2. Actual application consistency across all 14 models and application/decoding after optimization were tested. The design in which presets continue using the final model after about 10 seconds, with random seeds still incrementing, is unchanged.
 
-## v5.0.39 — 实时编码监控
+## v5.0.39 — Real-Time Encoding Monitoring
 
-- 任务日志区新增实时编码监控，左侧保留日志，右侧显示编码统计与绿色码率曲线。
-- 显示 CQ/CRF/VBR、反馈 Q、FPS、Speed、ETA、视频位置、编码输出大小、总耗时及颗粒/LUT/插帧/HDR 策略摘要。
-- 区间码率按精确输出字节与视频时间增量计算，曲线保留最近 240 个样本；显示平均及峰值，UI 最多每 500ms 重绘一次。
-- AV1 写入颗粒、封装及任务完成后保留编码阶段曲线与统计，避免混入封装速度；修正阶段提示停留在准备中及精度混采导致统计清空的问题。
-- 精简重复速度显示，隐藏日志滚动条，调整左右布局及框内码率刻度；完整日志和复制入口保留。
-- 编码参数与颗粒处理链保持不变。
+- Added real-time encoding monitoring in the task-log area, preserving logs on the left and displaying encoding statistics and a green bitrate curve on the right.
+- Displays CQ/CRF/VBR, feedback Q, FPS, Speed, ETA, video position, encoded output size, total elapsed time, and a summary of grain/LUT/interpolation/HDR strategies.
+- Interval bitrate is calculated from exact output bytes and changes in video time; the curve retains the last 240 samples. Average and peak are displayed, with UI redraws at most once every 500 ms.
+- Retains the encoding-stage curve and statistics during AV1 grain writing, muxing, and after task completion to avoid mixing in muxing speed. Fixed stage hints remaining at Preparing and statistics cleared due to mixed-precision sampling.
+- Simplified redundant speed displays, hid the log scrollbar, and adjusted left/right layout and bitrate scale within the box. Complete logs and copy entry point remain available.
+- Encoding parameters and grain processing chains remain unchanged.
 
-## v5.0.38 — 颗粒生成器入口与文档修正
+## v5.0.38 — Grain Generator Entry and Documentation Fixes
 
-- README 免费 Grain Plate 素材增加 Film Grain Generator 项目入口，可生成自己喜欢的颗粒效果文件。
-- 主界面扫描颗粒强度下方新增生成器推荐提示，仅项目名称为超链接；文字沿用浅色／暗色主题的信息配色。
-- 配置页 grav1synth 新增 [?] 链接，打开本项目使用的 grav1synth 项目主页。
-- 修复 README 中 FRUC auto 策略说明与分割线之间缺少空行造成的字号异常。
+- Added a Film Grain Generator project link to README's free Grain Plate resources so users can generate their preferred grain effect files.
+- Added a recommended generator hint below scanned grain strength in the main window, with only the project name hyperlinked; text uses the light/dark-theme informational colors.
+- Added a [?] link for grav1synth on the configuration page, opening the homepage of the grav1synth project used here.
+- Fixed abnormal font size due to a missing blank line between README's FRUC auto strategy explanation and a separator.
 
-## v5.0.37 — 扫描颗粒精简与预览修复
+## v5.0.37 — Scanned Grain Simplification and Preview Fixes
 
-- 扫描颗粒直接使用所选 MOV，移除原尺寸和 1080p HEVC 无损缓存的生成、完整度扫描及自动选用；已有缓存文件不自动删除。
-- 颗粒尺寸与合成画面一致时跳过 Vulkan 缩放，尺寸不同或探测失败时保留原流程，继续兼容外部 MOV。
-- 修复像素颗粒四档预览在部分选点黑屏：从原视频准确解码选定时间点，并将临时无损片段的时间戳归零。
-- 扫描颗粒强度改为 10%–100%、5% 步进，25% / 50% / 75% / 100% 四档均可准确应用。
+- Scanned grain uses the selected MOV directly, removing generation, integrity scanning, and automatic selection of original-dimension and 1080p HEVC lossless caches. Existing cache files are not automatically deleted.
+- Vulkan resizing is skipped when grain dimensions match the composited picture; mismatched dimensions or failed probing retain the original workflow, continuing compatibility with external MOV files.
+- Fixed black images at some selected points in four-level pixel-grain preview by accurately decoding the chosen time from the original video and resetting timestamps of the temporary lossless segment to zero.
+- Scanned grain strength is now 10%–100% in 5% increments, and the four levels 25% / 50% / 75% / 100% all apply accurately.
 
-## v5.0.36 — GPU 硬件解码与队列操作
+## v5.0.36 — GPU Hardware Decoding and Queue Operations
 
-- 主界面新增 GPU 硬件解码总开关，默认关闭；设置贯通 INI、简单/完整预设和逐文件快照。根据实际阶段接入 FFmpeg CUDA/D3D11VA 或 BestSource，首帧探测失败时记录原因并软解回退，硬解启用输出加 `_HWD`。
-- 保留现有系统内存滤镜链；中间文件、旁路音频/字幕、不重编码不强制硬解，AV1 已有颗粒烘焙继续使用 libdav1d。硬解收益取决于素材与流程，本轮实测未见提速，默认继续关闭。
-- 双击文件复用右键重置状态；新增重置按钮，一次将所有队列文件恢复为等待，保留配置与已有输出。运行任务期间不允许重置。
-- 双击文件名、大小、状态列标题，循环切换升序、降序与原始加入顺序；切换列从升序开始。大小按真实字节数比较，同值保持加入顺序；标题箭头指示当前排序，运行任务期间不调整顺序。
-- 多引擎并行、CQ 模式、GPU 硬件解码同排对齐；预设下拉框与上方 AV1 烘焙同宽，其左侧重置按钮与清空同尺寸、同位置。
+- Added a global GPU hardware decoding switch in the main window, disabled by default. Settings propagate to INI, simple/full presets, and per-file snapshots. FFmpeg CUDA/D3D11VA or BestSource is integrated according to actual stage. First-frame probe failure logs the reason and falls back to software decoding; output with hardware decoding enabled adds `_HWD`.
+- The existing system-memory filter chain is retained. Intermediate files, bypass audio/subtitles, and no-reencoding do not force hardware decoding. Baking existing AV1 grain continues to use libdav1d. Hardware decoding benefits depend on material and workflow; this round of actual testing showed no acceleration, so it remains disabled by default.
+- Double-clicking files reuses the right-click Reset Status action. Added a reset button to return all queue files to Waiting at once, retaining configurations and existing outputs. Reset is disabled during running tasks.
+- Double-clicking the filename, size, or status column header cycles ascending, descending, and original insertion order; switching columns begins at ascending. Sizes are compared by actual byte count, with insertion order retained for ties. Header arrows show current sort; order cannot be changed during tasks.
+- Aligned multi-engine parallel, CQ mode, and GPU hardware decoding on the same row. The preset dropdown is as wide as AV1 Bake above; its reset button on the left matches Clear in size and position.
 
-## v5.0.35 — 高级设置精简与说明样式
+## v5.0.35 — Simplified Advanced Settings and Description Styles
 
-- 移除 SVT-AV1 高级设置中与主界面重复的目标质量、码率模式和自动质量入口，主界面继续统一控制；保留方案切换的原初始化规则。
-- 参数区改为无边框、无滚动条的主题文本，增加“实际编码参数”标题；正文采用与其它说明一致的弱化配色，保留方案及 Grain 联动。
-- 整合高级设置与 AV1 独立弹窗共用同一实现；同步弱化“其它”页说明文字颜色。
+- Removed SVT-AV1 advanced-settings target quality, bitrate mode, and automatic quality entries duplicating main-window controls. The main window continues to control these consistently; original initialization on switching strategies is retained.
+- Parameter area now uses themed text with no border or scrollbar and adds the "Actual Encoding Parameters" title. Body text uses the subdued colors of other descriptions, retaining strategy and Grain linkage.
+- Full advanced settings and standalone AV1 popup share one implementation; simultaneously subdued the description text color on the Other page.
 
-## v5.0.34 — OpenSVPFlow 实验性高速分析与取消修复
+## v5.0.34 — OpenSVPFlow Experimental High-Speed Analysis and Cancellation Fix
 
-- 高级 → 插帧新增高速分析（Analyse exact=false）与精简 Super（lean=true）开关，默认均关闭；关闭高速会清除并禁用精简。
-- 新项贯通 INI、完整预设、逐文件配置、状态快照、共享 vspipe 参数与实际 Python 参数构造；恢复本页默认返回精确分析。
-- 默认参数字符串保持原样；实验模式探测插件能力并提示不支持情况，不锁定固定 nightly。日志显示实际 exact / lean 及三个插件参数字符串。
-- 取消操作仅发出信号，由执行线程终止 vspipe / FFmpeg 整棵进程树；退出轮询、日志 EOF 与管道复制收尾均避免无限等待，防止残留进程使任务卡在取消中。
+- Advanced → Interpolation adds high-speed analysis (Analyse exact=false) and lean Super (lean=true) switches, both off by default. Turning off high-speed clears and disables lean.
+- New settings propagate to INI, full presets, per-file configuration, state snapshots, shared vspipe arguments, and actual Python parameter construction. Restoring this page's defaults returns to exact analysis.
+- Default parameter strings remain unchanged. Experimental mode detects plugin capabilities and reports unsupported conditions without locking to a specific nightly. Logs show actual exact / lean and the three plugin parameter strings.
+- Cancellation only signals; the executing thread terminates the entire vspipe / FFmpeg process tree. Exit polling, log EOF, and pipe-copy finalization all avoid infinite waits so residual processes cannot leave the task stuck in cancellation.
 
-## v5.0.33 — 界面首帧与长任务刷新优化
+## v5.0.33 — Optimized Initial UI Rendering and Long-Task Refresh
 
-- 日志与处理进度每 100 毫秒合并刷新，过滤 FFmpeg/vspipe 重复进度文本；限制可见缓冲并分段裁剪，完整磁盘日志继续保留，减少长任务中的界面刷新负担。
-- 任务栏相同状态和进度不重复调用 Shell；保留队列重置及现有编码流程。
-- 语言选择提供自动、中文、English 三档。新配置默认跟随系统显示语言，已有手动选择保留，重启生效；中文日志采用 Microsoft YaHei UI 9 pt，英文保留 Consolas 9 pt。
-- LUT 图库在显示前完成主题、尺寸恢复和首批加载，上下控件区合成绘制并使用实色背景，消除首次显示时的白底、白边及短暂透底。
-- 主界面首屏临时启用子窗口合成，绘制完成后恢复常规刷新，消除控件逐块白闪；不增加固定延时或 Splash。
+- Logs and processing progress are refreshed in combined 100-ms batches, filtering duplicate FFmpeg/vspipe progress text. Limits the visible buffer and trims it in segments, retaining full disk logs and reducing UI refresh overhead on long tasks.
+- Taskbar state and progress no longer make redundant Shell calls for unchanged values. Queue reset and existing encoding workflows are retained.
+- Language selection offers Auto, Chinese, and English. New configurations default to the system display language; existing manual choices are retained and take effect after restart. Chinese logs use Microsoft YaHei UI 9 pt, while English retains Consolas 9 pt.
+- LUT Gallery completes theme, size restoration, and initial batch loading before display. Top and bottom control areas use composited drawing and solid backgrounds to eliminate initial white backgrounds, white edges, and brief background bleed-through.
+- First display of the main window temporarily enables child-window compositing and restores ordinary refresh after drawing completes, eliminating white flashes from controls appearing one by one. No fixed delay or Splash is added.
 
-## v5.0.32 — 队列重置与任务栏进度
+## v5.0.32 — Queue Reset and Taskbar Progress
 
-- 文件列表右键新增“重置状态”，支持单选、多选以及统一/独立配置模式；空闲时将所选文件恢复为“等待”，可再次开始处理，保留其它配置及已有输出。
-- 任务栏图标同步主界面处理进度，多文件显示现有队列总进度；无明确百分比时显示滚动动画，完成、失败或取消后清除。
-- 任务栏进度在窗口重建或 Explorer 重启后恢复，Shell 接口异常不影响媒体处理。
+- Added "Reset Status" to the file-list context menu, supporting single/multi-selection and unified/independent configuration modes. When idle, selected files return to "Waiting" so processing can start again, retaining other configurations and existing outputs.
+- Taskbar icon synchronizes main-window processing progress; multiple files show existing total queue progress. An indeterminate animation appears when no explicit percentage is available, and progress clears after completion, failure, or cancellation.
+- Taskbar progress is restored after window recreation or Explorer restart. Shell interface errors do not affect media processing.
 
-## v5.0.31 — LUT 图库与帮助链接
+## v5.0.31 — LUT Gallery and Help Links
 
-- LUT 图库固定模式延后至布局稳定后验证容量；修复短暂布局、最小化及窗口边框差异导致固定状态丢失的问题，保存内容区域尺寸并兼容旧尺寸。
-- 收藏或取消收藏保留当前目录、搜索和页码；收藏末页清空后退至最后有效页。收藏星标改为黄色实心星，深浅主题切换时保持。
-- 目录下拉弹出列表及原生滚动条补齐暗色适配，沿用现有边框、箭头与文字绘制。
-- 主界面右下角版本号链接项目 GitHub 主页；配置页主 FFmpeg、特殊版 FFmpeg 路径旁新增 [?] 推荐下载链接及网址提示。
+- LUT Gallery pinned mode validates capacity after layout stabilizes. Fixed loss of pinned state due to temporary layouts, minimization, or window-border differences; saves content-area dimensions and supports old dimensions.
+- Adding or removing favorites preserves the current directory, search, and page number; clearing the last favorites page returns to the last valid page. Favorite markers become solid yellow stars and retain their appearance when switching light/dark themes.
+- Completed dark-mode support for the directory dropdown popup and native scrollbars, retaining existing border, arrow, and text rendering.
+- The main-window version number at bottom right links to the project's GitHub homepage; added [?] recommended download links and URL hints next to the main FFmpeg and special FFmpeg paths on the configuration page.
 
-## v5.0.30 — 队列可靠性、续跑与能力检测
+## v5.0.30 — Queue Reliability, Resuming, and Capability Detection
 
-- 批量队列媒体信息改为串行去重读取，快速切换、多选及开始前检查复用有效结果，避免缺少源帧率或 Media probe not ready。
-- 独立模式首次选中未设置文件时沿用当前流程；返回已设置文件时恢复自身配置，保留字幕绑定、预设及共用预览范围。
-- 再次开始跳过当前列表的已完成项；移除失败项后从剩余未完成项继续。高级 → 其它新增“跳过队列中失败的文件”，默认关闭；开启后遇错继续，取消仍停止，最终保留失败汇总。
-- 能力检测及特殊版 FFmpeg 配置检查新增 SVT-AV1-HDR；状态栏显示完整 FFmpeg 版本标识，检测结果复用缓存。
-- 修复 AV1 颗粒百分比处理中 inspect 短无效色度零系数的回读兼容问题，保留有效 AR 与 100% 原路线。
+- Batch queue media information now uses serial, deduplicated reading, with quick switching, multiple selection, and pre-start checks reusing valid results, avoiding missing source frame rate or Media probe not ready.
+- In independent mode, the first selection of an unconfigured file uses the current workflow; returning to a configured file restores its own configuration, retaining subtitle binding, presets, and shared preview scope.
+- Restarting skips completed items in the current list; after removing failed items, resumes remaining incomplete items. Advanced → Other adds "Skip failed files in queue", off by default. When enabled, errors continue; cancellation still stops, and a failure summary is retained at the end.
+- Capability detection and special FFmpeg configuration checks add SVT-AV1-HDR. The status bar displays the full FFmpeg version identifier, with detection results reused from cache.
+- Fixed read-back compatibility for short invalid zero chroma coefficients from inspect during AV1 grain percentage processing, retaining valid AR and the original 100% route.
 
-## v5.0.29 — 剪切输入音画同步与共享时间轴
+## v5.0.29 — Trimmed Input A/V Sync and Shared Timeline
 
-- 修正剪切输入在普通 CPU 单遍、开启颗粒时跳过共享时间轴准备的问题；覆盖本轮验收的 SVT、Plate、电影帧率等组合。
-- 普通 SDR 的 CPU / NVENC 时间轴绑定集中到共同任务准备入口，重复绑定会跳过；AV1 最终封装及 TS 的 OpenSVPFlow 路线复用共享补偿，保留原始音画偏移。
-- 时间轴专用探测在同一任务内按文件身份复用，日志记录原始起点、补偿来源与实际探测/复用次数；不增加整片重封装、转码或重复视频预处理。
-- 保留合法音频提前与非零起点；不将负延迟直接视为损坏，也不自动裁掉开头音频。时间轴异常不在已验证范围内时仍需保留素材和日志检查。
+- Fixed trimmed input bypassing shared timeline preparation in ordinary CPU single-pass encoding with grain enabled, covering SVT, Plate, cinematic frame rate, and other combinations accepted this round.
+- Ordinary SDR CPU/NVENC timeline binding is centralized in a common task-preparation entry point; duplicate binding is skipped. AV1 final muxing and the TS OpenSVPFlow route reuse shared compensation and retain original A/V offsets.
+- Dedicated timeline probing is reused by file identity within the same task. Logs record original start, compensation source, and actual probe/reuse counts. No additional full-video remuxing, transcoding, or repeated video preprocessing.
+- Retains valid audio lead and nonzero starting points. Negative delay is not directly treated as corruption, nor is leading audio automatically cut. Timeline anomalies outside the validated scope still require retaining the material and logs for inspection.
 
-## v5.0.28 — CPU 三线与统一高级设置
+## v5.0.28 — Three CPU Routes and Unified Advanced Settings
 
-- 用户预设整理至 Presets\User；旧目录按完整目录迁移，ID与快捷绑定保留；两处已有数据或旧预设损坏时停止并提示，不覆盖。
+- Organized user presets under Presets\User. Legacy directories are migrated as a complete directory, with IDs and quick bindings retained. Stops with a warning if both locations contain data or old presets are damaged; does not overwrite.
 
-- 编码选择统一为 AV1 / HEVC / H264，CPU 开关分别使用 SVT-AV1-HDR / x265 / x264；SVT、x265 支持 VBR / CRF 与数字、FGSIM、真实扫描颗粒烘焙。
-- 完整高级设置按 AV1、HEVC、H264 分页，包含各自硬件与软件选项；速度／质量旁小按钮只打开当前编码方式的小窗，两入口共用设置与校验，音频单独成页。
-- SVT / x265 / x264 的 Grain 调优可独立选择自动、开启、关闭，支持不添加新颗粒而针对源视频颗粒调优。
-- SVT 新增 FGS 推荐 / HandBrake 调教；主动切换填入参考 preset / RF，随后仍可修改，底层参数只读显示。HandBrake 的10秒 GOP按输出帧率换算。
-- 新增 x265 实验性 Threaded ME，默认关闭；要求 CRF 且至少32个逻辑处理器，不满足时明确停止。
-- 新设置复用逐文件配置及冻结任务快照；完整预设保存高级调校，简单预设保留目标未包含的高级值。继续复用硬件能力缓存。
-- SVT 要求支持 HDR 分支参数的 FFmpeg，执行前真实编码验证，不静默换编码器。新增 SVT / x265 路线支持 SDR / HDR 转 SDR，HDR 保留尚未开放；既有 GPU P010 HDR FRUC 路线不变。
+- Encoder selection is unified as AV1 / HEVC / H264, with CPU switches respectively using SVT-AV1-HDR / x265 / x264. SVT and x265 support VBR / CRF and baking Digital, FGSIM, and real scanned grain.
+- Full advanced settings has tabs for AV1, HEVC, and H264, with respective hardware and software options. The small button next to speed/quality opens a quick dialog only for the current encoding mode. Both entries share settings and validation, with audio on a separate page.
+- Grain tuning for SVT / x265 / x264 independently offers Auto, On, and Off, allowing tuning for source-video grain without adding new grain.
+- SVT adds FGS Recommended / HandBrake Tuning. Actively switching populates reference preset / RF, which can then be modified; underlying parameters are displayed read-only. HandBrake's 10-second GOP is converted according to output frame rate.
+- Added experimental x265 Threaded ME, off by default. Requires CRF and at least 32 logical processors, explicitly stopping if conditions are not met.
+- New settings reuse per-file configuration and frozen task snapshots. Full presets save advanced tuning; simple presets retain target-file advanced values not included in the preset. Hardware capability cache continues to be reused.
+- SVT requires FFmpeg supporting HDR-branch arguments and verifies actual encoding before execution, without silently switching encoders. New SVT / x265 routes support SDR and HDR-to-SDR; HDR preservation is not yet enabled. Existing GPU P010 HDR FRUC route is unchanged.
 
-## v5.0.27 — HDR FRUC 与独立文件批量配置
+## v5.0.27 — HDR FRUC and Independent Batch File Configuration
 
-- 独立模式支持 Shift/Ctrl 多选，批量应用预设及粘贴配置；分别保留简单预设未包含的高级设置和目标字幕绑定，整批校验后提交，复制／保存预设仍要求单一来源。
-- AV1 / HEVC 的 HDR 保留路线接入 P010 Vulkan FRUC，首次使用以真实插值帧的 10bit 色阶样本验证所选构建，失败停止而不降为 8bit。
-- AV1 插帧中间文件使用 FFV1 10bit；最终 HDR 校验同时检查位深和色彩标记。SDR 与 OpenSVPFlow 既有行为保留。
-- 此轮不承诺静态母版/CLL 或动态 HDR 元数据完整透传；已验证范围为 P010 精度、色彩信号及受测实际素材，不扩展为全部参数组合或画质无损保证。
+- Independent mode supports Shift/Ctrl multi-selection, batch application of presets, and pasting configurations. Separately preserves advanced settings not included in simple presets and target subtitle bindings, validates the whole batch before committing, and still requires a single source when copying/saving presets.
+- The AV1 / HEVC HDR preservation route adds P010 Vulkan FRUC; on first use, the selected build is verified with actual interpolated-frame 10bit color-level samples. Failure stops instead of reducing to 8bit.
+- AV1 interpolation intermediate files use FFV1 10bit. Final HDR validation checks both bit depth and color tags. Existing SDR and OpenSVPFlow behavior is retained.
+- This round does not promise full passthrough of static mastering/CLL or dynamic HDR metadata; the verified scope is P010 precision, color signals, and actual material tested, not all parameter combinations or lossless picture guarantees.
 
-- 修正主窗口 HDR 状态行仍将 FRUC 保留判为不支持或显示插帧绕过的问题。
-- 更新 README 的 H.264 NVENC 颗粒路线、Grain Table 强度、HEVC SFE 和自动码率表。
+- Fixed the main-window HDR status line still reporting FRUC preservation as unsupported or displaying interpolation bypass.
+- Updated README with the H.264 NVENC grain route, Grain Table strength, HEVC SFE, and automatic bitrate tables.
 
-## v5.0.26 — 预设栏布局与暗色控件修正
+## v5.0.26 — Preset Bar Layout and Dark-Control Fixes
 
-- 预设管理移到选择器之前；独立配置左对齐添加文件，管理按钮与移除所选同位置同尺寸，下拉框跨越清空至 AV1 烘焙的实际范围。
-- 修复暗色勾选框自绘间距与自动尺寸不一致导致文字换行、错位的问题；自动单行文字按相同字体和间距测量。
-- 保存预设的用途说明复用暗色边框容器，修复白色原生边框并让标题靠近输入区域。
+- Moved preset management before the selector. Independent Configuration aligns left with Add Files; the management button matches Remove Selected in position and size, and the dropdown spans the actual range from Clear to AV1 Bake.
+- Fixed inconsistency between custom dark checkbox spacing and autosizing causing wrapped or misaligned text. Automatic single-line text is measured with the same font and spacing.
+- The purpose description in Save Preset reuses the dark border container, fixing a native white border and bringing the title closer to the input area.
 
-## v5.0.25 — 预设配置系统
+## v5.0.25 — Preset Configuration System
 
-- 新增预设配置系统：支持简单／完整预设、新建、应用、更新保存、另存为、名称与用途说明、导入／导出和删除。
-- 主界面新增预设选择器与管理器；右键提供五个可替换快捷位置，稳定 ID 绑定在重命名后继续有效，删除预设同步清除绑定。
-- 预设复用统一设置、逐文件配置和冻结任务快照，保存自动／手动状态；简单预设未包含的高级参数保持目标当前值，不覆盖本机工具路径、资源库根目录、界面偏好和共用预览设置。
-- 队列右键支持从统一设置或独立文件保存预设、打开管理器，以及独立文件间完整配置复制／粘贴；具体字幕绑定继续属于目标视频。
-- 独立 JSON 文件带格式版本及字段白名单，采用临时写入后替换；支持可迁移资源引用、缺失资源重新定位和应用前缓存硬件能力校验。
-- 管理器详情按生效流程显示，关闭项隐藏备用参数；快捷提示精简且保持菜单打开、不抢焦点；详情边框和滚动条适配深浅主题。
-- 修复颗粒与调色状态副本不一致、数字颗粒说明截断，以及暗色控件启用／禁用时的文字布局变化和下拉框白色内边框。
-- 五份随附初始预设使用发布白名单；用户预设及快捷绑定独立保存在本机，升级不覆盖用户修改。
+- Added a preset configuration system supporting simple/full presets, create, apply, update/save, save as, name and purpose description, import/export, and delete.
+- The main window adds a preset selector and manager. Right-clicking offers five replaceable shortcut positions, bound by stable ID to remain valid after renaming; deleting presets clears their bindings in sync.
+- Presets reuse unified settings, per-file configuration, and frozen task snapshots, saving automatic/manual states. Advanced parameters omitted in simple presets retain current target values; local tool paths, library root directories, UI preferences, and shared preview settings are not overwritten.
+- Queue context menu supports saving presets from unified settings or independent files, opening the manager, and copying/pasting full configurations between independent files. Specific subtitle binding remains with the target video.
+- Standalone JSON files carry a format version and field allowlist, with temporary writes followed by replacement. Supports portable resource references, relocating missing resources, and cached hardware capability validation before applying.
+- Manager details display by effective workflow, hiding alternate parameters for disabled items. Shortcut hints are concise, keep menus open, and do not steal focus. Detail borders and scrollbars adapt to light and dark themes.
+- Fixed inconsistent copies of grain and grading status, truncated Digital Grain descriptions, and text-layout changes and white dropdown inner borders when enabling/disabling dark controls.
+- Five bundled initial presets use a release allowlist. User presets and shortcut bindings are stored locally and independently; upgrades do not overwrite user modifications.
 
-## v5.0.24 — 暗色控件绘制与硬件提示修复
+## v5.0.24 — Dark-Control Rendering and Hardware Hint Fixes
 
-- 修复路径等单行输入框在鼠标悬停时边框反复闪烁；保留原生输入、选择、光标和布局尺寸。
-- 改进暗色下拉框的边框及箭头绘制，减少鼠标滑过时的闪烁，保留展开、选值、可编辑内容和缩放处理。
-- 统一数字输入框的暗色边框、悬停与焦点配色；上下箭头采用对称像素绘制和缓冲显示，消除箭头闪烁及编辑区与按钮之间的亮线。
-- 恢复底部硬件能力标签的悬停提示，提示继续适配深浅主题。
-- 选择不可用的 FRUC Vulkan 时仅显示简明原因并恢复原选项；完整检测信息保留在诊断日志。
+- Fixed repeated border flicker when hovering over single-line fields such as paths, preserving native input, selection, cursor, and layout dimensions.
+- Improved dark dropdown border and arrow rendering to reduce hover flicker, retaining opening, value selection, editable contents, and scaling behavior.
+- Unified dark numeric-field borders, hover, and focus colors. Up/down arrows use symmetric pixel drawing and buffered display, eliminating arrow flicker and bright lines between editor and buttons.
+- Restored hover tooltips for bottom hardware capability labels, still adapted to light and dark themes.
+- Selecting unavailable FRUC Vulkan shows only a concise reason and restores the original option; complete detection information remains in diagnostic logs.
 
-## v5.0.23 — 发布打包修复与运行包精简
+## v5.0.23 — Release Packaging Fix and Runtime Package Slimming
 
-- 修复 Windows runner 临时目录短路径与长路径混用导致运行包 ZIP 清单核对失败的问题；按目录层级生成相对路径，并在失败时显示具体文件差异。
-- 正式 Stable 改为精简便携运行包，保留程序、默认配置、语言文件和运行资源，不再附带 dotnet 源码、Legacy 历史实现、项目截图及开发发布文件。
-- 本地发布构建同时生成 Source 源码包及 SHA256，与 Stable 使用同一次已提交源码归档；源码包记录版本、commit 和对应运行 EXE 的 SHA256。
-- 发布运行包清空默认配置中的本机工具、颗粒和 LUT 路径，首次运行按提示指定或安装依赖；开发目录中的默认配置保持原样。
-- GitHub Release 仅自动发布 Stable 运行包及其 SHA256；Source 保留在本地输出和工作流 Artifact 中，编码功能和参数保持不变。
+- Fixed a ZIP manifest verification failure on the Windows runner caused by mixing short and long temporary-directory paths. Relative paths are generated by directory hierarchy and specific file differences displayed on failure.
+- Official Stable becomes a compact portable runtime package, retaining the application, default configuration, language files, and runtime resources, no longer bundling dotnet source, Legacy historical implementation, project screenshots, or development/release files.
+- Local release builds simultaneously generate the Source package and SHA256 using the same committed source archive as Stable. The source package records version, commit, and SHA256 of corresponding runtime EXEs.
+- The release runtime package clears local tool, grain, and LUT paths from the default configuration; initial startup prompts for dependency specification or installation. The development-directory default configuration remains unchanged.
+- GitHub Release automatically publishes only the Stable runtime package and its SHA256. Source is retained in local output and workflow Artifact; encoding functionality and parameters are unchanged.
 
-## v5.0.22 — 运行包与源码包分离
+## v5.0.22 — Separate Runtime and Source Packages
 
-- 正式 Stable 改为精简便携运行包，保留程序、默认配置、语言文件和运行资源，不再附带 dotnet 源码、Legacy 历史实现、项目截图及开发发布文件。
-- 本地发布构建同时生成 Source 源码包及 SHA256，与 Stable 使用同一次已提交源码归档；源码包记录版本、commit 和对应运行 EXE 的 SHA256。
-- 发布运行包清空默认配置中的本机工具、颗粒和 LUT 路径，首次运行按提示指定或安装依赖；开发目录中的默认配置保持原样。
-- GitHub Release 仅自动发布 Stable 运行包及其 SHA256；Source 保留在本地输出和工作流 Artifact 中，编码功能和参数保持不变。
-
-## v5.0.21 — 高级设置提示定位
+- Official Stable becomes a compact portable runtime package, retaining the application, default configuration, language files, and runtime resources, no longer bundling dotnet source, Legacy historical implementation, project screenshots, or development/release files.
+- Local release builds simultaneously generate the Source package and SHA256 using the same committed source archive as Stable. The source package records version, commit, and SHA256 of corresponding runtime EXEs.
+- The release runtime package clears local tool, grain, and LUT paths from the default configuration; initial startup prompts for dependency specification or installation. The development-directory default configuration remains unchanged.
+- GitHub Release automatically publishes only the Stable runtime package and its SHA256. Source is retained in local output and workflow Artifact; encoding functionality and parameters are unchanged.
+
+## v5.0.21 — Advanced-Settings Tooltip Positioning
 
-- 修复 H.264 / HEVC Lookahead 及 OpenSVPFlow 调教预设的长提示偏离鼠标问题；按指针所在显示器工作区定位，靠边时调整位置。
-- 识别 WinForms 原生提示窗口类名，保留深浅主题与长文本换行。
+- Fixed long tooltips for H.264 / HEVC Lookahead and OpenSVPFlow tuning presets appearing far from the mouse. Positions according to the work area of the display containing the pointer and adjusts position near edges.
+- Recognizes the native WinForms tooltip window class name, retaining light/dark themes and long-text wrapping.
 
-## v5.0.20 — NVENC CQ 与主题提示
-
-- AV1、HEVC、H.264 NVENC 新增通用 CQ 目标质量模式，与原有 VBR 并列选择；x264 和 AV1 不重编码路线保持原有行为。
-- CQ 复用现有“自动”复选框，直接显示各编码器的推荐数值；支持七个数值预置及手动小数输入，自动与手动值、VBR 与 CQ 设置分别保留。
-- 高级页新增各编码器独立的 CQ 最高码率，默认启用，可输入修改或关闭；复杂场景达到上限时可能无法维持目标质量。
-- CQ 设置完整进入统一／逐文件配置、冻结任务、输出命名和日志；旧配置缺少新字段时继续使用 VBR。
-- 应用工具提示统一跟随深浅主题，长文本限宽换行；覆盖主窗口、设置、字幕、LUT 图库、资源监控、工具栏与文件列表。
-- 修复 H.264 / HEVC Lookahead 及 OpenSVPFlow 调教预设的长提示偏离鼠标问题；按指针所在显示器工作区定位，靠边时调整位置。
+## v5.0.20 — NVENC CQ and Themed Tooltips
+
+- AV1, HEVC, and H.264 NVENC add shared CQ target quality mode as an alternative to existing VBR. x264 and AV1 no-reencoding routes retain existing behavior.
+- CQ reuses the existing Auto checkbox, directly displaying recommended values for each encoder. Supports seven numerical presets and manual decimal input, separately retaining automatic/manual values and VBR/CQ settings.
+- Advanced pages add separate maximum CQ bitrate for each encoder, enabled by default and editable or switchable off. Reaching the limit in complex scenes may prevent target quality from being maintained.
+- CQ settings fully propagate to unified/per-file configurations, frozen tasks, output naming, and logs. Older configurations lacking the new fields continue using VBR.
+- Application tooltips uniformly follow light/dark themes, with width-limited wrapping of long text. Covers main window, settings, subtitles, LUT Gallery, resource monitoring, toolbars, and file list.
+- Fixed long tooltips for H.264 / HEVC Lookahead and OpenSVPFlow tuning presets appearing far from the mouse. Positions according to the work area of the display containing the pointer and adjusts position near edges.
 
-## v5.0.19 — 文件独立配置与队列状态
-
-- 新增文件独立配置：勾选“独立配置”后，复用主界面和高级窗口编辑每个文件；切换文件保留设置，切回统一模式不删除已有独立配置。
-- 开始时冻结本轮各文件参数，按列表顺序逐项执行；统一与独立模式共用现有任务准备和执行流程。
-- 文件列表增加状态列，执行时自动选中并显示当前文件，正确区分结束、失败、取消和未执行。
-- 预览编码开关、起始时间和持续秒数保持主窗口共用，文件或模式切换不再恢复旧值。
-- 修复双显卡环境下 FGSIM 固定使用 Vulkan 设备 0 可能输出黑帧的问题；按名称优先选择 NVIDIA，并以实际 shader 像素预检验证设备。
-- 移除 FGSIM 与 HEVC／H.264 NVENC 专用 CQ／QP 联动，统一使用正常自动或手动 VBR；保留颗粒算法与原有强度。
-
-## v5.0.18 — 高级编码分页与独立 AQ 设置
+## v5.0.19 — Independent File Configuration and Queue Status
+
+- Added independent file configuration. With "Independent Configuration" checked, edit each file using the main interface and advanced window. Switching files preserves settings, and switching back to unified mode does not delete existing independent configurations.
+- On start, freezes each file's parameters for the current round and executes sequentially in list order. Unified and independent modes share existing task preparation and execution workflows.
+- Added a status column to the file list, automatically selecting/displaying the current file during execution and correctly distinguishing finished, failed, canceled, and unexecuted.
+- Encoding preview switch, start time, and duration in seconds remain shared main-window settings. File or mode switching no longer restores old values.
+- Fixed potential black frames caused by FGSIM always using Vulkan device 0 on dual-GPU systems. Prioritizes NVIDIA by name and validates the device with an actual shader-pixel precheck.
+- Removed dedicated CQ/QP linkage between FGSIM and HEVC/H.264 NVENC; uniformly uses normal automatic or manual VBR, retaining grain algorithm and existing strength.
+
+## v5.0.18 — Advanced Encoding Tabs and Independent AQ Settings
 
-- 高级编码拆分为 AV1 / HEVC、H.264 / x264 两页，各编码器按上下区域排列，增加所属标题与细分隔线。
-- HEVC 与 H.264 NVENC 的 Spatial AQ、Temporal AQ 同行排列，分别设置、分别保存，并各自按实际编码器能力启用。
-- 旧共享 AQ 配置作为两条编码线各自的初始值；已有独立值优先，后续修改互不覆盖，保留 AV1 原有设置，x264 不使用 NVENC AQ 参数。
-- 各页恢复默认值仅重置当前页；音频继续四线共用并明确标注。高级窗口缩短，保留无滚动布局。
-- 高级按钮与速度快捷入口定位当前编码器所属页，插帧与 HDR 快捷入口同步适配新页码。
+- Split advanced encoding into AV1 / HEVC and H.264 / x264 pages, with upper and lower sections for each encoder, headings, and fine separators.
+- HEVC and H.264 NVENC Spatial AQ and Temporal AQ are aligned in rows, separately configured and saved, and enabled according to each encoder's actual capabilities.
+- Old shared AQ configuration serves as the initial value for both routes individually. Existing independent values take priority and later changes do not overwrite the other route. AV1 settings are retained; x264 does not use NVENC AQ parameters.
+- Restore Defaults on each page resets only the current page. Audio remains shared by all four routes and is explicitly labeled. The advanced window is shortened and retains a no-scroll layout.
+- Advanced button and speed quick entry locate the current encoder's page; interpolation and HDR quick entries are adapted to the new page numbers.
 
-## v5.0.17 — 任务生命周期与 AV1 颗粒烘焙修复
+## v5.0.17 — Task Lifecycle and AV1 Grain Baking Fixes
 
-- 修复任务状态通知期间取消后仍可能启动编码的问题；队列切换同样复核取消与关闭状态。
-- 最终提交前后核对输出文件存在且非空，避免缺失输出被当作成功；清理仅针对任务拥有的临时文件，不再按宽泛通配符删除其他任务的多遍日志。
-- 修复独立 AV1 颗粒烘焙输出为 x264 / H.264 NVENC 时，已知 limited/full 范围可能丢失的问题；在同一次编码输出中显式写入 H.264 SPS，不增加视频编码遍数，保留严格色彩校验。
-- 高级设置分别按可用 NVENC 编码器的 Spatial AQ / Temporal AQ 能力启用控件；补充默认值、适用条件与 x264 不受影响的说明。
-- 澄清 Lookahead 是请求深度，具体支持取决于编码器、B 帧组合与运行环境；保留 32 选项，不将 27 当作 RTX 4080 固定硬件上限。
-- 修复构建审核在含中文、单引号及方括号等路径下的通配符误解析，完善执行参数、工作目录和退出状态日志。
+- Fixed encoding potentially starting even after canceling during task status notification. Queue switching also rechecks cancel and close state.
+- Checks output existence and nonzero size before and after final commit to avoid treating missing output as success. Cleanup is limited to task-owned temporary files, no longer deleting multipass logs from other tasks with broad wildcards.
+- Fixed known limited/full range potentially being lost when standalone AV1 grain baking outputs to x264 / H.264 NVENC. Explicitly writes H.264 SPS in the same encoding output without adding an encoding pass and retains strict color validation.
+- Advanced settings enable controls according to each available NVENC encoder's Spatial AQ / Temporal AQ capability; added default values, applicability conditions, and clarification that x264 is unaffected.
+- Clarified Lookahead is a requested depth, with actual support depending on the encoder, B-frame configuration, and runtime environment. Retains the 32 option; does not treat 27 as a fixed RTX 4080 hardware limit.
+- Fixed wildcard misparsing in build audits for paths containing Chinese, single quotes, square brackets, and similar characters. Improved logs of execution arguments, working directory, and exit status.
 
-## v5.0.16 — H.264 NVENC 独立编码与四线流程优化
+## v5.0.16 — Standalone H.264 NVENC Encoding and Four-Route Workflow Optimization
 
-- 新增与 AV1、HEVC、x264 同级的 H.264 NVENC 主编码线，复用 HEVC 的调色、LUT、颗粒、字幕、画幅、反交错、插帧和音频处理流程。输出 High / 4:2:0 / 8-bit，HDR AUTO 转为 SDR。
-- 移除“同时生成 H.264 上传版”及附加副本路线。已有 AV1 的独立颗粒烘焙工具继续保留。
-- H.264 / HEVC 可分别设置 Multipass、B 帧、B 参考帧与 Lookahead；按各自实测能力验证。FGS 推荐提示列出具体值和适用条件，高级设置扩大并整理说明位置。
-- 新增 HEVC SFE 多引擎分帧编码，默认关闭；独立检测 HEVC 能力并预检，关闭时明确禁用已支持的隐式 SFE。H.264 不支持此选项。
-- 扩展符合条件的 HDR→SDR 合并流程，减少中间视频；x264 插帧多遍共享一次完整渲染缓存，避免重复插帧、LUT、颗粒和字幕处理。
-- 修复 HDR→SDR→OpenSVPFlow 使用中间视频时间线导致的音画偏移；保留原片音频和视频起点，保持有理数输出帧率。
-- 四线统一使用安全相对字幕文件名，修复路径含中文、单引号等字符时的字幕滤镜解析失败。
-- 修复硬件信息尚未加载时 SFE 提示引发的启动异常；整理构建检查，清除开发交付入口。
+- Added a main H.264 NVENC encoding route alongside AV1, HEVC, and x264, reusing HEVC grading, LUT, grain, subtitle, framing, deinterlacing, interpolation, and audio workflows. Output High / 4:2:0 / 8-bit; HDR AUTO converts to SDR.
+- Removed "Also generate H.264 upload version" and its additional-copy route. Standalone grain bake tool for existing AV1 remains available.
+- H.264 / HEVC can separately set Multipass, B-frames, B-reference frames, and Lookahead, with validation based on actual measured capabilities. FGS recommended hints list specific values and applicability conditions; expanded advanced settings and reorganized description placement.
+- Added HEVC SFE split-frame multi-engine encoding, disabled by default. Detects and prechecks HEVC capabilities independently; when off, explicitly disables supported implicit SFE. H.264 does not support this option.
+- Extended eligible merged HDR→SDR workflows to reduce intermediate video. x264 multipass interpolation shares a single complete render cache to avoid repeated interpolation, LUT, grain, and subtitle processing.
+- Fixed A/V offset from HDR→SDR→OpenSVPFlow using an intermediate video's timeline. Retains original source audio and video start points and rational output frame rate.
+- All four routes use safe relative subtitle filenames, fixing subtitle filter parsing failures when paths contain Chinese, single quotes, and similar characters.
+- Fixed startup exception caused by SFE hints before hardware information loaded; reorganized build checks and removed development delivery entry points.
 
-## v5.0.15 — HEVC HDR 合并编码
+## v5.0.15 — Combined HEVC HDR Encoding
 
-- 逐行、关闭颗粒和插帧的 HEVC HDR→SDR 任务，合并 HDR 转换、调色、LUT 与最终编码，省去独立 HDR 中间视频及其读写和解码。
-- 保持原有转换算法、LUT 强度、画幅、字幕和音频时间线。Hable 继续优先采用 Vulkan/libplacebo，实际能力检测失败时回退 CPU；手选其它算法保持原值。
-- 合并路径按已检测显卡名称选择 Vulkan 设备，避免多显卡机器上 Vulkan 与 CUDA 序号不同。
-- 颗粒、插帧、隔行、HDR 保留及已有主输出复用等组合沿用原处理路径；预览编码复用相同任务实现。
+- For progressive HEVC HDR→SDR tasks with grain and interpolation disabled, combines HDR conversion, color grading, LUT, and final encoding, eliminating a separate HDR intermediate video and its read/write and decode.
+- Preserves original conversion algorithms, LUT strength, framing, subtitles, and audio timeline. Hable continues prioritizing Vulkan/libplacebo, falling back to CPU on actual capability detection failure; other manually selected algorithms retain their chosen values.
+- The combined route selects Vulkan devices by detected GPU name to avoid differing Vulkan and CUDA indices on multi-GPU systems.
+- Grain, interpolation, interlaced, HDR preservation, and existing main-output reuse combinations follow the original processing route; preview encoding reuses the same task implementation.
 
-## v5.0.14 — LUT 强度优化与视频对照
+## v5.0.14 — LUT Strength Optimization and Video Comparison
 
-- LUT 100%直接使用结果；普通3D CUBE的25%/50%/75%预先生成降强度临时LUT，减少逐帧分流与混合，不修改原文件或增加视频中间文件。1D＋3D组合LUT保留原混合方式，并在主界面即时提示。
-- 主界面LUT小图增加1像素灰框与居中目录名称，随强度更新；滑杆与百分比整体居中，新增0%关闭LUT效果，正式任务跳过LUT处理。
-- LUT四档对照使用实际视频随机取帧，可通过时间轴或精确时间重新生成，默认全图显示。确认档位后，该原始帧作为主窗口临时参考图；切换强度、最近使用、我的最爱或从图库选取其他LUT返回均沿用，再次确认对照帧才替换，关闭主窗口后清理。
-- Digital Grain、扫描颗粒与FGSIM移除额外相对强度，直接调整各自原有参数，预览使用真实强度；旧像素相对强度配置不再触发混合支路。
-- Digital Grain保留0.01步进及原强度参考；扫描颗粒改为10%–100%十档；FGSIM提供Light 0.10、Normal 0.15、Medium 0.20、Heavy 0.30四档，默认Medium。
-- AV1内置预设、ISO、TBL保留10%–100%十档强度，非100%显示就地性能提示。
+- LUT 100% directly uses the result. Standard 3D CUBE at 25%/50%/75% pregenerates temporary reduced-strength LUTs to reduce per-frame branching/blending, without modifying original files or adding video intermediates. Combined 1D+3D LUTs retain the original blending method, with an immediate hint in the main UI.
+- Main-window LUT thumbnails add a 1-pixel gray border and centered directory name and update with strength. Slider and percentage are centered together; added 0% to disable LUT effects, skipping LUT processing in production tasks.
+- Four-level LUT comparison randomly selects an actual video frame and can regenerate through the timeline or exact time, displaying the full image by default. After confirming a level, the original frame serves as the temporary main-window reference image. It persists when changing strength, Recently Used, My Favorites, or returning after selecting other LUTs from the gallery. Replaced only by confirming another comparison frame and cleaned up when closing the main window.
+- Removed additional relative strength for Digital Grain, scanned grain, and FGSIM; directly adjusts each original parameter and previews actual strengths. Old pixel relative-strength configurations no longer trigger a blending branch.
+- Digital Grain retains 0.01 increments and original strength references. Scanned grain changes to ten levels from 10%–100%. FGSIM provides four levels: Light 0.10, Normal 0.15, Medium 0.20, Heavy 0.30; default Medium.
+- Built-in AV1 presets, ISO, and TBL retain ten strength levels from 10%–100%, with in-place performance hint for strengths other than 100%.
 
-## v5.0.13 — CPU 监控修正与任务耗时
+## v5.0.13 — CPU Monitoring Fix and Task Duration
 
-- CPU 监控优先采用与任务管理器对应的 Processor Utility 统计口径，修正原时间占用口径在部分系统上明显偏低的问题；保留不可用时的回退。
-- OpenSVPFlow 调校预设 weak 中文显示为“低伪影优先”，补充效果取舍说明；底层参数保持 weak。
-- FRUC 光流网格 AUTO 改为选择设备支持的最大网格；补齐支持集合识别、选项过滤和实际选值日志，手动网格保持原值。
-- 默认反交错算法改为 BWDIF CUDA，Vulkan 和 W3FDIF 仍可手选。对于无需 HDR→SDR 的 HEVC Grain Plate / FGSIM 组合，CUDA 可避免 Vulkan 路径的独立反交错中间文件。
-- 每项任务结束显示总耗时，涵盖任务准备、I/O、所有处理阶段、验证及清理；失败或取消同样显示。队列按项独立统计，不计排队等待。
+- CPU monitoring prioritizes Processor Utility statistics corresponding to Task Manager to correct the original time-utilization metric being markedly too low on some systems. Retains fallback when unavailable.
+- The OpenSVPFlow weak tuning preset's Chinese label becomes "Prefer Low Artifacts", with an effect/tradeoff explanation; underlying argument remains weak.
+- FRUC optical-flow grid AUTO now selects the largest grid supported by the device. Completed supported-set recognition, option filtering, and actual selected-value logging; manual grid selection is unchanged.
+- Default deinterlacing changes to BWDIF CUDA; Vulkan and W3FDIF remain manually selectable. For HEVC Grain Plate / FGSIM combinations not requiring HDR→SDR, CUDA avoids the standalone deinterlacing intermediate file used by the Vulkan route.
+- Shows total duration at each task's end, covering preparation, I/O, all processing stages, validation, and cleanup. Failures and cancellations also display it. Queue statistics are per-item and exclude queue waiting.
 
-## v5.0.12 — 系统资源监控与颗粒预览改进
+## v5.0.12 — System Resource Monitoring and Grain Preview Improvements
 
-- 主界面新增 CPU、GPU、物理内存和专用显存监控；条形内居中显示数值，适配浅色、暗色及跟随系统主题。
-- GPU 优先采用所监控显卡的 Windows 最忙引擎占用；悬停显示设备与统计来源，不可用时明确标识 NVML 回退。
-- 资源采集后台运行，最小化时降低频率，不阻塞首次显示或触发硬件能力重复检测。
-- 颗粒四档预览按当前界面语言分别显示；打开后自动随机选点并生成预览，信息区显示生成进度与实际关键帧起始时间。
-- 插帧高级设置中的常用标签和明确的选项名称中文化，保留 Still / Peel 等插件专用术语及原始参数值。
-- 取消 OpenSVPFlow 新选项对固定 nightly DLL 哈希的限制，允许自行升级插件；保留文件缺失、实际加载及参数不兼容错误提示。
+- Main window adds CPU, GPU, physical memory, and dedicated VRAM monitoring. Values are centered within bars and adapt to light, dark, and follow-system themes.
+- GPU monitoring prioritizes Windows busiest-engine utilization for the monitored GPU; hovering displays the device and statistical source, and NVML fallback is explicitly identified when unavailable.
+- Resource collection runs in the background, slows when minimized, and does not block first display or trigger repeated hardware capability checks.
+- Four-level grain preview displays according to current UI language. Automatically chooses a random point and generates preview on opening; information area shows generation progress and actual keyframe start time.
+- Common tags and explicit option names of interpolation advanced settings are translated into Chinese, retaining plugin-specific terminology such as Still / Peel and original parameter values.
+- Removed fixed nightly DLL hash restrictions on new OpenSVPFlow options, permitting plugin upgrades by the user. Missing-file, actual loading, and incompatible-parameter error hints are retained.
 
-## v5.0.11 — LUT 图库固定与滚轮翻页
+## v5.0.11 — Pinned LUT Gallery and Mouse-Wheel Paging
 
-- LUT 图库新增“固定界面”：完整显示每页 24 张卡片后，可固定窗口大小并隐藏滚动条；取消后恢复缩放和普通滚动。
-- 固定状态下，鼠标位于缩略图区域时可滚轮循环翻页；上页／下页按钮同步支持首尾循环。
-- 合并快速连续滚轮事件，避免一次滑动跳过多页；搜索框、文件夹及页码控件区域保留原滚轮行为。
-- 保存图库固定状态和窗口大小；恢复时若可用空间不足，自动恢复可缩放与普通滚动，避免卡片被裁切。
-- 保留现有图库筛选、收藏、最近使用、预览更新与主题行为；编码参数、编码核心、依赖及输出质量不变。
+- LUT Gallery adds "Pin UI": once all 24 cards per page are fully visible, the window size can be locked and scrollbars hidden. Unpinning restores resizing and ordinary scrolling.
+- While pinned, the mouse wheel cycles pages when over the thumbnail area. Previous/Next page buttons likewise wrap from first to last and vice versa.
+- Coalesces rapid consecutive wheel events to avoid skipping multiple pages in one scroll; the search field, directory, and page-number control areas retain existing wheel behavior.
+- Saves gallery pinned state and window size; if available space is insufficient on restore, automatically returns to resizable mode with ordinary scrolling so cards are not clipped.
+- Existing gallery filtering, favorites, Recently Used, preview updates, and theme behavior are retained. Encoding parameters, encoding core, dependencies, and output quality are unchanged.
 
-## v5.0.10 — 启动缓存与界面响应优化
+## v5.0.10 — Startup Cache and UI Responsiveness Optimizations
 
-- 新增跨进程硬件能力缓存：首次检测建立缓存，后续有效命中时直接恢复能力和界面状态，减少启动后的闪烁与重复检测。
-- 根据驱动、工具与相关参数变化局部刷新能力；保留失败重试、手动刷新和执行前检查。
-- 颗粒表、胶片与 LUT 列表按实际使用加载并复用缓存，保留手动刷新。
-- 减少编码区域构建时的重复布局，以及跟随系统主题时的重复刷新。
-- 左下角显示完整显卡名称；提高暗色复选框背景与勾选标记的对比度。
-- 保留窗口状态、主题、单实例、启动文件与关闭清理行为；编码参数、颗粒／HDR 策略、依赖及输出质量不变。
+- Added cross-process hardware capability cache: initial detection creates the cache; later valid hits directly restore capabilities and UI state, reducing flashes and repeated detection after startup.
+- Refreshes capabilities selectively based on changes to driver, tools, and related parameters. Failure retries, manual refresh, and pre-execution checks are retained.
+- Grain tables, films, and LUT lists load as actually needed and reuse cache; manual refresh is retained.
+- Reduced repeated layout during encoding-area construction and repeated refresh when following the system theme.
+- Full GPU name is displayed at bottom left; improved contrast between dark checkbox backgrounds and checkmarks.
+- Window state, theme, single-instance behavior, startup files, and shutdown cleanup are retained. Encoding parameters, grain/HDR strategies, dependencies, and output quality are unchanged.
 
-## v5.0.09 — 减少重复硬件检测与输入选区修复
+## v5.0.09 — Reduced Repeated Hardware Detection and Input Selection Fix
 
-- 路径配置与高级设置确认时，仅在影响能力的工具或参数实际变化后刷新检测；无修改确认及无关设置修改不再重复检测。
-- 复用本次进程中的 Native 与 FRUC 能力结果，相关工具、依赖或 FRUC 参数变化时按组刷新；保留启动检测及 FRUC 状态栏手动强制刷新。
-- 合并相同检测请求，避免连续操作重复启动；配置变化时处理最新请求，并防止旧检测回调覆盖新状态。
-- 修复 FRUC 首次预检缓存未命中时的空引用，保留失败后的重试及三条编码线的执行前检查。
-- 修复可编辑下拉框回填数值后残留文字选区高亮的问题，保留有焦点时的输入、选字及下拉交互。
-- 编码参数、编码核心、颗粒／HDR 策略、依赖及输出质量不变。
+- When confirming path configuration or advanced settings, refreshes detection only after tools or parameters affecting capability actually change. Confirmation without modifications and unrelated setting changes no longer repeat detection.
+- Reuses Native and FRUC capability results within the current process, refreshing by group when related tools, dependencies, or FRUC parameters change. Startup detection and manual forced refresh via the FRUC status bar are retained.
+- Coalesces identical detection requests to avoid repeated startup on consecutive operations. Handles the latest request when configuration changes and prevents old detection callbacks from overwriting new state.
+- Fixed a null reference on first FRUC precheck cache miss, retaining failure retries and pre-execution checks for the three encoding routes.
+- Fixed leftover text-selection highlighting after editable dropdown values are filled in, preserving input, character selection, and dropdown interaction while focused.
+- Encoding parameters, encoding core, grain/HDR strategies, dependencies, and output quality are unchanged.
 
-## v5.0.08 — 窗口状态记忆与 LUT 图库响应
+## v5.0.08 — Window State Memory and LUT Gallery Responsiveness
 
-- 主界面记住正常窗口的位置、大小及正常／最大化状态；最小化关闭不以最小化启动，显示器或工作区变化时恢复到可操作区域。
-- LUT 图库记住窗口大小，保留首次默认尺寸及居中打开行为。
-- 复用图库卡片与未变化的当前缩略图，减少搜索、筛选和翻页时的重复控件创建；保留排序、收藏、最近使用、智能过滤、选择和预览行为。
-- 移除本阶段性能采样及实验路径；编码核心、依赖、颗粒／HDR 策略和输出质量不变。
+- Main interface remembers normal window location, size, and normal/maximized state. Closing while minimized does not reopen minimized; restores to an accessible area after display or work-area changes.
+- LUT Gallery remembers window size, retaining initial default dimensions and centered opening behavior.
+- Reuses gallery cards and unchanged current thumbnails, reducing repeated control creation when searching, filtering, or paging. Sorting, favorites, Recently Used, smart filtering, selection, and preview behaviors are retained.
+- Removed performance sampling and experimental paths from this stage. Encoding core, dependencies, grain/HDR strategies, and output quality are unchanged.
 
-## v5.0.07 — 暗色控件缩放绘制修复
+## v5.0.07 — Dark-Control Rendering Fixes During Resizing
 
-- 修复文件列表标题栏最右端列外空白区域显示白色的问题，保留现有列布局及原生滚动条行为。
-- 修复视频码率、颗粒强度等可编辑下拉框在窗口缩放时，箭头区域或右侧边缘短暂变白、停止缩放后仍残留的问题；补齐原生绘制后的暗色覆盖，并合并缩放结束阶段的补绘。
-- 保留 v5.0.06 已验收的内侧边框填充优化及 LUT 图库首帧修复。编码核心、依赖和输出策略不变。
+- Fixed blank space after the rightmost file-list header column appearing white, preserving existing column layout and native scrollbar behavior.
+- Fixed editable dropdowns for video bitrate, grain strength, and similar fields briefly turning white around the arrow or right edge during resizing, with white remaining after resizing ends. Completed dark overlays after native rendering and coalesced final redraws once resizing finishes.
+- Retains accepted v5.0.06 inner-border fill optimization and LUT Gallery initial-frame fix. Encoding core, dependencies, and output strategies are unchanged.
 
-## v5.0.06 — 暗色绘制提速与 LUT 图库首帧修复
+## v5.0.06 — Faster Dark Rendering and LUT Gallery Initial-Frame Fix
 
-- 优化暗色下拉框内侧边框绘制，以四条窄矩形填充替代描边，保留已验收的颜色、像素边界及输入、展开和焦点行为，改善窗口绘制响应。
-- 修复 LUT 图库打开时控件区域短暂显示白色的问题：首次主题应用及图库加载在窗口首次显示前完成，保留原有加载、缓存、筛选、翻页和选择逻辑。
-- 清理本阶段临时性能诊断、实验分支及验收工具；保留现有高级页快捷跳转。编码核心、依赖、HDR／颗粒策略及输出质量不变。
+- Optimized dark dropdown inner-border rendering by replacing outline strokes with four narrow filled rectangles, retaining accepted colors, pixel boundaries, and input, dropdown, and focus behavior while improving window rendering responsiveness.
+- Fixed LUT Gallery control areas briefly appearing white on opening. Initial theme application and gallery loading now complete before the window first appears, preserving existing loading, caching, filtering, paging, and selection logic.
+- Cleaned up temporary performance diagnostics, experimental branches, and acceptance tools from this stage. Retained existing advanced-page quick navigation. Encoding core, dependencies, HDR/grain strategies, and output quality are unchanged.
 
-## v5.0.05 — 跟随系统与子窗口统一主题
+## v5.0.05 — Follow System and Unified Child-Window Theme
 
-- 新增“跟随系统／浅色／暗色”三种主题模式，运行期间响应 Windows 应用主题变化；保留状态栏太阳/月亮单击切换和主题保存。
-- 首次无配置启动默认跟随系统，升级保留原有浅色／暗色选择与其他个人参数；恢复编码或路径参数默认值不改变主题。
-- 将现有主题扩展至高级设置、路径配置、代理、AV1 颗粒烘焙、依赖向导、工具任务、字幕、颗粒预览、裁剪、调色和 LUT 图库；完善动态控件、应用右键菜单及原生工具日志滚动条。
-- 应用窗体统一使用 FGS 图标，保持已验收配色、布局及浅色恢复行为。
+- Added three theme modes: "Follow System / Light / Dark", responding to Windows application theme changes at runtime. Retains status-bar Sun/Moon click switching and theme persistence.
+- Initial startup without configuration defaults to Follow System; upgrades retain previous light/dark selections and other personal parameters. Restoring encoding or path parameter defaults does not change theme.
+- Extended the existing theme to advanced settings, path configuration, proxy, AV1 grain baking, dependency wizard, tool tasks, subtitles, grain preview, cropping, color grading, and LUT Gallery. Improved dynamic controls, app context menus, and native tool log scrollbars.
+- Application windows uniformly use the FGS icon, retaining accepted colors, layout, and light-mode restoration behavior.
 
-- Windows 最终 M3Q9LD 自动检查 FAIL=0；用户确认各批人工验收及 THEME_ROUND1_M7Q4VX.md 全部人工项目通过。验收边界见 docs/theme/RELEASE_VALIDATION_5.0.05.md。
-- 产品版本5.0.05，文件/程序集版本5.0.5.0；正式 Windows runner 构建及发布尚待维护者执行。
+- Final Windows M3Q9LD automated checks had FAIL=0. The user confirmed all manual items from each acceptance batch and THEME_ROUND1_M7Q4VX.md passed. See docs/theme/RELEASE_VALIDATION_5.0.05.md for acceptance boundaries.
+- Product version 5.0.05, file/assembly version 5.0.5.0. Official Windows runner build and release are still pending maintainer execution.
 
-## v5.0.04 — 主界面浅色／暗色主题
+## v5.0.04 — Main Interface Light/Dark Themes
 
-- 新增统一主界面暗色配色，保留原布局；太阳/月亮图标单击切换并保存，旧配置默认浅色。
-- 统一主界面按钮、输入、下拉、列表与日志等配色，保留调色已启用的醒目状态；修复动态胶片面板的浅色恢复及可编辑输入亮边。
-- 文件列表和日志采用实测通过的原生暗色滚动条方案，保留鼠标滚动；文件列表适配列宽，日志换行，取消水平滚动需求。
-- 主界面颗粒强度、预览持续时间改为可编辑档位下拉，保留手动值及原有效范围。
-- 不改编码核心、HDR/颗粒策略、视频预览图像及输出。子窗口主题尚未统一。
-- 产品版本5.0.04；文件/程序集版本5.0.4.0。验收范围与限制见 docs/theme/RELEASE_VALIDATION_5.0.04.md。
+- Added a unified main-interface dark color scheme while preserving original layout. Sun/Moon icon switches themes on click and saves the choice; older configurations default to light.
+- Unified main-window button, input, dropdown, list, and log colors, preserving conspicuous enabled-grading state. Fixed light-mode restoration of the dynamic film panel and bright editable-input borders.
+- File list and logs adopt the verified native dark scrollbar solution and retain mouse scrolling. File-list adapts column widths, logs wrap lines, eliminating horizontal scrolling requirements.
+- Main-window grain strength and preview duration now use editable preset dropdowns, retaining manual values and original valid ranges.
+- Encoding core, HDR/grain strategies, video preview image, and output are unchanged. Child-window themes are not yet unified.
+- Product version 5.0.04; file/assembly version 5.0.4.0. See docs/theme/RELEASE_VALIDATION_5.0.04.md for acceptance scope and limitations.
 
-## v5.0.03 — GPU 默认 HDR 转 SDR
+## v5.0.03 — GPU by Default for HDR-to-SDR
 
-- 三条编码线共用的 HDR→SDR 入口默认尝试 Vulkan/libplacebo Hable：开启动态峰值检测、使用 clip 色域映射，关闭局部对比恢复。实际能力检查失败自动回退原 CPU 路线并记录原因；正式处理期间的错误仍明确停止。
-- 保留其他 tone mapping 算法的原实现、HDR PRESERVE、中间文件编码设置及个人参数。已有 Vulkan 反交错设备由共享阶段复用，不重复绑定滤镜设备。
-- 可视化裁剪“自动 2.39:1”按钮右键恢复完整原始画幅并将上下/左右数值清零；以显式原始画幅状态区分自动 2.39:1。预览与三线共享几何核心一致，应用保存、取消不保存；左键恢复自动模式，手动修改数值退出重置状态。
+- The HDR→SDR shared entry point for all three encoding routes now tries Vulkan/libplacebo Hable by default, enabling dynamic peak detection, using clip gamut mapping, and disabling local contrast recovery. Actual capability-check failure automatically falls back to the original CPU route with the reason logged. Errors during production processing still explicitly stop.
+- Retains original implementations of other tone mapping algorithms, HDR PRESERVE, intermediate-file encoding settings, and personal parameters. Existing Vulkan deinterlacing device is reused by the shared stage without rebinding the filter device.
+- Right-clicking "Auto 2.39:1" in visual cropping restores the entire original frame and zeros top/bottom/left/right values. Explicit original-frame state distinguishes it from Auto 2.39:1. Preview matches the three routes' shared geometry core; Apply saves and Cancel does not. Left-click restores Auto mode, and manually editing values leaves reset state.
 
-### 验证与发布准备
+### Verification and Release Preparation
 
-- RTX 4080：D 方案 PQ/HLG 两段画面与切镜人工验收通过。预热后三轮正式测量，真实 4K HLG 预处理中位耗时 CPU 14.34s / GPU 7.73s，PQ 为 18.05s / 10.51s，分别减少约 46.1% / 41.8%。这不是完整任务加速倍数，也不是跨实现数学等画质保证。
-- 独立基准 118 PASS、0 FAIL，2 项范围外 SKIP；共享产品入口 30 PASS、0 FAIL、0 SKIP。GPU 实际选择、真实预处理编码、模拟缺能力 CPU 回退及输出帧数/时间轴/色彩标记检查通过。
-- 用户反馈 GUI 任务全部通过；该反馈不扩大为每种硬件、算法、隔行组合的完整自动矩阵。T600 的新 GPU HDR 路径仍未独立验收。
-- 修正右键清零与自动画幅的语义冲突，使用独立原始画幅状态贯通预览、配置及三线共享几何计划。最终 Windows 检查 41 PASS、0 FAIL、0 SKIP；右键事件、完整预览区域、CROP/BARS 原尺寸无滤镜计划、左键恢复自动、手动修改退出重置状态均通过，用户确认右键行为符合预期。产品版本 5.0.03，文件/程序集版本 5.0.3.0；不沿用 5.0.02 的 EXE 作为新版本成品。
-- README 只维护当前使用说明，专项记录留在测试文档。正式 Stable 由 Windows runner 构建打包；本交付为发布准备，不提交、推送、创建分支、PR、Tag 或 Release。
+- RTX 4080: manual acceptance passed for pictures and cuts in the two PQ/HLG segments under Option D. After warmup, three formal measurements produced median actual 4K HLG preprocessing durations of CPU 14.34s / GPU 7.73s, and PQ of 18.05s / 10.51s, reduced by about 46.1% / 41.8%, respectively. This is neither a full-task speedup multiplier nor a guarantee of mathematically identical picture quality between implementations.
+- Standalone benchmark 118 PASS, 0 FAIL, 2 out-of-scope SKIP; shared product entry 30 PASS, 0 FAIL, 0 SKIP. Actual GPU selection, real preprocessing encoding, simulated missing-capability CPU fallback, and output frame count/timeline/color tag checks passed.
+- The user reported all GUI tasks passed. This feedback is not extended into a complete automated matrix of every hardware, algorithm, and interlaced combination. The new GPU HDR route on T600 has not yet been separately accepted.
+- Fixed semantic conflict between right-click reset and automatic framing, using an independent original-frame state across preview, configuration, and shared three-route geometry planning. Final Windows checks: 41 PASS, 0 FAIL, 0 SKIP. Right-click event, complete preview region, original-size CROP/BARS plan with no filter, left-click returning to Auto, and manual editing exiting reset state all passed. User confirmed right-click behavior as expected. Product version 5.0.03, file/assembly version 5.0.3.0; 5.0.02 EXEs are not reused as the new release product.
+- README maintains current usage instructions only; special-project records remain in test documentation. Official Stable is built and packaged by the Windows runner. This delivery is release preparation, without commits, pushes, branch creation, PRs, Tags, or Releases.
 
-## v5.0.02 — 音频策略解耦与 NVENC Multipass
+## v5.0.02 — Decoupled Audio Strategy and NVENC Multipass
 
-- 解耦容器与音频策略：跟随容器（默认保持 MP4 AAC256/MKV 复制）、智能保留、严格复制、全部转 AAC。主界面容器标签不再宣称固定音频格式或码率。
-- 智能 MP4 按保守兼容策略复制 AAC/MP3/AC3/EAC3，否则转 AAC；多音轨逐条决策。AAC 128k 可原样保留到 MP4，不强制 MKV 或升为 256k。主输出、上传副本、AV1 不重编码重封装及独立烘焙接入同一音频核心；上传/烘焙的第一音轨及双声道转换范围不扩张。
-- AAC 码率可选 128/160/192/256/320 kbps 或接近源音轨。源码率优先取每条音轨元数据，缺失时最多 128 包估算，再按声道回退并记录日志；不是跨编码器等音质保证，不读取整片估算。
-- AV1/HEVC 主输出可分别覆盖 NVENC multipass；默认 FGS 推荐逐项保留原参数，手动值为 disabled/qres/fullres，硬件不支持则明确停止。其它视频参数、默认值与依赖不变，上传/独立烘焙不新增视频覆盖项。
+- Decoupled container and audio strategies: Follow Container (default retains MP4 AAC256/MKV copy), Smart Preserve, Strict Copy, and Convert All to AAC. Main-window container labels no longer claim fixed audio formats or bitrates.
+- Smart MP4 copies AAC/MP3/AC3/EAC3 according to a conservative compatibility policy, otherwise transcodes to AAC. Multi-audio decisions are per track. AAC 128k can be preserved unchanged in MP4 without forcing MKV or raising it to 256k. Main output, upload copy, AV1 no-reencoding remux, and standalone bake use the same audio core. Upload/bake first-audio-track and stereo conversion scope has not expanded.
+- AAC bitrate options are 128/160/192/256/320 kbps or near-source-track bitrate. Source bitrate preferentially uses per-track metadata, estimates from at most 128 packets when absent, and falls back by channel count with logs. This is not a guarantee of equal quality across encoders or a full-file read to estimate bitrate.
+- AV1/HEVC main outputs can independently override NVENC multipass. Default FGS Recommended retains the original parameters item by item; manual values are disabled/qres/fullres, with explicit stop when hardware does not support the choice. Other video parameters, defaults, and dependencies are unchanged; upload/standalone bake add no new video overrides.
 
-### 验证与发布准备
+### Verification and Release Preparation
 
-- Windows 专项 52 PASS、0 FAIL、0 SKIP，另有 GUI 构建、Framework/版本资源审计、两处 EXE 一致性三项通过，共 55 PASS。20 项默认编码计划与 v5.0.01 对照一致；计划检查不冒充真实编码。
-- 真实验证包括 AAC128 保留到 MP4 后压缩音频哈希一致、Opus 转 AAC、混合音轨逐条处理、MKV 音频独立选择、无音轨、特殊字符路径、串行队列及独立 x264 烘焙；AV1/HEVC 各 disabled/qres/fullres 的六项真实 NVENC 编码全部通过。
-- AV1 不重编码重封装本轮验证音频参数计划，未实际执行 grav1synth；不计作完整颗粒处理回归。GUI 布局、设置保存/恢复默认，以及 AAC/Opus 片源播放与首尾音画同步已人工确认通过。
-- Windows 验收成品当时版本为 5.0.01 / 5.0.1.0；本次仅升级版本字段和整理文档至 5.0.02 / 5.0.2.0，不改已验收功能。新版本成品仍由 Windows 构建重新审计，不沿用旧 EXE 或冒充已完成新版本审计。
-- 较早 Linux/Mono 本地结果 46 PASS、0 FAIL、6 SKIP 的六项缺硬件记录保留；上述 Windows 实测已补齐。本轮证据见专项文档及发布准备资料，README 仅维护当前使用说明。正式 Stable 固定由 Windows runner 构建打包，本交付未提交、推送或发布。
+- Windows specialized checks: 52 PASS, 0 FAIL, 0 SKIP; GUI build, Framework/version resource audit, and two-location EXE consistency also passed, totaling 55 PASS. 20 default encoding plans match v5.0.01. Plan checks are not represented as actual encoding.
+- Actual validation includes matching compressed audio hashes after preserving AAC128 to MP4, Opus-to-AAC, per-track processing of mixed audio, independent MKV audio selection, no-audio input, special-character paths, serial queues, and standalone x264 baking. Six actual NVENC encodes of AV1/HEVC each with disabled/qres/fullres all passed.
+- AV1 no-reencoding remux in this round validates the audio parameter plan without actually running grav1synth; it does not count as complete grain-processing regression. GUI layout, saving/restoring default settings, AAC/Opus source playback, and A/V sync at beginning and end have been manually confirmed to pass.
+- Windows acceptance products at the time had version 5.0.01 / 5.0.1.0. This round only upgrades version fields and documents to 5.0.02 / 5.0.2.0 without changing accepted functionality. New-version products are reaudited through Windows build, without reusing old EXEs or claiming a new-version audit is finished.
+- The six missing-hardware records from the earlier Linux/Mono local results of 46 PASS, 0 FAIL, 6 SKIP are retained; the Windows hardware tests above have completed them. Evidence from this round is in the special-project documentation and release preparation materials; README maintains current usage instructions only. Official Stable is always built and packaged by the Windows runner. This delivery has not been committed, pushed, or released.
 
-## v5.0.01 — 媒体探测缓存有效性修复
+## v5.0.01 — Media Probe Cache Validity Fix
 
-### 修复
+### Fixes
 
-- 媒体探测缓存统一核对规范化路径、文件长度、最后写入/创建 UTC 时间，以及 FFprobe 路径和文件元数据。同路径换片、删除重建或工具变化后拒绝旧信息；输入未变化时继续复用缓存，不为缓存校验读取整片。
-- 探测开始、结束及界面回调应用时校验身份，并用请求序号拦截迟到回调，防止旧文件结果覆盖新文件信息。
-- 界面、预览、单文件及队列共用有效性判断。准备后、实际执行前发现输入或 FFprobe 变化时明确停止，要求重新探测及准备，不重设用户参数。
-- 已打开的颗粒、裁剪和调色预览在继续渲染或应用结果时检查输入变化。不修改预览播放、编码流程、颗粒、HDR 策略、精度、质量默认值或依赖。
+- Media probe cache uniformly validates normalized path, file length, last-write/creation UTC time, and FFprobe path and file metadata. Rejects old data when the same path is replaced, deleted and recreated, or tools change. Unchanged input continues to reuse the cache, without reading the entire file to validate it.
+- Validates identity at probe start, completion, and UI callback application, using request sequence numbers to intercept late callbacks and prevent old file results from overwriting new file information.
+- UI, preview, single-file, and queue workflows share the same validity decision. If input or FFprobe changes after preparation but before actual execution, stops explicitly and requests reprobe/preparation without resetting user parameters.
+- Already-open grain, cropping, and grading previews check input changes when continuing rendering or applying results. No changes to preview playback, encoding workflows, grain, HDR strategies, precision, quality defaults, or dependencies.
 
-### 验证与发布准备
+### Verification and Release Preparation
 
-- Windows 专项自动测试 17 PASS、0 FAIL、1 SKIP：包括真实 SDR/PQ/HLG 探测、缓存复用、换片/重建、迟到回调、工具变化、特殊字符路径真实转码、原生 x264 准备及真实编码、真实队列换片拦截。唯一 SKIP 为本阶段范围外的 NVENC/AV1/SVP 全线质量回归，不代表三线完整编码矩阵已重跑。
-- 主界面同路径换片后媒体信息更新，以及打开预览后换片的停止提示和参数保留，均已人工确认通过。
-- 以 5.0.00 版本号验收的本轮修复 EXE：两处各 1600 项 API 解析、0 失败；physical Windows Framework 审计通过，版本资源正确、两处 EXE 一致。此证据不冒充 5.0.01 成品审计，升级版本后的 EXE 由 Windows 构建流程重新生成并审计。
-- 修正专项 HDR 样本生成器：显式设置帧色彩属性及编码标记，生成后校验实际属性；用例独立准备状态并保留实际探测信息。此前 PQ 断言及 HLG 连带失败报告保留，不计为产品 HDR 策略修复。
-- 产品版本 5.0.01；文件/程序集及固定数值版本 5.0.1.0。正式 Stable 固定由 Windows runner 构建打包。本交付仅为发布准备，未提交、推送、创建分支、PR、Tag 或 Release。
+- Specialized Windows automated tests: 17 PASS, 0 FAIL, 1 SKIP, including real SDR/PQ/HLG probes, cache reuse, file replacement/recreation, late callback, tool changes, actual transcoding with special-character paths, native x264 preparation and actual encoding, and actual queue file replacement blocking. The only SKIP is full NVENC/AV1/SVP quality regression outside this stage's scope; does not mean the complete three-route encoding matrix was rerun.
+- Manual confirmation passed for updated media information after replacing a file at the same path in the main UI and for the stop hint and parameter retention when replacing a file after opening a preview.
+- Fix EXEs accepted in this round using version 5.0.00: 1,600 API resolutions at each of two locations, 0 failures; physical Windows Framework audit passed with correct version resources and consistent EXEs in both locations. This evidence is not represented as a 5.0.01 product audit; updated-version EXEs are regenerated and audited through the Windows build process.
+- Corrected the specialized HDR sample generator by explicitly setting frame color properties and encoding tags and verifying actual properties after generation. Test cases prepare their own state and retain actual probe information. Previous PQ assertion and related HLG failure reports are retained and not counted as product HDR strategy fixes.
+- Product version 5.0.01; file/assembly and fixed numerical version 5.0.1.0. Official Stable is always built and packaged by the Windows runner. This delivery is release preparation only, without commits, pushes, branches, PRs, Tags, or Releases.
 
-## v5.0.00 — .NET 原生版里程碑
+## v5.0.00 — .NET Native Milestone
 
-- 以已发布的v4.8.27为基线，沿用已验收的.NET原生运行时、AV1/HEVC/x264三线编码及共享工作流，版本升级至5.0.00。
-- 补齐Windows EXE详细信息：产品名称、文件说明为FilmGrain Studio；文件版本、程序集及Windows固定数值版本为5.0.0.0；产品版本字符串为5.0.00。发布同步器从同一发布版本自动生成两种格式。
-- 构建审计同时检查托管版本属性和原生VERSIONINFO；本机构建、两处EXE及Windows runner正式构建均执行相同检查，缺失或不一致即停止。
-- 本版沿用4.8.27已通过自动测试和人工抽查的预览实现，编码、颗粒、HDR策略、质量默认值及依赖保持原设置。版本资源修复不计为新增视频编码验收。
-- 正式Stable由Windows runner从本版源码重新构建和打包。
+- Based on published v4.8.27, retains the accepted .NET native runtime, AV1/HEVC/x264 three-route encoding, and shared workflows, upgrading the version to 5.0.00.
+- Completed Windows EXE details: product name and file description are FilmGrain Studio; file version, assembly version, and Windows fixed numerical version are 5.0.0.0; product version string is 5.0.00. Release synchronizer automatically generates both formats from the same release version.
+- Build audit checks both managed version attributes and native VERSIONINFO. Local build, EXEs at both locations, and official Windows runner build perform the same checks, stopping on absence or inconsistency.
+- This version retains the v4.8.27 preview implementation that passed automated tests and manual spot checks. Encoding, grain, HDR strategies, quality defaults, and dependencies remain unchanged. Version resource fixes do not count as acceptance of new video encoding.
+- Official Stable is rebuilt and packaged by the Windows runner from this version's source.
 
-## v4.8.27 — 像素颗粒四档预览提速
+## v4.8.27 — Faster Four-Level Pixel Grain Preview
 
-### 优化
+### Optimization
 
-- 共用像素预览图片生成函数中，25%／50%／75%改用FFmpeg原生normal blend；原图0%、100%及其他百分比保留原路径。颗粒中间视频、HDR显示变换、采样帧、分辨率和精度不变，主编码参数、质量默认值及依赖不变。
+- In the shared pixel-preview image-generation function, 25%/50%/75% now use FFmpeg native normal blend. Original image 0%, 100%, and other percentages retain original paths. Grain intermediate video, HDR display transform, sampled frames, resolution, and precision remain unchanged, as do main encoding parameters, quality defaults, and dependencies.
 
-### 实测与验证
+### Hardware Tests and Verification
 
-- RTX 4080、驱动617.14、FFmpeg9.0.2；1080p/4K×FGSIM/Grain Plate×SDR/PQ/HLG，共12个实际预览案例。每例共用同一份32帧双路FFV1中间视频，以新旧实现交替顺序生成原图和25/50/75/100%图片，各三轮。
-- 212 PASS、0 FAIL、0 SKIP：6项样本属性、2项准备、12项输入、180项整档PNG一致性及12项实际预览任务。180项不是180次主视频编码；每项比较该档全部8份PNG，累计1440对文件字节一致。
-- 下表为两次重复运行的中位数，首次观察单独记录；未清除系统/GPU缓存。仅比较原图＋四档图片生成，包含进程启动、解码、混合、HDR显示变换、PNG编码与写盘，不代表完整GUI等待时间或纯混合滤镜成本。
+- RTX 4080, driver 617.14, FFmpeg9.0.2; 1080p/4K×FGSIM/Grain Plate×SDR/PQ/HLG, totaling 12 actual preview cases. Each case shares one 32-frame two-stream FFV1 intermediate video and generates original and 25/50/75/100% images with alternating implementation order, three rounds per implementation.
+- 212 PASS, 0 FAIL, 0 SKIP: 6 sample properties, 2 preparation, 12 input, 180 whole-level PNG consistency, and 12 actual preview tasks. The 180 items are not 180 main-video encodes; each compares all 8 PNGs at the corresponding level, totaling 1,440 byte-identical file pairs.
+- The table below shows medians of two repeat runs, with first observations recorded separately. System/GPU caches were not cleared. Only original-image + four-level image generation is compared, including process startup, decoding, blending, HDR display transform, PNG encoding, and disk writing; not full GUI waiting time or pure blend-filter cost.
 
-| 4K路线 | 旧实现 | 新实现 | 耗时减少 |
+| 4K Route | Old Implementation | New Implementation | Time Reduction |
 |---|---:|---:|---:|
-| FGSIM SDR | 11.10秒 | 9.82秒 | 11.5% |
-| FGSIM PQ | 9.91秒 | 7.58秒 | 23.6% |
-| FGSIM HLG | 10.65秒 | 7.40秒 | 30.5% |
-| Grain Plate SDR | 19.90秒 | 18.59秒 | 6.6% |
-| Grain Plate PQ | 13.46秒 | 11.64秒 | 13.5% |
-| Grain Plate HLG | 15.76秒 | 14.04秒 | 10.9% |
+| FGSIM SDR | 11.10 s | 9.82 s | 11.5% |
+| FGSIM PQ | 9.91 s | 7.58 s | 23.6% |
+| FGSIM HLG | 10.65 s | 7.40 s | 30.5% |
+| Grain Plate SDR | 19.90 s | 18.59 s | 6.6% |
+| Grain Plate PQ | 13.46 s | 11.64 s | 13.5% |
+| Grain Plate HLG | 15.76 s | 14.04 s | 10.9% |
 
-- 本地60项真实FFmpeg RGB帧哈希/PTS对照通过：SDR8/10/16位、PQ10/HLG10、0/10/25/50/75/100%及首帧/跳过开头取样。小尺寸软件验证不计入Windows/NVIDIA真实预览次数；Framework API成品审计1573项解析、0失败。
-- 用户已确认SDR/HDR预览的必要人工抽查通过。
-- 关闭此前短样本HDR输入测试缺口：原始FFprobe确认旧生成样本缺失transfer/primaries；测试生成器增加显式帧色彩属性、libx264 VUI及生成后校验。修正后22 PASS、0 FAIL、0 SKIP，包含8次真实编码。旧失败报告保留；不是产品HDR解析修复，也不扩大为所有HDR组合通过。
-- 正式Stable由Windows runner从本版源码重新构建；准备包不携带旧EXE。未执行提交、推送、Tag或Release。
+- 60 local real FFmpeg RGB frame hash/PTS comparison items passed: SDR8/10/16-bit, PQ10/HLG10, 0/10/25/50/75/100%, first frame/skip-initial sampling. Small-dimension software validation does not count toward Windows/NVIDIA actual preview runs. Framework API product audit: 1,573 resolutions, 0 failures.
+- The user confirmed necessary manual spot checks of SDR/HDR preview passed.
+- Closed the previous short-sample HDR input testing gap: original FFprobe confirmed old generated samples lacked transfer/primaries. Test generator adds explicit frame color properties, libx264 VUI, and post-generation validation. Corrected result: 22 PASS, 0 FAIL, 0 SKIP, including 8 actual encodes. Previous failure reports are retained; this is not a product HDR parsing fix and not extended to all HDR combinations passing.
+- Official Stable is rebuilt by the Windows runner from this version's source; preparation package does not carry old EXEs. No commits, pushes, Tags, or Releases were executed.
 
-## v4.8.26 — 像素颗粒相对强度提速
+## v4.8.26 — Faster Pixel Grain Relative Strength
 
-### 优化
+### Optimization
 
-- AV1、HEVC、x264共用像素颗粒相对强度函数：25%／50%／75%改用FFmpeg原生normal blend，保持原full/clean图及位深；100%直接使用原完整颗粒图，其他百分比保持原表达式与舍入行为。
-- GUI和原生执行/测试入口共用同一核心；未降低精度、弱化颗粒或调整HDR策略、编码质量默认值、预设及依赖。AV1元数据颗粒强度不属于本次像素混合优化范围。
+- AV1, HEVC, and x264 share a pixel-grain relative-strength function: 25%/50%/75% now use FFmpeg native normal blend, retaining original full/clean images and bit depths. 100% directly uses the original complete grain image; other percentages retain original expressions and rounding behavior.
+- GUI and native execution/test entry points use the same core. No reduction in precision or grain, and no modification of HDR strategy, encoding quality defaults, presets, or dependencies. AV1 metadata grain strength is outside the scope of this pixel blending optimization.
 
-### 性能实测
+### Hardware Performance Tests
 
-- RTX 4080、驱动617.14、FFmpeg 9.0.2；约130秒的同一4K SDR素材，50%相对强度，参考/候选顺序按轮交替，各三遍。下表为两次重复运行的中位数，首次观察单独记录，不声称清空系统/GPU缓存。
+- RTX 4080, driver 617.14, FFmpeg 9.0.2; same roughly 130-second 4K SDR material at 50% relative strength, reference/candidate order alternating by round, three runs each. The table gives the medians of the two repeat runs; initial observations are recorded separately, without claiming cleared system/GPU caches.
 
-| 路线 | 旧路径 | 新路径 | 耗时减少 |
+| Route | Old Route | New Route | Time Reduction |
 |---|---:|---:|---:|
-| AV1 FGSIM | 144.0秒 | 76.0秒 | 47.2% |
-| HEVC FGSIM | 144.3秒 | 98.7秒 | 31.6% |
-| HEVC Grain Plate | 270.9秒 | 182.2秒 | 32.7% |
-| x264 FGSIM | 204.3秒 | 100.0秒 | 51.1% |
-| x264 Grain Plate | 320.0秒 | 224.3秒 | 29.9% |
-| AV1 FGSIM＋上传副本 | 231.9秒 | 163.8秒 | 29.4% |
-| HEVC Grain Plate＋上传副本 | 588.7秒 | 411.6秒 | 30.1% |
+| AV1 FGSIM | 144.0 s | 76.0 s | 47.2% |
+| HEVC FGSIM | 144.3 s | 98.7 s | 31.6% |
+| HEVC Grain Plate | 270.9 s | 182.2 s | 32.7% |
+| x264 FGSIM | 204.3 s | 100.0 s | 51.1% |
+| x264 Grain Plate | 320.0 s | 224.3 s | 29.9% |
+| AV1 FGSIM + upload copy | 231.9 s | 163.8 s | 29.4% |
+| HEVC Grain Plate + upload copy | 588.7 s | 411.6 s | 30.1% |
 
-- 数据是整条任务墙钟成本，包含准备/执行/输出验证；滤镜与编码融合阶段不能拆称纯颗粒耗时。上传副本指本地副本编码，不是网络上传。收益仅代表本轮素材、硬件和参数，25%／75%未做同规模长片速度对照。
+- Data represents whole-task wall-clock cost, including preparation/execution/output validation; the combined filter/encoding stage cannot be separately described as pure grain cost. Upload copy denotes local copy encoding, not network upload. Benefits represent only current material, hardware, and parameters; 25%/75% did not undergo long-clip speed comparisons at the same scale.
 
-### 验证与测试工具
+### Verification and Test Tools
 
-- 先完成42个1080p/4K代表案例各三遍、共126次真实基线测量，覆盖五条实际FGSIM/Plate路线、关闭颗粒基线、代表HDR保留/转SDR、上传副本和像素预览；不是126个不同功能组合。
-- 优化后66项真实编码前帧哈希/PTS对比通过，包含25%／50%／75%、SDR、PQ/HLG保留及转SDR、HEVC Plate上传滤镜；每图抽取前16帧，不等同整片像素穷举。
-- 7个4K/50%组合旧、新各三遍，共42次实际编码完成。原报告40 PASS、2 FAIL：两项首次HEVC Plate上传输出路径262字符，被测试器.NET File.Exists误判缺失；Windows原生文件查询及FFprobe只读复核4份原输出全部通过，确认两次编码输出正常。原报告保留，复核不计作新增编码。
-- 测试器输出目录缩短为r0/r1/r2，CSV首次/重复标签不变；补充完整缺失路径诊断及指定旧轮次只读复核工具。该修复只针对测试工具，不宣称产品通用超长路径支持。
-- 本环境8/10位分量配对穷举、16位随机/边界样本对比及109项图形检查通过；这些不是Windows/NVIDIA真实编码次数。
-- 用户已确认优化后SDR、HDR保留与上传副本的必要人工画质及音画同步抽查通过。
-- 覆盖限于本轮实际路线和素材，不扩大到FRUC/SVP、隔行、High10、多遍编码及所有附加HDR元数据的完整回归。短样本先前8项HDR输入检查失败未据长片通过认定为已修复；不纳入成功计数。
-- 正式Stable由Windows runner按同一源码重建、执行Framework API成品审计并打包。
+- First completed three repetitions each of 42 representative 1080p/4K cases for 126 actual baseline measurements, covering five actual FGSIM/Plate routes, grain-off baseline, representative HDR preservation/SDR conversion, upload copy, and pixel preview. Not 126 different functionality combinations.
+- After optimization, 66 actual pre-encoding frame hash/PTS comparisons passed, including 25%/50%/75%, SDR, PQ/HLG preservation and conversion to SDR, and HEVC Plate upload filters. The first 16 frames of each picture stream were sampled, not an exhaustive full-video pixel test.
+- Seven 4K/50% combinations completed three actual encodes each on the old and new routes, 42 total. Original report 40 PASS, 2 FAIL: two first-run HEVC Plate upload output paths were 262 characters and misreported missing by the test harness's .NET File.Exists. Windows native file queries and FFprobe read-only reverification of all four original outputs passed, confirming both encoding outputs normal. Original report is retained; reverification does not count as new encoding.
+- Test harness output directories shortened to r0/r1/r2; CSV first/repeat labels unchanged. Adds complete missing-path diagnosis and read-only reverification tool for specified old runs. This fix is limited to test tools, not a claim of general product support for extremely long paths.
+- Exhaustive 8/10-bit component pairings, 16-bit random/boundary sample comparisons, and 109 graph checks passed in this environment; these are not Windows/NVIDIA actual encode counts.
+- The user confirmed necessary manual picture quality and A/V sync spot checks passed for optimized SDR, HDR preservation, and upload copies.
+- Coverage is limited to actual routes and materials of this round, not extended to complete regression of FRUC/SVP, interlaced, High10, multipass, or all supplementary HDR metadata. Eight previous short-sample HDR input check failures were not deemed fixed simply because long clips passed; they are not included in success counts.
+- Official Stable is rebuilt from the same source by the Windows runner, undergoes Framework API product audit, and is packaged.
 
-## v4.8.25 — 颗粒 HDR 专项验证与 Plate 上传修复
+## v4.8.25 — Specialized Grain HDR Verification and Plate Upload Fix
 
-### 修复
+### Fixes
 
-- 修复 HEVC Grain Plate 在相对强度非100%且启用上传副本时，准备阶段提示 cannot derive Grain Plate upload filter 的问题。上传图形现在保留完整的强度合成，再转换为上传位深；100%沿用原路径。
-- GUI/CLI共用原生HEVC核心，修复同时生效。不改HDR策略、默认编码质量参数、颗粒预设或依赖。
+- Fixed a preparation-stage cannot derive Grain Plate upload filter error with HEVC Grain Plate at relative strength other than 100% and upload copy enabled. The upload graph now retains complete strength compositing before converting to upload bit depth; 100% continues using the original route.
+- GUI/CLI share native HEVC core, so the fix applies to both. HDR strategies, default encoding quality parameters, grain presets, and dependencies are unchanged.
 
-### 专项验证
+### Specialized Verification
 
-- 梳理AV1 FGSIM、HEVC/x264 FGSIM和Grain Plate五条实际路线；AV1元数据颗粒不作为Grain Plate测试。
-- 覆盖PQ/HLG、AUTO/PRESERVE/SDR、相对强度100%/50%、裁剪/黑边、调色/LUT及上传代表组合；分别检查正式输出、无损预览中间文件和显示转换。
-- 分阶段完成原矩阵126个支持组合的真实编码，另有4个100%上传交叉回归任务通过，共130个不同真实任务；不是一次全量重跑。计划和模拟能力门禁不计入真实编码。
-- 最后定向报告207 PASS / 0 FAIL / 0 SKIP，含8个真实任务；此前通过的FGSIM与Plate任务按实际覆盖合并，不累加重复软件检查为总通过数。
-- 修正专项测试适配器漏传Plate路径的问题；保持产品门禁与输出断言，不以放宽检查处理失败。
-- 用户已确认真实素材颗粒/高光/肤色、裁剪拖动和主输出/上传副本音画同步等必要人工验收通过。
-- 记录HDR预处理、颗粒滤镜与编码合并成本、封装、上传及预览耗时。小样本不足以证明4K或长片瓶颈，本版本未实施提速。
-- 覆盖边界：不等于FRUC/SVP、隔行、High10、多遍编码、动态HDR附加元数据和所有外部素材的完整回归。
-- 正式Stable继续使用Windows runner构建；本轮仅准备文档，不执行提交、推送、Tag或Release。
+- Reviewed five actual routes: AV1 FGSIM, HEVC/x264 FGSIM, and Grain Plate. AV1 metadata grain is not counted as a Grain Plate test.
+- Covered representative combinations of PQ/HLG, AUTO/PRESERVE/SDR, relative strength 100%/50%, crop/black bars, grading/LUT, and upload, separately checking production output, lossless preview intermediate files, and display conversion.
+- Completed actual encoding of the original matrix's 126 supported combinations in stages, alongside four passing 100% upload cross-regression tasks, totaling 130 different actual tasks; not a single full rerun. Plans and simulated capability gating are not included in actual encodes.
+- Final targeted report: 207 PASS / 0 FAIL / 0 SKIP, including 8 actual tasks. Previously passing FGSIM and Plate tasks are merged according to actual coverage, without accumulating repeated software checks into total passing count.
+- Corrected the specialized test adapter omitting the Plate path. Retained product gating and output assertions, not relaxing checks to resolve failures.
+- The user confirmed necessary manual acceptance of actual material grain/highlights/skin tones, crop dragging, and A/V sync of main output/upload copies passed.
+- Recorded HDR preprocessing, combined grain-filter and encoding cost, muxing, upload, and preview durations. Small samples are insufficient to prove 4K or long-clip bottlenecks; this version does not implement acceleration.
+- Coverage boundaries: not equivalent to a full regression of FRUC/SVP, interlaced, High10, multipass, supplemental dynamic HDR metadata, and all external materials.
+- Official Stable continues to be built by the Windows runner. This round only prepares documentation without commits, pushes, Tags, or Releases.
 
-## v4.8.24 — 三线画幅统一与 HDR 专项验证
+## v4.8.24 — Unified framing across three encoding paths and dedicated HDR validation
 
-### 三线画幅统一
+### Unified framing across three encoding paths
 
-- AV1、HEVC、x264 的自动约 2.39:1、手动上下/左右对称裁剪和加黑边统一使用共享画幅核心；可视化裁剪窗口直接复用相同几何结果。
-- 保留已验收的默认值、自动取整、手动裁剪 exact=1、黑边滤镜及输出命名。裁剪改变输出尺寸，加黑边保持原编码尺寸；有效内容区域与输出尺寸分别计算。
-- 核对三线自动码率、ASS 字幕画布、主输出和 AV1/HEVC 上传副本的裁剪后尺寸传递，未发现需要另行修改的不一致；通过专项计划及实际输出检查。
+- Automatic approximately 2.39:1 framing, manual symmetrical vertical/horizontal cropping, and letterboxing now share one framing core across AV1, HEVC, and x264. The visual cropping window uses the same geometry directly.
+- Retain validated defaults, automatic rounding, manual exact=1 cropping, letterbox filters, and output naming. Cropping changes output dimensions; letterboxing preserves the original encoding dimensions. Calculate the effective content area and output dimensions separately.
+- Check propagation of post-crop dimensions through automatic bitrate, ASS subtitle canvas, main output, and AV1/HEVC upload copies for all three paths. No inconsistency requiring separate modification was found; dedicated plan and actual output checks passed.
 
-### HDR 策略修正
+### HDR policy correction
 
-- 修复强制保留 HDR（PRESERVE）时，SDR 调色/LUT 冲突检查仅在关闭颗粒时生效的问题。现在不论颗粒开关状态，冲突组合均明确提示并拒绝；界面与原生执行校验同步。
-- AUTO / 转 SDR 的既有处理策略、编码质量默认值和依赖保持不变；x264 仍不支持保留 HDR。
-- 明确区分正式输出色彩处理与颗粒预览窗口的 HDR 显示转换。预览的 SDR 显示不表示正式输出被转为 SDR。
+- Fix an issue where the conflict check between forced HDR preservation (PRESERVE) and SDR color correction/LUT was only effective with grain disabled. Conflicting combinations now produce an explicit warning and are rejected regardless of grain status; UI and native execution validation are synchronized.
+- Existing AUTO / SDR conversion policies, encoding quality defaults, and dependencies remain unchanged; x264 still does not support preserving HDR.
+- Explicitly distinguish production output color processing from HDR display conversion in the grain preview window. An SDR preview does not mean that production output is converted to SDR.
 
-### 专项测试与验收
+### Dedicated testing and validation
 
-- 新增本地画幅/HDR 专项测试：自动生成 SDR、PQ、HLG 短样本，严格探测原色、传递函数、矩阵和 10-bit；输入不符合预期即失败，不以 SDR 样本代替 HDR。
-- 修正 SDR 测试样本缺少 BT.709 原色/传递函数标记的问题：生成时增加帧级 setparams，并输出具体断言字段；未放宽门禁，未据此改动正式编码核心。
-- Windows 本轮最终报告：**312 PASS / 0 FAIL / 0 SKIP，退出码 0**，其中纯软件验证 16 项、处理计划检查 220 项、NVIDIA 实际编码 76 项；计划检查不等同于真实编码。
-- 覆盖三线支持的 PQ/HLG 保留/转 SDR 策略、颗粒相对强度 100%/50%、调色开关、字幕画布、裁剪/黑边和上传副本；用户已确认画质、裁剪拖动及音画同步等必要人工验收通过。
-- 验收限于实际测试组合，不代表 FGSIM、外部 Grain Plate、自选 AV1 颗粒表、FRUC/SVP 所有交叉组合或 HDR 附加元数据的完整回归；旧版像素测试中的 HDR 误分类不能直接由本轮推定根因。
-- 正式 Stable 继续由 Windows runner 调用统一发布核心构建并执行 Framework API 成品审计。发布准备包不含旧产品 EXE；Dry Run 和正式发布由维护者执行。
+- Add dedicated local framing/HDR tests: automatically generate short SDR, PQ, and HLG samples and strictly check primaries, transfer, matrix, and 10-bit. Unexpected input fails instead of substituting SDR samples for HDR.
+- Fix SDR test samples that lacked BT.709 primaries/transfer tags: add frame-level setparams at generation and output the exact assertion fields. No gates were relaxed and no production encoding core was modified on this basis.
+- Final Windows report for this round: **312 PASS / 0 FAIL / 0 SKIP, exit code 0**, comprising 16 software-only checks, 220 processing-plan checks, and 76 actual NVIDIA encodes. Plan checks are not equivalent to actual encoding.
+- Cover PQ/HLG preserve/convert-to-SDR policies supported by the three paths, 100%/50% relative grain strength, color correction toggle, subtitle canvas, crop/letterbox, and upload copies. The user confirmed necessary manual validation of image quality, crop dragging, and A/V synchronization.
+- Validation is limited to combinations actually tested and does not represent full regression of every FGSIM, external Grain Plate, custom AV1 grain table, and FRUC/SVP cross-combination or HDR ancillary metadata. This round does not independently establish the root cause of HDR misclassification in older pixel tests.
+- Official Stable continues to be built by the Windows runner through the unified release core and undergoes Framework API binary auditing. The release preparation package does not include old product EXEs; Dry Run and official publication are performed by the maintainer.
 
-## v4.8.23 — 颗粒强度四档对比与可视化裁剪
+## v4.8.23 — Four-level grain strength comparison and visual cropping
 
-### 颗粒强度与四档对比
+### Grain strength and four-level comparison
 
-- AV1 Film Preset、Photon ISO、Grain Table 新增 1–100% 相对强度，默认 100%；普通编码与不重编码添加/替换共用颗粒参数缩放，保留模型种子。100% 沿用原流程，非 100% 输出名带 `_GSxx`。
-- HEVC/x264 的 Grain Plate、数字颗粒、FGSIM，以及 AV1 的数字颗粒、FGSIM 增加共用的像素颗粒相对强度。保留原风格档位，低于 100% 使用同一处理链原图与颗粒图的差值合成；100% 保持原滤镜图。
-- 四格预览同时显示 25%、50%、75%、100%，使用同片段、同帧和同次颗粒样本；支持精确 HH:MM:SS、点击/拖动时间轴选取样本、原图切换、采样帧查看及点击档位应用。默认开启 1:1 居中。
-- AV1 元数据预览需要 AV1 输入；像素颗粒预览使用当前编码线滤镜，接受已探测的视频。两类强度分别保存。预览只比较颗粒；HDR 显示转换不代表正式输出转 SDR，正式 HDR 策略保持原行为。
+- Add 1–100% relative strength for AV1 Film Preset, Photon ISO, and Grain Table, defaulting to 100%. Regular encoding and addition/replacement without re-encoding share grain parameter scaling and retain the model seed. 100% uses the original workflow; other output names include `_GSxx`.
+- Add shared relative pixel-grain strength for HEVC/x264 Grain Plate, Digital Grain and FGSIM, and AV1 Digital Grain and FGSIM. Retain original style levels. Below 100%, composite using the difference between ungrained and grained frames in the same processing chain; 100% preserves the original filter graph.
+- Four-up preview simultaneously displays 25%, 50%, 75%, and 100% using the same clip, frame, and grain sample. Supports precise HH:MM:SS, click/drag timeline sampling, original image toggling, viewing sampled frames, and clicking a level to apply it. Centered 1:1 is enabled by default.
+- AV1 metadata preview requires AV1 input; pixel-grain preview uses filters of the current encoding path and accepts probed video. Store the two strength settings separately. Preview compares grain only; HDR display conversion does not mean production output converts to SDR, and production HDR policy remains unchanged.
 
-### 可视化裁剪与界面调整
+### Visual cropping and UI adjustments
 
-- Cinematic Style 高级入口打开独立裁剪窗口，支持时间轴选帧、精确时间、遮罩、有效/输出尺寸、数值输入和四边拖动。上下与左右分别对称调整，可组合使用；应用保存，取消不保存。
-- 左右非零时，上下 0 表示不裁上下；左右为 0 且上下为 0 时沿用自动约 2.39:1。自动按钮清除手动裁剪值。裁剪改变输出尺寸；加黑边保持原尺寸并遮黑区域外画面。
-- 三条编码线同步传递左右裁剪、输出宽度及字幕准备尺寸。不重编码模式不执行像素裁剪。
-- 调色开启时按钮使用橙底白字和“调色已启用”提示；关闭恢复普通样式。调色大界面继续由按钮右键选择。
-- 高级设置移除“其它”页，仅保留编码、插帧、HDR；原裁剪入口由专用窗口替代。
+- The Cinematic Style advanced entry opens a dedicated crop window with timeline frame selection, precise time, mask, effective/output dimensions, numeric input, and dragging of all four edges. Vertical and horizontal adjustments are symmetrical independently and may be combined. Apply saves; Cancel does not.
+- With nonzero left/right, zero top/bottom means no vertical cropping; when both horizontal and vertical values are zero, retain automatic approximately 2.39:1. Auto clears manual crop values. Cropping changes output dimensions; letterboxing keeps original dimensions and blacks out the image outside the effective area.
+- All three encoding paths propagate horizontal crop, output width, and subtitle preparation dimensions together. No-re-encode mode does not perform pixel cropping.
+- With color correction enabled, the button uses orange background, white text, and a Color Correction Enabled tooltip; disabling restores the normal style. Continue to select the large color-correction interface by right-clicking the button.
+- Remove the Other page from Advanced Settings, retaining Encoding, Interpolation, and HDR. The dedicated window replaces the old cropping entry.
 
-### 验证与发布
+### Validation and release
 
-- Windows AV1 强度检查 70 项、像素颗粒检查 252 项、原裁剪 UI 检查 99 项及扩展裁剪检查 585 项通过；用户已确认相应人工验收。以上是分阶段检查，不是单次全量回归。
-- 像素颗粒测试报告中的部分预期 HDR 组合实际标记为 SDR，因此该批结果不作为完整 HDR 保留路径的自动覆盖证据；本版未据此修改 HDR 策略。
-- 三线生成的横纵裁剪/黑边滤镜已完成 6 项实际 FFmpeg 执行与尺寸检查；C# 5 构建和 Microsoft .NET Framework API 成品审计通过。实际验收范围以测试组合和人工确认内容为准。
-- 正式 Stable 由 Windows runner 调用统一发布核心构建，并执行 Framework API 成品审计。发布准备包不包含 EXE；维护者仍需执行 Dry Run 和正式发布。
+- Windows AV1 strength checks (70), pixel-grain checks (252), original crop UI checks (99), and extended crop checks (585) passed; the user confirmed the corresponding manual validation. These are staged checks, not one full regression run.
+- Some intended HDR combinations in the pixel-grain test report were actually tagged SDR, so this batch is not automated coverage evidence for the complete HDR preservation path. This release did not modify HDR policy on that basis.
+- Six actual FFmpeg executions and dimension checks for vertical/horizontal crop and letterbox filters from all three paths completed; C# 5 build and Microsoft .NET Framework API binary audit passed. Validation covers tested combinations and manually confirmed results.
+- Official Stable is built by the Windows runner through the unified release core and undergoes Framework API binary auditing. The release preparation package contains no EXE; the maintainer still performs Dry Run and official publication.
 
-## v4.8.22 — 三线预览编码与高级设置快捷入口
+## v4.8.22 — Preview encoding and Advanced Settings shortcuts across three paths
 
-### 三线预览编码
+### Preview encoding across three paths
 
-- 主界面进度条前新增“预览编码”开关；起始时间可以自由输入，格式为 `HH:MM:SS`（例如 `01:33:20`），默认 `00:00:00`。持续时间以秒为单位，默认 `30` 秒。
-- AV1、HEVC、x264 共用关键帧无损裁剪，再按当前编码设置处理。实际起点和时长允许偏差，不使用精确帧裁剪补偿。
-- 临时片段重新探测，后续处理按实际片段时间轴执行；输出名包含 `_PREVIEW_HHMMSS_Ns`，与整片输出区分。不勾选时仍按原路径处理全片。
-- 共用任务流程处理裁剪、后续编码、取消和临时文件清理；检查非法时间与超出源时长的起点。
-- 外挂字幕按实际复制首包校准偏移；内嵌字幕随流裁剪。保留现有编码参数与处理策略。
+- Add a Preview Encoding toggle before the main progress bar. Start time can be entered freely in `HH:MM:SS` format (e.g. `01:33:20`), default `00:00:00`. Duration is in seconds, default `30`.
+- AV1, HEVC, and x264 share lossless keyframe-aligned cutting followed by processing with current encoding settings. Actual start and duration may differ; no precise-frame trimming compensation is used.
+- Probe the temporary clip again and process according to its actual timeline. Output names contain `_PREVIEW_HHMMSS_Ns` to distinguish them from full-length output. When unchecked, process the entire source through the original path.
+- Shared task workflow handles cutting, subsequent encoding, cancellation, and temporary file cleanup; check illegal times and start positions beyond source duration.
+- Adjust external subtitle offsets against the actual first copied packet; embedded subtitles are cut with the streams. Retain existing encoding parameters and processing policies.
 
-### 高级设置快捷入口
+### Advanced Settings shortcuts
 
-- HDR 处理信息、HEVC/x264 速度与质量、插帧、Cinematic Style 旁新增小型快捷箭头，分别直达高级设置中的 HDR、编码、插帧、其它页面。
-- 修正 HDR 箭头裁切、插帧箭头不显示的问题；插帧方式框保持原宽，仅缩短帧率框为快捷入口留出空间。
-- “色彩纠正”按钮右键增加“大界面”，与“高级－其它”的现有选项双向同步。
+- Add small shortcut arrows beside HDR processing information, HEVC/x264 speed and quality, interpolation, and Cinematic Style, linking directly to the HDR, Encoding, Interpolation, and Other pages respectively.
+- Fix clipped HDR arrow and invisible interpolation arrow; retain original interpolation method box width, shortening only the frame-rate box to make space.
+- Add Large Interface to the Color Correction button right-click menu, synchronized bidirectionally with the existing Advanced–Other option.
 
-### 验证与发布
+### Validation and release
 
-- Windows 共用预览自动检查 **48 项全部通过**：时间输入、外挂 ASS 偏移、五种模式的共用裁剪计划、关键帧起点、裁剪后继续处理、越界校验，以及失败/取消清理。模式标签覆盖 x264、HEVC、AV1、AV1BAKE、AV1COPY；自动检查验证共用入口和解码，不等同于五种编码器的全量真实编码回归。
-- 用户已确认本轮人工测试通过。本环境另完成 MP4/MKV/TS（含 B 帧）的 stream-copy 裁剪、首包关键帧、解码与视频包内容一致性检查。验收仅适用于实际测试范围。
-- 正式 Stable 继续由 Windows runner 调用统一发布核心构建，并执行 Framework API 成品审计。发布准备包不含旧 EXE；仍需维护者 Dry Run 和正式发布。
+- **All 48** Windows shared preview automated checks passed: time entry, external ASS offset, shared cutting plans for five modes, keyframe start, continued processing after cutting, out-of-range validation, and failure/cancellation cleanup. Mode labels cover x264, HEVC, AV1, AV1BAKE, and AV1COPY; automated checks validate shared entry points and decoding, not a full regression of actual encoding by all five encoders.
+- The user confirmed manual tests for this round. This environment also checked MP4/MKV/TS (including B-frames) stream-copy cutting, keyframe first packet, decoding, and video packet content consistency. Validation only applies to the actual test scope.
+- Official Stable continues to be built by the Windows runner through the unified release core and undergoes Framework API binary auditing. The release preparation package contains no old EXE; the maintainer still performs Dry Run and official publication.
 
-## v4.8.21 — AV1 像素颗粒烘焙与上传兼容副本
+## v4.8.21 — AV1 pixel-grain baking and upload-compatible copies
 
-本版新增将已有 AV1 Film Grain metadata 合成为像素颗粒的 SDR 烘焙入口，支持 H.264 与 HEVC 输出，并为 AV1 主流程的 H.264 上传副本增加可选 NVENC。已有三线编码、AV1 不重编码 Fast/compatibility、预览、插帧及 HDR 处理策略保留。正式 Stable 使用 Windows runner 构建。
+This version adds an SDR baking entry point which synthesizes existing AV1 Film Grain metadata into pixel grain, supporting H.264 and HEVC output, and an optional NVENC encoder for the AV1 main workflow's H.264 upload copy. Existing three-path encoding, AV1 no-re-encode Fast/compatibility, preview, interpolation, and HDR policies are retained. Official Stable is built by the Windows runner.
 
-### AV1 直接颗粒烘焙
+### Direct AV1 grain baking
 
-- 输入列表旁新增“AV1 烘焙...”入口，批量重新编码已有 AV1；软件 libdav1d 明确开启颗粒合成，只使用源内已有颗粒，不新增噪声，不重复运行主界面插帧、LUT、调色、字幕或电影画幅。
-- 可选 x264 单次 VBR、H.264 NVENC P7/VBR、HEVC NVENC Main10 P7/VBR；自动码率沿用所选编码线推荐，支持手动码率，输出目录沿用全局设置。
-- H.264 使用 High 8-bit 4:2:0；HEVC 使用 Main10/P010、MP4 hvc1，10-bit 输入保留位深，8-bit 输入转换为 10-bit。音频存在时编码为 AAC 256 kbps、双声道、48 kHz。
-- HEVC 通过实际编码预检选择 bf=4 或 bf=0 并记录；不支持的参数组合不会被强制用于 T600。HEVC Main10 需要对应解码支持，广泛播放及上传兼容仍优先 H.264。
-- 保留源时间轴和明确的 SDR 色彩标签，缺失标签不擅自补齐。唯一临时输出验证后原子提交，不覆盖已有文件；复用原日志、进度、队列及取消机制。
-- 当前范围为偶数尺寸、逐行、4:2:0 8/10-bit 普通 SDR AV1。HDR/BT.2020 烘焙延后；NVDEC 尚未接入，默认仍是软件解码，不为提速关闭颗粒。
+- Add an AV1 Bake... entry beside the input list, batch re-encoding existing AV1. Software libdav1d explicitly enables grain synthesis, using only grain already in the source without introducing new noise or repeating main UI interpolation, LUT, color correction, subtitles, or cinematic framing.
+- Choose x264 single-pass VBR, H.264 NVENC P7/VBR, or HEVC NVENC Main10 P7/VBR; automatic bitrate follows the selected path recommendation, manual bitrate is supported, and output directory follows global settings.
+- H.264 uses High 8-bit 4:2:0; HEVC uses Main10/P010 and MP4 hvc1, preserving 10-bit input and converting 8-bit input to 10-bit. If audio exists, encode it as AAC 256 kbps, stereo, 48 kHz.
+- HEVC selects bf=4 or bf=0 through actual encode preflight and logs it. Unsupported parameter combinations are not forced on T600. HEVC Main10 requires suitable decoding support; H.264 remains the preferred choice for broad playback and upload compatibility.
+- Preserve source timeline and explicit SDR color tags without filling in missing tags arbitrarily. Atomically commit a unique temporary output after verification without overwriting existing files. Reuse existing logging, progress, queue, and cancellation mechanism.
+- Current scope is ordinary progressive SDR AV1 at even dimensions and 4:2:0 8/10-bit. HDR/BT.2020 baking is deferred; NVDEC is not integrated, so software decoding remains the default and grain is not disabled for acceleration.
 
-### H.264 上传副本
+### H.264 upload copies
 
-- AV1 上传版复选框右键可选择 x264（默认）或 H.264 NVENC。NVENC 固定单次处理，原 x264 2/3-Pass 设置及 HEVC 主线的上传流程保留。
-- 修正烘焙窗口取消按钮中文标题；编码预检使用 1080p 测试画面，避免小尺寸导致误判。
+- Right-click the AV1 upload-copy checkbox to choose x264 (default) or H.264 NVENC. NVENC uses single-pass processing; original x264 2/3-pass settings and HEVC main-path upload workflow are retained.
+- Fix the Chinese Cancel button label in the baking window; encoding preflight uses a 1080p test image to avoid false results from small sizes.
 
-### 验证与文档
+### Validation and documentation
 
-- 中文一键测试调用实际 FGS 准备、执行和提交核心；覆盖三种烘焙输出、颗粒合成独立参考、格式/位深/帧数/逐帧时间轴/音画起点/色彩标签、取消清理、已有输出及碰撞保护，并回归原 x264 多遍和上传设置。
-- RTX 4080 上 1080p（1200 帧）及 4K（235 帧）技术检查通过；libdav1d 与 libaom 编码前原生位深逐帧像素及时间轴一致。三种输出的逐帧相对时间轴偏差及音画起点变化均为 0；源未标记的色彩传递函数和原色保留为未验证。
-- 用户确认 H.264/HEVC 颗粒画质、首尾播放同步及 GUI 自动码率、队列取消通过。编码前颗粒合成与编码后视觉保留分别验收，有损输出不要求与源像素完全相同。
-- README 将烘焙入口、兼容范围、位深及上传编码器说明归入相应功能章节；CHANGELOG 独立记录版本历史。测试覆盖实际样本与组合，不代表任意素材、平台或硬件已验证；本轮未重跑原三线完整矩阵，未完成 T600 HEVC 实机验收。
+- The Chinese one-click test calls actual FGS preparation, execution, and commit cores. It covers all three baking outputs, independent grain synthesis reference, format/bit depth/frame count/per-frame timeline/A/V start/color tags, cancellation cleanup, existing output, and collision protection, and regresses original x264 multipass and upload settings.
+- Technical checks passed on RTX 4080 for 1080p (1,200 frames) and 4K (235 frames); per-frame native-bit-depth pixels and timelines before encoding agree between libdav1d and libaom. Relative per-frame timeline deviations and A/V start changes were zero for all three outputs; untagged source transfer characteristics and primaries remain unverified.
+- The user confirmed H.264/HEVC grain image quality, beginning/end playback sync, GUI automatic bitrate, and queue cancellation. Grain synthesis before encoding and visual grain retention after encoding are validated separately; lossy output need not match source pixels exactly.
+- README places baking entry, compatible scope, bit depth and upload-encoder explanations in the corresponding feature sections; CHANGELOG independently records release history. Tests cover actual samples and combinations, not arbitrary media, platforms, or hardware; the original full three-path matrix was not rerun, and T600 HEVC hardware validation was not completed.
 
-## v4.8.20 — AV1 颗粒提速、真实预览与文档整理
+## v4.8.20 — Faster AV1 grain, accurate preview, and documentation cleanup
 
-本版完善 AV1 不重编码添加/替换颗粒的处理效率与真实对照预览，修复相关 GUI 信息读取和布局问题；既有三线编码、插帧和 HDR 处理核心保持。正式 Stable 使用 Windows runner 构建。
+This version improves the efficiency and accurate comparison preview of adding/replacing AV1 grain without re-encoding, and fixes related GUI information reading and layout issues; existing three-path encoding, interpolation, and HDR cores are retained. Official Stable is built by the Windows runner.
 
-### AV1 不重编码处理
+### AV1 processing without re-encoding
 
-- 静态外部颗粒表、内置预设在符合条件的零起点、均匀时间轴 MP4 上直接处理，省去整片 IVF 提取；保留原颗粒参数、源流映射、音频策略、章节/元数据与命名。
-- ISO 首次提取开头四包核对原 IVF 的尺寸、传递函数和色彩范围，一致才直接处理；失败、超时、缺少 FFprobe 或不一致时恢复原流程。成功结果使用最多 64 项的会话内缓存，源文件/工具身份或探测色彩变化后重新核对，重启清空。
-- MKV、VFR、复杂编辑列表、非零/未知起点及动态外部颗粒表保留兼容流程，并显示具体原因。影视动态表减弱强度后仍是动态表，不强行启用 Fast。
-- 内置预设、ISO 和静态表默认检查输出开头 sequence header，动态外部表保留完整检查；完整检查可通过预览按钮右键启用并保存。任务日志新增阶段耗时。
+- Static external grain tables and built-in presets are processed directly on qualifying zero-start, uniform-timeline MP4 sources, eliminating full-file IVF extraction. Retain original grain parameters, source stream mappings, audio policy, chapters/metadata, and naming.
+- On first ISO extraction, check the opening four packets against original IVF dimensions, transfer, and color range; process directly only when they match. Restore the original workflow upon failure, timeout, missing FFprobe, or mismatch. Successful results use a session cache of up to 64 entries; recheck on source/tool identity or probed color changes; clear on restart.
+- MKV, VFR, complex edit lists, nonzero/unknown start, and dynamic external grain tables retain the compatibility workflow and show the specific reason. Film dynamic tables remain dynamic after strength reduction; do not force Fast.
+- Built-in presets, ISO, and static tables check the opening output sequence header by default; dynamic external tables retain full checking. Full checking can be enabled and saved via right-click on Preview. Task log now includes stage timing.
 
-### 真实颗粒预览与界面
+### Accurate grain preview and UI
 
-- 新增同帧无颗粒/实际颗粒对照，支持最多八张采样图、滑块、播放、1:1 中心裁切及 HDR 显示转换。复用 FFmpeg/libdav1d，不新增插帧环境依赖。
-- 补齐 GUI FFprobe 请求中的 start_time；按实际视频路径读取预览信息。窗口打开后自动生成，生成时防重复点击，加载失败显示原因。
-- 使用新版 FFmpeg 的 fps_mode 参数；扩大预览截取范围，默认跳过开头近黑帧，左右同帧取样并显示跳过数量，可关闭后重生成。全黑内容保留并提示。
-- 预览按钮文案统一为“预览(右键切换模式)”，修正行高和边距。日志 fps/speed/ETA 自动单行显示，修复四个按钮被嵌套表格边距压扁的问题。
+- Add same-frame no-grain/actual-grain comparison with up to eight sampled images, a slider, playback, 1:1 center crop, and HDR display conversion. Reuse FFmpeg/libdav1d without new interpolation environment dependencies.
+- Add missing start_time to GUI FFprobe requests; read preview information from the actual video path. Generate automatically on opening the window, prevent repeated clicks during generation, and display the reason upon loading failure.
+- Use the newer FFmpeg fps_mode parameter; expand preview extraction range, skip near-black opening frames by default, sample identical frames on both sides, and show skipped count. Can disable and regenerate. Preserve fully black content with a notification.
+- Unify Preview button label to Preview (Right-click to switch mode), fix row height and margins. Log fps/speed/ETA automatically displays on one line; fix four buttons compressed by nested table margins.
 
-### 文档与验证
+### Documentation and validation
 
-- README 按功能重整：OpenSVPFlow 高级参数、dedup/Still/Peel 和 FRUC 能力诊断合并到插帧章节；颗粒开关、日志、命名、时间轴和构建说明各归其位。移除临时补丁标签流水，CHANGELOG 独立保留发布历史。
-- 80 组预设/ISO 参数对照一致；实际 SDR/PQ/HLG/全范围、已有颗粒、MP4/MKV 输出、色彩不一致回退及失败清理对照通过。Windows 用户日志 SDR 242 项、HDR 241 项通过；用户确认新裁剪样本的三种模式进入 Fast、预览黑屏已解决、日志按钮正常。
-- 构建与 Framework API 审计通过。测试结果只覆盖实际样本和组合，不扩展为所有功能叠加或任意素材的画质/音画同步保证；本轮未重跑三线完整矩阵。
-- 新增随包颗粒表 `Netflix_FGS_Dune2_Strength75.txt`：亮度与彩色强度曲线缩放为原参数的 75%，保留纹理与动态分段；原强度表同时保留。独立 Video_StreamCut 裁剪/修复脚本不纳入 FGS 发布。
-- 修正版本同步仅更新 README 的版本标记，保留简介和章节内容，避免发布时覆盖重新整理的正文。
+- Reorganize README by feature: consolidate OpenSVPFlow advanced parameters, dedup/Still/Peel, and FRUC capability diagnostics into Interpolation; place grain toggle, logs, naming, timeline, and build instructions in their proper sections. Remove temporary patch label history; CHANGELOG separately retains release history.
+- 80 sets of preset/ISO parameters agree; comparisons of actual SDR/PQ/HLG/full-range, existing grain, MP4/MKV output, color mismatch fallback, and failure cleanup passed. Windows user logs show 242 SDR and 241 HDR items passed; the user confirmed all three modes of the new cut samples entered Fast, preview black screen was resolved, and log buttons work.
+- Build and Framework API audit passed. Results cover actual samples/combinations and do not imply image quality/A/V sync guarantees for all features combined or arbitrary media; original full three-path matrix was not rerun.
+- Add bundled grain table `Netflix_FGS_Dune2_Strength75.txt`, scaling luma and chroma intensity curves to 75% of original parameters while retaining texture and dynamic segmentation; original strength table is also retained. Independent Video_StreamCut cutting/repair script is not part of the FGS release.
+- Fix version synchronization to update only the README version marker and preserve introduction and sections, preventing releases from overwriting reorganized content.
 
-## v4.8.19 — 启动日志与界面完善
+## v4.8.19 — Startup logs and UI improvements
 
-本版精简启动日志、限制重复 GUI 启动并调整主界面与 LUT 图库布局。编译及 Framework API 审计通过。
+This version streamlines startup logs, limits duplicate GUI launches, and adjusts main UI and LUT Gallery layout. Build and Framework API audit passed.
 
-- FRUC 启动检测详情只写入完整 Session 日志，不再显示在主界面日志区；版本、完整日志路径及简短硬件摘要保留。插帧下拉框及状态栏 tooltip、检测逻辑和实际任务错误显示保持。
+- FRUC startup detection details are written only to the full Session log, no longer the main UI log area; version, complete log path, and concise hardware summary remain. Interpolation dropdown and status bar tooltips, detection logic, and actual task error display are unchanged.
 
-- GUI 使用同一会话命名互斥量限制重复启动，根 EXE 与 dotnet/build 共用门禁；重复启动提示切换到现有窗口，内部硬件探针及 CheckOnly 不受影响。
-- 主界面核心说明移除 Preview 字样。LUT 图库顶部随控件内容自动高度，缩窄默认窗口及底部留白，在默认尺寸完整显示三行缩略图；窄窗口工具栏可换行。
+- GUI uses a session-named mutex to limit duplicate launches; root EXE and dotnet/build share the gate. Duplicate launch prompts switching to the existing window; internal hardware probes and CheckOnly are unaffected.
+- Remove Preview wording from main UI core description. LUT Gallery top section automatically sizes to controls, reduce default window width and bottom whitespace to show three full rows of thumbnails at default size; narrow windows may wrap the toolbar.
 
-## v4.8.18 — OpenSVPFlow 重复帧与静止遮罩选项
+## v4.8.18 — OpenSVPFlow duplicate-frame and static-mask options
 
-新增 OpenSVPFlow dedup、Still、Peel，完善同页插帧设置。2026-10-13 用户确认本轮自动化与人工功能验证完成，并确认 K6W2PJ 界面调整通过。正式 Stable 继续由 Windows runner 打包。
+Add OpenSVPFlow dedup, Still, and Peel, and improve interpolation settings on the same page. On 2026-10-13, the user confirmed completion of this round's automated and manual feature validation and confirmed the K6W2PJ UI adjustment passed. Official Stable continues to be packaged by the Windows runner.
 
-- 三线共用插帧入口新增 SVP_DEDUP、SVP_STILL、SVP_PEEL 及阈值，默认全部关闭；关闭时保持原有插件参数，设置保存、重启恢复及恢复默认贯通。
-- dedup 阈值默认 0，建议从 0.5 开始；针对孤立重复帧调整插值，不删除输出帧，不作为 VFR 或剪切片段音画同步修复。
-- Still 用于保护静止文字/Logo，默认 limit=4.5、edge=5、tolerance=30；Peel 用于 HUD 剥离再合成，默认 limit=6。两项只用于当前 GPU 路径，画面效果取决于素材。
-- 配套插件为 nightly-20261011-deadbadae0d9。开启任一新选项时校验两枚 DLL 哈希，不支持的插件明确停止；关闭新选项时保留原有兼容行为。
-- 高级插帧页采用左右两列：左侧下拉框收窄，Analyse 展开列表保留完整宽度；右侧放置新选项及阈值，移除独立新选项页。当前页恢复默认同时恢复两列，确定后保存。
-- 保留 HDR 直通及隔行输入的 OpenSVPFlow 旁路；FRUC 不传入新选项。未改动共同起点、音频映射、字幕、上传副本或现有插帧时间轴处理。
-- 修正本地探针的 CPU 专用参数、23 帧输出断言及重复帧邻域检测，关闭脚本文件句柄。用户实测 CPU 输出证明 dedup 有效；全套自动化与人工验收由用户确认通过。探针差异只证明参数影响输出，不单独证明画质改善。
-- 454 项模拟断言及 2801 组默认参数对照通过；累计 UI 构建的 Framework API 审计零失败。测试素材、Tests_Shared 和临时交付标识不进入正式 Stable。
+- Add SVP_DEDUP, SVP_STILL, SVP_PEEL, and thresholds to the shared interpolation entry across three paths; all off by default. Disabled options retain original plugin parameters. Settings persistence, restore on restart, and restore defaults are integrated.
+- Default dedup threshold 0, recommended starting at 0.5; adjusts interpolation for isolated duplicate frames without deleting output frames and is not used as a VFR or cut-clip A/V sync fix.
+- Still protects static text/logos, default limit=4.5, edge=5, tolerance=30; Peel strips/recomposites HUD, default limit=6. Both apply only to the current GPU path; visual effects depend on the source.
+- Companion plugin is nightly-20261011-deadbadae0d9. Verify hashes of both DLLs when any new option is enabled and explicitly stop for unsupported plugins; disabling new options retains original compatibility behavior.
+- The advanced interpolation page uses two columns: narrow the dropdowns on the left while retaining full Analyse dropdown width; place new options and thresholds on the right and remove the separate new-options page. Restore defaults on the current page resets both columns, saving on OK.
+- Retain OpenSVPFlow bypass for HDR passthrough and interlaced input; FRUC does not receive new options. Shared start, audio mapping, subtitles, upload copies, and existing interpolation timeline processing are unchanged.
+- Fix CPU-specific parameters, 23-frame output assertion, and duplicate-frame neighborhood detection in the local probe; close script file handles. User-tested CPU output demonstrates dedup works; the user confirmed the entire automated and manual validation passed. Probe differences only establish parameter effects on output, not image-quality improvements by themselves.
+- 454 simulated assertions and 2,801 default parameter comparisons passed; accumulated UI builds had zero Framework API audit failures. Test samples, Tests_Shared, and temporary delivery tags do not enter official Stable.
 
-## v4.8.17 — 颗粒总开关与无颗粒时间轴修复
+## v4.8.17 — Global grain toggle and grainless timeline fixes
 
-本版增加默认开启的“启用颗粒”总开关，允许只执行插帧、调色、LUT、字幕及其它处理。应用继续使用当前.NET实现；本轮既定测试及累计补测已由用户确认通过，正式Stable由Windows发布流程构建。
+This version adds the enabled-by-default Enable Grain global toggle, allowing interpolation, color correction, LUT, subtitles, and other processing without grain. The app continues to use the current .NET implementation. The user confirmed the scheduled tests and cumulative supplementary tests passed; official Stable is built through the Windows release workflow.
 
-- 开关保存到`[General] GRAIN_ENABLED`，旧INI缺项时开启；关闭后颗粒控件灰显但保留参数，重新开启及重启恢复状态。GUI、快照、原生任务和自动测试共用判断。
-- 关闭时三线真正跳过Digital Grain、Grain Plate、FGSIM及普通AV1的grav1synth metadata添加/替换；不以强度0代替，不要求未执行的颗粒依赖，不生成仅供颗粒的资源。其它实际功能及依赖正常执行/检查。
-- 关闭时取消实际libx264主输出/上传副本自动`tune grain`；NVENC不套用x264参数。保留preset、码率和其它质量设置；无颗粒输出去掉本次颗粒命名标记，日志/状态明确显示“颗粒：关闭”。
-- HDR自动判断只依据实际启用的处理，保存的FGSIM选择不再使无颗粒任务转SDR；调色/LUT及明确HDR策略限制保持，不静默跳过处理。
-- AV1不重编码专用模式固定颗粒开启并给出tooltip，进出时恢复普通模式开关偏好；颗粒检测/查看保持独立。关闭不是降噪，不清除源像素颗粒，也不承诺普通AV1重编码原样保留输入metadata，不新增清除步骤。
-- 修复普通无颗粒x264/HEVC及AV1封装中剪切TS相对音画起点的恢复，上传副本保留主输出时间轴；无颗粒HEVC＋SVP的TS/MTS/M2TS管道接入现有共享时间轴处理，保留前导音频。没有修改FRUC/SVP算法或扩大到启用颗粒的任意时间轴组合。
-- 本地测试支持规范样本、ClipOnly、编码线/插帧筛选及实际帧率记录；修复参数默认路径初始化、并发日志写入和PowerShell错误截断，保留完整异常/退出码。技术起点容差仍70ms，画质/HDR/同步仍需人工观察。Tests_Shared只在完整测试包保留，不进入GitHub或正式Stable ZIP。
-- 最终341项模拟断言、11种默认开启计划与初始Stable对比、明确Microsoft Framework参考程序集构建及成品API审计通过；软件执行与内容时间匹配记录单独保留。2026-10-12用户确认G7N2VX及累计补测全数通过，包括普通剪切TS、FRUC以及V3K8MS的HEVC/AV1＋SVP；不扩大到未测硬件、HDR、NVENC/Vulkan或任意组合。
-- 整理当前.NET使用说明，移除当前README中旧CLI/BAT操作指引；Legacy归档未修改。保留发布工具的UTF-8 Git路径读取、特殊路径、benchmark历史跟踪/Stable排除、同版号失败重试及BuildTools暂存规则。本批不混入性能优化、LUT分辨率、框架升级或额外UI改动。
+- Persist to `[General] GRAIN_ENABLED`; enable if the key is absent in an older INI. Disabling grays out grain controls while retaining parameters; re-enabling and restarting restores state. GUI, snapshots, native tasks, and automated tests share the decision.
+- When disabled, all three paths truly skip Digital Grain, Grain Plate, FGSIM, and regular AV1 grav1synth metadata addition/replacement; do not substitute strength 0, require dependencies of unexecuted grain steps, or generate grain-only resources. Other actual features and dependencies execute/are checked normally.
+- Disabling removes automatic `tune grain` from actual libx264 main output/upload copy; NVENC does not inherit x264 parameters. Retain preset, bitrate, and other quality settings; grainless output drops the grain naming marker for this run; log/status explicitly display Grain: Off.
+- Automatic HDR decisions are based only on actually enabled processing, so a saved FGSIM selection no longer converts grainless tasks to SDR; color correction/LUT and explicit HDR policy limits remain. No silent processing bypass.
+- Dedicated AV1 no-re-encode mode forces grain on with a tooltip, restoring ordinary-mode toggle preference on entering/leaving; grain detection/viewing remain independent. Disabling grain is not denoising, does not remove source pixel grain, does not promise original input metadata is retained through normal AV1 re-encoding, and adds no removal step.
+- Fix restoration of relative A/V start of cut TS in normal no-grain x264/HEVC and AV1 muxing; upload copies retain the main output timeline. Grainless HEVC+SVP TS/MTS/M2TS pipeline now uses existing shared timeline processing, retaining leading audio. No changes to FRUC/SVP algorithms or expansion to arbitrary grain-enabled timeline combinations.
+- Local tests support standardized samples, ClipOnly, encoder path/interpolation filtering, and actual frame-rate logging. Fix default path initialization, concurrent log writes, and PowerShell error truncation; retain complete exceptions/exit codes. Technical start tolerance remains 70 ms; quality/HDR/sync still require manual observation. Tests_Shared is included only in complete test packages, not GitHub or official Stable ZIP.
+- Final 341 simulated assertions, 11 default-enabled plans compared against initial Stable, explicit Microsoft Framework reference assembly build, and binary API audit passed. Software execution and content time-matching records are separate. On 2026-10-12 the user confirmed G7N2VX and all cumulative supplementary tests passed, including ordinary cut TS, FRUC, and V3K8MS HEVC/AV1+SVP; not extended to untested hardware, HDR, NVENC/Vulkan, or arbitrary combinations.
+- Reorganize current .NET instructions and remove old CLI/BAT instructions from current README; Legacy archive remains unchanged. Preserve release tool UTF-8 Git path reading, special paths, benchmark history tracking/Stable exclusion, same-version failure retries, and BuildTools staging rules. This batch does not mix in performance optimization, LUT resolution, framework upgrades, or extra UI changes.
 
-## v4.8.16 — 插帧参数、能力诊断与构建校验
+## v4.8.16 — Interpolation parameters, capability diagnostics, and build verification
 
-本版完善 OpenSVPFlow 高级参数、FRUC Vulkan 能力诊断、高级设置布局及 Framework 成品兼容性校验。应用运行时继续使用既有 .NET 实现。
+This version improves OpenSVPFlow advanced parameters, FRUC Vulkan capability diagnostics, advanced settings layout, and Framework binary compatibility checks. The app runtime continues to use the existing .NET implementation.
 
-- OpenSVPFlow 新增 Speed（FGS/medium/fast/faster/fastest）、Tuning（FGS/weak/film/smooth/animation）及 Block Size（auto/8/16/32），共享配置与三线执行入口统一接入；默认 FGS/FGS/auto 保留既有插件参数。film/smooth 当前同义，不宣称具有不同算法效果；BASE 与非默认新预设的组合明确处理，不增加脚本回退。
-- 高级设置所有页面的“恢复默认”统一位于确定按钮左侧、等高，并保留只恢复当前页、确定后保存的行为；插帧说明改为控件/标签 tooltip；OpenSVPFlow 插件更新按钮位于底部左侧，仅在插帧页显示。
-- FRUC 共享预检核对实际 FFmpeg 的 fps/perf/grid 及性能常量，区分输入错误、依赖缺失、构建/网格组合不支持、设备限制和运行异常，保留实际原因，失败不缓存。固定设备0与128×128 NV12小样本策略保持，成功不代表所有输入/编码组合可用。
-- FRUC 任务日志记录构建版本、请求参数及实际设备/网格证据；未报告的信息不猜测。插帧选择与底部硬件状态共用简短 tooltip，完整 verbose 诊断保留在日志中。默认仍 medium/auto；auto 为设备支持的最细网格，不能理解为速度优先。
-- 修复发布源码暂存的目录白名单遗漏：BuildTools同时纳入目录识别与源码清单，离线Framework门禁源码/DLL/许可不再被筛选器漏掉；其他本地环境/测试/成品排除规则保持，支持4.8.16已同步未提交状态重试。
-- 新增离线 Framework API 成品审计，接入非Windows预构建、Windows本机构建与正式包校验；必须使用明确的 Microsoft Framework API 基准，不能回落至 Mono 默认引用。根/兼容 EXE 要求一致，审计失败停止交付或发布。
-- 本轮 Windows 成品与测试程序 API 审计零失败；55项FRUC及429项既有软件断言、三线配对模拟计划、100组SVP参数组合检查通过。软件/模拟结果不代替硬件编码结果。
-- 用户确认 OpenSVPFlow 本轮A–E及高级设置布局验收通过；确认 FRUC tooltip 精简效果通过。RTX4080 + 2026-09-24-git-5253641e62 FFmpeg 的1080p、4K、实际剪切TS、目标60fps共18个FRUC观察案例完成，帧数/帧率/音频/起始时间自动检查通过，人工观察未发现异常，TS音画同步正常。测试覆盖共享FRUC滤镜+x264/AAC观察路径，不扩展为所有NVENC/HDR/颗粒/LUT/字幕组合通过。
-- 当前实机 auto 选择grid=1，grid=1/2/4可用，grid=8被设备明确拒绝并排除，没有静默改用其他参数。网格变粗的速度结果属于参数取舍，不表示算法或端到端编码实现已优化；未修改默认值。
-- 本地测试支持规范命名样本、预热与三次null基准、单独生成带音频观察视频、分开记录预览编码耗时，并采集直接FFmpeg的CPU/工作集。没有采集GPU/OFA/显存；此前SVP启动器CPU/内存列不用于资源结论。Tests_Shared只随完整测试交付保留，继续排除GitHub与正式Stable ZIP。
-- 本轮未改变编码过滤顺序、既有位深/HDR策略、帧率解析、输出命名、音画时间轴、取消、队列或临时文件清理。Legacy归档、算法依赖和纹理未顺带修改；发布工具继续保留UTF-8 Git清单读取、特殊路径、benchmark历史跟踪及同版号失败重试规则。正式发布仍由维护者执行，Dry Run不等于发布。
+- Add OpenSVPFlow Speed (FGS/medium/fast/faster/fastest), Tuning (FGS/weak/film/smooth/animation), and Block Size (auto/8/16/32), uniformly integrated into shared configuration and all three execution paths. Default FGS/FGS/auto retain existing plugin parameters. film/smooth are currently synonyms and no different algorithm effect is claimed; explicitly handle combinations of BASE and non-default new presets, without adding script fallback.
+- Place Restore Defaults uniformly to the left of OK at equal height on all Advanced Settings pages, retaining current-page-only restoration and saving on confirmation; move interpolation explanations into control/label tooltips; OpenSVPFlow plugin update button is bottom left and visible only on the Interpolation page.
+- Shared FRUC preflight checks actual FFmpeg fps/perf/grid and performance constants, distinguishing input errors, missing dependencies, unsupported build/grid combinations, device restrictions, and runtime exceptions; preserve real reasons and do not cache failures. Retain fixed device 0 and small 128×128 NV12 sample strategy; success does not establish availability of all input/encoding combinations.
+- FRUC task logs record build version, requested parameters, and actual device/grid evidence; do not guess unreported information. Interpolation selection and bottom hardware status share concise tooltip; full verbose diagnostics stay in logs. Defaults remain medium/auto; auto is the finest grid supported by the device and does not mean speed-first.
+- Fix omission from the release source staging directory allowlist: include BuildTools in both directory recognition and source manifest, preventing filter omission of offline Framework gate source/DLL/license. Other local environment/test/binary exclusions remain; support retry after synchronization of 4.8.16 without committing.
+- Add offline Framework API binary auditing to non-Windows prebuild, local Windows build, and official package verification. Must use explicit Microsoft Framework API baseline, not fall back to Mono default references. Root/compatibility EXEs must agree; audit failure stops delivery or publication.
+- This round's Windows binaries and test program API audits had zero failures; 55 FRUC and 429 existing software assertions, paired three-path simulated plans, and 100 SVP parameter combination checks passed. Software/simulation results do not replace hardware encoding evidence.
+- The user confirmed this round's OpenSVPFlow A–E and Advanced Settings layout validation passed, as well as the simplified FRUC tooltip. RTX4080 + 2026-09-24-git-5253641e62 FFmpeg completed 18 FRUC observation cases at 1080p, 4K, actual cut TS, and target 60fps; frame count/frame rate/audio/start time automated checks passed, no anomalies were found by manual inspection, and TS A/V sync was normal. Tests cover shared FRUC filter+x264/AAC observation path, not every NVENC/HDR/grain/LUT/subtitle combination.
+- This hardware selected grid=1 under auto; grid=1/2/4 usable, grid=8 explicitly rejected and excluded by device without silent substitution. Coarser grid speed results represent parameter tradeoffs, not optimization of algorithm or end-to-end encoding implementation; defaults unchanged.
+- Local tests support standardized sample names, warm-up and three null benchmarks, separate audio observation video generation, separate preview encode timing, and direct FFmpeg CPU/working set collection. GPU/OFA/VRAM not collected; previous SVP launcher CPU/memory columns are not used in resource conclusions. Tests_Shared remains only in complete test deliveries and excluded from GitHub and official Stable ZIP.
+- No changes to encoding filter order, existing bit depth/HDR policy, frame-rate parsing, output naming, A/V timeline, cancellation, queue, or temporary file cleanup. Legacy archive, algorithm dependencies, and textures were not incidentally changed; release tooling retains UTF-8 Git manifest reading, special paths, benchmark history tracking, and same-version failure retry rules. Maintainer performs official publication; Dry Run does not constitute publication.
 
-## v4.8.15 — 完全 .NET 迁移
+## v4.8.15 — Full .NET migration
 
-本版完成应用运行时 .NET 迁移。以下历史测试条目保留当时状态，当前验收结果以本条为准。
+This release completes the migration of the application runtime to .NET. The historical testing entries below retain their status at the time; this entry governs current acceptance results.
 
-- 根 .NET EXE 和串行队列固定 Native，删除原生选择框、Legacy 兼容后端和未知准备失败转 Bridge BAT；统一准备入口保留实际原因，输入错误/依赖不足/不支持组合明确停止。
-- 执行器和队列拒绝脚本及 CMD/PowerShell/VBS 宿主；保留 FFmpeg、grav1synth、Python/VapourSynth 等实际算法依赖。
-- 旧 CLI、旧 PowerShell GUI、Bridge/不重编码 BAT 和旧助手共 29 个脚本归入 Legacy，共享配置、Lang、SVP vpy/插件、FGSIM 模板/纹理保留原位置；根 EXE 可独立运行。
-- 累计接管三线隔行 HDR AUTO/OFF、HDR 保留/转换、设备分离与过滤顺序、已有主输出补上传；隔行 OpenSVPFlow 按既有规则绕过光流，原不支持组合保持明确边界。
-- 成功探测未发现 AV1 Film Grain metadata 正确标识 ADDED；未知/失败探测不能当作无颗粒。添加/替换保留输入、现有命名和时间轴行为。
-- Windows Full 101 编码＋6 边界通过；Next 29＋10 合并 39 技术项、Native-only 6＋1 合并 7 技术项通过，合并结果不是单次完整矩阵重跑。用户确认相关人工项目及最新 ADDED 画面/同步；未测硬件/容器/时间戳/剪辑及任意组合不扩大为通过。
-- 发布工具统一源码暂存、Dry Run 覆盖与正式 ZIP 的目录清单；纳入 Legacy 新增并记录旧路径删除，排除 Tests_Shared、用户配置/缓存/环境、备份和测试交付标记；直接从 .NET 源码核对语言键，不再执行旧 GUI/语言脚本。
-- 发布命令在实际构建前同步 .NET ReleaseVersion 和 Stable 标签、README/TXT、基线、CHANGELOG 和 Release Notes；正式构建重新编译，核对根/兼容 EXE 一致及其实际版本常量。下一正式版本号由维护者指定，Dry Run 不等于发布。
-- 发布准备 Windows 补测修复：按 Git 已跟踪/未忽略新文件清单过滤并逐字面分批暂存，兼容现有 .gitignore；构建函数显式接收发布版本，保留编译后实际 EXE 版本/Stable 校验。产品源码、算法和已验收 EXE 不变。
-- 中文 Git 仓库路径校验直接使用重定向 UTF-8 输出，避免 Windows PowerShell 5.1/CP936 将 Git 根目录读成乱码；共享 Git 文件清单读取，不改变控制台编码，保留顶层目录与非仓库停止边界。
-- 发布暂存允许仓库已有 benchmark 历史报告继续跟踪，退出本次报告改动并仅在 Stable 排除；Dry Run 保留相同 HEAD 历史，避免与正式发布校验不一致。失败前已写入目标版本的工作区支持依据 HEAD 基线重试同一版号。
+- Root .NET EXE and serial queue are fixed to Native; remove native selection checkbox, Legacy compatibility backend, and fallback to Bridge BAT for unknown preparation failures. Unified preparation entry retains actual causes; input errors/insufficient dependencies/unsupported combinations explicitly stop.
+- Executor and queue reject scripts and CMD/PowerShell/VBS hosts; retain actual algorithm dependencies including FFmpeg, grav1synth, Python/VapourSynth.
+- Archive a total of 29 scripts (old CLI, old PowerShell GUI, Bridge/no-re-encode BAT, and old helpers) under Legacy; shared configuration, Lang, SVP vpy/plugins, and FGSIM templates/textures remain in their original locations; root EXE can operate independently.
+- Cumulatively take over three-path interlaced HDR AUTO/OFF, HDR preservation/conversion, device separation and filter order, and generating supplemental upload copies from existing main output. Interlaced OpenSVPFlow bypasses optical flow under existing rules; original unsupported combinations remain explicit boundaries.
+- Successful probes that find no AV1 Film Grain metadata correctly mark ADDED; unknown/failed probes must not be treated as grainless. Addition/replacement retains input, existing naming, and timeline behavior.
+- Windows Full 101 encoding + 6 boundary tests passed; Next 29+10 combined 39 technical items, Native-only 6+1 combined 7 technical items passed. Combined results are not a single full matrix rerun. The user confirmed relevant manual items and latest ADDED image/sync; untested hardware/containers/timestamps/cuts and arbitrary combinations are not counted as passed.
+- Release tooling unifies source staging, Dry Run overlay, and official ZIP directory manifests; include new Legacy files and record old-path removals, exclude Tests_Shared, user config/cache/environments, backups, and test delivery markers. Check language keys directly from .NET source without running old GUI/language scripts.
+- Release command synchronizes .NET ReleaseVersion and Stable label, README/TXT, baseline, CHANGELOG, and Release Notes before actual build. Official build recompiles and checks agreement of root/compatibility EXEs and their actual version constants. Maintainer specifies next official version; Dry Run is not publication.
+- Release preparation Windows supplementary test fix: filter according to Git tracked/unignored new file manifest and stage literally in batches, compatible with existing .gitignore; build function explicitly receives release version and retains actual EXE version/Stable validation after compilation. Product source, algorithms, and validated EXE unchanged.
+- Chinese Git repository path validation reads redirected UTF-8 directly, avoiding mojibake in Git root paths under Windows PowerShell 5.1/CP936. Shared Git manifest reading without changing console encoding; retain top-level directory and non-repository stop boundaries.
+- Release staging permits already tracked benchmark history reports to remain tracked, leaves changes to reports out of this release, and excludes them only from Stable; Dry Run retains same HEAD history to avoid mismatch with official release validation. If target version was written to working tree before failure, support retry of same version based on HEAD baseline.
 
-## 同批测试修订 NativeFinish_H6R2KP — 2026-10-11
 
-- 审阅 V8C3RN Windows Next：29 项技术通过、10 项失败、0 跳过；AV1 已有主成品补上传 9/9 通过且主哈希保持不变。其他人工项按用户确认记录在原范围内通过。
-- 修正 OFF 中间校验和测试输出校验误要求 progressive；允许处理后保留场标记，保持原帧率、10-bit、尺寸、色彩及音轨检查。AUTO 与 SVP 的逐行要求保持。
-- 提供失败 10 项补测入口，Next 支持失败结果、样本和单项筛选；105 项逻辑、新 39 / 旧 101 模拟计划、真实 CPU OFF 场标记及 AV1 补上传回归通过。修订后 Windows 10 项待补测。
-- 产品版本仍为 4.8.14，实际根与兼容 EXE 构建标签为 NativeFinish_H6R2KP；无 Git / 发布 / 无关 UI 改动。
+## Same-batch test revision NativeFinish_H6R2KP — 2026-10-11
 
-## 未发布测试 NativeFinish_V8C3RN — 2026-10-11
+- Review V8C3RN Windows Next: 29 technical passes, 10 failures, 0 skipped; AV1 upload supplementation of existing main outputs passed 9/9 with unchanged main hashes. Other manual items passed within original scope as confirmed by the user.
+- Fix OFF intermediate and test output validation incorrectly requiring progressive; allow field tags to remain after processing while retaining original frame rate, 10-bit, dimensions, color, and audio track checks. Progressive requirements for AUTO and SVP remain.
+- Provide supplementary test entry for the 10 failures; Next supports failed-result, sample, and single-item filtering. 105 logic checks, 39 new / 101 old simulated plans, actual CPU OFF field tags, and AV1 supplemental upload regression passed. Ten revised Windows items await retest.
+- Product version remains 4.8.14, actual root and compatibility EXE build tag is NativeFinish_H6R2KP; no Git / release / unrelated UI changes.
 
-- 三线接管隔行 HDR＋OFF；共享中间验证支持原帧率，保留不反交错语义及音画公共起点，GUI HDR Preserve 门槛同步。
-- AV1 已有主成品可原生补生成 x264 上传；支持 VBR1/2PASS/3PASS，先验证成品、排除主文件清理、各遍核对文件未改变。
-- 已知输入/依赖/参数/不支持错误明确停止，不误触发 Legacy；未迁移与未知原因保留兼容回退。
-- 新 Next 自动范围 39 项、89 项逻辑检查、39 新计划及 101 旧计划回归；真实 CPU AV1 复用三种遍次通过。本批 Windows 硬件/GUI/同步验收尚未完成。
-- 产品版本保持 4.8.14，根与兼容 EXE 构建标签同步为 NativeFinish_V8C3RN；上批用户 Windows Full 101 编码＋6 边界与 C–I/早期 G 复测通过。
-- 保留构建/发布与 Legacy 兼容模式，不修改 GitHub；测试工具本地使用，不进入正式 Stable ZIP。
+## Unreleased test NativeFinish_V8C3RN — 2026-10-11
 
-## 本地测试包修订 L2W6QN — 2026-10-11
+- All three paths take over interlaced HDR+OFF; shared intermediate validation supports source frame rate while preserving no-deinterlacing semantics and common A/V start, with synchronized GUI HDR Preserve gate.
+- Existing AV1 main outputs can now natively generate supplemental x264 upload copies; support VBR1/2PASS/3PASS, validate output first, exclude main file from cleanup, and verify the file remains unchanged on each pass.
+- Known input/dependency/parameter/unsupported errors explicitly stop rather than mistakenly triggering Legacy. Retain compatibility fallback for unmigrated and unknown reasons.
+- New Next automated scope 39 items, 89 logic checks, regression of 39 new plans and 101 old plans; actual CPU AV1 reuse passed all three pass modes. This batch's Windows hardware/GUI/sync validation is not yet complete.
+- Product version remains 4.8.14, root and compatibility EXE build tag synchronized to NativeFinish_V8C3RN; previous batch user's Windows Full 101 encodes + 6 boundaries and C–I/early G retests passed.
+- Retain build/release and Legacy compatibility modes; no GitHub modifications. Test tools are local and not part of official Stable ZIP.
 
-- 修正 Full 第 022 项误启用 x264 主输出额外上传的测试定义；新增 -CaseName 单项入口，逻辑断言增至 77 项。
-- 修正 C 项灰色插帧目标说明及 I 项独立副本验收次序。
-- 用户 Windows Full：100 项实际编码技术通过，6 个明确停止边界通过，唯一失败项为上述测试定义错误；修正项仍待 Windows 单项复测，人工画面/同步验收未据此完成。
-- 产品源代码、EXE 和构建/发布工具未变；产品版本 4.8.14，EXE 构建标签 NativeFields_M7P4LX 保持。
+## Local test package revision L2W6QN — 2026-10-11
 
-## 未发布测试 NativeFields_M7P4LX — 2026-10-11
+- Fix Full item 022 test definition incorrectly enabling extra upload from x264 main output; add -CaseName single-item entry; logic assertions increased to 77.
+- Fix item C gray interpolation target explanation and item I independent copy validation sequence.
+- User's Windows Full: 100 actual technical encodes passed, 6 explicit stop boundaries passed, sole failure was above test definition error; revised item still awaits standalone Windows retest; manual visual/sync validation is not thereby complete.
+- Product source, EXE, and build/release tools unchanged; product version 4.8.14 and EXE build label NativeFields_M7P4LX remain.
 
-- 修复随包 EXE 引用了 Windows .NET Framework 不提供的 String.Trim(Char) 等单字符 Trim 重载而无法启动的问题。
-- 使用 Microsoft .NET Framework 4.5 参考程序集重新编译交付 EXE，IL 检查不再存在单字符 Trim 引用。
-- 保留 Q8N2TZ 隔行探测/场序修复与全部累计迁移。产品版本仍为 4.8.14，实际构建标签改为 NativeFields_M7P4LX；Windows GUI 复核待完成。
+## Unreleased test NativeFields_M7P4LX — 2026-10-11
 
-## 未发布测试 NativeFields_Q8N2TZ — 2026-10-11
+- Fix bundled EXE failing to start due to single-character Trim overloads (e.g. String.Trim(Char)) not available in Windows .NET Framework.
+- Recompile delivery EXE using Microsoft .NET Framework 4.5 reference assemblies; IL inspection no longer finds single-character Trim references.
+- Retain Q8N2TZ interlace detection/field order fix and all cumulative migration. Product version remains 4.8.14; actual build label changes to NativeFields_M7P4LX. Windows GUI review pending.
 
-- MP4/MOV 首个视频轨的明确 fiel 隔行声明补探测，保留 FFprobe 已知场序；不猜测未知或无效结构。
-- 自动测试复用 GUI MediaProbeCore，记录探测来源，支持 -SampleSet I_SDR,I_HLG 补跑。
-- 产品版本仍为 4.8.14；实际 EXE 构建标签同步更新；明确容器场序时反交错按 tff/bff 执行，其他参数语义保持。Windows GUI/硬件补测待完成。
+## Unreleased test NativeFields_Q8N2TZ — 2026-10-11
 
-## 未发布测试 NativeFields_R6K9VM — 2026-10-11
+- Supplement detection of explicitly interlaced fiel declaration of first MP4/MOV video track; retain known FFprobe field order, do not guess unknown or invalid structure.
+- Automated tests reuse GUI MediaProbeCore, log probe source, and support -SampleSet I_SDR,I_HLG supplementary runs.
+- Product version remains 4.8.14; actual EXE build label synchronized. When container field order is explicit, deinterlace using tff/bff; other parameter semantics retained. Windows GUI/hardware supplementary testing pending.
 
-- 只基于本轮 v4.8.14 Stable ZIP；产品版本未升级，实际 EXE 显示测试标识；未执行正式发布或 Git 操作。
-- 共享隔行 HDR→SDR 预处理：所选 W3FDIF / BWDIF CUDA / BWDIF Vulkan 先反交错，再做色调映射；在消费阶段验证真实尺寸、10-bit、BT.709 TV、逐行和 2x 场率；三线避免重复反交错。
-- 补齐 HEVC 隔行 HDR Preserve + AUTO 的 Native 接管、HDR 数字颗粒/FGSIM 反交错前缀及相关 GUI 门槛。
-- 共享隔行 HDR + SVP 绕过规则，保留 AUTO 请求引起的 SDR 转换决策与 Preserve 策略；隔行源使用场率输出，没有新增交错帧光流或隔行 FRUC 支持。
-- BWDIF Vulkan 与 FGSIM / 扫描颗粒分进程调度、使用 FFV1 无损中间文件；恢复编码/上传阶段相对视频延迟；AV1 remux 沿用共享 IVF 时间轴回填。
-- 已有输出与已知不支持组合在单文件/队列入口明确报告，避免误触发 Legacy；保留 HEVC 已有主输出补上传及真正未接管的 Legacy 边界。
-- 新增本地中文自动测试入口和分层验证记录；Tests_Shared 保留于完整测试 ZIP，不提交、不进入正式 Stable 发布包。编译、模拟计划与软件执行结果不替代 Windows NVENC/Vulkan/GUI/队列/音画同步验收，早期未覆盖 G 项仍未覆盖。
+## Unreleased test NativeFields_R6K9VM — 2026-10-11
+
+- Based solely on this round's v4.8.14 Stable ZIP; no product version upgrade, actual EXE displays test label; no official publication or Git operations.
+- Shared interlaced HDR→SDR preprocessing: selected W3FDIF / BWDIF CUDA / BWDIF Vulkan deinterlaces first, then tone maps; validate actual dimensions, 10-bit, BT.709 TV, progressive and 2x field rate in consumer phase. All three paths avoid duplicate deinterlacing.
+- Complete Native takeover of HEVC interlaced HDR Preserve + AUTO, HDR Digital Grain/FGSIM deinterlacing prefix, and related GUI gate.
+- Shared interlaced HDR+SVP bypass rules retain AUTO-requested SDR conversion decision and Preserve policy; interlaced source uses field-rate output without adding interlaced frame optical flow or interlaced FRUC support.
+- BWDIF Vulkan and FGSIM/scanned grain separately scheduled as processes with FFV1 lossless intermediate files; restore relative video delay in encoding/upload stages; AV1 remux uses shared IVF timeline reconstruction.
+- Existing output and known unsupported combinations explicitly reported at single-file/queue entry, avoiding erroneous Legacy triggers; retain existing HEVC main output supplemental upload and genuinely unmigrated Legacy boundaries.
+- Add local Chinese automated test entry and layered evidence records; Tests_Shared retained in full test ZIP, not committed or included in official Stable. Build, simulated plans, and software execution results do not replace Windows NVENC/Vulkan/GUI/queue/A/V sync validation; earlier uncovered G items remain uncovered.
 
 ## v4.8.14 — 2026-10-11
 
-本版汇总 v4.8.13 之后的累计迁移成果，以用户确认通过的 Q9AOL2 为代码基线；日志窗口精简亦已完成用户复测。本说明用于 v4.8.14 发布准备，不表示已创建 Release 或推送。
+This release consolidates migration results after v4.8.13, with user-confirmed Q9AOL2 as the code baseline; log window streamlining also passed user retesting. This description prepares v4.8.14 and does not indicate a Release has been created or pushed.
 
-### .NET 入口与共享执行
+### .NET entry point and shared execution
 
-- 新增根目录 FilmGrain_Studio.exe，直接启动 WinForms 界面，无需 BAT/VBS/PS1 启动；dotnet/build 兼容 EXE 使用同一实现与配置。
-- 支持拖入 EXE、快捷方式或命令行传入多个文件，按启动工作目录解析相对路径、去重并保留顺序；只导入列表，不自动编码。
-- AV1、HEVC、x264 接入 .NET 串行多文件队列，逐项准备与 Native/Legacy 路线选择；失败或取消停止后续项，保护已完成输出并清理已注册的准备资源。
-- 阶段、进度、日志、取消与完成结果按真实执行链显示，包含队列编号、预处理、编码遍次、上传与验证；取消不再被后续进度覆盖为完成，不再固定显示 Phase 3.5.8 Bridge。
+- Add root FilmGrain_Studio.exe to directly launch the WinForms UI without BAT/VBS/PS1. dotnet/build compatibility EXE uses the same implementation and configuration.
+- Support dropping files on EXE or passing multiple files via shortcut/command line; resolve relative paths against launch working directory, deduplicate while preserving order. Import to list only, without automatic encoding.
+- Integrate AV1, HEVC, and x264 into .NET serial multi-file queue, preparing each item and selecting Native/Legacy path. Failure or cancellation stops subsequent items, protects completed outputs, and cleans registered preparation resources.
+- Phases, progress, logs, cancellation, and completion results reflect true execution chain, including queue number, preprocessing, encoding passes, upload, and verification; cancellation is no longer overwritten by later completion progress, and Phase 3.5.8 Bridge is no longer fixed text.
 
-### 插帧、能力检测与时间轴
+### Interpolation, capability detection, and timeline
 
-- FRUC Vulkan 纳入常规硬件检测，独立检查实际 FFmpeg 滤镜、Vulkan 光流与当前 perf/grid 能力；区分 FFmpeg 限制、硬件/驱动/网格限制及其他错误，不可用下拉项禁用。
-- 状态栏采用独立绿色勾/红色叉，完整版本、驱动及失败原因移入悬浮提示；配置改变或主动重检测时刷新，任务运行中延后。
-- 三线已覆盖的逐行 SDR FRUC 使用共享预处理与共同音画起点，恢复视频相对延迟；AV1 最终封装按实际 IVF 探测回填时间轴，避免额外 CFR 补齐延迟首帧。
-- AV1 SDR OpenSVPFlow 接入 .NET 管道与 FFV1 无损预处理；三线共用生产器参数、生命周期与时间轴准备。
-- 已覆盖的逐行 PQ/HLG → SDR → OpenSVPFlow 使用共享转换、真实中间视频验证及相对起点处理；相关 HEVC/AV1 上传副本保留主成品音画相对起点。
-- 隔行 SDR + OpenSVPFlow + AUTO 按规则绕过光流并执行场率反交错；明确 HDR Preserve 的已覆盖 HEVC/AV1 路线绕过 SVP并保留 HDR/源 FPS。绕过决策按单项冻结状态执行，不改全局配置。
-- x264 逐行 SDR TS/M2TS/MTS OpenSVPFlow 不再要求先手工 remux；每遍独立准备音画公共起点和视频相对延迟，保留原色彩标签、多遍与颗粒路线。
+- Include FRUC Vulkan in ordinary hardware detection, independently check actual FFmpeg filter, Vulkan optical flow, and current perf/grid capability. Distinguish FFmpeg limitations, hardware/driver/grid limits, and other errors; disable unavailable dropdown items.
+- Status bar uses independent green check/red cross, full version, driver, and failure reason in tooltip; refresh on config change or explicit redetection, defer during running tasks.
+- Covered progressive SDR FRUC across three paths uses shared preprocessing and common A/V start, restoring relative video delay. Final AV1 mux reconstructs timeline based on actual IVF probe, avoiding extra CFR padding of delayed first frame.
+- Integrate AV1 SDR OpenSVPFlow into .NET pipeline and FFV1 lossless preprocessing; all three paths share producer parameters, lifecycle, and timeline preparation.
+- Covered progressive PQ/HLG → SDR → OpenSVPFlow uses shared conversion, actual intermediate video validation, and relative start handling; related HEVC/AV1 upload copies retain relative A/V start of main output.
+- Interlaced SDR + OpenSVPFlow + AUTO bypasses optical flow per rules and deinterlaces to field rate; covered HEVC/AV1 paths with explicit HDR Preserve bypass SVP and retain HDR/source FPS. Bypass decisions use each item's frozen state, not global configuration changes.
+- x264 progressive SDR TS/M2TS/MTS OpenSVPFlow no longer requires manual remux first. Prepare common A/V start and relative video delay independently for each pass, retaining original color tags, multipass and grain paths.
 
-### 原生辅助工具
+### Native auxiliary tools
 
-- 常规硬件探测迁入 .NET，保留 NVENC、Main10/High10、B-frame/AQ、SFE、NVDEC、Vulkan、x264 与 SVP 门槛；独立缓存、逐项诊断、取消、超时与清理。
-- 主窗口/调色窗口共享原生 LUT 图库，预览、参考图与删除同步直接调度 FFmpeg；保留搜索、最近、收藏和智能过滤。纯 1D CUBE 明确标记不支持，失败覆盖保留既有成功预览。
-- Grain Plate 原分辨率/1080p HEVC 无损缓存由 .NET 执行，同次过滤流 10-bit 样本哈希与缓存解码结果一致后才发布；失败或取消不发布，原 MOV 保留。
-- 首次运行下载与安装链迁入 .NET，保留统一代理、固定组件版本、私有 Python/VapourSynth 环境、ZIP/CRC/组件验证及已有安装保护。
-- 高级 → 插帧增加原生 OpenSVPFlow 插件更新，暂存及安装位置 CPU/GPU 自检、备份与失败/取消回滚；不改系统 Python 或个人 VapourSynth 配置。
-- 三线 FGSIM 共用纹理与 hook 准备，优先有效本地纹理，缺失时使用随包备用纹理；缓存按纹理、模板、预设和内容校验，保留在线更新入口。
+- Migrate ordinary hardware probing into .NET, retaining NVENC, Main10/High10, B-frame/AQ, SFE, NVDEC, Vulkan, x264 and SVP gates; independent cache, per-item diagnostics, cancellation, timeouts, and cleanup.
+- Main/color correction windows share native LUT Gallery; preview, reference images, and deletion are synchronized via direct FFmpeg scheduling. Retain search, recents, favorites, and intelligent filtering. Pure 1D CUBE explicitly marked unsupported; failed overwrite preserves existing successful preview.
+- Grain Plate native-resolution/1080p HEVC lossless cache executed by .NET; publish only after 10-bit sample hashes from same filtered stream agree with cache decode results. Failure/cancellation does not publish; original MOV retained.
+- Migrate first-run download/installation chain into .NET, preserving unified proxy, pinned component versions, private Python/VapourSynth environment, ZIP/CRC/component validation, and existing installation protection.
+- Advanced → Interpolation adds native OpenSVPFlow plugin update, staging/install location CPU/GPU self-tests, backups, and failure/cancellation rollback; no changes to system Python or personal VapourSynth configuration.
+- All three FGSIM paths share texture and hook preparation, preferring valid local textures and falling back to bundled textures if missing. Cache validated by texture, template, preset, and content; retain online update entry.
 
-### 启动与 Framework 修复
+### Startup and Framework fixes
 
-- 交付成品改用微软 .NET Framework 4.5 官方引用集编译，避免 Mono 默认引用集选中 Windows Framework 不存在的 API；根目录与兼容 EXE 保持相同。
-- 修复 API 检查器无泛型上下文解析 MemberRef 的误报，直接解析元数据签名并保留真正缺失 API 的失败检查；Mono.Cecil 只作为检查工具依赖。
-- 修复 WinExe 在无控制台且重定向输出时设置 Console.OutputEncoding 引发“句柄无效”；启动诊断、GPU 身份和 NVENC 引擎数统一直接输出无 BOM UTF-8 管道。
-- 增加无 GUI、无配置写入的 --startup-check 诊断与实际成品启动回归；原检查命令兼容转发。
+- Build delivered binaries using official Microsoft .NET Framework 4.5 reference assemblies, avoiding Mono defaults selecting APIs absent from Windows Framework; root and compatibility EXE remain identical.
+- Fix API checker false positives resolving MemberRef without generic context; directly parse metadata signatures while retaining actual missing API failure checks. Mono.Cecil is exclusively a checker dependency.
+- Fix WinExe setting Console.OutputEncoding without console when output redirected causing Invalid Handle; startup diagnostics, GPU identity, and NVENC engine count uniformly emitted directly to UTF-8 BOM-free pipes.
+- Add --startup-check diagnostics without GUI or config writes and actual binary launch regression; old check command forwards compatibly.
 
-### 日志窗口精简
+### Streamlined log window
 
-- 成功硬件探测的长段 FFmpeg 诊断、启动内部信息、重复任务参数转储只写完整日志文件，不再刷屏。
-- 日志窗口隐藏可识别的 FFmpeg 构建横幅、库版本与机器进度行；状态区继续显示进度、fps、speed、ETA。阶段、回退、取消、结果、警告、失败和未知诊断保留。
-- 不修改 FFmpeg 命令、进度解析、编码参数或完整日志保存；AV1 颗粒检查失败保留摘要，完整 stderr 留在 Session 日志。
-- 新增 38 项显示策略 / 完整文件断言，27 项成品启动、33 项共享执行及 20 项管道回归通过；用户另已完成本轮 Windows 日志显示、编码和取消复测。
+- Long FFmpeg diagnostics from successful hardware probes, internal startup info, and repeated task parameter dumps are written only to full log files, not the UI.
+- Hide identifiable FFmpeg build banners, library versions, and machine progress lines in log window; status continues showing progress, fps, speed, ETA. Phases, fallback, cancellation, results, warnings, failures, and unknown diagnostics retained.
+- No changes to FFmpeg commands, progress parsing, encoding parameters, or complete log persistence. AV1 grain check failure retains summary; full stderr stays in Session log.
+- Add 38 display-policy/full-file assertions; 27 binary startup, 33 shared execution, and 20 pipeline regressions passed; user separately completed Windows log display, encoding, and cancellation retests.
 
-### 发布整理
+### Release cleanup
 
-- .NET 与 Legacy 界面、启动诊断、发布版本文件和说明统一为 v4.8.14；正式界面不显示随机测试后缀。
-- 随包新增用户提供并选用的 AV1 颗粒表 `_AV1_Grain_Tables/Netflix_FGS_Dune2.txt`，保留原始文件内容。
-- 发布核心从源码重建并校验两处相同的 .NET EXE；新增原生源码与颗粒表加入必需清单。
-- 正式 ZIP 排除原生硬件缓存、私有环境、依赖下载、生成 hook、日志、测试目录与本轮交付说明；本地和 Windows runner 共用同一发布核心。
+- .NET and Legacy UI, startup diagnostics, release version file, and descriptions unified at v4.8.14; official UI does not display random test suffixes.
+- Add user-supplied and selected AV1 grain table `_AV1_Grain_Tables/Netflix_FGS_Dune2.txt`, preserving original content.
+- Release core rebuilds and verifies both identical .NET EXEs from source; new native source and grain table included in required manifest.
+- Official ZIP excludes native hardware cache, private environments, dependency downloads, generated hooks, logs, test directories, and this round's delivery notes; local and Windows runner use same release core.
 
-### 验证范围与保留边界
+### Validation scope and retained boundaries
 
-- 用户确认截至 4FH3JQ 的所需测试通过，包括此前逐轮确认的迁移测试；结论只覆盖各说明中实际完成的项目、素材和组合。早期共享同步 G 项未完全测试的样本不能概括为通过。
-- 自动检查包含计划/故障注入、真实子进程、软件 FFmpeg、Framework 元数据与成品诊断；它们不代替 Windows GUI、NVENC/Vulkan、真实 SVP、队列和音画同步的逐项实测。
-- 保留原有 HDR、三种颗粒、字幕、LUT、电影画幅、反交错、上传副本、AV1 不重编码颗粒及已验证特殊路线的边界。未覆盖的隔行 HDR / 插帧和其他组合仍清晰回退或停止，不静默改变 HDR。
-- Legacy GUI、CLI、PS1/BAT 与未迁移特殊执行链继续保留，本版不是完全无脚本版本。两个 .NET 入口切换可能因当前 EXE 路径参与缓存签名而重检测硬件，此非阻塞行为尚未调整。
-- UI 排布、LUT 分辨率与颗粒处理性能细化后置。没有因发布说明整理放开新的编码组合。
+- User confirmed required tests through 4FH3JQ passed, including previously confirmed migration rounds. Results cover only actually completed items, media, and combinations in each description. Samples from early shared sync G items not fully tested cannot be generalized as passed.
+- Automated checks include plans/failure injection, real subprocesses, software FFmpeg, Framework metadata, and binary diagnostics; do not replace individual Windows GUI, NVENC/Vulkan, actual SVP, queue, and A/V sync hardware tests.
+- Preserve original HDR, three grain types, subtitles, LUT, cinematic framing, deinterlacing, upload copies, AV1 no-re-encode grain and validated special path boundaries. Uncovered interlaced HDR / interpolation and other combinations clearly fall back or stop, not silently changing HDR.
+- Legacy GUI, CLI, PS1/BAT, and unmigrated special execution chains remain; this version is not fully script-free. Switching between the two .NET entry points may trigger hardware redetection because current EXE path participates in cache signature; this nonblocking behavior has not been adjusted.
+- UI layout, LUT resolution, and grain performance refinement deferred. No additional encoding combinations enabled due to release notes reorganization.
 
 ## v4.8.13 — 2026-10-01
 
-### 新增
+### Added
 
-* .NET Preview 新增独立 Task Log 与完整日志保存，任务执行日志与界面日志分离，便于定位单次编码和媒体检查问题。
-* “日志目录”按钮支持右键清理 FGS 日志；只处理 `Logs\FGS_*.log`，不会删除 Logs 目录或其中的其他文件，正在使用而无法删除的日志会保留。
-* 配置新增日志条目限制，默认保留最新 100 个 FGS 日志文件；可设置 0–10000，`0` 表示不限制。创建新的 Session / Task 日志时自动清理超出上限的旧日志。
+* .NET Preview adds independent Task Log and full log persistence, separating task execution logs from UI logs to facilitate diagnosing individual encodes and media checking issues.
+* Log Directory button supports right-click FGS log cleanup; handles only `Logs\FGS_*.log`, never deletes Logs directory or its other files, retains in-use logs that cannot be deleted.
+* Config adds log retention limit, keeping newest 100 FGS files by default; configurable 0–10000, `0` means unlimited. Creating new Session / Task logs automatically removes older logs beyond limit.
 
-### 改进与修复
+### Improvements and fixes
 
-* AV1 媒体颗粒检查增加 bitstream 预检查：先通过 FFmpeg `trace_headers` 读取 `film_grain_params_present`；明确为 0 时显示“未发现 AV1 Film Grain metadata”并跳过 grav1synth inspect，避免普通无颗粒 AV1 触发 TagBits 错误。检测到 Film Grain metadata 时仍沿用原 grav1synth inspect 流程。
-* AV1 不重编码添加 / 替换 Film Grain 的独立工作流保持不变；本次 AV1 Inspect 修复只调整媒体颗粒信息检查入口。
-* 修复 .NET RichTextBox 日志自动滚动在部分更新时可能触发异常的问题；保留完整日志写入，不因界面日志显示失败影响任务执行。
-* 更新随包 OpenSVPFlow `svpflow1_vs.dll`、`svpflow2_vs.dll` 及版本记录；更新产生的 `_OpenSVPFlow\_PluginBackup` 继续作为本机备份目录排除，不进入 Git / 正式发布包。
-* `.gitignore` 增加根目录 `/Logs` 与 `_OpenSVPFlow/_PluginBackup/` 运行时目录排除，避免日志和插件更新备份进入版本控制。
+* AV1 media grain check adds bitstream precheck: first use FFmpeg `trace_headers` to read `film_grain_params_present`; when explicitly 0, show No AV1 Film Grain metadata found and skip grav1synth inspect, avoiding TagBits error on ordinary grainless AV1. Detected metadata still uses original grav1synth inspect workflow.
+* Standalone AV1 no-re-encode Film Grain addition/replacement workflow unchanged; this AV1 Inspect fix only changes the media grain information check entry.
+* Fix .NET RichTextBox log autoscroll possibly throwing during certain updates; retain full log writing, with task execution unaffected by UI display failures.
+* Update bundled OpenSVPFlow `svpflow1_vs.dll`, `svpflow2_vs.dll`, and version record; generated `_OpenSVPFlow\_PluginBackup` remains excluded as local backup directory and does not enter Git or official release packages.
+* Add root `/Logs` and `_OpenSVPFlow/_PluginBackup/` runtime directories to `.gitignore` to prevent logs and plugin update backups entering version control.
 
 ## v4.8.12 — 2026-09-30
 
-### 新增
+### Added
 
-* .NET Preview 增加 AV1、HEVC、x264 三条 Native 单文件编码执行路径；每条路线仅在已覆盖的组合中使用 Native，其他场景继续由现有 Legacy Bridge 处理。
-* AV1 Native 支持 Film Preset、Photon ISO（亮度 / 色度）和 Grain Table 元数据颗粒，以及 Digital Grain、FGSIM 像素颗粒；保留 AV1 不重编码添加 / 替换 Film Grain。
-* AV1 Native 已覆盖的单文件组合接入色彩校正、黑白、CUBE LUT、Cinematic 画幅、硬字幕、高动态配置、受硬件能力门控的 SFE、自动反交错与 Field-rate 输出、HDR Preserve / HDR→SDR，以及 SDR H.264 上传副本。
-* x264 与 HEVC Native 接入各自已验证的单文件编码和颗粒处理路线；x264 包含多遍编码与已验证的插帧路线，HEVC 保留其已覆盖的 HDR、字幕与上传版处理。
+* .NET Preview adds three Native single-file encoding execution paths: AV1, HEVC, and x264; each uses Native only for covered combinations, with other scenarios continuing via existing Legacy Bridge.
+* AV1 Native supports Film Preset, Photon ISO (luma/chroma), and Grain Table metadata grain, along with Digital Grain and FGSIM pixel grain; retain AV1 no-re-encode Film Grain addition/replacement.
+* Covered AV1 Native single-file combinations include color correction, monochrome, CUBE LUT, Cinematic framing, burned-in subtitles, high-motion profile, hardware-gated SFE, automatic deinterlacing and Field-rate output, HDR Preserve / HDR→SDR, and SDR H.264 upload copy.
+* x264 and HEVC Native integrate their respective validated single-file encoding/grain handling paths; x264 includes multipass encoding and validated interpolation, HEVC retains its covered HDR, subtitle and upload-version processing.
 
-### 改进与修复
+### Improvements and fixes
 
-* 修正 AV1 颗粒信息栏：显示实际选择的亮度 / 色度平面；修复 AV1 不重编码替换颗粒时启动报错。
-* 修正 AV1 HDR Preserve + FGSIM 状态显示，避免信息栏错误显示“转 SDR - Hable”；当显式选择 HDR Preserve 而 Native FGSIM 条件不满足时阻止静默回退到会改变 HDR 的 Legacy 路线。
-* AV1 Native 新增 HDR Digital Grain、隔行 HDR 与 HDR FGSIM 的已覆盖路径；HDR Preserve 下 H.264 上传副本继续按既有规则跳过。
-* x264 Native、HEVC Native、AV1 Native 的对应 Windows 测试组已由用户完成并通过；测试结论只覆盖各测试说明中列出的素材、参数和组合。
-* 本版不修改多文件队列、共享预处理、Phase 3.5.8 Bridge 编码处理中状态及 FRUC Vulkan 音画同步共享执行链路；这些仍由原有路径处理。
+* Correct AV1 grain information bar to display actually selected luma/chroma planes; fix startup error during AV1 no-re-encode grain replacement.
+* Correct AV1 HDR Preserve + FGSIM status to avoid incorrectly showing Convert to SDR - Hable; when HDR Preserve is explicitly selected and Native FGSIM conditions are unmet, prevent silent fallback to Legacy that would change HDR.
+* Add covered AV1 Native paths for HDR Digital Grain, interlaced HDR, and HDR FGSIM; H.264 upload copy under HDR Preserve continues to be skipped per existing rules.
+* User completed corresponding Windows tests of x264 Native, HEVC Native, and AV1 Native and passed; results cover only listed media, parameters, and combinations of each test description.
+* This version does not modify multi-file queue, shared preprocessing, Phase 3.5.8 Bridge encoding-in-progress status, or shared FRUC Vulkan A/V sync execution path; these remain handled by existing paths.
 
 ## v4.8.11
 
-### 新增
+### Added
 
-* .NET 界面增加首次运行设置：检查 FFmpeg / ffprobe 和 grav1synth 路径；提供指定位置或下载并安装。FFmpeg 可由用户选择是否使用系统 PATH 中的版本。设置版本与快速路径检查共同决定是否再次提示；耗时硬件能力测试继续使用缓存。
-* 新增 `--setup-test=missing` 启动参数：首次扫描模拟外部依赖缺失，指定路径后可真实验证；使用独立临时配置，不覆盖日常 `FilmGrain_Config.ini`，测试模式不执行真实安装。
-* 可选 OpenSVPFlow 插帧安装采用 `_OpenSVPFlow\.venv`；Python 默认安装在 FGS 的 `_Dependencies` 中，只有用户主动勾选时才尝试系统 Python。插帧环境缺失且用户启用插帧时，.NET 界面提示进入设置。
+* .NET UI adds first-run settings: check FFmpeg/ffprobe and grav1synth paths; specify a location or download/install. User can choose whether to use FFmpeg from system PATH. Setup version and quick path check jointly determine whether to prompt again; time-consuming hardware capability tests continue using cache.
+* Add `--setup-test=missing` launch parameter: first scan simulates missing external dependencies, with actual validation once paths are specified. Uses independent temporary config without overwriting normal `FilmGrain_Config.ini`; no actual installation in test mode.
+* Optional OpenSVPFlow interpolation installation uses `_OpenSVPFlow\.venv`; Python defaults to installation within FGS's `_Dependencies` and only tries system Python when explicitly checked. If interpolation environment is missing and interpolation enabled, .NET prompts entering Settings.
 
-### 改进与修复
+### Improvements and fixes
 
-* Grain Plate 输出文件名追加所选颗粒强度（如 `_FG_S35H_STR85`），替代无实际参数含义的 V20 标记；Native HEVC、Native x264 与 Legacy Bridge 命名一致。
-* FFmpeg 使用 gyan.dev Full 构建，grav1synth 下载 Windows 修订版的完整运行目录；下载支持本次安装的 HTTP 代理，成功后更新配置中的工具路径。
-* VapourSynth 配置保存在 FGS 内的 `_OpenSVPFlow\_UserConfig`，安装验证、硬件能力检测及插帧编码使用相同私有配置，避免写入用户个人 VapourSynth 配置。
-* .NET 和正式 PS1 的路径配置窗口在 Grain Plate、LUT 标签旁增加 `[?]`，通过系统默认浏览器打开项目 README 相应章节；加宽标签列，修正中文标签换行。
-* Grain Plate 和 LUT 继续作为用户自备素材目录；.NET、正式 PS1 GUI 与 CLI 沿用共享配置及原有编码后端。
+* Grain Plate output filename appends selected grain strength (e.g. `_FG_S35H_STR85`) in place of the V20 marker without actual parameter meaning; Native HEVC, Native x264, and Legacy Bridge naming agree.
+* FFmpeg uses gyan.dev Full build; download complete Windows-revised grav1synth runtime directory; downloads support HTTP proxy for this installation and update configured tool paths upon success.
+* VapourSynth configuration saved in FGS `_OpenSVPFlow\_UserConfig`; installation validation, hardware detection, and interpolation encoding use same private config, avoiding writes to personal VapourSynth configuration.
+* Add `[?]` beside Grain Plate and LUT labels in .NET and official PS1 path configuration, opening corresponding project README sections in default browser; widen label column to fix Chinese label wrapping.
+* Grain Plate and LUT remain user-provided material directories; .NET, official PS1 GUI and CLI inherit shared config and existing encoding backend.
 
 ## v4.8.10
 
-### 新增
+### Added
 
-* 正式 ZIP 增加可直接运行的 .NET 图形界面预览版 `dotnet\build\FilmGrain_Studio_NET_Preview.exe`，并附带 C# 源码和本地编译脚本；原 `FilmGrain_Universal_GUI.bat` 仍为正式入口。
-* .NET 界面恢复 AV1 / HEVC / x264 编码、AV1 不重编码更换颗粒、媒体信息及 AV1 颗粒检查、字幕、LUT 图库与色彩纠正、路径和高级设置；继续复用已验证的编码 BAT、辅助工具与统一配置。
+* Official ZIP adds directly runnable .NET GUI preview `dotnet\build\FilmGrain_Studio_NET_Preview.exe`, including C# source and local build script; original `FilmGrain_Universal_GUI.bat` remains official entry point.
+* .NET UI restores AV1 / HEVC / x264 encoding, AV1 no-re-encode grain replacement, media information and AV1 grain checks, subtitles, LUT Gallery and color correction, paths and advanced settings; continue reusing validated encoding BATs, utilities, and unified configuration.
 
-### 改进与修复
+### Improvements and fixes
 
-* 编码启动前检查临时目录和输出目录的写入权限与可用空间；找不到完整程序目录时显示明确的启动位置提示。
-* .NET 保存 `FilmGrain_Config.ini` 时先写同目录临时文件，再替换原文件；配置键继续与正式 GUI 共用。
-* Windows 发布构建从已提交的 .NET 源码编译预览 EXE，并在生成 ZIP 前检查文件存在；dry-run 使用同一构建核心，避免复用本机旧的编译产物。
+* Check temporary/output directory write permissions and available space before encoding; show explicit launch-location guidance if complete application directory cannot be found.
+* When .NET saves `FilmGrain_Config.ini`, write temporary file to same directory before replacing original; configuration keys remain shared with official GUI.
+* Windows release build compiles preview EXE from committed .NET source and checks file exists before generating ZIP. Dry-run uses same build core to avoid reusing old local build outputs.
+
 
 ## v4.8.9
 
-### 新增
+### Added
 
-* 主界面“电影风格 / LUT 图库”新增独立 **色彩纠正** 功能，支持对比度、亮度、饱和度、Gamma 与黑白模式，并将结果正式接入 AV1、HEVC、x264 及相关 Grain 处理链。
-* 新增独立的色彩纠正与 LUT 实时预览窗口：默认视频预览为 720×480，可通过时间线选择任意视频帧；单击按方向逐帧移动、双击直接跳转、拖动滑块连续定位。
-* 色彩调整滑杆支持 0.01 步进及数值输入；双击任一滑杆可单独恢复默认值，并可按住按钮临时查看原图。
-* 实时预览窗口内可直接打开现有 LUT Gallery，切换当前 LUT，并以 25% / 50% / 75% / 100% 强度叠加预览色彩纠正与 LUT 的最终效果；确认后同步回主界面。
-* 高级设置 → 其他新增 **色彩调整使用 1280×700 大界面**；启用后实时预览画面扩大至 960×540，默认仍保持原有紧凑界面。
+* Main Cinematic Style / LUT Gallery adds independent **Color Correction**, supporting contrast, brightness, saturation, Gamma, and monochrome; formally integrates results into AV1, HEVC, x264 and related grain chains.
+* New independent live color-correction/LUT preview window: default video preview 720×480; select any video frame from timeline, click to move one frame in direction, double-click to jump directly, drag slider to seek continuously.
+* Color sliders support steps of 0.01 and numeric entry; double-click any slider to reset individually; hold button to view original image temporarily.
+* Directly open existing LUT Gallery from live preview window to change current LUT and preview final combined color correction and LUT at 25% / 50% / 75% / 100% strength; confirmation synchronizes to main UI.
+* Advanced Settings → Other adds **Use large 1280×700 color adjustment interface**; enabled live preview expands to 960×540, while original compact layout remains default.
 
-### 改进与修复
+### Improvements and fixes
 
-* 新增色彩纠正参数持久化：启用状态、对比度、亮度、饱和度、Gamma 与黑白模式统一保存到根目录 `FilmGrain_Config.ini`；大界面选项也随高级设置保存。
-* 色彩纠正窗口内选择的 LUT、启用状态与强度仅在点击“确定”后同步到主界面；点击“取消”不会覆盖原设置，同时保留 Gallery 的最近使用与我的最爱逻辑。
-* 调整主界面 LUT 区域布局，缩小“清除”按钮并为其增加说明；该按钮只取消当前 LUT 和关闭 LUT 处理，不会删除 LUT 文件。
-* 修复原生时间线滑杆点击可能触发 `Value` 属性异常的问题，改用自绘时间线与独立状态管理；修复部分 Windows 环境中调整滑杆无法识别双击复位的问题。
-* 启用色彩纠正的输出文件追加 `_CC` 标识；任务日志记录 Contrast / Brightness / Saturation / Gamma 及黑白状态。
+* Persist Color Correction parameters: enabled state, contrast, brightness, saturation, Gamma, and monochrome uniformly saved in root `FilmGrain_Config.ini`; large interface option also saved with Advanced Settings.
+* LUT selection, enabled state, and strength in color correction window synchronize to main UI only on OK. Cancel does not overwrite original settings; Gallery recent/favorite logic is retained.
+* Adjust main LUT area layout, reduce Clear button size and add explanation; button only clears current LUT and disables processing, never deletes LUT files.
+* Fix native timeline slider clicks possibly causing `Value` property exception by using custom-drawn timeline with separate state management; fix inability to detect double-click reset of adjustment sliders in some Windows environments.
+* Output with color correction enabled gets `_CC` marker; task log records Contrast / Brightness / Saturation / Gamma and monochrome state.
 
 ## v4.8.8
 
-- 统一 AV1 / HEVC NVENC Standard 默认编码参数：P7、VBR、10-bit、Full Resolution Multipass、B-frames 4。
-- Spatial AQ 默认 Strength 8，Temporal AQ 默认关闭，并统一作用于 AV1 / HEVC。
-- NVENC Lookahead 调整为 27。
-- 精简高级编码设置中的 AQ 与 H.264 High10 说明。
-- 修复 FGSIM 在包含空格、单引号等特殊字符路径下的 shader 路径解析问题。
-- Benchmark README 增加 LG OLED DAYDREAMS 演示视频链接。
+- Unify default AV1 / HEVC NVENC Standard parameters: P7, VBR, 10-bit, Full Resolution Multipass, B-frames 4.
+- Spatial AQ defaults to Strength 8, Temporal AQ off by default, applied uniformly to AV1 / HEVC.
+- Adjust NVENC Lookahead to 27.
+- Streamline AQ and H.264 High10 descriptions in advanced encoding settings.
+- Fix FGSIM shader path parsing when paths contain spaces, single quotes, and other special characters.
+- Benchmark README adds LG OLED DAYDREAMS demo video link.
 
 ## v4.8.7
 
-### 新增
+### Added
 
-* 新增临时目录位置配置，支持源视频目录、系统临时目录和自定义目录。
-* 系统临时目录与自定义临时目录统一使用 `FilmGrain_Studio` 子目录保存运行时临时文件，避免直接污染所选目录。
-* 新增输出目标目录配置，可继续输出到源视频所在目录，也可指定自定义输出目录；默认行为仍保持输出到源视频当前目录。
-* 临时目录与输出目标目录设置统一保存到根目录 `FilmGrain_Config.ini`。
-* GUI 与 CLI 共用相同的目录配置核心，AV1、HEVC、x264、H.264 上传版及 AV1 不重编码添加/替换颗粒流程统一遵循对应路径设置。
+* Add temporary directory location settings supporting source video directory, system temporary directory, and custom directory.
+* System/custom temporary directory use a `FilmGrain_Studio` subdirectory for runtime temporary files to avoid polluting selected directory directly.
+* Add output destination directory settings, supporting source video directory or custom output directory; default remains current source video directory.
+* Temporary and output destination settings uniformly saved to root `FilmGrain_Config.ini`.
+* GUI and CLI share the same directory configuration core; AV1, HEVC, x264, H.264 upload copy, and AV1 no-re-encode grain addition/replacement all follow corresponding path settings.
 
-### 改进与修复
+### Improvements and fixes
 
-* 增加临时目录和输出目录的路径有效性、写入权限及可用空间检查。
-* 批量任务的输出空间检查按当前任务预计总需求进行判断。
-* 修复自定义目录以反斜杠 `\` 结尾时，PowerShell 路径验证可能错误失败的问题。
-* 路径检查会先规范化用于验证的目录路径，不改变用户实际选择的目标目录。
+* Check temporary/output path validity, write permissions, and available space.
+* Batch task output space check uses estimated total requirements of current task.
+* Fix PowerShell path validation incorrectly failing when custom directory ends with a backslash ``.
+* Normalize directory paths for validation without changing user's selected destination directory.
 
 
 ## v4.8.6 — 2026-09-20
 
-- 配置页新增临时目录策略：默认使用视频当前目录，也可切换到系统临时目录或自定义目录；选择系统临时目录时自定义路径自动禁用。
-- 配置页新增输出目录策略：默认继续输出到视频当前目录，也可统一输出到用户选择的自定义目录。
-- GUI、CLI、AV1 / HEVC / x264 主线、H.264 上传副本及 AV1 免重编码添加/替换颗粒流程统一读取临时目录与输出目录配置；AV1 最终命名保持在所选输出目录内完成。
-- 临时目录与输出目录分别执行路径创建、写入权限与可用空间检查；根据输入文件及处理路线估算所需空间并保留安全余量，空间可能不足时给出明确提示。
-- 修复输出目录以反斜杠结尾时传入 Windows PowerShell 检测脚本可能残留非法引号、导致 `CreateDirectory` 报“Illegal characters in path”的问题；AV1、HEVC、x264 三线已完成用户实际测试。
-- 用户配置统一收口到根目录 `FilmGrain_Config.ini`：除 FFmpeg / grav1synth / Grain / LUT 路径外，统一保存 GUI 语言、LUT Gallery 智能过滤状态，以及高级设置“编码 / 插帧 / HDR / 其他”中的全部可修改项目。
-- 高级设置四个页面分别提供独立“恢复默认”，只恢复当前页面；HEVC Spatial AQ / Temporal AQ、x264 码率模式与 Preset、H.264 High10、OpenSVPFlow 参数、HDR 策略 / Tone Mapping、Cinematic Style 自定义画幅均可持久化。
-- 旧版 `Lang\FilmGrain_Language.ini` 仅作为一次性迁移来源；语言选择迁移后由统一配置管理，正式包不再携带该旧配置文件。
-- `FilmGrain_Config.ps1` 改为合并式保存，更新某组配置时不覆盖其它已保存项目；GUI、CLI、StudioBridge 与 LUT Gallery 继续共享同一配置来源。
-- 正式包随附当前已验证的 OpenSVPFlow `svpflow1_vs.dll`、`svpflow2_vs.dll` 与 `open-svpflow-version.txt`，避免正常使用时重复下载；安装生成的 `.env`、`_PluginBackup` 及本机 `_HardwareCaps.json` 仍作为运行时状态排除。
-- 新增 `.gitignore` 管理本机运行状态，并将根目录 `release.bat` 调整为仅本地使用的发布工具，不再由 Git 跟踪，也不进入 Stable ZIP。
-- 正式发布脚本同步校验统一配置、OpenSVPFlow 插件与运行时排除规则；继续使用 Windows Server 2022 Release 工作流，不创建、切换或合并分支。
-- 本次配置持久化与界面行为已经过用户实际测试；AV1 / HEVC / x264 编码核心、Grain 算法、HDR / LUT / 反交错 / 插帧处理链及 AAC 256k 策略不做额外重构。
+- Configuration page adds temporary directory policy: default current video directory, or use system temporary directory/custom directory; choosing system temp automatically disables custom path.
+- Configuration page adds output directory policy: default current video directory or unify output in a user-selected custom directory.
+- GUI, CLI, AV1 / HEVC / x264 main paths, H.264 upload copies, and AV1 no-re-encode grain addition/replacement all read temporary/output directory settings; AV1 final naming stays within selected output directory.
+- Create paths, check write permissions, and available space separately for temporary and output directories; estimate required space from input and processing route with safety margin, warning clearly when space may be insufficient.
+- Fix invalid quote possibly left when output directory ends in a backslash passed to Windows PowerShell probe script, causing `CreateDirectory` to report "Illegal characters in path"; user completed actual tests across AV1, HEVC, and x264.
+- Consolidate user config into root `FilmGrain_Config.ini`: beyond FFmpeg / grav1synth / Grain / LUT paths, save GUI language, LUT Gallery intelligent filtering state, and all adjustable items in Advanced Settings Encoding / Interpolation / HDR / Other.
+- Each of four Advanced Settings pages gets independent Restore Defaults for current page only; HEVC Spatial AQ / Temporal AQ, x264 bitrate mode and Preset, H.264 High10, OpenSVPFlow parameters, HDR policy / Tone Mapping and Cinematic Style custom framing persist.
+- Older `Lang\FilmGrain_Language.ini` used only as one-time migration source; after migration, language selection managed by unified config; official package no longer includes old config.
+- `FilmGrain_Config.ps1` uses merge-save, updating one setting group without overwriting other saved items; GUI, CLI, StudioBridge, and LUT Gallery continue sharing same configuration source.
+- Official package includes currently validated OpenSVPFlow `svpflow1_vs.dll`, `svpflow2_vs.dll`, and `open-svpflow-version.txt` to avoid repeated downloads during normal use. Generated `.env`, `_PluginBackup`, and local `_HardwareCaps.json` remain excluded as runtime state.
+- Add `.gitignore` to manage local runtime state, and make root `release.bat` a local-only release tool no longer tracked by Git or included in Stable ZIP.
+- Official release script synchronously validates unified config, OpenSVPFlow plugins, and runtime exclusion rules; continues using Windows Server 2022 Release workflow without creating, switching, or merging branches.
+- User actually tested configuration persistence and UI behavior; AV1 / HEVC / x264 encoding core, Grain algorithms, HDR / LUT / deinterlacing / interpolation chains, and AAC 256k policy receive no additional refactoring.
 
 ## v4.8.5 — 2026-09-19
 
-- 高级设置 → 编码正式加入 HEVC AQ 手动控制：**Spatial AQ 0 / 4 / 8 / 10 / 12 / 15**，默认继续为 **8**；`0` 表示关闭 Spatial AQ。
-- **Temporal AQ** 保持独立复选框，默认继续开启；实际启用仍受 HEVC 硬件能力检测结果约束。
-- HEVC AQ 选项仅影响 HEVC 主编码；AV1、x264 与 H.264 上传副本继续沿用原有 AQ 逻辑，不调整码率、Grain、HDR、OpenSVPFlow、反交错或 AAC 256k。
-- 正式版基于已完成实际编码/截图对比的 `v4.8.4_AQTEST_Q8N4R` 控件实现，仅扩展 Spatial AQ 档位并恢复正式版本标识；用户决定不再进行额外测试。
-- GUI 正式版本号与发布包更新为 `v4.8.5` / `FilmGrain_Studio_v4.8.5_Stable.zip`。
+- Advanced Settings → Encoding formally adds HEVC AQ manual controls: **Spatial AQ 0 / 4 / 8 / 10 / 12 / 15**, continuing to default to **8**; `0` disables Spatial AQ.
+- **Temporal AQ** remains independent checkbox, continuing enabled by default; actual activation remains constrained by HEVC hardware capability detection.
+- HEVC AQ options affect only HEVC main encoding; AV1, x264, and H.264 upload copies retain original AQ logic; bitrate, Grain, HDR, OpenSVPFlow, deinterlacing and AAC 256k are not changed.
+- Official release based on control implementation in `v4.8.4_AQTEST_Q8N4R` with completed actual encoding/screenshot comparison, only extends Spatial AQ levels and restores official version marker; user decided against extra testing.
+- Official GUI version and release package updated to `v4.8.5` / `FilmGrain_Studio_v4.8.5_Stable.zip`.
 
 ## v4.8.4 — 2026-09-19
 
-- 主界面“编码方式”下拉菜单的三条主编码路线简化为 **AV1 / HEVC / x264**，不再把 grav1synth、扫描 Grain 或默认 VBR 模式写进编码器名称，避免与可独立选择的 Grain 方式混淆。
-- 简体中文与英文语言资源同步更新；硬件不可用状态仍保留明确提示，但不再把主线名称绑定到某一种颗粒实现。
-- **AV1 不重编码 · 添加/替换胶片颗粒** / **AV1 No Re-encode · Add/Replace Film Grain** 特殊工作流名称保持不变。
-- 本次仅调整 GUI 显示文字与版本号；内部编码器索引、GUI / CLI 共用 StudioBridge、颗粒算法、码率、输出命名、AAC 256k 及其它已验证编码逻辑均未修改。
-- 多语言测试包 `v4.8.3 TEST H7Q2M` 已通过用户实际测试；正式 GUI 与发布包更新为 `v4.8.4` / `FilmGrain_Studio_v4.8.4_Stable.zip`。
+- Three main encoding paths in main UI's Encoding Method dropdown simplified to **AV1 / HEVC / x264**, no longer placing grav1synth, scanned Grain, or default VBR mode in encoder name, avoiding confusion with independent Grain selections.
+- Update Simplified Chinese and English resources together; unavailable hardware still explicitly indicated, but main path names no longer tied to one grain implementation.
+- Special workflow name **AV1 No Re-encode · Add/Replace Film Grain** (Chinese and English) unchanged.
+- Only GUI display text and version modified; internal encoder indices, GUI/CLI shared StudioBridge, grain algorithms, bitrate, output naming, AAC 256k and other validated encoding logic unchanged.
+- Multilingual test package `v4.8.3 TEST H7Q2M` passed actual user testing; official GUI and package updated to `v4.8.4` / `FilmGrain_Studio_v4.8.4_Stable.zip`.
 
 ## v4.8.3 — 2026-09-19
 
-- 高级设置 → 编码 → x264 码率模式新增 **VBR 3-Pass**，严格按 `Pass 1 → Pass 3 → Pass 2` 执行；默认继续使用 VBR 1-Pass。
-- GUI / CLI、Grain Plate、Digital Grain、FGSIM、OpenSVPFlow 以及 AV1 / HEVC 的 H.264 上传副本同步支持 3-Pass；preset、tune grain、自动码率、High Motion、VBV 与 AAC 256k 等既有参数保持不变。
-- 非默认 3-Pass 输出追加 `_3PASS`；中间遍失败会立即停止并清理 passlog，FGSIM 多遍第一遍失败会正确保留返回码。
-- 统一 AV1 / HEVC / x264 主输出及 H.264 上传副本的文件名顺序，按 GUI 设置面板排列编码方式、编码参数、颗粒及参数、LUT、HDR / 字幕等其它标识。
-- AV1 无重编码添加 / 替换 Film Grain metadata 兼容旧版与当前输出名称；重复替换只更新颗粒标识，并保留单个 `_ADDED` / `_REPLACED` 后缀。
-- 3-Pass 与新命名均已通过用户实际测试；正式 GUI 版本号与发布包更新为 `v4.8.3` / `FilmGrain_Studio_v4.8.3_Stable.zip`。
+- Advanced Settings → Encoding → x264 bitrate mode adds **VBR 3-Pass**, executed strictly in `Pass 1 → Pass 3 → Pass 2` order; default remains VBR 1-Pass.
+- GUI / CLI, Grain Plate, Digital Grain, FGSIM, OpenSVPFlow, and H.264 upload copies for AV1 / HEVC support 3-Pass together; preset, tune grain, automatic bitrate, High Motion, VBV, AAC 256k and other existing parameters unchanged.
+- Non-default 3-Pass output appends `_3PASS`; intermediate pass failure immediately stops and cleans passlog; FGSIM first-pass failure correctly preserves exit code.
+- Unify filename ordering for AV1 / HEVC / x264 main output and H.264 upload copies, arranging encoding method, encoding parameters, grain and parameters, LUT, HDR/subtitle, and other tags in GUI settings panel order.
+- AV1 no-re-encode Film Grain metadata addition/replacement compatible with older and current output names; repeated replacement updates only grain marker and retains single `_ADDED` / `_REPLACED` suffix.
+- 3-Pass and new naming passed actual user testing; official GUI and release package updated to `v4.8.3` / `FilmGrain_Studio_v4.8.3_Stable.zip`.
 
 ## v4.8.2 — 2026-09-18
 
-- 正式集成 FGS Benchmark v1.0：`Utils/FGS_Benchmark.cmd` 与配套 PS1 调用既有 StudioBridge，提供 B01–B09、Q01–Q03 完整 12 项测试矩阵。
-- 自动采集环境、源信息、完整流程耗时、输出帧数、处理 FPS、MPix/s、文件大小、平均码率和实时倍速，生成 CSV 与 Markdown 报告；按指定的 0 起始帧号生成同帧 PNG，AV1 截图启用原生颗粒解码。
-- 仓库新增两组实测记录：Taylor Swift - Look What You Made Me Do 片段第 313 帧、LG OLED DAYDREAMS 片段第 543 帧。两组均在用户 RTX 4080 / FGS v4.8.1 环境下完成 12/12 测试；这些记录保留原始测试版本，不改写为 v4.8.2。
-- Benchmark 使用说明并入主 README 和 `benchmark/README.md`，变更记录统一由本 CHANGELOG 维护，不另行维护独立 Benchmark README/CHANGELOG。
-- Windows 发布流程排除整个 `benchmark/` 目录，并校验 Benchmark CMD/PS1 必须入包、实测目录不得入包；截图、报告及测试视频不增加正式包体积。
-- 保留已验证 Benchmark 脚本原样，不修改 StudioBridge、GUI/CLI 编码核心或 AV1 / HEVC / x264 参数；AAC 仍为 256k。
-- GUI 状态版本与正式发布包更新为 `v4.8.2` / `FilmGrain_Studio_v4.8.2_Stable.zip`。
+- Officially integrate FGS Benchmark v1.0: `Utils/FGS_Benchmark.cmd` and companion PS1 call existing StudioBridge, providing full 12-item matrix B01–B09, Q01–Q03.
+- Automatically collect environment, source information, full-workflow elapsed time, output frames, processing FPS, MPix/s, file size, average bitrate, and realtime multiplier; generate CSV and Markdown reports. Generate same-frame PNG from specified zero-based frame number, enabling native grain decoding for AV1 screenshots.
+- Repository adds two actual benchmark records: frame 313 from Taylor Swift - Look What You Made Me Do, and frame 543 from LG OLED DAYDREAMS. Both completed 12/12 tests in user's RTX 4080 / FGS v4.8.1 environment; preserve original test version, do not rewrite as v4.8.2.
+- Benchmark instructions merged into main README and `benchmark/README.md`; changes managed by this CHANGELOG, with no separate Benchmark README/CHANGELOG maintained.
+- Windows release workflow excludes full `benchmark/` directory and verifies Benchmark CMD/PS1 must be packaged, benchmark result directories must not; screenshots, reports, and test videos do not enlarge official packages.
+- Retain validated Benchmark scripts as-is, without modifying StudioBridge, GUI/CLI encoding core or AV1 / HEVC / x264 parameters; AAC remains 256k.
+- GUI status version and official package updated to `v4.8.2` / `FilmGrain_Studio_v4.8.2_Stable.zip`.
 
 ## v4.8.1 — 2026-09-18
 
-- 重新整理 `README.md`：README 只维护当前版本的功能说明、工作原理、设置方式、使用建议与已知限制，不再重复记录逐版本更新流水；历史版本变化统一由 `CHANGELOG.md` 维护。
-- 重新梳理 AV1 / HEVC / H.264 三条主编码路线，以及 AV1 Film Grain metadata、真实扫描 Grain Plate、Digital Grain、GPU Film Grain (FGSIM) 四类颗粒方式；同步整理 HDR、LUT、反交错、OpenSVPFlow、字幕、码率、上传母版、多语言、路径配置与工具包结构说明。
-- 保留并继续以用户补充完善后的 v4.8.0 CHANGELOG 作为正式版本历史基准。
-- GitHub Release 页面统一使用中文，并采用与 README 一致的产品说明口径；README 负责“当前功能怎么用”，CHANGELOG 负责“版本发生了什么变化”。
-- 完整继承 v4.8.0 的程序文件与已验证功能；本版不修改 StudioBridge、AV1 / HEVC / x264、FGSIM、Digital Grain、Grain Plate、HDR、LUT、OpenSVPFlow、反交错、码率、字幕、容器或 AAC 256k 编码逻辑。
-- 正式版本号与发布包更新为 `v4.8.1` / `FilmGrain_Studio_v4.8.1_Stable.zip`。
+- Reorganize `README.md`: only maintain current version's functionality, principles, settings, usage suggestions, and known limitations; no longer duplicate version-by-version history, which is maintained exclusively in `CHANGELOG.md`.
+- Reorganize three main AV1 / HEVC / H.264 encoding paths, and four grain methods: AV1 Film Grain metadata, real scanned Grain Plate, Digital Grain, and GPU Film Grain (FGSIM); simultaneously reorganize HDR, LUT, deinterlacing, OpenSVPFlow, subtitles, bitrate, upload masters, localization, path configuration, and package structure explanations.
+- Retain and continue using the user-augmented v4.8.0 CHANGELOG as official version history baseline.
+- GitHub Release pages standardized on Chinese and product descriptions consistent with README; README explains how to use current functionality, CHANGELOG describes version changes.
+- Fully inherit v4.8.0 program files and validated features; this version does not modify StudioBridge, AV1 / HEVC / x264, FGSIM, Digital Grain, Grain Plate, HDR, LUT, OpenSVPFlow, deinterlacing, bitrate, subtitles, containers, or AAC 256k encoding logic.
+- Official version and release package updated to `v4.8.1` / `FilmGrain_Studio_v4.8.1_Stable.zip`.
 
 ## v4.8.0 — 2026-09-18
 
-- 正式加入 简体中文 / English 多语言界面。
-- GUI 文本从程序逻辑中抽离到 Lang\\zh-CN.ini 与 Lang\\en-US.ini，右上角可选择界面语言，保存后重新打开 Studio 生效；缺失键自动回退简体中文。
-- 编码器、码率模式、CLI 参数、配置协议与输出命名继续使用固定内部标识，语言切换不改变 AV1 / HEVC / x264 / FGSIM / HDR / LUT / OpenSVPFlow 编码逻辑。
-- 主界面、动态下拉框、媒体信息、Tooltip、字幕、路径配置及常用提示均完成双语化；英文界面使用独立的默认/最小窗口宽度，避免较长英文文本压缩右侧控件。
-- Windows PowerShell 5.1 语言枚举兼容性也已修复并纳入发布 smoke test。
+- Officially introduce Simplified Chinese / English multilingual UI.
+- Extract GUI text from program logic into Lang\\zh-CN.ini and Lang\\en-US.ini. Select UI language in upper-right corner; saving and reopening Studio applies it. Missing keys fall back to Simplified Chinese.
+- Encoders, bitrate modes, CLI arguments, configuration protocol, and output naming retain fixed internal identifiers; language selection does not change AV1 / HEVC / x264 / FGSIM / HDR / LUT / OpenSVPFlow encoding logic.
+- Bilingualize main UI, dynamic dropdowns, media information, Tooltip, subtitles, path configuration and common prompts; English UI uses independent default/minimum window widths to prevent longer text compressing right-side controls.
+- Windows PowerShell 5.1 language enumeration compatibility also fixed and included in release smoke test.
 
 ## v4.7.5 — 2026-09-18
 
-- 颗粒模式统一为单一的 **GPU Film Grain (FGSIM)** 项，界面不再分别显示 Light / Medium / Heavy；FGSIM 内部仍映射已经验证的 Light `0.10`、Medium `0.20`、Heavy `0.30` 三档，不调整核心算法、shader、filter graph 或颗粒效果。
-- Digital Grain、Grain Plate 与 GPU Film Grain (FGSIM) 统一使用 **Film Grain Strength** 滑杆；Digital Grain 继续控制 Fast Noise 强度，Grain Plate 继续控制混合比例，FGSIM 根据滑杆映射 Light / Medium / Heavy。
-- 修复 FGSIM 与 BWDIF Vulkan 同时启用时的 `Only one filter device can be used` 错误；BWDIF Vulkan 与 libplacebo 统一复用 FGSIM 已创建的 `vk` filter device，不再创建 `deintvk` 或追加第二个 `-filter_hw_device`。
-- 仅调整 UI 参数传递与 HEVC + FGSIM 的编码参数选择；AV1、x264 Grain、普通 HEVC VBR、Digital Grain、Grain Plate、输出容器、AAC 256k、插帧、LUT、HDR 及已验证 FGSIM pipeline 保持原样。
-- 正式包版本号统一为 `v4.7.5`，清理测试构建标识与测试说明文件。
+- Unify grain mode into a single **GPU Film Grain (FGSIM)** item; UI no longer lists Light / Medium / Heavy separately. FGSIM still internally maps the validated Light `0.10`, Medium `0.20`, Heavy `0.30` levels without changes to core algorithm, shader, filter graph, or grain effect.
+- Digital Grain, Grain Plate, and GPU Film Grain (FGSIM) use unified **Film Grain Strength** slider. Digital Grain retains Fast Noise intensity control, Grain Plate retains blend ratio control, FGSIM maps slider to Light / Medium / Heavy.
+- Fix `Only one filter device can be used` when FGSIM and BWDIF Vulkan simultaneously enabled; BWDIF Vulkan and libplacebo reuse FGSIM-created `vk` filter device instead of creating `deintvk` or appending a second `-filter_hw_device`.
+- Only UI parameter passing and HEVC+FGSIM encoding parameter selection changed. AV1, x264 Grain, ordinary HEVC VBR, Digital Grain, Grain Plate, output containers, AAC 256k, interpolation, LUT, HDR, and validated FGSIM pipeline unchanged.
+- Official package version normalized to `v4.7.5`, removing test build markers and test documentation.
 
 ## v4.7.0 — 2026-09-16
 
-- 正式加入 **数字颗粒 · Fast Noise**，作为 AV1 / HEVC / H.264 x264 三条主编码线共用的像素颗粒引擎；不依赖外部 Grain Plate，也不替换既有 AV1 Film Grain metadata 或真实扫描 Grain 路线。
-- 数字颗粒强度改为连续滑杆 `0.10–1.00`，默认 `0.55`；实测参考为 `0.30` 轻微、`0.40` 轻、`0.55` 中等、`0.68` 约接近 HEVC CT35 85%、`0.75+` 明显/偏重。
-- SDR 数字颗粒采用 Fast Noise + 亮度相关 Mask 的约 1.333× 合成路线；1080p / 1440p 实测相对早期 GEQ 参考实现约有 3× 滤镜性能优势。
-- AV1 / HEVC HDR Preserve 下新增 10-bit 数字颗粒路径：只修改 Y 亮度平面，U/V 色度保持不变；修复测试期 `alphamerge/overlay` 导致 HDR 主画面被协商到 8-bit、画面变暗且颗粒失效的问题。
-- 高级设置新增 **HDR 处理策略**：`自动：仅不兼容流程转 SDR`（默认）、`保持 HDR`、`强制转换为 SDR`。
-- 新增 HDR→SDR Tone Mapping fallback，默认使用 Hable，可选 Mobius / Reinhard / Gamma / Linear / Clip；自动模式在 x264、BT.709 LUT、OpenSVPFlow 或 H.264 上传版等 SDR-only 流程出现时，先将 PQ/HLG 输入转换为 BT.709 SDR，再进入原有处理链。
-- HDR→SDR 使用源目录随机后缀的 10-bit HEVC Main10 无损工作文件，避免缓存冲突；完成或失败后统一清理。修复测试期工作文件路径在 CMD 括号块中提前展开、激活子程序标签缺失/结构错误等问题。
-- AV1 HDR 数字颗粒已完成用户侧实际验证；HDR→SDR + LUT 场景完成用户侧实际验证。
-- GUI 右下角正式版本号更新为 `v4.7.0`；用户界面统一使用“数字颗粒”命名，不再显示 Beta / TEST 构建标识。
-- 正式包移除 v4.7.0 Beta/HDR2SDR 测试说明与临时构建标签；README / CHANGELOG / README_FilmGrain_Studio / README_Toolkit / STABLE_BASELINE 同步更新。
-- 延续 AAC 256k、GUI/CLI 共用 StudioBridge、HDR Preserve、LUT Gallery、AV1 SFE、OpenSVPFlow、字幕、Cinematic Style、Batch Summary 与其它已验证编码参数。
+- Officially add **Digital Grain · Fast Noise** as shared pixel-grain engine across AV1 / HEVC / H.264 x264 main paths; does not require external Grain Plate or replace existing AV1 Film Grain metadata or real scanned Grain routes.
+- Digital Grain strength becomes continuous slider `0.10–1.00`, default `0.55`; observed references are `0.30` subtle, `0.40` light, `0.55` medium, `0.68` approximately similar to HEVC CT35 85%, `0.75+` pronounced/heavy.
+- SDR Digital Grain uses Fast Noise + luma-dependent Mask with approximately 1.333× compositing; measured 1080p / 1440p filter performance about 3× earlier GEQ reference implementation.
+- Add 10-bit Digital Grain path under AV1 / HEVC HDR Preserve: only modify Y luma plane, leaving U/V chroma unchanged. Fix test-stage `alphamerge/overlay` negotiating HDR main image down to 8-bit, darkening image and disabling grain.
+- Advanced Settings adds **HDR processing policy**: Auto: Convert to SDR for incompatible workflows only (default), Preserve HDR, Force SDR conversion.
+- Add HDR→SDR Tone Mapping fallback, default Hable, with Mobius / Reinhard / Gamma / Linear / Clip selectable. In Auto, when x264, BT.709 LUT, OpenSVPFlow, H.264 upload copy, or other SDR-only process is present, convert PQ/HLG input to BT.709 SDR before entering original chain.
+- HDR→SDR uses random-suffixed 10-bit HEVC Main10 lossless working file in source directory to avoid cache conflicts; clean it on completion or failure. Fix test-stage working path expanded too early in CMD parenthesis blocks, missing/incorrect activation subroutine label structures, etc.
+- AV1 HDR Digital Grain and HDR→SDR+LUT scenarios have completed actual user validation.
+- Official version at bottom-right GUI updated to `v4.7.0`; UI uniformly uses Digital Grain wording, with Beta / TEST build markers removed.
+- Official package removes v4.7.0 Beta/HDR2SDR test notes and temporary build labels; README / CHANGELOG / README_FilmGrain_Studio / README_Toolkit / STABLE_BASELINE updated together.
+- Retain AAC 256k, GUI/CLI shared StudioBridge, HDR Preserve, LUT Gallery, AV1 SFE, OpenSVPFlow, subtitles, Cinematic Style, Batch Summary, and other validated encoding parameters.
 
 ## v4.6.3.1 — 2026-09-12
 
-- 修复 v4.6.3 正式 ZIP 由 Linux/Ubuntu runner 打包后，Windows 脚本换行格式不稳定的问题；该问题可导致 CMD 出现标签明明存在却提示 `The system cannot find the batch label specified`。
-- v4.6.3.1 不修改 AV1 / HEVC / x264、LUT Gallery、HDR Preserve、Grain、OpenSVPFlow、字幕、码率、AAC 256k 或其它编码参数；功能内容与已验证的 v4.6.3 完全一致。
-- 正式 FGS Release 固定使用 Windows Server runner；最终 ZIP 内 BAT/VBS/CMD 强制 CRLF + 无 BOM，PS1 强制 UTF-8 BOM + CRLF。
-- 发布门禁对最终 ZIP 解压后的全部 BAT/VBS/CMD/PS1 检查换行、BOM、PS1 中文弯引号、BAT `^` 行尾空格，以及静态 `goto/call :label` 目标。
-- AV1 + LUT 路线已使用 Windows CRLF 测试包 M8Q4X 完成用户侧实际验证。
+- Fix unstable Windows script line endings in official v4.6.3 ZIP packaged by Linux/Ubuntu runner; could cause CMD to report `The system cannot find the batch label specified` even when label exists.
+- v4.6.3.1 does not modify AV1 / HEVC / x264, LUT Gallery, HDR Preserve, Grain, OpenSVPFlow, subtitles, bitrate, AAC 256k, or other encoding parameters; functionality identical to validated v4.6.3.
+- Official FGS Release fixed to Windows Server runner; BAT/VBS/CMD in final ZIP forced to CRLF without BOM, PS1 forced to UTF-8 BOM + CRLF.
+- Release gate checks all extracted final ZIP BAT/VBS/CMD/PS1 for line endings, BOM, Chinese curly quotes in PS1, trailing spaces after BAT `^`, and static `goto/call :label` targets.
+- AV1+LUT path completed actual user validation using Windows CRLF test package M8Q4X.
 
 ## v4.6.3 — 2026-09-12
 
-- LUT Gallery 新增 **“更新预览图”**，直接在图库中同步 LUT 预览，不再需要手动进入 Utils 运行批处理工具。
-- 更新模式只补建新增或缺失的 LUT 预览；现有“更换参考图”继续保持选择新参考图并全量重建的原有行为。
-- 删除同步采用保守安全策略：仅删除旧 Gallery 索引中明确记录、且源 LUT 已确认不存在的单个 `*_preview.jpg`；对应 Gallery 缩略图按完整预览路径哈希精确删除。
-- 禁止递归删除预览目录；父目录仅在确认已经为空时使用非递归 `Directory.Delete(path, false)` 删除，`_LUT_PREVIEWS` 根目录与缩略图缓存树均受保护。
-- 更新完成后 Gallery 立即重新加载，顶部 `匹配 / 共` 数量无需重新打开即可刷新；左下角显示本次 `新增 X / 删除 Y / 当前共 Z`。
-- LUT Gallery UI 调整：`禁用 LUT` 移至底部并放在“使用选中的 LUT”之后；“更新预览图”位于“更换参考图”之后；分页控件整体右对齐；文件夹下拉框间距修正；智能过滤状态简化为 `智能过滤 X`。
-- 本次功能经新增 LUT、删除 LUT 与 UI 刷新实际测试通过；AV1 / HEVC / x264 编码参数、HDR Preserve、Grain、OpenSVPFlow、字幕、AAC 256k 与 H.264 上传版逻辑均未修改。
+- LUT Gallery adds **Update Preview Images** to synchronize LUT previews directly in gallery, without manually launching BAT from Utils.
+- Update mode builds only new/missing LUT previews; existing Change Reference Image retains original behavior of selecting new image and rebuilding all.
+- Deletion sync uses conservative safety policy: delete only individual `*_preview.jpg` files explicitly recorded in old Gallery index whose source LUTs are confirmed absent; corresponding Gallery thumbnails precisely deleted by full preview path hash.
+- No recursive deletion of preview directories; delete parent only with non-recursive `Directory.Delete(path, false)` when confirmed empty. Protect `_LUT_PREVIEWS` root and thumbnail cache tree.
+- Gallery reloads immediately upon completion; top Matched / Total count refreshes without reopening; bottom left shows Added X / Removed Y / Current total Z.
+- LUT Gallery UI adjustment: Disable LUT moved to bottom after Use Selected LUT; Update Preview Images after Change Reference Image; pagination right-aligned; folder-dropdown spacing fixed; intelligent-filter status simplified to Intelligent Filter X.
+- Feature passed actual add/delete LUT and UI refresh tests; AV1 / HEVC / x264 encoding parameters, HDR Preserve, Grain, OpenSVPFlow, subtitles, AAC 256k, and H.264 upload-copy logic unchanged.
 
 ## v4.6.2.1 — 2026-09-12
 
-- 修复 AV1 / HEVC “同时生成 H.264 上传版”在手动码率模式下可能错误提示 `Invalid Studio H.264 upload bitrate` 的问题。
-- Studio GUI 已完成整数范围校验后，StudioBridge 不再对 `FG_UPLOAD_BITRATE` 重复调用第二套 PowerShell/CMD 校验，而是直接使用同一组已验证的 `FG_UPLOAD_BITRATE / FG_UPLOAD_MAXRATE / FG_UPLOAD_BUFSIZE`。
-- 手动上传码率继续统一采用平均码率、`maxrate = 3×`、`bufsize = 6×`；例如 10000 kbps 对应 10000k / 30000k / 60000k。
-- AV1 与 HEVC 的 H.264 上传副本共用同一修复分支；x264 主输出不创建重复的 H.264 上传副本。
-- AV1 / HEVC / x264 三条主编码线现有手动码率仍走共享 `FG_BITRATE / FG_MAXRATE / FG_BUFSIZE` 路径，本次不修改其编码参数、自动码率、HDR、Grain、LUT、OpenSVPFlow、字幕或 AAC 256k 行为。
-- 修复已由用户在 v4.6.2_H264UploadBitrate_TEST_K7M4Q 测试包上验证通过。
-- 正式发布恢复干净版本号与文件名，不包含 TEST_K7M4Q 测试标记。
+- Fix AV1/HEVC Generate H.264 Upload Copy in manual bitrate mode possibly reporting `Invalid Studio H.264 upload bitrate` incorrectly.
+- After Studio GUI validates integer limits, StudioBridge no longer invokes a second PowerShell/CMD validation of `FG_UPLOAD_BITRATE`; directly use same validated `FG_UPLOAD_BITRATE / FG_UPLOAD_MAXRATE / FG_UPLOAD_BUFSIZE`.
+- Manual upload bitrate continues using average bitrate, `maxrate = 3×`, `bufsize = 6×`; e.g. 10000 kbps corresponds to 10000k / 30000k / 60000k.
+- AV1 and HEVC H.264 upload copies share same fix branch; x264 main output does not create duplicate H.264 upload copy.
+- Existing manual bitrate across AV1 / HEVC / x264 main paths still uses shared `FG_BITRATE / FG_MAXRATE / FG_BUFSIZE` route; no changes to encoding parameters, automatic bitrate, HDR, Grain, LUT, OpenSVPFlow, subtitles, or AAC 256k behavior.
+- Fix validated by user on v4.6.2_H264UploadBitrate_TEST_K7M4Q test package.
+- Official release restores clean version and filenames without TEST_K7M4Q test markers.
+
 
 ## v4.6.2 — 2026-09-11
 
-- 正式加入 **HDR Preserve**，覆盖 HEVC Main10 与 AV1 Main10。
-- HDR 输入自动检测 BT.2020 + PQ / HLG，并保持 Primaries / Transfer / Matrix / Range。
-- HEVC NVENC 正式强制 `p010le`，修复 Main10 Profile 但实际 8-bit 的问题。
-- AV1 继续使用 `p010le + highbitdepth=1`。
-- 最终 HDR 输出增加 FFprobe 信号校验；验证失败不保留错误成片。
-- 源文件原本存在的 Mastering Display / MaxCLL / MaxFALL 按现有 FFmpeg/NVENC 路径保留；源本来缺失时不伪造。
-- 当前 HDR Preserve 安全旁路 OpenSVPFlow YUV420P8、H.264 x264 主输出、H.264 上传版与现有 LUT 处理链。
-- GUI 选中单个 HDR 文件并完成媒体探测后，OpenSVPFlow、H.264 上传版与 LUT 区域会视觉灰显；切回 SDR 自动恢复，编码核心仍按文件执行安全旁路。
-- HEVC HDR10/PQ 与 AV1 HDR 均完成用户侧实际测试；10-bit、BT.2020、PQ、画面色彩及源静态 HDR10 metadata 保持正常。
-- LUT Gallery 新增 **智能过滤**。
-- 分类扩展为 `Technical / Combined / Creative / Keep`，仅高置信度纯 `Technical` 被隐藏。
-- 新增跨文件 Creative Family 识别：同一创意 Look 存在 S-Log3 / V-Log / LogC / Rec.709 等多输入版本时，优先判为 Combined 并保留。
-- Kodak 2383/2393、Film Print / Film Tone / Film Boost / ETERNA 等创意证据优先保留。
-- 智能过滤扫描结果写入 `_LUT_PREVIEWS\_LUT_SMART_FILTER_REPORT.csv`。
-- LUT Gallery UI 小修：`无 / 禁用 LUT` 缩短为 `禁用 LUT`，状态区域加宽，使隐藏数量更易完整显示。
-- 正式发布包保留当前整理的公开 AV1 Grain Table 集合，按 720p / 1080p / 1440p / 2160p 分类，并补充上游来源说明。
-- 正式包清理 `_HardwareCaps.json`、`LUT_Reference_Current.jpg`、OpenSVPFlow 本机 DLL/version state/`_PluginBackup` 等运行时状态。
-- GUI 底部正式版本标识更新为 `v4.6.2`。
-- README / CHANGELOG / README_FilmGrain_Studio / README_Toolkit / STABLE_BASELINE 同步更新。
-- 正式版不包含 HDR/LUT Smart Filter 测试 Patch、HOTFIX 文件名或测试标记。
+- Officially introduce **HDR Preserve**, covering HEVC Main10 and AV1 Main10.
+- HDR input automatically detects BT.2020 + PQ / HLG and preserves Primaries / Transfer / Matrix / Range.
+- HEVC NVENC now forces `p010le`, fixing Main10 profile with actual 8-bit.
+- AV1 continues using `p010le + highbitdepth=1`.
+- Final HDR output adds FFprobe signal verification; verification failure does not retain invalid output.
+- Mastering Display / MaxCLL / MaxFALL originally present in the source preserved through existing FFmpeg/NVENC path; not fabricated if absent.
+- Current HDR Preserve safely bypasses OpenSVPFlow YUV420P8, H.264 x264 main output, H.264 upload copy, and existing LUT processing chain.
+- After GUI selects a single HDR file and media probe completes, OpenSVPFlow, H.264 upload-copy, and LUT areas are visually grayed; switching back to SDR restores them. Encoding core still performs safe bypass per file.
+- HEVC HDR10/PQ and AV1 HDR both completed actual user testing; 10-bit, BT.2020, PQ, image colors, and original static HDR10 metadata remained normal.
+- LUT Gallery adds **Intelligent Filtering**.
+- Classification expanded to `Technical / Combined / Creative / Keep`; only high-confidence pure `Technical` items are hidden.
+- Add cross-file Creative Family identification: same creative Look with multiple S-Log3 / V-Log / LogC / Rec.709 input variants is preferentially classified Combined and retained.
+- Prioritize retention when creative evidence such as Kodak 2383/2393, Film Print / Film Tone / Film Boost / ETERNA exists.
+- Intelligent-filter scan report saved to `_LUT_PREVIEWS\_LUT_SMART_FILTER_REPORT.csv`.
+- Minor LUT Gallery UI fixes: None / Disable LUT shortened to Disable LUT; widen status area so hidden count displays more fully.
+- Official package retains currently organized public AV1 Grain Table collection categorized by 720p / 1080p / 1440p / 2160p and adds upstream source descriptions.
+- Clean runtime state `_HardwareCaps.json`, `LUT_Reference_Current.jpg`, local OpenSVPFlow DLL/version state/`_PluginBackup` and similar items from official package.
+- Official version marker at bottom of GUI updated to `v4.6.2`.
+- README / CHANGELOG / README_FilmGrain_Studio / README_Toolkit / STABLE_BASELINE updated together.
+- Official release excludes HDR/LUT Smart Filter test patches, HOTFIX filenames, and test markers.
 
 ## v4.6.1 — 2026-09-11
 
-- Film Grain Studio 正式加入专用 FGS 应用图标；主窗口标题栏与 Windows 任务栏统一显示红色 FGS 图标，不再使用 PowerShell 默认图标。
-- 任务栏图标通过独立 `AppUserModelID`、`RelaunchIconResource` 与窗体 Icon 协同设置，继续沿用现有 VBS 隐藏 PowerShell 启动方式，不引入额外 Launcher EXE。
-- `_OpenSVPFlow` 新增正式 `01_Update_OpenSVPFlow.bat` / `Update_OpenSVPFlow.ps1`：自动查询 `Z1xus/open-svpflow` 最新 Release，下载 Windows x64 ZIP，并在替换前后执行 CPU 与 GPU/OpenCL smoke test。
-- 更新器在替换 `svpflow1_vs.dll` / `svpflow2_vs.dll` 前自动备份当前插件到 `_OpenSVPFlow\_PluginBackup`；安装后验证失败会自动回滚。下载临时目录使用随机后缀并限制安全清理范围。
-- 更新器记录 `Plugins\open-svpflow-version.txt`，后续再次运行时若已是最新 Release 则不修改文件。
-- `00_Setup.bat` 继续保留已验证的固定版本首次安装职责，不改既有插帧参数与编码链；v4.6.1 不修改 AV1 / HEVC / x264、SFE、Grain、LUT、字幕、反交错、码率、Batch Summary 或 MPEG-TS 同步逻辑。
-- 正式版恢复干净文件名和 `v4.6.1` 标识，不包含图标 TEST、SVPFlow Benchmark 或 OpenSVPFlow TEST 更新器；README / CHANGELOG 继续分离维护。
+- Film Grain Studio officially adds a dedicated FGS app icon; main title bar and Windows taskbar consistently display red FGS icon instead of default PowerShell icon.
+- Taskbar icon set jointly via separate `AppUserModelID`, `RelaunchIconResource`, and form Icon; retain existing hidden PowerShell launch via VBS without additional Launcher EXE.
+- Add official `01_Update_OpenSVPFlow.bat` / `Update_OpenSVPFlow.ps1` in `_OpenSVPFlow`: automatically query latest `Z1xus/open-svpflow` Release, download Windows x64 ZIP, and perform CPU and GPU/OpenCL smoke tests before and after replacement.
+- Updater automatically backs up current `svpflow1_vs.dll` / `svpflow2_vs.dll` into `_OpenSVPFlow\_PluginBackup` before replacement and rolls back automatically if post-install verification fails. Download temporary directory uses random suffix with restricted safe cleanup scope.
+- Updater records `Plugins\open-svpflow-version.txt`, leaves files unchanged if already at latest Release on subsequent runs.
+- `00_Setup.bat` retains validated pinned-version first-install duty without changing interpolation parameters or encoding chain; v4.6.1 does not modify AV1 / HEVC / x264, SFE, Grain, LUT, subtitles, deinterlacing, bitrate, Batch Summary, or MPEG-TS sync logic.
+- Official release restores clean filenames and `v4.6.1` marker, excludes icon TEST, SVPFlow Benchmark, and OpenSVPFlow TEST updater; README / CHANGELOG remain separate.
 
 ## v4.6.0 — 2026-09-11
 
-- 正式加入 **AV1 NVENC 多引擎并行 / Split Frame Encoding (SFE)**。主界面“速度 / 质量”下方新增 **“多引擎并行 ×N”**，Tooltip 显示 `NVENC: Split Frame Encoding (SFE)`。
-- `×N` 由 NVIDIA NVENC 能力检测决定，不按 GPU 型号硬编码；RTX 4080 实测为 ×2。StudioBridge 仅在能力满足时追加 `-split_encode_mode N`，GUI / CLI 继续共用同一编码核心。
-- SFE 仅在 **AV1 Standard / AV1 UHQ** 允许启用；AV1 FAST、HEVC、H.264 x264 Grain 与 AV1 不重编码模式自动灰显并取消勾选。RTX 4080 实测 Standard / UHQ 完整流程有实际加速，FAST 与 HEVC Grain 路线不纳入启用范围。
-- SFE 新增 **grav1synth 0.2.2+** 依赖检测。低于 0.2.2、版本无法识别或路径不可用时，“多引擎并行”自动禁用；Hardware Caps 缓存签名同时记录 grav1synth 路径、文件状态与版本。
-- 配合 grav1synth v0.2.2 修复 NVENC SFE 输出中的 standalone `OBU_FRAME_HEADER / OBU_TILE_GROUP` 兼容问题，AV1 FAST / Standard / UHQ 的 SFE 测试均可完成 Film Grain 注入、转封装与最终 Header 验证。
-- 修复 **隔行素材 + OpenSVPFlow 插帧** 的运行错误。OpenSVPFlow 仍保持 progressive-only；逐行输入继续使用 OpenSVPFlow 60 fps，隔行输入则按文件自动旁路 OpenSVPFlow，并使用现有 Field-rate 反交错路线，例如 29.97i → 59.94p、25i → 50p。
-- 混合批量任务支持逐文件判断 progressive / interlaced；不增加额外中间视频，也不增加第二次转码。反交错算法仍可使用 BWDIF Vulkan、BWDIF CUDA 或 W3FDIF Complex。
-- 保持 v4.5.2.2 的 Batch Summary `Started / Completed / Elapsed` 兼容性修复、AAC 256k 统一策略、LUT / Grain / 字幕 / Cinematic / H.264 上传版、MPEG-TS 时间戳同步与其它已验证编码参数不变。
-- 正式版恢复干净版本标识 `v4.6.0`，不包含 TEST 构建文件；README / CHANGELOG 继续分离维护。
+- Officially introduce **AV1 NVENC multi-engine parallelism / Split Frame Encoding (SFE)**. Add **Multi-Engine Parallel ×N** below Speed / Quality in main window; tooltip displays `NVENC: Split Frame Encoding (SFE)`.
+- `×N` determined by NVIDIA NVENC capability detection rather than hard-coded GPU models; RTX 4080 tested at ×2. StudioBridge adds `-split_encode_mode N` only when capable; GUI/CLI continue sharing encoding core.
+- SFE allowed only in **AV1 Standard / AV1 UHQ**; AV1 FAST, HEVC, H.264 x264 Grain, and AV1 no-re-encode automatically grayed and unchecked. RTX 4080 testing shows actual end-to-end acceleration for Standard/UHQ; FAST and HEVC Grain not enabled.
+- SFE adds **grav1synth 0.2.2+** dependency check. Multi-Engine Parallel automatically disabled for versions below 0.2.2, unknown versions, or unavailable paths; Hardware Caps cache signature records grav1synth path, file status, and version.
+- With grav1synth v0.2.2 standalone `OBU_FRAME_HEADER / OBU_TILE_GROUP` compatibility fix for NVENC SFE output, AV1 FAST / Standard / UHQ SFE tests all complete Film Grain injection, remuxing, and final Header verification.
+- Fix runtime errors with **interlaced media + OpenSVPFlow interpolation**. OpenSVPFlow remains progressive-only. Progressive input continues using OpenSVPFlow 60 fps; interlaced input automatically bypasses OpenSVPFlow per file and uses existing Field-rate deinterlacing, e.g. 29.97i → 59.94p, 25i → 50p.
+- Mixed batch jobs support per-file progressive/interlaced detection without extra intermediate video or second transcode. Deinterlacing still offers BWDIF Vulkan, BWDIF CUDA, or W3FDIF Complex.
+- Retain v4.5.2.2 Batch Summary `Started / Completed / Elapsed` compatibility fix, unified AAC 256k policy, LUT / Grain / subtitles / Cinematic / H.264 upload copy, MPEG-TS timestamp sync, and other validated encoding parameters unchanged.
+- Official version restores clean identifier `v4.6.0`, excludes TEST build files; README / CHANGELOG remain separate.
 
 ## v4.5.2.2 — 2026-09-10
 
-- 修复 v4.5.2 在部分 Windows / PowerShell 环境中 Batch Summary 的 `Started`、`Completed`、`Elapsed` 同时显示 `Unavailable` 的兼容性问题。
-- 计时实现改为分别获取开始 UTC ticks、开始本地时间、结束本地时间与总秒数，不再把多个返回值拼接到同一行后交给 `for /f` 二次拆分，降低 CMD / PowerShell 多层引号与分隔解析差异带来的失败概率。
-- `Elapsed` 只从 PowerShell 获取纯整数秒数，再由 BAT 统一格式化为累计 `HH:mm:ss`；开始 / 完成时间仍显示本机本地时间。
-- 新增 `%DATE% / %TIME%` 纯 BAT 后备计时路径：当 PowerShell 时间命令无法正常返回时，仍可给出开始时间、完成时间与批次耗时，避免直接回落为三项 `Unavailable`。
-- 修复继续位于 GUI / CLI 共用的 `FilmGrain_Universal_HEVC_AV1_StudioBridge.bat`，两种入口统计口径一致。该修正版已在用户的笔记本与台式机上完成实际测试。
-- 除 Batch Summary 计时兼容性外，不修改 AV1 / HEVC / x264 编码参数、Grain、LUT、字幕、反交错、OpenSVPFlow、H.264 上传副本、AAC 256k 或其他已验证处理逻辑。
-- 正式发布恢复干净版本标识 `v4.5.2.2`，不包含测试构建标识、测试更新器或临时备份文件；README 与 CHANGELOG 继续分离维护。
+- Fix v4.5.2 compatibility issue on some Windows / PowerShell environments where Batch Summary `Started`, `Completed`, and `Elapsed` all displayed `Unavailable`.
+- Timing implementation separately retrieves start UTC ticks, local start time, local completion time, and total seconds, instead of combining values into a line for secondary splitting by `for /f`, reducing failures from layered CMD/PowerShell quoting and delimiter differences.
+- `Elapsed` retrieves integer seconds only from PowerShell, then BAT formats cumulative `HH:mm:ss`; start/completion remain local time.
+- Add pure BAT fallback timer using `%DATE% / %TIME%`: can still report start, completion, and batch elapsed when PowerShell time command fails, avoiding all three fields reverting directly to `Unavailable`.
+- Fix remains in GUI/CLI shared `FilmGrain_Universal_HEVC_AV1_StudioBridge.bat`, with same statistics definition for both entries. Revised build actually tested on user's laptop and desktop.
+- Except Batch Summary timing compatibility, no changes to AV1 / HEVC / x264 encoding parameters, Grain, LUT, subtitles, deinterlacing, OpenSVPFlow, H.264 upload copies, AAC 256k, or other validated processing logic.
+- Official release restores clean version `v4.5.2.2`, no test build labels, test updaters, or temporary backups; README/CHANGELOG remain separate.
 
 ## v4.5.2 — 2026-09-10
 
-- GUI / CLI 共用的 **Batch Summary** 新增 `Started`、`Completed`、`Elapsed` 三项，批处理结束后可直接查看本批任务的开始时间、完成时间与实际总耗时。
-- 计时起点位于全部编码参数确认完成、正式进入 Batch 处理之前；终点位于最终 `:FINISHED` 汇总入口，因此主编码以及任务实际启用的 OpenSVPFlow、x264 2-Pass、H.264 上传副本等后续阶段均计入同一总耗时。
-- `Started / Completed` 使用本机本地时间显示为 `yyyy-MM-dd HH:mm:ss`；`Elapsed` 使用 UTC ticks 计算时间差并显示为 `HH:mm:ss`，跨午夜不会导致耗时统计错误，超过 24 小时时小时数继续累计。
-- 计时逻辑只加入 GUI / CLI 共用的 `FilmGrain_Universal_HEVC_AV1_StudioBridge.bat`，两种入口保持同一统计口径，没有复制第二套编码核心。
-- 本功能已完成用户侧实际测试；v4.5.1 的 AV1 / HEVC / x264、码率策略、Grain、LUT、字幕、反交错、OpenSVPFlow、上传副本及音频处理逻辑均未修改。
-- 正式发布恢复干净版本标识 `v4.5.2`，不包含 BatchTime 测试更新器、测试构建名或临时备份文件；README 与 CHANGELOG 继续分离维护。
+- GUI/CLI shared **Batch Summary** adds `Started`, `Completed`, `Elapsed`, showing start time, completion time, and actual total elapsed after batch completes.
+- Timer starts after all encoding parameters confirmed and just before entering Batch processing, ends at final `:FINISHED` summary; main encoding and actually enabled subsequent phases such as OpenSVPFlow, x264 2-Pass, and H.264 upload copy all included in one total.
+- `Started / Completed` display local system time as `yyyy-MM-dd HH:mm:ss`; `Elapsed` computes difference in UTC ticks and displays `HH:mm:ss`, avoiding cross-midnight errors and continuing to accumulate hours beyond 24.
+- Timing only added to GUI/CLI shared `FilmGrain_Universal_HEVC_AV1_StudioBridge.bat`, same statistics definition across both, without copying a second core.
+- Feature completed actual user testing; v4.5.1 AV1 / HEVC / x264, bitrate policies, Grain, LUT, subtitles, deinterlacing, OpenSVPFlow, upload copies, and audio processing unchanged.
+- Official release restores clean identifier `v4.5.2`, no BatchTime test updater, test build name, or temporary backups; README/CHANGELOG remain separate.
 
 ## v4.5.1 — 2026-09-09
 
-- H.264 x264 Grain 的默认编码策略由 `preset slow + tune grain + true 2-pass` 调整为 **`preset faster + tune grain + VBR 单次`**；该组合已完成用户侧实际测试，显著降低日常 x264 Grain 编码耗时。
-- 高级设置 → 编码新增 **x264 码率模式**：`VBR 单次（默认 / 推荐）` 与 `VBR 2-Pass`。2-Pass 完整保留，供需要更精确平均码率 / 文件大小分配的任务主动选择，不再作为 Film Grain 保留的强制条件。
-- 高级设置 → 编码新增 **x264 Preset**：`Faster（默认 / 推荐）`、`Medium`、`Slow`；三档均继续固定使用 `tune grain`，自动码率、高动态、`maxrate = 3×`、`bufsize = 6×`、10-bit 前处理 / 8-bit dither 与 High10 逻辑保持不变。
-- H.264 x264 Grain 主线与 AV1 / HEVC 的“同时生成 H.264 上传版”统一读取同一组 x264 Preset / Pass 设置；上传副本继续固定 High 8-bit，High10 仍只作用于 H.264 主输出。
-- GUI 与 CLI 同步支持新的 x264 Preset / Pass 选择；默认 Faster + VBR 单次输出保持干净正式文件名，仅在选择 Medium / Slow 或 2-Pass 时追加参数识别后缀，避免非默认参数成片与默认成片互相误判为已存在。
-- 独立 `Utils\AV1_FilmGrain_Bake_for_Social_Upload.bat` 不在本次改动范围内，继续保留其已验证的 `slow + tune grain + 2-pass` 独立工具策略。
-- 正式发布基于用户验证通过的 v4.5.1 测试版，移除测试构建标识与测试说明；AV1 / HEVC 编码参数和既有处理链未作修改。
+- H.264 x264 Grain default policy changes from `preset slow + tune grain + true 2-pass` to **`preset faster + tune grain + VBR single-pass`**; actual user testing completed, significantly reducing ordinary x264 Grain time.
+- Advanced Settings → Encoding adds **x264 bitrate mode**: `VBR single-pass (default/recommended)` and `VBR 2-Pass`. Fully retain 2-Pass for user-selected tasks requiring more precise average bitrate/file size allocation, no longer forcing it for Film Grain retention.
+- Advanced Settings → Encoding adds **x264 Preset**: `Faster (default/recommended)`, `Medium`, `Slow`; all continue fixed `tune grain`, with automatic bitrate, high motion, `maxrate = 3×`, `bufsize = 6×`, 10-bit preprocessing / 8-bit dither and High10 logic unchanged.
+- H.264 x264 Grain main path and AV1/HEVC Generate H.264 Upload Copy read same x264 Preset / Pass settings; upload copies still fixed High 8-bit, High10 remains exclusive to H.264 main output.
+- GUI and CLI simultaneously support new x264 Preset / Pass selection; default Faster + VBR single-pass outputs retain clean official filenames; append parameter-identifying suffix only for Medium/Slow or 2-Pass, avoiding default and non-default outputs erroneously considered already existing.
+- Independent `Utils\AV1_FilmGrain_Bake_for_Social_Upload.bat` excluded from this change and retains validated `slow + tune grain + 2-pass` standalone tool strategy.
+- Official release based on v4.5.1 test version validated by user; remove test build labels and descriptions; AV1/HEVC parameters and existing processing chain unchanged.
 
 ## v4.5.0 — 2026-09-09
 
-- **H.264 x264 Grain 正式升级为第三条主编码线**，与 AV1 NVENC、HEVC NVENC 同级；复用扫描 Grain / LUT / Cinematic / 字幕 / 反交错 / OpenSVPFlow 前处理，最终使用 `libx264 / preset slow / tune grain / true 2-pass`。
-- H.264 默认保持 10-bit 前处理到最终编码边界，再输出兼容性更好的 High Profile 8-bit；能力探测通过时使用 error-diffusion dither。高级设置新增 **H.264 High10（实验）**，默认关闭，启用后使用 `yuv420p10le / High 10 Profile`。
-- AV1 / HEVC / H.264 三条主线统一加入**可见的自动码率策略**：按编码器 + 输出分辨率 + 最终 FPS + 高动态状态计算，主界面直接显示实际 kbps，任务日志同步打印分辨率档位、60 fps 基准、FPS 系数、`b:v`、`3× maxrate` 与 `6× bufsize`；取消自动后尊重用户手动码率。
-- 统一 60 fps 自动码率基准：普通动态 AV1/HEVC/x264 分别为 720p `3.5/4/5M`、1080p `5/6/7.5M`、1440p `7/8/10M`、2160p `10/12/15M`；高动态分别为 `6/7/10M`、`9/11/15M`、`12/15/20M`、`18/22/30M`。
-- FPS 系数采用适合颗粒素材的非线性联动：24≈0.60、25≈0.62、30≈0.70、50≈0.90、60=1.00、120≈1.65，中间值插值；Cinematic 裁剪、Field-rate 与 OpenSVPFlow 最终尺寸/FPS 均参与实际计算。
-- 全局 **“高动态”** 统一控制三条主线：除提高自动码率外，AV1 / HEVC NVENC 在实际能力允许时使用 Lookahead 32、Fullres Multipass、adaptive B 与 scene-cut；x264 在探测支持时使用 `b_strategy 2`，并继续保留 `slow + tune grain + 2-pass`。
-- HEVC / AV1 的 **“同时生成 H.264 上传版”** 淘汰旧 NVENC 固定码率和 x264 Tier 选择，统一固定为 x264 Grain 8-bit；上传副本拥有独立的自动/手动码率框，但与主线 x264 Grain 共用分辨率 / 最终 FPS / 高动态策略，VBV 继续使用 3× / 6×。High10 不作用于上传副本。
-- H.264 主线、High10、HEVC、AV1、OpenSVPFlow 插帧及相关组合功能已完成实际用户侧测试；v4.4.3 的 MPEG-TS OpenSVPFlow A/V 同步修复和 v4.4.5 的插帧 + H.264 上传复用逻辑保持不变。
-- 正式发布包恢复干净版本标识 `v4.5.0`，移除测试说明 / TEST 构建标签；README 与 CHANGELOG 继续分离维护。
+- **H.264 x264 Grain officially upgraded to third main encoding path**, alongside AV1 NVENC and HEVC NVENC. Reuses scanned Grain / LUT / Cinematic / subtitle / deinterlacing / OpenSVPFlow preprocessing, final `libx264 / preset slow / tune grain / true 2-pass`.
+- H.264 defaults to 10-bit preprocessing until final encoding boundary and outputs more compatible High Profile 8-bit; use error-diffusion dither if capabilities pass. Advanced Settings adds **H.264 High10 (experimental)**, default off, using `yuv420p10le / High 10 Profile` when on.
+- Unified **visible automatic bitrate policy** across AV1 / HEVC / H.264 main paths: calculate from encoder + output resolution + final FPS + high-motion state; show actual kbps in main UI, task log simultaneously prints resolution tier, 60 fps baseline, FPS factor, `b:v`, `3× maxrate`, `6× bufsize`. Respect manual bitrate when auto disabled.
+- Unified 60 fps auto-bitrate baseline: normal motion AV1/HEVC/x264 respectively for 720p `3.5/4/5M`, 1080p `5/6/7.5M`, 1440p `7/8/10M`, 2160p `10/12/15M`; high motion respectively `6/7/10M`, `9/11/15M`, `12/15/20M`, `18/22/30M`.
+- FPS factor uses nonlinear scaling suitable for grain material: 24≈0.60, 25≈0.62, 30≈0.70, 50≈0.90, 60=1.00, 120≈1.65, with interpolation between. Cinematic cropping, field-rate, and OpenSVPFlow final dimensions/FPS all participate in calculation.
+- Global **High Motion** controls all three paths: beyond increased automatic bitrate, AV1 / HEVC NVENC use Lookahead 32, Fullres Multipass, adaptive B, and scene-cut if actually supported; x264 uses `b_strategy 2` when detected supported, still retaining `slow + tune grain + 2-pass`.
+- HEVC/AV1 **Generate H.264 Upload Copy** drops old NVENC fixed bitrate and x264 Tier selections, fixed to unified x264 Grain 8-bit; upload copy has independent auto/manual bitrate box but shares resolution/final FPS/high-motion policy with x264 Grain main path; VBV remains 3×/6×. High10 does not affect upload copy.
+- H.264 main path, High10, HEVC, AV1, OpenSVPFlow interpolation, and relevant combinations completed actual user testing; v4.4.3 MPEG-TS OpenSVPFlow A/V sync fix and v4.4.5 interpolation+H.264 upload reuse logic unchanged.
+- Official package restores clean version marker `v4.5.0`, removing test descriptions/TEST labels; README and CHANGELOG remain separate.
 
 ## v4.4.5 — 2026-09-09
 
-- OpenSVPFlow 60 fps 插帧开启时，GUI / CLI 不再禁用 **“同时生成 H.264 上传版”**，插帧与上传母版可以在同一任务中完成。
-- AV1 + OpenSVPFlow 上传路线继续复用最终 AV1 主成片，由 `libdav1d` 将 AV1 Film Grain metadata 合成为真实颗粒像素后再生成 H.264，不重复运行插帧。
-- HEVC + OpenSVPFlow 新增专用上传分支：直接复用已经完成 60 fps 插帧、扫描 Grain、LUT、Cinematic 与字幕处理的最终 HEVC 主成片，再生成 H.264；不再次运行 OpenSVPFlow，也不重复渲染 Grain / LUT / 画幅 / 字幕。
-- 未启用 OpenSVPFlow 的 HEVC 上传路线保持 v4.4.4 既有逻辑，仍从原始视频直接重走 Grain / LUT / 反交错 / Cinematic 处理链，避免普通流程从主 HEVC 成片二次转码。
-- H.264 上传质量与码率规则保持不变：NVENC P7 三档，以及 `libx264 / preset slow / tune grain / 2-pass` 三档；x264 继续按 FPS + 分辨率 + 动态系数联动，VBV 为 `maxrate = 平均码率 × 3`、`bufsize = 平均码率 × 6`。
-- H.264 上传音频继续统一为 **AAC 256 kbps / stereo / 48 kHz**；v4.4.3 已验证的 `.ts / .mts / .m2ts + OpenSVPFlow` A/V 时间戳同步修复保持不变。
+- When OpenSVPFlow 60 fps interpolation enabled, GUI/CLI no longer disable **Generate H.264 Upload Copy**; interpolation and upload master can complete in same task.
+- AV1+OpenSVPFlow upload route continues reusing final AV1 main output, using `libdav1d` to synthesize AV1 Film Grain metadata into real grain pixels before H.264 generation, without repeated interpolation.
+- HEVC+OpenSVPFlow adds dedicated upload branch directly reusing final HEVC main output with completed 60 fps interpolation, scanned Grain, LUT, Cinematic, and subtitles; then generates H.264 without rerunning OpenSVPFlow or rendering Grain/LUT/framing/subtitles again.
+- HEVC upload route without OpenSVPFlow retains v4.4.4 behavior, directly repeating Grain/LUT/deinterlacing/Cinematic from original source to avoid normal workflow second-generation transcode from main HEVC output.
+- H.264 upload quality and bitrate rules remain: three NVENC P7 levels and three `libx264 / preset slow / tune grain / 2-pass` levels; x264 continues FPS + resolution + motion factor scaling, VBV `maxrate = average bitrate × 3`, `bufsize = average bitrate × 6`.
+- H.264 upload audio remains unified **AAC 256 kbps / stereo / 48 kHz**; v4.4.3 validated `.ts / .mts / .m2ts + OpenSVPFlow` A/V timestamp sync fix unchanged.
 
 ## v4.4.4 — 2026-09-09
 
-- 更新独立 `Utils\AV1_FilmGrain_Bake_for_Social_Upload.bat`：H.264 上传编码由旧 `h264_nvenc` 路线同步为 **libx264 / preset slow / tune grain / 2-pass**，与 Studio 已验证的 x264 Grain 高质量策略保持一致。
-- 独立工具新增输入编码探测：AV1 使用 `libdav1d` 将 Film Grain metadata 合成为真实颗粒像素；HEVC 等输入使用 FFmpeg 自动解码，修复 HEVC 成片被强制交给 libdav1d 后持续出现 `Unknown OBU type` 并转换失败的问题。
-- x264 独立上传工具同步 Studio 的推荐 / 高质量 / 极高三档，以及普通动态 0.5× / 高动态 1.0× 预算；码率按实际 FPS + 分辨率 + 动态系数联动，VBV 保持 `maxrate = 平均码率 × 3`、`bufsize = 平均码率 × 6`。
-- 独立上传工具重新接回项目统一 `FilmGrain_Config.ini` / `FilmGrain_Config_Load.bat` 路径配置，不在正式版中保留测试阶段的 FFmpeg 硬编码路径。
-- H.264 独立上传音频恢复并统一为 **AAC 256 kbps / stereo / 48 kHz**。
-- 其余 v4.4.3 已验证的 OpenSVPFlow MPEG-TS 时间戳同步、GUI / CLI 编码核心及 Film Grain 功能保持不变。
+- Update standalone `Utils\AV1_FilmGrain_Bake_for_Social_Upload.bat`: synchronize H.264 upload encoder from old `h264_nvenc` to **libx264 / preset slow / tune grain / 2-pass**, matching validated Studio x264 Grain high-quality strategy.
+- Standalone tool adds input codec detection: AV1 uses `libdav1d` to synthesize Film Grain metadata into real grain pixels; HEVC and other inputs use FFmpeg automatic decoding, fixing repeated `Unknown OBU type` and conversion failure when HEVC output was forced through libdav1d.
+- Standalone x264 upload tool synchronizes Studio Recommended / High Quality / Extreme levels and normal motion 0.5× / high motion 1.0× budget; bitrate scales by actual FPS + resolution + motion factor, VBV `maxrate = average bitrate × 3`, `bufsize = average bitrate × 6`.
+- Reconnect standalone upload tool to unified project `FilmGrain_Config.ini` / `FilmGrain_Config_Load.bat` path config; official release retains no test-stage hard-coded FFmpeg path.
+- Restore/unify standalone H.264 upload audio to **AAC 256 kbps / stereo / 48 kHz**.
+- Other v4.4.3 validated OpenSVPFlow MPEG-TS timestamp sync, GUI/CLI encoding core and Film Grain functionality unchanged.
 
 ## v4.4.3 — 2026-09-08
 
-- 修复 **OpenSVPFlow + MPEG-TS 系列输入** 的音画同步问题。
-- 支持 `.ts` / `.mts` / `.m2ts` 在启用 OpenSVPFlow 插帧时自动检测源视频与音频起始时间戳，并保留原始 A/V 相对时间关系。
-- HEVC + OpenSVPFlow 与 AV1 + OpenSVPFlow 均完成实际测试验证。
-- 该时间轴修正仅作用于 MPEG-TS 系列输入且仅在 OpenSVPFlow 启用时生效，MP4 / MKV 等普通容器以及非插帧流程保持原稳定路径。
-- 修复源于 VSPipe 重建视频时间轴从 0 开始时，丢失 MPEG-TS 原始 PTS 偏移的问题。
+- Fix A/V sync problem with **OpenSVPFlow + MPEG-TS inputs**.
+- For `.ts` / `.mts` / `.m2ts` with OpenSVPFlow enabled, automatically detect source video and audio start timestamps and preserve original relative A/V timing.
+- HEVC+OpenSVPFlow and AV1+OpenSVPFlow both completed actual validation.
+- Timeline correction applies solely to MPEG-TS inputs with OpenSVPFlow enabled; MP4/MKV and other ordinary containers and non-interpolation processes retain original stable path.
+- Fix addresses loss of original MPEG-TS PTS offsets when VSPipe rebuilds video timeline from zero.
 
-本文件记录正式发布版本的主要变化。`README.md` 只维护当前版本功能与使用说明，不再重复版本更新摘要。
+This file records major changes in official releases. `README.md` maintains only current-version features and instructions, without repeating version update summaries.
 
 ## v4.4.2 — 2026-09-07
 
-- 正式加入 **OpenSVPFlow GPU 60 fps 插帧**：本地 `_OpenSVPFlow` 运行环境由 `00_Setup.bat` 一次性安装，固定 VapourSynth R79、BestSource 21.0 与 `open-svpflow nightly-20260804-5ef4260`；能力检测通过实际 CPU / GPU/OpenCL smoke test 决定是否启用，不按 GPU 型号硬编码。
-- 主界面新增 **“平滑 / 自动平衡”** 两种插帧模式：默认平滑对应 `scene.mode=0`，自动平衡对应 `scene.mode=3`；默认继续使用已验证的 Algo 13、`Super pel=1 / gpu=1 / full=true` 与 EncodeGUI-inspired Analyse profile。
-- 右上角新增独立 **“高级…”** 设置窗体，按“编码 / 插帧 / 其他”分类；当前插帧高级项支持 SmoothFps Algo、Analyse Profile、Artifact Mask Area，并提供恢复推荐值。常用项继续留在主界面，后续高级参数统一收口到该窗体。
-- OpenSVPFlow 处理使用 **VSPipe Y4M → FFmpeg 管道**，HEVC 与 AV1 主链均避免生成巨大中间视频；新增 SVP 路线输出 / AV1 中间文件 FFprobe 验证，避免 Windows CMD 管道错误码掩盖 FFmpeg 失败。HEVC + OpenSVPFlow + LUT + Grain 已完成实际测试。
-- OpenSVPFlow 与自动反交错 / 普通电影帧率选择互斥；启用后输出帧率由 OpenSVPFlow 接管为 60 fps。当前版本仅接受逐行输入，H.264 上传副本在插帧启用时暂时关闭；已验证插帧路径内部为 YUV420P8，因此定位为逐行 SDR 插帧，不作为 HDR / 端到端 10-bit 保真链。
-- Studio UI 以约 **1320×960** 客户区与 32 / 35 / 33 三列布局作为新基线；GPU、驱动、FFmpeg、配置缓存及 AV1 / UHQ / HEVC-Vulkan / OpenSVPFlow 能力统一移入最底部单行 StatusStrip，最右侧显示版本/构建标识。
-- 修复启动后在未勾选插帧时“输出帧率”仍被错误灰化的问题：现在只有当前选中素材被明确检测为隔行时才锁定 Field-rate；逐行 / unknown 素材保持帧率下拉可用。
-- 文件列表启用原生 ToolTip；长文件名即使在列宽中被截断，鼠标悬停仍可查看完整文件名。
-- 测试 / RC / 临时 Bugfix 构建的右下角版本栏使用完整构建标识和随机防缓存后缀；正式发布恢复干净版本号 **`v4.4.2`**。
-- 正式包移除测试期 `FilmGrain_Studio_DEBUG.bat` 与 `README_OpenSVPFlow_TEST.txt`，README / CHANGELOG 分离维护；PS1 继续使用 UTF-8 BOM，并在发布前确认不存在 `“ ” ‘ ’` 四种可能导致 Windows PowerShell 5.1 误解析的中文弯引号。
+- Officially introduce **OpenSVPFlow GPU 60 fps interpolation**: local `_OpenSVPFlow` runtime installed once via `00_Setup.bat`, pinned VapourSynth R79, BestSource 21.0, and `open-svpflow nightly-20260804-5ef4260`. Capability detection uses actual CPU/GPU/OpenCL smoke testing rather than hard-coded GPU models.
+- Main UI adds two interpolation modes, **Smooth / Auto Balance**: default Smooth corresponds to `scene.mode=0`, Auto Balance to `scene.mode=3`; default retains validated Algo 13, `Super pel=1 / gpu=1 / full=true`, and EncodeGUI-inspired Analyse profile.
+- Add separate **Advanced…** settings window in upper right, classified by Encoding / Interpolation / Other; current advanced interpolation items support SmoothFps Algo, Analyse Profile, Artifact Mask Area, and restoring recommended values. Common items remain on main UI; future advanced parameters consolidated in this window.
+- OpenSVPFlow uses **VSPipe Y4M → FFmpeg pipeline**, avoiding huge intermediate video on HEVC and AV1 main chains; add FFprobe validation of SVP route output/AV1 intermediate to avoid Windows CMD pipe exit code masking FFmpeg failure. HEVC+OpenSVPFlow+LUT+Grain completed actual testing.
+- OpenSVPFlow mutually exclusive with auto deinterlacing/normal cinematic frame-rate selection; once enabled, output frame rate taken over at 60 fps. Current version accepts progressive input only, H.264 upload copy temporarily disabled with interpolation; validated interpolation path uses YUV420P8 internally, intended for progressive SDR interpolation, not HDR/end-to-end 10-bit fidelity chain.
+- Studio UI uses approximately **1320×960** client area and 32 / 35 / 33 three-column layout as new baseline. GPU, driver, FFmpeg, configuration cache, and AV1 / UHQ / HEVC-Vulkan / OpenSVPFlow capacities moved to bottom single-line StatusStrip, displaying version/build marker on right.
+- Fix Output Frame Rate incorrectly grayed after startup when interpolation unchecked; now lock Field-rate only when currently selected source explicitly detected interlaced; progressive/unknown keep frame rate dropdown enabled.
+- Enable native ToolTip on file list; hover shows full filename even when truncated by column width.
+- Test/RC/temporary Bugfix build's lower-right version bar uses complete build label and random anti-cache suffix; official release restores clean version **`v4.4.2`**.
+- Official package removes test-stage `FilmGrain_Studio_DEBUG.bat` and `README_OpenSVPFlow_TEST.txt`; README/CHANGELOG remain separate. PS1 continues UTF-8 BOM, checking for absence of `“ ” ‘ ’`, the four Chinese curly quotes that may cause Windows PowerShell 5.1 misparsing.
 
 ## v4.4.1 — 2026-09-06
 
-- 将 **现成 AV1 Grain Table（影视 / Photon）** 从测试支线正式纳入 Studio：支持递归加载 `.tbl / .txt`，普通 AV1 重编码与“AV1 不重编码 · 添加/替换胶片颗粒”统一复用同一 Grain Table。
-- `_AV1_Grain_Tables` 按 `720p / 1080p / 1440p / 2160p` 分辨率分类；GUI 默认只显示与源视频最接近的档位，右侧无文字复选框可切换为显示全部分辨率，ToolTip 显示当前自动匹配档位。
-- 同一分辨率档位内支持解析 `3840x1600 / 3840x2160` 等实际宽高并按与源视频尺寸的接近程度优先排序，改善 1440p / 4K 电影画幅 Grain Table 的选择效率。
-- 修复 Grain Table 分支 GUI 日志中的中文路径乱码：后台 CMD、临时结果文件与 .NET 日志读取统一按 UTF-8 处理。
-- 修复 AV1 不重编码反复添加/替换颗粒时输出文件名继续叠加旧 `_AV1GS_... / _AV1FG_...` 标签的问题；现在只替换 Grain 标签并保留既有编码信息，避免文件名无限增长。
-- 全项目凡发生音频重编码的路径统一为 **AAC 256 kbps**；MP4 主输出、AV1 不重编码 MP4 与 H.264 上传版统一使用 256k。MKV 等使用 `-c:a copy` 的原始音频保留路线不变。
-- GUI 硬件信息区将能力缓存状态中文化：首次完成探测显示 **`配置：已适配`**，直接读取缓存时显示 **`配置：已缓存`**；底层缓存状态字段继续保持原有英文值，避免影响既有逻辑。
-- README 正式加入两个现成 Grain Table 来源：`Boulder08/chunknorris` 与 `nekotrix/AV1-Photon-Noise-Tables`。正式包不重新分发第三方 Grain Table 数据。
+- Integrate **existing AV1 Grain Tables (film / Photon)** from test branch into Studio: recursively load `.tbl / .txt`, reusing same Grain Table for regular AV1 re-encoding and AV1 No Re-encode · Add/Replace Film Grain.
+- `_AV1_Grain_Tables` categorized by `720p / 1080p / 1440p / 2160p` resolution. GUI shows nearest tier to source by default; unlabeled checkbox on right switches to all resolutions and ToolTip shows current automatic match.
+- Within same resolution tier, parse actual dimensions such as `3840x1600 / 3840x2160` and sort by proximity to source size, improving selection efficiency of Grain Tables for 1440p/4K cinematic framing.
+- Fix Chinese path mojibake in Grain Table branch GUI logs; background CMD, temporary result files, and .NET log reading uniformly use UTF-8.
+- Fix output filenames accumulating old `_AV1GS_... / _AV1FG_...` tags on repeated AV1 no-re-encode grain addition/replacement; now replace only Grain tag and retain existing encoding information to avoid unlimited filename growth.
+- All project paths re-encoding audio unified to **AAC 256 kbps**; MP4 main output, AV1 no-re-encode MP4, and H.264 upload copy all 256k. Original audio-preserving paths using `-c:a copy`, such as MKV, unchanged.
+- GUI hardware information area localizes capability cache state to Chinese: first successful detection displays Configuration: Adapted, cache read displays Configuration: Cached. Internal cache state fields remain original English values to avoid affecting logic.
+- README officially adds two sources of ready-made Grain Tables: `Boulder08/chunknorris` and `nekotrix/AV1-Photon-Noise-Tables`. Official packages do not redistribute third-party Grain Table data.
 
 ## v4.3.1 — 2026-09-06
 
-- 修复 LUT Gallery 更换参考图后，从 GUI 配置页“创建缩略图”补建缺失预览时又使用出厂默认参考图，导致同一 Gallery 中缩略图参考画面不一致的问题。
-- 保留 `_LUT_Tools\LUT_Reference_Default.jpg` 作为只读的出厂默认参考图；用户在 Gallery 中执行“更换参考图”后，将所选图片统一转换并保存为 `_LUT_Tools\LUT_Reference_Current.jpg`。
-- Gallery 全量重建、GUI 配置页补建缺失缩略图以及独立 LUT 预览生成器统一优先使用 `LUT_Reference_Current.jpg`；当前参考图不存在时才回退 `LUT_Reference_Default.jpg`。
-- `LUT_Reference_Current.jpg` 为运行时用户状态文件，不预置在正式发布包中；首次更换参考图后自动生成，因此工具包整体移动后仍可继续复用最近一次参考图，不依赖原始图片外部路径。
-- LUT 选择、Recent / Favorites、预览命名、已有缩略图不覆盖策略及编码核心保持 v4.3.0 已验证逻辑不变。
+- Fix missing-preview creation via Create Thumbnails in GUI configuration after changing LUT Gallery reference image reverting to factory reference and causing inconsistent thumbnail reference images within same Gallery.
+- Retain `_LUT_Tools\LUT_Reference_Default.jpg` as read-only factory reference; when user changes reference image in Gallery, uniformly convert/save selected image as `_LUT_Tools\LUT_Reference_Current.jpg`.
+- Gallery full rebuild, GUI config missing thumbnails, and standalone LUT preview generator all prioritize `LUT_Reference_Current.jpg`; fall back to `LUT_Reference_Default.jpg` only if current image absent.
+- `LUT_Reference_Current.jpg` is runtime user state, not preinstalled in official release. Created automatically after first reference change; latest reference remains reusable after moving entire toolkit without external path to original image.
+- LUT selection, Recent / Favorites, preview naming, no-overwrite policy for existing thumbnails, and encoding core retain v4.3.0 validated behavior.
 
 
 ## v4.3.0 — 2026-09-06
 
-- 细化 AV1 不重编码模式的自动命名：源文件没有 Film Grain 时输出 `_AV1FG_<Preset>_ADDED`，源文件已有 Film Grain 时输出 `_AV1FG_<Preset>_REPLACED`。
-- 连续替换颗粒时，自动清理文件名末尾由本项目生成的旧 `_AV1FG_..._ADDED/REPLACED` 链，再写入当前颗粒名称，避免测试多次后文件名无限增长。
-- 最终文件名整理改为在 AV1 Film Grain 验证成功后执行；使用独立 `FilmGrain_AV1_FinalizeName.ps1` 通过 Literal/.NET 路径操作完成，避免中文路径以及 `& ^ ( ) !` 等 CMD 特殊字符参与二次解析。
-- Studio GUI 已经完成源 AV1 颗粒检测时直接复用该结果判断 `ADDED / REPLACED`；独立 BAT 使用时才由 helper 通过 `.NET Process` 进行一次 shell-free `grav1synth inspect`。
-- 修复 PowerShell 5.1 将 grav1synth 正常 stderr `INFO` 输出视为 `NativeCommandError` 的问题，以及最终改名结果在 GUI 日志窗口中显示中文乱码的问题。
-- AV1 视频流处理、grav1synth 注入、转封装与最终 Film Grain 验证流程保持 v4.2.9 已验证逻辑不变，本次仅收口输出命名与日志显示。
+- Refine auto-naming of AV1 no-re-encode mode: if source has no Film Grain, output `_AV1FG_<Preset>_ADDED`; if source already has Film Grain, output `_AV1FG_<Preset>_REPLACED`.
+- On repeated grain replacements, automatically remove old project-generated trailing `_AV1FG_..._ADDED/REPLACED` chain before writing current grain name, avoiding unlimited filename growth after multiple tests.
+- Final filename cleanup now occurs after successful AV1 Film Grain verification; independent `FilmGrain_AV1_FinalizeName.ps1` performs Literal/.NET path operations to avoid secondary parsing of Chinese paths and CMD special characters such as `& ^ ( ) !`.
+- If Studio GUI has completed source AV1 grain detection, reuse result directly for `ADDED / REPLACED`; standalone BAT invokes helper only once for shell-free `grav1synth inspect` via `.NET Process`.
+- Fix PowerShell 5.1 treating normal grav1synth stderr `INFO` as `NativeCommandError`, and Chinese mojibake in final rename output in GUI logs.
+- AV1 video stream handling, grav1synth injection, remuxing, and final Film Grain validation retain v4.2.9 validated logic; changes limited to output naming and log display.
 
 
 ## v4.2.9 — 2026-09-06
 
-- 将 `AV1_Grav1synth_Add_Replace_FilmGrain_NoReencode.bat` 正式接入 Studio GUI：单个 AV1 输入时，“编码方式”新增 **`AV1 不重编码 · 添加/替换胶片颗粒`**，视频流不重新编码，仅添加或替换 AV1 Film Grain metadata。
-- 选择 AV1 不重编码模式后，自动禁用码率、速度、反交错、输出帧率、LUT、Cinematic、H.264 上传版等需要重编码的功能；AV1 胶片颗粒参数与 MP4 / MKV 容器选择继续可用。独立 BAT 的多文件能力保持不变。
-- 所选 AV1 视频增加 `grav1synth inspect` 异步检测，并在媒体信息独立一行显示 **`AV1 胶片颗粒：无 / 亮度 / 亮度 + 色度`**；媒体信息去除价值较低的容器字段，为颗粒状态留出固定显示空间。
-- 编码方式与 AV1 Grain 设置区统一中文界面文案：`AV1 · grav1synth 胶片颗粒（默认）`、`HEVC · 扫描胶片颗粒`、`AV1 · 胶片颗粒元数据`、`颗粒方式`、`胶片预设`、`胶片格式`、`胶片型号`、`感光度 ISO`、`亮度 + 色度` 等；AV1 / HEVC / grav1synth、预设名和胶片型号等专有名词继续保留英文。
-- GUI **配置 → Grain 根目录** 的刷新扩展为同时统计原始 MOV、原分辨率 Cache 与 1080p Cache；发现缺失时启用 **“生成高速缓存”**，直接调用现有 `FilmGrain_MOV_to_HEVC_Lossless_Cache.bat` 补齐缺失的两类 Cache，已有文件不覆盖。
-- Cache BAT 新增可选 `1 / 2 / 3` 模式参数，GUI 直接传入 `3` 进行非交互生成，避免日志窗口无法向 `set /p` 菜单传递键盘输入；单独双击 BAT 时仍保留原交互菜单。
-- GUI **配置 → LUT 根目录** 的刷新扩展为同时统计 `.cube` LUT 与 Gallery 预览图；存在缺失时启用 **“创建缩略图”**，使用默认参考图只生成缺失预览，不覆盖已有缩略图；更换参考图并全部重建仍由 LUT Gallery 的“更换参考图”完成。
-- LUT 预览生成脚本新增显式 FFmpeg 路径入口，以便 GUI 使用当前统一配置中的 FFmpeg；AV1 无重编码工具新增 Studio 非交互入口，GUI 与独立 Utils 继续共用同一套已验证处理核心。
-- 保持 v4.2.1 的统一路径配置、硬件能力探测以及 HEVC / AV1 主编码核心不变；本次发布重点是将常用零散 Utils 能力收进 GUI，并统一相关状态显示与交互。
+- Officially integrate `AV1_Grav1synth_Add_Replace_FilmGrain_NoReencode.bat` into Studio GUI. For single AV1 input, Encoding Method adds **AV1 No Re-encode · Add/Replace Film Grain**; video stream not re-encoded, only AV1 Film Grain metadata added/replaced.
+- Selecting AV1 no-re-encode automatically disables bitrate, speed, deinterlacing, output frame rate, LUT, Cinematic, H.264 upload copy, and other re-encoding features. AV1 Film Grain parameters and MP4/MKV container selections remain available. Standalone BAT multi-file capability unchanged.
+- Add async `grav1synth inspect` for selected AV1 input, displaying media information on separate line **AV1 Film Grain: None / Luma / Luma + Chroma**. Remove low-value container field to reserve fixed space for grain status.
+- Normalize Chinese UI text for Encoding Method and AV1 Grain settings including AV1 · grav1synth Film Grain (default), HEVC · Scanned Film Grain, AV1 · Film Grain Metadata, Grain Method, Film Preset, Film Format, Film Stock, ISO Sensitivity, and Luma + Chroma. Proper names such as AV1/HEVC/grav1synth, preset and film model names retain English.
+- GUI **Configuration → Grain Root Directory** refresh extends statistics to original MOV, native-resolution Cache, and 1080p Cache; if missing, enable Generate High-Speed Cache, directly invoking existing `FilmGrain_MOV_to_HEVC_Lossless_Cache.bat` to fill missing caches of both types, without overwriting existing files.
+- Cache BAT adds optional `1 / 2 / 3` mode parameter; GUI passes `3` directly for noninteractive generation, avoiding log window inability to provide keyboard input to `set /p` menu. Standalone BAT still retains original interactive menu.
+- GUI **Configuration → LUT Root Directory** refresh extends statistics to both `.cube` LUT and Gallery previews. If missing, enable Create Thumbnails using default reference to generate only missing previews without overwriting existing thumbnails. To change reference and fully rebuild, still use LUT Gallery's Change Reference Image.
+- LUT preview generation script adds explicit FFmpeg path entry so GUI uses FFmpeg from current unified config; AV1 no-re-encode tool adds Studio noninteractive entry. GUI and standalone Utils continue sharing the same validated processing core.
+- Retain v4.2.1 unified path config, hardware capability probing, and HEVC/AV1 main encoding core unchanged. This release focuses on consolidating commonly used standalone Utils into GUI and synchronizing related status display and interactions.
+
 
 
 ## v4.2.1 — 2026-09-06
 
-- 新增根目录统一路径配置 `FilmGrain_Config.ini`；GUI、CLI、StudioBridge 与相关 Utils 工具统一从同一配置读取外部依赖路径，结束各脚本分别维护硬编码路径的方式。
-- GUI 右上角新增 **“配置…”**，集中管理 FFmpeg、grav1synth、HEVC Grain 根目录与 LUT 根目录；项目内部脚本仍使用相对路径，保持工具包可整体移动。
-- FFmpeg 配置精简为单一 **FFmpeg 目录**，默认 `E:\EnCoder\FFMpeg\x64\bin`；程序自动使用该目录内的 `ffmpeg.exe` 与 `ffprobe.exe`，不再分别配置两个执行文件。
-- 配置窗口各路径统一提供“浏览…”与 `↻` 刷新。浏览选择后立即检测；手工输入后不自动扫描，由用户点击刷新明确触发检测。
-- FFmpeg 检测同时显示 `ffmpeg.exe` / `ffprobe.exe` 是否可用及各自版本；grav1synth 显示可执行文件检测与版本。
-- Grain 根目录刷新时递归统计原始 `.mov` Grain Plate 数量；LUT 根目录刷新时统计可用于 Gallery 的 `.cube` LUT 数量。
-- “保存”仅执行快速路径存在性检查并写入 INI，不再启动 FFmpeg / grav1synth 或递归扫描目录，避免保存配置时出现不必要停顿。
-- GUI 硬件信息区增加 FFmpeg 版本，与 NVIDIA 驱动版本及能力缓存状态一并显示。
-- `FilmGrain_Config.ini` 使用 UTF-8 无 BOM；PS1 / BAT 分别通过统一配置读取层处理编码和 CMD 特殊字符，继续遵循 BAT/VBS 无 BOM、PS1 UTF-8 BOM 的项目规则。
-- 保持 v4.1.0 已验证的 HEVC / AV1 / 字幕 / H.264 上传 / 反交错 / Cinematic / LUT / Grain 编码逻辑不变，本次重点仅收口配置与状态显示。
-- 正式发布前重新执行脚本编码、BOM、CRLF、CMD `^` 续行尾空白、旧 FFmpeg `13.0\bin` 路径残留、文件结构与 ZIP CRC 审计。
+- Add root unified path configuration `FilmGrain_Config.ini`; GUI, CLI, StudioBridge and associated Utils read external dependency paths from one configuration, ending separately maintained hard-coded paths across scripts.
+- GUI adds **Configuration…** in upper right to centrally manage FFmpeg, grav1synth, HEVC Grain root, and LUT root. Internal project scripts still use relative paths so toolkit remains portable.
+- Simplify FFmpeg setting to one **FFmpeg Directory**, default `E:\EnCoder\FFMpeg\x64\bin`; program automatically uses `ffmpeg.exe` and `ffprobe.exe` within directory without separately configuring executables.
+- All configuration paths provide Browse… and `↻` Refresh. Browsing triggers detection immediately; manually entered paths do not automatically scan until user explicitly refreshes.
+- FFmpeg detection displays availability and individual versions of `ffmpeg.exe` / `ffprobe.exe`; grav1synth displays executable detection and version.
+- Grain root refresh recursively counts original `.mov` Grain Plates; LUT root refresh counts `.cube` LUTs usable by Gallery.
+- Save only performs fast path existence check and writes INI, without launching FFmpeg/grav1synth or scanning directories recursively to avoid unnecessary pauses.
+- GUI hardware information adds FFmpeg version alongside NVIDIA driver version and capability cache status.
+- `FilmGrain_Config.ini` uses UTF-8 without BOM; PS1 / BAT handle encoding and CMD special characters through unified config reader, retaining project rules for BAT/VBS without BOM and PS1 UTF-8 BOM.
+- Retain v4.1.0 validated HEVC / AV1 / subtitles / H.264 upload / deinterlacing / Cinematic / LUT / Grain encoding logic unchanged. Changes limited to consolidating configuration and status display.
+- Before official release, rerun script encoding, BOM, CRLF, CMD `^` continuation trailing whitespace, residual old FFmpeg `13.0\bin` path, file layout, and ZIP CRC audit.
 
 
 ## v4.1.0 — 2026-09-05
 
-- 字幕功能从 H.264 上传副本中解耦，改为**独立开关**；不再要求勾选“同时生成 H.264 上传版”才能烧写字幕。
-- 主 HEVC / AV1 输出现在都可直接烧写字幕；如同时生成 H.264 上传副本，副本也会包含同一套字幕。
-- AV1 路线中字幕先烧写进 Main10 基础画面，再注入 Film Grain metadata；后续 H.264 上传副本直接继承已烧写字幕，避免重复烧写。
-- 带字幕的主输出文件名增加 `_SUB`，避免与无字幕版本覆盖或混淆。
-- 字幕定位逻辑简化并统一：不再判断下方 Cinematic 黑边高度，而是始终以**最终输出画面底边**为基准定位。
-- 默认字幕底部边距由 v4.0.0 的 25 px 调整为 **5 px（1920 宽基准）**，仍按输出宽度等比缩放。
-- 启用上下黑边时，黑边属于最终输出画面，字幕自然位于下黑边；不启用黑边时，字幕直接位于视频底部并允许覆盖少量画面内容。
-- 继续保留内嵌文本字幕、同名外部字幕、浏览外部字幕、GB18030 回退、`huiwen-mincho`、1080p 基准字号 69、白字黑色 Outline 1 / Shadow 1。
-- 其余 v4.0.0 编码逻辑保持不变：x264 `slow + tune grain + 2-pass`、FPS + 分辨率 + 动态联动码率、VBV 3× / 6×、NVENC P7 三档均未改动。
-- 正式发布前重新执行 BAT/VBS BOM、PS1 BOM、BAT 标签引用、CMD `^` 续行、CRLF、Markdown/TXT 编码与 ZIP CRC 审计。
+- Decouple subtitles from H.264 upload copy into an **independent toggle**; no requirement to enable Generate H.264 Upload Copy to burn subtitles.
+- Main HEVC / AV1 output can now burn subtitles directly; if H.264 upload copy also generated, it includes same subtitle set.
+- On AV1 path, subtitles burned into Main10 base image before Film Grain metadata injection; subsequent H.264 upload copy directly inherits burned-in subtitles, avoiding repeated burning.
+- Main output filenames with subtitles append `_SUB` to avoid overwriting/confusion with subtitle-free versions.
+- Simplify/unify subtitle positioning: no longer determine lower Cinematic black-bar height; always reference **bottom edge of final output image**.
+- Default bottom subtitle margin adjusted from v4.0.0's 25 px to **5 px (1920-width baseline)**, still scaled proportionally by output width.
+- When top/bottom black bars enabled, they are part of final output; subtitles naturally occupy bottom bar. Without bars, subtitles sit directly at bottom of video and can overlap a small part of image.
+- Retain embedded text subtitles, same-name external subtitles, browse external subtitles, GB18030 fallback, `huiwen-mincho`, 1080p baseline font size 69, white text with black Outline 1 / Shadow 1.
+- Other v4.0.0 encoding logic unchanged: x264 `slow + tune grain + 2-pass`, FPS + resolution + motion-scaled bitrate, VBV 3× / 6×, all three NVENC P7 tiers.
+- Before official release, rerun BAT/VBS BOM, PS1 BOM, BAT label reference, CMD `^` continuation, CRLF, Markdown/TXT encoding and ZIP CRC audit.
 
 ## v4.0.0 — 2026-09-05
 
-- H.264 上传路线正式升级为 v4 核心功能：保留 NVENC P7 固定码率档，同时将 **libx264 / preset slow / tune grain / 2-pass** 作为高质量颗粒保留路线。
-- NVENC 上传档精简为 `6000 / 8000 / 15000 kbps`，默认仍为 8000 kbps；NVENC 档不参与自动分辨率联动。
-- x264 Grain 继续提供“推荐 / 高质量 / 极高”三档；码率算法由 v3.4.0 的 FPS 联动升级为 **FPS + 实际输出分辨率 + 动态系数三重联动**。
-- x264 自动码率公式：`60p 档位基准 × FPS/60 × sqrt(输出像素数 / 1920×1080) × 动态系数`，最终按 500 kbps 步进取整。
-- 新增 **“高动态视频”** 复选框，默认不勾选：普通动态使用完整自动码率的 0.5×；勾选后恢复 1.0× 高动态预算。1080p60 推荐档实测对应 7.5M / 15M。
-- 分辨率联动采用像素面积平方根：720p≈0.67×、1080p=1×、1440p≈1.33×、4K=2×；4K 不再沿用 1080p 的同一总码率。
-- Cinematic 裁剪后的**实际有效输出尺寸**参与 x264 码率计算，因此 1920×804、3840×1608 等电影画幅也可自动获得合理码率。
-- x264 Grain 继续使用已验证的 VBV：`maxrate = average × 3`、`bufsize = average × 6`，在保持颗粒的同时限制极端高速镜头中的瞬时码率峰值。
-- Studio UI 重新整理：H.264 上传质量行下方单独放置“高动态视频”和“字幕…”；画幅 / 驱动 / 能力等纯信息文字顺势下移，避免 Cinematic 与上传选项区域拥挤换行。
-- H.264 硬字幕沿用 v3.4.0 已验证方案：内嵌字幕、同名外部字幕、浏览外部字幕、GB18030 回退、`huiwen-mincho`、1080p 基准字号 69、默认距有效画面下沿 25 px，并按输出宽度缩放。
-- GUI / CLI 继续共用 `StudioBridge` 编码核心；CLI 的 x264 Grain 选择同样支持高动态开关与 FPS / 分辨率联动。
-- 正式发布前重新执行 BAT/VBS BOM、PS1 BOM、BAT 标签引用、CMD `^` 续行、CRLF、Markdown/TXT 编码与 ZIP CRC 审计。
+- H.264 upload path officially upgraded to core v4 feature: retain NVENC P7 fixed-bitrate tiers and adopt **libx264 / preset slow / tune grain / 2-pass** as high-quality grain-retention path.
+- Simplify NVENC upload tiers to `6000 / 8000 / 15000 kbps`, default still 8000 kbps; NVENC tiers not automatically scaled by resolution.
+- x264 Grain continues Recommended / High Quality / Extreme tiers; bitrate algorithm extended from v3.4.0 FPS scaling to **FPS + actual output resolution + motion factor**.
+- x264 automatic bitrate formula: `60p tier baseline × FPS/60 × sqrt(output pixels / 1920×1080) × motion factor`, rounded to 500 kbps increments.
+- Add **High Motion Video** checkbox, off by default: normal motion uses 0.5× full automatic bitrate; check to restore 1.0× high-motion budget. Actual 1080p60 recommended tier corresponds to 7.5M / 15M.
+- Resolution scaling uses square root of pixel area: 720p≈0.67×, 1080p=1×, 1440p≈1.33×, 4K=2×; 4K no longer uses same total bitrate as 1080p.
+- **Actual effective output dimensions** after Cinematic crop participate in x264 bitrate calculation, so cinematic sizes like 1920×804 and 3840×1608 automatically obtain reasonable bitrates.
+- x264 Grain retains validated VBV: `maxrate = average × 3`, `bufsize = average × 6`, constraining transient bitrate peaks on extremely fast scenes while retaining grain.
+- Reorganize Studio UI: place High Motion Video and Subtitles… separately below H.264 upload quality row; framing/driver/capability and other informational text moves down to avoid crowded wrapping in Cinematic/upload options section.
+- H.264 burned-in subtitles retain v3.4.0 validated approach: embedded, same-name external, browse external, GB18030 fallback, `huiwen-mincho`, 1080p baseline font size 69, default 25 px from effective image bottom edge scaled by output width.
+- GUI/CLI retain shared `StudioBridge` encoding core; CLI x264 Grain selection likewise supports high-motion switch and FPS/resolution scaling.
+- Before official release, rerun BAT/VBS BOM, PS1 BOM, BAT label references, CMD `^` continuation, CRLF, Markdown/TXT encoding, and ZIP CRC audit.
 
 ## v3.4.0 — 2026-09-05
 
-- H.264 上传版新增 **硬字幕烧写**，仅作用于上传副本，不改变主 HEVC / AV1 成片。
-- 字幕来源支持内嵌文本字幕下拉选择、同目录同名 `.srt / .ass / .ssa / .vtt` 自动匹配，以及浏览本地字幕文件；多文件任务支持逐文件自动匹配。
-- 外部字幕新增字符集兼容：Unicode BOM / 严格 UTF-8 自动识别，非 UTF-8 中文字幕自动回退 **GB18030（兼容常见 GBK / ANSI）**。
-- 字幕样式默认改为 `huiwen-mincho`、1080p 基准字号 `69`、白字、黑色 Outline 1 / Shadow 1；默认距有效画面下沿由测试阶段的 20 px 调整为 **25 px**。字号、边距、描边和阴影按输出宽度相对 1920 px 自动等比缩放。
-- Studio 的“字幕…”按钮移至 **Cinematic Style 同一行**；H.264 上传版一行重新分配布局空间，避免“同时生成 H.264 上传版”文字换行。
-- H.264 NVENC 上传档精简为 `6000 / 8000 / 15000 kbps`，统一升级为 **preset P7**；默认仍为 8000 kbps。
-- 新增 CPU 高质量上传路线：**libx264 / preset slow / tune grain / 2-pass**，用于更高效地保留真实胶片颗粒。
-- x264 Grain 提供“推荐 / 高质量 / 极高”三档，并按**实际输出 FPS 自动联动平均码率**：60p 基准分别为 15 / 20 / 25 Mbps，24p 约为 6 / 8 / 10 Mbps，最终值按 500 kbps 步进取整。
-- x264 Grain 三档统一采用实测稳定的 VBV：`maxrate = average × 3`、`bufsize = average × 6`。60p 推荐档即 15M / 45M / 90M，解决无限制 2-pass 在极高动态镜头中瞬时码率异常飙升导致的播放色块问题。
-- AV1 上传路线继续由 `libdav1d` 将 Film Grain metadata 合成为真实颗粒像素后再压制；HEVC 上传路线继续从原始视频重新走 Grain / LUT / 反交错 / Cinematic 处理链，避免从主成片二次转码。
-- GUI / CLI 继续共用 `StudioBridge` 编码核心；正式发布前重新检查全部 BAT 标签引用、CMD 特殊字符、`^` 续行、文件编码与 ZIP CRC。
+- H.264 upload copy adds **hard subtitle burning**, affecting only upload copy, not main HEVC/AV1 output.
+- Subtitle sources include embedded text subtitle dropdown selection, same-directory same-name `.srt / .ass / .ssa / .vtt` automatic match, and browsing local subtitle file; multi-file tasks match each file automatically.
+- Add external subtitle charset compatibility: automatic Unicode BOM/strict UTF-8 detection, non-UTF-8 Chinese subtitles fall back automatically to **GB18030 (compatible with common GBK / ANSI)**.
+- Default subtitle style becomes `huiwen-mincho`, 1080p baseline font size `69`, white text, black Outline 1 / Shadow 1; default distance from effective picture bottom adjusted from testing-stage 20 px to **25 px**. Font size, margin, outline, and shadow automatically scale proportionally by width relative to 1920 px.
+- Move Studio Subtitles… button to **same row as Cinematic Style**; redistribute H.264 upload row space to avoid wrapping Generate H.264 Upload Copy text.
+- Simplify H.264 NVENC upload tiers to `6000 / 8000 / 15000 kbps`, uniformly upgrade to **preset P7**; default still 8000 kbps.
+- Add CPU high-quality upload path **libx264 / preset slow / tune grain / 2-pass** for more efficient retention of real film grain.
+- x264 Grain provides Recommended / High Quality / Extreme tiers with **average bitrate automatically scaled to actual output FPS**: 60p baselines 15 / 20 / 25 Mbps respectively, 24p about 6 / 8 / 10 Mbps, final values rounded to 500 kbps increments.
+- All three x264 Grain tiers use tested stable VBV `maxrate = average × 3`, `bufsize = average × 6`. 60p recommended tier equals 15M / 45M / 90M, resolving playback block artifacts from uncontrolled instant bitrate spikes in extremely high-motion scenes with unrestricted 2-pass.
+- AV1 upload path continues using `libdav1d` to synthesize Film Grain metadata into real grain pixels before compression; HEVC upload path continues rerunning Grain/LUT/deinterlacing/Cinematic from original video to avoid second-generation transcode from main output.
+- GUI and CLI continue sharing `StudioBridge` encoding core; before official release, recheck all BAT label references, CMD special characters, `^` continuations, file encoding, and ZIP CRC.
 
 ## v3.3.1 — 2026-09-04
 
-- H.264 上传母版由 AV1 专属功能改为 **HEVC / AV1 共用**，GUI 与 CLI 同步开放。
-- H.264 上传版新增码率选择：`6000 / 8000 / 10000 / 12000 / 15000 / 18000 / 20000 / 30000 kbps`；默认 8000 kbps，输出文件名包含所选码率，便于多档测试。
-- HEVC 上传版直接从原始视频重新走同一套 Grain / LUT / 反交错 / Cinematic 处理链后编码 H.264，避免先经过主 HEVC 成片再二次转码。
-- 合并 `FilmGrain_MOV_to_HEVC_Lossless_Cache.bat` 与旧 1080p Cache 工具；统一脚本可生成原始分辨率、1080p 或两种 Cache，旧 `FilmGrain_MOV_to_1080p_HEVC_Lossless_Cache.bat` 删除。
-- Cache 校验改为 **实际 10-bit sample-exact**：参考 SHA-256 来自与 NVENC 相同的同一 P010 帧流，并规范化为 `yuv420p10le` 后比较，修复 T600 上因 P010 低 6 位填充差异导致的假校验失败；RTX 4080 与 T600 Laptop 均实测通过。
-- 修复 `StudioBridge.bat` 被误保存为 UTF-8 BOM 后导致 `@echo off` 失效、GUI 日志窗口回显 BAT 调试命令的问题。
-- GUI / Studio 模式不再显示单文件 `Actual commands` 调试输出；CLI 单文件模式继续保留，便于排错。
-- 发布文件编码规则固化并在打包前检查：**BAT/VBS 使用无 BOM 的 ASCII 兼容编码；Windows PowerShell 5.1 的 PS1 使用 UTF-8 BOM；Markdown 使用 UTF-8；中文 TXT 使用 UTF-8 BOM。**
+- H.264 upload master changes from AV1-exclusive to **shared HEVC / AV1**, enabled simultaneously in GUI and CLI.
+- Add H.264 upload bitrate selections: `6000 / 8000 / 10000 / 12000 / 15000 / 18000 / 20000 / 30000 kbps`; default 8000 kbps. Output filename includes selected bitrate for multi-tier testing.
+- HEVC upload version directly reruns same Grain/LUT/deinterlacing/Cinematic chain from original video before H.264 encoding, avoiding second-generation transcode from main HEVC output.
+- Merge `FilmGrain_MOV_to_HEVC_Lossless_Cache.bat` and old 1080p Cache tool; unified script generates native-resolution, 1080p, or both Cache types; remove old `FilmGrain_MOV_to_1080p_HEVC_Lossless_Cache.bat`.
+- Cache verification becomes **actual 10-bit sample-exact**: reference SHA-256 from same P010 frame stream as NVENC, normalized to `yuv420p10le` before comparison, fixing false validation failures caused by P010 low 6-bit padding differences on T600; RTX 4080 and T600 Laptop actual tests passed.
+- Fix `StudioBridge.bat` erroneously saved as UTF-8 BOM causing `@echo off` failure and BAT debug command echoing in GUI logs.
+- GUI/Studio mode no longer displays single-file `Actual commands` debug output; CLI single-file mode keeps it for troubleshooting.
+- Formalize release encoding rules and check before packaging: **BAT/VBS use BOM-free ASCII-compatible encoding; Windows PowerShell 5.1 PS1 uses UTF-8 BOM; Markdown UTF-8; Chinese TXT UTF-8 BOM.**
 
 ## v3.3 — 2026-09-04
 
-- 新增自动反交错与 Field-rate 输出。
-  - 默认：**BWDIF Vulkan**。
-  - 备选：**BWDIF CUDA**。
-  - 高质量对照：**W3FDIF Complex**。
-  - 自动读取 FFprobe `field_order`；`tt / bb / tb / bt` 视为隔行，progressive / unknown 自动旁路。
-  - 29.97i 自动输出 59.94p；25i 自动输出 50p。
-- Film Grain Studio 的输出帧率提示会针对已识别的隔行素材显示类似 `自动（29.97i → 59.94p）`。
-- HEVC 与 AV1 统一 Cinematic Style 画幅处理：
-  - **加黑边 · 保留原分辨率**（默认，适合后期在黑边区域添加字幕）；
-  - **裁剪 · 输出有效约 2.39:1 画面**。
-- HEVC 扫描 Grain 路线的黑边继续在 Grain 合成之后添加，保持纯黑区域不叠加扫描颗粒。
-- AV1 普通、AV1 + LUT 与 AV1 UHQ 共用相同的 Cinematic 画幅选择逻辑。
-- CLI 正式入口改为直接调用 `Utils\FilmGrain_Universal_HEVC_AV1_StudioBridge.bat` 的交互模式；GUI 与 CLI 从此共用同一编码核心，避免核心功能两套脚本分别维护。
-- CLI 同步加入反交错方式选择，并与 GUI 使用相同的 Field-rate、Cinematic、LUT、Grain 与编码参数逻辑。
-- 修复 Cinematic 摘要中的 CMD `IF /I NOT` 语法顺序错误，避免 Letterbox / Crop 模式在开始编码前报“此时不应有 …”。
+- Add automatic deinterlacing and Field-rate output.
+  - Default: **BWDIF Vulkan**.
+  - Alternative: **BWDIF CUDA**.
+  - High-quality comparison: **W3FDIF Complex**.
+  - Automatically read FFprobe `field_order`; `tt / bb / tb / bt` considered interlaced, progressive/unknown automatically bypassed.
+  - 29.97i automatically outputs 59.94p; 25i automatically outputs 50p.
+- Film Grain Studio's output frame rate prompt shows e.g. `Auto (29.97i → 59.94p)` for detected interlaced media.
+- HEVC and AV1 share Cinematic Style framing:
+  - **Letterbox · Keep Original Resolution** (default, suitable for adding subtitles to black bars later);
+  - **Crop · Output Effective Approximately 2.39:1 Image**.
+- HEVC scanned Grain path still adds black bars after Grain compositing so no scanned grains appear in pure-black areas.
+- Ordinary AV1, AV1+LUT, and AV1 UHQ share Cinematic framing selection logic.
+- Official CLI entry now directly invokes interactive mode of `Utils\FilmGrain_Universal_HEVC_AV1_StudioBridge.bat`; GUI and CLI henceforth share the same encoding core instead of separately maintaining two scripts.
+- CLI adds deinterlacing method selection simultaneously, using same Field-rate, Cinematic, LUT, Grain, and encoding parameter logic as GUI.
+- Fix incorrect CMD `IF /I NOT` syntax ordering in Cinematic summary to avoid unexpected token errors before encoding in Letterbox/Crop modes.
 
 ## v3.2 — 2026-09-03
 
-- LUT Gallery 新增 **更换参考图**，可直接选择新图片并覆盖生成全部 LUT 预览。
-- 生成期间显示独立进度窗口，Gallery 暂时锁定操作，完成后自动刷新缩略图。
-- 当前页码由输入框改为只读下拉菜单，可显示当前页并直接选择任意页面。
-- 保留上一页 / 下一页、PageUp / PageDown 首尾循环、搜索、文件夹筛选、Recent 与收藏等既有行为。
+- LUT Gallery adds **Change Reference Image**, directly selecting new image and overwriting all generated LUT previews.
+- Show separate progress window during generation, temporarily lock Gallery operations, automatically refresh thumbnails upon completion.
+- Page number changes from entry box to read-only dropdown that displays current page and permits selecting any page directly.
+- Retain existing Previous/Next, PageUp/PageDown wraparound, search, folder filter, Recent, and Favorites behavior.
 
 ## v3.1 — 2026-09-03
 
-- 新增 NVIDIA GPU、驱动与 FFmpeg 实际能力探测，不再依赖固定 GPU 型号写死参数。
-- 自动探测 AV1、HEVC、H.264 NVENC、Main10、B-frame、B-reference、Spatial / Temporal AQ、Lookahead、Multipass、NVDEC CUDA 与 Vulkan，并只启用当前环境实际支持的参数。
-- 新增 **AV1 UHQ**；只有微型编码测试通过的 GPU / 驱动 / FFmpeg 组合才显示。
-- 新增 `Utils\_HardwareCaps.json` 能力缓存；环境未变化时直接读取缓存。
-- H.264 社交平台上传母版改为按有效分辨率自动选择 6 / 8 / 10 / 12 Mbps。
-- 修复 T600 / RTX 4080 能力探测与缓存状态显示相关问题。
+- Add actual NVIDIA GPU, driver, and FFmpeg capability probing rather than hard-coding parameters based on fixed GPU models.
+- Automatically detect AV1, HEVC, H.264 NVENC, Main10, B-frame, B-reference, Spatial / Temporal AQ, Lookahead, Multipass, NVDEC CUDA, and Vulkan, only enabling parameters actually supported by environment.
+- Add **AV1 UHQ**; shown only for GPU/driver/FFmpeg combinations passing micro-encoding test.
+- Add `Utils\_HardwareCaps.json` capability cache; read directly if environment unchanged.
+- H.264 social upload master automatically selects 6 / 8 / 10 / 12 Mbps based on effective resolution.
+- Fix T600 / RTX 4080 capability detection and cache-state display issues.
 
 ## v3.0 — 2026-09-02
 
-- 将 Film Grain 项目整理为正式稳定发布结构，统一 GUI / CLI 入口与 `Utils`、`_LUT_Tools` 目录。
-- 清理各脚本文件名中历史遗留的独立版本号；组件固定文件名，项目版本号只体现在完整发布压缩包上。
-- GUI Studio、CLI、HEVC 扫描 Grain、AV1 + grav1synth、LUT Gallery、Cinematic Style、自动电影帧率、MP4 / MKV、多文件处理等整合为统一工具包。
-- `README.md` 作为 GitHub 项目的当前功能与使用说明基准。
-
+- Organize Film Grain project into official stable release structure; unify GUI/CLI entry points and `Utils`, `_LUT_Tools` directories.
+- Remove historical standalone version numbers from script filenames; fixed component filenames, with project version only in complete release archive.
+- Combine GUI Studio, CLI, HEVC scanned Grain, AV1+grav1synth, LUT Gallery, Cinematic Style, automatic film frame rate, MP4/MKV, and multi-file handling into one toolkit.
+- `README.md` serves as baseline for GitHub project's current functionality and instructions.
