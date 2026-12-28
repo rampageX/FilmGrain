@@ -240,7 +240,8 @@ namespace FilmGrainStudioPreview
                 source.ColorRange == "pc" || source.PixelFormat == "yuvj420p" ? "full" : "limited" };
             if (source.IsInterlaced) args.AddRange(new[] { "--vpp-yadif", "mode=bob" });
             if (AudioOutputCore.Tracks(source).Count > 0) args.Add("--audio-copy");
-            args.AddRange(new[] { "--chapter-copy", "-o", "-" });
+            // NVEncC rejects chapter-copy (and chapter files) on raw output.
+            args.AddRange(new[] { "-o", "-" });
             AddPreviewRange(args, options);
             return args;
         }
@@ -643,8 +644,46 @@ namespace FilmGrainStudioPreview
                 else args.AddRange(new[] { "--audio-codec", track + "?aac", "--audio-bitrate", track + "?" + Number(AudioOutputCore.Rate(tracks[i], audio)) });
             }
             if (copies.Count != 0) args.AddRange(new[] { "--audio-copy", string.Join(",", copies.ToArray()) });
-            args.AddRange(new[] { "--chapter-copy", "-o", output });
+            if (!NativeDeblock(options)) args.Add("--chapter-copy");
+            args.AddRange(new[] { "-o", output });
             return args;
+        }
+
+        // Chapter metadata is not supported by the NVEncC raw/NUT producer.
+        // Feed original chapter starts/titles directly to the final muxer instead.
+        internal static string DeblockChapterText(string json, double start, double duration)
+        {
+            var root = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(json);
+            object entries;
+            if (!root.TryGetValue("chapters", out entries)) return "";
+            var chapters = new SortedDictionary<long, string>();
+            foreach (object item in (System.Collections.IEnumerable)entries)
+            {
+                var row = (Dictionary<string, object>)item;
+                double a, b;
+                if (!row.ContainsKey("start_time") || !row.ContainsKey("end_time") ||
+                    !double.TryParse(Convert.ToString(row["start_time"], CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out a) ||
+                    !double.TryParse(Convert.ToString(row["end_time"], CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out b))
+                    throw new InvalidDataException("Invalid source chapter timestamps.");
+                if (b <= start || (duration > 0 && a >= start + duration)) continue;
+                long ms = checked((long)Math.Round(Math.Max(0, a - start) * 1000));
+                object tags, title;
+                var name = "Chapter";
+                if (row.TryGetValue("tags", out tags) && tags is Dictionary<string, object> &&
+                    ((Dictionary<string, object>)tags).TryGetValue("title", out title))
+                    name = Convert.ToString(title, CultureInfo.InvariantCulture);
+                chapters[ms] = (name ?? "").Replace('\r', ' ').Replace('\n', ' ').Replace('\0', ' ');
+            }
+            var output = new System.Text.StringBuilder();
+            int n = 0;
+            foreach (var chapter in chapters)
+            {
+                long ms = chapter.Key;
+                string key = "CHAPTER" + (++n).ToString("00", CultureInfo.InvariantCulture);
+                output.AppendLine(key + "=" + string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}:{2:00}.{3:000}", ms / 3600000, (ms / 60000) % 60, (ms / 1000) % 60, ms % 1000));
+                output.AppendLine(key + "NAME=" + chapter.Value);
+            }
+            return output.ToString();
         }
 
         internal static MediaProbeInfo Probe(string executable, string path)
@@ -805,7 +844,7 @@ namespace FilmGrainStudioPreview
                     { "FG_NVENC_CQ", RateState(options)["FG_NVENC_CQ"] }, { "FG_BITRATE", Number(Bitrate(options,source)) },
                     { "FG_TRUEHDR_CLIP", options.PreviewSeconds > 0 ? "1" : "0" }
                 },
-                OutputFiles = new List<string> { staging }, TemporaryFiles = deblockDirectory == null ? new[] { staging } : new[] { staging, Path.Combine(deblockDirectory, "FgsDeblock.exe") },
+                OutputFiles = new List<string> { staging }, TemporaryFiles = deblockDirectory == null ? new[] { staging } : new[] { staging, Path.Combine(deblockDirectory, "FgsDeblock.exe"), Path.Combine(deblockDirectory, "chapters.txt") },
                 TemporaryDirectories = deblockDirectory == null ? null : new[] { deblockDirectory },
                 TrueHdrSourceFps = OutputFps(source, options.AiInterpolation),
                 ProgressDurationSeconds = duration, ExecutionNotice = (wholeSource ? "[Preview] Source shorter than requested clip; encoding the whole source." + Environment.NewLine : "") + "[VideoEnhancement] Output: " + output
@@ -827,6 +866,22 @@ namespace FilmGrainStudioPreview
                     notice += Environment.NewLine + "[VideoEnhancement] " + DeblockAlgorithm(options) + " Deblock strength=" + Number(options.DeblockStrength) + " · NVEncC decode NUT → D3D11 → NVEncC; no intermediate file.";
                 }
                 var prepared = Arguments(input, staging, options, source, audio);
+                if (deblockDirectory != null)
+                {
+                    string chapterJson, chapterError;
+                    if (!SharedFrucCore.RunWithLimit(probe, SharedFrucCore.JoinArguments(new[] { "-v", "error", "-show_chapters", "-of", "json", input }), 30000, out chapterJson, out chapterError, 1048576))
+                        throw new IOException("Source chapter probe failed: " + chapterError);
+                    double chapterStart = 0;
+                    if (options.PreviewSeconds > 0) SharedEncodePreviewCore.TryParseStart(options.PreviewStart, out chapterStart);
+                    string chapterText = DeblockChapterText(chapterJson, chapterStart, options.PreviewSeconds);
+                    if (chapterText.Length != 0)
+                    {
+                        string chapterFile = Path.Combine(deblockDirectory, "chapters.txt");
+                        File.WriteAllText(chapterFile, chapterText, new System.Text.UTF8Encoding(true));
+                        prepared.InsertRange(prepared.Count - 2, new[] { "--chapter", chapterFile });
+                        notice += Environment.NewLine + "[VideoEnhancement] Source chapters supplied directly to final muxer.";
+                    }
+                }
                 if (source.IsHdr)
                 {
                     hdrMetadata = ReadEnhancementHdrMetadata(probe, input);

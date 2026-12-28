@@ -309,9 +309,18 @@ internal static class CommandAudit
                 Require(Option(consumer,"-i")=="-" && consumer.Contains("--avsw") && !consumer.Contains("--vpp-deblock") &&
                     Option(deblockDecode,"--output-format")=="nut" && Option(deblockDecode,"--output-depth")==(format=="yuv420p"? "8":"10") &&
                     Option(deblockDecode,"--colorrange")==(range=="pc"?"full":"limited") &&
-                    !deblockDecode.Contains("--vpp-resize") && !deblockDecode.Contains("--vpp-ngx-truehdr"), "Native deblock transport and color contract");
+                    !deblockDecode.Contains("--vpp-resize") && !deblockDecode.Contains("--vpp-ngx-truehdr") &&
+                    !deblockDecode.Contains("--chapter-copy") && !deblockDecode.Contains("--chapter") &&
+                    !consumer.Contains("--chapter-copy"), "Native deblock transport, color and raw chapter contract");
             }
         }
+        var chapterText = core.GetMethod("DeblockChapterText", Flags);
+        string chapterJson = "{\"chapters\":[{\"start_time\":\"0\",\"end_time\":\"8\",\"tags\":{\"title\":\"Intro\"}},{\"start_time\":\"8\",\"end_time\":\"20\",\"tags\":{\"title\":\"Scene 2\"}},{\"start_time\":\"20\",\"end_time\":\"30\"}]}";
+        string chapters = (string)chapterText.Invoke(null, new object[] { chapterJson, 5.0, 10.0 });
+        Require(chapters.Contains("CHAPTER01=00:00:00.000") && chapters.Contains("CHAPTER01NAME=Intro") &&
+            chapters.Contains("CHAPTER02=00:00:03.000") && chapters.Contains("CHAPTER02NAME=Scene 2") && !chapters.Contains("CHAPTER03"),
+            "Native deblock chapter remapping for clip");
+        Require((string)chapterText.Invoke(null, new object[] { "{\"chapters\":[]}", 0.0, 0.0 }) == "", "No chapter file for chapterless source");
         Field(source,"PixelFormat","yuv420p"); Field(source,"ColorRange","tv");
         Set(options,"DeblockMode",null);
         Require(still.Contains("--y4m") && !still.Contains("--avsw") && !still.Contains("--max-cll") && Option(still,"--frames")=="1" && Option(still,"--output-depth")=="16" && Option(still,"--output-csp")=="yuv444", "Native Y4M input and 444p16 VSR preview output without unsupported 420 conversion");
