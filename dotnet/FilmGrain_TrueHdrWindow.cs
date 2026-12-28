@@ -16,15 +16,23 @@ namespace FilmGrainStudioPreview
         {
             MediaProbeInfo source = GetSelectedMediaInfo();
             if (source == null || !source.HasVideo) return;
-            if (source.IsHdr) ShowTrueHdrDialog(source, true);
-            else if (TrueHdrCore.Eligible(source) && TrueHdrUnavailableReason().Length==0 &&
+            if (source.IsHdr)
+            {
+                if (!TrueHdrCore.HdrDeblockEligible(source)) { ShowTrueHdrDialog(source, true); return; }
+                var popup = new ContextMenuStrip();
+                popup.Items.Add("HDR → SDR", null, delegate { BeginInvoke(new Action(delegate { ShowTrueHdrDialog(source, true); })); });
+                popup.Items.Add(UiText("视频增强 · 保留 HDR", "Video enhancement · Keep HDR"), null, delegate { BeginInvoke(new Action(delegate { ShowTrueHdrDialog(source); })); });
+                popup.Closed += delegate { popup.Dispose(); };
+                popup.Show(Cursor.Position);
+            }
+            else if (TrueHdrCore.Eligible(source) && File.Exists(NvencInterpolationCore.Exe(config.Get("NVENC_DIR"))) &&
                 bridgeTaskCoordinator != null && !bridgeTaskCoordinator.IsActive)
                 ShowTrueHdrDialog(source);
         }
 
         private void ShowTrueHdrDialog(MediaProbeInfo source, bool toSdr = false)
         {
-            string settingsPath = Path.Combine(appRoot, "Utils", toSdr ? "HdrToSdr.settings.json" : "VideoEnhancement.settings.json");
+            string settingsPath = Path.Combine(appRoot, "Utils", toSdr ? "HdrToSdr.settings.json" : source.IsHdr ? "HdrDeblock.settings.json" : "VideoEnhancement.settings.json");
             var serializer = new JavaScriptSerializer();
             var options = new TrueHdrOptions();
             if (!toSdr) { options.ConvertHdr = false; options.EnhanceMode = "Auto"; }
@@ -46,6 +54,14 @@ namespace FilmGrainStudioPreview
             if (options.Picture == null || options.Picture.Length != TrueHdrOptions.Names.Length)
                 options.Picture = (int[])TrueHdrOptions.Defaults.Clone();
             if (options.Advanced == null) options.Advanced = new Dictionary<string, string>();
+            bool keepHdr = source.IsHdr && !toSdr;
+            if (keepHdr)
+            {
+                options.ConvertHdr = false;
+                options.AiInterpolation = false;
+                options.EnhanceMode = "Off";
+                if (!TrueHdrCore.NativeDeblock(options)) options.DeblockMode = "Grid";
+            }
 
             if (toSdr) config.Load();
 
@@ -95,7 +111,7 @@ namespace FilmGrainStudioPreview
                 tips.SetToolTip(ai, aiTip);
                 var route = new ThemeLabel { Name = "TRUEHDR_ROUTE", Location = new Point(269, 581), Size = new Size(216, 28), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
                 settings.Controls.AddRange(new Control[] { ai, route });
-                var picturePanel = new Panel { Location = new Point(16, 153), Size = new Size(470, 333), Visible = !toSdr };
+                var picturePanel = new Panel { Location = new Point(16, 153), Size = new Size(470, 337), Visible = !toSdr };
                 var advancedPanel = new Panel { Name = "ENHANCE_ADVANCED_PANEL", Location = new Point(16, 153), Size = new Size(470, 333), Visible = false, AutoScroll = false };
                 var pictureTab = new ThemeButton { Text = UiText("画面增强", "Picture"), Location = new Point(16, 116), Size = new Size(130, 29), Visible = !toSdr };
                 var advancedTab = new ThemeButton { Name = "ENHANCE_ADVANCED_TAB", Text = UiText("高级编码", "Advanced encoder"), Location = new Point(154, 116), Size = new Size(150, 29), Visible = !toSdr };
@@ -142,27 +158,42 @@ namespace FilmGrainStudioPreview
                     Minimum = 1, Maximum = 100, Value = Math.Max(1, Math.Min(100, options.VsrStrength)),
                     Location = new Point(140, 70), Size = new Size(265, 28) };
                 var strengthValue = new ThemeLabel { Location = new Point(410, 75), Size = new Size(55, 24), Text = strength.Value + "%" };
-                var deband = new ThemeCheckBox { Name = "ENHANCE_DEBAND", Text = UiText("去色带", "Deband"), Location = new Point(0, 104), Size = new Size(120, 28), Checked = options.Deband };
-                var cas = new ThemeCheckBox { Name = "ENHANCE_CAS", Text = UiText("CAS 锐化", "CAS sharpen"), Location = new Point(132, 104), Size = new Size(135, 28), Checked = options.Cas };
-                var deblock = new ThemeCheckBox { Name = "ENHANCE_DEBLOCK", Text = UiText("去块效应", "Deblock"), Location = new Point(285, 104), Size = new Size(150, 28), Checked = options.Deblock };
-                var hdr = new ThemeCheckBox { Name = "ENHANCE_HDR", Text = UiText("转换 HDR (TrueHDR)", "Convert to HDR (TrueHDR)"), Location = new Point(0, 174), Size = new Size(250, 26), Checked = options.ConvertHdr };
+                var deband = new ThemeCheckBox { Name = "ENHANCE_DEBAND", Text = UiText("去色带", "Deband"), Location = new Point(0, 132), Size = new Size(120, 28), Checked = options.Deband };
+                var cas = new ThemeCheckBox { Name = "ENHANCE_CAS", Text = UiText("CAS 锐化", "CAS sharpen"), Location = new Point(140, 132), Size = new Size(135, 28), Checked = options.Cas };
+                var deblock = new ThemeComboBox { Name = "ENHANCE_DEBLOCK", DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(140, 103), Size = new Size(240, 26) };
+                string[] deblockModes = { "Off", "Standard", "Grid", "Neural" };
+                deblock.Items.AddRange(new object[] { UiText("关闭", "Off"), UiText("标准 (NVEncC)", "Standard (NVEncC)"), "Grid Deblock", "Neural Deblock" });
+                deblock.SelectedIndex = Math.Max(0, Array.IndexOf(deblockModes, options.DeblockMode ?? (options.Deblock ? "Standard" : "Off")));
+                var deblockStrength = new ThemeComboBox { Name = "ENHANCE_DEBLOCK_STRENGTH", DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(389, 103), Size = new Size(76, 26) };
+                deblockStrength.Items.AddRange(new object[] { "1", "2", "3", "4", "5" });
+                deblockStrength.SelectedIndex = Math.Max(0, Math.Min(4, options.DeblockStrength - 1));
+                deblockStrength.Enabled = deblock.SelectedIndex >= 2;
+                var hdr = new ThemeCheckBox { Name = "ENHANCE_HDR", Text = UiText("转换 HDR (TrueHDR)", "Convert to HDR (TrueHDR)"), Location = new Point(0, 189), Size = new Size(250, 26), Checked = options.ConvertHdr };
+                if (!toSdr && (keepHdr || TrueHdrUnavailableReason().Length != 0))
+                {
+                    hdr.Checked = false;
+                    hdr.Enabled = false;
+                    tips.SetToolTip(hdr, keepHdr ? UiText("保留 HDR 信号", "Keep original HDR signal") : TrueHdrUnavailableReason());
+                }
+                if (keepHdr) { modeChoice.Enabled = false; strength.Enabled = false; }
                 var casStrength = new ThemeTrackBar { AutoSize = false, TickStyle = TickStyle.None, Minimum = 1, Maximum = 100,
-                    Value = Math.Max(1, Math.Min(100, options.CasStrength)), Location = new Point(140, 137), Size = new Size(265, 28), Enabled = options.Cas };
-                var casValue = new ThemeLabel { Location = new Point(410, 142), Size = new Size(55, 24), Text = casStrength.Value + "%" };
+                    Value = Math.Max(1, Math.Min(100, options.CasStrength)), Location = new Point(140, 160), Size = new Size(265, 28), Enabled = options.Cas };
+                var casValue = new ThemeLabel { Location = new Point(410, 165), Size = new Size(55, 24), Text = casStrength.Value + "%" };
                 picturePanel.Controls.AddRange(new Control[] {
                     new ThemeLabel { Text = UiText("输出分辨率", "Output size"), Location = new Point(0, 6), Size = new Size(135, 24) }, sizeChoice,
                     new ThemeLabel { Text = UiText("AI 增强", "AI enhancement"), Location = new Point(0, 41), Size = new Size(135, 24) }, modeChoice,
                     new ThemeLabel { Text = UiText("增强强度", "Strength"), Location = new Point(0, 75), Size = new Size(135, 24) }, strength, strengthValue,
-                    deband, cas, deblock, new ThemeLabel { Text = UiText("CAS 强度", "CAS strength"), Location = new Point(0, 142), Size = new Size(135, 24) },
+                    new ThemeLabel { Text = UiText("去块效应", "Deblock"), Location = new Point(0, 107), Size = new Size(135, 24) }, deblock, deblockStrength, deband, cas, new ThemeLabel { Text = UiText("CAS 强度", "CAS strength"), Location = new Point(0, 165), Size = new Size(135, 24) },
                     casStrength, casValue, hdr });
                 settings.Controls.AddRange(new Control[] { picturePanel, advancedPanel, pictureTab, advancedTab });
                 tips.SetToolTip(deband, UiText("仅用于明显色带；不额外添加颗粒。", "Use for visible banding; no added grain."));
-                tips.SetToolTip(deblock, UiText("高级选项：在缩放后去块，可能损失细节。", "Advanced: deblock after resize; may reduce detail."));
+                tips.SetToolTip(deblock, UiText("标准：原 NVEncC 去块；Grid：检测压缩网格；Neural：多尺度神经网络及线条恢复。在缩放前处理。", "Standard: original NVEncC deblock. Grid: detect codec grid. Neural: multiscale network and line restoration, before resizing."));
+                tips.SetToolTip(deblockStrength, UiText("强度 1–5，默认 3", "Strength 1–5, default 3"));
                 Func<TrueHdrOptions> readEnhancement = delegate {
                     var value = new TrueHdrOptions {
                         ConvertHdr = hdr.Checked, EnhanceMode = modeChoice.SelectedIndex < 0 ? "Off" : modes[modeChoice.SelectedIndex],
                         TargetHeight = heights[Math.Max(0, sizeChoice.SelectedIndex)], VsrStrength = strength.Value,
-                        Deband = deband.Checked, Deblock = deblock.Checked, Cas = cas.Checked, CasStrength = casStrength.Value
+                        Deband = deband.Checked, Deblock = deblock.SelectedIndex == 1, DeblockMode = deblockModes[Math.Max(0, deblock.SelectedIndex)], DeblockStrength = deblockStrength.SelectedIndex + 1, Cas = cas.Checked, CasStrength = casStrength.Value
                     };
                     return value;
                 };
@@ -170,7 +201,7 @@ namespace FilmGrainStudioPreview
                     var enhancement = readEnhancement();
                     if (!toSdr)
                     {
-                        bool allowAi = hasQueue || TrueHdrCore.CanInterpolate(source);
+                        bool allowAi = !keepHdr && (hasQueue || TrueHdrCore.CanInterpolate(source));
                         ai.Enabled = allowAi;
                         if (!allowAi) ai.Checked = false;
                     }
@@ -182,7 +213,7 @@ namespace FilmGrainStudioPreview
                         int quality=TrueHdrCore.VsrQuality(enhancement,source);
                         processing = (source.IsInterlaced ? "Bob 2× · " : useAi ? "AI 2× · " : "") + (quality < 0 ? UiText("增强", "Enhance") : "VSR " + quality);
                     }
-                    route.Text = processing + (toSdr || !enhancement.ConvertHdr ? " → SDR" : " → HDR");
+                    route.Text = processing + (keepHdr || enhancement.ConvertHdr && !toSdr ? " → HDR" : " → SDR");
                     string unavailable = source.IsInterlaced ? UiText("隔行素材自动使用 CUDA Bob 2×。", "Interlaced source uses CUDA Bob 2×.") :
                         UiText("AI 插帧要求逐行 8/10-bit 4:2:0 SDR，至少 640×360。", "AI interpolation requires progressive 8/10-bit 4:2:0 SDR, at least 640×360.");
                     tips.SetToolTip(route, !toSdr ? route.Text + Environment.NewLine + (ai.Enabled ? aiTip : unavailable) : route.Text);
@@ -212,7 +243,7 @@ namespace FilmGrainStudioPreview
                 casStrength.ValueChanged += delegate { casValue.Text = casStrength.Value + "%"; };
                 cas.CheckedChanged += delegate { casStrength.Enabled = cas.Checked; updateRate(); };
                 deband.CheckedChanged += delegate { updateRate(); };
-                deblock.CheckedChanged += delegate { updateRate(); };
+                deblock.SelectedIndexChanged += delegate { deblockStrength.Enabled = deblock.SelectedIndex >= 2; updateRate(); };
                 hdr.CheckedChanged += delegate { updateRate(); };
 
                 ComboBox hdrPolicy = null;
@@ -324,7 +355,7 @@ namespace FilmGrainStudioPreview
                     UiText("中间调亮度", "Middle gray"), UiText("峰值亮度 (nit)", "Peak luminance (nit)") };
                 for (int i = 0; !toSdr && i < sliders.Length; i++)
                 {
-                    int y = 201 + i * 30;
+                    int y = 216 + i * 28;
                     var label = new ThemeLabel { Text = names[i], Location = new Point(0, y + 4), Size = new Size(140, 25) };
                     var slider = new ThemeTrackBar { AccessibleName = names[i], Name = "TRUEHDR_" + TrueHdrOptions.Names[i],
                         AutoSize = false, TickStyle = TickStyle.None, Location = new Point(140, y), Size = new Size(265, 28),
@@ -364,8 +395,8 @@ namespace FilmGrainStudioPreview
                     }
                     else
                     {
-                        sizeChoice.SelectedIndex = 0; modeChoice.SelectedIndex = 0; strength.Value = 100;
-                        deband.Checked = cas.Checked = deblock.Checked = hdr.Checked = false; casStrength.Value = 25;
+                        sizeChoice.SelectedIndex = 0; modeChoice.SelectedIndex = keepHdr ? Math.Max(0, modes.IndexOf("Off")) : 0; strength.Value = 100;
+                        deband.Checked = cas.Checked = hdr.Checked = false; deblock.SelectedIndex = keepHdr ? 2 : 0; deblockStrength.SelectedIndex = 2; casStrength.Value = 25;
                         for (int i = 0; i < sliders.Length; i++) sliders[i].Value = TrueHdrOptions.Defaults[i];
                     }
                 };
@@ -599,7 +630,8 @@ namespace FilmGrainStudioPreview
                     casStrength.ValueChanged += delegate { schedule(); };
                     cas.CheckedChanged += delegate { schedule(); };
                     deband.CheckedChanged += delegate { schedule(); };
-                    deblock.CheckedChanged += delegate { schedule(); };
+                    deblock.SelectedIndexChanged += delegate { schedule(); };
+                    deblockStrength.SelectedIndexChanged += delegate { schedule(); };
                     hdr.CheckedChanged += delegate { schedule(); };
                     var quick = new ThemeButton { Name="ENHANCE_TRIAL",Text=UiText("试压 10 秒","Trial 10 s"), Location = new Point(16, 533), Size = new Size(106, 31) };
                     reset.Left=128; reset.Width=110; reset.Text=UiText("重置画面","Reset");
@@ -629,8 +661,8 @@ namespace FilmGrainStudioPreview
                 updateStartLabel();
                 if (toSdr && hasQueue) tips.SetToolTip(begin, UiText("队列中的 HDR 素材使用当前统一参数，跳过 SDR。",
                     "Apply these settings to pending HDR sources and skip SDR."));
-                if (!toSdr && hasQueue) tips.SetToolTip(begin, UiText("队列使用当前增强配置；跳过 HDR，隔行 SDR 使用 Bob。试压对每个待处理素材使用同一截取范围。",
-                    "Queue uses these shared enhancement settings. HDR inputs are skipped; interlaced SDR is Bob-deinterlaced. The trial range applies to all pending sources."));
+                if (!toSdr && hasQueue) tips.SetToolTip(begin, UiText("队列使用当前增强配置；跳过不符合条件的 HDR，隔行素材使用 Bob。试压对每个待处理素材使用同一截取范围。",
+                    "Queue uses these shared enhancement settings. Unsupported HDR inputs are skipped; interlaced sources are Bob-deinterlaced. The trial range applies to all pending sources."));
 
                 begin.Click += delegate {
                     bool tracking = false;
@@ -659,7 +691,7 @@ namespace FilmGrainStudioPreview
                             options.ConvertHdr=enhancement.ConvertHdr; options.EnhanceMode=enhancement.EnhanceMode;
                             options.TargetHeight=enhancement.TargetHeight; options.VsrStrength=enhancement.VsrStrength;
                             options.Cas=enhancement.Cas; options.CasStrength=enhancement.CasStrength;
-                            options.Deband=enhancement.Deband; options.Deblock=enhancement.Deblock;
+                            options.Deband=enhancement.Deband; options.Deblock=enhancement.Deblock; options.DeblockMode=enhancement.DeblockMode; options.DeblockStrength=enhancement.DeblockStrength;
                             for (int i = 0; i < sliders.Length; i++) options.Picture[i] = sliders[i].Value;
                             foreach (var setting in editors[codec.SelectedIndex].ReadValues()) options.Advanced[setting.Key] = setting.Value;
                         }
@@ -678,10 +710,10 @@ namespace FilmGrainStudioPreview
                             if (batch && !mediaProbeCache.TryGetValue(input, out media))
                                 throw new InvalidOperationException(UiText("队列媒体信息未就绪：", "Queue media info is unavailable: ") + input);
                             var itemOptions = toSdr ? (HdrToSdrCore.Eligible(media) ? options : null) :
-                                batch ? options.ForQueueItem(media) : options;
+                                batch ? (media.IsHdr == keepHdr ? options.ForQueueItem(media) : null) : options;
                             if (itemOptions == null)
                             {
-                                skipped[input] = toSdr && !media.IsHdr ? UiText("跳过 SDR", "Skipped SDR") : !toSdr && media.IsHdr ? UiText("跳过 HDR", "Skipped HDR") : UiText("跳过 · 素材不符合条件", "Skipped · unsupported source");
+                                skipped[input] = toSdr && !media.IsHdr ? UiText("跳过 SDR", "Skipped SDR") : !toSdr && media.IsHdr ? UiText("跳过不符合条件的 HDR", "Skipped unsupported HDR") : UiText("跳过 · 素材不符合条件", "Skipped · unsupported source");
                                 continue;
                             }
                             string output;

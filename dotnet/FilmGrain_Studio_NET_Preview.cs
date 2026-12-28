@@ -7067,7 +7067,7 @@ namespace FilmGrainStudioPreview {
         private void UpdateTrueHdrShortcutAvailability(bool trueHdr)
         {
             if(btnHdrShortcut==null)return;
-            string reason=trueHdr?TrueHdrUnavailableReason():"";
+            string reason = trueHdr && !File.Exists(NvencInterpolationCore.Exe(config.Get("NVENC_DIR"))) ? UiText("未配置 NVEncC。", "NVEncC is not configured.") : "";
             btnHdrShortcut.Enabled=reason.Length==0;
             lutToolTip.SetToolTip(btnHdrShortcut,reason.Length==0?btnHdrShortcut.AccessibleName:null);
             hdrUnavailableLabel.Text=btnHdrShortcut.Text;

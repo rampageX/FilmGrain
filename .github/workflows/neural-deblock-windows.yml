@@ -17,8 +17,58 @@ jobs:
           $ErrorActionPreference='Stop'
           & .\experiments\NeuralDeblock\Build_Runtime.ps1 -DestinationRoot (Join-Path $env:RUNNER_TEMP '_Deblock')
           if (!$?) { throw 'Deblock build failed' }
+      - name: Build both FGS editions with embedded native worker
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $build=Join-Path $env:GITHUB_WORKSPACE 'dotnet/build'
+          [IO.Directory]::CreateDirectory($build)|Out-Null
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP '_Deblock/FgsDeblock.exe') -Destination $build
+          $env:FGS_EMBED_DEBLOCK='1'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'FGS build failed'}
+      - name: Check production arguments, UI startup and embedded native identity
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $audit=Join-Path $env:RUNNER_TEMP 'VideoEnhanceAudit.exe'
+          & $csc /nologo /utf8output ('/out:'+$audit) 'tests\truehdr\CommandAudit.cs'
+          if($LASTEXITCODE -ne 0){throw 'Audit build failed'}
+          $native=Join-Path $env:RUNNER_TEMP '_Deblock/FgsDeblock.exe'
+          $hash=(Get-FileHash -LiteralPath $native -Algorithm SHA256).Hash
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path $env:GITHUB_WORKSPACE $name
+            & $audit $exe
+            if($LASTEXITCODE -ne 0){throw ('Command audit failed: '+$name)}
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if(!$?){throw ('UI startup failed: '+$name)}
+            $assembly=[Reflection.Assembly]::LoadFile($exe)
+            $stream=$assembly.GetManifestResourceStream('FGS.Deblock.Native')
+            if(!$stream){throw 'Native resource is missing'}
+            try{
+              $sha=[Security.Cryptography.SHA256]::Create()
+              try{$embedded=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','')}finally{$sha.Dispose()}
+              if($embedded -ne $hash){throw 'Native resource hash mismatch'}
+            }finally{$stream.Dispose()}
+          }
+      - name: Package two test EXEs and corresponding source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP 'DeblockCandidate'
+          [IO.Directory]::CreateDirectory($dir)|Out-Null
+          $suffix=$env:GITHUB_SHA.Substring(0,8).ToUpperInvariant()
+          foreach($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')){
+            $target=Join-Path $dir ($name+'_'+$suffix+'.exe')
+            Copy-Item -LiteralPath ($name+'.exe') -Destination $target
+            ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash+'  '+[IO.Path]::GetFileName($target))|Add-Content -LiteralPath (Join-Path $dir 'SHA256.txt') -Encoding ascii
+          }
+          git archive --format=zip ("--output="+(Join-Path $dir ('FGS_Source_'+$suffix+'.zip'))) HEAD
+          if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
+          @("commit=$env:GITHUB_SHA","run=$env:GITHUB_RUN_ID","CI=PASS","GPU=NVIDIA_NOT_RUN","published=false")|Set-Content -LiteralPath (Join-Path $dir 'CI_PROOF.txt') -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: FGS_Deblock_M0_${{ github.sha }}
-          path: ${{ runner.temp }}/_Deblock/
+          name: FGS_Deblock_Candidate_${{ github.sha }}
+          path: ${{ runner.temp }}/DeblockCandidate/
           if-no-files-found: error

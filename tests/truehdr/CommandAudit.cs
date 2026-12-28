@@ -290,6 +290,25 @@ internal static class CommandAudit
         var still = (IList<string>)previewArgs.Invoke(null, new object[] { "same-frame.y4m", "enhanced.y4m", options, source });
         foreach(string filter in new[] {"--vpp-resize","--vpp-deblock","--vpp-cas","--vpp-libplacebo-deband","--vpp-ngx-truehdr"})
             Require(Option(still, filter) == Option(stacked, filter), "Live preview filter parity: " + filter);
+        // Both new algorithms use a single native NUT producer before the original filters.
+        var deblockProducer = core.GetMethod("DeblockDecodeArguments", Flags);
+        foreach (string algorithm in new[] { "Grid", "Neural" })
+        {
+            Set(options, "DeblockMode", algorithm); Set(options, "DeblockStrength", 3);
+            foreach (string format in new[] { "yuv420p", "yuv420p10le" })
+            foreach (string range in new[] { "pc", "tv" })
+            {
+                Field(source, "PixelFormat", format); Field(source, "ColorRange", range);
+                var consumer = (IList<string>)build.Invoke(null, invoke);
+                var decode = (IList<string>)deblockProducer.Invoke(null, new object[]{ input, options, source });
+                Require(Option(consumer,"-i")=="-" && consumer.Contains("--avsw") && !consumer.Contains("--vpp-deblock") &&
+                    Option(decode,"--output-format")=="nut" && Option(decode,"--output-depth")==(format=="yuv420p"? "8":"10") &&
+                    Option(decode,"--colorrange")==(range=="pc"?"full":"limited") &&
+                    !decode.Contains("--vpp-resize") && !decode.Contains("--vpp-ngx-truehdr"), "Native deblock transport and color contract");
+            }
+        }
+        Field(source,"PixelFormat","yuv420p"); Field(source,"ColorRange","tv");
+        Set(options,"DeblockMode",null);
         Require(still.Contains("--y4m") && !still.Contains("--avsw") && !still.Contains("--max-cll") && Option(still,"--frames")=="1" && Option(still,"--output-depth")=="16" && Option(still,"--output-csp")=="yuv444", "Native Y4M input and 444p16 VSR preview output without unsupported 420 conversion");
         Require(Option(still,"--colorrange")=="limited" && Option(stacked,"--colorrange")=="auto",
             "Native Y4M HDR preview explicitly declares range, while AVSW/AVHW encoder retains auto");

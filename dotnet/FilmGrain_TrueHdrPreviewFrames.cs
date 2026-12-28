@@ -41,6 +41,7 @@ internal static class TrueHdrPreviewFrames
     internal const int ReferenceWhite = 203;
     private const float Knee = 0.75f;
     private static readonly float[] Pq = MakeTable(16384, PqToNits);
+    private static readonly float[] Hlg = MakeTable(16384, HlgToLinear);
     private static readonly float[] Gamma = MakeTable(8192, x => 255 * Math.Pow(x * x, 1 / 2.4));
 
     internal static Bitmap Read(string path, MediaProbeInfo source, bool hdr, int peak, CancellationToken token)
@@ -93,7 +94,7 @@ internal static class TrueHdrPreviewFrames
         string location = Tag(tags, "XCHROMALOC", "");
         bool center = location == "center" || (location.Length == 0 && chroma == "420jpeg");
         bool topLeft = location == "topleft" || location == "top-left";
-        byte[] result = Convert(data, width, height, depth, fullChroma, full, matrix, center, topLeft, hdr, peak, token);
+        byte[] result = Convert(data, width, height, depth, fullChroma, full, matrix, center, topLeft, hdr, hdr && source.ColorTransfer == "arib-std-b67", peak, token);
         var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb) { Tag = (full ? "Full" : "Limited") + " · " + depth + "-bit" };
         try
         {
@@ -124,7 +125,7 @@ internal static class TrueHdrPreviewFrames
     }
 
     private static byte[] Convert(byte[] data, int width, int height, int depth, bool fullChroma, bool full, string matrix,
-        bool center, bool topLeft, bool hdr, int peak, CancellationToken token)
+        bool center, bool topLeft, bool hdr, bool hlg, int peak, CancellationToken token)
     {
         int pixels = width * height, cw = width / 2, ch = height / 2, chroma = cw * ch;
         int bytes = depth == 8 ? 1 : 2, scale = 1 << (depth - 8), neutral = 128 * scale;
@@ -182,9 +183,19 @@ internal static class TrueHdrPreviewFrames
                 float r = yp + redCr * cr, g = yp - greenCb * cb - greenCr * cr, b = yp + blueCb * cb;
                 if (hdr)
                 {
-                    r = Lookup(Pq, r) / ReferenceWhite;
-                    g = Lookup(Pq, g) / ReferenceWhite;
-                    b = Lookup(Pq, b) / ReferenceWhite;
+                    if (hlg)
+                    {
+                        r = Lookup(Hlg, r); g = Lookup(Hlg, g); b = Lookup(Hlg, b);
+                        float sceneLuma = Math.Max(0, 0.2627f * r + 0.6780f * g + 0.0593f * b);
+                        float ootf = (float)Math.Pow(sceneLuma, 0.2) * 1000 / ReferenceWhite;
+                        r *= ootf; g *= ootf; b *= ootf;
+                    }
+                    else
+                    {
+                        r = Lookup(Pq, r) / ReferenceWhite;
+                        g = Lookup(Pq, g) / ReferenceWhite;
+                        b = Lookup(Pq, b) / ReferenceWhite;
+                    }
                     float maximum = Math.Max(r, Math.Max(g, b));
                     if (maximum > Knee)
                     {
@@ -228,6 +239,12 @@ internal static class TrueHdrPreviewFrames
         float position = Clamp(value, 0, 1) * size;
         int first = Math.Min((int)position, size - 1);
         return table[first] + (table[first + 1] - table[first]) * (position - first);
+    }
+
+    private static double HlgToLinear(double v)
+    {
+        v = Clamp(v, 0, 1);
+        return v <= 0.5 ? v * v / 3 : (Math.Exp((v - 0.55991073) / 0.17883277) + 0.28466892) / 12;
     }
 
     public static double PqToNits(double signal)

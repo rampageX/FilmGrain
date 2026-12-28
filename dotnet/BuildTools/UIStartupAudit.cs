@@ -1186,6 +1186,11 @@ internal static class UIStartupSmoke {
    mt.GetMethod("Finish",flags).Invoke(monitor,new object[]{"Audit complete"});
   }
   var reason=(string)type.GetMethod("TrueHdrUnavailableReason",flags).Invoke(main,null);
+  var config=type.GetField("config",flags).GetValue(main);
+  string nvencDir=(string)config.GetType().GetMethod("Get",flags).Invoke(config,new object[]{"NVENC_DIR"});
+  var nvencCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
+  string nvencPath=(string)nvencCore.GetMethod("Exe",flags | BindingFlags.Static).Invoke(null,new object[]{nvencDir});
+  if(File.Exists(nvencPath))reason="";
   var tip=(ToolTip)type.GetField("lutToolTip",flags).GetValue(main);
   if(shortcut.Enabled!=(reason.Length==0))throw new Exception("The SDR shortcut did not follow NVEncC readiness");
   var hover=(Label)type.GetField("hdrUnavailableLabel",flags).GetValue(main);
@@ -1207,6 +1212,18 @@ internal static class UIStartupSmoke {
       &&window.Controls.Find("ENHANCE_HDR",true).Length==1
       &&window.Controls.Find("ENHANCE_TRIAL",true).Length==1;
      timer.Stop();
+     var deblock=(ComboBox)window.Controls.Find("ENHANCE_DEBLOCK",true)[0];
+     var deblockStrength=(ComboBox)window.Controls.Find("ENHANCE_DEBLOCK_STRENGTH",true)[0];
+     if(deblock.Items.Count!=4||deblockStrength.Items.Count!=5)throw new Exception("Deblock algorithm/strength choices");
+     deblock.SelectedIndex=0;
+     if(deblockStrength.Enabled)throw new Exception("Off must disable strength");
+     deblock.SelectedIndex=2;
+     if(!deblockStrength.Enabled)throw new Exception("Grid must enable strength");
+     deblock.SelectedIndex=3;
+     if(!deblockStrength.Enabled)throw new Exception("Neural must enable strength");
+     deblock.SelectedIndex=1;
+     if(deblockStrength.Enabled)throw new Exception("Standard must disable strength");
+     deblock.SelectedIndex=0;
      var ai=(CheckBox)window.Controls.Find("TRUEHDR_AI",true)[0];
      var hdr=(CheckBox)window.Controls.Find("ENHANCE_HDR",true)[0];
      var mode=(ComboBox)window.Controls.Find("ENHANCE_MODE",true)[0];
