@@ -249,6 +249,17 @@ namespace FilmGrainStudioPreview
         {
             var size = OutputSize(options, source);
             int quality = VsrQuality(options, source);
+            // NUT/rawvideo and Y4M do not carry the complete input VUI. Explicitly
+            // restore it before filters that consume color information (not merely
+            // the encoder output tags). Same source/destination values: no color
+            // space or range change; NVEncC may internally upsample to 4:4:4.
+            if (NativeDeblock(options) && (quality >= 0 || options.ConvertHdr || options.Deband))
+            {
+                string matrix = SdrTag(source.ColorSpace), prim = SdrTag(source.ColorPrimaries), trc = SdrTag(source.ColorTransfer);
+                string range = source.ColorRange == "pc" || source.PixelFormat == "yuvj420p" ? "full" : "limited";
+                args.AddRange(new[] { "--vpp-colorspace", "matrix=" + matrix + ":" + matrix + ",colorprim=" + prim + ":" + prim +
+                    ",transfer=" + trc + ":" + trc + ",range=" + range + ":" + range });
+            }
             if (options.VsrStrength < 1 || options.VsrStrength > 100 || options.CasStrength < 1 || options.CasStrength > 100)
                 throw new InvalidDataException("Enhancement strength out of range.");
             if (quality >= 0 || size.Width != source.Width || size.Height != source.Height)

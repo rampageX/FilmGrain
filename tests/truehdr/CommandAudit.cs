@@ -300,11 +300,16 @@ internal static class CommandAudit
             {
                 Field(source, "PixelFormat", format); Field(source, "ColorRange", range);
                 var consumer = (IList<string>)build.Invoke(null, invoke);
-                var decode = (IList<string>)deblockProducer.Invoke(null, new object[]{ input, options, source });
+                var deblockDecode = (IList<string>)deblockProducer.Invoke(null, new object[]{ input, options, source });
+                var nativeStill = (IList<string>)previewArgs.Invoke(null, new object[] { "deblocked.y4m", "enhanced.y4m", options, source });
+                string restore = Option(consumer, "--vpp-colorspace");
+                Require(restore.Contains("range=" + (range=="pc" ? "full:full" : "limited:limited")) &&
+                    restore == Option(nativeStill, "--vpp-colorspace") &&
+                    consumer.IndexOf("--vpp-colorspace") < consumer.IndexOf("--vpp-resize"), "Native preview/encode input VUI restoration");
                 Require(Option(consumer,"-i")=="-" && consumer.Contains("--avsw") && !consumer.Contains("--vpp-deblock") &&
-                    Option(decode,"--output-format")=="nut" && Option(decode,"--output-depth")==(format=="yuv420p"? "8":"10") &&
-                    Option(decode,"--colorrange")==(range=="pc"?"full":"limited") &&
-                    !decode.Contains("--vpp-resize") && !decode.Contains("--vpp-ngx-truehdr"), "Native deblock transport and color contract");
+                    Option(deblockDecode,"--output-format")=="nut" && Option(deblockDecode,"--output-depth")==(format=="yuv420p"? "8":"10") &&
+                    Option(deblockDecode,"--colorrange")==(range=="pc"?"full":"limited") &&
+                    !deblockDecode.Contains("--vpp-resize") && !deblockDecode.Contains("--vpp-ngx-truehdr"), "Native deblock transport and color contract");
             }
         }
         Field(source,"PixelFormat","yuv420p"); Field(source,"ColorRange","tv");
