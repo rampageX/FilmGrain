@@ -1,0 +1,6 @@
+MPCVR-Plus 3.8
+https://github.com/HumbleUser33/MPCVR-Plus/tree/077b1ca6109ca9cf53cac4d20143ebc1b7534edd
+GPL-3.0-or-later. See upstream/LICENSE.txt.
+The FGS standalone worker is GPL-3.0-or-later and an independent process.
+Upstream shaders, network weights, model and dispatch are preserved.
+FGS adaptation: resource adapter, standalone precompiled shader build, NUT packet transport, hardware device selection, timing and planar texture adapter. Grid constant upload is fail-closed rather than silently skipping.

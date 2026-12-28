@@ -1,0 +1,24 @@
+name: FGS Neural Deblock Windows
+on:
+  push:
+    branches: [test/neural-deblock]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile upstream shaders and run native reference tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\experiments\NeuralDeblock\Build_Runtime.ps1 -DestinationRoot (Join-Path $env:RUNNER_TEMP '_Deblock')
+          if (!$?) { throw 'Deblock build failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Deblock_M0_${{ github.sha }}
+          path: ${{ runner.temp }}/_Deblock/
+          if-no-files-found: error
