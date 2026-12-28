@@ -12,6 +12,8 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <sstream>
+#include <string>
 using Clock=std::chrono::steady_clock;
 using fgs::require;
 using fgs::Bytes;
@@ -96,13 +98,33 @@ void test(){
   }
  }
 }
-int main(int argc,char** argv){
+// The same engine is used for single-frame previews. The header and marker
+// are passed through exactly (including color range and chroma siting).
+std::string line(FILE* f){std::string s;for(;;){int c=fgetc(f);require(c!=EOF&&c>=32&&c<=126||c=='\n',"invalid Y4M line");if(c=='\n')return s;require(s.size()<4096,"Y4M line too long");s.push_back(char(c));}}
+void y4m(const wchar_t* inPath,const wchar_t* outPath,bool neural,int level){
+ FILE* rawIn=nullptr;FILE* rawOut=nullptr;
+ require(_wfopen_s(&rawIn,inPath,L"rb")==0&&rawIn,"cannot open preview input");
+ std::unique_ptr<FILE,decltype(&fclose)> in(rawIn,fclose);
+ auto header=line(in.get());std::istringstream fields(header);std::string word;fields>>word;require(word=="YUV4MPEG2","not Y4M");
+ fgs::VideoFormat f;bool progressive=false;
+ while(fields>>word){if(word.size()<2)continue;auto v=word.substr(1);if(word[0]=='W')f.w=unsigned(std::stoul(v));else if(word[0]=='H')f.h=unsigned(std::stoul(v));else if(word[0]=='I')progressive=v=="p";else if(word[0]=='C')f.depth=v=="420"||v=="420jpeg"||v=="420mpeg2"?8:v=="420p10"||v=="420p10le"?10:0;}
+ require(progressive&&f.depth&&f.w>=2&&f.h>=2&&f.w%2==0&&f.h%2==0&&f.w<=16384&&f.h<=16384,"preview requires progressive 8/10-bit 4:2:0");
+ auto marker=line(in.get());require(marker=="FRAME"||marker.rfind("FRAME ",0)==0,"invalid Y4M frame marker");
+ Bytes frame(f.bytes());fgs::readExact(in.get(),frame.data(),frame.size());
+ Engine e(f,neural,level);e.process(frame);
+ require(_wfopen_s(&rawOut,outPath,L"wb")==0&&rawOut,"cannot open preview output");
+ std::unique_ptr<FILE,decltype(&fclose)> out(rawOut,fclose);
+ auto prefix=header+"\n"+marker+"\n";fgs::writeExact(out.get(),Bytes(prefix.begin(),prefix.end()));fgs::writeExact(out.get(),frame);require(fflush(out.get())==0,"preview output flush failed");e.log();
+}
+int wmain(int argc,wchar_t** argv){
  try{
   _setmode(_fileno(stdin),_O_BINARY);_setmode(_fileno(stdout),_O_BINARY);
-  if(argc==2&&std::string(argv[1])=="--self-test"){test();return 0;}
-  require(argc==3,"Usage: FgsDeblock.exe grid|neural 1..5 (NUT stdin/stdout)");
-  std::string alg=argv[1],s=argv[2];require((alg=="grid"||alg=="neural")&&s.size()==1&&s[0]>='1'&&s[0]<='5',"invalid deblock options");
+  if(argc==2&&std::wstring(argv[1])==L"--self-test"){test();return 0;}
+  require(argc==3||argc==6,"Usage: FgsDeblock.exe grid|neural 1..5 [--y4m input output]");
+  std::wstring alg=argv[1],s=argv[2];require((alg==L"grid"||alg==L"neural")&&s.size()==1&&s[0]>=L'1'&&s[0]<=L'5',"invalid deblock options");
+  bool neural=alg==L"neural";int strength=s[0]-L'0';
+  if(argc==6){require(std::wstring(argv[3])==L"--y4m","unknown preview option");y4m(argv[4],argv[5],neural,strength);return 0;}
   std::unique_ptr<Engine> e;fgs::NutRelay relay;
-  relay.run(stdin,stdout,[&](const fgs::VideoFormat& f,Bytes& b){if(!e)e=std::make_unique<Engine>(f,alg=="neural",s[0]-'0');e->process(b);});e->log();return 0;
+  relay.run(stdin,stdout,[&](const fgs::VideoFormat& f,Bytes& b){if(!e)e=std::make_unique<Engine>(f,neural,strength);e->process(b);});e->log();return 0;
  }catch(const std::exception& e){std::cerr<<"[Deblock ERROR] "<<e.what()<<"\n";return 1;}
 }
