@@ -1,7 +1,7 @@
 name: FGS Neural Deblock Windows
 on:
   push:
-    branches: [test/neural-deblock]
+    branches: [test/neural-deblock, test/pipe-safety]
   workflow_dispatch:
 permissions:
   contents: read

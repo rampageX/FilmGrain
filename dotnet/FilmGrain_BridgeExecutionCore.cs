@@ -426,21 +426,22 @@ namespace FilmGrainStudioPreview
             }
         }
 
-        // Native Deblock is a three-process streaming graph. A downstream
-        // blocking read is not proof that upstream is alive. Poll every node,
-        // abort on any nonzero exit or broken copy, and let the caller's
-        // finally stop all remaining processes. Leave legacy routes unchanged.
-        private void WaitForDeblockPipelineExit(Process encoder, Process producer, Process input, Func<Exception> pipeFailure)
+        // Every binary streaming graph needs concurrent failure observation.
+        // A blocking downstream read does not prove that upstream is alive.
+        // Keep the existing Deblock diagnostics and apply the same fail-fast
+        // supervision to two- and three-process production routes.
+        private void WaitForPipelineExit(Process encoder, Process producer, Process input, bool deblockPipeline, Func<Exception> pipeFailure)
         {
             var processes = new[] { input, producer, encoder };
-            var labels = new[] { "decoder", "worker", "encoder" };
+            string pipeline = deblockPipeline ? "Deblock" : "Native pipe";
+            var labels = new[] { "decoder", deblockPipeline ? "worker" : "producer", "encoder" };
             for (;;)
             {
                 if (cancelRequested)
                 {
                     foreach (var p in processes) StopProcessTree(p);
                     foreach (var p in processes)
-                        if (p != null && !p.WaitForExit(5000)) throw new IOException("Cancelled Deblock process did not exit within 5 seconds.");
+                        if (p != null && !p.WaitForExit(5000)) throw new IOException("Cancelled " + pipeline + " process did not exit within 5 seconds.");
                     return;
                 }
                 bool complete = true;
@@ -450,10 +451,10 @@ namespace FilmGrainStudioPreview
                     if (p == null) continue;
                     if (!p.HasExited) { complete = false; continue; }
                     if (p.ExitCode != 0)
-                        throw new IOException("Deblock " + labels[i] + " failed, exit code " + p.ExitCode.ToString(CultureInfo.InvariantCulture));
+                        throw new IOException(pipeline + " " + labels[i] + " failed, exit code " + p.ExitCode.ToString(CultureInfo.InvariantCulture));
                 }
                 var failure = pipeFailure();
-                if (failure != null) throw new IOException("Deblock pipe stream failed.", failure);
+                if (failure != null) throw new IOException(pipeline + " stream failed.", failure);
                 if (complete) return;
                 Thread.Sleep(50);
             }
@@ -806,15 +807,15 @@ namespace FilmGrainStudioPreview
                 // On .NET Framework Process.Start constructs an autoflushed
                 // StreamWriter using Console.InputEncoding. A UTF-8 BOM can
                 // already be sent before the binary BaseStream is accessed.
-                // Only normalize BOM-emitting UTF-8 (same codepage); do not
-                // touch the encoding for existing interpolation pipelines.
-                if (deblockPipeline && Console.InputEncoding.GetPreamble().Length != 0)
+                // Normalize BOM-emitting UTF-8 for every binary pipe, before
+                // starting any subprocess. Preserve the console code page.
+                if (Console.InputEncoding.GetPreamble().Length != 0)
                 {
                     if (Console.InputEncoding.CodePage != 65001)
-                        throw new IOException("Deblock cannot use a BOM-emitting console input encoding.");
+                        throw new IOException("Native binary pipe cannot use a BOM-emitting console input encoding.");
                     Console.InputEncoding = new System.Text.UTF8Encoding(false);
                     if (Console.InputEncoding.GetPreamble().Length != 0)
-                        throw new IOException("Deblock could not disable the console input BOM.");
+                        throw new IOException("Native binary pipe could not disable the console input BOM.");
                 }
                 producer = new Process(); producer.StartInfo = sourceInfo;
                 encoder = new Process(); encoder.StartInfo = BuildStartInfo(request, stage);
@@ -873,8 +874,8 @@ namespace FilmGrainStudioPreview
                     inputThread = new Thread(delegate()
                     {
                         try { upstream.StandardOutput.BaseStream.CopyTo(receiver.StandardInput.BaseStream); }
-                        catch (Exception ex) { if (deblockPipeline) Interlocked.CompareExchange(ref inputFailure, ex, null); else inputFailure = ex; }
-                        finally { try { upstream.StandardOutput.Close(); } catch { } try { if (deblockPipeline) receiver.StandardInput.BaseStream.Close(); else receiver.StandardInput.Close(); } catch { } }
+                        catch (Exception ex) { Interlocked.CompareExchange(ref inputFailure, ex, null); }
+                        finally { try { upstream.StandardOutput.Close(); } catch { } try { receiver.StandardInput.BaseStream.Close(); } catch { } }
                     });
                     inputThread.IsBackground = true;
                     inputThread.Start();
@@ -883,28 +884,18 @@ namespace FilmGrainStudioPreview
                 copyThread = new Thread(delegate()
                 {
                     try { pipeSource.StandardOutput.BaseStream.CopyTo(pipeTarget.StandardInput.BaseStream); }
-                    catch (Exception ex) { if (deblockPipeline) Interlocked.CompareExchange(ref copyFailure, ex, null); else copyFailure = ex; }
-                    finally { if (pipeSource.StartInfo.RedirectStandardInput) { try { pipeSource.StandardOutput.Close(); } catch { } } try { if (deblockPipeline) pipeTarget.StandardInput.BaseStream.Close(); else pipeTarget.StandardInput.Close(); } catch { } }
+                    catch (Exception ex) { Interlocked.CompareExchange(ref copyFailure, ex, null); }
+                    finally { if (pipeSource.StartInfo.RedirectStandardInput) { try { pipeSource.StandardOutput.Close(); } catch { } } try { pipeTarget.StandardInput.BaseStream.Close(); } catch { } }
                 });
                 copyThread.IsBackground = true; copyThread.Start();
-                if (deblockPipeline)
-                    WaitForDeblockPipelineExit(encoder, producer, input, delegate {
-                        return Interlocked.CompareExchange(ref inputFailure, null, null) ?? Interlocked.CompareExchange(ref copyFailure, null, null);
-                    });
-                else
-                {
-                    WaitForNativeExit(encoder,producer);
-                    if (encoder.ExitCode != 0 || cancelRequested) StopProcessTree(producer);
-                    WaitForNativeExit(producer,input);
-                }
+                WaitForPipelineExit(encoder, producer, input, deblockPipeline, delegate {
+                    return Interlocked.CompareExchange(ref inputFailure, null, null) ?? Interlocked.CompareExchange(ref copyFailure, null, null);
+                });
                 if (input != null)
                 {
-                    if (!input.HasExited && (cancelRequested || producer.ExitCode != 0)) StopProcessTree(input);
-                    WaitForNativeExit(input,null);
-                    if (!inputThread.Join(5000)) throw new IOException("HDR pipe input copy thread did not stop.");
-                    if (!cancelRequested && encoder.ExitCode == 0 && producer.ExitCode == 0 &&
-                        (input.ExitCode != 0 || inputFailure != null))
-                        throw new IOException("HDR pipe input failed, exit code " + input.ExitCode, inputFailure);
+                    if (!inputThread.Join(5000)) throw new IOException("Native pipe input copy thread did not stop.");
+                    if (!cancelRequested && inputFailure != null)
+                        throw new IOException("Native pipe input stream failed.", inputFailure);
                 }
                 if (!copyThread.Join(5000)) throw new IOException("Native pipe copy thread did not stop within 5 seconds.");
                 DrainProcessOutput(delegate { return Thread.VolatileRead(ref producerErrorClosed)!=0 && Thread.VolatileRead(ref encoderOutputClosed)!=0 && Thread.VolatileRead(ref encoderErrorClosed)!=0; });
@@ -921,6 +912,10 @@ namespace FilmGrainStudioPreview
             {
                 failure = ex;
                 RaiseLog(BridgeLogStream.System, "pipe exception: " + ex.Message);
+                // Retain the actual encoder exit status when it already failed.
+                // Other upstream/copy failures remain failed execution (-1).
+                if (encoder != null)
+                    try { if (encoder.HasExited && encoder.ExitCode != 0) return encoder.ExitCode; } catch { }
                 return -1;
             }
             finally

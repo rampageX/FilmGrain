@@ -129,6 +129,22 @@ internal static class CommandAudit
                 Require((byte)red.GetValue(black, null) == 0 && (byte)red.GetValue(whitePixel, null) == 255, "Y4M preview black and white");
             }
         }
+        // Missing SD matrix must match the corresponding BT.709 signal,
+        // not BT.601 inferred from a small frame. Explicit BT.601 survives.
+        int matrix709 = ReadMatrixPixel(read, source, "bt709", "");
+        int matrix601 = ReadMatrixPixel(read, source, "smpte170m", "");
+        Require(matrix709 != matrix601, "Matrix test requires distinguishable chroma");
+        foreach (string missing in new[] { "", "unknown", "unspecified" })
+        {
+            Require(ReadMatrixPixel(read, source, missing, "") == matrix709 &&
+                ReadMatrixPixel(read, source, missing, "unknown") == matrix709,
+                "Untagged SD preview defaults to BT.709");
+        }
+        Require(ReadMatrixPixel(read, source, "smpte170m", "unspecified") == matrix601 &&
+            ReadMatrixPixel(read, source, "bt470bg", "") == matrix601 &&
+            ReadMatrixPixel(read, source, "bt709", "smpte170m") == matrix601,
+            "Explicit BT.601 matrix survives absent/unknown header and header precedence");
+        Console.WriteLine("PASS SD preview matrix defaults and explicit BT.601");
         // Native VSR raw output: planar 4:4:4 16-bit, distinct chroma for every pixel.
         Field(source, "ColorSpace", "bt709");
         string header444 = "YUV4MPEG2 W2 H2 F24:1 Ip A1:1 C444p16 XCOLORRANGE=LIMITED\nFRAME\n";
@@ -414,7 +430,8 @@ internal static class CommandAudit
             var aiProducer = (IList<string>)producer.Invoke(null, new object[] { input, options, source });
             Require(Option(aiProducer,"--vpp-nvvfx-framegen").Contains("multiplier=2") && Option(aiProducer,"--output-format")=="nut" &&
                 Option(aiProducer,"-i")==input && Option(aiProducer,"-o")=="-" && Option(aiProducer,"--seek")=="2" && Option(aiProducer,"--seekto")=="12" &&
-                !aiProducer.Contains("--vpp-resize") && !aiProducer.Contains("--vpp-ngx-truehdr"), "VFG producer owns interpolation and trial range");
+                !aiProducer.Contains("--vpp-resize") && !aiProducer.Contains("--vpp-ngx-truehdr") &&
+                !aiProducer.Contains("--chapter-copy") && !aiProducer.Contains("--chapter"), "VFG raw producer owns interpolation and trial range without chapters");
             Require(Option(aiConsumer,"-i")=="-" && aiConsumer.Contains("--avsw") && !aiConsumer.Contains("--vpp-nvvfx-framegen") &&
                 !aiConsumer.Contains("--seek") && !aiConsumer.Contains("--seekto") && aiConsumer.Contains("--vpp-ngx-truehdr")==hdrOn &&
                 aiConsumer.Contains("--vpp-libplacebo-deband")==extras && aiConsumer.Contains("--vpp-deblock")==extras &&
@@ -424,57 +441,84 @@ internal static class CommandAudit
         Field(source, "FieldOrder", "tt");
         RequireRejected(build, invoke, "Do not double Bob and VFG on interlaced input");
         Field(source, "FieldOrder", "progressive");
-        CheckDeblockPipeFailures(assembly);
+        CheckBinaryPipeFailures(assembly);
         Console.WriteLine("PASS Video enhancement defaults, mode exclusivity, SDR/HDR tags, output size and preview filter parity");
         Console.WriteLine("PASS TrueHDR command, input/output state, codec, rate, bounds and effect isolation");
         return 0;
     }
 
-    private static void CheckDeblockPipeFailures(Assembly assembly)
+    private static int ReadMatrixPixel(MethodInfo read, object source, string sourceMatrix, string headerMatrix)
+    {
+        Field(source, "ColorSpace", sourceMatrix);
+        string header = "YUV4MPEG2 W2 H2 F24:1 Ip A1:1 C420mpeg2 XCOLORRANGE=LIMITED" +
+            (headerMatrix.Length == 0 ? "" : " XCOLORMATRIX=" + headerMatrix) + "\nFRAME\n";
+        byte[] raw = System.Text.Encoding.ASCII.GetBytes(header).Concat(new byte[] { 128, 128, 128, 128, 90, 190 }).ToArray();
+        using (var stream = new MemoryStream(raw))
+        using (var bmp = (IDisposable)read.Invoke(null, new object[] { stream, source, false, 1000, System.Threading.CancellationToken.None }))
+        {
+            object pixel = bmp.GetType().GetMethod("GetPixel").Invoke(bmp, new object[] { 0, 0 });
+            return (int)pixel.GetType().GetMethod("ToArgb", Type.EmptyTypes).Invoke(pixel, null);
+        }
+    }
+
+    private static void CheckBinaryPipeFailures(Assembly assembly)
     {
         string audit = Assembly.GetExecutingAssembly().Location;
         string directory = Path.Combine(Path.GetTempPath(), "FGS pipe audit " + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
+        var originalEncoding = Console.InputEncoding;
         try
         {
-            string worker = Path.Combine(directory, "FgsDeblock.exe");
-            File.Copy(audit, worker);
+            string deblock = Path.Combine(directory, "FgsDeblock.exe");
+            string ordinary = Path.Combine(directory, "GenericPipeProducer.exe");
+            File.Copy(audit, deblock);
+            File.Copy(audit, ordinary);
             var bridgeType = assembly.GetType("FilmGrainStudioPreview.BridgeExecutionCore", true);
             var stageType = assembly.GetType("FilmGrainStudioPreview.BridgeExecutionStage", true);
             var requestType = assembly.GetType("FilmGrainStudioPreview.BridgeExecutionRequest", true);
             var run = bridgeType.GetMethod("RunPipedProcess", Flags);
-            foreach (string role in new[] { "decoder", "worker", "encoder", "success" })
+            foreach (string graph in new[] { "Deblock", "Native pipe 3", "Native pipe 2" })
             {
-                var bridge = Activator.CreateInstance(bridgeType, true);
-                var stage = Activator.CreateInstance(stageType, true);
-                var request = Activator.CreateInstance(requestType, true);
-                Set(request, "ToolPath", audit); Set(request, "DirectProcess", true);
-                Set(request, "Environment", new Dictionary<string, string>());
-                Set(stage, "ToolPath", audit); Set(stage, "WorkingDirectory", directory);
-                Set(stage, "PipeProducerPath", worker);
-                Set(stage, "PipeInputArguments", role == "success" ? "--pipe-audit-source" : role == "decoder" ? "--pipe-audit-fail" : "--pipe-audit-block");
-                Set(stage, "PipeProducerArguments", role == "success" ? "--pipe-audit-worker" : role == "worker" ? "--pipe-audit-fail" : "--pipe-audit-block");
-                Set(stage, "DirectArguments", role == "success" ? "--pipe-audit-sink" : role == "encoder" ? "--pipe-audit-fail" : "--pipe-audit-block");
-                if (role == "success") Console.InputEncoding = new System.Text.UTF8Encoding(true);
-                var timer = System.Diagnostics.Stopwatch.StartNew();
-                object[] invocation = { request, stage, null };
-                int exit = (int)run.Invoke(bridge, invocation);
-                if (role == "success")
+                bool threeNodes = graph != "Native pipe 2";
+                string producerRole = graph == "Deblock" ? "worker" : "producer";
+                string prefix = graph == "Deblock" ? "Deblock" : "Native pipe";
+                foreach (string role in threeNodes ? new[] { "decoder", producerRole, "encoder", "success" } : new[] { producerRole, "encoder", "success" })
                 {
-                    string capture = Path.Combine(directory, "pipe-capture.bin");
-                    string bytes = File.Exists(capture) ? BitConverter.ToString(File.ReadAllBytes(capture)) : "missing";
-                    Require(exit == 0 && invocation[2] == null && Console.InputEncoding.GetPreamble().Length == 0,
-                        "Deblock healthy three-process stream: exit=" + exit + ", bytes=" + bytes + ", failure=" + invocation[2]);
+                    using (var bridge = (IDisposable)Activator.CreateInstance(bridgeType, true))
+                    {
+                        var stage = Activator.CreateInstance(stageType, true);
+                        var request = Activator.CreateInstance(requestType, true);
+                        Set(request, "ToolPath", audit); Set(request, "DirectProcess", true);
+                        Set(request, "Environment", new Dictionary<string, string>());
+                        Set(stage, "ToolPath", audit); Set(stage, "WorkingDirectory", directory);
+                        Set(stage, "PipeProducerPath", graph == "Deblock" ? deblock : ordinary);
+                        if (threeNodes)
+                            Set(stage, "PipeInputArguments", role == "success" ? "--pipe-audit-source" : role == "decoder" ? "--pipe-audit-fail" : "--pipe-audit-block");
+                        Set(stage, "PipeProducerArguments", role == "success" ? (threeNodes ? "--pipe-audit-worker" : "--pipe-audit-source") :
+                            role == producerRole ? "--pipe-audit-fail" : "--pipe-audit-block");
+                        Set(stage, "DirectArguments", role == "success" ? "--pipe-audit-sink" : role == "encoder" ? "--pipe-audit-fail" : "--pipe-audit-block");
+                        string capture = Path.Combine(directory, "pipe-capture.bin");
+                        if (File.Exists(capture)) File.Delete(capture);
+                        if (role == "success") Console.InputEncoding = new System.Text.UTF8Encoding(true);
+                        var timer = System.Diagnostics.Stopwatch.StartNew();
+                        object[] invocation = { request, stage, null };
+                        int exit = (int)run.Invoke(bridge, invocation);
+                        if (role == "success")
+                        {
+                            string bytes = File.Exists(capture) ? BitConverter.ToString(File.ReadAllBytes(capture)) : "missing";
+                            Require(exit == 0 && invocation[2] == null && bytes == "00-01-02-FF-80-0D-0A" && Console.InputEncoding.GetPreamble().Length == 0,
+                                graph + " healthy binary stream: exit=" + exit + ", bytes=" + bytes + ", failure=" + invocation[2]);
+                        }
+                        else
+                            Require(exit != 0 && invocation[2] is IOException &&
+                                ((IOException)invocation[2]).Message.Contains(prefix + " " + role + " failed, exit code 17") &&
+                                timer.Elapsed.TotalSeconds < 15, graph + " fail-fast for " + role + ": " + invocation[2]);
+                    }
                 }
-                else
-                    Require(exit != 0 && invocation[2] is IOException &&
-                        ((IOException)invocation[2]).Message.Contains("Deblock " + role + " failed") &&
-                        timer.Elapsed.TotalSeconds < 15, "Deblock fail-fast for " + role + ": " + invocation[2]);
-                ((IDisposable)bridge).Dispose();
+                Console.WriteLine("PASS " + graph + " binary stream, BOM and fail-fast");
             }
-            Console.WriteLine("PASS Deblock three-process stream and decoder/worker/encoder fail-fast");
         }
-        finally { Directory.Delete(directory, true); }
+        finally { Console.InputEncoding = originalEncoding; Directory.Delete(directory, true); }
     }
 
     private static void RequireRejected(MethodInfo method, object[] args, string reason)

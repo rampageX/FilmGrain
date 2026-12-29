@@ -90,6 +90,13 @@ internal static class TrueHdrPreviewFrames
         string range = Tag(tags, "XCOLORRANGE", source.ColorRange);
         bool full = range == "full" || range == "pc" || range == "jpeg";
         string matrix = hdr ? "bt2020nc" : Tag(tags, "XCOLORMATRIX", source.ColorSpace);
+        // An unspecified Y4M extension is not evidence against a valid source
+        // tag. Only absent/unknown SDR matrix values default to BT.709.
+        if (!hdr && MissingMatrix(matrix))
+        {
+            matrix = (source.ColorSpace ?? "").Trim().ToLowerInvariant();
+            if (MissingMatrix(matrix)) matrix = "bt709";
+        }
         string location = Tag(tags, "XCHROMALOC", "");
         bool center = location == "center" || (location.Length == 0 && chroma == "420jpeg");
         bool topLeft = location == "topleft" || location == "top-left";
@@ -109,6 +116,11 @@ internal static class TrueHdrPreviewFrames
     {
         string value;
         return (tags.TryGetValue(key, out value) && value.Length != 0 ? value : fallback ?? "").ToLowerInvariant();
+    }
+
+    private static bool MissingMatrix(string matrix)
+    {
+        return string.IsNullOrWhiteSpace(matrix) || matrix == "unknown" || matrix == "unspecified";
     }
 
     private static string ReadLine(Stream stream)
@@ -133,7 +145,7 @@ internal static class TrueHdrPreviewFrames
         float cf = 1f / (full ? (1 << depth) - 1 : 224 * scale);
         bool bt2020 = matrix == "bt2020nc" || matrix == "bt2020ncl" || matrix == "bt2020-ncl";
         bool bt601 = matrix == "smpte170m" || matrix == "bt470bg" || matrix == "bt601" || matrix == "601";
-        bool bt709 = matrix == "bt709" || matrix == "709" || (!bt601 && (width > 1024 || height > 576));
+        bool bt709 = MissingMatrix(matrix) || matrix == "bt709" || matrix == "709" || (!bt601 && (width > 1024 || height > 576));
         float kr = bt2020 ? 0.2627f : matrix == "smpte240m" ? 0.212f : bt709 ? 0.2126f : 0.299f;
         float kb = bt2020 ? 0.0593f : matrix == "smpte240m" ? 0.087f : bt709 ? 0.0722f : 0.114f;
         float kg = 1 - kr - kb;
