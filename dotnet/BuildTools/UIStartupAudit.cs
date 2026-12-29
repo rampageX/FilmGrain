@@ -1224,6 +1224,20 @@ internal static class UIStartupSmoke {
      var mode=(ComboBox)window.Controls.Find("ENHANCE_MODE",true)[0];
      var size=(ComboBox)window.Controls.Find("ENHANCE_SIZE",true)[0];
      ((CheckBox)window.Controls.Find("TRUEHDR_LIVE",true)[0]).Checked=false;
+     // The actual enhancement status label must dispatch Paint even when
+     // Text is empty: that is how the TrueHDR two-line information is drawn.
+     var previewStatus=(Label)window.Controls.Find("ENHANCE_PREVIEW_STATUS",true).Single();
+     bool statusPainted=false;
+     PaintEventHandler statusPaint=delegate(object sender,PaintEventArgs e){statusPainted=true;};
+     previewStatus.Paint+=statusPaint;
+     try{
+      previewStatus.Text="";
+      using(var bitmap=new Bitmap(previewStatus.Width,previewStatus.Height))
+       previewStatus.DrawToBitmap(bitmap,new Rectangle(Point.Empty,previewStatus.Size));
+      if(!statusPainted||previewStatus.BackColor.GetBrightness()>=0.35f)
+       throw new Exception("TrueHDR dark preview status custom paint missing");
+     }finally{previewStatus.Paint-=statusPaint;}
+     lines.Add("PASS TrueHDR preview status custom Paint in dark theme with empty Text");
      hdr.Checked=false;
      mode.SelectedIndex=0;
      if(!ai.Enabled)throw new Exception("AI interpolation must be independent of VSR and HDR");

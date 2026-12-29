@@ -429,7 +429,14 @@ namespace FilmGrainStudioPreview
                 double.TryParse(source.Duration, NumberStyles.Float, CultureInfo.InvariantCulture, out mediaLength);
                 var seek = new NativeSeekStrip { Location = new Point(12, 522), Width = 493,
                     Duration = Math.Max(0, mediaLength - 1), FrameStep=NativeSeekStrip.FrameInterval(source.AvgFrameRate), Enabled = mediaLength > 1 };
-                var displayStatus = new ThemeLabel { Location = new Point(12, 557), Size = new Size(800, 36), AutoEllipsis = true };
+                // The Compact dark ThemeLabel draws Text itself without raising Paint.
+                // TrueHDR uses a custom Paint handler for the two-line signal status.
+                // Keep the original HDR-to-SDR label, and use a standard themed Label
+                // for SDR enhancement so that its status painter runs in both themes.
+                Label displayStatus = toSdr ? (Label)new ThemeLabel() : new Label { Name = "ENHANCE_PREVIEW_STATUS" };
+                displayStatus.Location = new Point(12, 557);
+                displayStatus.Size = new Size(800, 36);
+                displayStatus.AutoEllipsis = true;
                 string[] previewInfo = null;
                 string sourceDepth = TrueHdrCore.DownconvertsForAi(source) ? "10-bit" : MediaSummaryCore.FormatVideoBitDepth(source);
                 displayStatus.Paint += delegate(object sender, PaintEventArgs e) {
