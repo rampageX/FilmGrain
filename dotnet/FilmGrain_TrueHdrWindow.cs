@@ -19,15 +19,40 @@ namespace FilmGrainStudioPreview
             if (source.IsHdr)
             {
                 if (!TrueHdrCore.HdrDeblockEligible(source)) { ShowTrueHdrDialog(source, true); return; }
-                var popup = new ContextMenuStrip();
-                popup.Items.Add("HDR → SDR", null, delegate { BeginInvoke(new Action(delegate { ShowTrueHdrDialog(source, true); })); });
-                popup.Items.Add(UiText("视频增强 · 保留 HDR", "Video enhancement · Keep HDR"), null, delegate { BeginInvoke(new Action(delegate { ShowTrueHdrDialog(source); })); });
-                popup.Closed += delegate { popup.Dispose(); };
-                popup.Show(Cursor.Position);
+                ShowHdrSourceShortcutMenu(source);
             }
             else if (TrueHdrCore.Eligible(source) && File.Exists(NvencInterpolationCore.Exe(config.Get("NVENC_DIR"))) &&
                 bridgeTaskCoordinator != null && !bridgeTaskCoordinator.IsActive)
                 ShowTrueHdrDialog(source);
+        }
+
+        private ContextMenuStrip hdrSourceShortcutMenu;
+
+        private void ShowHdrSourceShortcutMenu(MediaProbeInfo source)
+        {
+            if (hdrSourceShortcutMenu == null)
+            {
+                // Keep the menu alive through the WinForms modal menu filter's
+                // mouse/keyboard dismissal. Register once with the shared theme.
+                var popup = new ContextMenuStrip();
+                popup.Items.Add("HDR → SDR", null, delegate { QueueHdrShortcutDialog(popup, true); });
+                popup.Items.Add(UiText("视频增强 · 保留 HDR", "Video enhancement · Keep HDR"), null,
+                    delegate { QueueHdrShortcutDialog(popup, false); });
+                uiTheme.Apply(popup, selectedDarkTheme);
+                hdrSourceShortcutMenu = popup;
+                Disposed += delegate { popup.Dispose(); };
+            }
+            hdrSourceShortcutMenu.Tag = source;
+            hdrSourceShortcutMenu.Show(btnHdrShortcut, new Point(0, btnHdrShortcut.Height));
+        }
+
+        private void QueueHdrShortcutDialog(ContextMenuStrip popup, bool toSdr)
+        {
+            var source = popup.Tag as MediaProbeInfo;
+            if (source == null) return;
+            BeginInvoke(new Action(delegate {
+                if (!IsDisposed && !Disposing) ShowTrueHdrDialog(source, toSdr);
+            }));
         }
 
         private void ShowTrueHdrDialog(MediaProbeInfo source, bool toSdr = false)

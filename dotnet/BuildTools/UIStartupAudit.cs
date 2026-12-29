@@ -1268,6 +1268,9 @@ internal static class UIStartupSmoke {
   update.Invoke(main,new[]{source});
   if(!shortcut.Visible||shortcut.Text!="...")throw new Exception("HDR shortcut changed");
   if(!shortcut.Enabled||hover.Visible||tip.GetToolTip(hover).Length!=0)throw new Exception("NVEncC TrueHDR readiness must not disable HDR to SDR");
+  foreach(var pair in new Dictionary<string,object>{{"ColorRange","tv"},{"ColorSpace","bt2020nc"},{"ColorPrimaries","bt2020"}})
+   source.GetType().GetField(pair.Key,flags).SetValue(source,pair.Value);
+  CheckHdrShortcutMenu(main,type,flags,source,lines);
   // Test the real shortcut, not a duplicate policy mapping. All writes use the
   // isolated configuration installed by Main, including the cancel case.
   var cfg=type.GetField("config",flags).GetValue(main);
@@ -1291,6 +1294,58 @@ internal static class UIStartupSmoke {
   update.Invoke(main,new object[]{null});
   if(shortcut.Visible)throw new Exception("Shortcut visible without media");
   lines.Add("PASS TrueHDR dialog and SDR/HDR/no-source shortcut");
+ }
+
+ private static void CheckHdrShortcutMenu(Form main,Type type,BindingFlags flags,object source,List<string> lines)
+ {
+  var mode=type.GetField("selectedThemeMode",flags);
+  var apply=type.GetMethod("ApplySelectedTheme",flags,null,Type.EmptyTypes,null);
+  var show=type.GetMethod("ShowHdrSourceShortcutMenu",flags);
+  var field=type.GetField("hdrSourceShortcutMenu",flags);
+  object oldMode=mode.GetValue(main);
+  ContextMenuStrip previous=null;
+  try{
+   for(int i=0;i<3;i++){
+    bool dark=i!=1;
+    mode.SetValue(main,dark?"DARK":"LIGHT");apply.Invoke(main,null);
+    show.Invoke(main,new[]{source});
+    var menu=(ContextMenuStrip)field.GetValue(main);
+    if(menu==null||menu.IsDisposed||!menu.Visible||menu.Items.Count!=2||
+       (previous!=null&&!ReferenceEquals(previous,menu)))throw new Exception("HDR menu not reusable");
+    if((menu.BackColor.GetBrightness()<0.35f)!=dark||(menu.Items[0].ForeColor.GetBrightness()>0.6f)!=dark)
+     throw new Exception("HDR menu theme mismatch");
+    previous=menu;
+    if(i==2){menu.Close(ToolStripDropDownCloseReason.Keyboard);Application.DoEvents();break;}
+    bool toSdr=i==0,appeared=false;Exception failure=null;
+    using(var timer=new Timer{Interval=50}){
+     timer.Tick+=delegate{
+      foreach(Form window in Application.OpenForms){
+       if(window==main||window.Controls.Find("TRUEHDR_START",true).Length!=1)continue;
+       timer.Stop();
+       try{
+        if((window.Controls.Find("HDR_TO_SDR_OK",true).Length==1)!=toSdr)
+         throw new Exception("Wrong shortcut destination");
+        if(!toSdr&&(window.Controls.Find("ENHANCE_DEBLOCK",true).Length!=1||
+           window.Controls.Find("ENHANCE_HDR",true)[0].Enabled))
+         throw new Exception("HDR enhancement controls missing");
+        appeared=true;
+       }catch(Exception ex){failure=ex;}
+       finally{window.DialogResult=DialogResult.Cancel;}
+       return;
+      }
+     };
+     timer.Start();
+     menu.Items[i].PerformClick();
+     if(menu.Visible)menu.Close(ToolStripDropDownCloseReason.ItemClicked);
+     var watch=System.Diagnostics.Stopwatch.StartNew();
+     while(!appeared&&failure==null&&watch.ElapsedMilliseconds<5000){Application.DoEvents();System.Threading.Thread.Sleep(10);}
+     timer.Stop();
+    }
+    if(failure!=null)throw failure;
+    if(!appeared||menu.IsDisposed||menu.Visible)throw new Exception("HDR shortcut action/dismissal failed");
+   }
+  }finally{mode.SetValue(main,oldMode);apply.Invoke(main,null);}
+  lines.Add("PASS HDR shortcut menu live dark/light themes, both destinations, dismissal and reuse");
  }
 
  private static void CheckHdrPolicyDialog(Form main,Type type,BindingFlags flags,object source,int initial,int changed,bool confirm)
