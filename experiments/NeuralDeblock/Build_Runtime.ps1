@@ -14,9 +14,14 @@ $stage=Join-Path $env:RUNNER_TEMP ('FGS-deblock-'+[Guid]::NewGuid().ToString('N'
 [IO.Directory]::CreateDirectory($stage)|Out-Null
 try {
   Copy-Item -LiteralPath (Join-Path $src 'upstream') -Destination $stage -Recurse
-  foreach($f in @('Worker.cpp','NutRelay.h','shaders.json')){Copy-Item -LiteralPath (Join-Path $src $f) -Destination $stage}
+  foreach($f in @('Worker.cpp','NutRelay.h','RelayTest.cpp','shaders.json')){Copy-Item -LiteralPath (Join-Path $src $f) -Destination $stage}
   Push-Location -LiteralPath $stage
   try {
+    Copy-Item -LiteralPath (Join-Path $src "fixtures/mp2-raw420.nut") -Destination .
+    & cl.exe /nologo /std:c++17 /EHsc /O2 /MT RelayTest.cpp /Fe:RelayTest.exe
+    if($LASTEXITCODE -ne 0){throw "NUT relay test build failed"}
+    & .\RelayTest.exe mp2-raw420.nut fixture-out.nut
+    if($LASTEXITCODE -ne 0){throw "NUT relay MP2 regression failed"}
     $shaders=Get-Content -LiteralPath shaders.json -Raw | ConvertFrom-Json
     $rc=@('#include "upstream/resource.h"','IDR_DEBLOCK_NET FILE "upstream/deblock_net.bin"')
     foreach($q in $shaders){

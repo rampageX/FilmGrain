@@ -17,7 +17,9 @@ inline void require(bool ok,const char* message){if(!ok)throw std::runtime_error
 inline void readExact(FILE* f,uint8_t* p,size_t n){require(fread(p,1,n,f)==n,"truncated NUT");}
 inline void writeExact(FILE* f,const Bytes& b){require(fwrite(b.data(),1,b.size(),f)==b.size(),"NUT output pipe failed");}
 inline uint32_t crc(const Bytes& b){uint32_t v=0;for(auto x:b){v^=uint32_t(x)<<24;for(int j=0;j<8;++j)v=(v<<1)^((v&0x80000000)?0x04C11DB7:0);}return v;}
-template<class Next> uint64_t var(Next next){uint64_t v=0;for(int i=0;i<9;++i){unsigned c=next();v=(v<<7)|(c&127);if(c<128)return v;}throw std::runtime_error("NUT integer exceeds contract");}
+// NUT unsigned varints use up to ten bytes for uint64_t, including FFmpeg's
+// unsigned representation of the negative match-time sentinel in main headers.
+template<class Next> uint64_t var(Next next){uint64_t v=0;for(int i=0;i<10;++i){unsigned c=next();require(v<=(UINT64_MAX>>7),"NUT integer overflow");v=(v<<7)|(c&127);if(c<128)return v;}throw std::runtime_error("NUT integer exceeds contract");}
 struct Cursor {
  const Bytes &b;size_t i=0;
  unsigned next(){require(i<b.size()-4,"truncated NUT header");return b[i++];}
