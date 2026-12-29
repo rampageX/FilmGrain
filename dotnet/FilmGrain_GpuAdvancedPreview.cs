@@ -51,6 +51,18 @@ namespace FilmGrainStudioPreview
         }
         private const string HdrGpuPreviewResource = "FGS.HdrGpuPreview.exe";
 
+        private static bool IsGpuPlateSeekPixelFormat(string pixelFormat)
+        {
+            switch ((pixelFormat ?? "").ToLowerInvariant()) {
+                case "yuv422p10le":
+                case "yuv444p10le": case "yuva444p10le":
+                case "yuv444p12le": case "yuva444p12le":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         // ProRes is intra-frame. A bounded seek into a short, regular plate
         // avoids decoding earlier repetitions of a ten-second grain loop.
         // Unknown timelines retain the original FFmpeg -stream_loop route.
@@ -72,7 +84,7 @@ namespace FilmGrainStudioPreview
                 if (video == null || !video.ContainsKey("codec_name") || !video.ContainsKey("pix_fmt") ||
                     !video.ContainsKey("nb_frames") || !video.ContainsKey("r_frame_rate") || !format.ContainsKey("duration") ||
                     !string.Equals(Convert.ToString(video["codec_name"],CultureInfo.InvariantCulture),"prores",StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(Convert.ToString(video["pix_fmt"],CultureInfo.InvariantCulture),"yuv422p10le",StringComparison.OrdinalIgnoreCase)) return 0;
+                    !IsGpuPlateSeekPixelFormat(Convert.ToString(video["pix_fmt"],CultureInfo.InvariantCulture))) return 0;
                 long frames;
                 if (!long.TryParse(Convert.ToString(video["nb_frames"],CultureInfo.InvariantCulture),
                     NumberStyles.Integer,CultureInfo.InvariantCulture,out frames) || frames<2 || frames>3600) return 0;
