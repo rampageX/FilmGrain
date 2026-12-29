@@ -281,7 +281,7 @@ More suitable for complete archives.
 <a name="剪切-ts-与音画起点"></a>
 ### Cut TS and Audio/Video Start
 
-Ordinary grain-free x264/HEVC conversion retains common A/V start, restoring relative video delay after local clock processing such as LUT. AV1 temporary IVF uses local video clock and restores relative delay at final muxing. Grain-free HEVC + SVP TS/MTS/M2TS pipe reuses x264 shared timeline processing to preserve leading audio.
+Ordinary grain-free x264/HEVC conversion retains common A/V start, restoring relative video delay after local clock processing such as LUT. AV1 temporary IVF uses local video clock and restores relative delay at final muxing. Grain-free HEVC + SVP TS/MTS/M2TS pipe reuses x264 shared timeline processing to preserve leading audio. The common binary pipe executor prevents redirected-stdin BOM contamination and monitors all connected processes and byte-copy operations concurrently; a nonzero exit or broken stream stops the remaining processes.
 
 These descriptions apply to grain-free routes; grain-enabled timeline combinations need actual output A/V start verification.
 

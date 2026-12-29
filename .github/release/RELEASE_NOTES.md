@@ -1,17 +1,15 @@
-# Film Grain Studio v5.8.0
+# Film Grain Studio v5.8.1
 
 ## English
 
-- Added Grid Deblock and Neural Deblock from MPCVR-Plus 3.8 to the independent SDR Video Enhancement module. Off remains the default; Standard retains the original NVEncC deblock and existing settings. Grid and Neural offer five strength levels (default 3).
-- The native D3D11 compute worker uses the upstream embedded neural weights (60,832 weights), protects real lines and streams decoded frames before enhancement filters without a lossy intermediate. GPU failure is reported explicitly; no silent algorithm fallback.
-- Fixed the MPEG-2 raw NUT relay, cancellation handling and missing TrueHDR preview information in the dark Compact window.
-- HDR input retains the original direct HDR-to-SDR entry; the main encoding pipeline and existing interpolation engines are unchanged. Interlaced input cannot enable AI interpolation.
-- Maintainer accepted 55478AFF on RTX 4080, including standalone and combined enhancement filters. Windows candidate CI 52438012092 passed both editions and native reference tests. T600 Video Enhancement was unavailable; no compatibility or throughput claim is made. Corresponding GPL source is supplied separately.
+- Hardened the common two- and three-process binary streaming executor: suppress the redirected-stdin UTF-8 BOM before process startup and close the binary streams directly, preserving streamed bytes.
+- Monitor every process and copy operation concurrently. Upstream or downstream errors terminate the remaining processes and report the failing stage and exit status instead of waiting indefinitely. Existing encoding and interpolation algorithms are unchanged.
+- Aligned missing or unspecified SDR preview matrix handling with the existing BT.709 default; retain explicitly tagged BT.601 (PAL/NTSC), without inferring the missing matrix from SD dimensions.
+- Maintainer accepted CDA40FA7; Windows candidate CI 52442657036 passed both editions, byte-exact pipe fixtures, decoder/producer/encoder failure injection, SD color-matrix checks and native Deblock regression tests.
 
 ## 简体中文
 
-- 在独立的 SDR 视频增强模块中引入 MPCVR-Plus 3.8 的 Grid Deblock 和 Neural Deblock。默认关闭；标准算法保留原 NVEncC 去块及旧配置。Grid 和 Neural 支持五档强度，默认 3。
-- 原生 D3D11 Compute 引擎使用上游内嵌的 60,832 个神经网络权重，保护真实线条，并在增强滤镜之前流式处理解码帧，不生成有损中间文件。GPU 失败明确报错，不静默切换算法。
-- 修复 MPEG-2 原始 NUT 数据流、取消处理及暗黑 Compact 界面 TrueHDR 预览信息消失的问题。
-- HDR 输入保留原 HDR 转 SDR 单入口；主编码管线及现有插帧引擎不变。隔行输入不能启用 AI 插帧。
-- 维护者在 RTX 4080 上验收 55478AFF，包含独立及组合增强滤镜。Windows 候选 CI 52438012092 通过双界面及原生参考测试。T600 视频增强不可用，不宣称其兼容性或端到端性能。另附 GPL 对应源码。
+- 加固共用的双进程及三进程二进制管道执行核心：在进程启动前消除重定向标准输入的 UTF-8 BOM，并直接关闭二进制流，保持传输字节完整。
+- 同时监控各进程与管道复制操作；上下游失败时停止剩余进程，报告故障环节及退出状态，避免无限等待。现有编码及插帧算法不变。
+- SDR 预览缺失或未指定的矩阵统一采用现有 BT.709 默认规则，保留明确标注的 BT.601（PAL/NTSC），不依据 SD 分辨率猜测缺失矩阵。
+- 维护者验收 CDA40FA7；Windows 候选 CI 52442657036 通过双界面、字节完整性、解码器／生产者／编码器故障注入、SD 色彩矩阵及原生 Deblock 回归测试。

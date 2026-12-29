@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.8.0
+v5.8.1
 Supersedes:
-v5.7.2
+v5.8.0
 
 GitHub Release asset:
-FilmGrain_Studio_v5.8.0_Stable.zip
+FilmGrain_Studio_v5.8.1_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.8.0_Source.zip
+FilmGrain_Studio_v5.8.1_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -118,3 +118,5 @@ v5.7.1 accepted preview UI candidate 42ed27c295c73d4ad0764b79091842462acc731c, W
 v5.7.2 accepted film stock integration candidate 5eb8073fc338745658be5c36aaba85ae41e03571, Windows CI 51956191299 PASS; maintainer accepted recommendations, legacy names and dark FGG directory, authorized final legend layout correction without another manual test. FGG v2.5.1 stock source 1aff6c5d6c21b7bf297938e86cb9092ed5a99de7. Encoding core and external dependencies unchanged.
 
 v5.8.0 accepted candidate 55478afff006d5350004d724b5cedff5c5d78ef4, Windows CI 52438012092 PASS; RTX 4080 user acceptance. SDR-only Video Enhancement Grid/Neural Deblock; HDR entrance and main pipeline unchanged. Formal Windows build compiles the same accepted native source.
+
+v5.8.1 accepted candidate cda40fa741bed97b10b0a45132376722426b9642, Windows CI 52442657036 PASS; maintainer confirmed acceptance. Shared binary pipeline fail-fast and BOM prevention, missing SDR preview matrix aligned with BT.709 policy.

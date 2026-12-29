@@ -2,6 +2,13 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## v5.8.1 — Binary Pipe Reliability and SDR Preview (2026-12-29)
+
+- Hardened the common two- and three-process binary streaming executor: suppress the redirected-stdin UTF-8 BOM before process startup and close the binary streams directly, preserving streamed bytes.
+- Monitor every process and copy operation concurrently. Upstream or downstream errors terminate the remaining processes and report the failing stage and exit status instead of waiting indefinitely. Existing encoding and interpolation algorithms are unchanged.
+- Aligned missing or unspecified SDR preview matrix handling with the existing BT.709 default; retain explicitly tagged BT.601 (PAL/NTSC), without inferring the missing matrix from SD dimensions.
+- Maintainer accepted CDA40FA7; Windows candidate CI 52442657036 passed both editions, byte-exact pipe fixtures, decoder/producer/encoder failure injection, SD color-matrix checks and native Deblock regression tests.
+
 ## v5.8.0 — Grid and Neural Deblock (2026-12-29)
 
 - Added Grid Deblock and Neural Deblock from MPCVR-Plus 3.8 to the independent SDR Video Enhancement module. Off remains the default; Standard retains the original NVEncC deblock and existing settings. Grid and Neural offer five strength levels (default 3).

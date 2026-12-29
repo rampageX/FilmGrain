@@ -750,6 +750,9 @@ jobs:
           } elseif ($version -eq '5.8.0') {
             $ref = 'heads/test/neural-deblock'
             $expected = '55478afff006d5350004d724b5cedff5c5d78ef4'
+          } elseif ($version -eq '5.8.1') {
+            $ref = 'heads/test/pipe-safety'
+            $expected = 'cda40fa741bed97b10b0a45132376722426b9642'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
