@@ -24,9 +24,16 @@ internal static class CommandAudit
             {
                 case "--pipe-audit-fail": return 17;
                 case "--pipe-audit-block": System.Threading.Thread.Sleep(30000); return 0;
-                case "--pipe-audit-source": Console.Write("fixture"); return 0;
+                case "--pipe-audit-source":
+                    byte[] fixture = new byte[] { 0, 1, 2, 255, 128, 13, 10 };
+                    Console.OpenStandardOutput().Write(fixture, 0, fixture.Length); return 0;
                 case "--pipe-audit-worker": Console.OpenStandardInput().CopyTo(Console.OpenStandardOutput()); return 0;
-                case "--pipe-audit-sink": return Console.In.ReadToEnd() == "fixture" ? 0 : 18;
+                case "--pipe-audit-sink":
+                    using (var data = new MemoryStream())
+                    {
+                        Console.OpenStandardInput().CopyTo(data);
+                        return data.ToArray().SequenceEqual(new byte[] { 0, 1, 2, 255, 128, 13, 10 }) ? 0 : 18;
+                    }
             }
         }
         var assembly = Assembly.LoadFrom(args[0]);
@@ -430,7 +437,7 @@ internal static class CommandAudit
                 object[] invocation = { request, stage, null };
                 int exit = (int)run.Invoke(bridge, invocation);
                 if (role == "success")
-                    Require(exit == 0 && invocation[2] == null, "Deblock healthy three-process stream");
+                    Require(exit == 0 && invocation[2] == null, "Deblock healthy three-process stream: exit=" + exit + ", failure=" + invocation[2]);
                 else
                     Require(exit != 0 && invocation[2] is IOException &&
                         ((IOException)invocation[2]).Message.Contains("Deblock " + role + " failed") &&

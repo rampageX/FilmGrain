@@ -802,6 +802,7 @@ namespace FilmGrainStudioPreview
                     foreach (KeyValuePair<string,string> pair in request.Environment)
                         SetEnvironmentVariable(sourceInfo.EnvironmentVariables, pair.Key, pair.Value ?? "");
                 sourceInfo.RedirectStandardInput = !string.IsNullOrEmpty(stage.PipeInputArguments);
+                bool deblockPipeline = Path.GetFileName(sourceInfo.FileName).Equals("FgsDeblock.exe", StringComparison.OrdinalIgnoreCase);
                 producer = new Process(); producer.StartInfo = sourceInfo;
                 encoder = new Process(); encoder.StartInfo = BuildStartInfo(request, stage);
                 encoder.StartInfo.RedirectStandardInput = true;
@@ -860,7 +861,7 @@ namespace FilmGrainStudioPreview
                     {
                         try { upstream.StandardOutput.BaseStream.CopyTo(receiver.StandardInput.BaseStream); }
                         catch (Exception ex) { Interlocked.CompareExchange(ref inputFailure, ex, null); }
-                        finally { try { upstream.StandardOutput.Close(); } catch { } try { receiver.StandardInput.Close(); } catch { } }
+                        finally { try { upstream.StandardOutput.Close(); } catch { } try { if (deblockPipeline) receiver.StandardInput.BaseStream.Close(); else receiver.StandardInput.Close(); } catch { } }
                     });
                     inputThread.IsBackground = true;
                     inputThread.Start();
@@ -870,10 +871,9 @@ namespace FilmGrainStudioPreview
                 {
                     try { pipeSource.StandardOutput.BaseStream.CopyTo(pipeTarget.StandardInput.BaseStream); }
                     catch (Exception ex) { Interlocked.CompareExchange(ref copyFailure, ex, null); }
-                    finally { if (pipeSource.StartInfo.RedirectStandardInput) { try { pipeSource.StandardOutput.Close(); } catch { } } try { pipeTarget.StandardInput.Close(); } catch { } }
+                    finally { if (pipeSource.StartInfo.RedirectStandardInput) { try { pipeSource.StandardOutput.Close(); } catch { } } try { if (deblockPipeline) pipeTarget.StandardInput.BaseStream.Close(); else pipeTarget.StandardInput.Close(); } catch { } }
                 });
                 copyThread.IsBackground = true; copyThread.Start();
-                bool deblockPipeline = Path.GetFileName(sourceInfo.FileName).Equals("FgsDeblock.exe", StringComparison.OrdinalIgnoreCase);
                 if (deblockPipeline)
                     WaitForDeblockPipelineExit(encoder, producer, input, delegate {
                         return Interlocked.CompareExchange(ref inputFailure, null, null) ?? Interlocked.CompareExchange(ref copyFailure, null, null);
