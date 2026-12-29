@@ -16,48 +16,15 @@ namespace FilmGrainStudioPreview
         {
             MediaProbeInfo source = GetSelectedMediaInfo();
             if (source == null || !source.HasVideo) return;
-            if (source.IsHdr)
-            {
-                if (!TrueHdrCore.HdrDeblockEligible(source)) { ShowTrueHdrDialog(source, true); return; }
-                ShowHdrSourceShortcutMenu(source);
-            }
-            else if (TrueHdrCore.Eligible(source) && File.Exists(NvencInterpolationCore.Exe(config.Get("NVENC_DIR"))) &&
+            if (source.IsHdr) ShowTrueHdrDialog(source, true);
+            else if (TrueHdrCore.Eligible(source) && TrueHdrUnavailableReason().Length==0 &&
                 bridgeTaskCoordinator != null && !bridgeTaskCoordinator.IsActive)
                 ShowTrueHdrDialog(source);
         }
 
-        private ContextMenuStrip hdrSourceShortcutMenu;
-
-        private void ShowHdrSourceShortcutMenu(MediaProbeInfo source)
-        {
-            if (hdrSourceShortcutMenu == null)
-            {
-                // Keep the menu alive through the WinForms modal menu filter's
-                // mouse/keyboard dismissal. Register once with the shared theme.
-                var popup = new ContextMenuStrip();
-                popup.Items.Add("HDR → SDR", null, delegate { QueueHdrShortcutDialog(popup, true); });
-                popup.Items.Add(UiText("视频增强 · 保留 HDR", "Video enhancement · Keep HDR"), null,
-                    delegate { QueueHdrShortcutDialog(popup, false); });
-                uiTheme.Apply(popup, selectedDarkTheme);
-                hdrSourceShortcutMenu = popup;
-                Disposed += delegate { popup.Dispose(); };
-            }
-            hdrSourceShortcutMenu.Tag = source;
-            hdrSourceShortcutMenu.Show(btnHdrShortcut, new Point(0, btnHdrShortcut.Height));
-        }
-
-        private void QueueHdrShortcutDialog(ContextMenuStrip popup, bool toSdr)
-        {
-            var source = popup.Tag as MediaProbeInfo;
-            if (source == null) return;
-            BeginInvoke(new Action(delegate {
-                if (!IsDisposed && !Disposing) ShowTrueHdrDialog(source, toSdr);
-            }));
-        }
-
         private void ShowTrueHdrDialog(MediaProbeInfo source, bool toSdr = false)
         {
-            string settingsPath = Path.Combine(appRoot, "Utils", toSdr ? "HdrToSdr.settings.json" : source.IsHdr ? "HdrDeblock.settings.json" : "VideoEnhancement.settings.json");
+            string settingsPath = Path.Combine(appRoot, "Utils", toSdr ? "HdrToSdr.settings.json" : "VideoEnhancement.settings.json");
             var serializer = new JavaScriptSerializer();
             var options = new TrueHdrOptions();
             if (!toSdr) { options.ConvertHdr = false; options.EnhanceMode = "Auto"; }
@@ -79,14 +46,6 @@ namespace FilmGrainStudioPreview
             if (options.Picture == null || options.Picture.Length != TrueHdrOptions.Names.Length)
                 options.Picture = (int[])TrueHdrOptions.Defaults.Clone();
             if (options.Advanced == null) options.Advanced = new Dictionary<string, string>();
-            bool keepHdr = source.IsHdr && !toSdr;
-            if (keepHdr)
-            {
-                options.ConvertHdr = false;
-                options.AiInterpolation = false;
-                options.EnhanceMode = "Off";
-                if (!TrueHdrCore.NativeDeblock(options)) options.DeblockMode = "Grid";
-            }
 
             if (toSdr) config.Load();
 
@@ -194,13 +153,6 @@ namespace FilmGrainStudioPreview
                 deblockStrength.SelectedIndex = Math.Max(0, Math.Min(4, options.DeblockStrength - 1));
                 deblockStrength.Enabled = deblock.SelectedIndex >= 2;
                 var hdr = new ThemeCheckBox { Name = "ENHANCE_HDR", Text = UiText("转换 HDR (TrueHDR)", "Convert to HDR (TrueHDR)"), Location = new Point(0, 189), Size = new Size(250, 26), Checked = options.ConvertHdr };
-                if (!toSdr && (keepHdr || TrueHdrUnavailableReason().Length != 0))
-                {
-                    hdr.Checked = false;
-                    hdr.Enabled = false;
-                    tips.SetToolTip(hdr, keepHdr ? UiText("保留 HDR 信号", "Keep original HDR signal") : TrueHdrUnavailableReason());
-                }
-                if (keepHdr) { modeChoice.Enabled = false; strength.Enabled = false; }
                 var casStrength = new ThemeTrackBar { AutoSize = false, TickStyle = TickStyle.None, Minimum = 1, Maximum = 100,
                     Value = Math.Max(1, Math.Min(100, options.CasStrength)), Location = new Point(140, 160), Size = new Size(265, 28), Enabled = options.Cas };
                 var casValue = new ThemeLabel { Location = new Point(410, 165), Size = new Size(55, 24), Text = casStrength.Value + "%" };
@@ -226,7 +178,7 @@ namespace FilmGrainStudioPreview
                     var enhancement = readEnhancement();
                     if (!toSdr)
                     {
-                        bool allowAi = !keepHdr && (hasQueue || TrueHdrCore.CanInterpolate(source));
+                        bool allowAi = hasQueue || TrueHdrCore.CanInterpolate(source);
                         ai.Enabled = allowAi;
                         if (!allowAi) ai.Checked = false;
                     }
@@ -238,7 +190,7 @@ namespace FilmGrainStudioPreview
                         int quality=TrueHdrCore.VsrQuality(enhancement,source);
                         processing = (source.IsInterlaced ? "Bob 2× · " : useAi ? "AI 2× · " : "") + (quality < 0 ? UiText("增强", "Enhance") : "VSR " + quality);
                     }
-                    route.Text = processing + (keepHdr || enhancement.ConvertHdr && !toSdr ? " → HDR" : " → SDR");
+                    route.Text = processing + (toSdr || !enhancement.ConvertHdr ? " → SDR" : " → HDR");
                     string unavailable = source.IsInterlaced ? UiText("隔行素材自动使用 CUDA Bob 2×。", "Interlaced source uses CUDA Bob 2×.") :
                         UiText("AI 插帧要求逐行 8/10-bit 4:2:0 SDR，至少 640×360。", "AI interpolation requires progressive 8/10-bit 4:2:0 SDR, at least 640×360.");
                     tips.SetToolTip(route, !toSdr ? route.Text + Environment.NewLine + (ai.Enabled ? aiTip : unavailable) : route.Text);
@@ -420,8 +372,8 @@ namespace FilmGrainStudioPreview
                     }
                     else
                     {
-                        sizeChoice.SelectedIndex = 0; modeChoice.SelectedIndex = keepHdr ? Math.Max(0, modes.IndexOf("Off")) : 0; strength.Value = 100;
-                        deband.Checked = cas.Checked = hdr.Checked = false; deblock.SelectedIndex = keepHdr ? 2 : 0; deblockStrength.SelectedIndex = 2; casStrength.Value = 25;
+                        sizeChoice.SelectedIndex = 0; modeChoice.SelectedIndex = 0; strength.Value = 100;
+                        deband.Checked = cas.Checked = hdr.Checked = false; deblock.SelectedIndex = 0; deblockStrength.SelectedIndex = 2; casStrength.Value = 25;
                         for (int i = 0; i < sliders.Length; i++) sliders[i].Value = TrueHdrOptions.Defaults[i];
                     }
                 };
@@ -686,8 +638,8 @@ namespace FilmGrainStudioPreview
                 updateStartLabel();
                 if (toSdr && hasQueue) tips.SetToolTip(begin, UiText("队列中的 HDR 素材使用当前统一参数，跳过 SDR。",
                     "Apply these settings to pending HDR sources and skip SDR."));
-                if (!toSdr && hasQueue) tips.SetToolTip(begin, UiText("队列使用当前增强配置；跳过不符合条件的 HDR，隔行素材使用 Bob。试压对每个待处理素材使用同一截取范围。",
-                    "Queue uses these shared enhancement settings. Unsupported HDR inputs are skipped; interlaced sources are Bob-deinterlaced. The trial range applies to all pending sources."));
+                if (!toSdr && hasQueue) tips.SetToolTip(begin, UiText("队列使用当前增强配置；跳过 HDR，隔行 SDR 使用 Bob。试压对每个待处理素材使用同一截取范围。",
+                    "Queue uses these shared enhancement settings. HDR inputs are skipped; interlaced SDR is Bob-deinterlaced. The trial range applies to all pending sources."));
 
                 begin.Click += delegate {
                     bool tracking = false;
@@ -735,10 +687,10 @@ namespace FilmGrainStudioPreview
                             if (batch && !mediaProbeCache.TryGetValue(input, out media))
                                 throw new InvalidOperationException(UiText("队列媒体信息未就绪：", "Queue media info is unavailable: ") + input);
                             var itemOptions = toSdr ? (HdrToSdrCore.Eligible(media) ? options : null) :
-                                batch ? (media.IsHdr == keepHdr ? options.ForQueueItem(media) : null) : options;
+                                batch ? options.ForQueueItem(media) : options;
                             if (itemOptions == null)
                             {
-                                skipped[input] = toSdr && !media.IsHdr ? UiText("跳过 SDR", "Skipped SDR") : !toSdr && media.IsHdr ? UiText("跳过不符合条件的 HDR", "Skipped unsupported HDR") : UiText("跳过 · 素材不符合条件", "Skipped · unsupported source");
+                                skipped[input] = toSdr && !media.IsHdr ? UiText("跳过 SDR", "Skipped SDR") : !toSdr && media.IsHdr ? UiText("跳过 HDR", "Skipped HDR") : UiText("跳过 · 素材不符合条件", "Skipped · unsupported source");
                                 continue;
                             }
                             string output;

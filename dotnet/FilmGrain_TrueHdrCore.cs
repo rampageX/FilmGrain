@@ -48,7 +48,7 @@ namespace FilmGrainStudioPreview
 
         internal TrueHdrOptions ForQueueItem(MediaProbeInfo source)
         {
-            if (!TrueHdrCore.Eligible(source) && !(TrueHdrCore.HdrDeblockEligible(source) && TrueHdrCore.NativeDeblock(this) && !ConvertHdr)) return null;
+            if (!TrueHdrCore.Eligible(source)) return null;
             var item = (TrueHdrOptions)MemberwiseClone();
             item.AiInterpolation = AiInterpolation && TrueHdrCore.CanInterpolate(source);
             return item;
@@ -84,15 +84,6 @@ namespace FilmGrainStudioPreview
         {
             return source != null && source.HasVideo && source.VideoStreamCount <= 1 && !source.IsHdr &&
                 source.ColorTransfer != "smpte428" &&
-                source.Width > 0 && source.Height > 0 && source.Width % 2 == 0 && source.Height % 2 == 0;
-        }
-
-        internal static bool HdrDeblockEligible(MediaProbeInfo source)
-        {
-            return source != null && source.HasVideo && source.VideoStreamCount <= 1 && source.IsHdr &&
-                (source.ColorTransfer == "smpte2084" || source.ColorTransfer == "arib-std-b67") &&
-                source.ColorPrimaries == "bt2020" && source.ColorSpace == "bt2020nc" &&
-                (source.ColorRange == "tv" || source.ColorRange == "pc") && DownconvertsForAi(source) &&
                 source.Width > 0 && source.Height > 0 && source.Width % 2 == 0 && source.Height % 2 == 0;
         }
 
@@ -202,8 +193,8 @@ namespace FilmGrainStudioPreview
         private static void ValidateNativeDeblock(TrueHdrOptions options, MediaProbeInfo source)
         {
             if (!NativeDeblock(options)) return;
-            if (source.IsHdr && (!HdrDeblockEligible(source) || options.ConvertHdr || options.AiInterpolation || VsrQuality(options, source) >= 0))
-                throw new InvalidDataException("HDR Deblock requires explicit PQ/HLG 10-bit BT.2020 signal, no TrueHDR conversion, AI interpolation or NGX VSR.");
+            if (!Eligible(source))
+                throw new InvalidDataException("Grid/Neural Deblock requires an eligible SDR source.");
             if (options.DeblockStrength < 1 || options.DeblockStrength > 5)
                 throw new InvalidDataException("Grid/Neural strength must be 1–5.");
             if (source.PixelFormat != "yuv420p" && source.PixelFormat != "yuvj420p" && !DownconvertsForAi(source))
@@ -296,6 +287,7 @@ namespace FilmGrainStudioPreview
 
         internal static List<string> EnhancementFrameArguments(string input, string output, TrueHdrOptions options, MediaProbeInfo source)
         {
+            ValidateNativeDeblock(options, source);
             var args = new List<string> { "--y4m", "--frames", "1", "-i", input, "--codec", "raw",
                 "--output-format", "y4m" };
             // NGX VSR and TrueHDR end in planar YUV444 16-bit. Keep that native surface for raw preview output:
@@ -324,6 +316,7 @@ namespace FilmGrainStudioPreview
         internal static Tuple<System.Drawing.Bitmap, System.Drawing.Bitmap> RenderEnhancementFrame(string nvenc, string ffmpeg, MediaProbeInfo source,
             double seconds, TrueHdrOptions options, EnhancementOriginalCache cache, CancellationToken token, Action<string> diagnostic)
         {
+            ValidateNativeDeblock(options, source);
             string directory = Path.Combine(Path.GetTempPath(), "FGS-Enhance-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             try
@@ -371,7 +364,7 @@ namespace FilmGrainStudioPreview
                 RunLiveFrameTool(nvenc, EnhancementFrameArguments(enhancementInput, filteredPath, previewOptions, source), token, diagnostic, "enhance-frame");
                 var originalDisplay = source.InterpolationPlanningView();
                 originalDisplay.ColorSpace = SdrTag(source.ColorSpace);
-                var before = TrueHdrPreviewFrames.Read(originalPath, originalDisplay, source.IsHdr, TrueHdrOptions.Defaults[3], token);
+                var before = TrueHdrPreviewFrames.Read(originalPath, originalDisplay, false, TrueHdrOptions.Defaults[3], token);
                 try
                 {
                     var display = source.InterpolationPlanningView();
@@ -379,7 +372,7 @@ namespace FilmGrainStudioPreview
                     display.Width = size.Width;
                     display.Height = size.Height;
                     if (!options.ConvertHdr) display.ColorSpace = SdrTag(source.ColorSpace);
-                    return Tuple.Create(before, TrueHdrPreviewFrames.Read(filteredPath, display, options.ConvertHdr || source.IsHdr, options.Picture[3], token));
+                    return Tuple.Create(before, TrueHdrPreviewFrames.Read(filteredPath, display, options.ConvertHdr, options.Picture[3], token));
                 }
                 catch { before.Dispose(); throw; }
             }
@@ -580,7 +573,7 @@ namespace FilmGrainStudioPreview
         internal static List<string> Arguments(string input, string output, TrueHdrOptions options,
             MediaProbeInfo source, IDictionary<string, string> audio)
         {
-            if (!Eligible(source) && !(HdrDeblockEligible(source) && NativeDeblock(options) && !options.ConvertHdr)) throw new InvalidDataException("Unsupported video enhancement input; HDR requires Grid or Neural Deblock with Keep HDR.");
+            if (!Eligible(source)) throw new InvalidDataException("TrueHDR requires single-stream SDR video with even dimensions.");
             ValidateNativeDeblock(options, source);
             bool hevc = options.Codec == "HEVC";
             if (!hevc && options.Codec != "AV1") throw new InvalidDataException("TrueHDR requires HEVC or AV1 NVENC.");
@@ -695,68 +688,6 @@ namespace FilmGrainStudioPreview
             return MediaProbeInfo.Parse(path, json);
         }
 
-        private static string HdrMetadataNumber(object value, int scale)
-        {
-            string text = Convert.ToString(value, CultureInfo.InvariantCulture);
-            string[] parts = text.Split('/');
-            decimal a, b = 1;
-            if (parts.Length > 2 || !decimal.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out a) ||
-                (parts.Length == 2 && (!decimal.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out b) || b == 0)))
-                throw new InvalidDataException("Invalid HDR static metadata value: " + text);
-            return Math.Round(a / b * scale, 0, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
-        }
-
-        private static IDictionary<string,string> ReadEnhancementHdrMetadata(string probe, string path)
-        {
-            string json, error;
-            var args = new[] { "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#32",
-                "-show_streams", "-show_frames", "-show_entries", "stream_side_data:frame_side_data", "-of", "json", path };
-            if (!SharedFrucCore.Run(probe, SharedFrucCore.JoinArguments(args), 30000, out json, out error))
-                throw new IOException("HDR metadata probe failed: " + error);
-            var root = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string,object>>(json);
-            var result = new Dictionary<string,string>();
-            foreach (string group in new[] { "streams", "frames" })
-            {
-                object entries;
-                if (!root.TryGetValue(group, out entries)) continue;
-                foreach (object item in (System.Collections.IEnumerable)entries)
-                {
-                    var entry = item as Dictionary<string,object>;
-                    object side;
-                    if (entry == null || !entry.TryGetValue("side_data_list", out side)) continue;
-                    foreach (object value in (System.Collections.IEnumerable)side)
-                    {
-                        var data = value as Dictionary<string,object>;
-                        if (data == null || !data.ContainsKey("side_data_type")) continue;
-                        string type = Convert.ToString(data["side_data_type"], CultureInfo.InvariantCulture);
-                        if (type.IndexOf("Dolby Vision", StringComparison.OrdinalIgnoreCase) >= 0 || type.IndexOf("DOVI", StringComparison.OrdinalIgnoreCase) >= 0 || type.IndexOf("HDR10+", StringComparison.OrdinalIgnoreCase) >= 0 || type.IndexOf("Dynamic HDR", StringComparison.OrdinalIgnoreCase) >= 0)
-                            throw new InvalidDataException("Dynamic HDR metadata is outside the Deblock preserve path.");
-                        string name = null, signal = null;
-                        if (type == "Mastering display metadata")
-                        {
-                            Func<string,string> pt = delegate(string k) { return "(" + HdrMetadataNumber(data[k + "_x"], 50000) + "," + HdrMetadataNumber(data[k + "_y"], 50000) + ")"; };
-                            name = "--master-display";
-                            signal = "G" + pt("green") + "B" + pt("blue") + "R" + pt("red") + "WP" + pt("white_point") + "L(" +
-                                HdrMetadataNumber(data["max_luminance"], 10000) + "," + HdrMetadataNumber(data["min_luminance"], 10000) + ")";
-                        }
-                        else if (type == "Content light level metadata")
-                        {
-                            name = "--max-cll";
-                            signal = HdrMetadataNumber(data["max_content"], 1) + "," + HdrMetadataNumber(data["max_average"], 1);
-                        }
-                        if (name != null)
-                        {
-                            string previous;
-                            if (result.TryGetValue(name, out previous) && previous != signal)
-                                throw new InvalidDataException("Conflicting HDR static metadata: " + name);
-                            result[name] = signal;
-                        }
-                    }
-                }
-            }
-            return result;
-        }
-
         internal static BridgeExecutionRequest Prepare(FgsConfig config, string input, MediaProbeInfo source, TrueHdrOptions options)
         {
             string output;
@@ -811,7 +742,7 @@ namespace FilmGrainStudioPreview
                 ToolPath = exe, WorkingDirectory = Path.GetDirectoryName(exe),
                 DirectArguments = SharedFrucCore.JoinArguments(args), ProgressDurationSeconds = duration,
                 TelemetrySource = BridgeTelemetrySource.Nvenc, StageCurrent = 1, StageTotal = 1, StageText = (source.IsInterlaced ? "SDR → CUDA YADIF Bob 2× → " : options.AiInterpolation ? "SDR → NVEncC AI VFG 2× → " : "SDR → ") +
-                    EnhancementToken(options, source) + " → " + options.Codec + (options.ConvertHdr ? " HDR10" : source.IsHdr ? " HDR preserved" : " SDR"),
+                    EnhancementToken(options, source) + " → " + options.Codec + (options.ConvertHdr ? " HDR10" : " SDR"),
                 BeforeRunPreparation = delegate {
                     if (options.ConvertHdr || options.AiInterpolation) RequireFilters(exe, options.ConvertHdr, options.AiInterpolation);
                     // NVEncC initialization validates the actual installed NGX/libplacebo features. No software fallback.
@@ -853,7 +784,6 @@ namespace FilmGrainStudioPreview
             long length = original.Length;
             DateTime modified = original.LastWriteTimeUtc;
             var preflight = stage.BeforeRunPreparation;
-            IDictionary<string,string> hdrMetadata = null;
             stage.BeforeRunPreparation = delegate {
                 var current = new FileInfo(input);
                 if (!current.Exists || current.Length != length || current.LastWriteTimeUtc != modified)
@@ -882,12 +812,6 @@ namespace FilmGrainStudioPreview
                         notice += Environment.NewLine + "[VideoEnhancement] Source chapters supplied directly to final muxer.";
                     }
                 }
-                if (source.IsHdr)
-                {
-                    hdrMetadata = ReadEnhancementHdrMetadata(probe, input);
-                    foreach (var item in hdrMetadata) prepared.InsertRange(prepared.Count - 2, new[] { item.Key, item.Value });
-                    notice += Environment.NewLine + "[VideoEnhancement] original HDR static metadata fields: " + hdrMetadata.Count;
-                }
                 if (faststart) prepared.InsertRange(prepared.Count - 2, new[] { "--mux-option", "movflags:+faststart" });
                 stage.DirectArguments = SharedFrucCore.JoinArguments(prepared);
                 return notice;
@@ -903,20 +827,9 @@ namespace FilmGrainStudioPreview
                             " fps; expected " + expected.ToString("0.###", CultureInfo.InvariantCulture) + " fps.";
                 }
                 if (actual.IsInterlaced) return "TrueHDR output validation failed: interlaced video.";
-                if (source.IsHdr)
-                {
-                    var actualMetadata = ReadEnhancementHdrMetadata(probe, staging);
-                    if (hdrMetadata == null || actualMetadata.Count != hdrMetadata.Count) return "HDR static metadata fields changed.";
-                    foreach (var pair in hdrMetadata)
-                    {
-                        string value;
-                        if (!actualMetadata.TryGetValue(pair.Key, out value) || value != pair.Value)
-                            return "HDR static metadata changed: " + pair.Key;
-                    }
-                }
                 var size = OutputSize(options, source);
                 bool signal = options.ConvertHdr ? actual.ColorSpace == "bt2020nc" && actual.ColorTransfer == "smpte2084" && actual.ColorPrimaries == "bt2020" :
-                    actual.IsHdr == source.IsHdr && actual.ColorSpace == SdrTag(source.ColorSpace) && actual.ColorTransfer == SdrTag(source.ColorTransfer) && actual.ColorPrimaries == SdrTag(source.ColorPrimaries) &&
+                    !actual.IsHdr && actual.ColorSpace == SdrTag(source.ColorSpace) && actual.ColorTransfer == SdrTag(source.ColorTransfer) && actual.ColorPrimaries == SdrTag(source.ColorPrimaries) &&
                     actual.ColorRange == (source.ColorRange == "pc" || (source.PixelFormat ?? "").StartsWith("yuvj", StringComparison.Ordinal) ? "pc" : "tv");
                 if (actual.VideoCodec != options.Codec.ToLowerInvariant() || actual.PixelFormat != "yuv420p10le" ||
                     !signal || actual.Width != size.Width || actual.Height != size.Height ||

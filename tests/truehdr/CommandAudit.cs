@@ -333,6 +333,27 @@ internal static class CommandAudit
                     !consumer.Contains("--chapter-copy"), "Native deblock transport, color and raw chapter contract");
             }
         }
+        // Native Deblock is an SDR enhancement only, not an HDR-input feature.
+        Set(options, "ConvertHdr", false);
+        Field(source, "PixelFormat", "yuv420p10le");
+        Field(source, "ColorSpace", "bt2020nc");
+        Field(source, "ColorPrimaries", "bt2020");
+        Field(source, "ColorRange", "tv");
+        foreach (string transfer in new[] { "smpte2084", "arib-std-b67" })
+        foreach (string algorithm in new[] { "Grid", "Neural" })
+        {
+            Field(source, "ColorTransfer", transfer);
+            Set(options, "DeblockMode", algorithm);
+            RequireRejected(build, invoke, "Native Deblock encode rejects HDR source");
+            RequireRejected(deblockProducer, new object[] { input, options, source }, "Native Deblock producer rejects HDR source");
+            RequireRejected(previewArgs, new object[] { "deblocked.y4m", "enhanced.y4m", options, source }, "Native Deblock preview rejects HDR source");
+            Require(queueItem.Invoke(options, new object[] { source }) == null, "Enhancement queue skips HDR source");
+        }
+        Field(source, "ColorSpace", "bt709");
+        Field(source, "ColorPrimaries", "bt709");
+        Field(source, "ColorTransfer", "bt709");
+        Set(options, "ConvertHdr", true);
+        Console.WriteLine("PASS Grid/Neural SDR-only: HDR10/HLG rejected by encode, producer, preview and queue");
         var chapterText = core.GetMethod("DeblockChapterText", Flags);
         string chapterJson = "{\"chapters\":[{\"start_time\":\"0\",\"end_time\":\"8\",\"tags\":{\"title\":\"Intro\"}},{\"start_time\":\"8\",\"end_time\":\"20\",\"tags\":{\"title\":\"Scene 2\"}},{\"start_time\":\"20\",\"end_time\":\"30\"}]}";
         string chapters = (string)chapterText.Invoke(null, new object[] { chapterJson, 5.0, 10.0 });

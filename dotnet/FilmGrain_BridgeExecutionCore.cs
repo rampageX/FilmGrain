@@ -866,14 +866,14 @@ namespace FilmGrainStudioPreview
                         ? "HDR to SDR Y4M -> EchoFG -> AV1"
                         : sourceInfo.Arguments.Contains("hdr_sdr_pipe=1")
                             ? "HDR to SDR Y4M -> OpenSVPFlow -> AV1" : "HDR to SDR NUT -> NVEncC AI -> AV1";
-                    RaiseLog(BridgeLogStream.System, (pipeRoute.Contains("D3D11 Deblock") ? "[VideoEnhancement] " : "[R08b] ") + pipeRoute + "; no intermediate workfile. args=" + inputInfo.Arguments);
+                    RaiseLog(BridgeLogStream.System, deblockPipeline ? "[VideoEnhancement] " + pipeRoute + "; no intermediate workfile. args=" + inputInfo.Arguments : "[R08b] " + pipeRoute + "; no HDR workfile. args=" + inputInfo.Arguments);
                     if (!input.Start()) throw new InvalidOperationException("HDR pipe input did not start");
                     input.BeginErrorReadLine();
                     Process upstream = input, receiver = producer;
                     inputThread = new Thread(delegate()
                     {
                         try { upstream.StandardOutput.BaseStream.CopyTo(receiver.StandardInput.BaseStream); }
-                        catch (Exception ex) { Interlocked.CompareExchange(ref inputFailure, ex, null); }
+                        catch (Exception ex) { if (deblockPipeline) Interlocked.CompareExchange(ref inputFailure, ex, null); else inputFailure = ex; }
                         finally { try { upstream.StandardOutput.Close(); } catch { } try { if (deblockPipeline) receiver.StandardInput.BaseStream.Close(); else receiver.StandardInput.Close(); } catch { } }
                     });
                     inputThread.IsBackground = true;
@@ -883,7 +883,7 @@ namespace FilmGrainStudioPreview
                 copyThread = new Thread(delegate()
                 {
                     try { pipeSource.StandardOutput.BaseStream.CopyTo(pipeTarget.StandardInput.BaseStream); }
-                    catch (Exception ex) { Interlocked.CompareExchange(ref copyFailure, ex, null); }
+                    catch (Exception ex) { if (deblockPipeline) Interlocked.CompareExchange(ref copyFailure, ex, null); else copyFailure = ex; }
                     finally { if (pipeSource.StartInfo.RedirectStandardInput) { try { pipeSource.StandardOutput.Close(); } catch { } } try { if (deblockPipeline) pipeTarget.StandardInput.BaseStream.Close(); else pipeTarget.StandardInput.Close(); } catch { } }
                 });
                 copyThread.IsBackground = true; copyThread.Start();
