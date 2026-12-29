@@ -426,6 +426,39 @@ namespace FilmGrainStudioPreview
             }
         }
 
+        // Native Deblock is a three-process streaming graph. A downstream
+        // blocking read is not proof that upstream is alive. Poll every node,
+        // abort on any nonzero exit or broken copy, and let the caller's
+        // finally stop all remaining processes. Leave legacy routes unchanged.
+        private void WaitForDeblockPipelineExit(Process encoder, Process producer, Process input, Func<Exception> pipeFailure)
+        {
+            var processes = new[] { input, producer, encoder };
+            var labels = new[] { "decoder", "worker", "encoder" };
+            for (;;)
+            {
+                if (cancelRequested)
+                {
+                    foreach (var p in processes) StopProcessTree(p);
+                    foreach (var p in processes)
+                        if (p != null && !p.WaitForExit(5000)) throw new IOException("Cancelled Deblock process did not exit within 5 seconds.");
+                    return;
+                }
+                bool complete = true;
+                for (int i = 0; i < processes.Length; i++)
+                {
+                    var p = processes[i];
+                    if (p == null) continue;
+                    if (!p.HasExited) { complete = false; continue; }
+                    if (p.ExitCode != 0)
+                        throw new IOException("Deblock " + labels[i] + " failed, exit code " + p.ExitCode.ToString(CultureInfo.InvariantCulture));
+                }
+                var failure = pipeFailure();
+                if (failure != null) throw new IOException("Deblock pipe stream failed.", failure);
+                if (complete) return;
+                Thread.Sleep(50);
+            }
+        }
+
         private void DrainProcessOutput(Func<bool> closed)
         {
             var timer=Stopwatch.StartNew();
@@ -826,7 +859,7 @@ namespace FilmGrainStudioPreview
                     inputThread = new Thread(delegate()
                     {
                         try { upstream.StandardOutput.BaseStream.CopyTo(receiver.StandardInput.BaseStream); }
-                        catch (Exception ex) { inputFailure = ex; }
+                        catch (Exception ex) { Interlocked.CompareExchange(ref inputFailure, ex, null); }
                         finally { try { upstream.StandardOutput.Close(); } catch { } try { receiver.StandardInput.Close(); } catch { } }
                     });
                     inputThread.IsBackground = true;
@@ -836,13 +869,21 @@ namespace FilmGrainStudioPreview
                 copyThread = new Thread(delegate()
                 {
                     try { pipeSource.StandardOutput.BaseStream.CopyTo(pipeTarget.StandardInput.BaseStream); }
-                    catch (Exception ex) { copyFailure = ex; }
+                    catch (Exception ex) { Interlocked.CompareExchange(ref copyFailure, ex, null); }
                     finally { if (pipeSource.StartInfo.RedirectStandardInput) { try { pipeSource.StandardOutput.Close(); } catch { } } try { pipeTarget.StandardInput.Close(); } catch { } }
                 });
                 copyThread.IsBackground = true; copyThread.Start();
-                WaitForNativeExit(encoder,producer);
-                if (encoder.ExitCode != 0 || cancelRequested) StopProcessTree(producer);
-                WaitForNativeExit(producer,input);
+                bool deblockPipeline = Path.GetFileName(sourceInfo.FileName).Equals("FgsDeblock.exe", StringComparison.OrdinalIgnoreCase);
+                if (deblockPipeline)
+                    WaitForDeblockPipelineExit(encoder, producer, input, delegate {
+                        return Interlocked.CompareExchange(ref inputFailure, null, null) ?? Interlocked.CompareExchange(ref copyFailure, null, null);
+                    });
+                else
+                {
+                    WaitForNativeExit(encoder,producer);
+                    if (encoder.ExitCode != 0 || cancelRequested) StopProcessTree(producer);
+                    WaitForNativeExit(producer,input);
+                }
                 if (input != null)
                 {
                     if (!input.HasExited && (cancelRequested || producer.ExitCode != 0)) StopProcessTree(input);

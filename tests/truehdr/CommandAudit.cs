@@ -18,6 +18,17 @@ internal static class CommandAudit
 
     private static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0].StartsWith("--pipe-audit-", StringComparison.Ordinal))
+        {
+            switch (args[0])
+            {
+                case "--pipe-audit-fail": return 17;
+                case "--pipe-audit-block": System.Threading.Thread.Sleep(30000); return 0;
+                case "--pipe-audit-source": Console.Write("fixture"); return 0;
+                case "--pipe-audit-worker": Console.OpenStandardInput().CopyTo(Console.OpenStandardOutput()); return 0;
+                case "--pipe-audit-sink": return Console.In.ReadToEnd() == "fixture" ? 0 : 18;
+            }
+        }
         var assembly = Assembly.LoadFrom(args[0]);
         var nvenc = assembly.GetType("FilmGrainStudioPreview.NvencEnhancementProgress", true);
         var parseNvenc = nvenc.GetMethod("Parse", Flags);
@@ -384,9 +395,51 @@ internal static class CommandAudit
         Field(source, "FieldOrder", "tt");
         RequireRejected(build, invoke, "Do not double Bob and VFG on interlaced input");
         Field(source, "FieldOrder", "progressive");
+        CheckDeblockPipeFailures(assembly);
         Console.WriteLine("PASS Video enhancement defaults, mode exclusivity, SDR/HDR tags, output size and preview filter parity");
         Console.WriteLine("PASS TrueHDR command, input/output state, codec, rate, bounds and effect isolation");
         return 0;
+    }
+
+    private static void CheckDeblockPipeFailures(Assembly assembly)
+    {
+        string audit = Assembly.GetExecutingAssembly().Location;
+        string directory = Path.Combine(Path.GetTempPath(), "FGS pipe audit " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string worker = Path.Combine(directory, "FgsDeblock.exe");
+            File.Copy(audit, worker);
+            var bridgeType = assembly.GetType("FilmGrainStudioPreview.BridgeExecutionCore", true);
+            var stageType = assembly.GetType("FilmGrainStudioPreview.BridgeExecutionStage", true);
+            var requestType = assembly.GetType("FilmGrainStudioPreview.BridgeExecutionRequest", true);
+            var run = bridgeType.GetMethod("RunPipedProcess", Flags);
+            foreach (string role in new[] { "decoder", "worker", "encoder", "success" })
+            {
+                var bridge = Activator.CreateInstance(bridgeType, true);
+                var stage = Activator.CreateInstance(stageType, true);
+                var request = Activator.CreateInstance(requestType, true);
+                Set(request, "ToolPath", audit); Set(request, "DirectProcess", true);
+                Set(request, "Environment", new Dictionary<string, string>());
+                Set(stage, "ToolPath", audit); Set(stage, "WorkingDirectory", directory);
+                Set(stage, "PipeProducerPath", worker);
+                Set(stage, "PipeInputArguments", role == "success" ? "--pipe-audit-source" : role == "decoder" ? "--pipe-audit-fail" : "--pipe-audit-block");
+                Set(stage, "PipeProducerArguments", role == "success" ? "--pipe-audit-worker" : role == "worker" ? "--pipe-audit-fail" : "--pipe-audit-block");
+                Set(stage, "DirectArguments", role == "success" ? "--pipe-audit-sink" : role == "encoder" ? "--pipe-audit-fail" : "--pipe-audit-block");
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                object[] invocation = { request, stage, null };
+                int exit = (int)run.Invoke(bridge, invocation);
+                if (role == "success")
+                    Require(exit == 0 && invocation[2] == null, "Deblock healthy three-process stream");
+                else
+                    Require(exit != 0 && invocation[2] is IOException &&
+                        ((IOException)invocation[2]).Message.Contains("Deblock " + role + " failed") &&
+                        timer.Elapsed.TotalSeconds < 15, "Deblock fail-fast for " + role + ": " + invocation[2]);
+                ((IDisposable)bridge).Dispose();
+            }
+            Console.WriteLine("PASS Deblock three-process stream and decoder/worker/encoder fail-fast");
+        }
+        finally { Directory.Delete(directory, true); }
     }
 
     private static void RequireRejected(MethodInfo method, object[] args, string reason)
