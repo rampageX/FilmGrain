@@ -753,6 +753,9 @@ jobs:
           } elseif ($version -eq '5.8.1') {
             $ref = 'heads/test/pipe-safety'
             $expected = 'cda40fa741bed97b10b0a45132376722426b9642'
+          } elseif ($version -eq '5.8.2') {
+            $ref = 'heads/test/prores4444-preview'
+            $expected = '284fe25f390c15198661fd2f2c9d226c862c091b'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

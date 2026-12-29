@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.8.1
+v5.8.2
 Supersedes:
-v5.8.0
+v5.8.1
 
 GitHub Release asset:
-FilmGrain_Studio_v5.8.1_Stable.zip
+FilmGrain_Studio_v5.8.2_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.8.1_Source.zip
+FilmGrain_Studio_v5.8.2_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -120,3 +120,5 @@ v5.7.2 accepted film stock integration candidate 5eb8073fc338745658be5c36aaba85a
 v5.8.0 accepted candidate 55478afff006d5350004d724b5cedff5c5d78ef4, Windows CI 52438012092 PASS; RTX 4080 user acceptance. SDR-only Video Enhancement Grid/Neural Deblock; HDR entrance and main pipeline unchanged. Formal Windows build compiles the same accepted native source.
 
 v5.8.1 accepted candidate cda40fa741bed97b10b0a45132376722426b9642, Windows CI 52442657036 PASS; maintainer confirmed acceptance. Shared binary pipeline fail-fast and BOM prevention, missing SDR preview matrix aligned with BT.709 policy.
+
+v5.8.2 accepted ProRes 4444 preview candidate 284fe25f390c15198661fd2f2c9d226c862c091b, Windows CI 52519634998 PASS, artifact 18143972926 SHA256 4d4a47310cedd57951562b9b2047d89ca2132532cfbdb3d80a847baf225a92d0. Classic EXE SHA256 7c326bc8c5361201171e46e9f36a93444a2f2a26e77b223c1ebc0850a9fcafbd; Compact EXE SHA256 9f3042933c673acc6f3ec74d6aba7c6f76a7a6e838b6d62051206fd5ec26fb0b. Maintainer confirmed preview fix and authorized release. Existing encoding pipeline and loop period validation unchanged.
