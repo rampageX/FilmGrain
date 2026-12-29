@@ -2,6 +2,14 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## v5.8.0 — Grid and Neural Deblock (2026-12-29)
+
+- Added Grid Deblock and Neural Deblock from MPCVR-Plus 3.8 to the independent SDR Video Enhancement module. Off remains the default; Standard retains the original NVEncC deblock and existing settings. Grid and Neural offer five strength levels (default 3).
+- The native D3D11 compute worker uses the upstream embedded neural weights (60,832 weights), protects real lines and streams decoded frames before enhancement filters without a lossy intermediate. GPU failure is reported explicitly; no silent algorithm fallback.
+- Fixed the MPEG-2 raw NUT relay, cancellation handling and missing TrueHDR preview information in the dark Compact window.
+- HDR input retains the original direct HDR-to-SDR entry; the main encoding pipeline and existing interpolation engines are unchanged. Interlaced input cannot enable AI interpolation.
+- Maintainer accepted 55478AFF on RTX 4080, including standalone and combined enhancement filters. Windows candidate CI 52438012092 passed both editions and native reference tests. T600 Video Enhancement was unavailable; no compatibility or throughput claim is made. Corresponding GPL source is supplied separately.
+
 ## v5.7.2 — LUT and FGG Film Stock Integration (2026-12-26)
 
 - The LUT Workshop now supports fuzzy search with multiple keywords in any order; film/grain integration retains exact stock identities, verified aliases and explicitly marked approximate mappings to avoid mismatching emulsions.

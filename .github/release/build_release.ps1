@@ -263,9 +263,35 @@ function Build-DotNetPreview {
     if (Test-Path -LiteralPath $rootExecutable) { Remove-Item -LiteralPath $rootExecutable -Force }
     Assert-File -Root $StageRoot -RelativePath 'dotnet\build_NET_Preview.bat'
     Write-Host '[FGS] Building .NET Preview from staged source...'
-    & $script both
-    if ($LASTEXITCODE -ne 0) {
-        throw ".NET Preview build failed with exit code $LASTEXITCODE"
+    # Build the standalone GPL worker from the committed, accepted source.
+    $nativeTemp=Join-Path $env:TEMP ('FGS_Deblock_'+[guid]::NewGuid().ToString('N'))
+    $oldTemp=$env:RUNNER_TEMP
+    $oldEmbed=$env:FGS_EMBED_DEBLOCK
+    try {
+        if (!$env:RUNNER_TEMP) { $env:RUNNER_TEMP=$env:TEMP }
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $StageRoot 'experiments\NeuralDeblock\Build_Runtime.ps1') -DestinationRoot $nativeTemp
+        if ($LASTEXITCODE -ne 0) { throw 'Native Deblock build failed.' }
+        $null=[IO.Directory]::CreateDirectory($buildDirectory)
+        $worker=Join-Path $nativeTemp 'FgsDeblock.exe'
+        Copy-Item -LiteralPath $worker -Destination $buildDirectory
+        $expectedHash=(Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash
+        $env:FGS_EMBED_DEBLOCK='1'
+        & $script both
+        if ($LASTEXITCODE -ne 0) { throw ".NET Preview build failed with exit code $LASTEXITCODE" }
+        foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $StageRoot $name)))
+            $stream=$assembly.GetManifestResourceStream('FGS.Deblock.Native')
+            if (!$stream) { throw "Missing native Deblock resource: $name" }
+            try {
+                $sha=[Security.Cryptography.SHA256]::Create()
+                try { $actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $sha.Dispose() }
+                if ($actual -ine $expectedHash) { throw "Native Deblock resource mismatch: $name" }
+            } finally { $stream.Dispose() }
+        }
+    } finally {
+        $env:RUNNER_TEMP=$oldTemp
+        $env:FGS_EMBED_DEBLOCK=$oldEmbed
+        if (Test-Path -LiteralPath $nativeTemp) { Remove-Item -LiteralPath $nativeTemp -Recurse -Force }
     }
     Assert-File -Root $StageRoot -RelativePath 'dotnet\build\FilmGrain_Studio_NET_Preview.exe'
     Assert-File -Root $StageRoot -RelativePath 'FilmGrain_Studio.exe'
@@ -853,6 +879,9 @@ try {
         }
         [IO.File]::WriteAllBytes((Join-Path $occSource 'occfgv2-lock.json'),$occLockBytes)
         Copy-Item -LiteralPath (Join-Path $stageRoot 'LICENSE') -Destination $occSource
+        $deblockSource=Join-Path $thirdStage 'NeuralDeblock_Source\experiments'
+        $null=[IO.Directory]::CreateDirectory($deblockSource)
+        Copy-Item -LiteralPath (Join-Path $stageRoot 'experiments\NeuralDeblock') -Destination $deblockSource -Recurse
         if(Test-Path -LiteralPath $thirdSourcePath){Remove-Item -LiteralPath $thirdSourcePath -Force}
         [IO.Compression.ZipFile]::CreateFromDirectory($thirdStage,$thirdSourcePath,[IO.Compression.CompressionLevel]::Optimal,$false)
         $sourceHash=(Get-FileHash -LiteralPath (Join-Path $grain $sourceName) -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -860,6 +889,12 @@ try {
         $occNotice=Join-Path $runtimeRoot '_OccFGv2\SOURCE_AND_LICENSES.txt'
         $occText="OccFGv2 standalone runtime: GPL-3.0-or-later; preserved EchoStorm MIT notices. MPCVR-Plus commit $($occLock.upstreamCommit). Accepted FGS source $($occLock.acceptedFGSCommit), Windows CI $($occLock.acceptedCI). Corresponding source and build scripts: OccFGv2_Source/experiments/OccFGv2/Build_Runtime.ps1 and sibling EchoFG in the companion archive. Build with Python and MSVC on Windows using RUNNER_TEMP. Corresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`n"
         [IO.File]::WriteAllText($occNotice,$occText,$Utf8NoBom)
+        $deblockNotice=Join-Path $runtimeRoot '_Deblock'
+        $null=[IO.Directory]::CreateDirectory($deblockNotice)
+        Copy-Item -LiteralPath (Join-Path $stageRoot 'experiments\NeuralDeblock\upstream\LICENSE.txt') -Destination (Join-Path $deblockNotice 'GPL-3.0.txt')
+        Copy-Item -LiteralPath (Join-Path $stageRoot 'experiments\NeuralDeblock\UPSTREAM.txt') -Destination $deblockNotice
+        $deblockText="Grid/Neural Deblock standalone embedded runtime: GPL-3.0-or-later. MPCVR-Plus 3.8 commit 077b1ca6109ca9cf53cac4d20143ebc1b7534edd. FGS source and Windows build scripts: NeuralDeblock_Source/experiments/NeuralDeblock/Build_Runtime.ps1 in the companion archive. Corresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`n"
+        [IO.File]::WriteAllText((Join-Path $deblockNotice 'SOURCE_AND_LICENSES.txt'),$deblockText,$Utf8NoBom)
         $notice=Join-Path $grain 'SOURCE_AND_LICENSES.txt'
         $text=[IO.File]::ReadAllText($notice).Replace('The complete corresponding upstream git archive is included as','The complete corresponding upstream git archive is provided in the companion release asset as')
         $text += "`r`nCorresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`nUpstream archive SHA256: $sourceHash`r`n"

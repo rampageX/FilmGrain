@@ -209,7 +209,8 @@ v5.0.93 起，HDR→SDR 的 Vulkan Hable 滤镜独立探测。需要写入独立
 选中单视频流、偶数尺寸 SDR 视频，在输入信息旁打开 **视频增强**。本模块独立于主编码流程；使用支持对应功能的 NVEncC Windows x64、NVIDIA GPU 与兼容驱动，硬件滤镜初始化失败时报错，不静默回退。已有 HDR 保留及 HDR→SDR 仍使用原路线。
 
 - 分辨率：原分辨率或适用的 720p、1080p、1440p、2160p，保持画面宽高比并使用偶数尺寸。Auto 模式原分辨率使用 Streaming Ultra (23)，放大使用 RTX VSR (4)。关闭 AI 后若选放大，使用 Lanczos3。其他 VSR 模式按输出尺寸开放；原分辨率可选 Denoise、Deblur。VSR 强度可调。
-- 可选 Deblock、CAS 锐化和 libplacebo Deband；Deband 使用 grain_y=0, grain_c=0，不额外合成颗粒。默认不叠加这些滤镜，根据素材对照选择。
+- 去块算法：关闭（默认）、标准（原 NVEncC 算法）、Grid Deblock、Neural Deblock。后两者采用独立 D3D11 原生引擎，五档强度（默认 3），在 VSR、TrueHDR、锐化之前流式处理原始帧；GPU 失败明确报错，不静默回退。视频增强仅接收 SDR 输入。
+- 可选 CAS 锐化和 libplacebo Deband；Deband 使用 grain_y=0, grain_c=0，不额外合成颗粒。默认不叠加这些滤镜，根据素材对照选择。
 - 可独立启用 TrueHDR，保留对比度、饱和度、中间调、峰值亮度，位于画面处理末尾，输出 BT.2020/PQ 10-bit。HDR10 MaxCLL 1000 cd/m²、MaxFALL 300 cd/m² 是固定预设而非实测；Mastering Display 峰值随峰值亮度变化。
 - HEVC / AV1 NVENC 10-bit、MKV / MP4、CQ / VBR、自动码率和高级编码选项。音轨沿用 FGS 音频配置，输出前核验编码格式、色彩、尺寸及音轨数量。
 

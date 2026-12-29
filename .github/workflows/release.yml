@@ -416,6 +416,25 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw ('Video enhancement audit failed: ' + $name) }
           }
 
+      - name: Verify packaged Deblock corresponding source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $source=Join-Path $env:GITHUB_WORKSPACE 'ThirdParty_CorrespondingSource.zip'
+          $hash=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+          $notice=Get-Content -LiteralPath (Join-Path $root '_Deblock/SOURCE_AND_LICENSES.txt') -Raw
+          if($notice -notmatch $hash){throw 'Deblock corresponding source notice mismatch'}
+          if(!(Test-Path -LiteralPath (Join-Path $root '_Deblock/GPL-3.0.txt') -PathType Leaf)){throw 'Deblock license missing'}
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip=[IO.Compression.ZipFile]::OpenRead($source)
+          try{
+            $entries=@($zip.Entries|ForEach-Object{$_.FullName.Replace('\','/')})
+            foreach($name in @('Build_Runtime.ps1','Worker.cpp','NutRelay.h','RelayTest.cpp','shaders.json','fixtures/mp2-raw420.nut','upstream/LICENSE.txt','upstream/Deblock.cpp','upstream/Deblock.h','upstream/cs_deblock_grid.hlsl','upstream/cs_deblock_net.hlsl','upstream/deblock_net_weights.hlsli','upstream/deblock_net.bin')){
+              if($entries -notcontains ('NeuralDeblock_Source/experiments/NeuralDeblock/'+$name)){throw "Deblock corresponding source missing: $name"}
+            }
+          }finally{$zip.Dispose()}
+
       - name: Verify packaged monitor telemetry
         shell: powershell
         run: |
@@ -728,6 +747,9 @@ jobs:
             $expected = $env:GITHUB_SHA
             git merge-base --is-ancestor 5eb8073fc338745658be5c36aaba85ae41e03571 $expected
             if ($LASTEXITCODE -ne 0) { throw 'Accepted film stock candidate missing; refusing deletion.' }
+          } elseif ($version -eq '5.8.0') {
+            $ref = 'heads/test/neural-deblock'
+            $expected = '55478afff006d5350004d724b5cedff5c5d78ef4'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }

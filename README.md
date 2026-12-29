@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-> **Film Grain Studio v5.7.2 · Stable** is a Windows video-processing tool for adding film grain, adjusting color and framing, and encoding videos in batches. See [CHANGELOG.md](CHANGELOG.md) for version history.
+> **Film Grain Studio v5.8.0 · Stable** is a Windows video-processing tool for adding film grain, adjusting color and framing, and encoding videos in batches. See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 <table>
   <tr>

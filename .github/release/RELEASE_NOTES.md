@@ -1,17 +1,17 @@
-# Film Grain Studio v5.7.2
+# Film Grain Studio v5.8.0
 
 ## English
 
-- The LUT Workshop now supports fuzzy search with multiple keywords in any order; film/grain integration retains exact stock identities, verified aliases and explicitly marked approximate mappings to avoid mismatching emulsions.
-- Added a recommended grain entry from the LUT interface. It displays matching MOV files found under the scanned Grain root directory; grain is enabled only by an explicit selection, without automatically replacing the current grain or changing its strength.
-- Equally supports FGG Classic and Simulation grayscale and color Color4444 plates; accepts older MOV files with some optional naming fields omitted, excluding Alpha and unfinished files.
-- Added a dark-themed film stock catalog via `[?]`, directly synchronized with the 57 stocks, BW/C and negative/reversal classifications, and engine support in FGG v2.5.1; the catalog is available even when no recommendation exists.
-- Recognizes explicit Spektrafilm 1-LUT bundle metadata. Recommendations do not change color conversion, GPU routes, the encoding core or external dependencies.
+- Added Grid Deblock and Neural Deblock from MPCVR-Plus 3.8 to the independent SDR Video Enhancement module. Off remains the default; Standard retains the original NVEncC deblock and existing settings. Grid and Neural offer five strength levels (default 3).
+- The native D3D11 compute worker uses the upstream embedded neural weights (60,832 weights), protects real lines and streams decoded frames before enhancement filters without a lossy intermediate. GPU failure is reported explicitly; no silent algorithm fallback.
+- Fixed the MPEG-2 raw NUT relay, cancellation handling and missing TrueHDR preview information in the dark Compact window.
+- HDR input retains the original direct HDR-to-SDR entry; the main encoding pipeline and existing interpolation engines are unchanged. Interlaced input cannot enable AI interpolation.
+- Maintainer accepted 55478AFF on RTX 4080, including standalone and combined enhancement filters. Windows candidate CI 52438012092 passed both editions and native reference tests. T600 Video Enhancement was unavailable; no compatibility or throughput claim is made. Corresponding GPL source is supplied separately.
 
 ## 简体中文
 
-- LUT 工坊支持多关键词、任意顺序的模糊搜索；胶片与颗粒联动保持准确型号、核对别名及明确标记的近似对应，避免跨乳剂误匹配。
-- 新增 LUT 推荐颗粒入口，按已扫描的 Grain 根目录显示匹配 MOV；显式选择才启用颗粒，不自动替换当前颗粒或改变强度。
-- 同等支持 FGG Classic、Simulation 灰度与彩色 Color4444 板；兼容省略部分附加命名字段的历史 MOV，排除 Alpha 和未完成文件。
-- 新增 `[?]` 暗黑胶片目录，直接同步 FGG v2.5.1 的 57 个型号、BW/C 和负片/反转片分类、引擎支持；无推荐时仍可查看。
-- 支持识别明确的 Spektrafilm 1-LUT bundle 元数据，推荐功能不改变色彩转换、GPU 路线、编码核心或外部依赖。
+- 在独立的 SDR 视频增强模块中引入 MPCVR-Plus 3.8 的 Grid Deblock 和 Neural Deblock。默认关闭；标准算法保留原 NVEncC 去块及旧配置。Grid 和 Neural 支持五档强度，默认 3。
+- 原生 D3D11 Compute 引擎使用上游内嵌的 60,832 个神经网络权重，保护真实线条，并在增强滤镜之前流式处理解码帧，不生成有损中间文件。GPU 失败明确报错，不静默切换算法。
+- 修复 MPEG-2 原始 NUT 数据流、取消处理及暗黑 Compact 界面 TrueHDR 预览信息消失的问题。
+- HDR 输入保留原 HDR 转 SDR 单入口；主编码管线及现有插帧引擎不变。隔行输入不能启用 AI 插帧。
+- 维护者在 RTX 4080 上验收 55478AFF，包含独立及组合增强滤镜。Windows 候选 CI 52438012092 通过双界面及原生参考测试。T600 视频增强不可用，不宣称其兼容性或端到端性能。另附 GPL 对应源码。
