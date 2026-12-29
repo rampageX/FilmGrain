@@ -803,6 +803,19 @@ namespace FilmGrainStudioPreview
                         SetEnvironmentVariable(sourceInfo.EnvironmentVariables, pair.Key, pair.Value ?? "");
                 sourceInfo.RedirectStandardInput = !string.IsNullOrEmpty(stage.PipeInputArguments);
                 bool deblockPipeline = Path.GetFileName(sourceInfo.FileName).Equals("FgsDeblock.exe", StringComparison.OrdinalIgnoreCase);
+                // On .NET Framework Process.Start constructs an autoflushed
+                // StreamWriter using Console.InputEncoding. A UTF-8 BOM can
+                // already be sent before the binary BaseStream is accessed.
+                // Only normalize BOM-emitting UTF-8 (same codepage); do not
+                // touch the encoding for existing interpolation pipelines.
+                if (deblockPipeline && Console.InputEncoding.GetPreamble().Length != 0)
+                {
+                    if (Console.InputEncoding.CodePage != 65001)
+                        throw new IOException("Deblock cannot use a BOM-emitting console input encoding.");
+                    Console.InputEncoding = new System.Text.UTF8Encoding(false);
+                    if (Console.InputEncoding.GetPreamble().Length != 0)
+                        throw new IOException("Deblock could not disable the console input BOM.");
+                }
                 producer = new Process(); producer.StartInfo = sourceInfo;
                 encoder = new Process(); encoder.StartInfo = BuildStartInfo(request, stage);
                 encoder.StartInfo.RedirectStandardInput = true;

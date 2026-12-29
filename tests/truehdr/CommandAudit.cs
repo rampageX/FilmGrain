@@ -32,6 +32,7 @@ internal static class CommandAudit
                     using (var data = new MemoryStream())
                     {
                         Console.OpenStandardInput().CopyTo(data);
+                        File.WriteAllBytes("pipe-capture.bin", data.ToArray());
                         return data.ToArray().SequenceEqual(new byte[] { 0, 1, 2, 255, 128, 13, 10 }) ? 0 : 18;
                     }
             }
@@ -433,11 +434,17 @@ internal static class CommandAudit
                 Set(stage, "PipeInputArguments", role == "success" ? "--pipe-audit-source" : role == "decoder" ? "--pipe-audit-fail" : "--pipe-audit-block");
                 Set(stage, "PipeProducerArguments", role == "success" ? "--pipe-audit-worker" : role == "worker" ? "--pipe-audit-fail" : "--pipe-audit-block");
                 Set(stage, "DirectArguments", role == "success" ? "--pipe-audit-sink" : role == "encoder" ? "--pipe-audit-fail" : "--pipe-audit-block");
+                if (role == "success") Console.InputEncoding = new System.Text.UTF8Encoding(true);
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 object[] invocation = { request, stage, null };
                 int exit = (int)run.Invoke(bridge, invocation);
                 if (role == "success")
-                    Require(exit == 0 && invocation[2] == null, "Deblock healthy three-process stream: exit=" + exit + ", failure=" + invocation[2]);
+                {
+                    string capture = Path.Combine(directory, "pipe-capture.bin");
+                    string bytes = File.Exists(capture) ? BitConverter.ToString(File.ReadAllBytes(capture)) : "missing";
+                    Require(exit == 0 && invocation[2] == null && Console.InputEncoding.GetPreamble().Length == 0,
+                        "Deblock healthy three-process stream: exit=" + exit + ", bytes=" + bytes + ", failure=" + invocation[2]);
+                }
                 else
                     Require(exit != 0 && invocation[2] is IOException &&
                         ((IOException)invocation[2]).Message.Contains("Deblock " + role + " failed") &&
