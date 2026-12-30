@@ -29,7 +29,9 @@ def make_fixture(ffmpeg, path, vfr=False, hdr=None):
         args += ["-vf", "setpts=PTS+if(gte(N\\,12)\\,2\\,0)"]
     if hdr:
         depth, transfer, color_range = hdr
-        args += ["-c:v", "ffv1", "-pix_fmt", f"yuv420p{depth}le", "-color_range", color_range,
+        range_param = "full" if color_range == "pc" else "limited"
+        params = f"log-level=error:pools=1:frame-threads=1:colorprim=bt2020:transfer={transfer}:colormatrix=bt2020nc:range={range_param}"
+        args += ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", params, "-pix_fmt", f"yuv420p{depth}le", "-color_range", color_range,
                  "-colorspace", "bt2020nc", "-color_trc", transfer, "-color_primaries", "bt2020"]
     else:
         args += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv",
@@ -78,6 +80,10 @@ def main():
     pq=a.root/"pq10.mkv";hlg=a.root/"hlg12.mkv"
     make_fixture(a.ffmpeg,pq,hdr=(10,"smpte2084","tv"))
     make_fixture(a.ffmpeg,hlg,hdr=(12,"arib-std-b67","pc"))
+    for path,depth,transfer,ran in ((pq,10,"smpte2084","tv"),(hlg,12,"arib-std-b67","pc")):
+        source_tags=probe(ffprobe,path,"-select_streams","v:0","-show_streams")["streams"][0]
+        expected=dict(pix_fmt=f"yuv420p{depth}le",color_range=ran,color_transfer=transfer,color_space="bt2020nc",color_primaries="bt2020")
+        assert all(source_tags.get(key)==value for key,value in expected.items()),(path,source_tags)
     for exe in ("FilmGrain_Studio.exe","FilmGrain_Studio_Compact.exe"):
         for label,options,mult,source,mode in (
             ("interpolate",{},2,cfr,"X264"),

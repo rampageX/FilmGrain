@@ -350,6 +350,12 @@ FGS 的 auto 采用速度优先策略：检测当前设备支持集合后，选�
 
 主界面选择「OpenSVPFlow · HDR」后，可在高级设置或快捷小窗的「总体预设」选平滑或平衡。悬停可查看当前 SmoothFps 场景参数。HDR 高位深 OpenSVPFlow 插帧按后端区分输出文件名：`_SVP50C` 为 CPU10，`_SVP50G` 为 GPU16；SDR 原有 `_SVP50` 命名不变。右下角 `SVP-GPU` 使用与在线更新相同的 `vspipe` GPU 自检命令，悬停查看失败原因、点击主动刷新；其余硬件能力仍按缓存策略检测。
 
+## MVUtensils — 独立研发引擎
+
+MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频增强。主界面插帧总开关启用整个模块；高级参数中的**启用插帧**可单独关闭，以源 CFR 独立或组合使用时域 Degrain 降噪、两种防抖（FFT 全局运动／运动矢量）和 FlowBlur 运动模糊。FlowFPS 支持分数目标帧率；FlowInter 支持 1–8 倍整数倍率的逐相位合成。各处理阶段共用运动分析实现，像素变换后重新计算矢量。高位深素材可选 8-bit 分析，合成仍用原位深。七种 SDR 诊断模式替换正常输出并保持源帧率，文件名含 `_Diag_`；遮罩使用 TV 范围、色度中性，拒绝 HDR 诊断输出。
+
+固定原生插件复用私有 VapourSynth R82 / BestSource R21 环境，独立于 OpenSVPFlow DLL。当前文件传输为 P8 或 P10；P12 原生处理后显式转换 P10 再交编码器。逐帧验证解码原始 PTS 是否处于标称 CFR 网格（容许一个封装时基刻度）。不规则 VFR 明确拒绝，不静默改变时间轴；隔行延用现有旁路。Windows CLI/GUI CPU 生产验证与 NVIDIA 实机及肉眼画质验收分开；研发分支不是正式发布。
+
 ## OccFGv2 · HDR
 
 自 v5.7.0 起，独立引擎 OccFGv2 位于 EchoFG 前面。采用 MPCVR-Plus 3.6 的判定合成（`CEchoSynth11::SetJudged(true)`），保留 FGS 已验收的 D3D11 运动分析、音视频管线、HDR SDR 转换及 CFR/VFR 时间轴。输出文件名使用 `_OccFGv2<fps>`。共享 EchoFG 切镜阈值、抗颗粒运动分析和双向运动估计；自动选择判定合成尺度，不使用 EchoFG 分析缩放参数。RTX 4080 的《战车》横移遮挡 A/B 经用户目测认可；T600 尚未验证。不可用时直接报错，保留原版 EchoFG。运行库及源码见 `experiments/OccFGv2/README.md` 和正式发布的对应源码附件。

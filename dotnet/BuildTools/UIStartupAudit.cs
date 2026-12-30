@@ -29,6 +29,12 @@ internal static class UIStartupSmoke {
    isolatedConfig.GetType().GetMethod("Load",flags).Invoke(isolatedConfig,null);
    lines.Add("UI event configuration isolated inside the project audit directory");
    lines.Add("PASS actual MainForm constructor with hardware capabilities not loaded");
+   var startup=asm.GetType("FilmGrainStudioPreview.NativeStartupCore",true).GetMethod("Parse",BindingFlags.Static|BindingFlags.NonPublic);
+   var cli=startup.Invoke(null,new object[]{new[]{"--interpolation=rife","--interpolation=mvutensils"},Environment.CurrentDirectory});
+   if(!(bool)cli.GetType().GetField("MvuInterpolation",flags).GetValue(cli)||(bool)cli.GetType().GetField("RifeInterpolation",flags).GetValue(cli))throw new Exception("MVUtensils startup selection");
+   cli=startup.Invoke(null,new object[]{new[]{"--interpolation=mvutensils","--interpolation=occfgv2"},Environment.CurrentDirectory});
+   if((bool)cli.GetType().GetField("MvuInterpolation",flags).GetValue(cli)||!(bool)cli.GetType().GetField("OccInterpolation",flags).GetValue(cli))throw new Exception("MVUtensils startup precedence");
+   lines.Add("PASS MVUtensils CLI selection and last explicit engine precedence");
    var update=type.GetMethod("UpdateSfeUi",flags);
    var codec=(ComboBox)type.GetField("cmbCodec",flags).GetValue(form);
    var speed=(ComboBox)type.GetField("cmbSpeed",flags).GetValue(form);

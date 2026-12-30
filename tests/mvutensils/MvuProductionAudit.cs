@@ -20,7 +20,13 @@ public static class MvuProductionAudit {
             {"FG_INTERPOLATION_TARGET_FPS","2x"},{"FG_FPS_MODE","AUTO"},{"FG_MVU_OPTIONS",options},
             {"FG_SVP_SPEED","INVALID_UNUSED_SVP_OPTION"},{"FG_FRUC_USE_MAIN_FFMPEG","1"}
         };
-        object req=Call("Prepare",exe,root,input,ffmpeg,"MKV","X264",false,null,state,null);
+        bool nvenc=mode=="AV1"||mode=="HEVC"||mode=="H264";
+        object caps=nvenc?Call("Detect",exe,root,ffmpeg,null):null;
+        if(nvenc){
+            string cap=mode=="HEVC"?"HevcAvailable":mode=="AV1"?"Av1Available":"H264Available";
+            if(!(bool)Read(caps,cap)){Console.WriteLine("NOT_RUN="+mode+" hardware unsupported");return;}
+        }
+        object req=Call("Prepare",exe,root,input,ffmpeg,"MKV",nvenc?mode:"X264",false,caps,state,null);
         bool started=false;
         try{
             int count=0;
@@ -38,7 +44,7 @@ public static class MvuProductionAudit {
                 evt.AddEventHandler(core,handler);
                 try{
                     started=true;
-                    object result=Read(Call("WaitCore",core,new object[]{req},180),"Result");
+                    object result=Read(Call("WaitCore",core,new object[]{req},nvenc?600:180),"Result");
                     int code=Convert.ToInt32(Read(result,"ExitCode"));
                     Console.WriteLine("RESULT="+code+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));
                     var files=(IList<string>)Read(req,"OutputFiles");

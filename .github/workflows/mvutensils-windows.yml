@@ -44,6 +44,19 @@ jobs:
           rm *.whl
           strip $(find . -name '*.dll')
           wheel pack unpacked/*
+      - name: Collect exact native corresponding source
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          test "$(pacman -Q mingw-w64-clang-x86_64-fftw)" = "mingw-w64-clang-x86_64-fftw 3.3.11-2"
+          mkdir -p _Tests_Local/MVU_ThirdPartySource
+          git -C _Tests_Local/mvutensils-upstream archive --format=tar --output="$(pwd)/_Tests_Local/MVU_ThirdPartySource/MVUtensils_Source.tar" HEAD
+          curl -fL --retry 2 https://mirror.msys2.org/mingw/sources/mingw-w64-fftw-3.3.11-2.src.tar.zst -o _Tests_Local/MVU_ThirdPartySource/mingw-w64-fftw-3.3.11-2.src.tar.zst
+          tar -tf _Tests_Local/MVU_ThirdPartySource/mingw-w64-fftw-3.3.11-2.src.tar.zst > _Tests_Local/MVU_ThirdPartySource/FFTW_SOURCE_CONTENTS.txt
+          grep -qi PKGBUILD _Tests_Local/MVU_ThirdPartySource/FFTW_SOURCE_CONTENTS.txt
+          grep -Ei 'fftw-3[.]3[.]11[.]tar[.]' _Tests_Local/MVU_ThirdPartySource/FFTW_SOURCE_CONTENTS.txt
+          pacman -Q > _Tests_Local/MVU_ThirdPartySource/MSYS2_BUILD_PACKAGES.txt
+          printf '%s\n' 'Revision: 09c4fb0d835cf1f6c4678f39b6b2d8a57ec73523' 'uv build -Csetup-args="-Dprefer_static=true" -Csetup-args="-Dcpp_link_args=-static"' 'wheel tags --remove --python-tag py3 --abi-tag none *.whl; wheel unpack --dest unpacked *.whl; strip DLL' > _Tests_Local/MVU_ThirdPartySource/BUILD.txt
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -104,7 +117,7 @@ jobs:
           [void](New-Item -ItemType Directory -Path $env:APPDATA -Force)
           & .\_OpenSVPFlow\.venv\Scripts\vapoursynth.exe config
           if ($LASTEXITCODE -ne 0) { throw 'Private config failed' }
-          & .\_OpenSVPFlow\.venv\Scripts\vspipe.exe --arg "plugin_path=$env:GITHUB_WORKSPACE/_MVUtensils/Plugins/mvutensils.dll" _MVUtensils/Check_MVUtensils.vpy --
+          & .\_OpenSVPFlow\.venv\Scripts\vspipe.exe --arg "plugin_path=$env:GITHUB_WORKSPACE/_MVUtensils/Plugins/mvutensils.dll" "$env:GITHUB_WORKSPACE/_MVUtensils/Check_MVUtensils.vpy" --
           if ($LASTEXITCODE -ne 0) { throw 'Private MVUtensils runtime test failed' }
       - name: Fetch pinned FGS FFmpeg
         shell: powershell
@@ -133,3 +146,14 @@ jobs:
             dotnet/BuildTools/UiAudit/
             ${{ runner.temp }}/MVU_HostEvidence/
           if-no-files-found: warn
+      - name: Stage one verified physical acceptance package
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\tests\mvutensils\Stage_MvuCandidate.ps1
+          if (-not $?) { throw 'Candidate staging failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_MVUtensils_Acceptance_${{ github.sha }}
+          path: ${{ runner.temp }}/MVUtensilsAcceptance/
+          if-no-files-found: error
