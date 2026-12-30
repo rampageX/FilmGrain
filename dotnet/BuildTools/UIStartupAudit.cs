@@ -147,6 +147,7 @@ internal static class UIStartupSmoke {
    CheckSvpQuick(form,type,flags,lines);
    CheckEchoQuick(form,type,flags,lines);
    CheckOccQuick(form,type,flags,lines);
+   CheckMvuQuick(form,type,flags,lines);
    CheckRifeQuick(form,type,flags,lines);
    CheckRifePreparationPaint(form,type,flags,lines);
    CheckGrainTableCoverage(type.Assembly,lines);
@@ -495,6 +496,41 @@ internal static class UIStartupSmoke {
   }
   if(failure!=null||!inspected)throw new Exception("OccFGv2 quick settings regression",failure);
   lines.Add("PASS OccFGv2 actual shortcut, shared motion controls and fixed synthesis scale");
+ }
+ private static void CheckMvuQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
+  var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);
+  int old=picker.SelectedIndex;Exception failure=null;bool inspected=false;
+  type.GetField("restoringFileEditor",flags).SetValue(main,true);
+  try{picker.SelectedIndex=7;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try {
+   using(var timer=new Timer{Interval=150}){
+    timer.Tick+=delegate{
+     Form dialog=null;
+     foreach(Form candidate in Application.OpenForms)if(candidate.Name=="MVU_ADVANCED_DIALOG"){dialog=candidate;break;}
+     if(dialog==null)return;
+     timer.Stop();
+     try{
+      var tabs=dialog.Controls.OfType<TabControl>().Single();
+      if(tabs.TabPages.Count!=6||!dialog.Text.Contains("MVUtensils"))throw new Exception("MVUtensils quick scope");
+      foreach(string key in new[]{"INTERPOLATE","METHOD","DENOISE_RADIUS","STABILIZE","BLUR","DIAGNOSTIC"}){
+       if(dialog.Controls.Find("MVU_"+key,true).Length!=1)throw new Exception("Missing MVUtensils control "+key);
+      }
+      foreach(TabPage page in tabs.TabPages){
+       tabs.SelectedTab=page;Application.DoEvents();
+       if(!page.AutoScroll||page.Controls.Cast<Control>().Any(c=>c.Right>page.ClientSize.Width||c.Bottom>Math.Max(page.ClientSize.Height,page.AutoScrollMinSize.Height)))throw new Exception("MVUtensils page layout "+page.Name);
+      }
+      inspected=true;Capture(dialog,"DARK_MVU_diagnostics");
+     }catch(Exception ex){failure=ex;}
+     finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
+    };
+    timer.Start();type.GetMethod("ShowProcessingQuickSettings",flags).Invoke(main,new object[]{false});
+   }
+  }finally{
+   type.GetField("restoringFileEditor",flags).SetValue(main,true);
+   try{picker.SelectedIndex=old;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  }
+  if(failure!=null||!inspected)throw new Exception("MVUtensils quick settings regression",failure);
+  lines.Add("PASS MVUtensils actual shortcut, independent 6-page modal and scroll extent");
  }
  private static void CheckRifeQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);

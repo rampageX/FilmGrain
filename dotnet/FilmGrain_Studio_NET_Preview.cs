@@ -149,7 +149,7 @@ namespace FilmGrainStudioPreview
                 try
                 {
                     string root = NativeStartupCore.FindAppRoot(AppDomain.CurrentDomain.BaseDirectory);
-                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, rife_model = startup.RifeModel, interpolation = startup.RifeInterpolation?"RIFE":startup.OccInterpolation?"OccFGv2":startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
+                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, rife_model = startup.RifeModel, interpolation = startup.MvuInterpolation?"MVUtensils":startup.RifeInterpolation?"RIFE":startup.OccInterpolation?"OccFGv2":startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
                     Environment.ExitCode = startup.Notices.Count == 0 ? 0 : 2;
                 }
                 catch (AppRootNotFoundException ex)
@@ -3083,6 +3083,10 @@ namespace FilmGrainStudioPreview
                 cmbInterpolationMode.SelectedIndex=NvencInterpolationCore.DisplayIndex(6);
                 chkInterpolation.Checked=true;
                 AppendLog("[Startup] RIFE selected; files are imported without starting encoding."+Environment.NewLine);
+            } else if(startup.MvuInterpolation){
+                cmbInterpolationMode.SelectedIndex=NvencInterpolationCore.DisplayIndex(8);
+                chkInterpolation.Checked=true;
+                AppendLog("[Startup] MVUtensils selected; files are imported without starting encoding."+Environment.NewLine);
             } else if(startup.EchoInterpolation||startup.OccInterpolation){
                 cmbInterpolationMode.SelectedIndex=NvencInterpolationCore.DisplayIndex(startup.OccInterpolation?7:5);
                 chkInterpolation.Checked=true;

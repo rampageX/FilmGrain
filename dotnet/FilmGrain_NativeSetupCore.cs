@@ -26,7 +26,7 @@ namespace FilmGrainStudioPreview
         {
             Directory.CreateDirectory(stage);
             try {
-                switch(tool){case "FFmpeg":InstallFfmpeg();break;case "Grav1synth":InstallGrav();break;case "Python":InstallPython();break;case "OpenSVPFlow":if(rebuildSvp)RebuildSvp();else InstallSvp();break;default:throw new InvalidDataException("未知组件："+tool);}
+                switch(tool){case "FFmpeg":InstallFfmpeg();break;case "Grav1synth":InstallGrav();break;case "Python":InstallPython();break;case "MVUtensils":InstallMvuRuntime();break;case "OpenSVPFlow":if(rebuildSvp)RebuildSvp();else InstallSvp();break;default:throw new InvalidDataException("未知组件："+tool);}
                 log("安装与验证完成："+tool);return new LibraryToolResult{Success=1};
             }finally{try{Directory.Delete(stage,true);}catch{log("安装临时目录未能清理："+stage);}}
         }
@@ -320,6 +320,38 @@ namespace FilmGrainStudioPreview
                 throw;
             }
             if (moved.Count > 0) log("旧运行环境备份：" + backup);
+        }
+
+        // Reuse the existing private VS runtime but never install/replace SVP
+        // binaries or require OpenCL. Existing environments are verified only.
+        void InstallMvuRuntime()
+        {
+            string svp=Path.Combine(root,"_OpenSVPFlow"),venv=Path.Combine(svp,".venv"),profile=Path.Combine(svp,"_UserConfig");
+            string python=Path.Combine(venv,"Scripts","python.exe"),pipe=Path.Combine(venv,"Scripts","vspipe.exe");
+            string plugin=MvuBackendCore.Plugin(root),check=Path.Combine(root,"_MVUtensils","Check_MVUtensils.vpy");
+            if(!File.Exists(plugin)||!File.Exists(check))throw new IOException("Missing MVUtensils plugin/check / 缺少 MVUtensils 插件或自检脚本");
+            bool created=false,profileCreated=false;
+            var env=new Dictionary<string,string>{{"APPDATA",profile},{"PYTHONUTF8","1"},{"PYTHONIOENCODING","utf-8"}};
+            try {
+                if(!Directory.Exists(venv)&&!File.Exists(venv)){
+                    string basePython=InstallPython();created=true;Verify(basePython,"-m","venv",venv);
+                    if(Run(python,new[]{"-m","pip","install","--disable-pip-version-check","--timeout","30","--retries","2","vapoursynth==82","vapoursynth-bestsource==21.0"},env,null)!=0)
+                        throw new IOException("MVUtensils shared runtime install failed");
+                    profileCreated=!Directory.Exists(profile);Directory.CreateDirectory(profile);
+                    string cli=Path.Combine(venv,"Scripts","vapoursynth.exe");
+                    if(Run(cli,new[]{"config"},env,null)!=0)throw new IOException("MVUtensils private configuration failed");
+                }
+                if(!File.Exists(python)||!File.Exists(pipe)||!File.Exists(Path.Combine(profile,"vapoursynth","vapoursynth.toml")))
+                    throw new IOException("Existing VapourSynth runtime incomplete; preserved / 已有运行环境不完整，未覆盖");
+                if(Run(python,new[]{"-c","import importlib.metadata as m; assert m.version('vapoursynth')=='82'; assert m.version('vapoursynth-bestsource')=='21.0'"},env,null)!=0)
+                    throw new IOException("MVUtensils requires qualified VapourSynth R82 / BestSource R21; existing runtime preserved");
+                if(Run(pipe,new[]{"--arg","plugin_path="+plugin,check,"--"},env,null)!=0)
+                    throw new IOException("MVUtensils CPU graph self-test failed");
+                created=false;profileCreated=false;log("MVUtensils CPU runtime verified; OpenSVPFlow plugins unchanged.");
+            }finally{
+                if(created&&Directory.Exists(venv)){try{Directory.Delete(venv,true);}catch{log("New venv cleanup failed: "+venv);}}
+                if(profileCreated&&Directory.Exists(profile)){try{Directory.Delete(profile,true);}catch{log("New profile cleanup failed: "+profile);}}
+            }
         }
 
         void InstallSvp()

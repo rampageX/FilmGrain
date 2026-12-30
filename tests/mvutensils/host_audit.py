@@ -20,16 +20,21 @@ def probe(ffprobe, path, *args):
     return json.loads(run([ffprobe, "-v", "error", *args, "-of", "json", path]))
 
 
-def make_fixture(ffmpeg, path, vfr=False):
+def make_fixture(ffmpeg, path, vfr=False, hdr=None):
     args = [ffmpeg, "-hide_banner", "-v", "error", "-y", "-itsoffset", "0.2",
             "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24000/1001:duration=1",
             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1.4",
             "-map", "0:v", "-map", "1:a"]
     if vfr:
         args += ["-vf", "setpts=PTS+if(gte(N\\,12)\\,2\\,0)"]
-    args += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv",
-             "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709",
-             "-fps_mode", "passthrough", "-c:a", "aac", path]
+    if hdr:
+        depth, transfer, color_range = hdr
+        args += ["-c:v", "ffv1", "-pix_fmt", f"yuv420p{depth}le", "-color_range", color_range,
+                 "-colorspace", "bt2020nc", "-color_trc", transfer, "-color_primaries", "bt2020"]
+    else:
+        args += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv",
+                 "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709"]
+    args += ["-fps_mode", "passthrough", "-c:a", "aac", path]
     run(args)
 
 
@@ -53,6 +58,10 @@ def check(ffprobe, src, out, rate_multiplier):
     source_delay = float(original["frames"][0]["best_effort_timestamp_time"]) - float(before[0]["pts_time"])
     actual_delay = pts[0] - float(after[0]["pts_time"])
     assert abs(actual_delay-source_delay) < .01, (source_delay,actual_delay)
+    if original["streams"][0].get("color_primaries")=="bt2020":
+        for prop in ("color_range","color_space","color_transfer","color_primaries"):
+            assert result["streams"][0].get(prop)==original["streams"][0].get(prop),(prop, original["streams"][0],result["streams"][0])
+        assert result["streams"][0]["pix_fmt"]=="yuv420p10le"
     return {"frames":len(frames),"rate":str(rate),"av_delay":actual_delay}
 
 
@@ -66,11 +75,19 @@ def main():
     cfr=a.root/"cfr.mkv";vfr=a.root/"vfr.mkv"
     make_fixture(a.ffmpeg,cfr)
     make_fixture(a.ffmpeg,vfr,True)
+    pq=a.root/"pq10.mkv";hlg=a.root/"hlg12.mkv"
+    make_fixture(a.ffmpeg,pq,hdr=(10,"smpte2084","tv"))
+    make_fixture(a.ffmpeg,hlg,hdr=(12,"arib-std-b67","pc"))
     for exe in ("FilmGrain_Studio.exe","FilmGrain_Studio_Compact.exe"):
-        for label,options,mult,source in (
-            ("interpolate",{},2,cfr),
-            ("restore",{"interpolate":"false","denoise_radius":"1","stabilize":"vectors","blur":"30","refine":"true"},1,cfr),
-            ("reject_vfr",{},0,vfr)):
+        for label,options,mult,source,mode in (
+            ("interpolate",{},2,cfr,"X264"),
+            ("flowinter",{"method":"flowinter"},2,cfr,"X264"),
+            ("diagnostic",{"diagnostic":"occlusion"},1,cfr,"X264"),
+            ("restore",{"interpolate":"false","denoise_radius":"1","stabilize":"vectors","blur":"30","refine":"true"},1,cfr,"X264"),
+            ("x265_pq10",{},2,pq,"X265"),
+            ("x265_hlg12",{},2,hlg,"X265"),
+            ("svt_sdr",{},2,cfr,"SVT"),
+            ("reject_vfr",{},0,vfr,"X264")):
             # Runtime junctions live in a dedicated case directory, never in the source repo.
             case=a.root/(exe+" "+label+" & ( ) ^ % ! 中文")
             case.mkdir()
@@ -78,7 +95,7 @@ def main():
             sha=hashlib.sha256(src.read_bytes()).hexdigest()
             opt=case/"options.json";opt.write_text(json.dumps(options),encoding="utf-8")
             cmd=["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(Path(__file__).with_name("Run_MvuProduction.ps1")),
-                 "-Exe",str(REPO/exe),"-Root",str(case),"-InputFile",str(src),"-Ffmpeg",str(a.ffmpeg),"-Mode","X264","-OptionsFile",str(opt)]
+                 "-Exe",str(REPO/exe),"-Root",str(case),"-InputFile",str(src),"-Ffmpeg",str(a.ffmpeg),"-Mode",mode,"-OptionsFile",str(opt)]
             if mult==0:cmd+=["-Reject"]
             result=subprocess.run(cmd,capture_output=True,timeout=250)
             log=result.stdout.decode("utf-8",errors="replace")+"\n"+result.stderr.decode("utf-8",errors="replace")
@@ -91,6 +108,7 @@ def main():
             output=Path(next(line[7:] for line in log.splitlines() if line.startswith("OUTPUT=")))
             if mult:
                 assert output.is_file() and "_MVUtensils" in output.name
+                if label=="diagnostic":assert "_Diag_occlusion" in output.name,output.name
                 print("PASS",exe,label,check(ffprobe,src,output,mult),flush=True)
             else:
                 assert not output.exists() and "VFR or invalid source PTS" in log, log[-5000:]

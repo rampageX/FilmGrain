@@ -12,6 +12,7 @@ import vapoursynth as vs
 @dataclass(frozen=True)
 class Options:
     interpolate: bool = True
+    method: str = "flowfps"
     block: int = 8
     overlap: int = 4
     pel: int = 2
@@ -45,8 +46,10 @@ class Options:
     stab_dy: float = 30.0
     blur: float = 0.0
     blur_precision: int = 1
-    # Debug-only output, not part of the normal video pipeline.
+    # Explicitly selected diagnostic output replaces normal video.
     diagnostic: str = "off"
+    diagnostic_time: float = 100.0
+    diagnostic_offset: float = 1.0
 
     @classmethod
     def from_args(cls, args):
@@ -80,6 +83,7 @@ class Options:
             "stab_damping": (0.01, 10), "stab_zoommax": (1, 2),
             "stab_rotation": (0, 180), "stab_dx": (0, 10000), "stab_dy": (0, 10000),
             "blur": (0, 200), "blur_precision": (1, 64),
+            "diagnostic_time": (0, 100), "diagnostic_offset": (-10, 10),
         }
         for key, (lo, hi) in ranges.items():
             value = getattr(self, key)
@@ -87,7 +91,9 @@ class Options:
                 raise ValueError(f"MVUtensils: {key} outside {lo}..{hi}")
         if self.stabilize not in ("off", "estimate", "vectors"):
             raise ValueError("MVUtensils: invalid stabilization mode")
-        if self.diagnostic not in ("off", "motion", "sad", "occlusion", "compensate", "flow", "scene"):
+        if self.method not in ("flowfps", "flowinter"):
+            raise ValueError("MVUtensils: invalid synthesis method")
+        if self.diagnostic not in ("off", "motion", "sad", "occlusion", "compensate", "flow", "scene", "global"):
             raise ValueError("MVUtensils: invalid diagnostic")
         return self
 
@@ -179,19 +185,23 @@ def build_graph(clip, options=Options(), target=None):
                             prec=o.blur_precision, **sc)
 
     if o.diagnostic != "off":
+        if o.diagnostic == "global":
+            data = mvu.DepanEstimate(clip)
+            return mvu.DepanCompensate(clip, data, offset=o.diagnostic_offset)
         g = MotionGraph(clip, o)
-        vector = g.vectors()[0]
+        vectors = g.vectors()
+        vector = vectors[0]
         if o.diagnostic == "motion":
             return mvu.VectorLengthMask(vector, ml=o.mask_scale, **sc)
         if o.diagnostic == "sad":
-            return mvu.SADMask(vector, ml=o.mask_scale, **sc)
+            return mvu.SADMask(vector, ml=o.mask_scale, time=o.diagnostic_time, **sc)
         if o.diagnostic == "occlusion":
-            return mvu.OcclusionMask(vector, ml=o.mask_scale, **sc)
+            return mvu.OcclusionMask(vector, ml=o.mask_scale, time=o.diagnostic_time, **sc)
         if o.diagnostic == "compensate":
-            return mvu.Compensate(clip, g.render_super, vector, **sc)
+            return mvu.Compensate(clip, g.render_super, vector, time=o.diagnostic_time, **sc)
         if o.diagnostic == "flow":
-            return mvu.Flow(clip, g.render_super, vector, **sc)
-        return mvu.SCDetection(clip, vector, **sc)
+            return mvu.Flow(clip, g.render_super, vector, time=o.diagnostic_time, **sc)
+        return mvu.SCDetection(mvu.SCDetection(clip, vector, **sc), vectors[1], **sc)
 
     if o.interpolate:
         if target is None:
@@ -201,7 +211,18 @@ def build_graph(clip, options=Options(), target=None):
             raise ValueError("MVUtensils: target rate must be positive")
         if target != Fraction(clip.fps_num, clip.fps_den):
             g = MotionGraph(clip, o)
-            clip = mvu.FlowFPS(clip, g.render_super, g.vectors(), num=target.numerator,
-                               den=target.denominator, extramask=o.extra_mask,
-                               ml=o.mask_scale, blend=o.scene_blend, **sc)
+            vectors = g.vectors()
+            if o.method == "flowinter":
+                factor = target / Fraction(clip.fps_num, clip.fps_den)
+                if factor.denominator != 1 or not 1 <= factor.numerator <= 8:
+                    raise ValueError("MVUtensils FlowInter requires integer 1x-8x")
+                phases = [clip] + [
+                    mvu.FlowInter(clip, g.render_super, vectors, time=100.0*j/factor.numerator,
+                                  ml=o.mask_scale, blend=o.scene_blend, **sc)
+                    for j in range(1, factor.numerator)]
+                clip = vs.core.std.Interleave(phases)
+            else:
+                clip = mvu.FlowFPS(clip, g.render_super, vectors, num=target.numerator,
+                                   den=target.denominator, extramask=o.extra_mask,
+                                   ml=o.mask_scale, blend=o.scene_blend, **sc)
     return clip

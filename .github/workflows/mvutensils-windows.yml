@@ -104,6 +104,8 @@ jobs:
           [void](New-Item -ItemType Directory -Path $env:APPDATA -Force)
           & .\_OpenSVPFlow\.venv\Scripts\vapoursynth.exe config
           if ($LASTEXITCODE -ne 0) { throw 'Private config failed' }
+          & .\_OpenSVPFlow\.venv\Scripts\vspipe.exe --arg "plugin_path=$env:GITHUB_WORKSPACE/_MVUtensils/Plugins/mvutensils.dll" _MVUtensils/Check_MVUtensils.vpy --
+          if ($LASTEXITCODE -ne 0) { throw 'Private MVUtensils runtime test failed' }
       - name: Fetch pinned FGS FFmpeg
         shell: powershell
         run: |

@@ -82,6 +82,10 @@ def main():
         assert hashes == original
         out, hashes = contract(f"P{depth} interpolate", src, Options(analysis8=depth > 8), rate, 24)
         assert hashes[::2] == original
+        flow, flow_hashes = contract(f"P{depth} FlowInter", src, Options(method="flowinter"), rate, 24)
+        assert flow_hashes[::2] == original
+        with flow.get_frame(1) as f:
+            assert Fraction(f.props["_DurationNum"], f.props["_DurationDen"]) == 1 / rate
         with out.get_frame(1) as f:
             assert Fraction(f.props["_DurationNum"], f.props["_DurationDen"]) == 1 / rate
         contract(f"P{depth} denoise", src, replace(native, denoise_radius=1, analysis8=depth>8), None, 12)
@@ -90,8 +94,14 @@ def main():
         contract(f"P{depth} stabilization vectors", src, replace(native, stabilize="vectors"), None, 12)
         contract(f"P{depth} combined", src, Options(denoise_radius=1, stabilize="vectors", blur=30, refine=True), rate, 24)
     src = source(vs.YUV420P8, 8)
-    for mode in ("motion", "sad", "occlusion", "compensate", "flow", "scene"):
+    for mode in ("motion", "sad", "occlusion", "compensate", "flow", "scene", "global"):
         contract(mode, src, replace(native, diagnostic=mode), None, 12, 8 if mode in ("motion", "sad", "occlusion") else None)
+    try:
+        build_graph(src, Options(method="flowinter"), Fraction(60000,1001))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("fractional FlowInter must fail")
     print("PASS real MVUtensils graph audit")
 
 

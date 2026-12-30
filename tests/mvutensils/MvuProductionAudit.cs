@@ -15,11 +15,12 @@ public static class MvuProductionAudit {
     static void Need(bool ok,string error){if(!ok)throw new InvalidOperationException(error);}
     public static void Run(string exe,string root,string input,string ffmpeg,string mode,string options,bool reject) {
         var state=new Dictionary<string,string>{
-            {"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","MVUTENSILS"},
+            {"FG_MODE",mode},{"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","MVUTENSILS"},
+            {"FG_CPU_X265_PRESET","fast"},{"FG_CPU_SVT_PRESET","10"},
             {"FG_INTERPOLATION_TARGET_FPS","2x"},{"FG_FPS_MODE","AUTO"},{"FG_MVU_OPTIONS",options},
             {"FG_SVP_SPEED","INVALID_UNUSED_SVP_OPTION"},{"FG_FRUC_USE_MAIN_FFMPEG","1"}
         };
-        object req=Call("Prepare",exe,root,input,ffmpeg,"MKV",mode,false,null,state,null);
+        object req=Call("Prepare",exe,root,input,ffmpeg,"MKV","X264",false,null,state,null);
         bool started=false;
         try{
             int count=0;
@@ -27,7 +28,7 @@ public static class MvuProductionAudit {
                 string producer=Convert.ToString(Read(stage,"PipeProducerArguments"));
                 if(producer.Length==0)continue;
                 Need(producer.Contains("FilmGrain_MVUtensils.vpy")&&producer.Contains("verify_clock=1")&&!producer.Contains("svpflow"),"Wrong production producer");
-                Need(producer.Contains("mvu_interpolate="+(options.Contains("\"false\"")?"false":"true")),"Frozen producer option missing");
+                Need(producer.Contains("mvu_interpolate="+(options.Contains("\"interpolate\": \"false\"")?"false":"true")),"Frozen producer option missing");
                 Console.WriteLine("PRODUCER="+producer);count++;
             }
             Need(count>0,"Missing real production pipe");

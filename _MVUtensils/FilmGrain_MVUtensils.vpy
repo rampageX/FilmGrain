@@ -1,4 +1,4 @@
-"""MVUtensils random-access file producer for vspipe (research boundary)."""
+"""MVUtensils random-access file producer for vspipe."""
 from fractions import Fraction
 from pathlib import Path
 import sys
@@ -57,8 +57,6 @@ if probe:
     clip.set_output()
 else:
     opts = Options.from_args(globals())
-    if opts.diagnostic != "off":
-        raise vs.Error("MVUtensils: diagnostic graphs are not encoding outputs")
     expected = Fraction(int(arg("source_num")), int(arg("source_den")))
     if verify:
         pts = decoded["timestamps"]
@@ -82,7 +80,7 @@ else:
             clip = core.std.AssumeFPS(clip, fpsnum=expected.numerator, fpsden=expected.denominator)
     elif Fraction(clip.fps_num, clip.fps_den) != expected:
         raise vs.Error("MVUtensils: decoded rate differs from verified source rate")
-    target = Fraction(int(arg("target_num")), int(arg("target_den"))) if opts.interpolate else expected
+    target = Fraction(int(arg("target_num")), int(arg("target_den"))) if opts.interpolate and opts.diagnostic == "off" else expected
     fmt = clip.format
     if fmt is None or fmt.color_family not in (vs.YUV, vs.GRAY) or fmt.sample_type != vs.INTEGER:
         raise vs.Error("MVUtensils: FGS file transport requires planar integer YUV or GRAY")
@@ -91,7 +89,11 @@ else:
             raise vs.Error(f"MVUtensils: interlaced frame {n} cannot enter progressive motion analysis")
         return f
     clip = core.std.ModifyFrame(clip, clips=clip, selector=check_fields)
+    if opts.diagnostic != "off" and clip.get_frame(0).props.get("_Transfer", 2) in (16, 18):
+        raise vs.Error("MVUtensils: diagnostic video requires SDR source")
     out = build_graph(clip, opts, target)
+    if opts.diagnostic == "scene":
+        out = core.text.FrameProps(out, props=["_SceneChangePrev", "_SceneChangeNext"])
     # FGS encoders accept P8/P10 Y4M, never implicitly reinterpret higher-depth
     # samples. Preserve native depth unless the host requests the explicit transport.
     depth = arg("transport_depth", "")
@@ -101,12 +103,20 @@ else:
         output_format = vs.YUV420P10 if depth == "10" else vs.YUV420P8
         if out.format.id != output_format:
             if out.format.color_family == vs.GRAY:
-                raise vs.Error("MVUtensils: GRAY-to-YUV transport is not yet qualified")
+                if opts.diagnostic not in ("motion", "sad", "occlusion"):
+                    raise vs.Error("MVUtensils: GRAY-to-YUV transport is not yet qualified")
+                # Plugin masks are full-range grayscale. Explicit SDR limited
+                # luma and neutral chroma, never reinterpret HDR source props.
+                mask_fmt = vs.GRAY10 if depth == "10" else vs.GRAY8
+                out = core.resize.Point(out, format=mask_fmt, range_in_s="full", range_s="limited")
+                neutral = core.std.BlankClip(out, color=[128 << (int(depth)-8)])
+                out = core.std.ShufflePlanes([out, neutral, neutral], [0, 0, 0], vs.YUV)
+                out = core.std.SetFrameProps(out, _Matrix=1, _Transfer=1, _Primaries=1, _Range=1, _FieldBased=0)
             resize = core.resize.Point if (out.format.subsampling_w, out.format.subsampling_h) == (1, 1) else core.resize.Bicubic
             out = resize(out, format=output_format, dither_type="none")
     # No implicit conversion: transport and source signaling are qualified
     # separately for the FGS muxer, including full-range PQ/HLG and P12.
     print(f"[MVUtensils] {fmt.name} {expected} -> {target}; {clip.num_frames} -> {out.num_frames}; "
-          f"degrain={opts.denoise_radius} stabilize={opts.stabilize} blur={opts.blur:g}",
+          f"method={opts.method} degrain={opts.denoise_radius} stabilize={opts.stabilize} blur={opts.blur:g} diagnostic={opts.diagnostic}",
           file=sys.stderr, flush=True)
     out.set_output()

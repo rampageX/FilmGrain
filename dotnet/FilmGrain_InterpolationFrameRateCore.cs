@@ -1319,7 +1319,12 @@ namespace FilmGrainStudioPreview
         internal static string ProducerLabel(IDictionary<string,string> state)
         {return MvuBackendCore.Enabled(state)?"MVUtensils":Enabled(state)?(IsOcc(state)?"OccFGv2":"EchoFG"): "OpenSVPFlow";}
         internal static string FilePrefix(IDictionary<string,string> state)
-        {return Enabled(state)||MvuBackendCore.Enabled(state)?"_"+ProducerLabel(state):"_SVP";}
+        {
+            if(MvuBackendCore.Enabled(state)){
+                string diagnostic=MvuBackendCore.Diagnostic(state);return "_MVUtensils"+(diagnostic=="off"?"":"_Diag_"+diagnostic);
+            }
+            return Enabled(state)?"_"+ProducerLabel(state):"_SVP";
+        }
         static string Option(IList<string> args,string key,bool optional=false)
         {
             string found=null;
@@ -1604,6 +1609,7 @@ namespace FilmGrainStudioPreview
         }
         internal static readonly Field[] Fields={
             new Field("interpolate","fps","启用插帧","Interpolate","true","true false"),
+            new Field("method","fps","合成算法","Synthesis method","flowfps","flowfps flowinter"),
             new Field("extra_mask","fps","额外遮挡保护","Extra occlusion mask","true","true false"),
             new Field("scene_blend","fps","切镜混合","Blend on scene cut","false","true false"),
             new Field("scene_sad","fps","场景 SAD 阈值","Scene SAD threshold","400",0,1000000,1),
@@ -1635,7 +1641,10 @@ namespace FilmGrainStudioPreview
             new Field("stab_dx","stab","水平位移上限","Horizontal displacement limit","60",0,10000,.1m),
             new Field("stab_dy","stab","垂直位移上限","Vertical displacement limit","30",0,10000,.1m),
             new Field("blur","blur","运动模糊 (0=关闭)","Motion blur (0=off)","0",0,200,.1m),
-            new Field("blur_precision","blur","模糊精度","Blur precision","1",1,64,1)
+            new Field("blur_precision","blur","模糊精度","Blur precision","1",1,64,1),
+            new Field("diagnostic","diagnostic","诊断输出（替换视频）","Diagnostic output (replaces video)","off","off motion sad occlusion compensate flow scene global"),
+            new Field("diagnostic_time","diagnostic","运动补偿相位 (%)","Compensation phase (%)","100",0,100,.1m),
+            new Field("diagnostic_offset","diagnostic","全局运动偏移 (帧)","Global motion offset (frames)","1",-10,10,.1m)
         };
         static string Get(IDictionary<string,string> state,string key)
         {return NvencInterpolationCore.Get(state,key);}
@@ -1674,15 +1683,22 @@ namespace FilmGrainStudioPreview
         }
         internal static string Serialize(IDictionary<string,string> values)
         {return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(values);}
-        internal static bool Interpolates(string options){return Read(options)["interpolate"]=="true";}
+        internal static bool Interpolates(string options){return Interpolates(Read(options));}
+        static bool Interpolates(IDictionary<string,string> options){return options["interpolate"]=="true"&&options["diagnostic"]=="off";}
+        internal static string Diagnostic(IDictionary<string,string> state){return Read(Get(state,StateKey))["diagnostic"];}
         internal static bool TryTargetRate(MediaProbeInfo info,string requested,string options,out InterpolationFrameRate target,out string error)
         {
             target=null;error="";
             try {
-                bool interp=Interpolates(options);InterpolationFrameRate source;
+                var values=Read(options);bool interp=Interpolates(values);InterpolationFrameRate source;
                 if(!InterpolationFrameRateCore.TryNominalSourceRate(info,1000,out source,out error))return false;
                 if(!interp){target=source;return true;}
-                return InterpolationFrameRateCore.TryParse(requested,source.Rational,out target,out error);
+                if(!InterpolationFrameRateCore.TryParse(requested,source.Rational,out target,out error))return false;
+                if(values["method"]=="flowinter"){
+                    long n=checked(target.Numerator*source.Denominator),d=checked(target.Denominator*source.Numerator);
+                    if(n<d||n%d!=0||n/d>8){error="MVUtensils FlowInter requires an integer 1x-8x target / FlowInter 仅支持 1~8 倍整数帧率";return false;}
+                }
+                return true;
             }catch(Exception ex){error=ex.Message;return false;}
         }
         internal static string Plugin(string root){return Path.Combine(root,"_MVUtensils","Plugins","mvutensils.dll");}
@@ -1699,6 +1715,7 @@ namespace FilmGrainStudioPreview
             if(!Enabled(state)||info==null||info.IsInterlaced)return true;
             try {
                 var values=Read(Get(state,StateKey));
+                if(info.IsHdr&&values["diagnostic"]!="off"){error="MVUtensils diagnostic video requires SDR input / 诊断视频仅支持 SDR 素材";return false;}
                 InterpolationFrameRate source,target;
                 if(!InterpolationFrameRateCore.TryNominalSourceRate(info,1000,out source,out error)||
                    !TryTargetRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),Serialize(values),out target,out error))return false;
@@ -1735,6 +1752,8 @@ namespace FilmGrainStudioPreview
         internal static string InputSignal(MediaProbeInfo info,IDictionary<string,string> state,bool hdrToSdr)
         {
             if(!Enabled(state))return "";
+            string diagnostic=Diagnostic(state);
+            if(diagnostic=="motion"||diagnostic=="sad"||diagnostic=="occlusion")return "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
             if(hdrToSdr)return "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
             if(info.IsHdr)return SharedSvpCore.Hdr12InputSignal(state);
             return "setparams=range="+(G04cLutCore.RangeCode(info)=="pc"?"full":"limited")+
@@ -1743,7 +1762,7 @@ namespace FilmGrainStudioPreview
         static string SignalToken(string value)
         {
             if(string.IsNullOrEmpty(value)||value=="unknown"||value=="reserved"||value=="unspecified")return "bt709";
-            if(!System.Text.RegularExpressions.Regex.IsMatch(value,"^[a-zA-Z0-9_]+$"))throw new InvalidDataException("MVUtensils invalid color signal");
+            if(!System.Text.RegularExpressions.Regex.IsMatch(value,"^[-a-zA-Z0-9_]+$"))throw new InvalidDataException("MVUtensils invalid color signal");
             return value;
         }
         internal static bool IsProducer(BridgeExecutionStage stage)

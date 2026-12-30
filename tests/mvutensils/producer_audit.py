@@ -61,6 +61,16 @@ def main():
                               b"F48000:1001" if interpolate else b"F24000:1001")
             assert output[::2] == src if interpolate else output == src
             print("PASS vspipe", "2x" if interpolate else "source FPS", len(output))
+        result = run(path, True, verify_clock="1", mvu_method="flowinter")
+        assert result.returncode == 0, result.stderr.decode(errors="replace")
+        assert read_y4m(result.stdout, 24, b"F48000:1001")[::2] == src
+        for mode in ("motion", "sad", "occlusion", "compensate", "flow", "scene", "global"):
+            result = run(path, True, verify_clock="1", transport_depth="8", mvu_diagnostic=mode)
+            assert result.returncode == 0, (mode, result.stderr.decode(errors="replace"))
+            frames = read_y4m(result.stdout, 12, b"F24000:1001")
+            if mode in ("motion", "sad", "occlusion"):
+                assert all(f[128*96:] == bytes([128])*(128*96//2) for f in frames)
+            print("PASS diagnostic transport", mode)
         result = run(path, False, verify_clock="1", mvu_denoise_radius="1", mvu_stabilize="vectors", mvu_blur="30")
         assert result.returncode == 0, result.stderr.decode(errors="replace")
         read_y4m(result.stdout, 12, b"F24000:1001")

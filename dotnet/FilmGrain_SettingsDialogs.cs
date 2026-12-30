@@ -1022,6 +1022,24 @@ namespace FilmGrainStudioPreview
                 AddTimelineRow(UiText("MVUtensils 高级参数已保存","MVUtensils settings saved"),ColorMuted);
             }catch(Exception ex){FgsMessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }
+        private void StartMvuRuntime(Form owner)
+        {
+            if(setupTestMode||(bridgeTaskCoordinator!=null&&bridgeTaskCoordinator.IsActive)){
+                FgsMessageBox.Show(owner,UiText("设置测试或编码运行时不能维护运行环境。","Runtime maintenance is unavailable during setup tests or active encoding."));return;
+            }
+            string mode=config.Get("NETWORK_PROXY_MODE"),proxy=config.Get("NETWORK_PROXY_URL");
+            if(FgsMessageBox.Show(owner,UiText("验证共享 VapourSynth 环境；若不存在则安装 R82 / BestSource R21。不修改已有环境或 OpenSVPFlow 插件。继续？","Verify the shared VapourSynth runtime, or install R82 / BestSource R21 if missing. Existing environments and SVP plugins are left unchanged. Continue?"),
+                "MVUtensils",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            LibraryToolResult result=NativeLibraryToolDialog.Show(owner,"MVUtensils",delegate(CancellationToken token,Action<string> log){
+                var core=new NativeSetupCore(appRoot,false,token,log,
+                    (url,path,limit,ct,write)=>NativeSetupCore.Download(url,path,limit,mode,proxy,ct,write),
+                    (exe,args,cwd,env,ct,write)=>NativeLibraryTools.RunProcessEnvironment(exe,args,cwd,env,1200000,ct,write));
+                return core.Install("MVUtensils");
+            });
+            if(result.Success==1&&!result.Cancelled&&result.Failed==0)FgsMessageBox.Show(owner,UiText("MVUtensils CPU 自检通过。","MVUtensils CPU self-test passed."));
+            else if(!result.Cancelled)FgsMessageBox.Show(owner,UiText("验证/安装失败，请查看工具日志。","Verification/installation failed. See the tool log."));
+        }
+
         private bool EditMvuSettings(IWin32Window owner,string existing,out string updated)
         {
             updated=existing;string accepted=null;
@@ -1038,8 +1056,8 @@ namespace FilmGrainStudioPreview
                 dlg.Font=UiFont(9f,FontStyle.Regular);dlg.SuspendLayout();
                 var tabs=new ThemeTabControl{DarkTheme=selectedDarkTheme,Location=new Point(10,10),Size=new Size(580,380),Padding=new Point(10,3)};
                 var controls=new Dictionary<string,Control>(StringComparer.Ordinal);
-                string[] groups={"fps","motion","denoise","stab","blur"};
-                string[] titles={UiText("插帧","Interpolation"),UiText("运动分析","Motion analysis"),UiText("时域降噪","Temporal denoise"),UiText("防抖","Stabilization"),UiText("运动模糊","Motion blur")};
+                string[] groups={"fps","motion","denoise","stab","blur","diagnostic"};
+                string[] titles={UiText("插帧","Interpolation"),UiText("运动分析","Motion analysis"),UiText("时域降噪","Temporal denoise"),UiText("防抖","Stabilization"),UiText("运动模糊","Motion blur"),UiText("诊断输出","Diagnostics")};
                 for(int i=0;i<groups.Length;i++){
                     var page=new AdvancedSettingsPage(selectedDarkTheme,titles[i]);page.AutoScroll=true;page.Name="MVU_PAGE_"+groups[i];
                     int y=12;
@@ -1053,6 +1071,8 @@ namespace FilmGrainStudioPreview
                             string[] values=field.Choices.Split(' ');
                             foreach(string value in values) {
                                 if(field.Key=="search")combo.Items.Add(new[]{"0 · Logarithmic","1 · Exhaustive","2 · Hexagon","3 · Uneven multi-hexagon","4 · Horizontal","5 · Vertical"}[int.Parse(value)]);
+                                else if(field.Key=="diagnostic")combo.Items.Add(new[]{UiText("关闭","Off"),UiText("运动矢量长度","Vector length"),"SAD",UiText("遮挡遮罩","Occlusion mask"),UiText("块运动补偿","Compensate"),UiText("像素运动补偿","Flow"),UiText("切镜检测","Scene detection"),UiText("全局运动补偿","Global compensation")}[Array.IndexOf(values,value)]);
+                                else if(field.Key=="method")combo.Items.Add(value=="flowfps"?UiText("FlowFPS（任意帧率）","FlowFPS (arbitrary FPS)"):UiText("FlowInter（整数倍）","FlowInter (integer multiple)"));
                                 else if(field.Key=="stabilize")combo.Items.Add(value=="off"?UiText("关闭","Off"):value=="estimate"?UiText("FFT 全局运动估算","FFT global motion"):UiText("运动矢量分析","Motion vectors"));
                                 else combo.Items.Add(value);
                             }
@@ -1062,13 +1082,15 @@ namespace FilmGrainStudioPreview
                             number.Value=decimal.Parse(initial[field.Key],CultureInfo.InvariantCulture);editor=number;
                         }
                         editor.Name="MVU_"+field.Key.ToUpperInvariant();page.Controls.Add(label);page.Controls.Add(editor);controls.Add(field.Key,editor);
-                        string hint=field.Key=="interpolate"?UiText("关闭后仍可使用降噪、防抖和运动模糊，保持源 CFR。主界面插帧总开关用于启用整个 MVUtensils 模块。","Off preserves source CFR while other restoration filters remain active. The main interpolation checkbox enables the entire MVUtensils module."):field.Key=="analysis8"?UiText("仅降低分析位深，合成和降噪仍使用原始高位深样本。","Reduces analysis depth only; synthesis and denoise still use original high-depth samples."):field.Key+" · "+UiText("默认值：","Default: ")+field.Value;
+                        string hint=field.Key=="interpolate"?UiText("关闭后仍可使用降噪、防抖和运动模糊，保持源 CFR。主界面插帧总开关用于启用整个 MVUtensils 模块。","Off preserves source CFR while other restoration filters remain active. The main interpolation checkbox enables the entire MVUtensils module."):field.Key=="diagnostic"?UiText("诊断画面将替换正常输出，不插帧，仅限 SDR；文件名含 Diag。","Replaces normal video with a diagnostic view, source FPS, SDR only; filename includes Diag."):field.Key=="method"?UiText("FlowInter 支持 1~8 倍整数倍率，额外遮挡遮罩仅用于 FlowFPS。","FlowInter supports integer 1–8x ratios; extra occlusion mask is FlowFPS-only."):field.Key=="analysis8"?UiText("仅降低分析位深，合成和降噪仍使用原始高位深样本。","Reduces analysis depth only; synthesis and denoise still use original high-depth samples."):field.Key+" · "+UiText("默认值：","Default: ")+field.Value;
                         tips.SetToolTip(label,hint);tips.SetToolTip(editor,hint);y+=30;
                     }
                     page.AutoScrollMinSize=new Size(0,y+8);tabs.TabPages.Add(page);
                 }
                 dlg.Controls.Add(tabs);
                 var defaults=new ThemeButton{Text=lang.T("config.defaults"),Location=new Point(18,402),Size=new Size(112,30)};
+                var runtime=new ThemeButton{Name="MVU_RUNTIME",Text=UiText("验证 / 安装运行环境","Verify / install runtime"),Location=new Point(140,402),Size=new Size(220,30)};
+                runtime.Click+=delegate{StartMvuRuntime(dlg);};
                 var ok=new ThemeButton{Name="MVU_OK",Text=lang.T("advanced.ok"),Location=new Point(394,402),Size=new Size(88,30)};
                 var cancel=new ThemeButton{Text=lang.T("advanced.cancel"),DialogResult=DialogResult.Cancel,Location=new Point(490,402),Size=new Size(88,30)};
                 defaults.Click+=delegate{
@@ -1089,7 +1111,7 @@ namespace FilmGrainStudioPreview
                         dlg.DialogResult=DialogResult.OK;dlg.Close();
                     }catch(Exception ex){FgsMessageBox.Show(dlg,ex.Message,dlg.Text,MessageBoxButtons.OK,MessageBoxIcon.Error);}
                 };
-                dlg.Controls.AddRange(new Control[]{defaults,ok,cancel});dlg.AcceptButton=ok;dlg.CancelButton=cancel;
+                dlg.Controls.AddRange(new Control[]{defaults,runtime,ok,cancel});dlg.AcceptButton=ok;dlg.CancelButton=cancel;
                 AttachThemeWindow(dlg);dlg.ResumeLayout(true);
                 if(dlg.ShowDialog(owner)!=DialogResult.OK)return false;
             }
