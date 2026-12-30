@@ -71,6 +71,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--ffmpeg", type=Path, required=True)
     p.add_argument("--root", type=Path, required=True)
+    p.add_argument("--special", type=Path, required=True)
     a=p.parse_args()
     a.root.mkdir(parents=True, exist_ok=True)
     ffprobe=a.ffmpeg.with_name("ffprobe.exe")
@@ -93,6 +94,9 @@ def main():
             ("x265_pq10",{},2,pq,"X265"),
             ("x265_hlg12",{},2,hlg,"X265"),
             ("svt_sdr",{},2,cfr,"SVT"),
+            ("nvenc_hevc_plan",{},-1,cfr,"HEVC"),
+            ("nvenc_av1_plan",{},-1,cfr,"AV1"),
+            ("nvenc_h264_plan",{"interpolate":"false","denoise_radius":"1"},-1,cfr,"H264"),
             ("reject_vfr",{},0,vfr,"X264")):
             # Runtime junctions live in a dedicated case directory, never in the source repo.
             case=a.root/(exe+" "+label+" & ( ) ^ % ! 中文")
@@ -103,6 +107,8 @@ def main():
             cmd=["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(Path(__file__).with_name("Run_MvuProduction.ps1")),
                  "-Exe",str(REPO/exe),"-Root",str(case),"-InputFile",str(src),"-Ffmpeg",str(a.ffmpeg),"-Mode",mode,"-OptionsFile",str(opt)]
             if mult==0:cmd+=["-Reject"]
+            if mult<0:cmd+=["-PlanOnly"]
+            if mode=="SVT":cmd+=["-SpecialFfmpeg",str(a.special)]
             result=subprocess.run(cmd,capture_output=True,timeout=250)
             log=result.stdout.decode("utf-8",errors="replace")+"\n"+result.stderr.decode("utf-8",errors="replace")
             (case/"production.log").write_text(log,encoding="utf-8")
@@ -112,7 +118,10 @@ def main():
             assert result.returncode==0, log[-7000:]
             assert hashlib.sha256(src.read_bytes()).hexdigest()==sha
             output=Path(next(line[7:] for line in log.splitlines() if line.startswith("OUTPUT=")))
-            if mult:
+            if mult<0:
+                assert not output.exists() and "PLAN_ONLY_PASS="+mode in log,log[-5000:]
+                print("PASS",exe,label,"planning only; NVIDIA not executed",flush=True)
+            elif mult:
                 assert output.is_file() and "_MVUtensils" in output.name
                 if label=="diagnostic":assert "_Diag_occlusion" in output.name,output.name
                 print("PASS",exe,label,check(ffprobe,src,output,mult),flush=True)

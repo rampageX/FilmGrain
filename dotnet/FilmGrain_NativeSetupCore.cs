@@ -334,6 +334,8 @@ namespace FilmGrainStudioPreview
             var env=new Dictionary<string,string>{{"APPDATA",profile},{"PYTHONUTF8","1"},{"PYTHONIOENCODING","utf-8"}};
             try {
                 if(!Directory.Exists(venv)&&!File.Exists(venv)){
+                    if(Directory.Exists(profile)||File.Exists(profile))
+                        throw new IOException("Existing private VS profile preserved; back up the unused profile before installing a new runtime.");
                     string basePython=InstallPython();created=true;Verify(basePython,"-m","venv",venv);
                     if(Run(python,new[]{"-m","pip","install","--disable-pip-version-check","--timeout","30","--retries","2","vapoursynth==82","vapoursynth-bestsource==21.0"},env,null)!=0)
                         throw new IOException("MVUtensils shared runtime install failed");

@@ -92,8 +92,8 @@ function Run-Case([string]$name,[string]$mode,[string]$file,[string]$options,[in
     }
     if((Hash $inputFile) -ine $before){throw 'Source copy changed'}
     $text=[IO.File]::ReadAllText($log)
-    if($text -match '(?m)^NOT_RUN='){Write-Host "$name NOT_RUN";return $null}
-    if($text -notmatch '(?m)^RESULT=0\|False\|'){Write-Host "$name FAIL";return $null}
+    if($text -match '(?m)^NOT_RUN='){Write-Host "$name NOT_RUN";Add-Content -LiteralPath (Join-Path $logs 'Summary.txt') -Value "$name NOT_RUN";return $null}
+    if($text -notmatch '(?m)^RESULT=0\|False\|'){Write-Host "$name FAIL";Add-Content -LiteralPath (Join-Path $logs 'Summary.txt') -Value "$name FAIL production";return $null}
     $m=[regex]::Match($text,'(?m)^OUTPUT=(.+)\r?$')
     if(!$m.Success){throw 'Missing output path'}
     $out=$m.Groups[1].Value.Trim()
@@ -106,9 +106,20 @@ function Run-Case([string]$name,[string]$mode,[string]$file,[string]$options,[in
     $resultRaw | Set-Content -LiteralPath (Join-Path $logs ($name+'_output.json')) -Encoding utf8
     $sc=[long](($sourceRaw | Out-String | ConvertFrom-Json).streams[0].nb_read_frames)
     $dc=[long](($resultRaw | Out-String | ConvertFrom-Json).streams[0].nb_read_frames)
-    if($dc -ne $sc*$mult){Write-Host "$name FAIL frame count $sc -> $dc";return $null}
+    if($dc -ne $sc*$mult){Write-Host "$name FAIL frame count $sc -> $dc";Add-Content -LiteralPath (Join-Path $logs 'Summary.txt') -Value "$name FAIL frame count $sc -> $dc";return $null}
+    foreach($kind in @('source','output')){
+        $media=if($kind -eq 'source'){$inputFile}else{$out}
+        $raw=& $probe -v error -select_streams a:0 -show_packets -show_data_hash sha256 -of json $media
+        if($LASTEXITCODE -ne 0){throw 'Audio packet probe failed'}
+        $raw | Set-Content -LiteralPath (Join-Path $logs ($name+'_'+$kind+'_audio.json')) -Encoding utf8
+        $audio=($raw | Out-String | ConvertFrom-Json)
+        $packets=if($audio.PSObject.Properties['packets']){@($audio.packets | ForEach-Object {$_.data_hash})}else{@()}
+        if($kind -eq 'source'){$sourceAudio=@($packets)}else{$outputAudio=@($packets)}
+    }
+    if([string]::Join('|',$sourceAudio) -cne [string]::Join('|',$outputAudio)){Write-Host "$name FAIL copied audio hash";Add-Content -LiteralPath (Join-Path $logs 'Summary.txt') -Value "$name FAIL copied audio hash";return $null}
     (Hash $out)+'  '+$out | Add-Content -LiteralPath (Join-Path $logs 'OutputsSHA256.txt')
     Write-Host "$name PASS $sc -> $dc"
+    Add-Content -LiteralPath (Join-Path $logs 'Summary.txt') -Value "$name PASS $sc -> $dc; audio hashes match"
     return $out
 }
 $cases=@()

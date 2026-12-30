@@ -133,10 +133,24 @@ jobs:
           $tools = @(Get-ChildItem -LiteralPath (Join-Path $dir 'runtime') -Filter ffmpeg.exe -Recurse -File)
           if ($tools.Count -ne 1) { throw 'Expected one FFmpeg executable' }
           ('FGS_MVU_FFMPEG=' + $tools[0].FullName) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Fetch pinned SVT-AV1-Tritium Special FFmpeg
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'FGS_MVU_Tritium'
+          [void][IO.Directory]::CreateDirectory($dir)
+          $zip = Join-Path $dir 'FGS-FFmpeg-Master-Windows-x64-Static.zip'
+          gh release download fgs-2026.12.20-tritium --repo rampageX/FFmpeg --pattern 'FGS-FFmpeg-Master-Windows-x64-Static.zip' --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Tritium download failed' }
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '9e8d0d4b2f842a5d965506bfa6461baf274391584fe8d3061156ae8501af730b') { throw 'Tritium archive hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $dir 'runtime')
+          $tools = @(Get-ChildItem -LiteralPath (Join-Path $dir 'runtime') -Filter ffmpeg.exe -Recurse -File)
+          if ($tools.Count -ne 1) { throw 'Expected one Tritium executable' }
+          ('FGS_MVU_SPECIAL=' + $tools[0].FullName) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Run real CPU production routes and timestamp checks
         shell: powershell
         run: |
-          python -u tests/mvutensils/host_audit.py --ffmpeg $env:FGS_MVU_FFMPEG --root (Join-Path $env:RUNNER_TEMP 'MVU_HostEvidence')
+          python -u tests/mvutensils/host_audit.py --ffmpeg $env:FGS_MVU_FFMPEG --special $env:FGS_MVU_SPECIAL --root (Join-Path $env:RUNNER_TEMP 'MVU_HostEvidence')
           if ($LASTEXITCODE -ne 0) { throw 'MVUtensils host audit failed' }
       - uses: actions/upload-artifact@v4
         if: always()

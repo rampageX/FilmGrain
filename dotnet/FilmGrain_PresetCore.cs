@@ -164,8 +164,7 @@ namespace FilmGrainStudioPreview
             Require(p.Bitrates!=null&&p.Bitrates.Length==4&&p.Automatic!=null&&p.Automatic.Length==4,"无效码率状态");
             foreach(string b in p.Bitrates)Integer(b,11,500000000,"码率");
             foreach(string key in Styles.Split(' '))Require(p.SubtitleStyle.ContainsKey(key),"缺少字幕样式: "+key);
-            foreach(var pair in p.SubtitleStyle){string k=pair.Key,v=pair.Value;Require(Contains(Styles,k),"不允许的字幕字段: "+k);if(k==MvuBackendCore.ConfigKey){MvuBackendCore.Read(v);return;}
-            SafeText(v,k,128);
+            foreach(var pair in p.SubtitleStyle){string k=pair.Key,v=pair.Value;Require(Contains(Styles,k),"不允许的字幕字段: "+k);SafeText(v,k,128);
                 if(k=="FontSize")Integer(v,6,200,k);else if(k=="MarginV")Integer(v,0,300,k);else if(k=="Outline"||k=="Shadow")Number(v,0,10,k);
                 else if(k.EndsWith("Hex"))Require(System.Text.RegularExpressions.Regex.IsMatch(v,"^[0-9A-Fa-f]{6}$"),"无效字幕颜色");
             }
