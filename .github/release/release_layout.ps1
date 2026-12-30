@@ -10,7 +10,6 @@ $RequiredPackageFiles = @(
     '_MVUtensils/UPSTREAM.txt',
     '_MVUtensils/FFTW-COPYING.txt',
     '_MVUtensils/FFTW-COPYRIGHT.txt',
-    '.github/release/mvutensils-lock.json',
     'experiments/EchoFG/Build_Runtime.ps1',
     'experiments/EchoFG/upstream/EchoStorm-LICENSE.txt',
     'experiments/EchoFG/UPSTREAM.txt',

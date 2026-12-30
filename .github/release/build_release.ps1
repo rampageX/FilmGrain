@@ -733,7 +733,7 @@ function New-ReleaseSourceArchive {
             try { $sourceStream.CopyTo($targetStream) } finally { $targetStream.Dispose(); $sourceStream.Dispose() }
             $expected += $relative
         }
-        foreach ($relative in @($RequiredPackageFiles) + @('release.bat', '.github/release/build_release.ps1', '.github/release/release_layout.ps1', '.github/release/grain_analyzers.sha256', '.github/release/occfgv2-lock.json', '.github/release/GRAIN_ANALYZER_NOTICE.txt', '.github/workflows/release.yml')) {
+        foreach ($relative in @($RequiredPackageFiles) + @('release.bat', '.github/release/build_release.ps1', '.github/release/release_layout.ps1', '.github/release/grain_analyzers.sha256', '.github/release/occfgv2-lock.json', '.github/release/mvutensils-lock.json', '.github/release/GRAIN_ANALYZER_NOTICE.txt', '.github/workflows/release.yml')) {
             if ($expected -notcontains $relative.Replace('\', '/')) { throw ('Source ZIP required entry missing: ' + $relative) }
         }
         $info = 'Version=v' + $ReleaseVersion + $CrLf + 'Commit=' + $Commit + $CrLf + 'RuntimeExecutableSHA256=' + $RuntimeExeHash + $CrLf + 'CompactExecutableSHA256=' + $CompactExeHash + $CrLf + 'Source=committed HEAD used for the Stable build' + $CrLf
@@ -818,6 +818,8 @@ try {
 
     $occLockBytes=[IO.File]::ReadAllBytes((Join-Path $stageRoot '.github\release\occfgv2-lock.json'))
     $occLock=[Text.Encoding]::UTF8.GetString($occLockBytes) | ConvertFrom-Json
+    $mvuLockBytes=[IO.File]::ReadAllBytes((Join-Path $stageRoot '.github/release/mvutensils-lock.json'))
+    $mvuLock=[Text.Encoding]::UTF8.GetString($mvuLockBytes) | ConvertFrom-Json
     Remove-PackageExclusions -StageRoot $stageRoot
     Normalize-PackageTextFiles -StageRoot $stageRoot
     Build-DotNetPreview -StageRoot $stageRoot -ReleaseVersion $Version
@@ -860,7 +862,6 @@ try {
     }
     # Keep the exact physically accepted MVUtensils native plugin; the producer
     # scripts are built from committed FGS source, not copied from a test package.
-    $mvuLock=Get-Content -LiteralPath (Join-Path $stageRoot '.github/release/mvutensils-lock.json') -Raw | ConvertFrom-Json
     $mvuInput=$env:FGS_MVU_RUNTIME_DIR
     $mvuSourceZip=$env:FGS_MVU_SOURCE_ZIP
     if(!$mvuInput -or !$mvuSourceZip){throw 'Supply the accepted MVUtensils runtime and corresponding source archive via FGS_MVU_RUNTIME_DIR / FGS_MVU_SOURCE_ZIP.'}
@@ -909,7 +910,7 @@ try {
         $mvuThird=Join-Path $thirdStage 'MVUtensils_Source'
         $null=[IO.Directory]::CreateDirectory($mvuThird)
         Copy-Item -LiteralPath $mvuSourceZip -Destination (Join-Path $mvuThird $mvuLock.sourceArchiveName)
-        Copy-Item -LiteralPath (Join-Path $stageRoot '.github/release/mvutensils-lock.json') -Destination $mvuThird
+        [IO.File]::WriteAllBytes((Join-Path $mvuThird 'mvutensils-lock.json'),$mvuLockBytes)
         if(Test-Path -LiteralPath $thirdSourcePath){Remove-Item -LiteralPath $thirdSourcePath -Force}
         [IO.Compression.ZipFile]::CreateFromDirectory($thirdStage,$thirdSourcePath,[IO.Compression.CompressionLevel]::Optimal,$false)
         $sourceHash=(Get-FileHash -LiteralPath (Join-Path $grain $sourceName) -Algorithm SHA256).Hash.ToLowerInvariant()
