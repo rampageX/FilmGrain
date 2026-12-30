@@ -114,6 +114,8 @@ namespace FilmGrainStudioPreview
             snapshot.SvpInterpolate = chkInterpolation != null && chkInterpolation.Checked;
             snapshot.FpsMode = FrameRateChoiceCore.ExecutionMode(ordinaryFpsIndex,snapshot.SvpInterpolate);
             snapshot.InterpolationEngine = NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex));
+            snapshot.MvuOptions=config.Get(MvuBackendCore.ConfigKey);
+            if(snapshot.SvpInterpolate&&snapshot.InterpolationEngine==MvuBackendCore.Engine)try {snapshot.MvuOptions=MvuBackendCore.Serialize(MvuBackendCore.Read(snapshot.MvuOptions));}catch(Exception ex){error=ex.Message;return null;}
             snapshot.NvencDirectory=config.Get("NVENC_DIR"); snapshot.NvencAiMode=config.Get("NVENC_AI_MODE");
             snapshot.RifeModel=config.Get("RIFE_MODEL");
             snapshot.EchoSceneThreshold=config.Get("ECHO_SCENE_THRESHOLD");snapshot.EchoAnalysisScale=config.Get("ECHO_SYNTH_SCALE");
@@ -162,14 +164,14 @@ namespace FilmGrainStudioPreview
                             catch(Exception ex){error=ex.Message;return null;}
                         }
                         InterpolationFrameRate parsedRate; string rateError;
-                        if (!(snapshot.InterpolationEngine=="RIFE" ? RifeHevcCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,out parsedRate,out rateError) : EchoBackendCore.IsEngine(snapshot.InterpolationEngine) ? EchoBackendCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,out parsedRate,out rateError) : InterpolationFrameRateCore.TryParse(snapshot.InterpolationTargetFps, sourceInfo.AvgFrameRate, out parsedRate, out rateError)))
+                        if (!(snapshot.InterpolationEngine==MvuBackendCore.Engine?MvuBackendCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,snapshot.MvuOptions,out parsedRate,out rateError):snapshot.InterpolationEngine=="RIFE" ? RifeHevcCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,out parsedRate,out rateError) : EchoBackendCore.IsEngine(snapshot.InterpolationEngine) ? EchoBackendCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,out parsedRate,out rateError) : InterpolationFrameRateCore.TryParse(snapshot.InterpolationTargetFps, sourceInfo.AvgFrameRate, out parsedRate, out rateError)))
                         { error = UiText("插帧目标帧率无效：", "Invalid interpolation target frame rate: ") + rateError; return null; }
                     }
                 }
                 else
                 {
                     InterpolationFrameRate parsedRate; string rateError;
-                    if (!InterpolationFrameRateCore.TryParse(snapshot.InterpolationTargetFps, "60", out parsedRate, out rateError))
+                    if (!(snapshot.InterpolationEngine==MvuBackendCore.Engine&&!MvuBackendCore.Interpolates(snapshot.MvuOptions)) && !InterpolationFrameRateCore.TryParse(snapshot.InterpolationTargetFps, "60", out parsedRate, out rateError))
                     { error = UiText("插帧目标帧率无效：", "Invalid interpolation target frame rate: ") + rateError; return null; }
                 }
             }

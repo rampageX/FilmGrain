@@ -23,7 +23,7 @@ namespace FilmGrainStudioPreview
             state.TryGetValue("FG_SVP_INTERPOLATE", out enabled);
             state.TryGetValue("FG_INTERPOLATION_ENGINE", out engine);
             return enabled == "1" && (string.IsNullOrEmpty(engine) ||
-                string.Equals(engine, "SVP", StringComparison.OrdinalIgnoreCase));
+                string.Equals(engine, "SVP", StringComparison.OrdinalIgnoreCase)||engine==MvuBackendCore.Engine);
         }
 
         private static string Get(IDictionary<string,string> state, string key)
@@ -52,7 +52,7 @@ namespace FilmGrainStudioPreview
             string engine=Get(state,"FG_INTERPOLATION_ENGINE").ToUpperInvariant();
             if(engine=="NVENC_AI" && NvencInterpolationCore.Hdr10Eligible(info,state)) return "";
             if(engine=="NVENC_FRUC" || engine=="NVENC_AI") return "NVEncC 插帧使用 SDR 路线";
-            if((engine=="SVP" || engine=="") && !SupportsHighDepthSvpHdr(info))
+            if((engine=="SVP" || engine==""||engine==MvuBackendCore.Engine) && !SupportsHighDepthSvpHdr(info))
                 return "此 HDR 采样/传递格式未接入 "+EchoBackendCore.ProducerLabel(state)+" 高位深路线";
             return "";
         }
@@ -63,13 +63,13 @@ namespace FilmGrainStudioPreview
         {
             normalized = null; notice = ""; reason = "";
             if (info == null || state == null) return true;
-            var echoNormalized=EchoBackendCore.NormalizeState(state);
+            var echoNormalized=MvuBackendCore.NormalizeState(EchoBackendCore.NormalizeState(state));
             if(!object.ReferenceEquals(echoNormalized,state)){normalized=echoNormalized;state=echoNormalized;}
             string enabled=Get(state,"FG_SVP_INTERPOLATE"),engine=Get(state,"FG_INTERPOLATION_ENGINE");
             string policy=Get(state,"FG_HDR_POLICY");
             if(BypassesInterlacedInput(info,state))
             {
-                string bypassEngine=EchoBackendCore.Enabled(state)?EchoBackendCore.ProducerLabel(state):(engine=="SVP" || engine=="" ? "OpenSVPFlow" : engine);
+                string bypassEngine=EchoBackendCore.Enabled(state)||MvuBackendCore.Enabled(state)?EchoBackendCore.ProducerLabel(state):(engine=="SVP" || engine=="" ? "OpenSVPFlow" : engine);
                 normalized=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                 normalized["FG_SVP_INTERPOLATE"]="0";
                 normalized["FG_FPS_MODE"]="AUTO";
@@ -119,8 +119,8 @@ namespace FilmGrainStudioPreview
                 }
                 bool echo=EchoBackendCore.Enabled(state);
                 notice += (notice.Length>0?Environment.NewLine:"") + "[Native .NET] " + EchoBackendCore.ProducerLabel(state) + " " + (info.ColorTransfer == "arib-std-b67" ? "HLG experimental" : "HDR10") + ": " +
-                    (echo ? "D3D11 GPU interpolation + 10-bit output; no SDR conversion." : "8-bit motion analysis + " + (backend == "CPU10" ? "10-bit CPU render" : "16-bit GPU render") + " + 10-bit output; no SDR conversion.");
-                if(input12)notice += echo ? " 12-bit "+range.ToUpperInvariant()+" input -> D3D11 processing -> P10 output; quantization to 10-bit is intentional." : " [RL-R02k] 12-bit "+range.ToUpperInvariant()+" input -> "+(backend=="CPU10"?"P10 before CPU10 render":"P16 GPU render without intermediate P10")+" -> P10 output; quantization to 10-bit is intentional.";
+                    (MvuBackendCore.Enabled(state)?"native CPU motion processing + 10-bit transport; no SDR conversion.":echo ? "D3D11 GPU interpolation + 10-bit output; no SDR conversion." : "8-bit motion analysis + " + (backend == "CPU10" ? "10-bit CPU render" : "16-bit GPU render") + " + 10-bit output; no SDR conversion.");
+                if(input12)notice += MvuBackendCore.Enabled(state)?" 12-bit motion processing -> P10 transport; intentional depth conversion.":echo ? " 12-bit "+range.ToUpperInvariant()+" input -> D3D11 processing -> P10 output; quantization to 10-bit is intentional." : " [RL-R02k] 12-bit "+range.ToUpperInvariant()+" input -> "+(backend=="CPU10"?"P10 before CPU10 render":"P16 GPU render without intermediate P10")+" -> P10 output; quantization to 10-bit is intentional.";
                 return true;
             }
             return true;
@@ -170,7 +170,7 @@ namespace FilmGrainStudioPreview
                 if(success)prepared.ExecutionRequest.PreparationElapsed=rifeTimer.Elapsed;
                 return success;
             }
-            state=EchoBackendCore.NormalizeState(state);
+            state=MvuBackendCore.NormalizeState(EchoBackendCore.NormalizeState(state));
             if(!noReencode&&info!=null&&!info.IsInterlaced&&EchoBackendCore.Enabled(state))
             {
                 InterpolationFrameRate target;string rateError;
@@ -247,6 +247,9 @@ namespace FilmGrainStudioPreview
             if(info.Identity==null || !info.Identity.IsCurrent(input,currentProbe)) { reason="Input or FFprobe changed; reselect and probe again: "+input;return false; }
             if(!info.HasVideo){reason="input has no usable video stream: "+input;return false;}
             if(state==null){reason="missing execution state";return false;}
+            IDictionary<string,string> mvuState=state;
+            if(!noReencode&&!MvuBackendCore.TryFreeze(info,state,out mvuState,out reason))return false;
+            if(!noReencode&&MvuBackendCore.Enabled(state))state=mvuState;
             if(RifeHevcCore.Selected(state))
             {
                 bool filtered=RifeFilteredCore.Required(info,state);
@@ -341,7 +344,7 @@ namespace FilmGrainStudioPreview
                 string scene,scale;
                 if(!EchoBackendCore.TryOptions(state,out scene,out scale,out reason)||(reason=EchoBackendCore.RuntimeDependencyReason(appRoot,EchoBackendCore.IsOcc(state))).Length!=0)return false;
             }
-            if (!noReencode && !EchoBackendCore.Enabled(state) && svpEnabled == "1" && (string.IsNullOrEmpty(svpEngine) || string.Equals(svpEngine, "SVP", StringComparison.OrdinalIgnoreCase)))
+            if (!noReencode && !EchoBackendCore.Enabled(state) && !MvuBackendCore.Enabled(state) && svpEnabled == "1" && (string.IsNullOrEmpty(svpEngine) || string.Equals(svpEngine, "SVP", StringComparison.OrdinalIgnoreCase)))
             {
                 string speed, tuning, block, analyse;
                 if (!state.TryGetValue("FG_SVP_SPEED", out speed)) speed = "FGS";
@@ -350,6 +353,7 @@ namespace FilmGrainStudioPreview
                 if (!state.TryGetValue("FG_SVP_ANALYSE", out analyse)) analyse = "ENCODEGUI";
                 if (!SharedSvpCore.TryValidateOptions(speed, tuning, block, analyse, out reason)) return false;
             }
+            if(!noReencode&&MvuBackendCore.Enabled(state)) { reason=MvuBackendCore.DependencyReason(appRoot);if(reason.Length>0)return false; }
             string gradeCube = null;
             try
             {
@@ -1496,7 +1500,7 @@ namespace FilmGrainStudioPreview
                     if(!decoded||detail.IndexOf("Format "+format+" chosen by get_format",StringComparison.OrdinalIgnoreCase)<0){ok=false;break;}
                 }
                 if(ok&&bestSource){string dir=Path.Combine(root,"_OpenSVPFlow");
-                    ok=Run(Path.Combine(dir,".venv","Scripts","vspipe.exe"),"--info --arg "+Quote("input="+sample)+" --arg "+Quote("plugin_dir="+Path.Combine(dir,"Plugins"))+" --arg hwd_probe=1 --arg hwdevice="+backend+" "+Quote(Path.Combine(dir,"FilmGrain_OpenSVPFlow.vpy"))+" -",File.Exists(Path.Combine(dir,"_UserConfig","vapoursynth","vapoursynth.toml"))?Path.Combine(dir,"_UserConfig"):"",out detail);
+                    ok=Run(Path.Combine(dir,".venv","Scripts","vspipe.exe"),"--info --arg "+Quote("input="+sample)+" --arg "+Quote(MvuBackendCore.Enabled(state)?"plugin_path="+MvuBackendCore.Plugin(root):"plugin_dir="+Path.Combine(dir,"Plugins"))+" --arg hwd_probe=1 --arg hwdevice="+backend+" "+Quote(MvuBackendCore.Enabled(state)?MvuBackendCore.Script(root):Path.Combine(dir,"FilmGrain_OpenSVPFlow.vpy"))+" -",File.Exists(Path.Combine(dir,"_UserConfig","vapoursynth","vapoursynth.toml"))?Path.Combine(dir,"_UserConfig"):"",out detail);
                     ok=ok&&detail.Contains("[HWD] effective=BestSource/"+backend);
                 }
                 if(ok){selected=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);selected["FG_HWD_BACKEND"]=backend;selected["FG_HWD_SOURCE"]=input;

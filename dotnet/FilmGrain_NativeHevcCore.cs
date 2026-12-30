@@ -190,7 +190,8 @@ namespace FilmGrainStudioPreview
 
             if(fieldWorkfile || separateDeint || hdrOffSdr)deinterlaceFilter="";
             else if(inlineVulkanPlate)deinterlaceFilter=SharedHdrPreprocessCore.InlineVulkanPlateSoftwareFilter(info,fps);
-            if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
+            if(svp && MvuBackendCore.Enabled(state))deinterlaceFilter=MvuBackendCore.InputSignal(info,state,hdrToSdr)+deinterlaceFilter;
+            else if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
 
             string deinterlaceSuffix = bwdifVulkan ? "_DI_BWV" : bwdifCuda ? "_DI_BWC" : deinterlace ? "_DI_W3F" : "";
 
@@ -341,7 +342,7 @@ namespace FilmGrainStudioPreview
                             if (plateMode && !File.Exists(Get(state,"FG_HEVC_GRAIN_PATH"))) { reason="selected Grain Plate is missing";return false; }
                 if (fruc && !SharedFrucCore.TryPreflight(ffmpeg,Get(state,"FG_FRUC_PERF").ToLowerInvariant(),Get(state,"FG_FRUC_GRID").ToLowerInvariant(),out reason))return false;
                 if(fruc && hdrPreserve && !SharedFrucCore.TryPreflight10(ffmpeg,Get(state,"FG_FRUC_PERF").ToLowerInvariant(),Get(state,"FG_FRUC_GRID").ToLowerInvariant(),out reason))return false;
-                if (svp && !EchoBackendCore.Enabled(state) && !NvencInterpolationCore.Enabled(state) && (!File.Exists(vspipe)||!File.Exists(vpy)||!File.Exists(Path.Combine(svpPlugins,"svpflow1_vs.dll"))||!File.Exists(Path.Combine(svpPlugins,"svpflow2_vs.dll")))) { reason="OpenSVPFlow dependencies are missing";return false; }
+                if (svp && !MvuBackendCore.Enabled(state) && !EchoBackendCore.Enabled(state) && !NvencInterpolationCore.Enabled(state) && (!File.Exists(vspipe)||!File.Exists(vpy)||!File.Exists(Path.Combine(svpPlugins,"svpflow1_vs.dll"))||!File.Exists(Path.Combine(svpPlugins,"svpflow2_vs.dll")))) { reason="OpenSVPFlow dependencies are missing";return false; }
                 if (mpegTsSvp && !preserveSvpTransportTimeline && !TryGetMpegTsVideoOffset(ffprobe,input,out mpegTsVideoOffset,out reason))return false;
                 if(fgsimMode) {
                     if(!TryPrepareFgsimHook(appRoot,ffmpeg,fgsimHook,Get(state,"FG_FGSIM_PRESET").ToUpperInvariant(),out reason))return false;
@@ -1144,7 +1145,7 @@ namespace FilmGrainStudioPreview
                         if (svp) SharedSvpCore.AttachProducer(mainStage, vspipe, vpy, svpPlugins, encodeInput, state, fps);
                         if(streamEchoSdr)EchoBackendCore.AttachTimedSdrTransport(mainStage,ffprobe,input,info,hevcArgs,tonemap,toneSettings);
                         else if (svp && hdrToSdr) SharedHdrPreprocessCore.AttachPipeTimeline(mainStage,ffprobe,encodeInput,info,hevcArgs,input);
-                        else if (preserveSvpTransportTimeline || NvencInterpolationCore.Enabled(state) || (svp && (expandTemporal || EchoBackendCore.RequiresExactTransportTimeline(state)))) SharedPipeTimelineCore.AttachTransportSource(mainStage,ffprobe,encodeInput,info,hevcArgs);
+                        else if (preserveSvpTransportTimeline || NvencInterpolationCore.Enabled(state) || (svp && (expandTemporal || MvuBackendCore.Enabled(state) || EchoBackendCore.RequiresExactTransportTimeline(state)))) SharedPipeTimelineCore.AttachTransportSource(mainStage,ffprobe,encodeInput,info,hevcArgs);
 
                         if((fieldWorkfile && !mergedFields) || separateDeint || hdrOffSdr)SharedHdrPreprocessCore.AttachFieldTimeline(mainStage,ffprobe,encodeInput,info,hdrToSdr,!hdrOffSdr);
                         if(inlineVulkanPlate) {

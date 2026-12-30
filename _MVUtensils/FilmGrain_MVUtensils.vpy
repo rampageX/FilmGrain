@@ -29,7 +29,9 @@ if not source.is_file():
     raise vs.Error(f"MVUtensils: input file not found: {source}")
 # The host must positively establish CFR and progressive input; BestSource's
 # nominal rate alone is not sufficient to prove source timestamp semantics.
-if not flag("source_cfr") or not flag("source_progressive"):
+probe = flag("hwd_probe")
+verify = flag("verify_clock")
+if not probe and (not (verify or flag("source_cfr")) or not flag("source_progressive")):
     raise vs.Error("MVUtensils: CFR progressive input must be verified by host")
 if flag("hdr_sdr_pipe"):
     raise vs.Error("MVUtensils: use a random-access HDR-to-SDR intermediate")
@@ -44,9 +46,10 @@ if not hasattr(core, "mvu"):
 hw = arg("hwdevice", "")
 if hw not in ("", "cuda", "d3d11va"):
     raise vs.Error("MVUtensils: unsupported hardware decoder")
-probe = flag("hwd_probe")
-clip = core.bs.VideoSource(source=str(source.resolve()), cachemode=0 if probe else 1,
-                           **({"hwdevice": hw, "hwfallback": False} if hw else {}))
+decoded = core.bs.VideoSource(source=str(source.resolve()), cachemode=0 if probe else 1,
+                              exporttimestamps=verify and not probe,
+                              **({"hwdevice": hw, "hwfallback": False} if hw else {}))
+clip = decoded["clip"] if verify and not probe else decoded
 if hw:
     clip.get_frame(0)
     print(f"[HWD] effective=BestSource/{hw}", file=sys.stderr, flush=True)
@@ -57,13 +60,50 @@ else:
     if opts.diagnostic != "off":
         raise vs.Error("MVUtensils: diagnostic graphs are not encoding outputs")
     expected = Fraction(int(arg("source_num")), int(arg("source_den")))
-    if Fraction(clip.fps_num, clip.fps_den) != expected:
+    if verify:
+        pts = decoded["timestamps"]
+        tb_num = decoded["timebasenum"]
+        tb_den = decoded["timebaseden"]
+        # VapourSynth returns a scalar for a one-element property.
+        if isinstance(pts, int):
+            pts = [pts]
+        if len(pts) != clip.num_frames or not pts or tb_num <= 0 or tb_den <= 0:
+            raise vs.Error("MVUtensils: missing exact BestSource source clock")
+        scale = tb_num * expected.numerator
+        step = tb_den * expected.denominator
+        origin = pts[0]
+        last = None
+        for n, value in enumerate(pts):
+            if value == -(1 << 63) or (last is not None and value <= last) or abs((value-origin)*scale-n*step) > scale:
+                raise vs.Error(f"MVUtensils: VFR or invalid source PTS at frame {n}; no silent CFR conversion")
+            last = value
+        print(f"[MVUtensils source clock] frames={len(pts)} rate={expected} first_pts={origin} timebase={tb_num}/{tb_den}", file=sys.stderr, flush=True)
+        if Fraction(clip.fps_num, clip.fps_den) != expected:
+            clip = core.std.AssumeFPS(clip, fpsnum=expected.numerator, fpsden=expected.denominator)
+    elif Fraction(clip.fps_num, clip.fps_den) != expected:
         raise vs.Error("MVUtensils: decoded rate differs from verified source rate")
     target = Fraction(int(arg("target_num")), int(arg("target_den"))) if opts.interpolate else expected
     fmt = clip.format
-    if fmt is None or fmt.color_family != vs.YUV or fmt.sample_type != vs.INTEGER or (fmt.subsampling_w, fmt.subsampling_h) != (1, 1):
-        raise vs.Error("MVUtensils: current Y4M research transport requires planar integer 4:2:0")
+    if fmt is None or fmt.color_family not in (vs.YUV, vs.GRAY) or fmt.sample_type != vs.INTEGER:
+        raise vs.Error("MVUtensils: FGS file transport requires planar integer YUV or GRAY")
+    def check_fields(n, f):
+        if f.props.get("_FieldBased", 0) in (1, 2):
+            raise vs.Error(f"MVUtensils: interlaced frame {n} cannot enter progressive motion analysis")
+        return f
+    clip = core.std.ModifyFrame(clip, clips=clip, selector=check_fields)
     out = build_graph(clip, opts, target)
+    # FGS encoders accept P8/P10 Y4M, never implicitly reinterpret higher-depth
+    # samples. Preserve native depth unless the host requests the explicit transport.
+    depth = arg("transport_depth", "")
+    if depth:
+        if depth not in ("8", "10"):
+            raise vs.Error("MVUtensils: unsupported FGS transport depth")
+        output_format = vs.YUV420P10 if depth == "10" else vs.YUV420P8
+        if out.format.id != output_format:
+            if out.format.color_family == vs.GRAY:
+                raise vs.Error("MVUtensils: GRAY-to-YUV transport is not yet qualified")
+            resize = core.resize.Point if (out.format.subsampling_w, out.format.subsampling_h) == (1, 1) else core.resize.Bicubic
+            out = resize(out, format=output_format, dither_type="none")
     # No implicit conversion: transport and source signaling are qualified
     # separately for the FGS muxer, including full-range PQ/HLG and P12.
     print(f"[MVUtensils] {fmt.name} {expected} -> {target}; {clip.num_frames} -> {out.num_frames}; "

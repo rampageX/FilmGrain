@@ -1347,7 +1347,7 @@ namespace FilmGrainStudioPreview
             interp.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
             interp.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkInterpolation = Check(lang.T("encode.enable"), false); chkInterpolation.Dock = DockStyle.Fill;
-            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "OccFGv2 · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "RIFE AI · HDR", "NVEncC FRUC" }, 0);
+            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "OccFGv2 · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "RIFE AI · HDR", "NVEncC FRUC", "MVUtensils · HDR" }, 0);
             cmbInterpolationMode.Dock = DockStyle.Fill;
             cmbInterpolationMode.DrawMode = DrawMode.OwnerDrawFixed;
             cmbInterpolationMode.DrawItem += delegate(object sender, DrawItemEventArgs e)
@@ -1380,7 +1380,7 @@ namespace FilmGrainStudioPreview
                             if(FgsMessageBox.Show(this,UiText("RIFE AI 运行环境未安装或不完整。","RIFE AI runtime is missing or incomplete.")+"\n\n"+unavailable,
                                 Text,MessageBoxButtons.OKCancel,MessageBoxIcon.Information,MessageBoxDefaultButton.Button1,UiText("现在安装","Install now"))==DialogResult.OK)
                                 ShowAdvancedSettingsDialog(3,"RIFE");
-                        }else if(EchoBackendCore.IsStoredIndex(stored)||stored==6){
+                        }else if(EchoBackendCore.IsStoredIndex(stored)||stored==6||stored==8){
                             // Keep the explicit selection; never silently replace the requested engine.
                             FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);
                         }else{BeginNvencInspection();FgsMessageBox.Show(this,unavailable,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);cmbInterpolationMode.SelectedIndex=0;return;}
@@ -3691,7 +3691,7 @@ namespace FilmGrainStudioPreview
                 InterpolationFrameRate parsed; string error;
                 string requested=cmbInterpolationFps == null ? config.Get("INTERPOLATION_TARGET_FPS") : cmbInterpolationFps.Text;
                 int engineIndex=NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex);
-                if (!(engineIndex==6?RifeHevcCore.TryTargetRate(info,requested,out parsed,out error):EchoBackendCore.IsStoredIndex(engineIndex)?EchoBackendCore.TryTargetRate(info,requested,out parsed,out error):InterpolationFrameRateCore.TryParse(requested,info==null?"":info.AvgFrameRate,out parsed,out error))) return 0.0;
+                if (!(engineIndex==8?MvuBackendCore.TryTargetRate(info,requested,config.Get(MvuBackendCore.ConfigKey),out parsed,out error):engineIndex==6?RifeHevcCore.TryTargetRate(info,requested,out parsed,out error):EchoBackendCore.IsStoredIndex(engineIndex)?EchoBackendCore.TryTargetRate(info,requested,out parsed,out error):InterpolationFrameRateCore.TryParse(requested,info==null?"":info.AvgFrameRate,out parsed,out error))) return 0.0;
                 return parsed.Fps;
             }
             return BitrateRecommendationCore.GetRecommendedOutputFps(info,
@@ -5173,6 +5173,7 @@ namespace FilmGrainStudioPreview
                 {"FG_SVP_HDR_BACKEND",config.Get("SVP_HDR_BACKEND")},
                 {"FG_SVP_INTERPOLATE",chkInterpolation!=null&&chkInterpolation.Checked?"1":"0"},
                 {"FG_INTERPOLATION_ENGINE",NvencInterpolationCore.Engine(interpolation)},
+                {MvuBackendCore.StateKey,config.Get(MvuBackendCore.ConfigKey)},
                 {"FG_DEINTERLACE",cmbDeint==null||cmbDeint.SelectedIndex==0?"AUTO":"OFF"},
                 {"FG_GRAIN_ENGINE",fgsim?"FGSIM":""},
                 {"FG_LUT_PATH",IsLutEffectEnabled()?selectedLutPath:""}
@@ -5410,7 +5411,7 @@ namespace FilmGrainStudioPreview
                 return;
             }
             bool interpolating = chkInterpolation != null && chkInterpolation.Checked;
-            if (cmbInterpolationFps != null) cmbInterpolationFps.Enabled = interpolating;
+            if (cmbInterpolationFps != null) cmbInterpolationFps.Enabled = interpolating && !MvuRestoreOnly();
 
             if (interpolating)
             {
@@ -5428,7 +5429,9 @@ namespace FilmGrainStudioPreview
                         cmbFps.Items[0] = bypassEngine + UiText(" 已绕过 · ", " bypassed · ") + GetRecommendedOutputFps(info).ToString("0.###",CultureInfo.InvariantCulture) + " fps";
                         if (cmbInterpolationFps != null) cmbInterpolationFps.Enabled = false;
                     }
-                    else if (NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==6
+                    else if (NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==8
+                        ? MvuBackendCore.TryTargetRate(info,requestedRate,config.Get(MvuBackendCore.ConfigKey),out targetRate,out rateError)
+                        : NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)==6
                         ? RifeHevcCore.TryTargetRate(info,requestedRate,out targetRate,out rateError)
                         : EchoBackendCore.IsStoredIndex(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex))
                         ? EchoBackendCore.TryTargetRate(info,requestedRate,out targetRate,out rateError)
@@ -7278,7 +7281,12 @@ namespace FilmGrainStudioPreview {
             return reason!=null&&(reason.StartsWith("RIFE dependency missing:",StringComparison.Ordinal)||
                 reason.StartsWith("RIFE external TensorRT 10.14.1.48 missing:",StringComparison.Ordinal));
         }
+        private bool MvuRestoreOnly() {
+            if(cmbInterpolationMode==null||NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex)!=8)return false;
+            try{return !MvuBackendCore.Interpolates(config.Get(MvuBackendCore.ConfigKey));}catch{return false;}
+        }
         private string NvencOptionReason(int index) {
+            if(index==8)return MvuBackendCore.DependencyReason(appRoot);
             if(EchoBackendCore.IsStoredIndex(index))return EchoBackendCore.RuntimeDependencyReason(appRoot,index==7);
             if(index==6)return RifeHevcCore.DependencyReason(appRoot,hardwareCaps,config.Get("RIFE_MODEL"));
             return NvencInterpolationCore.Availability(appRoot,config.Get("NVENC_DIR"),NvencInterpolationCore.Engine(index),hardwareCaps==null?"":hardwareCaps.GpuName);

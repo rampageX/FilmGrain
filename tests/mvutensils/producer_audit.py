@@ -12,6 +12,9 @@ def run(path, interpolate=True, **overrides):
     args = dict(input=str(path), source_cfr="1", source_progressive="1",
                 source_num="24000", source_den="1001", target_num="48000",
                 target_den="1001", mvu_interpolate=str(int(interpolate)))
+    plugin = SCRIPT.parent / "Plugins" / "mvutensils.dll"
+    if plugin.is_file():
+        args["plugin_path"] = str(plugin)
     args.update(overrides)
     cmd = ["vspipe", "-c", "y4m"]
     for name, value in args.items():
@@ -52,13 +55,13 @@ def main():
                 src.append(frame)
                 f.write(b"FRAME\n" + frame)
         for interpolate in (False, True):
-            result = run(path, interpolate)
+            result = run(path, interpolate, verify_clock="1")
             assert result.returncode == 0, result.stderr.decode(errors="replace")
             output = read_y4m(result.stdout, 24 if interpolate else 12,
                               b"F48000:1001" if interpolate else b"F24000:1001")
             assert output[::2] == src if interpolate else output == src
             print("PASS vspipe", "2x" if interpolate else "source FPS", len(output))
-        result = run(path, False, mvu_denoise_radius="1", mvu_stabilize="vectors", mvu_blur="30")
+        result = run(path, False, verify_clock="1", mvu_denoise_radius="1", mvu_stabilize="vectors", mvu_blur="30")
         assert result.returncode == 0, result.stderr.decode(errors="replace")
         read_y4m(result.stdout, 12, b"F24000:1001")
         for bad in (dict(source_cfr="0"), dict(source_progressive="0"),

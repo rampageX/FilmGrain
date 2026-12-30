@@ -1007,7 +1007,7 @@ namespace FilmGrainStudioPreview
         internal static SharedFrucCore.FrucTimeline ProbePipeTimeline(BridgeExecutionStage stage,string probe,string source)
         {
             var original=SharedFrucCore.ProbeTimeline(probe,source);
-            if(stage.PipeClockEvidence==null)return original;
+            if(stage.PipeClockEvidence==null&&!MvuBackendCore.IsProducer(stage))return original;
             string output,reason;
             if(!SharedFrucCore.Run(probe,"-v error -select_streams v:0 -read_intervals \"%+#64\" -show_frames -show_streams -show_entries frame=pts:stream=time_base -of compact=p=1:nk=0 "+SharedFrucCore.Quote(source),30000,out output,out reason))
                 throw new InvalidDataException("EchoFG first displayed PTS probe failed: "+reason);
@@ -1317,9 +1317,9 @@ namespace FilmGrainStudioPreview
         internal static bool IsEchoProducer(string path)
         {string name=Path.GetFileName(path??"");return name.Equals("EchoProducer.exe",StringComparison.OrdinalIgnoreCase)||name.Equals("EchoDropIn.exe",StringComparison.OrdinalIgnoreCase);}
         internal static string ProducerLabel(IDictionary<string,string> state)
-        {return Enabled(state)?(IsOcc(state)?"OccFGv2":"EchoFG"): "OpenSVPFlow";}
+        {return MvuBackendCore.Enabled(state)?"MVUtensils":Enabled(state)?(IsOcc(state)?"OccFGv2":"EchoFG"): "OpenSVPFlow";}
         internal static string FilePrefix(IDictionary<string,string> state)
-        {return Enabled(state)?"_"+ProducerLabel(state):"_SVP";}
+        {return Enabled(state)||MvuBackendCore.Enabled(state)?"_"+ProducerLabel(state):"_SVP";}
         static string Option(IList<string> args,string key,bool optional=false)
         {
             string found=null;
@@ -1586,13 +1586,177 @@ namespace FilmGrainStudioPreview
     }
 
     // Shared .NET process preparation; VapourSynth remains the interpolation engine.
+
+    // MVUtensils is a separate CPU motion engine. Only the existing Y4M
+    // consumer transport is reused; its settings and plugin never use SVP.
+    internal static class MvuBackendCore
+    {
+        internal const string Engine="MVUTENSILS", StateKey="FG_MVU_OPTIONS", ConfigKey="MVU_OPTIONS";
+        internal const string Default="{}";
+        internal sealed class Field
+        {
+            internal string Key, Group, Zh, En, Value, Choices;
+            internal decimal Min, Max, Step;
+            internal Field(string key,string group,string zh,string en,string value,string choices)
+            {Key=key;Group=group;Zh=zh;En=en;Value=value;Choices=choices;}
+            internal Field(string key,string group,string zh,string en,string value,decimal min,decimal max,decimal step)
+            {Key=key;Group=group;Zh=zh;En=en;Value=value;Min=min;Max=max;Step=step;}
+        }
+        internal static readonly Field[] Fields={
+            new Field("interpolate","fps","启用插帧","Interpolate","true","true false"),
+            new Field("extra_mask","fps","额外遮挡保护","Extra occlusion mask","true","true false"),
+            new Field("scene_blend","fps","切镜混合","Blend on scene cut","false","true false"),
+            new Field("scene_sad","fps","场景 SAD 阈值","Scene SAD threshold","400",0,1000000,1),
+            new Field("scene_percent","fps","场景变化比例 (%)","Scene change (%)","51",0,100,.1m),
+            new Field("mask_scale","fps","遮挡遮罩尺度","Mask scale","100",.01m,1000000,.1m),
+            new Field("block","motion","块大小","Block size","8","4 8 16 32 64"),
+            new Field("overlap","motion","块重叠","Overlap","4",0,32,2),
+            new Field("pel","motion","亚像素精度","Subpixel precision","2","1 2 4"),
+            new Field("search","motion","搜索算法","Search method","2","0 1 2 3 4 5"),
+            new Field("searchparam","motion","搜索范围","Search parameter","2",1,64,1),
+            new Field("mvlambda","motion","运动矢量平滑","Motion regularization","1000",0,1000000,1),
+            new Field("chroma","motion","分析色度","Analyze chroma","true","true false"),
+            new Field("satd","motion","SATD 匹配代价","SATD cost","false","true false"),
+            new Field("analysis8","motion","高位深素材使用 8-bit 分析","8-bit analysis for high-depth input","false","true false"),
+            new Field("refine","motion","矢量精炼","Refine vectors","false","true false"),
+            new Field("refine_sad","motion","精炼 SAD 阈值","Refinement SAD","200",0,1000000,1),
+            new Field("denoise_radius","denoise","参考帧半径 (0=关闭)","Temporal radius (0=off)","0",0,25,1),
+            new Field("denoise_luma","denoise","近帧亮度强度","Near luma strength","400",0,1000000,1),
+            new Field("denoise_chroma","denoise","近帧色度强度","Near chroma strength","400",0,1000000,1),
+            new Field("denoise_far_luma","denoise","远帧亮度强度","Far luma strength","400",0,1000000,1),
+            new Field("denoise_far_chroma","denoise","远帧色度强度","Far chroma strength","400",0,1000000,1),
+            new Field("denoise_limit","denoise","变化上限 (0=不限)","Change limit (0=unlimited)","0",0,255,.1m),
+            new Field("stabilize","stab","防抖模式","Stabilization","off","off estimate vectors"),
+            new Field("stab_cutoff","stab","截止频率","Cutoff","1",.01m,100,.1m),
+            new Field("stab_damping","stab","阻尼","Damping","0.9",.01m,10,.1m),
+            new Field("stab_zoom","stab","自动缩放补边","Automatic border zoom","true","true false"),
+            new Field("stab_zoommax","stab","最大缩放","Maximum zoom","1.05",1,2,.01m),
+            new Field("stab_rotation","stab","最大旋转角度","Maximum rotation","1",0,180,.1m),
+            new Field("stab_dx","stab","水平位移上限","Horizontal displacement limit","60",0,10000,.1m),
+            new Field("stab_dy","stab","垂直位移上限","Vertical displacement limit","30",0,10000,.1m),
+            new Field("blur","blur","运动模糊 (0=关闭)","Motion blur (0=off)","0",0,200,.1m),
+            new Field("blur_precision","blur","模糊精度","Blur precision","1",1,64,1)
+        };
+        static string Get(IDictionary<string,string> state,string key)
+        {return NvencInterpolationCore.Get(state,key);}
+        internal static bool Enabled(IDictionary<string,string> state)
+        {return Get(state,"FG_SVP_INTERPOLATE")=="1"&&(Get(state,"FG_INTERPOLATION_ENGINE")==Engine||Get(state,EchoBackendCore.StateKey)==Engine);}
+        internal static IDictionary<string,string> NormalizeState(IDictionary<string,string> state)
+        {
+            if(!Enabled(state)||Get(state,"FG_INTERPOLATION_ENGINE")!=Engine)return state;
+            var copy=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+            copy["FG_INTERPOLATION_ENGINE"]="SVP";copy[EchoBackendCore.StateKey]=Engine;copy["FG_SVP_HDR_BACKEND"]="GPU16";
+            return copy;
+        }
+        internal static Dictionary<string,string> Read(string json)
+        {
+            if(string.IsNullOrEmpty(json))json=Default;
+            if(json.Length>8192||json.IndexOfAny(new[]{'\r','\n','\0'})>=0)throw new InvalidDataException("MVUtensils options invalid");
+            var parsed=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string,string>>(json);
+            if(parsed==null)throw new InvalidDataException("MVUtensils options must be an object");
+            var result=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(var field in Fields) {
+                string value; if(!parsed.TryGetValue(field.Key,out value))value=field.Value;
+                if(field.Choices!=null) {
+                    if(Array.IndexOf(field.Choices.Split(' '),value)<0)throw new InvalidDataException("MVUtensils invalid option: "+field.Key);
+                } else {
+                    decimal number;
+                    if(!decimal.TryParse(value,NumberStyles.AllowDecimalPoint|NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out number)||number<field.Min||number>field.Max||(field.Step>=1&&decimal.Truncate(number)!=number))
+                        throw new InvalidDataException("MVUtensils invalid number: "+field.Key);
+                    value=number.ToString("0.########",CultureInfo.InvariantCulture);
+                }
+                result.Add(field.Key,value);
+            }
+            foreach(var pair in parsed)if(!result.ContainsKey(pair.Key))throw new InvalidDataException("MVUtensils unknown option: "+pair.Key);
+            int block=int.Parse(result["block"],CultureInfo.InvariantCulture),overlap=int.Parse(result["overlap"],CultureInfo.InvariantCulture);
+            if(overlap>block/2||overlap%2!=0)throw new InvalidDataException("MVUtensils overlap must be even and <= block/2");
+            return result;
+        }
+        internal static string Serialize(IDictionary<string,string> values)
+        {return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(values);}
+        internal static bool Interpolates(string options){return Read(options)["interpolate"]=="true";}
+        internal static bool TryTargetRate(MediaProbeInfo info,string requested,string options,out InterpolationFrameRate target,out string error)
+        {
+            target=null;error="";
+            try {
+                bool interp=Interpolates(options);InterpolationFrameRate source;
+                if(!InterpolationFrameRateCore.TryNominalSourceRate(info,1000,out source,out error))return false;
+                if(!interp){target=source;return true;}
+                return InterpolationFrameRateCore.TryParse(requested,source.Rational,out target,out error);
+            }catch(Exception ex){error=ex.Message;return false;}
+        }
+        internal static string Plugin(string root){return Path.Combine(root,"_MVUtensils","Plugins","mvutensils.dll");}
+        internal static string Script(string root){return Path.Combine(root,"_MVUtensils","FilmGrain_MVUtensils.vpy");}
+        internal static string DependencyReason(string root)
+        {
+            foreach(string path in new[]{Path.Combine(root,"_OpenSVPFlow",".venv","Scripts","vspipe.exe"),Script(root),Path.Combine(root,"_MVUtensils","FGS_MVUtensils.py"),Plugin(root)})
+                if(!File.Exists(path))return "MVUtensils dependency missing: "+path;
+            return "";
+        }
+        internal static bool TryFreeze(MediaProbeInfo info,IDictionary<string,string> state,out IDictionary<string,string> result,out string error)
+        {
+            result=state;error="";
+            if(!Enabled(state)||info==null||info.IsInterlaced)return true;
+            try {
+                var values=Read(Get(state,StateKey));
+                InterpolationFrameRate source,target;
+                if(!InterpolationFrameRateCore.TryNominalSourceRate(info,1000,out source,out error)||
+                   !TryTargetRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),Serialize(values),out target,out error))return false;
+                var copy=new Dictionary<string,string>(NormalizeState(state),StringComparer.OrdinalIgnoreCase);
+                copy[StateKey]=Serialize(values);copy["FG_INTERPOLATION_TARGET_FPS"]=target.Rational;
+                copy["FG_MVU_SOURCE_RATE"]=source.Rational;
+                var depth=System.Text.RegularExpressions.Regex.Match(info.PixelFormat??"","p(9|10|12|14|16)(le|be)?$");
+                copy["FG_MVU_DEPTH"]=info.IsHdr||depth.Success||info.PixelFormat=="p010le"||info.PixelFormat=="p016le"?"10":"8";
+                copy["FG_MVU_RANGE"]=G04cLutCore.RangeCode(info);
+                copy["FG_MVU_PRIMARIES"]=info.ColorPrimaries;
+                copy["FG_MVU_TRANSFER"]=info.ColorTransfer;
+                copy["FG_MVU_MATRIX"]=info.ColorSpace;
+                result=copy;return true;
+            }catch(Exception ex){error=ex.Message;return false;}
+        }
+        // Called before the consumer starts. The source script validates decoded
+        // PTS and checks the original rate using BestSource's exact integer clock.
+        internal static void AttachProducer(BridgeExecutionStage stage,string vspipe,string input,IDictionary<string,string> state,string fps)
+        {
+            string root=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(vspipe),"..","..",".."));
+            string rate=Get(state,"FG_MVU_SOURCE_RATE");
+            if(rate.Length==0)throw new InvalidOperationException("MVUtensils source clock not frozen");
+            var src=rate.Split('/');var dst=fps.Split('/');
+            var args=new List<string>{"--progress","-c","y4m","--arg","input="+input,"--arg","plugin_path="+Plugin(root),
+                "--arg","source_num="+src[0],"--arg","source_den="+src[1],"--arg","source_progressive=1",
+                "--arg","target_num="+dst[0],"--arg","target_den="+(dst.Length==2?dst[1]:"1"),
+                "--arg","transport_depth="+Get(state,"FG_MVU_DEPTH"),"--arg","verify_clock=1"};
+            string hw=HardwareDecodeCore.ProducerBackend(input,state);
+            if(hw.Length>0)args.AddRange(new[]{"--arg","hwdevice="+hw});
+            foreach(var pair in Read(Get(state,StateKey)))args.AddRange(new[]{"--arg","mvu_"+pair.Key+"="+pair.Value});
+            args.Add(Script(root));args.Add("-");
+            stage.PipeProducerPath=vspipe;stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
+        }
+        internal static string InputSignal(MediaProbeInfo info,IDictionary<string,string> state,bool hdrToSdr)
+        {
+            if(!Enabled(state))return "";
+            if(hdrToSdr)return "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
+            if(info.IsHdr)return SharedSvpCore.Hdr12InputSignal(state);
+            return "setparams=range="+(G04cLutCore.RangeCode(info)=="pc"?"full":"limited")+
+                ":color_primaries="+SignalToken(info.ColorPrimaries)+":color_trc="+SignalToken(info.ColorTransfer)+":colorspace="+SignalToken(info.ColorSpace)+",";
+        }
+        static string SignalToken(string value)
+        {
+            if(string.IsNullOrEmpty(value)||value=="unknown"||value=="reserved"||value=="unspecified")return "bt709";
+            if(!System.Text.RegularExpressions.Regex.IsMatch(value,"^[a-zA-Z0-9_]+$"))throw new InvalidDataException("MVUtensils invalid color signal");
+            return value;
+        }
+        internal static bool IsProducer(BridgeExecutionStage stage)
+        {return stage!=null&&!string.IsNullOrEmpty(stage.PipeProducerArguments)&&stage.PipeProducerArguments.IndexOf("FilmGrain_MVUtensils.vpy",StringComparison.OrdinalIgnoreCase)>=0;}
+    }
+
     internal static class SharedSvpCore
     {
         // Only the 10-bit HDR producer has a selectable CPU10/GPU16 renderer.
         // Distinguish both output files without changing legacy SDR names.
         internal static string BackendFileSuffix(IDictionary<string,string> state)
         {
-            if (EchoBackendCore.Enabled(state)||Get(state, "FG_SVP_HDR10") != "1") return "";
+            if (MvuBackendCore.Enabled(state)||EchoBackendCore.Enabled(state)||Get(state, "FG_SVP_HDR10") != "1") return "";
             return string.Equals(Get(state, "FG_SVP_HDR_BACKEND"), "CPU10", StringComparison.OrdinalIgnoreCase) ? "C" : "G";
         }
 
@@ -1671,6 +1835,11 @@ namespace FilmGrainStudioPreview
         // any downstream format/resize/grade operation. Original P10 graph unchanged.
         internal static string Hdr12InputSignal(IDictionary<string,string> state)
         {
+            if(MvuBackendCore.Enabled(state)&&Get(state,"FG_SVP_HDR10")=="1") {
+                string r=Get(state,"FG_MVU_RANGE"),t=Get(state,"FG_MVU_TRANSFER");
+                if(t!="smpte2084"&&t!="arib-std-b67")throw new InvalidOperationException("MVUtensils HDR transfer missing");
+                return "setparams=range="+(r=="pc"?"full":"limited")+":color_primaries=bt2020:color_trc="+t+":colorspace=bt2020nc,";
+            }
             if(Get(state,"FG_SVP_HDR10")!="1" || Get(state,"FG_SVP_HDR_SOURCE_DEPTH")!="12")return "";
             string range=Get(state,"FG_SVP_HDR12_RANGE"),trc=Get(state,"FG_SVP_HDR12_TRANSFER");
             if((range!="pc" && range!="tv") || (trc!="smpte2084" && trc!="arib-std-b67"))
@@ -1680,6 +1849,7 @@ namespace FilmGrainStudioPreview
 
         internal static void AttachProducer(BridgeExecutionStage stage, string vspipe, string vpy, string plugins, string input, IDictionary<string,string> state, string outputFps)
         {
+            if(MvuBackendCore.Enabled(state)){MvuBackendCore.AttachProducer(stage,vspipe,input,state,outputFps);return;}
             if(NvencInterpolationCore.Enabled(state)){NvencInterpolationCore.AttachProducer(stage,input,state,outputFps);return;}
             if(EchoBackendCore.Enabled(state))
             {
@@ -1756,12 +1926,12 @@ namespace FilmGrainStudioPreview
         {
             var originalArgs = new List<string>{"-hide_banner", "-stats", "-progress", "pipe:2", "-stats_period", "0.5", "-y",
                 "-f", "yuv4mpegpipe", "-i", "pipe:0", "-map", "0:v:0", "-an", "-sn", "-dn",
-                "-c:v", "ffv1", "-level", "3", "-pix_fmt", (Get(state,"FG_SVP_HDR10")=="1" || Get(state,"FG_NVENC_VFG_HDR10")=="1")?"yuv420p10le":"yuv420p", "-enc_time_base:v",fps.Contains("/")?fps.Split('/')[1]+"/"+fps.Split('/')[0]:"1/"+fps,"-fps_mode", "passthrough", output};
+                "-c:v", "ffv1", "-level", "3", "-pix_fmt", (Get(state,"FG_SVP_HDR10")=="1" || Get(state,"FG_NVENC_VFG_HDR10")=="1" || (MvuBackendCore.Enabled(state)&&Get(state,"FG_MVU_DEPTH")=="10"))?"yuv420p10le":"yuv420p", "-enc_time_base:v",fps.Contains("/")?fps.Split('/')[1]+"/"+fps.Split('/')[0]:"1/"+fps,"-fps_mode", "passthrough", output};
             // Preserve the actual new OpenSVPFlow P12 -> P10 signal even if a caller
             // needs the existing FFV1 intermediate rather than direct Y4M.
             string hdr12Signal=Hdr12InputSignal(state);
             if(hdr12Signal.Length>0)originalArgs.InsertRange(originalArgs.IndexOf("-c:v"),new[]{"-vf",hdr12Signal.TrimEnd(','),
-                "-color_range",Get(state,"FG_SVP_HDR12_RANGE"),"-color_primaries","bt2020","-color_trc",Get(state,"FG_SVP_HDR12_TRANSFER"),"-colorspace","bt2020nc"});
+                "-color_range",Get(state,MvuBackendCore.Enabled(state)?"FG_MVU_RANGE":"FG_SVP_HDR12_RANGE"),"-color_primaries","bt2020","-color_trc",Get(state,MvuBackendCore.Enabled(state)?"FG_MVU_TRANSFER":"FG_SVP_HDR12_TRANSFER"),"-colorspace","bt2020nc"});
             // NUT -> FFV1 has no named filter graph; stamp BT.2020/PQ-or-HLG here.
             if(Get(state,"FG_NVENC_VFG_HDR10")=="1") {
                 string transfer=Get(state,"FG_NVENC_VFG_TRANSFER");
@@ -1806,13 +1976,13 @@ namespace FilmGrainStudioPreview
         // Preset/editor indices 0 and 1 both select OpenSVPFlow; their scene presets remain distinct.
         internal static int DisplayIndex(int storedIndex)
         {
-            switch(storedIndex) { case 0: case 1:return 0; case 7:return 1; case 5:return 2; case 2:return 3; case 4:return 4; case 3:return 6; case 6:return 5; default:return -1; }
+            switch(storedIndex) { case 0: case 1:return 0; case 7:return 1; case 5:return 2; case 2:return 3; case 4:return 4; case 3:return 6; case 6:return 5; case 8:return 7; default:return -1; }
         }
         internal static int StoredIndex(int displayIndex)
         {
-            switch(displayIndex) { case 1:return 7; case 2:return 5; case 3:return 2; case 4:return 4; case 5:return 6; case 6:return 3; default:return 0; }
+            switch(displayIndex) { case 1:return 7; case 2:return 5; case 3:return 2; case 4:return 4; case 5:return 6; case 6:return 3; case 7:return 8; default:return 0; }
         }
-        internal static string Engine(int index) { return index==7?EchoBackendCore.OccEngineName:index==6?RifeHevcCore.Engine:index==5?EchoBackendCore.EngineName:index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
+        internal static string Engine(int index) { return index==8?MvuBackendCore.Engine:index==7?EchoBackendCore.OccEngineName:index==6?RifeHevcCore.Engine:index==5?EchoBackendCore.EngineName:index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
         internal static bool IsEngine(string engine) { return engine=="NVENC_FRUC" || engine=="NVENC_AI"; }
         internal static bool Enabled(IDictionary<string,string> s) { return Get(s,"FG_SVP_INTERPOLATE")=="1" && IsEngine(Get(s,"FG_INTERPOLATION_ENGINE")); }
         // NVEnc 9.42 uses the input VUI range in both P010 <-> RGB10A2 kernels.
@@ -1850,7 +2020,7 @@ namespace FilmGrainStudioPreview
         internal static bool UseHdr10(MediaProbeInfo info,IDictionary<string,string> state) {
             return Hdr10Eligible(info,state) && !HdrColorProcessingCore.NvencToSdr(info,state);
         }
-        internal static string Label(string engine) { return engine==EchoBackendCore.OccEngineName?"OccFGv2 · HDR":engine==RifeHevcCore.Engine?"RIFE AI · HDR":engine==EchoBackendCore.EngineName?"EchoFG · HDR":engine=="NVENC_AI"?"NVEncC AI":engine=="NVENC_FRUC"?"NVEncC FRUC":engine=="FRUC"?"FRUC Vulkan · HDR":"OpenSVPFlow"; }
+        internal static string Label(string engine) { return engine==MvuBackendCore.Engine?"MVUtensils · HDR":engine==EchoBackendCore.OccEngineName?"OccFGv2 · HDR":engine==RifeHevcCore.Engine?"RIFE AI · HDR":engine==EchoBackendCore.EngineName?"EchoFG · HDR":engine=="NVENC_AI"?"NVEncC AI":engine=="NVENC_FRUC"?"NVEncC FRUC":engine=="FRUC"?"FRUC Vulkan · HDR":"OpenSVPFlow"; }
         internal static string Get(IDictionary<string,string> s,string key) { string v;return s!=null&&s.TryGetValue(key,out v)?v??"":""; }
         internal static string Exe(string directory) { return string.IsNullOrWhiteSpace(directory)?"":Path.Combine(directory,"NVEncC64.exe"); }
         static string Stamp(string directory) {

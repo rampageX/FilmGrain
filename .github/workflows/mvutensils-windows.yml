@@ -7,8 +7,10 @@ permissions:
   contents: read
 jobs:
   graph:
-    runs-on: windows-latest
-    timeout-minutes: 30
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Pin upstream source (GPL-2.0-or-later)
@@ -61,6 +63,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'VapourSynth profile setup failed' }
           python -u tests/mvutensils/graph_audit.py | Tee-Object -FilePath _Tests_Local/MVUtensils_graph_audit.txt
           if ($LASTEXITCODE -ne 0) { throw 'MVUtensils native graph audit failed' }
+          $dll = @(Get-ChildItem -LiteralPath '_Tests_Local/mvutensils-upstream/dist/unpacked' -Recurse -Filter 'mvutensils.dll')
+          if ($dll.Count -ne 1) { throw 'Expected one baseline MVUtensils DLL' }
+          [void](New-Item -ItemType Directory -Force -Path '_MVUtensils/Plugins')
+          Copy-Item -LiteralPath $dll[0].FullName -Destination '_MVUtensils/Plugins/mvutensils.dll'
+          Copy-Item -LiteralPath '_Tests_Local/mvutensils-upstream/LICENSE' -Destination '_MVUtensils/Plugins/LICENSE.txt'
+          python -m pip uninstall -y vapoursynth-mvutensils
+          if ($LASTEXITCODE -ne 0) { throw 'MVUtensils wheel uninstall failed' }
           python -u tests/mvutensils/producer_audit.py | Tee-Object -Append -FilePath _Tests_Local/MVUtensils_graph_audit.txt
           if ($LASTEXITCODE -ne 0) { throw 'MVUtensils vspipe producer audit failed' }
       - uses: actions/upload-artifact@v4
@@ -68,4 +77,57 @@ jobs:
         with:
           name: FGS_MVUtensils_Graph_Audit
           path: _Tests_Local/MVUtensils_graph_audit.txt
+          if-no-files-found: warn
+
+      - name: Build both main EXEs
+        shell: powershell
+        run: |
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Dual GUI build failed' }
+      - name: Verify both production UI entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+          }
+      - name: Provision existing FGS private VapourSynth runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m venv _OpenSVPFlow/.venv
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          & .\_OpenSVPFlow\.venv\Scripts\python.exe -m pip install vapoursynth==82 vapoursynth-bestsource==21.0
+          if ($LASTEXITCODE -ne 0) { throw 'Private VapourSynth install failed' }
+          $env:APPDATA = Join-Path $env:GITHUB_WORKSPACE '_OpenSVPFlow/_UserConfig'
+          [void](New-Item -ItemType Directory -Path $env:APPDATA -Force)
+          & .\_OpenSVPFlow\.venv\Scripts\vapoursynth.exe config
+          if ($LASTEXITCODE -ne 0) { throw 'Private config failed' }
+      - name: Fetch pinned FGS FFmpeg
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'FGS_MVU_FFmpeg'
+          [void][IO.Directory]::CreateDirectory($dir)
+          $zip = Join-Path $dir 'FGS-FFmpeg-Stable-Windows-x64-Static.zip'
+          gh release download nightly-20261216 --repo rampageX/FFmpeg --pattern 'FGS-FFmpeg-Stable-Windows-x64-Static.zip' --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg download failed' }
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'bf7e94143307ea910d20298d0ee8084df71f7058645be500b0c0012205953b8b') { throw 'FFmpeg archive hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $dir 'runtime')
+          $tools = @(Get-ChildItem -LiteralPath (Join-Path $dir 'runtime') -Filter ffmpeg.exe -Recurse -File)
+          if ($tools.Count -ne 1) { throw 'Expected one FFmpeg executable' }
+          ('FGS_MVU_FFMPEG=' + $tools[0].FullName) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Run real CPU production routes and timestamp checks
+        shell: powershell
+        run: |
+          python -u tests/mvutensils/host_audit.py --ffmpeg $env:FGS_MVU_FFMPEG --root (Join-Path $env:RUNNER_TEMP 'MVU_HostEvidence')
+          if ($LASTEXITCODE -ne 0) { throw 'MVUtensils host audit failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_MVUtensils_HostAudit
+          path: |
+            dotnet/BuildTools/UiAudit/
+            ${{ runner.temp }}/MVU_HostEvidence/
           if-no-files-found: warn

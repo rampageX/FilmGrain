@@ -302,7 +302,8 @@ namespace FilmGrainStudioPreview
             bool separateDeint=deinterlace && !hdrToSdr && bwdifVulkan && (fgsimMode || (plateMode && interpolate));
             if(fieldWorkfile || separateDeint)deinterlaceFilter="";
             else if(inlineVulkanPlate)deinterlaceFilter=SharedHdrPreprocessCore.InlineVulkanPlateSoftwareFilter(info,fps);
-            if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
+            if(svp && MvuBackendCore.Enabled(state))deinterlaceFilter=MvuBackendCore.InputSignal(info,state,hdrToSdr)+deinterlaceFilter;
+            else if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
             string deinterlaceSuffix = bwdifVulkan ? "_DI_BWV" : bwdifCuda ? "_DI_BWC" : deinterlace ? "_DI_W3F" : "";
             double durationSeconds = 0.0;
             double.TryParse(info.Duration, NumberStyles.Float, CultureInfo.InvariantCulture, out durationSeconds);
@@ -326,7 +327,7 @@ namespace FilmGrainStudioPreview
             string vspipe = Path.Combine(appRoot, "_OpenSVPFlow", ".venv", "Scripts", "vspipe.exe");
             string vpy = Path.Combine(appRoot, "_OpenSVPFlow", "FilmGrain_OpenSVPFlow.vpy");
             string svpPlugins = Path.Combine(appRoot, "_OpenSVPFlow", "Plugins");
-            if (svp && !EchoBackendCore.Enabled(state) && !NvencInterpolationCore.Enabled(state) && (!File.Exists(vspipe) || !File.Exists(vpy) || !File.Exists(Path.Combine(svpPlugins, "svpflow1_vs.dll")) || !File.Exists(Path.Combine(svpPlugins, "svpflow2_vs.dll"))))
+            if (svp && !MvuBackendCore.Enabled(state) && !EchoBackendCore.Enabled(state) && !NvencInterpolationCore.Enabled(state) && (!File.Exists(vspipe) || !File.Exists(vpy) || !File.Exists(Path.Combine(svpPlugins, "svpflow1_vs.dll")) || !File.Exists(Path.Combine(svpPlugins, "svpflow2_vs.dll"))))
             { reason = "OpenSVPFlow dependencies are missing"; return false; }
             string fgsimHook = "", fgsimTag = "";
             if (fgsimMode)
@@ -603,7 +604,7 @@ namespace FilmGrainStudioPreview
                     {
                         SharedSvpCore.AttachProducer(stages[i],vspipe,vpy,svpPlugins,encodeInput,state,fps);
                         if (hdrToSdr) SharedHdrPreprocessCore.AttachPipeTimeline(stages[i],ffprobe,encodeInput,info,stages[i].OriginalArguments,input);
-                        else if (transportSvp || NvencInterpolationCore.Enabled(state) || EchoBackendCore.RequiresExactTransportTimeline(state)) SharedPipeTimelineCore.AttachTransportSource(stages[i],ffprobe,encodeInput,info,stages[i].OriginalArguments);
+                        else if (transportSvp || NvencInterpolationCore.Enabled(state) || MvuBackendCore.Enabled(state) || EchoBackendCore.RequiresExactTransportTimeline(state)) SharedPipeTimelineCore.AttachTransportSource(stages[i],ffprobe,encodeInput,info,stages[i].OriginalArguments);
                     }
 
                 if((fieldWorkfile && !mergedFields) || separateDeint || hdrOffSdr)

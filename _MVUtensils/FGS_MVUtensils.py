@@ -20,6 +20,8 @@ class Options:
     mvlambda: int = 1000
     chroma: bool = True
     satd: bool = False
+    refine: bool = False
+    refine_sad: int = 200
     analysis8: bool = False
     scene_sad: int = 400
     scene_percent: float = 51.0
@@ -69,7 +71,7 @@ class Options:
         if self.pel not in (1, 2, 4):
             raise ValueError("MVUtensils: invalid pel")
         ranges = {
-            "search": (0, 5), "searchparam": (1, 64), "mvlambda": (0, 1000000),
+            "refine_sad": (0, 1000000), "search": (0, 5), "searchparam": (1, 64), "mvlambda": (0, 1000000),
             "scene_sad": (0, 1000000), "scene_percent": (0, 100),
             "mask_scale": (0.01, 1000000), "denoise_radius": (0, 25),
             "denoise_luma": (0, 1000000), "denoise_chroma": (0, 1000000),
@@ -127,10 +129,15 @@ class MotionGraph:
 
     def vectors(self, radius=1):
         o = self.options
-        return self.mvu.AnalyseMany(self.analysis_super, radius=radius, search=o.search,
+        vectors = self.mvu.AnalyseMany(self.analysis_super, radius=radius, search=o.search,
                                     searchparam=o.searchparam, mvlambda=o.mvlambda,
                                     chroma=o.chroma and self.clip.format.color_family == vs.YUV,
                                     satd=o.satd)
+        if o.refine:
+            vectors = self.mvu.Recalculate(self.analysis_super, vectors, thsad=o.refine_sad,
+                                           search=o.search, searchparam=o.searchparam, mvlambda=o.mvlambda,
+                                           chroma=o.chroma and self.clip.format.color_family == vs.YUV, satd=o.satd)
+        return vectors
 
 
 def build_graph(clip, options=Options(), target=None):

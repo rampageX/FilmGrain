@@ -72,7 +72,8 @@ namespace FilmGrainStudioPreview
             bool fieldWorkfile=deinterlace && hdrToSdr;
             bool separateDeint=deinterlace && !hdrToSdr && bwdifVulkan && fgsimGrain;
             if(fieldWorkfile || separateDeint)deinterlaceFilter="";
-            if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
+            if(svp && MvuBackendCore.Enabled(state))deinterlaceFilter=MvuBackendCore.InputSignal(info,state,hdrToSdr)+deinterlaceFilter;
+            else if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
             string deinterlaceSuffix = bwdifVulkan ? "_DI_BWV" : bwdifCuda ? "_DI_BWC" : w3fdif ? "_DI_W3F" : "";
             CinematicFramePlan frame;
             if (!CinematicFrameCore.TryBuild(info, state, out frame, out reason)) return false;
@@ -238,7 +239,7 @@ namespace FilmGrainStudioPreview
             if (sfeEngines > 0 && (sfeEngines < 2 || sfeEngines > caps.Av1SplitEncodeMaxEngines || (grainEnabled && !caps.Grav1synthSfeCompatible) ||
                 (Eq(state, "FG_SPEED", "FAST") || (!Eq(state, "FG_SPEED", "STANDARD") && !Eq(state, "FG_SPEED", "UHQ")))))
             { reason = "requested AV1 SFE mode is not supported by current speed, GPU, or grav1synth capabilities"; return false; }
-            if (svp && !EchoBackendCore.Enabled(state) && !NvencInterpolationCore.Enabled(state) && !SharedSvpCore.TryDependencies(appRoot, out reason)) return false;
+            if (svp && !MvuBackendCore.Enabled(state) && !EchoBackendCore.Enabled(state) && !NvencInterpolationCore.Enabled(state) && !SharedSvpCore.TryDependencies(appRoot, out reason)) return false;
             string frucFfmpeg = ffmpeg; // FRUC Vulkan always uses the main FFmpeg.
             if(preprocessing.Length>0 && !PreprocessingCore.TryCheckTool(ffmpeg,out reason))return false;
             if(resize.Enabled && !ResizeCore.TryCheckTool(ffmpeg,resize,out reason))return false;
@@ -327,7 +328,7 @@ namespace FilmGrainStudioPreview
             // Keep that boundary for R28b, and keep the existing streaming option on all older routes.
             bool streamSdrAi = hdrToSdr && directNvencAi && !plateGrain && !av1GpuLut && !string.Equals(
                 Environment.GetEnvironmentVariable("FGS_R08_NVENC_STDIN"),"0",StringComparison.Ordinal);
-            bool streamSdrSvp = hdrToSdr && directSvp && !plateGrain && !string.Equals(
+            bool streamSdrSvp = !MvuBackendCore.Enabled(state) && hdrToSdr && directSvp && !plateGrain && !string.Equals(
                 Environment.GetEnvironmentVariable("FGS_R08_SVP_STDIN"),"0",StringComparison.Ordinal);
             bool needsHdrWorkfile=hdrToSdr && !mergedHdr && !mergedFrucHdr && !streamSdrAi && !streamSdrSvp;
             string hdrWorkfile = needsHdrWorkfile || separateDeint ? Path.Combine(tempRoot, job + (hdrToSdr ? "_hdr2sdr.mkv" : "_fields.mkv")) : "";

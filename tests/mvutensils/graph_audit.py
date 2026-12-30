@@ -88,7 +88,7 @@ def main():
         contract(f"P{depth} blur", src, replace(native, blur=50), None, 12)
         contract(f"P{depth} stabilization estimate", src, replace(native, stabilize="estimate"), None, 12)
         contract(f"P{depth} stabilization vectors", src, replace(native, stabilize="vectors"), None, 12)
-        contract(f"P{depth} combined", src, Options(denoise_radius=1, stabilize="vectors", blur=30), rate, 24)
+        contract(f"P{depth} combined", src, Options(denoise_radius=1, stabilize="vectors", blur=30, refine=True), rate, 24)
     src = source(vs.YUV420P8, 8)
     for mode in ("motion", "sad", "occlusion", "compensate", "flow", "scene"):
         contract(mode, src, replace(native, diagnostic=mode), None, 12, 8 if mode in ("motion", "sad", "occlusion") else None)

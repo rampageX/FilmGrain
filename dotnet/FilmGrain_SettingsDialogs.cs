@@ -1012,9 +1012,94 @@ namespace FilmGrainStudioPreview
             refresh();
         }
 
+        private void ShowMvuSettings()
+        {
+            string updated;
+            if(!EditMvuSettings(this,config.Get(MvuBackendCore.ConfigKey),out updated))return;
+            try {
+                config.Save(new Dictionary<string,string>{{MvuBackendCore.ConfigKey,updated}});
+                config.Load();UpdateMediaDrivenUi(GetSelectedMediaInfo());UpdateBitrateDisplays();
+                AddTimelineRow(UiText("MVUtensils 高级参数已保存","MVUtensils settings saved"),ColorMuted);
+            }catch(Exception ex){FgsMessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        }
+        private bool EditMvuSettings(IWin32Window owner,string existing,out string updated)
+        {
+            updated=existing;string accepted=null;
+            Dictionary<string,string> initial;
+            try{initial=MvuBackendCore.Read(existing);}
+            catch(Exception ex){FgsMessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Error);initial=MvuBackendCore.Read(MvuBackendCore.Default);}
+            using(var dlg=new SettingsDialogForm())
+            using(var tips=new ThemeToolTip())
+            {
+                UiTheme.SeedDialogColors(dlg,selectedDarkTheme);
+                dlg.Name="MVU_ADVANCED_DIALOG";dlg.Text="MVUtensils · "+UiText("高级参数","Advanced settings");
+                dlg.StartPosition=FormStartPosition.CenterParent;dlg.FormBorderStyle=FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox=false;dlg.MinimizeBox=false;dlg.ShowInTaskbar=false;dlg.ClientSize=new Size(600,446);
+                dlg.Font=UiFont(9f,FontStyle.Regular);dlg.SuspendLayout();
+                var tabs=new ThemeTabControl{DarkTheme=selectedDarkTheme,Location=new Point(10,10),Size=new Size(580,380),Padding=new Point(10,3)};
+                var controls=new Dictionary<string,Control>(StringComparer.Ordinal);
+                string[] groups={"fps","motion","denoise","stab","blur"};
+                string[] titles={UiText("插帧","Interpolation"),UiText("运动分析","Motion analysis"),UiText("时域降噪","Temporal denoise"),UiText("防抖","Stabilization"),UiText("运动模糊","Motion blur")};
+                for(int i=0;i<groups.Length;i++){
+                    var page=new AdvancedSettingsPage(selectedDarkTheme,titles[i]);page.AutoScroll=true;page.Name="MVU_PAGE_"+groups[i];
+                    int y=12;
+                    foreach(var field in MvuBackendCore.Fields) {
+                        if(field.Group!=groups[i])continue;
+                        var label=new ThemeLabel{Text=UiText(field.Zh,field.En),Location=new Point(18,y),Size=new Size(290,28),TextAlign=ContentAlignment.MiddleLeft};
+                        Control editor;
+                        if(field.Choices=="true false")editor=new ThemeCheckBox{Checked=initial[field.Key]=="true",Location=new Point(326,y+3),Size=new Size(130,24)};
+                        else if(field.Choices!=null){
+                            var combo=new ThemeComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(326,y),Size=new Size(210,26)};
+                            string[] values=field.Choices.Split(' ');
+                            foreach(string value in values) {
+                                if(field.Key=="search")combo.Items.Add(new[]{"0 · Logarithmic","1 · Exhaustive","2 · Hexagon","3 · Uneven multi-hexagon","4 · Horizontal","5 · Vertical"}[int.Parse(value)]);
+                                else if(field.Key=="stabilize")combo.Items.Add(value=="off"?UiText("关闭","Off"):value=="estimate"?UiText("FFT 全局运动估算","FFT global motion"):UiText("运动矢量分析","Motion vectors"));
+                                else combo.Items.Add(value);
+                            }
+                            combo.SelectedIndex=Array.IndexOf(values,initial[field.Key]);editor=combo;
+                        }else{
+                            var number=new ThemeNumericUpDown{Location=new Point(326,y),Size=new Size(140,26),Minimum=field.Min,Maximum=field.Max,Increment=field.Step,DecimalPlaces=field.Min%1!=0||field.Step<1?2:0};
+                            number.Value=decimal.Parse(initial[field.Key],CultureInfo.InvariantCulture);editor=number;
+                        }
+                        editor.Name="MVU_"+field.Key.ToUpperInvariant();page.Controls.Add(label);page.Controls.Add(editor);controls.Add(field.Key,editor);
+                        string hint=field.Key=="interpolate"?UiText("关闭后仍可使用降噪、防抖和运动模糊，保持源 CFR。主界面插帧总开关用于启用整个 MVUtensils 模块。","Off preserves source CFR while other restoration filters remain active. The main interpolation checkbox enables the entire MVUtensils module."):field.Key=="analysis8"?UiText("仅降低分析位深，合成和降噪仍使用原始高位深样本。","Reduces analysis depth only; synthesis and denoise still use original high-depth samples."):field.Key+" · "+UiText("默认值：","Default: ")+field.Value;
+                        tips.SetToolTip(label,hint);tips.SetToolTip(editor,hint);y+=30;
+                    }
+                    page.AutoScrollMinSize=new Size(0,y+8);tabs.TabPages.Add(page);
+                }
+                dlg.Controls.Add(tabs);
+                var defaults=new ThemeButton{Text=lang.T("config.defaults"),Location=new Point(18,402),Size=new Size(112,30)};
+                var ok=new ThemeButton{Name="MVU_OK",Text=lang.T("advanced.ok"),Location=new Point(394,402),Size=new Size(88,30)};
+                var cancel=new ThemeButton{Text=lang.T("advanced.cancel"),DialogResult=DialogResult.Cancel,Location=new Point(490,402),Size=new Size(88,30)};
+                defaults.Click+=delegate{
+                    foreach(var field in MvuBackendCore.Fields){
+                        var c=controls[field.Key];var check=c as CheckBox;var combo=c as ComboBox;var number=c as NumericUpDown;
+                        if(check!=null)check.Checked=field.Value=="true";else if(combo!=null)combo.SelectedIndex=Array.IndexOf(field.Choices.Split(' '),field.Value);
+                        else number.Value=decimal.Parse(field.Value,CultureInfo.InvariantCulture);
+                    }
+                };
+                ok.Click+=delegate{
+                    try{
+                        var values=new Dictionary<string,string>();
+                        foreach(var field in MvuBackendCore.Fields) {
+                            var c=controls[field.Key];var check=c as CheckBox;var combo=c as ComboBox;var number=c as NumericUpDown;
+                            values[field.Key]=check!=null?(check.Checked?"true":"false"):combo!=null?field.Choices.Split(' ')[combo.SelectedIndex]:number.Value.ToString(CultureInfo.InvariantCulture);
+                        }
+                        accepted=MvuBackendCore.Serialize(MvuBackendCore.Read(MvuBackendCore.Serialize(values)));
+                        dlg.DialogResult=DialogResult.OK;dlg.Close();
+                    }catch(Exception ex){FgsMessageBox.Show(dlg,ex.Message,dlg.Text,MessageBoxButtons.OK,MessageBoxIcon.Error);}
+                };
+                dlg.Controls.AddRange(new Control[]{defaults,ok,cancel});dlg.AcceptButton=ok;dlg.CancelButton=cancel;
+                AttachThemeWindow(dlg);dlg.ResumeLayout(true);
+                if(dlg.ShowDialog(owner)!=DialogResult.OK)return false;
+            }
+            updated=accepted;return true;
+        }
+
         private void ShowProcessingQuickSettings(bool hdrOnly)
         {
             string scope=hdrOnly?"HDR":ProcessingQuickSettingsPolicy.Scope(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));
+            if(scope=="MVU"){ShowMvuSettings();return;}
             ShowAdvancedSettingsDialog(hdrOnly?4:3,scope);
         }
 
@@ -1357,6 +1442,7 @@ namespace FilmGrainStudioPreview
                     updateSvp.Visible = rebuildSvp.Visible = quickScope == null && tabs.SelectedTab == interp;
                 };
                 tabs.SelectedIndexChanged += updateAdvancedActions; updateAdvancedActions(null, EventArgs.Empty);
+                string mvuPending=config.Get(MvuBackendCore.ConfigKey);
                 Action resetSvp=delegate { svpPreset.SelectedIndex=0;svpSpeed.SelectedIndex=0;svpTuning.SelectedIndex=0;svpBlock.SelectedIndex=0;svpHdrBackend.SelectedIndex=0;algo.SelectedItem="13";analyse.SelectedIndex=0;mask.Value=100;svpFast.Checked=false;svpLean.Checked=false;dedup.Value=0;still.Checked=false;stillLimit.Value=4.5m;stillEdge.Value=5;stillTolerance.Value=30;peel.Checked=false;peelLimit.Value=6; };
                 Action resetFruc=delegate {frucPerf.SelectedIndex=1;frucGrid.SelectedIndex=0;};
                 Action resetAi=delegate {aiMode.SelectedIndex=1;};
@@ -1380,7 +1466,7 @@ namespace FilmGrainStudioPreview
                         encoderEditors[family+"_HW"].RestoreDefaults(config);encoderEditors[family+"_CPU"].RestoreDefaults(config);
                     }
                     else if(tabs.SelectedTab==audioPage){audioMode.SelectedIndex=0;audioRate.SelectedIndex=4;}
-                    else if (tabs.SelectedTab == interp) { resetAi();resetSvp();resetFruc();resetEcho(); }
+                    else if (tabs.SelectedTab == interp) { resetAi();resetSvp();resetFruc();resetEcho();mvuPending=MvuBackendCore.Default; }
                     else if (tabs.SelectedTab == hdr) { resetHdr(); }
                     else if (tabs.SelectedTab == otherPage) {
                         otherFaststart.Checked = config.GetDefault("MP4_FASTSTART") == "true";
@@ -1418,6 +1504,8 @@ namespace FilmGrainStudioPreview
                 interpSection("OpenSVPFlow HDR10",386,146);
                 interpSection("EchoFG / OccFGv2",386,252);
                 interpLine(365,8,1,390);
+                var mvuButton=new ThemeButton {Name="MVU_ADVANCED",Text="MVUtensils · "+UiText("高级参数","Advanced"),Location=new Point(386,394),Size=new Size(326,28)};
+                mvuButton.Click+=delegate{string selected;if(EditMvuSettings(dlg,mvuPending,out selected))mvuPending=selected;};interp.Controls.Add(mvuButton);
                 Action<Control,Control,int,int> interpRow=delegate(Control label,Control field,int x,int y) {
                     label.Location=new Point(x,y);label.Size=new Size(158,22);
                     field.Location=new Point(x+166,y);field.Size=new Size(150,24);
@@ -1499,6 +1587,7 @@ namespace FilmGrainStudioPreview
                     updates["SVP_PEEL_LIMIT"] = peelLimit.Value.ToString(CultureInfo.InvariantCulture);
 
                     updates["NVENC_AI_MODE"]=Convert.ToString(aiMode.SelectedItem,CultureInfo.InvariantCulture);
+                    if(quickScope==null)updates[MvuBackendCore.ConfigKey]=mvuPending;
                     updates["RIFE_MODEL"]=RifeModelCore.Models[Math.Max(0,rifePicker.SelectedIndex)][0];
                     updates["ECHO_SCENE_THRESHOLD"]=echoScene.Value.ToString(CultureInfo.InvariantCulture);
                     updates["ECHO_SYNTH_SCALE"]=Convert.ToString(echoScale.SelectedItem,CultureInfo.InvariantCulture);
@@ -1611,7 +1700,7 @@ namespace FilmGrainStudioPreview
                     config.Load();
                     if(quickScope==null) {RefreshChangedHardware(hardwareBefore);BeginNvencInspection();}
                     UpdateSpeedChoices();LoadBitrateStateForCodec();UpdateBitrateDisplays();
-                    UpdateHdrRouteStatus(GetSelectedMediaInfo());
+                    UpdateMediaDrivenUi(GetSelectedMediaInfo());
                     AddTimelineRow(UiText("高级设置已保存","Advanced settings saved"),ColorMuted);
                 }
             }
@@ -1950,6 +2039,7 @@ namespace FilmGrainStudioPreview
                 case 5:return "ECHOFG";
                 case 6:return "RIFE";
                 case 7:return "OCCFGV2";
+                case 8:return "MVU";
                 default:throw new ArgumentOutOfRangeException("interpolationMode");
             }
         }
