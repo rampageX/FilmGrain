@@ -157,6 +157,52 @@ jobs:
           }
           ('FGS_OCC_RUNTIME_DIR='+$occ) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Retrieve exact accepted MVUtensils runtime and corresponding sources
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $lock=Get-Content -LiteralPath .github/release/mvutensils-lock.json -Raw | ConvertFrom-Json
+          $base=[string]$lock.acceptedFGSCommit
+          git cat-file -e "$base^{commit}"
+          if($LASTEXITCODE -ne 0){
+            git fetch --depth=1 origin $base
+            if($LASTEXITCODE -ne 0){throw 'Accepted MVUtensils source baseline missing'}
+          }
+          git diff --exit-code $base HEAD -- _MVUtensils/FGS_MVUtensils.py _MVUtensils/FilmGrain_MVUtensils.vpy _MVUtensils/Check_MVUtensils.vpy
+          if($LASTEXITCODE -ne 0){throw 'MVUtensils producer changed; qualification required'}
+          $dir=Join-Path $env:RUNNER_TEMP 'MvuAcceptedRuntime'
+          $null=[IO.Directory]::CreateDirectory($dir)
+          gh run download ([string]$lock.acceptedCI) --repo $env:GITHUB_REPOSITORY --name ([string]$lock.artifactName) --dir $dir
+          if($LASTEXITCODE -eq 0){
+            $candidate=Join-Path $dir $lock.candidateDirectory
+            $proof=Get-Content -LiteralPath (Join-Path $candidate 'CI_PROOF.txt') -Raw
+            if($proof -notmatch ('(?m)^commit='+[regex]::Escape($base)+'\r?$') -or $proof -notmatch ('(?m)^run='+[string]$lock.acceptedCI+'\r?$') -or $proof -notmatch '(?m)^CI=PASS\r?$'){throw 'MVUtensils artifact build identity mismatch'}
+            $runtime=Join-Path $candidate 'Candidate/_MVUtensils'
+            $sourceZip=Join-Path (Join-Path $candidate 'Source') $lock.sourceArchiveName
+          }else{
+            # The first formal release permanently preserves the accepted DLL
+            # and exact corresponding sources after Actions artifacts expire.
+            $fallback=Join-Path $env:RUNNER_TEMP 'MvuPriorStable'
+            $null=[IO.Directory]::CreateDirectory($fallback)
+            $tag=[string]$lock.publishedFallbackTag
+            $stableName='FilmGrain_Studio_'+$tag+'_Stable.zip'
+            gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $stableName --pattern 'ThirdParty_CorrespondingSource.zip' --dir $fallback
+            if($LASTEXITCODE -ne 0){throw 'Accepted MVUtensils runtime or source unavailable'}
+            Expand-Archive -LiteralPath (Join-Path $fallback $stableName) -DestinationPath (Join-Path $fallback 'runtime')
+            Expand-Archive -LiteralPath (Join-Path $fallback 'ThirdParty_CorrespondingSource.zip') -DestinationPath (Join-Path $fallback 'source')
+            $runtime=Join-Path $fallback 'runtime/_MVUtensils'
+            $sourceZip=Join-Path (Join-Path $fallback 'source/MVUtensils_Source') $lock.sourceArchiveName
+          }
+          foreach($p in $lock.runtimeSHA256.PSObject.Properties){
+            $path=Join-Path $runtime $p.Name
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $p.Value){throw "Accepted MVUtensils digest mismatch: $($p.Name)"}
+          }
+          if(!(Test-Path -LiteralPath $sourceZip -PathType Leaf) -or (Get-FileHash -LiteralPath $sourceZip -Algorithm SHA256).Hash -ine $lock.sourceArchiveSHA256){throw 'Accepted MVUtensils source hash mismatch'}
+          ('FGS_MVU_RUNTIME_DIR='+$runtime) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+          ('FGS_MVU_SOURCE_ZIP='+$sourceZip) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build full FGS runtime without publishing
         shell: powershell
         env:

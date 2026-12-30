@@ -30,7 +30,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 8
+          fetch-depth: 0
 
       - name: Set up UCRT64 GPU preview toolchain
         id: msys2
