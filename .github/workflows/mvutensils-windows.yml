@@ -61,6 +61,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'VapourSynth profile setup failed' }
           python -u tests/mvutensils/graph_audit.py | Tee-Object -FilePath _Tests_Local/MVUtensils_graph_audit.txt
           if ($LASTEXITCODE -ne 0) { throw 'MVUtensils native graph audit failed' }
+          python -u tests/mvutensils/producer_audit.py | Tee-Object -Append -FilePath _Tests_Local/MVUtensils_graph_audit.txt
+          if ($LASTEXITCODE -ne 0) { throw 'MVUtensils vspipe producer audit failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
