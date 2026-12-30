@@ -1,0 +1,69 @@
+name: FGS MVUtensils Windows Research
+on:
+  push:
+    branches: [test/mvutensils]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  graph:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pin upstream source (GPL-2.0-or-later)
+        uses: actions/checkout@v4
+        with:
+          repository: myrsloik/mvutensils
+          ref: 09c4fb0d835cf1f6c4678f39b6b2d8a57ec73523
+          path: _Tests_Local/mvutensils-upstream
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            mingw-w64-clang-x86_64-fftw
+            mingw-w64-clang-x86_64-git
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-python-wheel
+            mingw-w64-clang-x86_64-toolchain
+            mingw-w64-clang-x86_64-uv
+      - name: Build upstream Windows wheel with static FFTW
+        shell: msys2 {0}
+        run: |
+          cd _Tests_Local/mvutensils-upstream
+          test "$(git rev-parse HEAD)" = "09c4fb0d835cf1f6c4678f39b6b2d8a57ec73523"
+          uv build -Csetup-args="-Dprefer_static=true" -Csetup-args="-Dcpp_link_args=-static"
+          cd dist
+          wheel tags --remove --python-tag py3 --abi-tag none *.whl
+          wheel unpack --dest unpacked *.whl
+          rm *.whl
+          strip $(find . -name '*.dll')
+          wheel pack unpacked/*
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test same VapourSynth runtime as FGS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'FGS_MVU_Profile'
+          [void](New-Item -ItemType Directory -Force -Path $env:APPDATA)
+          python -m pip install vapoursynth==82 vapoursynth-bestsource==21.0
+          if ($LASTEXITCODE -ne 0) { throw 'VapourSynth runtime install failed' }
+          $wheel = @(Get-ChildItem -LiteralPath '_Tests_Local/mvutensils-upstream/dist' -Filter '*.whl')
+          if ($wheel.Count -ne 1) { throw 'Expected one pinned upstream wheel' }
+          python -m pip install --no-deps $wheel[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'MVUtensils wheel install failed' }
+          vapoursynth config
+          if ($LASTEXITCODE -ne 0) { throw 'VapourSynth profile setup failed' }
+          python -u tests/mvutensils/graph_audit.py | Tee-Object -FilePath _Tests_Local/MVUtensils_graph_audit.txt
+          if ($LASTEXITCODE -ne 0) { throw 'MVUtensils native graph audit failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_MVUtensils_Graph_Audit
+          path: _Tests_Local/MVUtensils_graph_audit.txt
+          if-no-files-found: warn
