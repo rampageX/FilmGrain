@@ -1243,7 +1243,7 @@ namespace FilmGrainStudioPreview
                 tone.SelectedIndex = Math.Max(0, selectedTone);
                 hdr.Controls.Add(tone);
 
-                var toneEditor = new Panel { Location = new Point(28, 124), Size = new Size(518, HdrToneSettings.For("hable").Length * 34) };
+                var toneEditor = new Panel { Name = "HDR_TONE_EDITOR", Location = new Point(28, 124), Size = new Size(518, HdrToneSettings.For("hable").Length * 34) };
                 var toneRows = new Panel[toneValues.Length];
                 var toneSliders = new TrackBar[toneValues.Length][];
                 TrackBar splineSlope = null;
@@ -1302,7 +1302,8 @@ namespace FilmGrainStudioPreview
                 }
                 hdr.Controls.Add(toneEditor);
                 var hdrInfo = new ThemeLabel {
-                    ForeColor = ColorMuted, UseMnemonic = false,
+                    Name = "HDR_INFO", ForeColor = ColorMuted, UseMnemonic = false,
+                    TextAlign = ContentAlignment.TopLeft,
                     Text = UiText(
                         "自动优先保留 PQ / HLG。编码、颗粒或插帧组合需要 SDR 时会转换。显式保留遇到不兼容组合可能报错，实际路线见主界面 HDR 状态。\n" +
                         "三种反交错可保留 HDR。OpenSVPFlow 支持符合条件的逐行 10/12-bit PQ / HLG，输出 10-bit；FRUC Vulkan 和 NVEncC AI 须通过高位深能力检测。\n" +
@@ -1313,18 +1314,17 @@ namespace FilmGrainStudioPreview
                 };
                 hdr.Controls.Add(hdrInfo);
                 EventHandler placeHdrInfo = delegate {
-                    int sliderBottom = tone.Bottom;
-                    if (hdrPolicy.SelectedIndex != 1 && tone.SelectedIndex >= 0)
-                        foreach (TrackBar slider in toneSliders[tone.SelectedIndex])
-                            sliderBottom = Math.Max(sliderBottom, toneEditor.Top + slider.Bottom);
-
+                    if (quickScope != null) return;
+                    // Reserve one non-overlapping region below the entire slider panel.
+                    // Give the label all available height, rather than relying on a
+                    // tight GDI measurement that can differ from its themed paint.
+                    int gap = Math.Max(8, tone.Height / 2);
                     int left = toneEditor.Left;
+                    int top = toneEditor.Bottom + gap;
                     int width = Math.Max(1, hdr.ClientSize.Width - 2 * left);
-                    int textHeight = TextRenderer.MeasureText(hdrInfo.Text, hdrInfo.Font, new Size(width, int.MaxValue),
-                        TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix).Height;
-                    int available = Math.Max(0, hdr.ClientSize.Height - sliderBottom);
-                    int height = Math.Min(textHeight, available);
-                    hdrInfo.SetBounds(left, sliderBottom + (available - height) / 2, width, height);
+                    int height = Math.Max(0, hdr.ClientSize.Height - top - gap);
+                    hdrInfo.SetBounds(left, top, width, height);
+                    hdrInfo.Invalidate();
                 };
                 hdr.ClientSizeChanged += placeHdrInfo;
                 hdr.VisibleChanged += placeHdrInfo;
@@ -1332,6 +1332,7 @@ namespace FilmGrainStudioPreview
                 EventHandler updateHdr = delegate {
                     bool enabled = hdrPolicy.SelectedIndex != 1;
                     tone.Enabled = toneLabel.Enabled = enabled;
+                    toneEditor.Visible = enabled;
                     for (int i = 0; i < toneRows.Length; i++) toneRows[i].Visible = enabled && i == tone.SelectedIndex;
                     if (enabled && tone.SelectedIndex >= 0 && toneValues[tone.SelectedIndex] == "spline" && splineSlope != null)
                     {
@@ -1341,6 +1342,7 @@ namespace FilmGrainStudioPreview
                         if (!supported) interpTips.SetToolTip(splineSlopeLabel, slopeUnavailable);
                     }
                     placeHdrInfo(null, EventArgs.Empty);
+                    if (quickScope == null) hdr.Invalidate(true);
                 };
                 hdrPolicy.SelectedIndexChanged += updateHdr;
                 tone.SelectedIndexChanged += updateHdr;

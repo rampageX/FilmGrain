@@ -141,6 +141,7 @@ internal static class UIStartupSmoke {
     if(theme=="DARK")CheckTimelineEmptyArea(form,type,flags,lines);
     tabs.SelectedIndex=0;Application.DoEvents();
     CheckAdvanced(form,type,flags,lines,true,true,theme);
+    CheckAlternateHdrLanguage(form,type,flags,lines,theme);
    }
    CheckSvtEncoderQuick(form,type,flags,lines);
    CheckSvpQuick(form,type,flags,lines);
@@ -928,6 +929,7 @@ internal static class UIStartupSmoke {
       if(page.AutoScroll||page.HorizontalScroll.Visible||page.VerticalScroll.Visible)throw new Exception("Advanced page has scrolling: "+page.Text);
       foreach(Control control in page.Controls)if(!page.ClientRectangle.Contains(control.Bounds))throw new Exception("Advanced control clipped: "+page.Text+" / "+control.Text+" / "+control.Bounds);
      }
+     if(captureTag!=null) CheckAdvancedHdrLayout(dialog,tabs,lines,captureTag);
      if(tabs.TabCount!=8||tabs.TabPages[0].Name!="ENCODER_AV1"||tabs.TabPages[1].Name!="ENCODER_SVT"||tabs.TabPages[2].Name!="ENCODER_HEVC"||tabs.TabPages[3].Name!="ENCODER_H264"||tabs.TabPages[6].Name!="AUDIO_PAGE")throw new Exception("Expected eight advanced settings pages in encoder order");
      tabs.SelectedIndex=1;TabPage enc=tabs.TabPages[1];
      using(var graphics=tabs.CreateGraphics()){
@@ -1024,6 +1026,65 @@ internal static class UIStartupSmoke {
   }
   if(failure!=null)throw new Exception("Advanced settings regression failed",failure);
   if(!inspected)throw new Exception("Advanced settings were not inspected");
+ }
+ private static void CheckAlternateHdrLanguage(Form main,Type type,BindingFlags flags,List<string> lines,string theme){
+  var lang=type.GetField("lang",flags).GetValue(main);
+  var code=lang.GetType().GetProperty("Code",flags);
+  string original=(string)code.GetValue(lang,null);
+  string alternate=original=="zh-CN"?"en-US":"zh-CN";
+  Exception failure=null;bool inspected=false;
+  // The HDR help uses UiText (LanguagePack.Code), independently of INI translations.
+  code.GetSetMethod(true).Invoke(lang,new object[]{alternate});
+  try{
+   using(var timer=new Timer{Interval=100}){
+    timer.Tick+=delegate{
+     foreach(Form dialog in Application.OpenForms){
+      if(dialog==main)continue;
+      var tabs=dialog.Controls.Find("ADVANCED_TABS",false).OfType<TabControl>().FirstOrDefault();
+      if(tabs==null)continue;
+      timer.Stop();
+      try{CheckAdvancedHdrLayout(dialog,tabs,lines,theme+"_"+alternate);inspected=true;}
+      catch(Exception ex){failure=ex;}
+      finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
+      return;
+     }
+    };
+    timer.Start();
+    type.GetMethod("ShowAdvancedSettingsDialog",flags,null,new[]{typeof(int)},null).Invoke(main,new object[]{5});
+   }
+  }finally{code.GetSetMethod(true).Invoke(lang,new object[]{original});}
+  if(failure!=null)throw new Exception("Alternate HDR language layout failed: "+alternate,failure);
+  if(!inspected)throw new Exception("Alternate HDR language dialog was not inspected");
+ }
+ private static void CheckAdvancedHdrLayout(Form dialog,TabControl tabs,List<string> lines,string captureTag) {
+  tabs.SelectedIndex=5;var page=tabs.SelectedTab;
+  var policy=(ComboBox)page.Controls.Find("HDR_POLICY",false)[0];
+  var tone=(ComboBox)page.Controls.Find("TONE_MAP_ALGO",false)[0];
+  var editor=page.Controls.Find("HDR_TONE_EDITOR",false)[0];
+  var note=(Label)page.Controls.Find("HDR_INFO",false)[0];
+  int oldPolicy=policy.SelectedIndex,oldTone=tone.SelectedIndex;
+  if(policy.Items.Count!=3||tone.Items.Count!=8)throw new Exception("Unexpected HDR policy/algorithm count");
+  try {
+   Rectangle reserved=note.Bounds;
+   for(int algorithm=0;algorithm<tone.Items.Count;algorithm++){
+    policy.SelectedIndex=0;tone.SelectedIndex=algorithm;
+    foreach(int mode in new[]{0,1,2}){
+     policy.SelectedIndex=mode;
+     dialog.Refresh();Application.DoEvents();
+     if(editor.Visible!=(mode!=1)||tone.Enabled!=(mode!=1)||!note.Visible||note.Bounds!=reserved||
+        note.Top<editor.Bottom||!page.ClientRectangle.Contains(note.Bounds))
+      throw new Exception("HDR note overlaps sliders, clips or shifts: "+algorithm+"/"+mode);
+     using(var g=note.CreateGraphics()){
+      int measured=TextRenderer.MeasureText(g,note.Text,note.Font,new Size(note.Width,4096),
+       TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height;
+      if(note.Height<measured||note.Height<note.GetPreferredSize(new Size(note.Width,0)).Height)
+       throw new Exception("HDR note text clipped: "+algorithm+"/"+mode+" height "+note.Height+" / "+measured);
+     }
+     if(algorithm==0&&(mode==0||mode==1))Capture(dialog,captureTag+"_advanced_HDR_"+mode);
+    }
+   }
+  }finally{policy.SelectedIndex=0;tone.SelectedIndex=oldTone;policy.SelectedIndex=oldPolicy;}
+  lines.Add("PASS HDR advanced note: all three policies and eight algorithms; stable non-overlapping bounds, text height and repeated repaint");
  }
  private static void CheckCapturedAq(Form main,Type type,BindingFlags flags,List<string> lines){
   object config=type.GetField("config",flags).GetValue(main);
