@@ -1,9 +1,9 @@
 MVUtensils (mvu) - native VapourSynth plugin
 Source: https://github.com/myrsloik/mvutensils
-Research revision: 09c4fb0d835cf1f6c4678f39b6b2d8a57ec73523
+Pinned revision: 09c4fb0d835cf1f6c4678f39b6b2d8a57ec73523
 Upstream version: 12 (development; latest tagged release at research time: v11)
 License: GPL-2.0-or-later; upstream LICENSE and per-source copyright notices.
 Build: upstream C++20 MSYS2 CLANG64 Windows wheel, static FFTW3f, VS API 4.2.
 The standalone plugin is not linked into FGS. Any distribution needs the
 exact upstream and bundled dependency corresponding sources and license notices.
-No third-party DLL is committed here. The research CI builds the pinned source.
+No third-party DLL is committed here. The release reuses the accepted Windows CI DLL and exact corresponding source archive; see .github/release/mvutensils-lock.json.

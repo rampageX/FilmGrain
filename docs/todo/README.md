@@ -10,8 +10,6 @@
 
 ## P2 · 日常体验与创作收益
 
-- [ ] **MVUtensils 独立插帧模块（已授权研发）**：基线为 HDR UI 已验收提交 `b749113ec5da98d2c1caff879c8a7afa26c67e1c`；上游固定 `09c4fb0d835cf1f6c4678f39b6b2d8a57ec73523`。独立引擎，与其他插帧方式同级。插帧可独立关闭以保留源帧率，时域降噪、防抖、运动模糊及运动分析/遮挡/场景诊断全部归入该引擎的高级参数，不移入视频增强。先验证真实插件图、8/10/12-bit、组合与源帧不变性，再绑定共享 Y4M 消费者、CLI/GUI/队列、安装与独立配置；验证 CFR 帧数/PTS/音频、PQ/HLG/TV-PC 和 VFR 边界，不静默降级。插件独立分发，固定对应源与许可证。阶段一提交 `348c3af96757a15abc95f74de2b076f16d013ed8` / Windows CI 52777831635：真实 Classic/Compact X264 插帧与仅恢复编码通过，音频包、PTS、偏移和 VFR 失败保护通过。阶段二已实现 FlowInter、七种独立诊断、运行环境验证与 CLI；继续核验 HDR VUI、SVT/x265 生产路线、NVENC 实机及对应源码包。VFR 暂明确拒绝，隔行保留现有旁路，未经 GPU/画质确认不发布。
-
 - [ ] **4. 离线帮助**：确认设计后，将各插帧引擎、编码高级选项、颗粒/LUT/边框工坊及颗粒表三种保存模式等整理为简明图文帮助。发行包附本地 `doc/`，Classic/Compact 对应功能附近可直接打开；复用技术文档，首页 README 和 Tooltip 不堆细节。
 - [ ] **5. 高级预览与成品一致性**：检查有真实需求的混合 LUT/Grade、HDR 独立 LUT 动态定位、AV1 源颗粒替换独立 GPU 预览；需要精确结果仍用正式输出预览。HDR/SDR 显示对照、HDR 白点与 1:1 拖动亮度旧问题只在当前版本复现后研究，不重复已通过的首帧/seek。RIFE v5.3.3 已有 Warm Up、Direct FPS/Speed/ETA，Filtered 使用 FFmpeg 统计；预热与视频处理耗时独立显示（读取既有 worker 阶段时戳，v5.5.7 已交付）；仅在当前版本发现阶段/ETA/封装覆盖性能数据等具体问题时修补，不重做进度系统。[路线证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Route_Liberation_TODO.md)
 - [ ] **6. 有实际需求的路线解限**：AV1 Grain Plate 普通逐行 SDR Matroska→MKV、源帧率未知时长 EOF 已验收；其余未知时长 HDR、插帧、隔行、边框或其他封装组合需单独证明 EOF、尾帧、PTS/音轨、取消。剩余 BT.601 冷门组合、PC/TV、HDR temporal、SVT/AV1 颗粒与边框等先查最新生产图及旧证据，避免把历史 FGB 全量限制当现状；AV1 不重编码模式仍不加像素边框；用户自定义 PNG 仅有真实样本时补导入/编辑/删除/预览/成品验收。不能靠删除保护解限。[路线](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Route_Liberation_TODO.md) · [旧边框边界](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/film-border/FILM_BORDER_INTEGRATION.md)
@@ -31,6 +29,8 @@
 
 
 ## 已结项 / 不重复开发
+
+- MVUtensils（v5.9.0）：独立插帧引擎及六页高级参数，时域降噪、防抖、运动模糊、FlowFPS/FlowInter、诊断模式、CPU/NVENC 代表性路线及 UI/画质通过验收。CFR 之外不静默改帧率；VFR、其他未验证组合仅在实际需求时研究。固定 DLL 与对应源码见发行锁。[说明](../FGS_Video_Processing.zh-CN.md#mvutensils--hdr) · [CI 52784350066](https://github.com/rampageX/FilmGrain/actions/runs/52784350066)。
 
 - 视频增强（v5.6.0，原 #14）：独立 SDR 入口集成 RTX VSR、Deblock、CAS、Deband、可选 TrueHDR 和 AI 2×，默认 Auto 原尺寸 Q23、放大 Q4，Deband 不加颗粒。RTX 4080 代表性实机验收与监控已确认；不重复研发，不把未测试组合视为已验收。[说明](../FGS_Video_Processing.md#视频增强) · [CI 50960828036](https://github.com/rampageX/FilmGrain/actions/runs/50960828036)。
 

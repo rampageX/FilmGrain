@@ -350,11 +350,11 @@ FGS 的 auto 采用速度优先策略：检测当前设备支持集合后，选�
 
 主界面选择「OpenSVPFlow · HDR」后，可在高级设置或快捷小窗的「总体预设」选平滑或平衡。悬停可查看当前 SmoothFps 场景参数。HDR 高位深 OpenSVPFlow 插帧按后端区分输出文件名：`_SVP50C` 为 CPU10，`_SVP50G` 为 GPU16；SDR 原有 `_SVP50` 命名不变。右下角 `SVP-GPU` 使用与在线更新相同的 `vspipe` GPU 自检命令，悬停查看失败原因、点击主动刷新；其余硬件能力仍按缓存策略检测。
 
-## MVUtensils — 独立研发引擎
+## MVUtensils · HDR
 
 MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频增强。主界面插帧总开关启用整个模块；高级参数中的**启用插帧**可单独关闭，以源 CFR 独立或组合使用时域 Degrain 降噪、两种防抖（FFT 全局运动／运动矢量）和 FlowBlur 运动模糊。FlowFPS 支持分数目标帧率；FlowInter 支持 1–8 倍整数倍率的逐相位合成。各处理阶段共用运动分析实现，像素变换后重新计算矢量。高位深素材可选 8-bit 分析，合成仍用原位深。七种 SDR 诊断模式替换正常输出并保持源帧率，文件名含 `_Diag_`；遮罩使用 TV 范围、色度中性，拒绝 HDR 诊断输出。
 
-固定原生插件复用私有 VapourSynth R82 / BestSource R21 环境，独立于 OpenSVPFlow DLL。当前文件传输为 P8 或 P10；P12 原生处理后显式转换 P10 再交编码器。逐帧验证解码原始 PTS 是否处于标称 CFR 网格（容许一个封装时基刻度）。不规则 VFR 明确拒绝，不静默改变时间轴；隔行延用现有旁路。Windows CLI/GUI CPU 生产验证与 NVIDIA 实机及肉眼画质验收分开；研发分支不是正式发布。
+固定原生插件复用私有 VapourSynth R82 / BestSource R21 环境，独立于 OpenSVPFlow DLL。当前文件传输为 P8 或 P10；P12 原生处理后显式转换 P10 再交编码器。逐帧验证解码原始 PTS 是否处于标称 CFR 网格（容许一个封装时基刻度）。不规则 VFR 明确拒绝，不静默改变时间轴；隔行延用现有旁路。v5.9.0 起 Stable 随附已验收原生插件；缺少私有环境时使用 MVUtensils 依赖安装入口。快捷按钮打开独立高级参数，不改变其他插帧预设。Windows CI 已验证双界面及真实 x264/x265/Tritium SDR/PQ/HLG 输出、时序与音频；RTX 4080／617.14 实机通过 HEVC/AV1 倍频、H.264 恢复及 1080p25 SDR 画质/UI 验收。497 帧素材输出 994 帧（50fps），或关闭插帧后维持 497 帧；音频包哈希一致。该次素材和参数的编码阶段速度分别为 158.42 fps（FlowFPS）和 22.15 fps（Degrain 半径 2＋矢量防抖＋FlowBlur 30＋精细分析），并非普遍性能保证。改变像素的滤镜需要额外运动分析和 CPU 计算，高 CPU 负载属于正常现象；NVENC 加速编码而非 MVUtensils。未宣称 HDR NVIDIA 实机已验收。确切对应源码及哈希见 Stable 中 `_MVUtensils/SOURCE_AND_LICENSES.txt`。
 
 ## OccFGv2 · HDR
 

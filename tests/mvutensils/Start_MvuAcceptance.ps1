@@ -131,11 +131,8 @@ try{
         if($p){$cases+=@($p)}
         $p=Run-Case 'H264_restore' 'H264' $fixture '{"interpolate":"false","denoise_radius":"1","stabilize":"vectors","blur":"30","refine":"true"}' 1
         if($p){$cases+=@($p)}
-        if([Windows.Forms.MessageBox]::Show('Optional: select a short progressive CFR SDR clip to visually compare motion and restoration?','MVUtensils',[Windows.Forms.MessageBoxButtons]::YesNo) -eq [Windows.Forms.DialogResult]::Yes){
-            $clip=Select-File 'Choose a short CFR SDR video (up to 10 seconds)' 'Video files|*.mkv;*.mp4;*.mov;*.avi;*.ts;*.m2ts|All files|*.*' $fgs
-            $d=& $probe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 $clip
-            $seconds=[double]::Parse(($d | Out-String).Trim(),[Globalization.CultureInfo]::InvariantCulture)
-            if($seconds -gt 10 -or $seconds -le 0){throw 'Choose a short source of 10 seconds or less to bound physical-test runtime'}
+        if([Windows.Forms.MessageBox]::Show('Optional: select a progressive CFR SDR clip to visually compare motion and restoration? Longer clips take more time.','MVUtensils',[Windows.Forms.MessageBoxButtons]::YesNo) -eq [Windows.Forms.DialogResult]::Yes){
+            $clip=Select-File 'Choose a progressive CFR SDR video (no fixed duration limit)' 'Video files|*.mkv;*.mp4;*.mov;*.avi;*.ts;*.m2ts|All files|*.*' $fgs
             $p=Run-Case 'Visual_2x' 'HEVC' $clip '{}' 2
             if($p){
                 Start-Process -FilePath $p

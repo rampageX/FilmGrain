@@ -496,6 +496,7 @@ function Test-PackageContent {
     Assert-File -Root $StageRoot -RelativePath 'GpuAdvancedPreview\THIRD_PARTY_RUNTIME.txt'
     foreach ($relative in @('_GrainWorkshop\SvtFgEssential.exe','_GrainWorkshop\SvtScdEssential.exe','_GrainWorkshop\SHA256SUMS.txt','_GrainWorkshop\SOURCE_AND_LICENSES.txt','_GrainWorkshop\SVT-AV1-Essential-2a341eb3-source.tar.gz','_GrainWorkshop\build_grain_workshop_analyzers.sh')) { Assert-File -Root $StageRoot -RelativePath $relative }
     foreach ($relative in @('_EchoFG\EchoProducer.exe','_EchoFG\EchoDropIn.exe','_EchoFG\EchoStorm-LICENSE.txt','_EchoFG\UPSTREAM.txt','_EchoFG\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
+    foreach ($relative in @('_MVUtensils\Check_MVUtensils.vpy','_MVUtensils\FilmGrain_MVUtensils.vpy','_MVUtensils\FGS_MVUtensils.py','_MVUtensils\Plugins\mvutensils.dll','_MVUtensils\Plugins\LICENSE.txt','_MVUtensils\FFTW-COPYING.txt','_MVUtensils\FFTW-COPYRIGHT.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
     $echoShaders = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot '_EchoFG\dropin') -File -Filter '*.cso')
     if ($echoShaders.Count -ne 25) { throw 'EchoFG staged shader inventory mismatch.' }
     foreach ($relative in @('_OccFGv2\EchoProducer.exe','_OccFGv2\EchoDropIn.exe','_OccFGv2\EchoStorm-LICENSE.txt','_OccFGv2\GPL-3.0.txt','_OccFGv2\OCC_UPSTREAM.txt','_OccFGv2\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
@@ -597,7 +598,7 @@ $RuntimeFiles = @(
     'Utils/_FilmGrainSimplified/THIRD_PARTY_LICENSE_FilmGrainSimplified.txt',
     '_LUT_Tools/LUT_Reference_Default.jpg'
 )
-$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_EchoFG', '_OccFGv2', 'GpuAdvancedPreview', '_GrainWorkshop', '_RifeSetup')
+$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_MVUtensils', '_EchoFG', '_OccFGv2', 'GpuAdvancedPreview', '_GrainWorkshop', '_RifeSetup')
 
 function Get-RuntimeRelativeFiles {
     param([string]$Directory, [string]$Prefix = '')
@@ -700,6 +701,10 @@ function Test-ZipContent {
         if (@($entries | Where-Object { $_ -match '^_RifeWorker/|^_RifeSetup/.*(?:nvinfer|nvonnxparser|onnxruntime|DirectML|ffmpeg|ffprobe)[^/]*[.]dll$|^_RifeSetup/.*[.]onnx$' }).Count) {
             throw 'External RIFE runtime leaked into Stable ZIP.'
         }
+        foreach ($relative in @('_MVUtensils/Plugins/mvutensils.dll','_MVUtensils/Plugins/LICENSE.txt','_MVUtensils/FFTW-COPYING.txt','_MVUtensils/FFTW-COPYRIGHT.txt','_MVUtensils/SOURCE_AND_LICENSES.txt','_MVUtensils/Check_MVUtensils.vpy','_MVUtensils/FilmGrain_MVUtensils.vpy','_MVUtensils/FGS_MVUtensils.py')) {
+            if ($entries -notcontains $relative) { throw ('Stable ZIP is missing MVUtensils file: ' + $relative) }
+        }
+        if (@($entries | Where-Object { $_ -match '^_MVUtensils/.*(?:[.]tar(?:[.]|$)|[.]zip$|[.]whl$|[.]zst$)' }).Count) { throw 'MVUtensils corresponding source leaked into Stable ZIP.' }
         if (@($entries | Where-Object { $_ -match '^(dotnet|Legacy|images|benchmark|[.]github)/' }).Count) { throw 'Developer content found in runtime ZIP.' }
         foreach ($entry in $archive.Entries) {
             if (-not $entry.Name) { continue }
@@ -853,6 +858,23 @@ try {
         Copy-Item -LiteralPath $from -Destination $to
         if((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -ine $p.Value){throw "Staged OccFGv2 digest mismatch: $($p.Name)"}
     }
+    # Keep the exact physically accepted MVUtensils native plugin; the producer
+    # scripts are built from committed FGS source, not copied from a test package.
+    $mvuLock=Get-Content -LiteralPath (Join-Path $stageRoot '.github/release/mvutensils-lock.json') -Raw | ConvertFrom-Json
+    $mvuInput=$env:FGS_MVU_RUNTIME_DIR
+    $mvuSourceZip=$env:FGS_MVU_SOURCE_ZIP
+    if(!$mvuInput -or !$mvuSourceZip){throw 'Supply the accepted MVUtensils runtime and corresponding source archive via FGS_MVU_RUNTIME_DIR / FGS_MVU_SOURCE_ZIP.'}
+    if(!(Test-Path -LiteralPath $mvuSourceZip -PathType Leaf) -or (Get-FileHash -LiteralPath $mvuSourceZip -Algorithm SHA256).Hash -ine $mvuLock.sourceArchiveSHA256){throw 'MVUtensils corresponding source archive digest mismatch'}
+    $mvuDest=Join-Path $stageRoot '_MVUtensils'
+    if(Test-Path -LiteralPath (Join-Path $mvuDest 'Plugins')){throw 'Unexpected committed MVUtensils plugin runtime'}
+    foreach($p in $mvuLock.runtimeSHA256.PSObject.Properties){
+        $from=Join-Path $mvuInput $p.Name
+        if(!(Test-Path -LiteralPath $from -PathType Leaf) -or (Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -ine $p.Value){throw "Accepted MVUtensils digest mismatch: $($p.Name)"}
+        $to=Join-Path $mvuDest $p.Name
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+        Copy-Item -LiteralPath $from -Destination $to
+        if((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -ine $p.Value){throw "Staged MVUtensils digest mismatch: $($p.Name)"}
+    }
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
 
@@ -882,6 +904,12 @@ try {
         $deblockSource=Join-Path $thirdStage 'NeuralDeblock_Source\experiments'
         $null=[IO.Directory]::CreateDirectory($deblockSource)
         Copy-Item -LiteralPath (Join-Path $stageRoot 'experiments\NeuralDeblock') -Destination $deblockSource -Recurse
+        # Preserve the exact accepted source archive, including the FFTW package
+        # source, patches, build instructions and upstream GPL source.
+        $mvuThird=Join-Path $thirdStage 'MVUtensils_Source'
+        $null=[IO.Directory]::CreateDirectory($mvuThird)
+        Copy-Item -LiteralPath $mvuSourceZip -Destination (Join-Path $mvuThird $mvuLock.sourceArchiveName)
+        Copy-Item -LiteralPath (Join-Path $stageRoot '.github/release/mvutensils-lock.json') -Destination $mvuThird
         if(Test-Path -LiteralPath $thirdSourcePath){Remove-Item -LiteralPath $thirdSourcePath -Force}
         [IO.Compression.ZipFile]::CreateFromDirectory($thirdStage,$thirdSourcePath,[IO.Compression.CompressionLevel]::Optimal,$false)
         $sourceHash=(Get-FileHash -LiteralPath (Join-Path $grain $sourceName) -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -895,6 +923,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $stageRoot 'experiments\NeuralDeblock\UPSTREAM.txt') -Destination $deblockNotice
         $deblockText="Grid/Neural Deblock standalone embedded runtime: GPL-3.0-or-later. MPCVR-Plus 3.8 commit 077b1ca6109ca9cf53cac4d20143ebc1b7534edd. FGS source and Windows build scripts: NeuralDeblock_Source/experiments/NeuralDeblock/Build_Runtime.ps1 in the companion archive. Corresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`n"
         [IO.File]::WriteAllText((Join-Path $deblockNotice 'SOURCE_AND_LICENSES.txt'),$deblockText,$Utf8NoBom)
+        $mvuNotice=Join-Path $runtimeRoot '_MVUtensils/SOURCE_AND_LICENSES.txt'
+        $mvuText="MVUtensils standalone VapourSynth plugin: GPL-2.0-or-later; statically linked FFTW 3.3.11-2, GPL-2.0-or-later. Upstream commit $($mvuLock.upstreamCommit). Accepted FGS source $($mvuLock.acceptedFGSCommit), Windows CI $($mvuLock.acceptedCI). Full corresponding sources and build instructions: MVUtensils_Source/$($mvuLock.sourceArchiveName) in the companion archive. See Plugins/LICENSE.txt and FFTW-COPYING.txt / FFTW-COPYRIGHT.txt. Corresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`nMVUtensils corresponding source SHA256: $($mvuLock.sourceArchiveSHA256)`r`n"
+        [IO.File]::WriteAllText($mvuNotice,$mvuText,$Utf8NoBom)
         $notice=Join-Path $grain 'SOURCE_AND_LICENSES.txt'
         $text=[IO.File]::ReadAllText($notice).Replace('The complete corresponding upstream git archive is included as','The complete corresponding upstream git archive is provided in the companion release asset as')
         $text += "`r`nCorresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`nUpstream archive SHA256: $sourceHash`r`n"

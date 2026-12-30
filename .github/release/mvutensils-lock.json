@@ -1,0 +1,23 @@
+{
+  "acceptedFGSCommit": "b05893b3603bbf2864d5e0696ee4a2a48c9b27cb",
+  "acceptedCI": 52784350066,
+  "artifactName": "FGS_MVUtensils_Acceptance_b05893b3603bbf2864d5e0696ee4a2a48c9b27cb",
+  "candidateDirectory": "FGS_MVUtensils_B05893B3_076A3013",
+  "publishedFallbackTag": "v5.9.0",
+  "upstreamCommit": "09c4fb0d835cf1f6c4678f39b6b2d8a57ec73523",
+  "fftw": "3.3.11-2",
+  "runtimeSHA256": {
+    "Plugins/mvutensils.dll": "024f5d6a99e2be8bbc0276c81c2a4b7a2349d1481df6b8567490bef9c2863375",
+    "Plugins/LICENSE.txt": "189b1af95d661151e054cea10c91b3d754e4de4d3fecfb074c1fb29476f7167b"
+  },
+  "sourceArchiveSHA256": "ea47d6389162dee7db8eebc705ede672922d3e5d7b43b590698de3912f7a90dd",
+  "sourceArchiveName": "MVUtensils_CorrespondingSource.zip",
+  "sourceEntriesSHA256": {
+    "BUILD.txt": "5b126503ce4049dca30f819caf2018f5c5a1ff7dbb73e78a18d9206bb253278b",
+    "FFTW_SOURCE_CONTENTS.txt": "276ede7c438d945ffe8f76c71ab96604ea81e94affbdf8ac8646121fd03daa88",
+    "mingw-w64-fftw-3.3.11-2.src.tar.zst": "a2ff0d734d5a699e8d1beb5c1cd2740197dd254c5666704177cfb9b48017dfc4",
+    "MSYS2_BUILD_PACKAGES.txt": "4363e5f86090a0e07f30f2d6d214e6dce7fe74c194b886160f99429ad06a6df0",
+    "MVUtensils_Source.tar": "3dfc09405143ea2b7dc58779a3ba2df210b9702673b50a4dc4f8ecfb0d60fc88"
+  },
+  "acceptanceReportSHA256": "ad73dd50e8388077b575f752b9751f47288290236613fa42a719a868f18bd41e"
+}

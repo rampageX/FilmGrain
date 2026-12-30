@@ -2,6 +2,13 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## v5.9.0 — MVUtensils Motion Processing (2026-12-31)
+
+- Added MVUtensils · HDR, an independent CPU motion-processing engine in Interpolation with its own six-page advanced/quick settings. Disable Interpolate inside the module to retain the source frame rate while processing temporal Degrain, FFT or vector stabilization, and FlowBlur independently or together; includes FlowFPS, integer 1–8x FlowInter, motion analysis controls and seven SDR diagnostic outputs.
+- Reuses the shared VapourSynth R82 / BestSource R21 runtime and existing Y4M encoding consumers; the pinned standalone MVUtensils plugin and static FFTW dependencies have matching GPL corresponding sources and licenses. Supports progressive CFR and compatible SDR, PQ and HLG routes, including native 8/10/12-bit analysis with explicit 12-to-10-bit encoder transport; irregular VFR is rejected explicitly, and interlaced bypass is retained. Existing interpolation engines and Video Enhancement remain separate.
+- Fixed HDR advanced settings help text clipping and repaint/layout overlap when switching HDR input handling modes.
+- Maintainer accepted B05893B3 (Windows CI 52784350066: both editions, native graph, real x264/x265/SVT-AV1-Tritium CPU routes, SDR/PQ/HLG color signaling, timestamps and copied audio). RTX 4080 / driver 617.14 real-machine HEVC/AV1 2x and H.264 restoration passed; the 1080p25 SDR clip (497 frames) produced 994/497 frames with exact audio-packet hashes and user-confirmed motion, restoration and UI. Measured encoder-stage 158.42 / 22.15 fps on the tested clip and settings; combined restoration is CPU intensive. HDR on physical NVIDIA hardware and other combinations are not claimed as real-machine qualified.
+
 ## v5.8.2 — ProRes 4444 Grain Preview (2026-12-29)
 
 - Fixed GPU advanced preview for ProRes 4444 Grain Plates, including FGG Simulation and Color4444: short, regular 4:4:4 plates now use the existing bounded loop seek instead of repeatedly decoding the plate up to the source video's timestamp.
