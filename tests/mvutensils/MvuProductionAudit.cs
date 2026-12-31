@@ -17,6 +17,9 @@ public static class MvuProductionAudit {
         Run(exe,root,input,ffmpeg,mode,options,reject,null,false);
     }
     public static void Run(string exe,string root,string input,string ffmpeg,string mode,string options,bool reject,string special,bool planOnly) {
+        Run(exe,root,input,ffmpeg,mode,options,reject,special,planOnly,null,null);
+    }
+    public static void Run(string exe,string root,string input,string ffmpeg,string mode,string options,bool reject,string special,bool planOnly,string grainMode,string grainTable) {
         var state=new Dictionary<string,string>{
             {"FG_MODE",mode},{"FG_SVP_INTERPOLATE","1"},{"FG_INTERPOLATION_ENGINE","MVUTENSILS"},
             {"FG_CPU_X265_PRESET","fast"},{"FG_CPU_SVT_PRESET","10"},
@@ -24,6 +27,14 @@ public static class MvuProductionAudit {
             {"FG_SVP_SPEED","INVALID_UNUSED_SVP_OPTION"},{"FG_FRUC_USE_MAIN_FFMPEG","1"}
         };
         if(!string.IsNullOrEmpty(special)){state["FG_FRUC_USE_MAIN_FFMPEG"]="0";state["FG_FRUC_FFMPEG_PATH"]=special;}
+        if(!string.IsNullOrEmpty(grainMode)){
+            Need(mode=="SVT","External grain requires SVT");
+            state["FG_GRAIN_ENABLED"]="1";state["FG_GRAIN_ENGINE"]="AV1_METADATA";
+            state["FG_AV1_GRAIN_MODE"]=grainMode;state["FG_AV1_GRAIN_STRENGTH"]="100";
+            state["FG_AV1_FORMAT"]="1";state["FG_AV1_STOCK"]="1";
+            state["FG_AV1_ISO"]="1600";state["FG_AV1_CHROMA"]="0";
+            if(grainMode=="TABLE")state["FG_AV1_GRAIN_TABLE"]=grainTable;
+        }
         bool nvenc=mode=="AV1"||mode=="HEVC"||mode=="H264";
         object caps=null;
         if(nvenc&&planOnly){
@@ -53,6 +64,16 @@ public static class MvuProductionAudit {
                 Console.WriteLine("PRODUCER="+producer);count++;
             }
             Need(count>0,"Missing real production pipe");
+            var environment=(IDictionary<string,string>)Read(req,"Environment");
+            string privateProfile;
+            Need(environment.TryGetValue("APPDATA",out privateProfile)&&
+                 string.Equals(privateProfile,Path.Combine(root,"_OpenSVPFlow","_UserConfig"),StringComparison.OrdinalIgnoreCase),
+                 "Prepared MVUtensils producer lost private APPDATA");
+            if(!string.IsNullOrEmpty(grainMode)){
+                Need(count==1,"SVT parameter grain must encode the MVUtensils stream exactly once");
+                Need(Convert.ToString(Read(req,"ExecutionNotice")).Contains("external "+grainMode+" /"),"Wrong SVT grain route");
+                Console.WriteLine("PRIVATE_APPDATA_PRESERVED="+privateProfile);
+            }
             if(planOnly){Console.WriteLine("PLAN_ONLY_PASS="+mode);return;}
             using(var core=(IDisposable)Call("New","BridgeExecutionCore")){
                 var evt=core.GetType().GetEvent("LogLine",I);

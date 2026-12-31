@@ -70,7 +70,13 @@ public static class MediaCompatibilityAudit {
         string ffprobe=Path.Combine(Path.GetDirectoryName(ffmpeg),"ffprobe.exe");
         string config=Path.Combine(root,"FilmGrain_Config.ini");
         if(File.Exists(config))throw new IOException("Expected fresh root");
-        File.WriteAllText(config,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n"+(special==null?"":"FRUC_FFMPEG_SAME_AS_MAIN=0\r\nFRUC_FFMPEG_PATH="+special+"\r\n"));
+        string grainRuntime="",grainEngine;
+        if(overrides!=null&&overrides.TryGetValue("FG_GRAIN_ENGINE",out grainEngine)&&grainEngine=="AV1_METADATA"){
+            string grav=Environment.GetEnvironmentVariable("FGS_TEST_GRAV1SYNTH");
+            if(string.IsNullOrEmpty(grav)||!File.Exists(grav))throw new IOException("Missing verified grav1synth test runtime");
+            grainRuntime="GRAV1SYNTH="+grav+"\r\n";
+        }
+        File.WriteAllText(config,"FFMPEG_DIR="+Path.GetDirectoryName(ffmpeg)+"\r\n"+(special==null?"":"FRUC_FFMPEG_SAME_AS_MAIN=0\r\nFRUC_FFMPEG_PATH="+special+"\r\n")+grainRuntime);
         object media;
         using(var probe=(IDisposable)New("MediaProbeCore")){
             object result=WaitCore(probe,new object[]{input,ffprobe},90);

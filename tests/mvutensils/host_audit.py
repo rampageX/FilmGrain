@@ -7,6 +7,7 @@ import json
 import subprocess
 import shutil
 import re
+import os
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -97,6 +98,7 @@ def main():
     p.add_argument("--ffmpeg", type=Path, required=True)
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--special", type=Path, required=True)
+    p.add_argument("--grav1synth", type=Path)
     a=p.parse_args()
     a.root.mkdir(parents=True, exist_ok=True)
     ffprobe=a.ffmpeg.with_name("ffprobe.exe")
@@ -130,8 +132,7 @@ def main():
         source_tags=probe(ffprobe,path,"-select_streams","v:0","-show_streams")["streams"][0]
         expected=dict(pix_fmt=f"yuv420p{depth}le",color_range=ran,color_transfer=transfer,color_space="bt2020nc",color_primaries="bt2020")
         assert all(source_tags.get(key)==value for key,value in expected.items()),(path,source_tags)
-    for exe in ("FilmGrain_Studio.exe","FilmGrain_Studio_Compact.exe"):
-        for label,options,mult,source,mode in (
+    cases = (
             ("interpolate",{},2,cfr,"X264"),
             ("flowinter",{"method":"flowinter"},2,cfr,"X264"),
             ("diagnostic",{"diagnostic":"occlusion"},1,cfr,"X264"),
@@ -151,7 +152,18 @@ def main():
             ("hlg50_full",{},2,hlg50,"X265"),
             ("hlg50_preview",{},2,cut50,"X265"),
             ("tail24_full",{},2,tail24,"X264"),
-            ("tail24_preview",{},2,cut24,"X264")):
+            ("tail24_preview",{},2,cut24,"X264"))
+    if a.grav1synth:
+        hlgshort=a.root/"hlg50-grain.mp4"
+        make_fixture(a.ffmpeg,hlgshort,rate="50",duration="1.08",hdr=(10,"arib-std-b67","tv"))
+        # Use actual HDR HLG/PQ, not just a mock preparation or SDR.
+        # Both an ordinary 50fps stream and irregular PTS go through each
+        # external metadata-grain option with the real stock writer.
+        cases += tuple((f"meta_{kind}_{grain}",{},2,source,"SVT")
+                       for kind,source in (("hlg",hlgshort),("vfr",pv))
+                       for grain in ("PRESET","TABLE","ISO"))
+    for exe in ("FilmGrain_Studio.exe","FilmGrain_Studio_Compact.exe"):
+        for label,options,mult,source,mode in cases:
             # Runtime junctions live in a dedicated case directory, never in the source repo.
             case=a.root/(exe+" "+label+" & ( ) ^ % ! 中文")
             case.mkdir()
@@ -163,7 +175,21 @@ def main():
             if mult==0:cmd+=["-Reject"]
             if mult<0:cmd+=["-PlanOnly"]
             if mode=="SVT":cmd+=["-SpecialFfmpeg",str(a.special)]
-            result=subprocess.run(cmd,capture_output=True,timeout=250)
+            env=None
+            grain_mode=None
+            if label.startswith("meta_"):
+                grain_mode=label.rsplit("_",1)[1]
+                cmd+=["-GrainMode",grain_mode]
+                if grain_mode=="TABLE":
+                    table=case/"existing & ( ) ^ % ! 中文.tbl"
+                    shutil.copyfile(REPO/"_AV1_Grain_Tables/1080p/1080p_ultra_high_grain_16mm_iso2000_size8.txt",table)
+                    cmd+=["-GrainTable",str(table)]
+                # Deliberately start with an empty unrelated user profile.
+                # Production must retain the configured private VS APPDATA.
+                empty_profile=case/"UnconfiguredProfile"
+                empty_profile.mkdir()
+                env=dict(os.environ,APPDATA=str(empty_profile),FGS_TEST_GRAV1SYNTH=str(a.grav1synth))
+            result=subprocess.run(cmd,capture_output=True,timeout=250,env=env)
             log=result.stdout.decode("utf-8",errors="replace")+"\n"+result.stderr.decode("utf-8",errors="replace")
             (case/"production.log").write_text(log,encoding="utf-8")
             for junction in ("_OpenSVPFlow","_MVUtensils"):
@@ -178,7 +204,15 @@ def main():
             elif mult:
                 assert output.is_file() and "_MVUtensils" in output.name
                 if label=="diagnostic":assert "_Diag_occlusion" in output.name,output.name
-                print("PASS",exe,label,check(ffprobe,src,output,mult,scheduled=label.startswith("vfr_") or label in ("tail50","tail24_full"),log=log),flush=True)
+                evidence=check(ffprobe,src,output,mult,scheduled=label.startswith(("vfr_","meta_vfr_")) or label in ("tail50","tail24_full"),log=log)
+                if grain_mode:
+                    assert "PRIVATE_APPDATA_PRESERVED=" in log,log[-5000:]
+                    inspected=case/"actual-grain.tbl"
+                    run([a.grav1synth,"inspect",output,"-o",inspected,"-y"])
+                    active=sum(line.split()[3]=="1" for line in inspected.read_text(encoding="utf-8").splitlines() if line.startswith("E "))
+                    assert active>0,("no active AV1 film grain",label)
+                    evidence["active_grain_events"]=active
+                print("PASS",exe,label,evidence,flush=True)
             else:
                 assert not output.exists() and "missing valid presentation timestamps" in log, log[-5000:]
                 print("PASS",exe,label,flush=True)

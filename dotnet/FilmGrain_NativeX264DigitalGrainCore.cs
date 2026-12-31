@@ -214,8 +214,13 @@ namespace FilmGrainStudioPreview
                 }
                 Av1GrainStrengthCore.NumberStages(stages);
                 request.DirectStages=stages;request.OutputFiles=new List<string>{output};
-                string effectiveBitrate;request.Environment.TryGetValue("FG_BITRATE",out effectiveBitrate);
+                // Restore the captured grain options, but retain the prepared producer runtime.
+                // In particular, private VapourSynth needs its APPDATA even in the clean encode.
+                var preparedEnvironment=request.Environment;
+                string effectiveBitrate;preparedEnvironment.TryGetValue("FG_BITRATE",out effectiveBitrate);
                 request.Environment=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                foreach(var pair in preparedEnvironment)
+                    if(!pair.Key.StartsWith("FG_",StringComparison.OrdinalIgnoreCase))request.Environment[pair.Key]=pair.Value;
                 if(effectiveBitrate!=null)request.Environment["FG_BITRATE"]=effectiveBitrate;
                 request.ExecutionNotice=(request.ExecutionNotice??"").Replace("颗粒：关闭 / Grain: disabled (no grain removal)","颗粒：开启 / Grain: enabled (external AV1 model)").Replace("pixel grain baked before encoding","external parameter grain applied after encoding").Replace("no added pixel grain","external parameter grain applied after encoding")+Environment.NewLine+
                     "[SVT parameter grain] external "+mode+" / "+percent+"%; internal film-grain=0; no pixel-grain filter. One CPU encode -> clean MKV -> model apply -> final copy mux. Audio encoded/copied once. ISO fallback may require an extra model rewrite; no retry after full apply failure.";

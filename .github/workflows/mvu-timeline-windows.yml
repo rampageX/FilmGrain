@@ -101,10 +101,25 @@ jobs:
           $tools = @(Get-ChildItem -LiteralPath (Join-Path $dir 'runtime') -Filter ffmpeg.exe -Recurse -File)
           if ($tools.Count -ne 1) { throw 'Expected one Tritium executable' }
           ('FGS_MVU_SPECIAL=' + $tools[0].FullName) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Fetch pinned stock grav1synth for production parameter grain
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir=Join-Path $env:RUNNER_TEMP 'FGS_MVU_Grav1synth'
+          [void](New-Item -ItemType Directory -Force -Path $dir)
+          $name='grav1synth-v0.2.3-windows-x64.zip'
+          $zip=Join-Path $dir $name
+          gh release download v0.2.3 --repo rampageX/grav1synth --pattern $name --dir $dir
+          if($LASTEXITCODE -ne 0){throw 'grav1synth download failed'}
+          if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine 'ac137d6ef47dbfdb3fa870354a294e7b1f53f054884aa14fd2aff983f0c8fc91'){throw 'grav1synth archive hash mismatch'}
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $dir 'runtime')
+          $tools=@(Get-ChildItem -LiteralPath (Join-Path $dir 'runtime') -Filter grav1synth.exe -Recurse -File)
+          if($tools.Count -ne 1){throw 'Expected one grav1synth executable'}
+          ('FGS_MVU_GRAV='+$tools[0].FullName) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Run real CPU production routes and timestamp checks
         shell: powershell
         run: |
-          python -u tests/mvutensils/host_audit.py --ffmpeg $env:FGS_MVU_FFMPEG --special $env:FGS_MVU_SPECIAL --root (Join-Path $env:RUNNER_TEMP 'MVU_HostEvidence')
+          python -u tests/mvutensils/host_audit.py --ffmpeg $env:FGS_MVU_FFMPEG --special $env:FGS_MVU_SPECIAL --grav1synth $env:FGS_MVU_GRAV --root (Join-Path $env:RUNNER_TEMP 'MVU_HostEvidence')
           if ($LASTEXITCODE -ne 0) { throw 'MVUtensils host audit failed' }
       - uses: actions/upload-artifact@v4
         if: always()
