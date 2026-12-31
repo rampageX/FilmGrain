@@ -629,7 +629,7 @@ namespace FilmGrainStudioPreview
                         if (stage.FrucArguments != null) stage.FrucProbePath = ffprobe;
                 if(shareInterpolation)
                     for(int i=stageOffset;i<stages.Count;i++)
-                        SharedInterpolationEncodeCore.AttachConsumer(stages[i],ffprobe,encodeInput,interpolationAudio,fps,fruc,hdrToSdr);
+                        SharedInterpolationEncodeCore.AttachConsumer(stages[i],ffprobe,encodeInput,interpolationAudio,fps,fruc,hdrToSdr,NvencInterpolationCore.Enabled(state)&&Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI"));
                 else if(mergeFrucHdr)
                     for(int i=stageOffset;i<stages.Count;i++)
                         SharedHdrPreprocessCore.AttachMergedFruc(stages[i],input,info,tonemap,gpuName,settings:toneSettings);

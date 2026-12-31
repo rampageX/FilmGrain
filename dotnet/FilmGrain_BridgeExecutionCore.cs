@@ -1233,14 +1233,11 @@ namespace FilmGrainStudioPreview
         internal static void CleanupTemporaryFilesWithLog(BridgeExecutionRequest request,Action<string> log)
         {
             if (request == null) return;
+            // These lists are registered by the creating request. Never sweep
+            // sibling paths, source directories, or persistent decoder caches.
             foreach (string tempFile in request.TemporaryFiles ?? new string[0])
-            {
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(tempFile) && File.Exists(tempFile)) File.Delete(tempFile);
-                }
-                catch { }
-            }
+                if(!string.IsNullOrWhiteSpace(tempFile))
+                    RetryOwnedCleanup(tempFile,delegate{File.Delete(tempFile);},log);
             // Only the unique directory created by the RIFE stage is owned recursively.
             if(!string.IsNullOrEmpty(request.RifeOwnedWorkDirectory))
             {
@@ -1262,7 +1259,23 @@ namespace FilmGrainStudioPreview
                 else if(log!=null)log("[RIFE cleanup] removed task work: "+work);
             }
             if (request.TemporaryDirectories != null) foreach (string directory in request.TemporaryDirectories)
-                try { if (Directory.Exists(directory)) Directory.Delete(directory, false); } catch { }
+                if(!string.IsNullOrWhiteSpace(directory))
+                    RetryOwnedCleanup(directory,delegate{Directory.Delete(directory,false);},log);
+        }
+        private static void RetryOwnedCleanup(string path,Action remove,Action<string> log)
+        {
+            Exception last=null;
+            for(int attempt=0;attempt<20;attempt++)
+            {
+                try{remove();return;}
+                catch(FileNotFoundException){return;}
+                catch(DirectoryNotFoundException){return;}
+                catch(IOException ex){last=ex;}
+                catch(UnauthorizedAccessException ex){last=ex;}
+                catch(Exception ex){last=ex;break;}
+                if(attempt<19)Thread.Sleep(150);
+            }
+            if(log!=null&&last!=null)log("[Temporary cleanup warning] "+path+": "+last.Message);
         }
 
         private ProcessStartInfo BuildStartInfo(BridgeExecutionRequest request, BridgeExecutionStage stage, string pipeInputArguments = null)

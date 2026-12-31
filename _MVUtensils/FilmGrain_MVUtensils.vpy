@@ -46,7 +46,7 @@ if not hasattr(core, "mvu"):
 hw = arg("hwdevice", "")
 if hw not in ("", "cuda", "d3d11va"):
     raise vs.Error("MVUtensils: unsupported hardware decoder")
-source_args = dict(source=str(source.resolve()), cachemode=0 if probe else 1,
+source_args = dict(source=str(source.resolve()), cachemode=0 if probe or flag("transient_source") else 1,
                    **({"hwdevice": hw, "hwfallback": False} if hw else {}))
 decoded = core.bs.VideoSource(**source_args, exporttimestamps=verify and not probe)
 clip = decoded["clip"] if verify and not probe else decoded

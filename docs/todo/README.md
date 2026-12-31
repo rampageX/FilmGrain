@@ -8,6 +8,8 @@
 - [ ] **2. 封装异常成品保护、资源保留**：v5.5.2 已完成受验证普通 SDR 单 PNG/MJPEG 封面复制和指定 NAL 完成告警，不重复。剩余：其他封面图（HDR、IVF、隔行、插帧、多封面、封面在前）、准确识别章节引用及 RTP hint/未知数据轨、长章节；保留已支持的字幕、字体、章节及数据轨。仅对已证明属于封装异常且可读的成品研究一次无损 remux，验证流/附件哈希、章节、HDR 和时间轴，保留源及成品保护；真实 NAL 损伤不冒称修复、不放宽错误策略。[证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Media_Compatibility_TODO.md)
 - [ ] **3. NVDEC 缓冲耗尽（阻塞于复现）**：实际 CUDA 路线短样本尚未重现 `No decoder surfaces left`；只有稳定复现并自动验证后才评估 `-threads:v 1 -extra_hw_frames 8` 等最小局部方案。禁止全局注入、改变 CPU/Vulkan/独立插帧路径或让用户重压数小时原片。[证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Media_Compatibility_TODO.md)
 
+- [ ] **插帧专项后续证据**：OpenSVPFlow SmoothFps 接口为均匀时钟，当前不宣称真实 VFR；需能按真实 PTS 调度每个目标相位且保持场景保护、HDR、CFR 快路径，不以帧复制代替。EchoFG/OccFGv3 明确非 BT.709 SDR 保留原准入，待生产色彩图与 GPU 实机证明真正的矩阵/原色/传输转换；不重标、不降低位深。共享预览仅对已复现的 ISO BMFF signed preroll 路线修补，其他非零起点/开放 GOP 的全格式压缩尾部与 AV1 mux OBU 等价性按实际故障继续证明，不套用 RIFE 专属尾门槛。NVEncC AI 实际 GPU VFR 输出与 AV1 metadata/多遍组合需实机证据。
+ 
 ## P2 · 日常体验与创作收益
 
 - [ ] **4. 离线帮助**：确认设计后，将各插帧引擎、编码高级选项、颗粒/LUT/边框工坊及颗粒表三种保存模式等整理为简明图文帮助。发行包附本地 `doc/`，Classic/Compact 对应功能附近可直接打开；复用技术文档，首页 README 和 Tooltip 不堆细节。

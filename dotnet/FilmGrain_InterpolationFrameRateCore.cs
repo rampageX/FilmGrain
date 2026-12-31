@@ -859,7 +859,7 @@ namespace FilmGrainStudioPreview
         internal static bool CanShare(bool interpolate,bool interlaced,string passMode)
         {return interpolate&&!interlaced&&(passMode=="2PASS"||passMode=="3PASS");}
         internal static List<string> BuildConsumer(IList<string> original,string cached,string audioSource,string fps,
-            bool fruc,bool stampBt709,double common,double delay)
+            bool fruc,bool stampBt709,double common,double delay,bool preserveAiPts=false)
         {
             var args=new List<string>(original);int input=args.IndexOf("-i"),graph=args.IndexOf("-filter_complex");
             if(input<0||args[input+1]!=cached||graph<0||!args[graph+1].StartsWith("[0:v:0]",StringComparison.Ordinal))
@@ -870,7 +870,10 @@ namespace FilmGrainStudioPreview
             if(!System.Text.RegularExpressions.Regex.IsMatch(fps,@"^[1-9][0-9]*(/[1-9][0-9]*)?$"))throw new InvalidOperationException("Shared interpolation rate invalid");
             string clock=(rate.Length==2?rate[1]:"1")+"/"+rate[0];
             if(args[graph+1]!="[0:v:0]null[vout]")throw new InvalidOperationException("Shared render consumer must not repeat effects");
-            string filter="[0:v:0]settb=expr="+clock+",setpts=N,fps=fps="+fps+":round=near:eof_action=pass,setpts=PTS+round("+Number(delay)+"/TB),null";
+            if(preserveAiPts)clock="1/1000000";
+            string filter=preserveAiPts
+                ? "[0:v:0]settb=expr="+clock+",setpts=PTS-STARTPTS+round("+Number(delay)+"/TB),null"
+                : "[0:v:0]settb=expr="+clock+",setpts=N,fps=fps="+fps+":round=near:eof_action=pass,setpts=PTS+round("+Number(delay)+"/TB),null";
             if(stampBt709)filter+=",setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
             args[graph+1]=filter+"[vout]";
             for(int j=graph+2;j+1<args.Count;j++) {
@@ -890,13 +893,13 @@ namespace FilmGrainStudioPreview
             return args;
         }
         internal static void AttachConsumer(BridgeExecutionStage stage,string ffprobe,string cached,string audioSource,
-            string fps,bool fruc,bool stampBt709)
+            string fps,bool fruc,bool stampBt709,bool preserveAiPts=false)
         {
             if(stage.BeforeRunPreparation!=null)throw new InvalidOperationException("Shared interpolation consumer already prepared");
             var frozen=new List<string>(stage.OriginalArguments);
             stage.BeforeRunPreparation=delegate {
                 var timeline=SharedFrucCore.ProbeTimeline(ffprobe,audioSource);
-                stage.DirectArguments=SharedFrucCore.JoinArguments(BuildConsumer(frozen,cached,audioSource,fps,fruc,stampBt709,timeline.CommonOrigin,timeline.VideoDelay));
+                stage.DirectArguments=SharedFrucCore.JoinArguments(BuildConsumer(frozen,cached,audioSource,fps,fruc,stampBt709,timeline.CommonOrigin,timeline.VideoDelay,preserveAiPts));
                 return "[Shared interpolation encode] reuse fully rendered frames; interpolation/LUT/grain/subtitles run once; delay="+Number(timeline.VideoDelay);
             };
         }
@@ -1744,6 +1747,7 @@ namespace FilmGrainStudioPreview
                 "--arg","source_num="+src[0],"--arg","source_den="+src[1],"--arg","source_progressive=1",
                 "--arg","target_num="+dst[0],"--arg","target_den="+(dst.Length==2?dst[1]:"1"),
                 "--arg","transport_depth="+Get(state,"FG_MVU_DEPTH"),"--arg","verify_clock=1"};
+            if(SharedSvpCore.IsTransientPreview(input,state))args.AddRange(new[]{"--arg","transient_source=1"});
             string hw=HardwareDecodeCore.ProducerBackend(input,state);
             if(hw.Length>0)args.AddRange(new[]{"--arg","hwdevice="+hw});
             foreach(var pair in Read(Get(state,StateKey)))args.AddRange(new[]{"--arg","mvu_"+pair.Key+"="+pair.Value});
@@ -1914,11 +1918,14 @@ namespace FilmGrainStudioPreview
             }
             string hw=HardwareDecodeCore.ProducerBackend(input,state);
             if(hw.Length>0){producerArgs.Add("--arg");producerArgs.Add("hwdevice="+hw);}
+            if(IsTransientPreview(input,state))producerArgs.AddRange(new[]{"--arg","transient_source=1"});
             producerArgs.AddRange(extra);producerArgs.Add(vpy);producerArgs.Add("-");
             stage.PipeProducerArguments = JoinArgs(producerArgs);
         }
 
 
+        internal static bool IsTransientPreview(string input,IDictionary<string,string> state)
+        { return !String.IsNullOrEmpty(input)&&String.Equals(input,Get(state,"FG_PREVIEW_TEMP_SOURCE"),StringComparison.OrdinalIgnoreCase); }
         private static string JoinArgs(IEnumerable<string> args) { StringBuilder b = new StringBuilder(); foreach (string x in args) { if (b.Length > 0) b.Append(' '); b.Append(Quote(x ?? "")); } return b.ToString(); }
         private static string Quote(string s)
         {
@@ -2158,6 +2165,36 @@ namespace FilmGrainStudioPreview
             if(matches!=1)throw new InvalidOperationException("NVEncC 无法唯一匹配所选 NVIDIA 显卡，不使用自动设备回退 / Cannot uniquely bind NVEncC GPU: "+name);
             return found;
         }
+        // The reported mean varies with edited clips and missing/short final
+        // samples. Resolve exact integer multiplication against a stable source
+        // planning rate, not by widening the multiplier tolerance.
+        internal static bool TryAiRate(MediaProbeInfo info,string requested,out string source,out InterpolationFrameRate target,out string error)
+        {
+            source="";target=null;InterpolationFrameRate planning;
+            if(!InterpolationFrameRateCore.TryNominalSourceRate(info,1000,out planning,out error))return false;
+            source=planning.Rational;
+            if(!InterpolationFrameRateCore.TryParse(requested,source,out target,out error))return false;
+            try{Multiplier(source,target.Rational);return true;}
+            catch(InvalidOperationException ex){error=ex.Message;}
+            // On genuine VFR a user may explicitly select an integer multiple
+            // of the nominal cadence even if the observed mean differs.
+            InterpolationFrameRate nominal;
+            if(!(requested??"").Trim().EndsWith("x",StringComparison.OrdinalIgnoreCase)&&
+                InterpolationFrameRateCore.TryParse(info.NominalFrameRate,"",out nominal,out error))
+            {
+                try{Multiplier(nominal.Rational,target.Rational);source=nominal.Rational;error="";return true;}
+                catch(InvalidOperationException ex){error=ex.Message;}
+            }
+            InterpolationFrameRate mean;
+            if(!(requested??"").Trim().EndsWith("x",StringComparison.OrdinalIgnoreCase)&&
+                InterpolationFrameRateCore.TryParse(info.AvgFrameRate,"",out mean,out error))
+            {
+                try{Multiplier(mean.Rational,target.Rational);source=mean.Rational;error="";return true;}
+                catch(InvalidOperationException ex){error=ex.Message;}
+            }
+            if(String.IsNullOrEmpty(error))error="AI requires integer 2-8x";
+            return false;
+        }
         internal static int Multiplier(string source,string target) {
             InterpolationFrameRate a,b;string reason;
             if(!InterpolationFrameRateCore.TryParse(source,source,out a,out reason)||!InterpolationFrameRateCore.TryParse(target,source,out b,out reason))throw new InvalidOperationException(reason);
@@ -2180,11 +2217,32 @@ namespace FilmGrainStudioPreview
                 try{Device(r.Devices,gpu);}catch{r=Inspect(root,dir,true);if(!string.IsNullOrEmpty(r.Error))throw new InvalidOperationException(r.Error);Device(r.Devices,gpu);}
                 if(engine=="NVENC_AI") {
                     if(Math.Min(info.Width,info.Height)<360||Math.Max(info.Width,info.Height)<640)throw new InvalidOperationException("AI 插帧要求至少 640x360 / Minimum 640x360");
-                    Multiplier(info.AvgFrameRate,Get(state,"FG_INTERPOLATION_TARGET_FPS"));
+                    string source=Get(state,"FG_NVENC_SOURCE_FPS");
+                    if(source.Length==0){
+                        InterpolationFrameRate target;string rateError;
+                        if(!TryAiRate(info,Get(state,"FG_INTERPOLATION_TARGET_FPS"),out source,out target,out rateError))throw new InvalidOperationException(rateError);
+                    }
+                    Multiplier(source,Get(state,"FG_INTERPOLATION_TARGET_FPS"));
                 }
                 string mode=Get(state,"FG_NVENC_AI_MODE");if(mode!=""&&mode!="low"&&mode!="medium"&&mode!="high")throw new InvalidOperationException("Invalid NVEncC AI mode");
                 return true;
             }catch(Exception ex){reason=ex.Message;return false;}
+        }
+        internal static List<string> PreserveAiOutputClock(List<string> args)
+        {
+            // The raw NUT producer emits real timestamps. A target-FPS timebase
+            // would quantize irregular source intervals and can merge pictures.
+            // Change only output options, never a separate looping input's rate.
+            int lastInput=args.LastIndexOf("-i");
+            for(int i=lastInput+2;i+1<args.Count;i++){
+                if(args[i]=="-r"||args[i]=="-enc_time_base"||args[i]=="-enc_time_base:v"){
+                    args.RemoveRange(i,2);i--;continue;
+                }
+                if(args[i]=="-fps_mode"||args[i]=="-fps_mode:v")args[i+1]="passthrough";
+            }
+            args.InsertRange(args.Count-1,new[]{"-enc_time_base:v","1/1000000"});
+            if(!args.Contains("-fps_mode")&&!args.Contains("-fps_mode:v"))args.InsertRange(args.Count-1,new[]{"-fps_mode:v","passthrough"});
+            return args;
         }
         internal static void AttachProducer(BridgeExecutionStage stage,string input,IDictionary<string,string> state,string target) {
             string directory=Get(state,"FG_NVENC_DIR"),engine=Get(state,"FG_INTERPOLATION_ENGINE");
@@ -2218,6 +2276,7 @@ namespace FilmGrainStudioPreview
                 if(hdr)prefix+=VfgSignal(state)+",";
                 if(normalizeSdr)prefix+="setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709,";
                 stage.DirectArguments=stage.DirectArguments.Replace("[0:v:0]","[0:v:0]"+prefix);
+                if(engine=="NVENC_AI")stage.DirectArguments=SharedFrucCore.JoinArguments(PreserveAiOutputClock(HardwareDecodeCore.SplitArguments(stage.DirectArguments)));
             };
             stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow",Label(engine));
             if(stage.BeforeRunPreparation!=null)throw new InvalidOperationException("NVEncC producer must bind before timeline preparation");

@@ -318,12 +318,12 @@ if hwdevice and hwdevice not in {"cuda", "d3d11va"}:
     raise vs.Error("Unsupported hardware decode backend")
 if hwdevice:
     # No silent software fallback: _HWD must describe actual hardware decoding.
-    clip = core.bs.VideoSource(source=input_path, cachemode=0 if option_bool("hwd_probe") else 1,
+    clip = core.bs.VideoSource(source=input_path, cachemode=0 if option_bool("hwd_probe") or option_bool("transient_source") else 1,
                                hwdevice=hwdevice, hwfallback=False)
     clip.get_frame(0)
     print(f"[HWD] effective=BestSource/{hwdevice}", file=sys.stderr, flush=True)
 else:
-    clip = core.bs.VideoSource(source=input_path, cachemode=1)
+    clip = core.bs.VideoSource(source=input_path, cachemode=0 if option_bool("hwd_probe") or option_bool("transient_source") else 1)
 if option_bool("hdr_sdr_pipe"):
     if hdr10:
         raise vs.Error("The HDR conversion pipe supplies SDR frames")

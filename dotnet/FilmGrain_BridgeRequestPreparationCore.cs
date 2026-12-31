@@ -250,6 +250,21 @@ namespace FilmGrainStudioPreview
             IDictionary<string,string> mvuState=state;
             if(!noReencode&&!MvuBackendCore.TryFreeze(info,state,out mvuState,out reason))return false;
             if(!noReencode&&MvuBackendCore.Enabled(state))state=mvuState;
+            if(!noReencode&&NvencInterpolationCore.Enabled(state)&&NvencInterpolationCore.Get(state,"FG_INTERPOLATION_ENGINE")=="NVENC_AI"&&!info.IsInterlaced)
+            {
+                string sourceRate;InterpolationFrameRate targetRate;
+                bool frozenPreview=String.Equals(NvencInterpolationCore.Get(state,"FG_PREVIEW_TEMP_SOURCE"),input,StringComparison.OrdinalIgnoreCase);
+                if(frozenPreview)sourceRate=NvencInterpolationCore.Get(state,"FG_NVENC_SOURCE_FPS");
+                else if(!NvencInterpolationCore.TryAiRate(info,NvencInterpolationCore.Get(state,"FG_INTERPOLATION_TARGET_FPS"),out sourceRate,out targetRate,out reason))return false;
+                string requested=NvencInterpolationCore.Get(state,"FG_INTERPOLATION_TARGET_FPS");
+                if(!InterpolationFrameRateCore.TryParse(requested,sourceRate,out targetRate,out reason))return false;
+                try{NvencInterpolationCore.Multiplier(sourceRate,targetRate.Rational);}
+                catch(Exception ex){reason=ex.Message;return false;}
+                var frozen=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                frozen["FG_NVENC_SOURCE_FPS"]=sourceRate;
+                frozen["FG_INTERPOLATION_TARGET_FPS"]=targetRate.Rational;
+                state=frozen;
+            }
             if(RifeHevcCore.Selected(state))
             {
                 bool filtered=RifeFilteredCore.Required(info,state);
@@ -331,7 +346,7 @@ namespace FilmGrainStudioPreview
                 var nvState=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                 var nvReport=NvencInterpolationCore.Cached(appRoot,NvencInterpolationCore.Get(state,"FG_NVENC_DIR"));
                 nvState["FG_NVENC_GPU_NAME"]=gpu;nvState["FG_NVENC_DEVICES"]=nvReport.Devices;
-                nvState["FG_NVENC_SOURCE_FPS"]=info.AvgFrameRate;
+                if(NvencInterpolationCore.Get(state,"FG_INTERPOLATION_ENGINE")!="NVENC_AI")nvState["FG_NVENC_SOURCE_FPS"]=info.AvgFrameRate;
                 nvState["FG_NVENC_VFG_HDR10"]=NvencInterpolationCore.UseHdr10(info,state)?"1":"0";
                 nvState["FG_NVENC_VFG_TRANSFER"]=nvState["FG_NVENC_VFG_HDR10"]=="1"?info.ColorTransfer:"";
                 nvState["FG_NVENC_VFG_RANGE"]=nvState["FG_NVENC_VFG_HDR10"]=="1"?info.ColorRange:"";
@@ -490,6 +505,8 @@ namespace FilmGrainStudioPreview
             string clip = MediaOutputPath.Fit(directory, stem, Path.GetExtension(input));
             string outputDirectory = Get(state,"FG_OUTPUT_MODE") == "CUSTOM" ? Get(state,"FG_OUTPUT_CUSTOM_DIR") : Path.GetDirectoryName(input);
             captured["FG_OUTPUT_MODE"] = "CUSTOM"; captured["FG_OUTPUT_CUSTOM_DIR"] = outputDirectory;
+            // Pass ownership explicitly to the producer; never infer it from a user's filename.
+            captured["FG_PREVIEW_TEMP_SOURCE"] = clip;
             // Resolve sidecars against the original source before its temporary name changes.
             if (Get(captured,"FG_SUBTITLE") == "1") {
                 string mode = Get(captured,"FG_SUB_MODE").ToUpperInvariant();
@@ -508,6 +525,8 @@ namespace FilmGrainStudioPreview
             double sourceOrigin = 0;
             double rifeKeyPts = 0;
             bool rifePreview=RifeHevcCore.Selected(state);
+            bool signedPreroll=false;
+            bool isoPreview=IsIsoPreview(clip);
             var cut = new BridgeExecutionStage {
                 ToolPath = ffmpeg, WorkingDirectory = appRoot, StageCurrent = 1, StageTotal = 1,
                 StageText = "预览：关键帧裁剪 / Preview: keyframe clip", ProgressDurationSeconds = length
@@ -525,7 +544,7 @@ namespace FilmGrainStudioPreview
                 string json = RunTool(ffprobe, rifePreview
                     ? (rifeFromBeginning?RifeBeginningProbeArguments(input,false):
                         RifeKeyframeProbeArguments(input,Math.Max(formatStart,seekTimestamp-30),seekTimestamp))
-                    : KeyframeProbeArguments(input,seekTimestamp), cancelled, 30000);
+                    : (isoPreview&&start==0?BeginningPreviewProbeArguments(input):KeyframeProbeArguments(input,seekTimestamp)), cancelled, 30000);
                 var parser = new System.Web.Script.Serialization.JavaScriptSerializer(); parser.MaxJsonLength = 16777216;
                 var root = parser.DeserializeObject(json) as Dictionary<string,object>;
                 object raw; var packets = root != null && root.TryGetValue("packets",out raw) ? raw as object[] : null;
@@ -537,6 +556,11 @@ namespace FilmGrainStudioPreview
                 else if (packets != null) foreach (object entry in packets) {
                     var candidate = entry as Dictionary<string,object>; object key;
                     if (candidate != null && candidate.TryGetValue("flags",out key) && Convert.ToString(key).IndexOf('K') >= 0) { packet = candidate; break; }
+                }
+                if(packet==null&&!rifePreview&&isoPreview&&start==0){
+                    root=parser.DeserializeObject(RunTool(ffprobe,KeyframeProbeArguments(input,seekTimestamp),cancelled,30000)) as Dictionary<string,object>;
+                    packets=root!=null&&root.TryGetValue("packets",out raw)?raw as object[]:null;
+                    packet=FirstRifeKey(packets);
                 }
                 // Some TS files have no index and seeking near EOF lands after the last keyframe.
                 // Search the preceding window in that case; never fall back to a non-key packet.
@@ -603,9 +627,17 @@ namespace FilmGrainStudioPreview
                     // original stream-copy seek was based on PTS while MKV
                     // index/codec reorder uses DTS; can start in the prior GOP.
                     cut.RejectNonMonotonicDts=true;
-                }else cut.DirectArguments = "-hide_banner -nostdin -n -noaccurate_seek -ss " + Number(alignedStart) + " -i " + Quote(input) +
-                    " -t " + length + " -map 0 -map -0:d? -c copy -avoid_negative_ts make_zero " + Quote(clip);
-                return "[Preview] aligned_start_seconds=" + Number(alignedStart) + (rifePreview?"; source_key_pts="+Number(rifeKeyPts):"") + "; video/audio stream copy; no video re-encode during clipping.";
+                }else {
+                    signedPreroll=isoPreview&&rifeKeyPts< -0.001&&alignedStart==0;
+                    // A signed ISO BMFF key is decoder preroll, not a display
+                    // frame. Do not seek past it or shift its PTS to zero.
+                    // Regular clips and engine-specific tail gates stay unchanged.
+                    cut.DirectArguments= signedPreroll
+                        ? SignedPreviewClipArguments(input,clip,length)
+                        : "-hide_banner -nostdin -n -noaccurate_seek -ss " + Number(alignedStart) + " -i " + Quote(input) +
+                          " -t " + length + " -map 0 -map -0:d? -c copy -avoid_negative_ts make_zero " + Quote(clip);
+                }
+                return "[Preview] aligned_start_seconds=" + Number(alignedStart) + (rifePreview||signedPreroll?"; source_key_pts="+Number(rifeKeyPts):"") + "; video/audio stream copy; no video re-encode during clipping.";
             };
             request.DirectStages = new List<BridgeExecutionStage> { cut };
             request.ContinueAfterStages = delegate(Func<bool> cancelled) {
@@ -620,7 +652,7 @@ namespace FilmGrainStudioPreview
                 double videoLead = ParseNumber(clipped.VideoStartTime) - clipOrigin;
                 string keyMatchMethod="packet-sha256";
                 bool externalSubtitle=Get(captured,"FG_SUBTITLE") == "1" && Get(captured,"FG_SUB_MODE") == "EXTERNAL";
-                if (rifePreview||externalSubtitle) {
+                if (rifePreview||signedPreroll||externalSubtitle) {
                     // Demuxer cluster seeking can start earlier than the selected packet (notably MKV).
                     // Match the copied first key packet to the original instead of guessing a subtitle offset.
                     string firstJson = RunTool(ffprobe, "-v error -select_streams v:0 -read_intervals " + Quote("%+#1") +
@@ -632,9 +664,9 @@ namespace FilmGrainStudioPreview
                     object firstHash;
                     if (firstPacket == null || !firstPacket.TryGetValue("data_hash",out firstHash)) throw new InvalidDataException("Cannot resolve the preview source timeline");
                     object firstFlags=null;
-                    if(rifePreview&&(!firstPacket.TryGetValue("flags",out firstFlags)||Convert.ToString(firstFlags).IndexOf('K')<0))
-                        throw new InvalidDataException("RIFE preview did not begin with a copied key packet.");
-                    string originalJson = RunTool(ffprobe, rifePreview&&start==0?RifeBeginningProbeArguments(input,true):
+                    if((rifePreview||signedPreroll)&&(!firstPacket.TryGetValue("flags",out firstFlags)||Convert.ToString(firstFlags).IndexOf('K')<0))
+                        throw new InvalidDataException("Preview did not begin with a copied key packet.");
+                    string originalJson = RunTool(ffprobe, (rifePreview&&start==0)||signedPreroll?RifeBeginningProbeArguments(input,true):
                         "-v error -select_streams v:0 -read_intervals " + Quote(Number(Math.Max(0,sourceOrigin+alignedStart-30)) + "%" + Number(sourceOrigin+alignedStart+30)) +
                         " -show_packets -show_data_hash sha256 -show_entries packet=pts_time,data_hash,flags -of json " + Quote(input), cancelled, 30000);
                     var originalRoot = hashes.DeserializeObject(originalJson) as Dictionary<string,object>;
@@ -645,15 +677,15 @@ namespace FilmGrainStudioPreview
                         if (original != null && original.TryGetValue("data_hash",out hash) && Convert.ToString(hash) == Convert.ToString(firstHash) && original.TryGetValue("pts_time",out timestamp)) {
                             double relativePts=ParseNumber(Convert.ToString(timestamp))-sourceOrigin;
                             double actualStart=Math.Max(0,relativePts);
-                            if(rifePreview&&Math.Abs(relativePts-rifeKeyPts)>0.002)continue;
-                            if(rifePreview&&rifeKeyPts< -0.001){
+                            if((rifePreview||signedPreroll)&&Math.Abs(relativePts-rifeKeyPts)>0.002)continue;
+                            if((rifePreview||signedPreroll)&&rifeKeyPts< -0.001){
                                 object originalFlags;
                                 if(!original.TryGetValue("flags",out originalFlags)||Convert.ToString(originalFlags).IndexOf('K')<0)continue;
                                 object copyPts;
                                 if(!firstPacket.TryGetValue("pts_time",out copyPts)||Math.Abs(ParseNumber(Convert.ToString(copyPts))-clipOrigin-rifeKeyPts)>0.002)
-                                    throw new InvalidDataException("RIFE preview changed the signed preroll key timestamp.");
+                                    throw new InvalidDataException("Preview changed the signed preroll key timestamp.");
                                 if((Convert.ToString(originalFlags).IndexOf('D')>=0)!=(Convert.ToString(firstFlags).IndexOf('D')>=0))
-                                    throw new InvalidDataException("RIFE preview changed edit-list preroll discard state.");
+                                    throw new InvalidDataException("Preview changed edit-list preroll discard state.");
                             }
                             if(externalSubtitle)captured["FG_PREVIEW_SUB_OFFSET"] = Number(Math.Max(0,actualStart-videoLead));
                             if(rifePreview)alignedStart=actualStart;
@@ -693,7 +725,7 @@ namespace FilmGrainStudioPreview
                     throw new InvalidOperationException("Preview encoding preparation failed: " + error);
                 next.ExecutionRequest.PreviewOriginal=input;
                 next.ExecutionRequest.PreviewOriginalOffset=alignedStart;
-                next.ExecutionRequest.ExecutionNotice = "[Preview] actual_clip_seconds=" + clipped.Duration + (rifePreview?"; original_video_offset_seconds="+Number(alignedStart)+"; clip_video_lead_seconds="+Number(videoLead)+"; key_match="+keyMatchMethod:"") + Environment.NewLine + (next.ExecutionRequest.ExecutionNotice ?? "");
+                next.ExecutionRequest.ExecutionNotice = "[Preview] actual_clip_seconds=" + clipped.Duration + (rifePreview||signedPreroll?"; original_video_offset_seconds="+Number(alignedStart)+"; clip_video_lead_seconds="+Number(videoLead)+"; key_match="+keyMatchMethod:"") + Environment.NewLine + (next.ExecutionRequest.ExecutionNotice ?? "");
                 return next.ExecutionRequest;
             };
             prepared = new BridgePreparedExecution(request, noReencode, ffmpeg, new List<string> { input });
@@ -796,6 +828,21 @@ namespace FilmGrainStudioPreview
                 if(error<best){best=error;presentationEnd=end;decodeCut=stop;}
             }
             return !double.IsInfinity(best);
+        }
+        internal static string BeginningPreviewProbeArguments(string input)
+        {
+            return "-v error -select_streams v:0 -read_intervals "+Quote("%+#1")+
+                " -show_packets -show_entries packet=pts_time,dts_time,flags:format=start_time -of json "+Quote(input);
+        }
+        internal static bool IsIsoPreview(string path)
+        {
+            string ext=Path.GetExtension(path).ToLowerInvariant();
+            return ext==".mp4"||ext==".mov"||ext==".m4v";
+        }
+        internal static string SignedPreviewClipArguments(string input,string clip,int length)
+        {
+            return "-hide_banner -nostdin -n -copyts -start_at_zero -i "+Quote(input)+
+                " -t "+length.ToString(CultureInfo.InvariantCulture)+" -map 0 -map -0:d? -c copy -avoid_negative_ts disabled "+Quote(clip);
         }
         internal static string RifeClipArguments(string input,string clip,double alignedPts,double keyDts,double presentationEnd,double decodeCut)
         {

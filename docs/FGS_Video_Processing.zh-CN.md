@@ -572,3 +572,7 @@ AV1 NVENC Grain Plate 的高级预览可查看裁剪／缩放、PQ／HLG 保留�
 ### VFR 插帧（v5.5.0）
 
 RIFE、EchoFG 和 OccFGv3 依据实际显示帧的 PTS 及末帧持续时间生成目标有理数帧率的 CFR 视频，不以平均 FPS 重排源时间轴。保持原音轨相对时间、按最终帧数和 CFR 格点检查输出。AV1、HDR、预览及队列均复用已验收路线；适用范围仍受实际解码、编码、信号与互操作能力限制。高级 GPU 源帧预览不播放生成帧。参见 [VFR 专项验收记录](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md)。
+
+### 插帧兼容性候选版（未发布）
+
+共用 MP4/MOV/M4V 预览对负 PTS edit-list preroll 保留原关键包、时间戳及丢弃标记并校验。已登记任务临时文件和空目录有界重试与日志，不扫持久缓存。NVEncC AI 的原始整数倍率规划帧率在预览重新探测时冻结，NUT/FFV1 消费端保留不规则时间戳而非强制名义输出节拍。任务所有的临时预览源不写 OpenSVPFlow/MVUtensils 的持久 BestSource 索引。保留现有设备/格式门槛与 NVEncC FRUC 引擎行为。GPU/VFR 输出及脚本运行仍待实机验收；本候选不开放 OpenSVPFlow 任意真 VFR 与 EchoFG/OccFGv3 非 BT.709 SDR 转换。

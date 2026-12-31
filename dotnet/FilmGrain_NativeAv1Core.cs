@@ -581,7 +581,7 @@ namespace FilmGrainStudioPreview
             AppendAv1NvencDefaults(encode,state,caps,bitrate,maxRate,bufferSize,aqStrength,sfeEngines,preset,tune,highMotionEncoderProfile);
             bool ivfMatroska = !directOutput && (container == "MKV" || RifeFilteredCore.Planning(state));
             if(svp && !NvencInterpolationCore.Enabled(state) && !av1PlateGpuBorder)SharedInterpolationEncodeCore.NormalizeRenderedCadence(encode,fpsText);
-            if (interpolate) Add(encode, "-enc_time_base:v",fpsText.Contains("/")?fpsText.Split('/')[1]+"/"+fpsText.Split('/')[0]:"1/"+fpsText,"-fps_mode:v", "passthrough");
+            if (interpolate) Add(encode, "-enc_time_base:v",NvencInterpolationCore.Enabled(state)&&Eq(state,"FG_INTERPOLATION_ENGINE","NVENC_AI")?"1/1000000":fpsText.Contains("/")?fpsText.Split('/')[1]+"/"+fpsText.Split('/')[0]:"1/"+fpsText,"-fps_mode:v", "passthrough");
             else if(hdrOrdinaryClock || (plateGrain&&!deinterlace&&(Eq(state,"FG_FPS_MODE","SOURCE")||Eq(state,"FG_FPS_MODE","KEEP")))) Add(encode,"-enc_time_base:v","demux","-fps_mode:v","passthrough");
             else Add(encode, "-r", fpsText, "-fps_mode:v", "cfr");
             if (hdrPreserve) Add(encode, "-color_range", HdrRange(info), "-color_primaries", HdrPrimaries(info), "-color_trc", info.ColorTransfer, "-colorspace", HdrSpace(info));

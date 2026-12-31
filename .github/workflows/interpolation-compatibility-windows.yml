@@ -1,0 +1,104 @@
+name: FGS interpolation compatibility candidate Windows
+on:
+  push:
+    branches: [test/interpolation-compatibility]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reuse exact physically accepted RIFE managed runtime
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $accepted=Join-Path $env:RUNNER_TEMP 'AcceptedRifeCache'
+          gh run download 52988450001 --repo $env:GITHUB_REPOSITORY --name FGS_RIFE_Cache_363de857d1fd0a4b703ef15ed08f8f91f74a200d --dir $accepted
+          if($LASTEXITCODE -ne 0){throw 'Accepted RIFE candidate download failed'}
+          $managed='AIVideoFrameGeneration.Capture.dll'
+          $dll=Join-Path $accepted ('Payload\_RifeWorker\'+$managed)
+          $hash='5db308ed8d8dc9988883522a307d8f6e713c1e82c5313052967ef376c9665b86'
+          if((Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -ine $hash){throw 'Accepted RIFE DLL mismatch'}
+          $acceptedLock=Join-Path $accepted 'candidate-rife-distribution-lock.json'
+          if((Get-FileHash -LiteralPath $acceptedLock -Algorithm SHA256).Hash -ine '7551df44ff29eb84439ec3b4810ed24a2021942618941e3a4162402521a2519b'){throw 'Accepted RIFE lock mismatch'}
+          $stage=Join-Path $env:RUNNER_TEMP 'InterpolationCompatibilityCandidate'
+          $payload=Join-Path $stage 'Payload'
+          $bins=Join-Path $payload '_RifeWorker'
+          $null=New-Item -ItemType Directory -Path $stage,$payload,$bins
+          Copy-Item -LiteralPath $dll -Destination $bins
+          Copy-Item -LiteralPath $acceptedLock -Destination $stage
+          $hostPath=Join-Path $PWD.Path 'dotnet\FilmGrain_InterpolationFrameRateCore.cs'
+          $dist=Get-Content -LiteralPath (Join-Path $PWD.Path 'dotnet\RifeWorker\rife-distribution-lock.json') -Raw | ConvertFrom-Json
+          $old=[string]$dist.workerSHA256.PSObject.Properties[$managed].Value
+          $source=[IO.File]::ReadAllText($hostPath)
+          if(([regex]::Matches($source,$old)).Count -ne 1){throw 'Expected one accepted managed pin'}
+          [IO.File]::WriteAllText($hostPath,$source.Replace($old,$hash),(New-Object Text.UTF8Encoding($false)))
+          Copy-Item -LiteralPath $hostPath -Destination (Join-Path $stage 'FilmGrain_InterpolationFrameRateCore.cs')
+          Copy-Item -LiteralPath (Join-Path $accepted 'WorkerStartupProbe.log') -Destination (Join-Path $stage 'AcceptedWorkerStartupProbe.log')
+          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'RifeAcceptedCommit=363de857d1fd0a4b703ef15ed08f8f91f74a200d','ManagedSHA256='+$hash,'GPU=NOT_RUN') | Set-Content -LiteralPath (Join-Path $stage 'BUILD_INFO.txt') -Encoding ascii
+      - name: Compile both exact-pinned hosts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Dual host build failed'}
+      - name: Verify actual host contracts and synthetic media
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $ffmpeg=Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+          if(!$ffmpeg){
+            choco install ffmpeg --no-progress -y
+            if($LASTEXITCODE -ne 0){throw 'FFmpeg install failed'}
+            $ffmpeg=Get-Command ffmpeg.exe -ErrorAction Stop
+          }
+          $ffprobe=(Get-Command ffprobe.exe -ErrorAction Stop).Source
+          $fixtures=Join-Path $env:RUNNER_TEMP 'InterpolationAudit'
+          $stage=Join-Path $env:RUNNER_TEMP 'InterpolationCompatibilityCandidate'
+          $report=Join-Path $stage 'MediaAudit.log'
+          python -u tests/interpolation-compatibility/media_audit.py --ffmpeg $ffmpeg.Source --ffprobe $ffprobe --root $fixtures --phase prepare | Tee-Object -FilePath $report
+          if($LASTEXITCODE -ne 0){throw 'Synthetic media preparation failed'}
+          foreach($edition in @('FilmGrain_Studio','FilmGrain_Studio_Compact')){
+            $exe=Join-Path $PWD.Path ($edition+'.exe')
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\rife\Test_RifePersistentCache.ps1 -Exe $exe -Root (Join-Path $env:RUNNER_TEMP ($edition+'-cache-contract')) | Tee-Object -FilePath $report -Append
+            if($LASTEXITCODE -ne 0){throw "Host cache contract failed: $edition"}
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\interpolation-compatibility\Test_InterpolationCompatibility.ps1 -Exe $exe -Root $fixtures -FFmpeg $ffmpeg.Source | Tee-Object -FilePath $report -Append
+            if($LASTEXITCODE -ne 0){throw "Interpolation compatibility contract failed: $edition"}
+            Copy-Item -LiteralPath $exe -Destination (Join-Path (Join-Path $stage 'Payload') ($edition+'_'+$env:GITHUB_SHA.Substring(0,8)+'.exe'))
+          }
+          python -u tests/interpolation-compatibility/media_audit.py --ffmpeg $ffmpeg.Source --ffprobe $ffprobe --root $fixtures --phase verify | Tee-Object -FilePath $report -Append
+          if($LASTEXITCODE -ne 0){throw 'Synthetic media verification failed'}
+          python -m py_compile _MVUtensils/FilmGrain_MVUtensils.vpy _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy
+          if($LASTEXITCODE -ne 0){throw 'Producer script syntax check failed'}
+      - name: Package complete compatibility candidate
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'InterpolationCompatibilityCandidate'
+          $payload=Join-Path $stage 'Payload'
+          foreach($module in @('_OpenSVPFlow','_MVUtensils')){
+            $dest=Join-Path $payload $module
+            $null=New-Item -ItemType Directory -Path $dest
+            $file='FilmGrain'+$module+'.vpy'
+            Copy-Item -LiteralPath (Join-Path $PWD.Path ($module+'\'+$file)) -Destination $dest
+          }
+          $tools=Join-Path $stage 'Tools'
+          $null=New-Item -ItemType Directory -Path $tools
+          Copy-Item -LiteralPath '.\tests\interpolation-compatibility\START.cmd' -Destination $stage
+          Copy-Item -LiteralPath '.\tests\interpolation-compatibility\Install_InterpolationCandidate.ps1' -Destination $tools
+          Copy-Item -LiteralPath '.\tests\interpolation-compatibility\README.txt' -Destination $stage
+          Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
+            ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($stage.Length+1))
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'CandidateHashes.txt') -Encoding UTF8
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'CandidateHashes.txt') -Destination $stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_Interpolation_Compatibility_${{ github.sha }}
+          path: ${{ runner.temp }}/InterpolationCompatibilityCandidate/
+          if-no-files-found: error

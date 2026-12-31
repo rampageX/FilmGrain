@@ -160,8 +160,9 @@ namespace FilmGrainStudioPreview
                         { error = UiText("无法读取源视频帧率，不能解析插帧目标帧率。", "Cannot read source frame rate to resolve interpolation target."); return null; }
                         if(sourceInfo.IsInterlaced && snapshot.InterpolationEngine!="RIFE")continue;
                         if(snapshot.InterpolationEngine=="NVENC_AI") {
-                            try{NvencInterpolationCore.Multiplier(sourceInfo.AvgFrameRate,snapshot.InterpolationTargetFps);}
-                            catch(Exception ex){error=ex.Message;return null;}
+                            InterpolationFrameRate aiTarget;string aiSource;
+                            if(!NvencInterpolationCore.TryAiRate(sourceInfo,snapshot.InterpolationTargetFps,out aiSource,out aiTarget,out error))return null;
+                            continue;
                         }
                         InterpolationFrameRate parsedRate; string rateError;
                         if (!(snapshot.InterpolationEngine==MvuBackendCore.Engine?MvuBackendCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,snapshot.MvuOptions,out parsedRate,out rateError):snapshot.InterpolationEngine=="RIFE" ? RifeHevcCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,out parsedRate,out rateError) : EchoBackendCore.IsEngine(snapshot.InterpolationEngine) ? EchoBackendCore.TryTargetRate(sourceInfo,snapshot.InterpolationTargetFps,out parsedRate,out rateError) : InterpolationFrameRateCore.TryParse(snapshot.InterpolationTargetFps, sourceInfo.AvgFrameRate, out parsedRate, out rateError)))
