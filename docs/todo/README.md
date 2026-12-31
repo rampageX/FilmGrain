@@ -30,7 +30,7 @@
 
 ## 已结项 / 不重复开发
 
-- MVUtensils（v5.9.0）：独立插帧引擎及六页高级参数，时域降噪、防抖、运动模糊、FlowFPS/FlowInter、诊断模式、CPU/NVENC 代表性路线及 UI/画质通过验收。CFR 之外不静默改帧率；VFR、其他未验证组合仅在实际需求时研究。固定 DLL 与对应源码见发行锁。[说明](../FGS_Video_Processing.zh-CN.md#mvutensils--hdr) · [CI 52784350066](https://github.com/rampageX/FilmGrain/actions/runs/52784350066)。
+- MVUtensils（v5.9.0）：独立插帧引擎及六页高级参数，时域降噪、防抖、运动模糊、FlowFPS/FlowInter、诊断模式、CPU/NVENC 代表性路线及 UI/画质通过验收。v5.9.1 已验收实际时间轴 CFR/VFR（目标 CFR 输出）及 SVT 颗粒组合；其他未验证组合仅在实际需求时研究。固定 DLL 与对应源码见发行锁。[说明](../FGS_Video_Processing.zh-CN.md#mvutensils--hdr) · [CI 52784350066](https://github.com/rampageX/FilmGrain/actions/runs/52784350066)。
 
 - 视频增强（v5.6.0，原 #14）：独立 SDR 入口集成 RTX VSR、Deblock、CAS、Deband、可选 TrueHDR 和 AI 2×，默认 Auto 原尺寸 Q23、放大 Q4，Deband 不加颗粒。RTX 4080 代表性实机验收与监控已确认；不重复研发，不把未测试组合视为已验收。[说明](../FGS_Video_Processing.md#视频增强) · [CI 50960828036](https://github.com/rampageX/FilmGrain/actions/runs/50960828036)。
 

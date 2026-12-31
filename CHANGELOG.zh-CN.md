@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md) · 简体中文
 
+## v5.9.1 — MVUtensils 时间轴与颗粒兼容性（2026-12-31）
+
+- 修复 MVUtensils 因实际解码时间戳与流复制预览边界导致的 CFR 误判。真实 VFR 按目标 CFR 时间轴调度，复用原生运动合成引擎；关闭插帧的恢复路线按标称 CFR 时间轴取帧。无法建立可靠时钟时仍明确报错。
+- 修复 SVT-AV1 现成颗粒与内置预设的元数据颗粒包装层未传递私有 VapourSynth APPDATA，以及新建自定义输出目录缺失的问题。
+- 插帧选项重新排序：OpenSVPFlow、MVUtensils、OccFGv2、EchoFG、RIFE AI、NVEncC AI、FRUC Vulkan、NVEncC FRUC。原全称、已保存的引擎编号及处理参数不变。
+- 维护者验收 EF2F191D；Windows CI 52893752531 通过 46 条真实 CPU 路线及 6 条 NVENC 规划检查，涵盖 VFR、CFR 全片／预览边界及 SVT-AV1 颗粒模式。已验收 MVUtensils 原生 DLL 与对应源码保持不变。
+
 ## v5.9.0 — MVUtensils 运动处理（2026-12-31）
 
 - 新增独立 CPU 运动处理引擎 MVUtensils · HDR，位于「插帧」，提供独立六页高级参数及快捷入口。关闭模块内的「启用插帧」即可保持源帧率，独立或组合使用时域 Degrain 降噪、FFT／矢量防抖和 FlowBlur 运动模糊；提供 FlowFPS、1–8 倍整数 FlowInter、运动分析参数及七种 SDR 诊断输出。

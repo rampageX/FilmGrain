@@ -122,8 +122,8 @@ namespace FilmGrainStudioPreview
 
     internal static class Program
     {
-        internal const string ReleaseVersion = "5.9.0";
-        internal const string FileReleaseVersion = "5.9.0.0";
+        internal const string ReleaseVersion = "5.9.1";
+        internal const string FileReleaseVersion = "5.9.1.0";
 #if FGS_COMPACT
         internal const string BuildLabel = "Compact";
 #else
@@ -1347,7 +1347,7 @@ namespace FilmGrainStudioPreview
             interp.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
             interp.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkInterpolation = Check(lang.T("encode.enable"), false); chkInterpolation.Dock = DockStyle.Fill;
-            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "OccFGv2 · HDR", "EchoFG · HDR", "FRUC Vulkan · HDR", "NVEncC AI · HDR", "RIFE AI · HDR", "NVEncC FRUC", "MVUtensils · HDR" }, 0);
+            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "MVUtensils · HDR", "OccFGv2 · HDR", "EchoFG · HDR", "RIFE AI · HDR", "NVEncC AI · HDR", "FRUC Vulkan · HDR", "NVEncC FRUC" }, 0);
             cmbInterpolationMode.Dock = DockStyle.Fill;
             cmbInterpolationMode.DrawMode = DrawMode.OwnerDrawFixed;
             cmbInterpolationMode.DrawItem += delegate(object sender, DrawItemEventArgs e)

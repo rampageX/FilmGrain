@@ -1,6 +1,8 @@
 {
   "acceptedFGSCommit": "b05893b3603bbf2864d5e0696ee4a2a48c9b27cb",
   "acceptedCI": 52784350066,
+  "acceptedProducerCommit": "ef2f191d43f46cca7525eb0945bb213dd2727ba2",
+  "acceptedProducerCI": 52893752531,
   "artifactName": "FGS_MVUtensils_Acceptance_b05893b3603bbf2864d5e0696ee4a2a48c9b27cb",
   "candidateDirectory": "FGS_MVUtensils_B05893B3_076A3013",
   "publishedFallbackTag": "v5.9.0",

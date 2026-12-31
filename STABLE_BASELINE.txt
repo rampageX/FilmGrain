@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.9.0
+v5.9.1
 Supersedes:
-v5.8.2
+v5.9.0
 
 GitHub Release asset:
-FilmGrain_Studio_v5.9.0_Stable.zip
+FilmGrain_Studio_v5.9.1_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.9.0_Source.zip
+FilmGrain_Studio_v5.9.1_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -124,3 +124,5 @@ v5.8.1 accepted candidate cda40fa741bed97b10b0a45132376722426b9642, Windows CI 5
 v5.8.2 accepted ProRes 4444 preview candidate 284fe25f390c15198661fd2f2c9d226c862c091b, Windows CI 52519634998 PASS, artifact 18143972926 SHA256 4d4a47310cedd57951562b9b2047d89ca2132532cfbdb3d80a847baf225a92d0. Classic EXE SHA256 7c326bc8c5361201171e46e9f36a93444a2f2a26e77b223c1ebc0850a9fcafbd; Compact EXE SHA256 9f3042933c673acc6f3ec74d6aba7c6f76a7a6e838b6d62051206fd5ec26fb0b. Maintainer confirmed preview fix and authorized release. Existing encoding pipeline and loop period validation unchanged.
 
 v5.9.0 Accepted MVUtensils production: b05893b3603bbf2864d5e0696ee4a2a48c9b27cb, Windows CI 52784350066. HDR help layout accepted b749113ec5da98d2c1caff879c8a7afa26c67e1c. Combined physical evidence SHA256 ad73dd50e8388077b575f752b9751f47288290236613fa42a719a868f18bd41e; RTX 4080 / 617.14 HEVC and AV1 47 -> 94, H.264 restore 47 -> 47, 1080p25 SDR visual 497 -> 994 / 497, exact copied audio hashes, user visual and UI YES. CPU producer graph and x264/x265/Tritium SDR/PQ/HLG tested by CI; no physical HDR NVIDIA claim. Release uses the accepted native DLL and corresponding source archive pinned in .github/release/mvutensils-lock.json; formal EXEs rebuilt from accepted C# plus version metadata.
+
+v5.9.1 Accepted MVUtensils timeline and SVT grain-wrapper fixes: ef2f191d43f46cca7525eb0945bb213dd2727ba2, Windows CI 52893752531 (46 actual CPU routes, six NVENC planning cases). Maintainer accepted VFR and SVT-AV1 grain mode fixes; native runtime and corresponding sources unchanged. Interpolation UI display order changed, stored IDs retained.

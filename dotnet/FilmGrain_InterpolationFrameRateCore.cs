@@ -1995,11 +1995,11 @@ namespace FilmGrainStudioPreview
         // Preset/editor indices 0 and 1 both select OpenSVPFlow; their scene presets remain distinct.
         internal static int DisplayIndex(int storedIndex)
         {
-            switch(storedIndex) { case 0: case 1:return 0; case 7:return 1; case 5:return 2; case 2:return 3; case 4:return 4; case 3:return 6; case 6:return 5; case 8:return 7; default:return -1; }
+            switch(storedIndex) { case 0: case 1:return 0; case 8:return 1; case 7:return 2; case 5:return 3; case 6:return 4; case 4:return 5; case 2:return 6; case 3:return 7; default:return -1; }
         }
         internal static int StoredIndex(int displayIndex)
         {
-            switch(displayIndex) { case 1:return 7; case 2:return 5; case 3:return 2; case 4:return 4; case 5:return 6; case 6:return 3; case 7:return 8; default:return 0; }
+            switch(displayIndex) { case 1:return 8; case 2:return 7; case 3:return 5; case 4:return 6; case 5:return 4; case 6:return 2; case 7:return 3; default:return 0; }
         }
         internal static string Engine(int index) { return index==8?MvuBackendCore.Engine:index==7?EchoBackendCore.OccEngineName:index==6?RifeHevcCore.Engine:index==5?EchoBackendCore.EngineName:index==2?"FRUC":index==3?"NVENC_FRUC":index==4?"NVENC_AI":"SVP"; }
         internal static bool IsEngine(string engine) { return engine=="NVENC_FRUC" || engine=="NVENC_AI"; }

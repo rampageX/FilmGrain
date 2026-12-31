@@ -2,6 +2,13 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## v5.9.1 — MVUtensils Timeline and Grain Compatibility (2026-12-31)
+
+- Fixed MVUtensils false CFR rejections caused by actual decoded timestamps and stream-copy preview boundaries. Genuine VFR is scheduled on the target CFR timeline with the native motion synthesis engine; restoration without interpolation samples the nominal CFR timeline. Ambiguous clocks still fail explicitly.
+- Fixed private VapourSynth APPDATA propagation through the SVT-AV1 metadata grain wrapper (existing grain tables and built-in presets), and ensured a new custom output directory exists.
+- Reordered the eight interpolation choices: OpenSVPFlow, MVUtensils, OccFGv2, EchoFG, RIFE AI, NVEncC AI, FRUC Vulkan, NVEncC FRUC. Original labels, saved engine IDs, and processing settings are unchanged.
+- Maintainer accepted EF2F191D; Windows CI 52893752531 passed 46 actual CPU routes and six NVENC planning cases, including VFR, CFR preview/full-file boundaries and SVT-AV1 grain modes. The accepted native MVUtensils DLL and corresponding source are unchanged.
+
 ## v5.9.0 — MVUtensils Motion Processing (2026-12-31)
 
 - Added MVUtensils · HDR, an independent CPU motion-processing engine in Interpolation with its own six-page advanced/quick settings. Disable Interpolate inside the module to retain the source frame rate while processing temporal Degrain, FFT or vector stabilization, and FlowBlur independently or together; includes FlowFPS, integer 1–8x FlowInter, motion analysis controls and seven SDR diagnostic outputs.

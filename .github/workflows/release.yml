@@ -176,12 +176,13 @@ jobs:
           $ErrorActionPreference='Stop'
           $lock=Get-Content -LiteralPath .github/release/mvutensils-lock.json -Raw | ConvertFrom-Json
           $base=[string]$lock.acceptedFGSCommit
-          git cat-file -e "$base^{commit}"
+          $producer=[string]$lock.acceptedProducerCommit
+          git cat-file -e "$producer^{commit}"
           if($LASTEXITCODE -ne 0){
-            git fetch --depth=1 origin $base
+            git fetch --depth=1 origin $producer
             if($LASTEXITCODE -ne 0){throw 'Accepted MVUtensils source baseline missing'}
           }
-          git diff --exit-code $base HEAD -- _MVUtensils/FGS_MVUtensils.py _MVUtensils/FilmGrain_MVUtensils.vpy _MVUtensils/Check_MVUtensils.vpy
+          git diff --exit-code $producer HEAD -- _MVUtensils/FGS_MVUtensils.py _MVUtensils/FilmGrain_MVUtensils.vpy _MVUtensils/Check_MVUtensils.vpy
           if($LASTEXITCODE -ne 0){throw 'MVUtensils producer changed; qualification required'}
           $dir=Join-Path $env:RUNNER_TEMP 'MvuAcceptedRuntime'
           $null=[IO.Directory]::CreateDirectory($dir)

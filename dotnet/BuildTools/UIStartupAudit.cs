@@ -77,19 +77,19 @@ internal static class UIStartupSmoke {
    lines.Add("PASS T600/RTX4080 AV1 backend defaults, common recommended Film Preset/title, shared selection, isolated HEVC choice, saved SVT plate restoration");
    // Old presets store 3 as NVEncC FRUC and 4 as NVEncC AI.
    var interpolationMode=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(form);
-   if(interpolationMode.Items.Count!=8 || interpolationMode.Items[7].ToString()!="MVUtensils · HDR" || interpolationMode.Items[1].ToString()!="OccFGv2 · HDR" || interpolationMode.Items[2].ToString()!="EchoFG · HDR" || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || !interpolationMode.Items[3].ToString().StartsWith("FRUC Vulkan") || !interpolationMode.Items[4].ToString().Contains("AI") || interpolationMode.Items[5].ToString()!="RIFE AI · HDR" || !interpolationMode.Items[6].ToString().Contains("FRUC"))throw new Exception("Interpolation display order is incorrect");
+   if(interpolationMode.Items.Count!=8 || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || interpolationMode.Items[1].ToString()!="MVUtensils · HDR" || interpolationMode.Items[2].ToString()!="OccFGv2 · HDR" || interpolationMode.Items[3].ToString()!="EchoFG · HDR" || interpolationMode.Items[4].ToString()!="RIFE AI · HDR" || interpolationMode.Items[5].ToString()!="NVEncC AI · HDR" || !interpolationMode.Items[6].ToString().StartsWith("FRUC Vulkan") || interpolationMode.Items[7].ToString()!="NVEncC FRUC")throw new Exception("Interpolation display order is incorrect");
    var interpolationCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
    var map=interpolationCore.GetMethod("StoredIndex",BindingFlags.Static|BindingFlags.NonPublic);
    var engine=interpolationCore.GetMethod("Engine",BindingFlags.Static|BindingFlags.NonPublic);
    for(int display=1;display<=7;display++) {
     int stored=(int)map.Invoke(null,new object[]{display});
-    string expected=new[]{"SVP","OCCFGV2","ECHOFG","FRUC","NVENC_AI","RIFE","NVENC_FRUC","MVUTENSILS"}[display];
+    string expected=new[]{"SVP","MVUTENSILS","OCCFGV2","ECHOFG","RIFE","NVENC_AI","FRUC","NVENC_FRUC"}[display];
     if((string)engine.Invoke(null,new object[]{stored})!=expected)throw new Exception("Display engine mapping is incorrect");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=display;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     object editor=type.GetMethod("CaptureFileEditor",flags).Invoke(form,null);
     var controls=(Dictionary<string,string>)editor.GetType().GetField("Controls",flags).GetValue(editor);
-    if(controls["cmbInterpolationMode"]!=new[]{"0","7","5","2","4","6","3","8"}[display])throw new Exception("Stored preset index changed meaning");
+    if(controls["cmbInterpolationMode"]!=new[]{"0","8","7","5","6","4","2","3"}[display])throw new Exception("Stored preset index changed meaning");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=0;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
     type.GetMethod("ApplyFileEditor",flags).Invoke(form,new object[]{editor,false});
@@ -475,7 +475,7 @@ internal static class UIStartupSmoke {
   int old=picker.SelectedIndex;
   Exception failure=null;bool inspected=false;
   type.GetField("restoringFileEditor",flags).SetValue(main,true);
-  try{picker.SelectedIndex=1;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try{picker.SelectedIndex=2;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
   try {
    using(var timer=new Timer{Interval=150}){
     timer.Tick+=delegate{
@@ -507,7 +507,7 @@ internal static class UIStartupSmoke {
   var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);
   int old=picker.SelectedIndex;Exception failure=null;bool inspected=false;
   type.GetField("restoringFileEditor",flags).SetValue(main,true);
-  try{picker.SelectedIndex=7;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try{picker.SelectedIndex=1;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
   try {
    using(var timer=new Timer{Interval=150}){
     timer.Tick+=delegate{
@@ -543,7 +543,7 @@ internal static class UIStartupSmoke {
   int old=picker.SelectedIndex;
   Exception failure=null;bool inspected=false;
   type.GetField("restoringFileEditor",flags).SetValue(main,true);
-  try{picker.SelectedIndex=5;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
+  try{picker.SelectedIndex=4;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
   try {
    using(var timer=new Timer{Interval=150}){
     timer.Tick+=delegate{
