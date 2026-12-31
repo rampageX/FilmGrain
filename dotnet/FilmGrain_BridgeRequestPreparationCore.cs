@@ -506,6 +506,7 @@ namespace FilmGrainStudioPreview
             };
             double alignedStart = start;
             double sourceOrigin = 0;
+            double rifeKeyPts = 0;
             bool rifePreview=RifeHevcCore.Selected(state);
             var cut = new BridgeExecutionStage {
                 ToolPath = ffmpeg, WorkingDirectory = appRoot, StageCurrent = 1, StageTotal = 1,
@@ -555,7 +556,8 @@ namespace FilmGrainStudioPreview
                 var format = root.TryGetValue("format",out raw) ? raw as Dictionary<string,object> : null;
                 object begin; double origin = format != null && format.TryGetValue("start_time",out begin) ? ParseNumber(Convert.ToString(begin)) : 0;
                 sourceOrigin = origin;
-                alignedStart = Math.Max(0, ParseNumber(Convert.ToString(pts)) - origin);
+                rifeKeyPts = ParseNumber(Convert.ToString(pts)) - origin;
+                alignedStart = Math.Max(0, rifeKeyPts);
                 if(rifePreview){
                     object dts;double decodeStart;
                     if(!packet.TryGetValue("dts_time",out dts)||!double.TryParse(Convert.ToString(dts),NumberStyles.Float,CultureInfo.InvariantCulture,out decodeStart)){
@@ -594,14 +596,16 @@ namespace FilmGrainStudioPreview
                     if(!(actualTail?TryRifeTailPts(tailPackets,desiredEnd,nominalPeriod,origin+alignedStart,eof,out presentationEnd,out decodeCut):
                         TryRifeTail(tailPackets,desiredEnd,nominalPeriod,origin+alignedStart,eof,out presentationEnd,out decodeCut)))
                         throw new InvalidDataException("RIFE preview has no complete presentation-clock packet prefix near requested end.");
-                    cut.DirectArguments=RifeClipArguments(input,clip,alignedStart,decodeStart-origin,presentationEnd-origin,decodeCut-origin);
+                    // Keep the signed PTS of edit-list preroll keys. Clamping it to
+                    // zero dropped the key while retaining dependent pictures.
+                    cut.DirectArguments=RifeClipArguments(input,clip,rifeKeyPts,decodeStart-origin,presentationEnd-origin,decodeCut-origin);
                     // Do not let a damaged compressed clip reach NVDEC. The
                     // original stream-copy seek was based on PTS while MKV
                     // index/codec reorder uses DTS; can start in the prior GOP.
                     cut.RejectNonMonotonicDts=true;
                 }else cut.DirectArguments = "-hide_banner -nostdin -n -noaccurate_seek -ss " + Number(alignedStart) + " -i " + Quote(input) +
                     " -t " + length + " -map 0 -map -0:d? -c copy -avoid_negative_ts make_zero " + Quote(clip);
-                return "[Preview] aligned_start_seconds=" + Number(alignedStart) + "; video/audio stream copy; no video re-encode during clipping.";
+                return "[Preview] aligned_start_seconds=" + Number(alignedStart) + (rifePreview?"; source_key_pts="+Number(rifeKeyPts):"") + "; video/audio stream copy; no video re-encode during clipping.";
             };
             request.DirectStages = new List<BridgeExecutionStage> { cut };
             request.ContinueAfterStages = delegate(Func<bool> cancelled) {
@@ -620,14 +624,14 @@ namespace FilmGrainStudioPreview
                     // Demuxer cluster seeking can start earlier than the selected packet (notably MKV).
                     // Match the copied first key packet to the original instead of guessing a subtitle offset.
                     string firstJson = RunTool(ffprobe, "-v error -select_streams v:0 -read_intervals " + Quote("%+#1") +
-                        " -show_packets -show_data_hash sha256 -show_entries packet=data_hash,flags -of json " + Quote(clip), cancelled, 30000);
+                        " -show_packets -show_data_hash sha256 -show_entries packet=pts_time,data_hash,flags -of json " + Quote(clip), cancelled, 30000);
                     var hashes = new System.Web.Script.Serialization.JavaScriptSerializer(); hashes.MaxJsonLength = 16777216;
                     var firstRoot = hashes.DeserializeObject(firstJson) as Dictionary<string,object>; object values;
                     var firstPackets = firstRoot != null && firstRoot.TryGetValue("packets",out values) ? values as object[] : null;
                     var firstPacket = firstPackets != null && firstPackets.Length > 0 ? firstPackets[0] as Dictionary<string,object> : null;
                     object firstHash;
                     if (firstPacket == null || !firstPacket.TryGetValue("data_hash",out firstHash)) throw new InvalidDataException("Cannot resolve the preview source timeline");
-                    object firstFlags;
+                    object firstFlags=null;
                     if(rifePreview&&(!firstPacket.TryGetValue("flags",out firstFlags)||Convert.ToString(firstFlags).IndexOf('K')<0))
                         throw new InvalidDataException("RIFE preview did not begin with a copied key packet.");
                     string originalJson = RunTool(ffprobe, rifePreview&&start==0?RifeBeginningProbeArguments(input,true):
@@ -639,8 +643,18 @@ namespace FilmGrainStudioPreview
                     if (originalPackets != null) foreach (object value in originalPackets) {
                         var original = value as Dictionary<string,object>; object hash, timestamp;
                         if (original != null && original.TryGetValue("data_hash",out hash) && Convert.ToString(hash) == Convert.ToString(firstHash) && original.TryGetValue("pts_time",out timestamp)) {
-                            double actualStart=Math.Max(0,ParseNumber(Convert.ToString(timestamp))-sourceOrigin);
-                            if(rifePreview&&Math.Abs(actualStart-alignedStart)>0.002)continue;
+                            double relativePts=ParseNumber(Convert.ToString(timestamp))-sourceOrigin;
+                            double actualStart=Math.Max(0,relativePts);
+                            if(rifePreview&&Math.Abs(relativePts-rifeKeyPts)>0.002)continue;
+                            if(rifePreview&&rifeKeyPts< -0.001){
+                                object originalFlags;
+                                if(!original.TryGetValue("flags",out originalFlags)||Convert.ToString(originalFlags).IndexOf('K')<0)continue;
+                                object copyPts;
+                                if(!firstPacket.TryGetValue("pts_time",out copyPts)||Math.Abs(ParseNumber(Convert.ToString(copyPts))-clipOrigin-rifeKeyPts)>0.002)
+                                    throw new InvalidDataException("RIFE preview changed the signed preroll key timestamp.");
+                                if((Convert.ToString(originalFlags).IndexOf('D')>=0)!=(Convert.ToString(firstFlags).IndexOf('D')>=0))
+                                    throw new InvalidDataException("RIFE preview changed edit-list preroll discard state.");
+                            }
                             if(externalSubtitle)captured["FG_PREVIEW_SUB_OFFSET"] = Number(Math.Max(0,actualStart-videoLead));
                             if(rifePreview)alignedStart=actualStart;
                             matched = true; break;
@@ -655,7 +669,7 @@ namespace FilmGrainStudioPreview
                             var p=value as Dictionary<string,object>;object timestamp,flags,hash;double pts;
                             if(p!=null&&p.TryGetValue("flags",out flags)&&Convert.ToString(flags).IndexOf('K')>=0&&
                                 p.TryGetValue("pts_time",out timestamp)&&double.TryParse(Convert.ToString(timestamp),NumberStyles.Float,CultureInfo.InvariantCulture,out pts)&&
-                                !double.IsNaN(pts)&&!double.IsInfinity(pts)&&Math.Abs(Math.Max(0,pts-sourceOrigin)-alignedStart)<=0.002&&
+                                !double.IsNaN(pts)&&!double.IsInfinity(pts)&&Math.Abs(pts-sourceOrigin-rifeKeyPts)<=0.002&&
                                 p.TryGetValue("data_hash",out hash)&&!String.IsNullOrEmpty(Convert.ToString(hash)))candidates.Add(p);
                         }
                         if(candidates.Count==1){
@@ -808,8 +822,12 @@ namespace FilmGrainStudioPreview
                 drop+="+gte(dts*tb,"+Number(decodeCut-cutAt)+")";
             }
             string gate=" -bsf:v:0 "+Quote("noise=amount=0:drop='"+drop+"'");
+            // ISO BMFF edit lists preserve the original negative discard
+            // preroll. make_zero would expose those pictures as real content.
+            string ext=Path.GetExtension(clip).ToLowerInvariant();
+            bool preservePreroll=alignedPts< -0.001&&(ext==".mp4"||ext==".mov"||ext==".m4v");
             return pre+" -t "+Number(presentationEnd-cutAt)+
-                " -map 0 -map -0:d? -c copy"+gate+" -avoid_negative_ts make_zero "+Quote(clip);
+                " -map 0 -map -0:d? -c copy"+gate+" -avoid_negative_ts "+(preservePreroll?"disabled":"make_zero")+" "+Quote(clip);
         }
         // FFprobe emits a hex dump with offsets and a separate ASCII column.
         // The exact packet hash from the earlier timestamp probe binds this read

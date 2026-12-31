@@ -3363,7 +3363,7 @@ namespace FilmGrainStudioPreview
         {
             if(m==null)return false;
             bool pixel=SharedGrainCore.IsEnabled(s)&&!(Get(s,"FG_MODE")=="AV1"&&SharedGrainCore.Engine(s)=="NATIVE");
-            return m.IsInterlaced||ToSdr(m,s)||pixel||PreprocessingCore.Enabled(s)||ResizeCore.Enabled(s)||
+            return !RifeHevcCore.DirectSourceCodec(m.VideoCodec)||m.IsInterlaced||ToSdr(m,s)||pixel||PreprocessingCore.Enabled(s)||ResizeCore.Enabled(s)||
                 Get(s,"FG_CINEMATIC_FRAME")=="1"||Get(s,CinematicFrameCore.CinematicBarsEnvironment)=="1"||
                 (Get(s,"FG_FILM_BORDER_MODE")!=""&&Get(s,"FG_FILM_BORDER_MODE")!="OFF")||Get(s,"FG_SUBTITLE")=="1"||
                 Get(s,"FG_COLOR_ENABLED")=="1"||ColorGrade.Parse(Get(s,ColorGrade.StateKey)).IsActive||Get(s,"FG_LUT_PATH")!="";
@@ -3759,7 +3759,7 @@ namespace FilmGrainStudioPreview
                     string final=req.PreviewFinalStagingPath??req.OutputFiles[0];
                     return VfrCandidateHostCore.VerifyOutputGrid(probe,final,RifeHevcCore.OutputFrameCount(work),dst,cancelled);
                 };
-                req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] "+model[1]+" existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode.\n[RIFE] Special FFmpeg: "+ff;
+                req.ExecutionNotice=(req.ExecutionNotice??"")+"\n[RIFE] "+model[1]+" existing filter graph; D3D11/CUDA/Vulkan bridge; one video encode; no raw frame pipe or intermediate video encode."+(RifeHevcCore.DirectSourceCodec(info.VideoCodec)?"":" Source "+info.VideoCodec+" uses FFmpeg CUDA hardware decoding.")+"\n[RIFE] Special FFmpeg: "+ff;
                 prepared=tail;return true;
             }
             catch(Exception ex){if(tail!=null)BridgeExecutionCore.CleanupTemporaryFiles(tail.ExecutionRequest);reason="RIFE filtered graph: "+ex.Message;return false;}
@@ -3952,6 +3952,10 @@ namespace FilmGrainStudioPreview
         { return Get(s,"FG_SVP_INTERPOLATE")=="1" && string.Equals(Get(s,"FG_INTERPOLATION_ENGINE"),Engine,StringComparison.OrdinalIgnoreCase); }
         internal static string WorkerDirectory(string root,IDictionary<string,string> state)
         { string v=Get(state,"FG_RIFE_WORKER_DIR");return Path.GetFullPath(v.Length==0?Path.Combine(root,"_RifeWorker"):v); }
+        // Only the standalone compressed worker has a fixed codec boundary.
+        // Other codecs use the existing FFmpeg CUDA graph; scale_cuda rejects software frames.
+        internal static bool DirectSourceCodec(string codec)
+        { return codec=="h264"||codec=="hevc"||codec=="av1"; }
         internal static string PersistentCacheDirectory(string root)
         { return Path.GetFullPath(Path.Combine(root,"_RifeCache")); }
         internal static string TensorRtDirectory(string root,IDictionary<string,string> state)
@@ -4004,7 +4008,7 @@ namespace FilmGrainStudioPreview
             if(info==null || !info.HasVideo || info.IsInterlaced ||
                 (info.FieldOrder!="" && info.FieldOrder!="unknown" && info.FieldOrder!="progressive"))
                 return "RIFE NVDEC route requires progressive input; deinterlace graph interop is not connected.";
-            if(info.VideoCodec!="h264" && info.VideoCodec!="hevc" && info.VideoCodec!="av1")return "RIFE NVDEC requires H.264, HEVC or AV1.";
+            if(!DirectSourceCodec(info.VideoCodec))return "RIFE direct NVDEC requires H.264, HEVC or AV1.";
             if(info.PixelFormat!="yuv420p" && info.PixelFormat!="yuvj420p" && info.PixelFormat!="yuv420p10le")return "RIFE P04-B requires 8/10-bit 4:2:0 source.";
             if(info.Width<2 || info.Height<2 || info.Width>16384 || info.Height>16384 || (info.Width&1)!=0 || (info.Height&1)!=0)
                 return "RIFE D3D11 feature-level 11 requires even dimensions within 16384x16384; NVDEC/NVENC enforce actual GPU caps.";

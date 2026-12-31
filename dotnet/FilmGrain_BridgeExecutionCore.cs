@@ -662,8 +662,8 @@ namespace FilmGrainStudioPreview
                         catch(Exception ex){RaiseLog(BridgeLogStream.System,"[RIFE diagnostic] "+ex.Message);}
                     }
                 }
-                CleanupTemporaryFiles(request);
-                foreach (BridgeExecutionRequest owner in previewOwners) CleanupTemporaryFiles(owner);
+                CleanupTemporaryFilesWithLog(request,delegate(string line){RaiseLog(BridgeLogStream.System,line);});
+                foreach (BridgeExecutionRequest owner in previewOwners) CleanupTemporaryFilesWithLog(owner,delegate(string line){RaiseLog(BridgeLogStream.System,line);});
 
                 lock (sync)
                 {
@@ -1228,6 +1228,9 @@ namespace FilmGrainStudioPreview
         }
 
         internal static void CleanupTemporaryFiles(BridgeExecutionRequest request)
+        { CleanupTemporaryFilesWithLog(request,delegate(string line){System.Diagnostics.Trace.TraceWarning(line);}); }
+
+        internal static void CleanupTemporaryFilesWithLog(BridgeExecutionRequest request,Action<string> log)
         {
             if (request == null) return;
             foreach (string tempFile in request.TemporaryFiles ?? new string[0])
@@ -1241,8 +1244,22 @@ namespace FilmGrainStudioPreview
             // Only the unique directory created by the RIFE stage is owned recursively.
             if(!string.IsNullOrEmpty(request.RifeOwnedWorkDirectory))
             {
-                try { if(Directory.Exists(request.RifeOwnedWorkDirectory))Directory.Delete(request.RifeOwnedWorkDirectory,true); }
-                catch { } // Preserve locked evidence rather than touching unrelated paths.
+                string work=request.RifeOwnedWorkDirectory;
+                Exception last=null;
+                // The worker/supervisor can exit before the last child or
+                // filesystem scanner releases a handle. Retry only this owned
+                // directory, never sweep siblings or the persistent cache.
+                for(int attempt=0;attempt<20;attempt++)
+                {
+                    try { Directory.Delete(work,true);last=null;break; }
+                    catch(DirectoryNotFoundException ex) { if(!Directory.Exists(work)){last=null;break;}last=ex; }
+                    catch(IOException ex) { last=ex; }
+                    catch(UnauthorizedAccessException ex) { last=ex; }
+                    catch(Exception ex) { last=ex;break; }
+                    if(attempt<19)Thread.Sleep(150);
+                }
+                if(last!=null&&log!=null)log("[RIFE cleanup warning] "+work+": "+last.Message);
+                else if(log!=null)log("[RIFE cleanup] removed task work: "+work);
             }
             if (request.TemporaryDirectories != null) foreach (string directory in request.TemporaryDirectories)
                 try { if (Directory.Exists(directory)) Directory.Delete(directory, false); } catch { }
