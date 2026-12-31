@@ -1,0 +1,82 @@
+name: OccFGv3 Windows candidate
+on:
+  push:
+    branches: [test/occfgv3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build OccFGv3 pinned standalone runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\experiments\OccFGv3\Build_Runtime.ps1 -DestinationRoot (Join-Path $PWD.Path '_OccFGv3')
+      - name: Execute actual D3D11 synthesis on software WARP
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & python.exe tests/occfgv3/Test_Warp.py _OccFGv3
+          if($LASTEXITCODE -ne 0){throw 'OccFGv3 WARP shader execution failed'}
+      - name: Build original EchoFG runtime for isolation audit
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\experiments\EchoFG\Build_Runtime.ps1 -DestinationRoot (Join-Path $PWD.Path '_EchoFG')
+      - name: Verify native motion and transport contract
+        shell: powershell
+        run: |
+          & python.exe tests/echofg_egm06/Test_MotionContract.py --runtime _OccFGv3
+          if($LASTEXITCODE -ne 0){throw 'Native motion contract failed'}
+      - name: Build both main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Dual UI build failed'}
+      - name: Shared producer and HDR contract
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\tests\echofg_e8\Run_E8Contract.ps1 -Exe .\FilmGrain_Studio.exe
+          & .\dotnet\BuildTools\Test_R08_HdrSdr.ps1 -Exe .\FilmGrain_Studio.exe
+      - name: Verify both entry points and runtime isolation
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $exe=Join-Path $PWD.Path $name
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\occfgv3\Test_Host.ps1 -Exe $exe -Root $PWD.Path
+            if($LASTEXITCODE -ne 0){throw "Host audit failed: $name"}
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
+            if($LASTEXITCODE -ne 0){throw "UI audit failed: $name"}
+            Copy-Item -LiteralPath dotnet/BuildTools/UiAudit/UI_Startup_Result.txt -Destination (Join-Path $env:RUNNER_TEMP ($name+'.UI_AUDIT.txt'))
+          }
+      - name: Package exact candidate, source, and verified hashes
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP 'OccFGv3Candidate'
+          $null=[IO.Directory]::CreateDirectory($dir)
+          $suffix=$env:GITHUB_SHA.Substring(0,12).ToUpperInvariant()
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $file=[IO.Path]::GetFileNameWithoutExtension($name)+'_'+$suffix+'.exe'
+            Copy-Item -LiteralPath $name -Destination (Join-Path $dir $file)
+            Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP ($name+'.UI_AUDIT.txt')) -Destination $dir
+          }
+          Copy-Item -LiteralPath _OccFGv3 -Destination $dir -Recurse
+          git archive --format=zip -o (Join-Path $dir 'Source.zip') HEAD
+          if($LASTEXITCODE -ne 0){throw 'Candidate source archive failed'}
+          @("commit=$env:GITHUB_SHA","run=$env:GITHUB_RUN_ID","upstream=22e9ecfc6e60879f23e080d97d0d5284d084bf7b","CI=PASS","WARP=PASS","PHYSICAL_GPU=NOT_RUN","RELEASE=NOT_AUTHORIZED") | Set-Content -LiteralPath (Join-Path $dir 'CI_PROOF.txt') -Encoding ascii
+          $files=[ordered]@{}
+          Get-ChildItem -LiteralPath $dir -File -Recurse | Sort-Object FullName | ForEach-Object { $key=$_.FullName.Substring($dir.Length+1).Replace('\','/'); $files[$key]=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+          [ordered]@{commit=$env:GITHUB_SHA;run=$env:GITHUB_RUN_ID;files=$files} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dir 'MANIFEST.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OccFGv3-integration-${{ github.sha }}
+          path: ${{ runner.temp }}/OccFGv3Candidate/
+          if-no-files-found: error

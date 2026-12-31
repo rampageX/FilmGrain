@@ -356,9 +356,9 @@ MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频�
 
 固定原生插件复用私有 VapourSynth R82 / BestSource R21 环境，独立于 OpenSVPFlow DLL。当前文件传输为 P8 或 P10；P12 原生处理后显式转换 P10 再交编码器。解码原始 PTS 符合标称 CFR 网格（容许一个封装时基刻度）时保留原生快速路径。偏离网格的真实 VFR、流复制预览边界等依据相邻帧实际 PTS 在目标 CFR 网格上调度，插值使用原生 1/256 相位（FlowInter 通过可变相位 FlowFPS 图复用同一原生额外遮罩合成内核）；恢复与诊断按原始显示帧序和标称分析帧率处理，关闭插帧时 VFR 按实际时间选择帧输出标称 CFR，不输出 VFR。正常显示顺序使用 BestSource 索引时长；乱序或重复 PTS 按显示时间排序（同刻取最后一帧），末帧按标称时长计算。缺失 PTS 仅在其他帧足以证明 CFR 网格时推算；时间轴不明确或无法建立音频原点仍明确报错；隔行延用现有旁路。v5.9.0 起 Stable 随附已验收原生插件；缺少私有环境时使用 MVUtensils 依赖安装入口。快捷按钮打开独立高级参数，不改变其他插帧预设。Windows CI 已验证双界面及真实 x264/x265/Tritium SDR/PQ/HLG 输出、时序与音频；RTX 4080／617.14 实机通过 HEVC/AV1 倍频、H.264 恢复及 1080p25 SDR 画质/UI 验收。497 帧素材输出 994 帧（50fps），或关闭插帧后维持 497 帧；音频包哈希一致。该次素材和参数的编码阶段速度分别为 158.42 fps（FlowFPS）和 22.15 fps（Degrain 半径 2＋矢量防抖＋FlowBlur 30＋精细分析），并非普遍性能保证。改变像素的滤镜需要额外运动分析和 CPU 计算，高 CPU 负载属于正常现象；NVENC 加速编码而非 MVUtensils。未宣称 HDR NVIDIA 实机已验收。确切对应源码及哈希见 Stable 中 `_MVUtensils/SOURCE_AND_LICENSES.txt`。
 
-## OccFGv2 · HDR
+## OccFGv3 · HDR
 
-自 v5.7.0 起，独立引擎 OccFGv2 位于 EchoFG 前面。采用 MPCVR-Plus 3.6 的判定合成（`CEchoSynth11::SetJudged(true)`），保留 FGS 已验收的 D3D11 运动分析、音视频管线、HDR SDR 转换及 CFR/VFR 时间轴。输出文件名使用 `_OccFGv2<fps>`。共享 EchoFG 切镜阈值、抗颗粒运动分析和双向运动估计；自动选择判定合成尺度，不使用 EchoFG 分析缩放参数。RTX 4080 的《战车》横移遮挡 A/B 经用户目测认可；T600 尚未验证。不可用时直接报错，保留原版 EchoFG。运行库及源码见 `experiments/OccFGv2/README.md` 和正式发布的对应源码附件。
+专项候选版将存储索引 7 的 OccFGv2 替换为 MPCVR-Plus 3.9 的 OccFGv3（固定提交 `22e9ecfc`）。旧预设和 `--interpolation=occfgv2` 继续兼容，新的命令行入口为 `--interpolation=occfgv3`。使用分块运动搜索和 15 层神经网络，保留 FGS 已验收的双向运动选项、颗粒感知、场景切换保护、Y4M 以及 CFR/VFR 时间轴；输出后缀变为 `_OccFGv3<fps>`。可选粗估计使用系统驱动的 NVOF，未具备该内部能力时使用上游 CoarseMean，不切换插帧算法。RIFE 混合模式未接入。测试候选版暂未获得 RTX 4080/T600 实机验收或正式发布许可。此前 OccFGv2 已有 RTX 4080 用户画质验收。详见 `experiments/OccFGv3/README.md`。
 
 ## EchoFG · HDR
 
@@ -369,7 +369,7 @@ MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频�
 
 两项可任意组合，默认完全保留原版算法。使用原有分析缩放和切镜保护，不改变源格式准入、输出色彩或时间轴。真实素材盲测并不证明普遍收益，不作默认画质升级。研究记录见 [EchoFG 运动估计专项](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_GrainAware_Motion_Project.md)。
 
-**EchoFG · HDR** 与 OpenSVPFlow 为同级、独立插帧引擎，菜单位于 OccFGv2 · HDR 下方。使用 Direct3D 11 GPU 光流和帧合成，复用现有 Y4M 编码消费者及 HDR 输出策略，无需 VapourSynth/SVP 插件。`_EchoFG` 随 Windows 构建提供两个 EXE、25 个 Shader 和 MIT 许可证；高级/快捷设置可调整切镜阈值（0–100，默认 10）及分析缩放（2/4，默认 2）。选择 EchoFG 不改变 OpenSVPFlow 预设；输出文件名使用 `_EchoFG<fps>`。高级 GPU 预览显示源帧，不播放生成帧；实际插帧效果使用预览编码查看。当前生产准入以真实信号、格式和处理图为准，SDR P8 BT.709、PQ/HLG 4:2:0 P10/P12（P12 明确范围）；P12 硬解、HDR→SDR 联合硬解及其它尚未验证的组合不自动放开，不静默切换引擎或转软编。E9 HLG 保留与转 SDR、E10 4K SDR/H.264、PC/P12 PQ/HEVC 及 GUI PQ/AV1 预览均已实机及视觉验收。独立 PQ/AV1 测试器曾误拒绝正式 AV1 HDR 封装的第二个生产者，已有 GUI 实际编码证据，无需重测。E10b 已恢复 SDR Y4M 的 BT.709 标签，修复前后解码像素 SHA256 一致。原作者仓库删除后采用 MPCVR-Plus MIT 核心快照，来源及无法复核的原 revision 见 `experiments/EchoFG/UPSTREAM.txt`。本地源码可在 MSYS2 UCRT64 终端执行 `bash experiments/EchoFG/build_ucrt64.sh` 生成 `_EchoFG`（目标目录不得已存在）；不需要 VS2022。正式发布仍使用 Windows MSVC 构建。
+**EchoFG · HDR** 与 OpenSVPFlow 为同级、独立插帧引擎，菜单位于 OccFGv3 · HDR 下方。使用 Direct3D 11 GPU 光流和帧合成，复用现有 Y4M 编码消费者及 HDR 输出策略，无需 VapourSynth/SVP 插件。`_EchoFG` 随 Windows 构建提供两个 EXE、25 个 Shader 和 MIT 许可证；高级/快捷设置可调整切镜阈值（0–100，默认 10）及分析缩放（2/4，默认 2）。选择 EchoFG 不改变 OpenSVPFlow 预设；输出文件名使用 `_EchoFG<fps>`。高级 GPU 预览显示源帧，不播放生成帧；实际插帧效果使用预览编码查看。当前生产准入以真实信号、格式和处理图为准，SDR P8 BT.709、PQ/HLG 4:2:0 P10/P12（P12 明确范围）；P12 硬解、HDR→SDR 联合硬解及其它尚未验证的组合不自动放开，不静默切换引擎或转软编。E9 HLG 保留与转 SDR、E10 4K SDR/H.264、PC/P12 PQ/HEVC 及 GUI PQ/AV1 预览均已实机及视觉验收。独立 PQ/AV1 测试器曾误拒绝正式 AV1 HDR 封装的第二个生产者，已有 GUI 实际编码证据，无需重测。E10b 已恢复 SDR Y4M 的 BT.709 标签，修复前后解码像素 SHA256 一致。原作者仓库删除后采用 MPCVR-Plus MIT 核心快照，来源及无法复核的原 revision 见 `experiments/EchoFG/UPSTREAM.txt`。本地源码可在 MSYS2 UCRT64 终端执行 `bash experiments/EchoFG/build_ucrt64.sh` 生成 `_EchoFG`（目标目录不得已存在）；不需要 VS2022。正式发布仍使用 Windows MSVC 构建。
 
 ## RIFE AI · HDR TensorRT GPU 插帧
 
@@ -569,4 +569,4 @@ AV1 NVENC Grain Plate 的高级预览可查看裁剪／缩放、PQ／HLG 保留�
 
 ### VFR 插帧（v5.5.0）
 
-RIFE、EchoFG 和 OccFGv2 依据实际显示帧的 PTS 及末帧持续时间生成目标有理数帧率的 CFR 视频，不以平均 FPS 重排源时间轴。保持原音轨相对时间、按最终帧数和 CFR 格点检查输出。AV1、HDR、预览及队列均复用已验收路线；适用范围仍受实际解码、编码、信号与互操作能力限制。高级 GPU 源帧预览不播放生成帧。参见 [VFR 专项验收记录](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md)。
+RIFE、EchoFG 和 OccFGv3 依据实际显示帧的 PTS 及末帧持续时间生成目标有理数帧率的 CFR 视频，不以平均 FPS 重排源时间轴。保持原音轨相对时间、按最终帧数和 CFR 格点检查输出。AV1、HDR、预览及队列均复用已验收路线；适用范围仍受实际解码、编码、信号与互操作能力限制。高级 GPU 源帧预览不播放生成帧。参见 [VFR 专项验收记录](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md)。

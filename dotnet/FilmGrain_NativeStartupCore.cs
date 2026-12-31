@@ -60,7 +60,7 @@ namespace FilmGrainStudioPreview
                 { options.SetupTest = true; continue; }
                 if (!filesOnly && string.Equals(argument, "--interpolation=mvutensils", StringComparison.OrdinalIgnoreCase))
                 { options.MvuInterpolation = true; options.EchoInterpolation = options.OccInterpolation = options.RifeInterpolation = false; continue; }
-                if (!filesOnly && string.Equals(argument, "--interpolation=occfgv2", StringComparison.OrdinalIgnoreCase))
+                if (!filesOnly && (string.Equals(argument, "--interpolation=occfgv3", StringComparison.OrdinalIgnoreCase) || string.Equals(argument, "--interpolation=occfgv2", StringComparison.OrdinalIgnoreCase)))
                 { options.OccInterpolation = true; options.MvuInterpolation = options.EchoInterpolation = options.RifeInterpolation = false; continue; }
                 if (!filesOnly && string.Equals(argument, "--interpolation=echofg", StringComparison.OrdinalIgnoreCase))
                 { options.EchoInterpolation = true; options.MvuInterpolation = options.OccInterpolation = options.RifeInterpolation = false; continue; }

@@ -34,7 +34,9 @@ internal static class UIStartupSmoke {
    if(!(bool)cli.GetType().GetField("MvuInterpolation",flags).GetValue(cli)||(bool)cli.GetType().GetField("RifeInterpolation",flags).GetValue(cli))throw new Exception("MVUtensils startup selection");
    cli=startup.Invoke(null,new object[]{new[]{"--interpolation=mvutensils","--interpolation=occfgv2"},Environment.CurrentDirectory});
    if((bool)cli.GetType().GetField("MvuInterpolation",flags).GetValue(cli)||!(bool)cli.GetType().GetField("OccInterpolation",flags).GetValue(cli))throw new Exception("MVUtensils startup precedence");
-   lines.Add("PASS MVUtensils CLI selection and last explicit engine precedence");
+   cli=startup.Invoke(null,new object[]{new[]{"--interpolation=mvutensils","--interpolation=occfgv3"},Environment.CurrentDirectory});
+   if((bool)cli.GetType().GetField("MvuInterpolation",flags).GetValue(cli)||!(bool)cli.GetType().GetField("OccInterpolation",flags).GetValue(cli))throw new Exception("OccFGv3 startup selection");
+   lines.Add("PASS MVUtensils CLI selection, OccFGv3 and legacy OccFGv2 CLI aliases, last explicit engine precedence");
    var update=type.GetMethod("UpdateSfeUi",flags);
    var codec=(ComboBox)type.GetField("cmbCodec",flags).GetValue(form);
    var speed=(ComboBox)type.GetField("cmbSpeed",flags).GetValue(form);
@@ -77,13 +79,13 @@ internal static class UIStartupSmoke {
    lines.Add("PASS T600/RTX4080 AV1 backend defaults, common recommended Film Preset/title, shared selection, isolated HEVC choice, saved SVT plate restoration");
    // Old presets store 3 as NVEncC FRUC and 4 as NVEncC AI.
    var interpolationMode=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(form);
-   if(interpolationMode.Items.Count!=8 || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || interpolationMode.Items[1].ToString()!="MVUtensils · HDR" || interpolationMode.Items[2].ToString()!="OccFGv2 · HDR" || interpolationMode.Items[3].ToString()!="EchoFG · HDR" || interpolationMode.Items[4].ToString()!="RIFE AI · HDR" || interpolationMode.Items[5].ToString()!="NVEncC AI · HDR" || !interpolationMode.Items[6].ToString().StartsWith("FRUC Vulkan") || interpolationMode.Items[7].ToString()!="NVEncC FRUC")throw new Exception("Interpolation display order is incorrect");
+   if(interpolationMode.Items.Count!=8 || interpolationMode.Items[0].ToString()!="OpenSVPFlow · HDR" || interpolationMode.Items[1].ToString()!="MVUtensils · HDR" || interpolationMode.Items[2].ToString()!="OccFGv3 · HDR" || interpolationMode.Items[3].ToString()!="EchoFG · HDR" || interpolationMode.Items[4].ToString()!="RIFE AI · HDR" || interpolationMode.Items[5].ToString()!="NVEncC AI · HDR" || !interpolationMode.Items[6].ToString().StartsWith("FRUC Vulkan") || interpolationMode.Items[7].ToString()!="NVEncC FRUC")throw new Exception("Interpolation display order is incorrect");
    var interpolationCore=type.Assembly.GetType("FilmGrainStudioPreview.NvencInterpolationCore",true);
    var map=interpolationCore.GetMethod("StoredIndex",BindingFlags.Static|BindingFlags.NonPublic);
    var engine=interpolationCore.GetMethod("Engine",BindingFlags.Static|BindingFlags.NonPublic);
    for(int display=1;display<=7;display++) {
     int stored=(int)map.Invoke(null,new object[]{display});
-    string expected=new[]{"SVP","MVUTENSILS","OCCFGV2","ECHOFG","RIFE","NVENC_AI","FRUC","NVENC_FRUC"}[display];
+    string expected=new[]{"SVP","MVUTENSILS","OCCFGV3","ECHOFG","RIFE","NVENC_AI","FRUC","NVENC_FRUC"}[display];
     if((string)engine.Invoke(null,new object[]{stored})!=expected)throw new Exception("Display engine mapping is incorrect");
     type.GetField("restoringFileEditor",flags).SetValue(form,true);
     try{interpolationMode.SelectedIndex=display;}finally{type.GetField("restoringFileEditor",flags).SetValue(form,false);}
@@ -487,9 +489,9 @@ internal static class UIStartupSmoke {
       var scene=(NumericUpDown)dialog.Controls.Find("ECHO_SCENE_THRESHOLD",true)[0];
       var motion=(ComboBox)dialog.Controls.Find("ECHO_BIDIRECTIONAL",true)[0];
       var grain=(CheckBox)dialog.Controls.Find("ECHO_GRAIN_AWARE",true)[0];
-      if(!dialog.Text.Contains("OccFGv2")||dialog.Controls.Find("ECHO_SYNTH_SCALE",true).Any(c=>c.Visible)||
+      if(!dialog.Text.Contains("OccFGv3")||dialog.Controls.Find("ECHO_SYNTH_SCALE",true).Any(c=>c.Visible)||
          !scene.Visible||!motion.Visible||!grain.Visible||motion.Bottom>grain.Top||grain.Bottom>grain.Parent.ClientSize.Height)
-       throw new Exception("OccFGv2 quick scope or layout incorrect");
+       throw new Exception("OccFGv3 quick scope or layout incorrect");
       inspected=true;
      }catch(Exception ex){failure=ex;}
      finally{dialog.DialogResult=DialogResult.Cancel;dialog.Close();}
@@ -500,8 +502,8 @@ internal static class UIStartupSmoke {
    type.GetField("restoringFileEditor",flags).SetValue(main,true);
    try{picker.SelectedIndex=old;}finally{type.GetField("restoringFileEditor",flags).SetValue(main,false);}
   }
-  if(failure!=null||!inspected)throw new Exception("OccFGv2 quick settings regression",failure);
-  lines.Add("PASS OccFGv2 actual shortcut, shared motion controls and fixed synthesis scale");
+  if(failure!=null||!inspected)throw new Exception("OccFGv3 quick settings regression",failure);
+  lines.Add("PASS OccFGv3 actual shortcut, shared motion controls and fixed synthesis scale");
  }
  private static void CheckMvuQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);

@@ -133,8 +133,8 @@ namespace FilmGrainStudioPreview
             {
                 if (notice.IndexOf(" 已绕过：隔行输入", StringComparison.Ordinal) >= 0)
                     prepared.ExecutionRequest.DirectStages[0].StageText += " / 隔行源插帧已绕过";
-                else if (notice.Contains("OccFGv2 HDR10:")||notice.Contains("OccFGv2 HLG experimental:"))
-                    prepared.ExecutionRequest.DirectStages[0].StageText += notice.Contains("OccFGv2 HLG experimental:")?" / OccFGv2 HLG 已启用":" / OccFGv2 HDR10 已启用";
+                else if (notice.Contains("OccFGv3 HDR10:")||notice.Contains("OccFGv3 HLG experimental:"))
+                    prepared.ExecutionRequest.DirectStages[0].StageText += notice.Contains("OccFGv3 HLG experimental:")?" / OccFGv3 HLG 已启用":" / OccFGv3 HDR10 已启用";
                 else if (notice.IndexOf("EchoFG HDR10:", StringComparison.Ordinal) >= 0 ||
                          notice.IndexOf("EchoFG HLG experimental:", StringComparison.Ordinal) >= 0)
                     prepared.ExecutionRequest.DirectStages[0].StageText += notice.IndexOf("EchoFG HLG experimental:", StringComparison.Ordinal) >= 0

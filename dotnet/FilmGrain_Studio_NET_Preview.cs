@@ -149,7 +149,7 @@ namespace FilmGrainStudioPreview
                 try
                 {
                     string root = NativeStartupCore.FindAppRoot(AppDomain.CurrentDomain.BaseDirectory);
-                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, rife_model = startup.RifeModel, interpolation = startup.MvuInterpolation?"MVUtensils":startup.RifeInterpolation?"RIFE":startup.OccInterpolation?"OccFGv2":startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
+                    NativeStartupCore.WriteProtocolLine(new JavaScriptSerializer().Serialize(new { app_root = root, inputs = startup.Inputs, notices = startup.Notices, rife_model = startup.RifeModel, interpolation = startup.MvuInterpolation?"MVUtensils":startup.RifeInterpolation?"RIFE":startup.OccInterpolation?"OccFGv3":startup.EchoInterpolation?"EchoFG":"", build = BuildLabel, version = ReleaseVersion, startup = "Native .NET" }));
                     Environment.ExitCode = startup.Notices.Count == 0 ? 0 : 2;
                 }
                 catch (AppRootNotFoundException ex)
@@ -1347,7 +1347,7 @@ namespace FilmGrainStudioPreview
             interp.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
             interp.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             chkInterpolation = Check(lang.T("encode.enable"), false); chkInterpolation.Dock = DockStyle.Fill;
-            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "MVUtensils · HDR", "OccFGv2 · HDR", "EchoFG · HDR", "RIFE AI · HDR", "NVEncC AI · HDR", "FRUC Vulkan · HDR", "NVEncC FRUC" }, 0);
+            cmbInterpolationMode = Combo(new string[] { "OpenSVPFlow · HDR", "MVUtensils · HDR", "OccFGv3 · HDR", "EchoFG · HDR", "RIFE AI · HDR", "NVEncC AI · HDR", "FRUC Vulkan · HDR", "NVEncC FRUC" }, 0);
             cmbInterpolationMode.Dock = DockStyle.Fill;
             cmbInterpolationMode.DrawMode = DrawMode.OwnerDrawFixed;
             cmbInterpolationMode.DrawItem += delegate(object sender, DrawItemEventArgs e)
@@ -3090,7 +3090,7 @@ namespace FilmGrainStudioPreview
             } else if(startup.EchoInterpolation||startup.OccInterpolation){
                 cmbInterpolationMode.SelectedIndex=NvencInterpolationCore.DisplayIndex(startup.OccInterpolation?7:5);
                 chkInterpolation.Checked=true;
-                AppendLog("[Startup] "+(startup.OccInterpolation?"OccFGv2":"EchoFG")+" selected; files are imported without starting encoding."+Environment.NewLine);
+                AppendLog("[Startup] "+(startup.OccInterpolation?"OccFGv3":"EchoFG")+" selected; files are imported without starting encoding."+Environment.NewLine);
             }
             if (startup.Inputs.Count > 0)
             {

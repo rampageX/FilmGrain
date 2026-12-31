@@ -341,7 +341,7 @@ namespace FilmGrainStudioPreview
                 foreach(string k in keys)s.AppendLine(Label(k)+" = "+p.Fields[k]);
             }
             bool interp=p.Controls["chkInterpolation"]=="1";
-            s.AppendLine("插帧："+(interp?new[]{"OpenSVPFlow 平滑","OpenSVPFlow 平衡","FRUC","NVEncC FRUC","NVEncC AI","EchoFG","RIFE AI","OccFGv2","MVUtensils"}[int.Parse(p.Controls["cmbInterpolationMode"])]+" → "+p.Controls["cmbInterpolationFps"]+" fps":"关闭"));
+            s.AppendLine("插帧："+(interp?new[]{"OpenSVPFlow 平滑","OpenSVPFlow 平衡","FRUC","NVEncC FRUC","NVEncC AI","EchoFG","RIFE AI","OccFGv3","MVUtensils"}[int.Parse(p.Controls["cmbInterpolationMode"])]+" → "+p.Controls["cmbInterpolationFps"]+" fps":"关闭"));
             s.AppendLine("HDR 策略："+(p.Config["HDR_POLICY"]=="AUTO"?"自动（根据输入判断）":p.Config["HDR_POLICY"]=="SDR"?"转 SDR":"保留"));
             bool lut=p.Controls["chkLut"]=="1"&&p.Controls["trackLutStrength"]!="0";
             s.AppendLine("LUT："+(lut?p.Fields["selectedLutPath"]+"；强度 "+int.Parse(p.Controls["trackLutStrength"])+"%":"关闭"));
@@ -370,7 +370,7 @@ namespace FilmGrainStudioPreview
             case "chkCq":return "CQ 质量模式";case "cmbBitrate":return "码率或 CQ（自动时显示值不作为手动设置）";
             case "chkBitrateAuto":return "自动码率 / 自动 CQ";case "chkGrainEnabled":return "颗粒开关";case "chkLut":return "LUT 开关";
             case "trackLutStrength":return "LUT 强度 [0 关闭 / 1..100 按 1% 调节；v1 预设自动换算]";
-            case "cmbInterpolationMode":return "插帧算法 [0 OpenSVPFlow 平滑 / 1 OpenSVPFlow 平衡 / 2 FRUC / 3 NVEncC FRUC / 4 NVEncC AI / 5 EchoFG / 6 RIFE / 7 OccFGv2 / 8 MVUtensils]";case "chkInterpolation":return "插帧开关";
+            case "cmbInterpolationMode":return "插帧算法 [0 OpenSVPFlow 平滑 / 1 OpenSVPFlow 平衡 / 2 FRUC / 3 NVEncC FRUC / 4 NVEncC AI / 5 EchoFG / 6 RIFE / 7 OccFGv3 / 8 MVUtensils]";case "chkInterpolation":return "插帧开关";
             case "cmbInterpolationFps":return "插帧目标帧率";case "cmbDeint":return "反交错 [0 自动 / 1 关闭]";
             case "cmbDeintMethod":return "反交错算法 [0 Vulkan / 1 CUDA / 2 W3FDIF]";case "chkCinematic":return "电影画幅";
             case "GPU_DECODE":return "GPU 硬件解码";case "cmbFrameMode":return "画幅 [0 黑边 / 1 裁剪]";case "chkHighMotion":return "高动态策略";case "chkSfe":return "分割编码";
