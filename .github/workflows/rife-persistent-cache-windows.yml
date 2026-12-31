@@ -44,6 +44,7 @@ jobs:
           $old=[string]$dist.workerSHA256.PSObject.Properties[$managed].Value
           $dll=Join-Path $built[0].FullName $managed
           $hash=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Candidate managed SHA256=$hash"
           Copy-Item -LiteralPath $dll -Destination $bins
           $dist.workerSHA256.PSObject.Properties[$managed].Value=$hash
           # Generate a candidate-only exact host pin. The accepted distribution
