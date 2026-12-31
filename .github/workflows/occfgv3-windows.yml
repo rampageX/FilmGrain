@@ -42,8 +42,15 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          & .\tests\echofg_e8\Run_E8Contract.ps1 -Exe .\FilmGrain_Studio.exe
-          & .\dotnet\BuildTools\Test_R08_HdrSdr.ps1 -Exe .\FilmGrain_Studio.exe
+          # The historical E8 assertions select indexed CFR. E8 itself also
+          # exercises the exact-clock path. Keep production/default VFR intact.
+          $env:FGS_VFR_CANDIDATE='0'
+          try{
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\echofg_e8\Run_E8Contract.ps1 -Exe .\FilmGrain_Studio.exe
+            if($LASTEXITCODE -ne 0){throw 'E8 shared producer contract failed'}
+          }finally{Remove-Item Env:\FGS_VFR_CANDIDATE -ErrorAction SilentlyContinue}
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\dotnet\BuildTools\Test_R08_HdrSdr.ps1 -Exe .\FilmGrain_Studio.exe
+          if($LASTEXITCODE -ne 0){throw 'R08 HDR contract failed'}
       - name: Verify both entry points and runtime isolation
         shell: powershell
         run: |
@@ -54,7 +61,8 @@ jobs:
             if($LASTEXITCODE -ne 0){throw "Host audit failed: $name"}
             & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe $exe
             if($LASTEXITCODE -ne 0){throw "UI audit failed: $name"}
-            Copy-Item -LiteralPath dotnet/BuildTools/UiAudit/UI_Startup_Result.txt -Destination (Join-Path $env:RUNNER_TEMP ($name+'.UI_AUDIT.txt'))
+            $edition=if($name -eq 'FilmGrain_Studio_Compact.exe'){'Compact'}else{'Stable'}
+            Copy-Item -LiteralPath (Join-Path (Join-Path 'dotnet/BuildTools/UiAudit' $edition) 'UI_Startup_Result.txt') -Destination (Join-Path $env:RUNNER_TEMP ($name+'.UI_AUDIT.txt'))
           }
       - name: Package exact candidate, source, and verified hashes
         shell: powershell
