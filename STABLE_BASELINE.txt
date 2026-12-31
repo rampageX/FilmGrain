@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.9.1
+v5.9.2
 Supersedes:
-v5.9.0
+v5.9.1
 
 GitHub Release asset:
-FilmGrain_Studio_v5.9.1_Stable.zip
+FilmGrain_Studio_v5.9.2_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.9.1_Source.zip
+FilmGrain_Studio_v5.9.2_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -126,3 +126,5 @@ v5.8.2 accepted ProRes 4444 preview candidate 284fe25f390c15198661fd2f2c9d226c86
 v5.9.0 Accepted MVUtensils production: b05893b3603bbf2864d5e0696ee4a2a48c9b27cb, Windows CI 52784350066. HDR help layout accepted b749113ec5da98d2c1caff879c8a7afa26c67e1c. Combined physical evidence SHA256 ad73dd50e8388077b575f752b9751f47288290236613fa42a719a868f18bd41e; RTX 4080 / 617.14 HEVC and AV1 47 -> 94, H.264 restore 47 -> 47, 1080p25 SDR visual 497 -> 994 / 497, exact copied audio hashes, user visual and UI YES. CPU producer graph and x264/x265/Tritium SDR/PQ/HLG tested by CI; no physical HDR NVIDIA claim. Release uses the accepted native DLL and corresponding source archive pinned in .github/release/mvutensils-lock.json; formal EXEs rebuilt from accepted C# plus version metadata.
 
 v5.9.1 Accepted MVUtensils timeline and SVT grain-wrapper fixes: ef2f191d43f46cca7525eb0945bb213dd2727ba2, Windows CI 52893752531 (46 actual CPU routes, six NVENC planning cases). Maintainer accepted VFR and SVT-AV1 grain mode fixes; native runtime and corresponding sources unchanged. Interpolation UI display order changed, stored IDs retained.
+
+v5.9.2 Accepted OccFGv3 A23EBF9F (Windows CI 52964373650), pinned MPCVR-Plus 3.9 22e9ecfc. RTX 4080 SDR 1080p physical visual and timing acceptance; NVOF enabled, final compressed PTS grid verified. 60-second clip: 60 fps 19.447 s; 72000/1001 fps 20.386 s vs VFG Medium 22.530 s; bidirectional 21.307 s with worse subjective occlusion in the tested shot. Unidirectional recommended; existing settings and other engines unchanged. Stable reuses the accepted binary runtime from .github/release/occfgv3-lock.json; HDR, 4K and T600 physical qualification not claimed.

@@ -358,7 +358,7 @@ MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频�
 
 ## OccFGv3 · HDR
 
-专项候选版将存储索引 7 的 OccFGv2 替换为 MPCVR-Plus 3.9 的 OccFGv3（固定提交 `22e9ecfc`）。旧预设和 `--interpolation=occfgv2` 继续兼容，新的命令行入口为 `--interpolation=occfgv3`。使用分块运动搜索和 15 层神经网络，保留 FGS 已验收的双向运动选项、颗粒感知、场景切换保护、Y4M 以及 CFR/VFR 时间轴；输出后缀变为 `_OccFGv3<fps>`。可选粗估计使用系统驱动的 NVOF，未具备该内部能力时使用上游 CoarseMean，不切换插帧算法。RIFE 混合模式未接入。测试候选版暂未获得 RTX 4080/T600 实机验收或正式发布许可。此前 OccFGv2 已有 RTX 4080 用户画质验收。详见 `experiments/OccFGv3/README.md`。
+自 v5.9.2 起，FGS 将存储索引 7 的 OccFGv2 替换为 MPCVR-Plus 3.9 的 OccFGv3（固定提交 `22e9ecfc`）。旧预设和 `--interpolation=occfgv2` 继续兼容，新的命令行入口为 `--interpolation=occfgv3`。使用分块运动搜索和 15 层神经网络，保留 FGS 已验收的双向运动选项、颗粒感知、场景切换保护、Y4M 以及 CFR/VFR 时间轴；输出后缀变为 `_OccFGv3<fps>`。可选粗估计使用系统驱动的 NVOF，未具备该内部能力时使用上游 CoarseMean，不切换插帧算法。RIFE 混合模式未接入。RTX 4080 1080p SDR 实机验收（A23EBF9F／Windows CI 52964373650）确认画质优于 v2，NVOF 启用且最终时间轴校验通过；爆闪叠加细小物体遮挡仍逊于 VFG。测试的 60 秒素材在 72000/1001 fps 下单向耗时 20.386 秒，VFG Medium 耗时 22.530 秒；双向耗时 21.307 秒且该遮挡镜头效果下降，故仍推荐默认单向，保留双向选项。WARP 实际执行 SDR/PQ/HLG/VFR Shader，不代表 HDR、4K 或 T600 实机验收。正式版使用已验收运行库并提供对应源码与许可证。详见 `experiments/OccFGv3/README.md`。
 
 ## EchoFG · HDR
 

@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-> **Film Grain Studio v5.9.1 · Stable** 是一款 Windows 视频处理工具，可为视频添加胶片颗粒、调整色彩和画幅，并批量编码输出。版本记录见 [CHANGELOG.md](CHANGELOG.zh-CN.md)。
+> **Film Grain Studio v5.9.2 · Stable** 是一款 Windows 视频处理工具，可为视频添加胶片颗粒、调整色彩和画幅，并批量编码输出。版本记录见 [CHANGELOG.md](CHANGELOG.zh-CN.md)。
 
 <table>
   <tr>

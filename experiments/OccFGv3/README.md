@@ -1,4 +1,4 @@
-# OccFGv3 standalone runtime candidate
+# OccFGv3 standalone runtime
 
 MPCVR-Plus 3.9, pinned at `22e9ecfc6e60879f23e080d97d0d5284d084bf7b`. The FGS source baseline is v5.9.1, `9ff8435333c06589cfb48478529c29c0bdd24e08`. The standalone engine replaces stored interpolation index 7, preserved in its existing UI position; old `--interpolation=occfgv2`, `OCCFGV2` and normalized backend strings remain aliases of v3. Production selects `_OccFGv3` and uses the existing clock, Y4M bridge, scene guard and producer; no playback renderer, RIFE hybrid, or automatic substitution of another engine is imported.
 
@@ -12,4 +12,4 @@ HDR10 uses upstream cached SDR analysis views while native RGB output remains in
 
 ## Candidate gates
 
-Run `Build_Runtime.ps1` on Windows (MSVC x64), and `tests/occfgv3/Test_Warp.py` against the staged candidate. Windows CI verifies both UI variants, native transport/route, old saved selection compatibility and shader SHA256; WARP checks actual dispatch on synthesized CFR/VFR SDR/PQ/HLG inputs. WARP is not physical GPU evidence. RTX 4080 actual production encoding, visual occlusion comparison (panning stage/crowd, repeated façades), arbitrary frame timing and HDR remain pending. After user acceptance, record the exact candidate runtime hashes and CI identity in `.github/release/occfgv3-lock.json`. Do not publish or present the candidate as accepted before then.
+Run `Build_Runtime.ps1` on Windows (MSVC x64), and `tests/occfgv3/Test_Warp.py` against the staged candidate. Windows CI verifies both UI variants, native transport/route, old saved selection compatibility and shader SHA256; WARP checks actual dispatch on synthesized CFR/VFR SDR/PQ/HLG inputs. WARP is not physical GPU evidence. Maintainer accepted A23EBF9F on RTX 4080 in 1080p SDR, including panning, flashes, occlusion and exact final output PTS. Thin-object occlusion still favors VFG; bidirectional mode regressed that tested shot and unidirectional is recommended. Physical HDR, 4K and T600 remain unqualified. The accepted runtime hashes and CI identity are pinned in `.github/release/occfgv3-lock.json`; release reuses these binaries.

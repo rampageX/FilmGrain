@@ -2,6 +2,12 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## v5.9.2 — OccFGv3 Interpolation (2026-12-31)
+
+- Replaced OccFGv2 with the standalone OccFGv3 engine from MPCVR-Plus 3.9 (pinned commit `22e9ecfc`). Independent D3D11 synthesis, optional driver-based NVOF coarse motion, 64 shaders, existing scene protection, SDR/PQ/HLG transport and exact CFR/VFR clocks; EchoFG and all other interpolation engines are unchanged. Existing saved selections and the legacy CLI alias continue to work.
+- Maintainer accepted `A23EBF9F` on RTX 4080 (Windows CI 52964373650: both EXEs, all shaders, WARP SDR/PQ/HLG/VFR synthesis, native transport, old preset migration and runtime integrity). On one 60-second 1080p SDR clip, OccFGv3 at 60 fps completed in 19.447 s; at 72000/1001 fps it completed in 20.386 s versus VFG Medium at 22.530 s. NVOF and final output timestamp validation passed.
+- Visual acceptance: better than v2 on the tested material, with good fast fisheye motion, panning and flashes; VFG still handled complex thin-object occlusion better. Bidirectional estimation took 21.307 s at the same target rate and looked worse on the tested shot, so unidirectional remains recommended and the default is unchanged. No physical HDR, 4K, T600 or broader hardware qualification is claimed. Exact accepted runtime hashes and full corresponding source accompany the release.
+
 ## v5.9.1 — MVUtensils Timeline and Grain Compatibility (2026-12-31)
 
 - Fixed MVUtensils false CFR rejections caused by actual decoded timestamps and stream-copy preview boundaries. Genuine VFR is scheduled on the target CFR timeline with the native motion synthesis engine; restoration without interpolation samples the nominal CFR timeline. Ambiguous clocks still fail explicitly.

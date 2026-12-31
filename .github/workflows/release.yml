@@ -830,7 +830,7 @@ jobs:
             $ref = 'heads/test/svt-detection-fix'
             $expected = 'c3d2c98865fe651516cefe76a5df95804b0997ee'
           } elseif ($version -eq '5.7.0') {
-            $ref = 'heads/test/occfgv3'
+            $ref = 'heads/test/occfgv2'
             $expected = '2791fa9f8dcdda5600683bd48b231c71afc44061'
           } elseif ($version -eq '5.7.1') {
             $ref = 'heads/test/preview-single-click-seek'
@@ -869,6 +869,9 @@ jobs:
           } elseif ($version -eq '5.9.1') {
             $ref = 'heads/test/mvutensils-timeline'
             $expected = 'ef2f191d43f46cca7525eb0945bb213dd2727ba2'
+          } elseif ($version -eq '5.9.2') {
+            $ref = 'heads/test/occfgv3'
+            $expected = 'a23ebf9ff2f98e7a574a51e6a728f54f6d08242f'
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
