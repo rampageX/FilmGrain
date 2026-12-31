@@ -5,7 +5,7 @@ import sys
 import vapoursynth as vs
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from FGS_MVUtensils import Options, build_graph
+from FGS_MVUtensils import Options, SourceClock, build_graph, order_source, scheduled_graph
 
 core = vs.core
 
@@ -27,12 +27,12 @@ def flag(name, default="0"):
 source = Path(arg("input"))
 if not source.is_file():
     raise vs.Error(f"MVUtensils: input file not found: {source}")
-# The host must positively establish CFR and progressive input; BestSource's
-# nominal rate alone is not sufficient to prove source timestamp semantics.
+# The host establishes progressive input. The producer classifies the real
+# presentation clock; the container CFR/VFR label is not authoritative.
 probe = flag("hwd_probe")
 verify = flag("verify_clock")
 if not probe and (not (verify or flag("source_cfr")) or not flag("source_progressive")):
-    raise vs.Error("MVUtensils: CFR progressive input must be verified by host")
+    raise vs.Error("MVUtensils: progressive input and a source clock must be verified by host")
 if flag("hdr_sdr_pipe"):
     raise vs.Error("MVUtensils: use a random-access HDR-to-SDR intermediate")
 if "plugin_path" in globals():
@@ -46,9 +46,9 @@ if not hasattr(core, "mvu"):
 hw = arg("hwdevice", "")
 if hw not in ("", "cuda", "d3d11va"):
     raise vs.Error("MVUtensils: unsupported hardware decoder")
-decoded = core.bs.VideoSource(source=str(source.resolve()), cachemode=0 if probe else 1,
-                              exporttimestamps=verify and not probe,
-                              **({"hwdevice": hw, "hwfallback": False} if hw else {}))
+source_args = dict(source=str(source.resolve()), cachemode=0 if probe else 1,
+                   **({"hwdevice": hw, "hwfallback": False} if hw else {}))
+decoded = core.bs.VideoSource(**source_args, exporttimestamps=verify and not probe)
 clip = decoded["clip"] if verify and not probe else decoded
 if hw:
     clip.get_frame(0)
@@ -58,6 +58,9 @@ if probe:
 else:
     opts = Options.from_args(globals())
     expected = Fraction(int(arg("source_num")), int(arg("source_den")))
+    clock = None
+    scheduled_count = None
+    target = Fraction(int(arg("target_num")), int(arg("target_den"))) if opts.interpolate and opts.diagnostic == "off" else expected
     if verify:
         pts = decoded["timestamps"]
         tb_num = decoded["timebasenum"]
@@ -67,20 +70,41 @@ else:
             pts = [pts]
         if len(pts) != clip.num_frames or not pts or tb_num <= 0 or tb_den <= 0:
             raise vs.Error("MVUtensils: missing exact BestSource source clock")
-        scale = tb_num * expected.numerator
-        step = tb_den * expected.denominator
-        origin = pts[0]
-        last = None
-        for n, value in enumerate(pts):
-            if value == -(1 << 63) or (last is not None and value <= last) or abs((value-origin)*scale-n*step) > scale:
-                raise vs.Error(f"MVUtensils: VFR or invalid source PTS at frame {n}; no silent CFR conversion")
-            last = value
-        print(f"[MVUtensils source clock] frames={len(pts)} rate={expected} first_pts={origin} timebase={tb_num}/{tb_den}", file=sys.stderr, flush=True)
+        clock = SourceClock.from_pts(pts, Fraction(tb_num, tb_den), expected)
+        if clock.regular:
+            mode = "CFR" if not clock.inferred else f"CFR-inferred-{clock.inferred}-missing-PTS"
+        else:
+            mode = "PTS-scheduled"
+            if clock.order is None:
+                # BestSource R21 calculates duration from the indexed final frame
+                # duration (or its duration histogram). Read ONLY its CFR length;
+                # never use its nearest-frame pictures for interpolation.
+                try:
+                    duration_probe = core.bs.VideoSource(**source_args, fpsnum=target.numerator,
+                                                         fpsden=target.denominator)
+                    scheduled_count = duration_probe.num_frames
+                    del duration_probe
+                    # An inconsistent duration estimate is not a source rejection.
+                    if Fraction(scheduled_count, 1)/target < clock.ticks[-1]*clock.timebase - 1/target:
+                        scheduled_count = None
+                except vs.Error as ex:
+                    print(f"[MVUtensils timeline] indexed duration unavailable: {ex}", file=sys.stderr, flush=True)
+                if scheduled_count is None:
+                    scheduled_count = clock.fallback_count(expected, target)
+                    end_policy = "nominal-last-frame-fallback"
+                else:
+                    end_policy = "BestSource-indexed-duration"
+            else:
+                scheduled_count = clock.fallback_count(expected, target)
+                end_policy = "reordered-clock-plus-nominal-last-frame"
+            print(f"[MVUtensils timeline] mode={mode} frames={len(pts)} unique={len(clock.ticks)} "
+                  f"output_frames={scheduled_count} target={target} end_policy={end_policy}",
+                  file=sys.stderr, flush=True)
+        print(f"[MVUtensils source clock] frames={len(pts)} rate={expected} first_pts={pts[0]} timebase={tb_num}/{tb_den} mode={mode}", file=sys.stderr, flush=True)
         if Fraction(clip.fps_num, clip.fps_den) != expected:
             clip = core.std.AssumeFPS(clip, fpsnum=expected.numerator, fpsden=expected.denominator)
     elif Fraction(clip.fps_num, clip.fps_den) != expected:
         raise vs.Error("MVUtensils: decoded rate differs from verified source rate")
-    target = Fraction(int(arg("target_num")), int(arg("target_den"))) if opts.interpolate and opts.diagnostic == "off" else expected
     fmt = clip.format
     if fmt is None or fmt.color_family not in (vs.YUV, vs.GRAY) or fmt.sample_type != vs.INTEGER:
         raise vs.Error("MVUtensils: FGS file transport requires planar integer YUV or GRAY")
@@ -91,7 +115,12 @@ else:
     clip = core.std.ModifyFrame(clip, clips=clip, selector=check_fields)
     if opts.diagnostic != "off" and clip.get_frame(0).props.get("_Transfer", 2) in (16, 18):
         raise vs.Error("MVUtensils: diagnostic video requires SDR source")
-    out = build_graph(clip, opts, target)
+    original_frames = clip.num_frames
+    if scheduled_count is not None:
+        clip = order_source(clip, clock, expected)
+        out = scheduled_graph(clip, opts, target, clock, scheduled_count)
+    else:
+        out = build_graph(clip, opts, target)
     if opts.diagnostic == "scene":
         out = core.text.FrameProps(out, props=["_SceneChangePrev", "_SceneChangeNext"])
     # FGS encoders accept P8/P10 Y4M, never implicitly reinterpret higher-depth
@@ -116,7 +145,7 @@ else:
             out = resize(out, format=output_format, dither_type="none")
     # No implicit conversion: transport and source signaling are qualified
     # separately for the FGS muxer, including full-range PQ/HLG and P12.
-    print(f"[MVUtensils] {fmt.name} {expected} -> {target}; {clip.num_frames} -> {out.num_frames}; "
+    print(f"[MVUtensils] {fmt.name} {expected} -> {target}; {original_frames} -> {out.num_frames}; "
           f"method={opts.method} degrain={opts.denoise_radius} stabilize={opts.stabilize} blur={opts.blur:g} diagnostic={opts.diagnostic}",
           file=sys.stderr, flush=True)
     out.set_output()

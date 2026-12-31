@@ -3,6 +3,7 @@
 No SVP plugin or FGS encoder is imported here. The graph can be exercised
 with synthetic clips before connecting it to the existing video pipe.
 """
+from bisect import bisect_right
 from dataclasses import dataclass, fields
 from fractions import Fraction
 import math
@@ -144,6 +145,129 @@ class MotionGraph:
                                            search=o.search, searchparam=o.searchparam, mvlambda=o.mvlambda,
                                            chroma=o.chroma and self.clip.format.color_family == vs.YUV, satd=o.satd)
         return vectors
+
+
+@dataclass(frozen=True)
+class SourceClock:
+    """Decoded presentation clock, independent of the container CFR/VFR label."""
+    ticks: tuple
+    timebase: Fraction
+    order: tuple | None = None
+    regular: bool = False
+    inferred: int = 0
+
+    @classmethod
+    def from_pts(cls, pts, timebase, nominal):
+        missing = -(1 << 63)
+        if not pts or timebase <= 0 or nominal <= 0 or pts[0] == missing:
+            raise ValueError("MVUtensils: missing valid presentation timestamps")
+        origin = pts[0]
+        scale = timebase.numerator * nominal.numerator
+        step = timebase.denominator * nominal.denominator
+        inferred = pts.count(missing)
+        if inferred:
+            # A missing PTS is recoverable only when the other samples
+            # establish the same CFR grid and order. Never guess a VFR clock.
+            known = [(n, p) for n, p in enumerate(pts) if p != missing]
+            if (len(known) < 2 or not all(abs((p-origin)*scale-n*step) <= scale for n,p in known)
+                    or not all(a[1] < b[1] for a,b in zip(known,known[1:]))):
+                raise ValueError("MVUtensils: missing valid presentation timestamps on irregular clock")
+            pts = [origin + (2*n*step+scale)//(2*scale) if p == missing else p for n,p in enumerate(pts)]
+            if not all(a < b for a,b in zip(pts,pts[1:])):
+                raise ValueError("MVUtensils: missing PTS cannot be resolved on CFR grid")
+            return cls(tuple(p-origin for p in pts), timebase, regular=True, inferred=inferred)
+        if min(pts) != origin:
+            # The consumer's audio shift uses the first displayed frame.
+            raise ValueError("MVUtensils: PTS precedes first displayed frame; cannot establish audio origin")
+        regular = all(abs((p-origin)*scale-n*step) <= scale for n, p in enumerate(pts))
+        if all(a < b for a, b in zip(pts, pts[1:])):
+            return cls(tuple(p-origin for p in pts), timebase, regular=regular)
+        # Unordered PTS and zero-duration duplicates can occur at a stream-copy
+        # boundary. Use presentation order; last frame wins equal timestamps.
+        by_pts = {p: n for n, p in enumerate(pts)}
+        ordered = sorted(by_pts)
+        return cls(tuple(p-origin for p in ordered), timebase,
+                   tuple(by_pts[p] for p in ordered))
+
+    def sample(self, n, target, interpolate):
+        # Use exact integers until quantization to MVUtensils' native 1/256 phase.
+        units = self.timebase * target
+        pos = n * units.denominator
+        grid = units.numerator
+        left = bisect_right(self.ticks, pos // grid) - 1
+        if not interpolate or left == len(self.ticks)-1:
+            return left, 0
+        offset = pos - self.ticks[left]*grid
+        interval = (self.ticks[left+1]-self.ticks[left])*grid
+        phase = (offset*512 + interval) // (2*interval)
+        return (left+1, 0) if phase == 256 else (left, phase)
+
+    def fallback_count(self, nominal, target):
+        # Only used if the decoder's original frame order cannot establish
+        # its duration. Retain the last real timestamp plus one nominal frame.
+        count = (self.ticks[-1]*self.timebase + 1/nominal)*target
+        return max(1, (2*count.numerator + count.denominator)//(2*count.denominator))
+
+
+def map_frames(clip, length, rate, select, sources):
+    """Random-access selection; repeated one-frame nodes are lazy, not buffers."""
+    core = vs.core
+    template = core.std.BlankClip(clip, length=length, fpsnum=rate.numerator, fpsden=rate.denominator)
+    def evaluate(n):
+        node, index = select(n)
+        return node[index].std.Loop(times=length)
+    result = core.std.FrameEval(template, eval=evaluate, clip_src=sources)
+    return core.std.AssumeFPS(result, fpsnum=rate.numerator, fpsden=rate.denominator)
+
+
+def order_source(clip, clock, nominal):
+    if clock.order is None:
+        return clip
+    return map_frames(clip, len(clock.ticks), nominal,
+                      lambda n: (clip, clock.order[n]), [clip])
+
+
+def scheduled_graph(clip, options, target, clock, count):
+    """Restore at the nominal analysis rate, then sample the actual source clock."""
+    from dataclasses import replace
+    if count < 1 or count > 2147483647:
+        raise ValueError("MVUtensils: invalid timestamp-scheduled frame count")
+    o = options
+    clip = build_graph(clip, replace(o, interpolate=False), target)
+    interpolate = o.interpolate and o.diagnostic == "off" and clip.num_frames > 1
+    if not interpolate:
+        return map_frames(clip, count, target,
+                          lambda n: (clip, clock.sample(n, target, False)[0]), [clip])
+    g = MotionGraph(clip, o)
+    vectors = g.vectors()
+    sc = dict(thscd1=o.scene_sad, thscd2=o.scene_percent)
+    # One virtual dense FlowFPS graph supplies any native phase, without
+    # rendering the other 255 phases. Split only for the VS int frame limit.
+    # Two following frames and one preceding frame keep the extra mask context.
+    block = clip.num_frames if clip.num_frames <= 2147483647//256 else 1000000
+    rate = Fraction(clip.fps_num*256, clip.fps_den)
+    def dense(chunk):
+        start = max(0, chunk*block-1)
+        end = min(clip.num_frames, (chunk+1)*block+2)
+        full = start == 0 and end == clip.num_frames
+        src = clip if full else clip[start:end]
+        super_clip = g.render_super if full else g.render_super[start:end]
+        motion = vectors if full else [v[start:end] for v in vectors]
+        return (vs.core.mvu.FlowFPS(src, super_clip, motion,
+                                    num=rate.numerator, den=rate.denominator,
+                                    extramask=(o.method == "flowinter" or o.extra_mask), ml=o.mask_scale,
+                                    blend=o.scene_blend, **sc), start)
+    # FlowInter uses the same extra-mask and fallback pixel kernels as FlowFPS
+    # with extramask=True at a fixed phase. The latter supplies varying phases
+    # in a single native graph. Build it eagerly, never inside FrameEval.
+    nodes = [dense(chunk) for chunk in range((clip.num_frames+block-1)//block)]
+    def select(n):
+        left, phase = clock.sample(n, target, True)
+        if not phase:
+            return clip, left
+        node, start = nodes[left//block]
+        return node, (left-start)*256+phase
+    return map_frames(clip, count, target, select, [clip, *(node for node, _ in nodes)])
 
 
 def build_graph(clip, options=Options(), target=None):

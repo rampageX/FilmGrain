@@ -1,0 +1,138 @@
+name: FGS MVUtensils Timeline Windows
+on:
+  push:
+    branches: [test/mvutensils-timeline]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  timeline:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact clock math
+        run: python tests/mvutensils/clock_audit.py
+      - name: Verify the identical released native runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lock=Get-Content -LiteralPath .github/release/mvutensils-lock.json -Raw | ConvertFrom-Json
+          $dir=Join-Path $env:RUNNER_TEMP 'MvuReleased'
+          [void](New-Item -ItemType Directory -Path $dir)
+          $tag=[string]$lock.publishedFallbackTag
+          $name='FilmGrain_Studio_'+$tag+'_Stable.zip'
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $name --dir $dir
+          if($LASTEXITCODE -ne 0){throw 'Released runtime download failed'}
+          Expand-Archive -LiteralPath (Join-Path $dir $name) -DestinationPath (Join-Path $dir 'stable')
+          $runtime=Join-Path $dir 'stable/_MVUtensils'
+          foreach($p in $lock.runtimeSHA256.PSObject.Properties){
+            $path=Join-Path $runtime $p.Name
+            if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $p.Value){throw "Released runtime hash mismatch: $($p.Name)"}
+          }
+          Copy-Item -LiteralPath (Join-Path $runtime 'Plugins') -Destination '_MVUtensils' -Recurse
+      - name: Build both main EXEs
+        shell: powershell
+        run: |
+          & .\dotnet\build_NET_Preview.bat both
+          if ($LASTEXITCODE -ne 0) { throw 'Dual GUI build failed' }
+      - name: Verify both production UI entry points
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')) {
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if (-not $?) { throw ('UI startup failed: ' + $name) }
+          }
+      - name: Provision existing FGS private VapourSynth runtime
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m venv _OpenSVPFlow/.venv
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          & .\_OpenSVPFlow\.venv\Scripts\python.exe -m pip install vapoursynth==82 vapoursynth-bestsource==21.0
+          if ($LASTEXITCODE -ne 0) { throw 'Private VapourSynth install failed' }
+          $env:APPDATA = Join-Path $env:GITHUB_WORKSPACE '_OpenSVPFlow/_UserConfig'
+          [void](New-Item -ItemType Directory -Path $env:APPDATA -Force)
+          & .\_OpenSVPFlow\.venv\Scripts\vapoursynth.exe config
+          if ($LASTEXITCODE -ne 0) { throw 'Private config failed' }
+          & .\_OpenSVPFlow\.venv\Scripts\vspipe.exe --arg "plugin_path=$env:GITHUB_WORKSPACE/_MVUtensils/Plugins/mvutensils.dll" "$env:GITHUB_WORKSPACE/_MVUtensils/Check_MVUtensils.vpy" --
+          if ($LASTEXITCODE -ne 0) { throw 'Private MVUtensils runtime test failed' }
+      - name: Audit native graph and producer with the released DLL
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:APPDATA = Join-Path $env:GITHUB_WORKSPACE '_OpenSVPFlow/_UserConfig'
+          $env:PATH = (Join-Path $env:GITHUB_WORKSPACE '_OpenSVPFlow/.venv/Scripts')+';'+$env:PATH
+          python -u tests/mvutensils/graph_audit.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native graph audit failed' }
+          python -u tests/mvutensils/producer_audit.py
+          if ($LASTEXITCODE -ne 0) { throw 'Producer audit failed' }
+      - name: Fetch pinned FGS FFmpeg
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'FGS_MVU_FFmpeg'
+          [void][IO.Directory]::CreateDirectory($dir)
+          $zip = Join-Path $dir 'FGS-FFmpeg-Stable-Windows-x64-Static.zip'
+          gh release download nightly-20261216 --repo rampageX/FFmpeg --pattern 'FGS-FFmpeg-Stable-Windows-x64-Static.zip' --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'FFmpeg download failed' }
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'bf7e94143307ea910d20298d0ee8084df71f7058645be500b0c0012205953b8b') { throw 'FFmpeg archive hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $dir 'runtime')
+          $tools = @(Get-ChildItem -LiteralPath (Join-Path $dir 'runtime') -Filter ffmpeg.exe -Recurse -File)
+          if ($tools.Count -ne 1) { throw 'Expected one FFmpeg executable' }
+          ('FGS_MVU_FFMPEG=' + $tools[0].FullName) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Fetch pinned SVT-AV1-Tritium Special FFmpeg
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'FGS_MVU_Tritium'
+          [void][IO.Directory]::CreateDirectory($dir)
+          $zip = Join-Path $dir 'FGS-FFmpeg-Master-Windows-x64-Static.zip'
+          gh release download fgs-2026.12.20-tritium --repo rampageX/FFmpeg --pattern 'FGS-FFmpeg-Master-Windows-x64-Static.zip' --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Tritium download failed' }
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '9e8d0d4b2f842a5d965506bfa6461baf274391584fe8d3061156ae8501af730b') { throw 'Tritium archive hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $dir 'runtime')
+          $tools = @(Get-ChildItem -LiteralPath (Join-Path $dir 'runtime') -Filter ffmpeg.exe -Recurse -File)
+          if ($tools.Count -ne 1) { throw 'Expected one Tritium executable' }
+          ('FGS_MVU_SPECIAL=' + $tools[0].FullName) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Run real CPU production routes and timestamp checks
+        shell: powershell
+        run: |
+          python -u tests/mvutensils/host_audit.py --ffmpeg $env:FGS_MVU_FFMPEG --special $env:FGS_MVU_SPECIAL --root (Join-Path $env:RUNNER_TEMP 'MVU_HostEvidence')
+          if ($LASTEXITCODE -ne 0) { throw 'MVUtensils host audit failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FGS_MVUtensils_HostAudit
+          path: |
+            dotnet/BuildTools/UiAudit/
+            ${{ runner.temp }}/MVU_HostEvidence/
+          if-no-files-found: warn
+      - name: Stage small timeline qualification overlay
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'MvuTimelineCandidate'
+          [void](New-Item -ItemType Directory -Path (Join-Path $out '_MVUtensils') -Force)
+          $suffix=$env:GITHUB_SHA.Substring(0,8).ToUpperInvariant()
+          foreach($name in @('FilmGrain_Studio','FilmGrain_Studio_Compact')){
+            Copy-Item -LiteralPath ($name+'.exe') -Destination (Join-Path $out ($name+'_'+$suffix+'.exe'))
+          }
+          foreach($name in @('FGS_MVUtensils.py','FilmGrain_MVUtensils.vpy')){
+            Copy-Item -LiteralPath ('_MVUtensils/'+$name) -Destination (Join-Path $out '_MVUtensils')
+          }
+          @("commit=$env:GITHUB_SHA","run=$env:GITHUB_RUN_ID","base=v5.9.0","native_dll=unchanged","CI=PASS","GPU=NVIDIA_NOT_RUN") | Set-Content -LiteralPath (Join-Path $out 'CI_PROOF.txt') -Encoding ascii
+          Get-ChildItem -LiteralPath $out -Recurse -File | Sort-Object FullName | ForEach-Object {
+            (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($out.Length+1)
+          } | Set-Content -LiteralPath (Join-Path $out 'SHA256.txt') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_MVUtensils_Timeline_${{ github.sha }}
+          path: ${{ runner.temp }}/MvuTimelineCandidate/
+          if-no-files-found: error

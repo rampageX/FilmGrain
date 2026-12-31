@@ -7,9 +7,12 @@ from pathlib import Path
 import vapoursynth as vs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_MVUtensils"))
-from FGS_MVUtensils import Options, build_graph
+from FGS_MVUtensils import Options, MotionGraph, SourceClock, build_graph, order_source, scheduled_graph
 
 core = vs.core
+plugin = Path(__file__).resolve().parents[2] / "_MVUtensils" / "Plugins" / "mvutensils.dll"
+if not hasattr(core, "mvu") and plugin.is_file():
+    core.std.LoadPlugin(str(plugin))
 core.num_threads = 2
 core.max_cache_size = 256
 
@@ -93,7 +96,43 @@ def main():
         contract(f"P{depth} stabilization estimate", src, replace(native, stabilize="estimate"), None, 12)
         contract(f"P{depth} stabilization vectors", src, replace(native, stabilize="vectors"), None, 12)
         contract(f"P{depth} combined", src, Options(denoise_radius=1, stabilize="vectors", blur=30, refine=True), rate, 24)
+    # A real variable clock with exact grid anchors and sub-frame phases.
     src = source(vs.YUV420P8, 8)
+    nominal = Fraction(24000, 1001)
+    target = Fraction(100)
+    stamps = [0, 40, 100, 130, 170, 215, 260, 300, 350, 400, 435, 480]
+    clock = SourceClock.from_pts(stamps, Fraction(1, 1000), nominal)
+    assert not clock.regular and clock.order is None
+    original = frames(src)
+    motion = MotionGraph(src, Options())
+    fixed = core.mvu.FlowInter(src, motion.render_super, motion.vectors(), time=100*43/256,
+                               ml=100, blend=False, thscd1=400, thscd2=51)
+    reference = frames(fixed, [1])[0]
+    for method in ("flowfps", "flowinter"):
+        graph = scheduled_graph(src, Options(method=method), target, clock, 52)
+        assert graph.num_frames == 52 and Fraction(graph.fps_num, graph.fps_den) == target
+        hashes = frames(graph)
+        for i, t in enumerate(stamps):
+            if t % 10 == 0:
+                assert hashes[t//10] == original[i], (method, i)
+        assert hashes[-1] == original[-1]
+        with graph.get_frame(5) as f:
+            assert Fraction(f.props["_DurationNum"], f.props["_DurationDen"]) == 1/target
+        # 5th output lies 1/6 into source interval #1; compare the actual
+        # native synthesis, not just frame count or an endpoint duplicate.
+        assert clock.sample(5, target, True) == (1, 43)
+        assert hashes[5] == reference, method
+        print("PASS PTS-scheduled", method)
+    held = scheduled_graph(src, native, target, clock, 52)
+    assert frames(held) == [original[clock.sample(n, target, False)[0]] for n in range(52)]
+    for opts in (replace(native, denoise_radius=1, stabilize="vectors", blur=30),
+                 replace(native, diagnostic="occlusion")):
+        graph = scheduled_graph(src, opts, nominal, clock, 13)
+        assert graph.num_frames == 13 and len(frames(graph)) == 13
+    disordered = SourceClock.from_pts([0, 40, 80, 120, 160, 200, 240, 280, 360, 320, 400, 400],
+                                      Fraction(1,1000), Fraction(25))
+    assert disordered.order == (0,1,2,3,4,5,6,7,9,8,11)
+    assert frames(order_source(src, disordered, nominal)) == [original[i] for i in disordered.order]
     for mode in ("motion", "sad", "occlusion", "compensate", "flow", "scene", "global"):
         contract(mode, src, replace(native, diagnostic=mode), None, 12, 8 if mode in ("motion", "sad", "occlusion") else None)
     try:

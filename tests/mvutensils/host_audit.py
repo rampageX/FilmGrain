@@ -6,6 +6,7 @@ import hashlib
 import json
 import subprocess
 import shutil
+import re
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -20,13 +21,18 @@ def probe(ffprobe, path, *args):
     return json.loads(run([ffprobe, "-v", "error", *args, "-of", "json", path]))
 
 
-def make_fixture(ffmpeg, path, vfr=False, hdr=None):
+def make_fixture(ffmpeg, path, vfr=False, hdr=None, rate="24000/1001", duration="1", tail=False):
     args = [ffmpeg, "-hide_banner", "-v", "error", "-y", "-itsoffset", "0.2",
-            "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=24000/1001:duration=1",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1.4",
+            "-f", "lavfi", "-i", f"testsrc2=size=128x96:rate={rate}:duration={duration}",
+            "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={float(duration)+.4}",
             "-map", "0:v", "-map", "1:a"]
-    if vfr:
-        args += ["-vf", "setpts=PTS+if(gte(N\\,12)\\,2\\,0)"]
+    if tail:
+        # An otherwise-CFR clock with a gap in the last three display frames.
+        n = round(float(duration)*float(Fraction(rate)))-3
+        args += ["-vf", f"setpts=PTS+if(gte(N\\,{n})\\,1\\,0)"]
+    elif vfr:
+        # Multiple frame durations, not just an altered average frame rate.
+        args += ["-vf", "setpts=PTS+floor(N/4)+floor(N/7)"]
     if hdr:
         depth, transfer, color_range = hdr
         range_param = "full" if color_range == "pc" else "limited"
@@ -44,17 +50,36 @@ def packets(ffprobe, path):
     return probe(ffprobe, path, "-select_streams", "a:0", "-show_packets", "-show_data_hash", "sha256")["packets"]
 
 
-def check(ffprobe, src, out, rate_multiplier):
+def check(ffprobe, src, out, rate_multiplier, scheduled=False, log=""):
     def video(p):
         return probe(ffprobe, p, "-select_streams", "v:0", "-show_frames", "-show_streams")
     original, result = video(src), video(out)
-    assert len(result["frames"]) == len(original["frames"]) * rate_multiplier, (len(original["frames"]),len(result["frames"]))
-    rate = Fraction(result["streams"][0]["avg_frame_rate"])
-    assert abs(float(rate)-24000/1001*rate_multiplier) < .1, rate
+    before_frames = original["frames"]
     frames = result["frames"]
+    num = int(re.search(r"target_num=(\d+)", log)[1])
+    den = int(re.search(r"target_den=(\d+)", log)[1])
+    expected_rate = Fraction(num, den)
+    actual_scheduled = "[MVUtensils timeline] mode=PTS-scheduled" in log
+    if scheduled:
+        assert actual_scheduled, log[-8000:]
+    if actual_scheduled:
+        # Compare source display span plus the final sample duration, not
+        # len(source)*mult (which is wrong for a variable time base).
+        tb = Fraction(original["streams"][0]["time_base"])
+        last = before_frames[-1]
+        dur = int(last.get("duration", last.get("pkt_duration", 0)) or 0)
+        assert dur > 0, last
+        ticks = int(last["best_effort_timestamp"])-int(before_frames[0]["best_effort_timestamp"])+dur
+        expected_count = ticks*tb*expected_rate
+        nearest_count = (2*expected_count.numerator+expected_count.denominator)//(2*expected_count.denominator)
+        assert abs(len(frames)-nearest_count) <= 1, (len(frames), nearest_count, expected_count)
+    else:
+        assert len(frames) == len(before_frames)*rate_multiplier, (len(before_frames),len(frames))
+    rate = Fraction(result["streams"][0]["avg_frame_rate"])
+    assert abs(float(rate-expected_rate)) < .1, (rate,expected_rate)
     pts = [float(f["best_effort_timestamp_time"]) for f in frames]
     assert all(y > x for x,y in zip(pts,pts[1:])), pts
-    assert max(abs(p-pts[0]-i/(24000/1001*rate_multiplier)) for i,p in enumerate(pts)) <= .003, pts
+    assert max(abs(p-pts[0]-i/float(expected_rate)) for i,p in enumerate(pts)) <= .003, pts
     before, after = packets(ffprobe, src), packets(ffprobe, out)
     assert [p["data_hash"] for p in before] == [p["data_hash"] for p in after], "Copied audio bytes differ"
     source_delay = float(original["frames"][0]["best_effort_timestamp_time"]) - float(before[0]["pts_time"])
@@ -78,6 +103,26 @@ def main():
     cfr=a.root/"cfr.mkv";vfr=a.root/"vfr.mkv"
     make_fixture(a.ffmpeg,cfr)
     make_fixture(a.ffmpeg,vfr,True)
+    tail=a.root/"tail50.mp4"
+    make_fixture(a.ffmpeg,tail,rate="50",duration="1.08",tail=True)
+    # Exact 30.080 s, 1504-frame 50 fps HLG source and the same stream-copy
+    # command used by FGS preview. Depending on muxer/B-frame boundaries the
+    # last preview timestamp may no longer be on the source CFR grid.
+    hlg50=a.root/"hlg50-full.mp4"
+    cut50=a.root/"hlg50-30s.mp4"
+    make_fixture(a.ffmpeg,hlg50,rate="50",duration="30.08",hdr=(10,"arib-std-b67","tv"))
+    run([a.ffmpeg,"-hide_banner","-v","error","-noaccurate_seek","-ss","0","-i",hlg50,
+         "-t","30","-map","0","-map","-0:d?","-c","copy","-avoid_negative_ts","make_zero",cut50])
+    # 23.976 fps concert-style source with a discontinuity at frame ~1450,
+    # covering the opposite symptom: truncated preview works, whole clip
+    # previously raised an error as it reached the final source frames.
+    tail24=a.root/"concert-tail.mkv"
+    cut24=a.root/"concert-tail-60s.mkv"
+    make_fixture(a.ffmpeg,tail24,rate="24000/1001",duration="60.61",tail=True)
+    run([a.ffmpeg,"-hide_banner","-v","error","-noaccurate_seek","-ss","0","-i",tail24,
+         "-t","60","-map","0","-map","-0:d?","-c","copy","-avoid_negative_ts","make_zero",cut24])
+    pv=a.root/"vfr-pq10.mkv"
+    make_fixture(a.ffmpeg,pv,vfr=True,hdr=(10,"smpte2084","tv"))
     pq=a.root/"pq10.mkv";hlg=a.root/"hlg12.mkv"
     make_fixture(a.ffmpeg,pq,hdr=(10,"smpte2084","tv"))
     make_fixture(a.ffmpeg,hlg,hdr=(12,"arib-std-b67","pc"))
@@ -97,7 +142,16 @@ def main():
             ("nvenc_hevc_plan",{},-1,cfr,"HEVC"),
             ("nvenc_av1_plan",{},-1,cfr,"AV1"),
             ("nvenc_h264_plan",{"interpolate":"false","denoise_radius":"1"},-1,cfr,"H264"),
-            ("reject_vfr",{},0,vfr,"X264")):
+            ("vfr_flowfps",{},2,vfr,"X264"),
+            ("vfr_flowinter",{"method":"flowinter"},2,vfr,"X264"),
+            ("vfr_restore",{"interpolate":"false","denoise_radius":"1","stabilize":"vectors","blur":"30"},1,vfr,"X264"),
+            ("vfr_pq",{},2,pv,"X265"),
+            ("vfr_svt",{},2,vfr,"SVT"),
+            ("tail50",{},2,tail,"X264"),
+            ("hlg50_full",{},2,hlg50,"X265"),
+            ("hlg50_preview",{},2,cut50,"X265"),
+            ("tail24_full",{},2,tail24,"X264"),
+            ("tail24_preview",{},2,cut24,"X264")):
             # Runtime junctions live in a dedicated case directory, never in the source repo.
             case=a.root/(exe+" "+label+" & ( ) ^ % ! 中文")
             case.mkdir()
@@ -124,9 +178,9 @@ def main():
             elif mult:
                 assert output.is_file() and "_MVUtensils" in output.name
                 if label=="diagnostic":assert "_Diag_occlusion" in output.name,output.name
-                print("PASS",exe,label,check(ffprobe,src,output,mult),flush=True)
+                print("PASS",exe,label,check(ffprobe,src,output,mult,scheduled=label.startswith("vfr_") or label in ("tail50","tail24_full"),log=log),flush=True)
             else:
-                assert not output.exists() and "VFR or invalid source PTS" in log, log[-5000:]
+                assert not output.exists() and "missing valid presentation timestamps" in log, log[-5000:]
                 print("PASS",exe,label,flush=True)
 
 

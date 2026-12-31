@@ -352,9 +352,9 @@ FGS 的 auto 采用速度优先策略：检测当前设备支持集合后，选�
 
 ## MVUtensils · HDR
 
-MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频增强。主界面插帧总开关启用整个模块；高级参数中的**启用插帧**可单独关闭，以源 CFR 独立或组合使用时域 Degrain 降噪、两种防抖（FFT 全局运动／运动矢量）和 FlowBlur 运动模糊。FlowFPS 支持分数目标帧率；FlowInter 支持 1–8 倍整数倍率的逐相位合成。各处理阶段共用运动分析实现，像素变换后重新计算矢量。高位深素材可选 8-bit 分析，合成仍用原位深。七种 SDR 诊断模式替换正常输出并保持源帧率，文件名含 `_Diag_`；遮罩使用 TV 范围、色度中性，拒绝 HDR 诊断输出。
+MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频增强。主界面插帧总开关启用整个模块；高级参数中的**启用插帧**可单独关闭，以源 CFR（VFR 按实际时间轴输出标称 CFR）独立或组合使用时域 Degrain 降噪、两种防抖（FFT 全局运动／运动矢量）和 FlowBlur 运动模糊。FlowFPS 支持分数目标帧率；FlowInter 支持 1–8 倍整数倍率的逐相位合成。各处理阶段共用运动分析实现，像素变换后重新计算矢量。高位深素材可选 8-bit 分析，合成仍用原位深。七种 SDR 诊断模式替换正常输出并保持源帧率，文件名含 `_Diag_`；遮罩使用 TV 范围、色度中性，拒绝 HDR 诊断输出。
 
-固定原生插件复用私有 VapourSynth R82 / BestSource R21 环境，独立于 OpenSVPFlow DLL。当前文件传输为 P8 或 P10；P12 原生处理后显式转换 P10 再交编码器。逐帧验证解码原始 PTS 是否处于标称 CFR 网格（容许一个封装时基刻度）。不规则 VFR 明确拒绝，不静默改变时间轴；隔行延用现有旁路。v5.9.0 起 Stable 随附已验收原生插件；缺少私有环境时使用 MVUtensils 依赖安装入口。快捷按钮打开独立高级参数，不改变其他插帧预设。Windows CI 已验证双界面及真实 x264/x265/Tritium SDR/PQ/HLG 输出、时序与音频；RTX 4080／617.14 实机通过 HEVC/AV1 倍频、H.264 恢复及 1080p25 SDR 画质/UI 验收。497 帧素材输出 994 帧（50fps），或关闭插帧后维持 497 帧；音频包哈希一致。该次素材和参数的编码阶段速度分别为 158.42 fps（FlowFPS）和 22.15 fps（Degrain 半径 2＋矢量防抖＋FlowBlur 30＋精细分析），并非普遍性能保证。改变像素的滤镜需要额外运动分析和 CPU 计算，高 CPU 负载属于正常现象；NVENC 加速编码而非 MVUtensils。未宣称 HDR NVIDIA 实机已验收。确切对应源码及哈希见 Stable 中 `_MVUtensils/SOURCE_AND_LICENSES.txt`。
+固定原生插件复用私有 VapourSynth R82 / BestSource R21 环境，独立于 OpenSVPFlow DLL。当前文件传输为 P8 或 P10；P12 原生处理后显式转换 P10 再交编码器。解码原始 PTS 符合标称 CFR 网格（容许一个封装时基刻度）时保留原生快速路径。偏离网格的真实 VFR、流复制预览边界等依据相邻帧实际 PTS 在目标 CFR 网格上调度，插值使用原生 1/256 相位（FlowInter 通过可变相位 FlowFPS 图复用同一原生额外遮罩合成内核）；恢复与诊断按原始显示帧序和标称分析帧率处理，关闭插帧时 VFR 按实际时间选择帧输出标称 CFR，不输出 VFR。正常显示顺序使用 BestSource 索引时长；乱序或重复 PTS 按显示时间排序（同刻取最后一帧），末帧按标称时长计算。缺失 PTS 仅在其他帧足以证明 CFR 网格时推算；时间轴不明确或无法建立音频原点仍明确报错；隔行延用现有旁路。v5.9.0 起 Stable 随附已验收原生插件；缺少私有环境时使用 MVUtensils 依赖安装入口。快捷按钮打开独立高级参数，不改变其他插帧预设。Windows CI 已验证双界面及真实 x264/x265/Tritium SDR/PQ/HLG 输出、时序与音频；RTX 4080／617.14 实机通过 HEVC/AV1 倍频、H.264 恢复及 1080p25 SDR 画质/UI 验收。497 帧素材输出 994 帧（50fps），或关闭插帧后维持 497 帧；音频包哈希一致。该次素材和参数的编码阶段速度分别为 158.42 fps（FlowFPS）和 22.15 fps（Degrain 半径 2＋矢量防抖＋FlowBlur 30＋精细分析），并非普遍性能保证。改变像素的滤镜需要额外运动分析和 CPU 计算，高 CPU 负载属于正常现象；NVENC 加速编码而非 MVUtensils。未宣称 HDR NVIDIA 实机已验收。确切对应源码及哈希见 Stable 中 `_MVUtensils/SOURCE_AND_LICENSES.txt`。
 
 ## OccFGv2 · HDR
 
