@@ -12,6 +12,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Reuse exact physically accepted RIFE managed runtime
         shell: powershell
         env:
@@ -74,8 +77,29 @@ jobs:
           }
           python -u tests/interpolation-compatibility/media_audit.py --ffmpeg $ffmpeg.Source --ffprobe $ffprobe --root $fixtures --phase verify | Tee-Object -FilePath $report -Append
           if($LASTEXITCODE -ne 0){throw 'Synthetic media verification failed'}
+          python -u tests/interpolation-compatibility/color_audit.py --ffmpeg $ffmpeg.Source --root $fixtures | Tee-Object -FilePath $report -Append
+          if($LASTEXITCODE -ne 0){throw 'SDR conversion verification failed'}
           python -m py_compile _MVUtensils/FilmGrain_MVUtensils.vpy _OpenSVPFlow/FilmGrain_OpenSVPFlow.vpy
           if($LASTEXITCODE -ne 0){throw 'Producer script syntax check failed'}
+      - name: Test actual native OpenSVPFlow PTS phase graph
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          python -m venv _OpenSVPFlow/.venv
+          if($LASTEXITCODE -ne 0){throw 'venv failed'}
+          $py=Join-Path $PWD.Path '_OpenSVPFlow/.venv/Scripts/python.exe'
+          & $py -m pip install vapoursynth==82 vapoursynth-bestsource==21.0
+          if($LASTEXITCODE -ne 0){throw 'Pinned VS/BestSource install failed'}
+          $env:APPDATA=Join-Path $PWD.Path '_OpenSVPFlow/_UserConfig'
+          $null=New-Item -ItemType Directory -Path $env:APPDATA -Force
+          & .\_OpenSVPFlow\.venv\Scripts\vapoursynth.exe config
+          if($LASTEXITCODE -ne 0){throw 'Private VapourSynth configuration failed'}
+          $env:PATH=(Join-Path $PWD.Path '_OpenSVPFlow/.venv/Scripts')+';'+$env:PATH
+          $ffmpeg=(Get-Command ffmpeg.exe -ErrorAction Stop).Source
+          $vspipe=Join-Path $PWD.Path '_OpenSVPFlow/.venv/Scripts/vspipe.exe'
+          $report=Join-Path $env:RUNNER_TEMP 'InterpolationCompatibilityCandidate/MediaAudit.log'
+          & $py -u tests/interpolation-compatibility/svp_phase_audit.py --ffmpeg $ffmpeg --vspipe $vspipe | Tee-Object -FilePath $report -Append
+          if($LASTEXITCODE -ne 0){throw 'Native SVP clock audit failed'}
       - name: Package complete compatibility candidate
         shell: powershell
         run: |

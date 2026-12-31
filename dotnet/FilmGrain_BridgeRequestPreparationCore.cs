@@ -181,6 +181,15 @@ namespace FilmGrainStudioPreview
                 state=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                 state["FG_INTERPOLATION_TARGET_FPS"]=target.Rational;
             }
+            if(!noReencode&&info!=null&&!info.IsInterlaced&&SharedSvpCore.Selected(state))
+            {
+                // Keep the previous multiplier policy; freeze before preview re-probe.
+                InterpolationFrameRate target;string requestedRate;
+                state.TryGetValue("FG_INTERPOLATION_TARGET_FPS",out requestedRate);
+                if(!InterpolationFrameRateCore.TryParse(requestedRate,info.AvgFrameRate,out target,out reason)){prepared=null;return false;}
+                state=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                state["FG_INTERPOLATION_TARGET_FPS"]=target.Rational;
+            }
             var timer=System.Diagnostics.Stopwatch.StartNew();
             string previewFlag;state.TryGetValue("FG_ENCODE_PREVIEW",out previewFlag);
             if(!noReencode&&WorkshopTaskTable.Selected(state)&&previewFlag=="1"){
@@ -223,6 +232,8 @@ namespace FilmGrainStudioPreview
                     SharedInputTimelineCore.Bind(prepared.ExecutionRequest,input,info.Identity.Probe,info,noReencode);
                     if(!noReencode && previewFlag!="1")prepared.ExecutionRequest.ZeroCopySource=info;
                     if(!noReencode && previewFlag!="1")EchoBackendCore.AttachPrepared(prepared.ExecutionRequest,appRoot,input,info,state);
+                    if(!noReencode&&previewFlag!="1"&&SharedSvpCore.Selected(state))
+                        SharedSvpCore.BindDisplayedRemux(prepared.ExecutionRequest,info.Identity.Probe,input);
                 }
                 catch(Exception ex) {
                     BridgeExecutionCore.CleanupTemporaryFiles(prepared.ExecutionRequest);
@@ -372,6 +383,11 @@ namespace FilmGrainStudioPreview
             string gradeCube = null;
             try
             {
+                // Original source probe remains available to AttachPrepared, which
+                // binds the actual color conversion. Only downstream planning sees
+                // the converted P8 BT.709 TV producer domain.
+                if(!noReencode&&svpEnabled=="1"&&EchoBackendCore.Enabled(state)&&EchoBackendCore.RequiresSdrNormalization(info))
+                    info=EchoBackendCore.NormalizedSdrPlanningView(info);
                 bool success;
                 if(noReencode && (PreprocessingCore.Enabled(state)||ResizeCore.Enabled(state))){reason="前处理需要重新编码，不能用于仅替换 AV1 颗粒。";return false;}
                 if(noReencode)

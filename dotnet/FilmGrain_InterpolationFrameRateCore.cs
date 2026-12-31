@@ -1010,7 +1010,7 @@ namespace FilmGrainStudioPreview
         internal static SharedFrucCore.FrucTimeline ProbePipeTimeline(BridgeExecutionStage stage,string probe,string source)
         {
             var original=SharedFrucCore.ProbeTimeline(probe,source);
-            if(stage.PipeClockEvidence==null&&!MvuBackendCore.IsProducer(stage))return original;
+            if(stage.PipeClockEvidence==null&&!MvuBackendCore.IsProducer(stage)&&!SharedSvpCore.IsProducer(stage))return original;
             string output,reason;
             if(!SharedFrucCore.Run(probe,"-v error -select_streams v:0 -read_intervals \"%+#64\" -show_frames -show_streams -show_entries frame=pts:stream=time_base -of compact=p=1:nk=0 "+SharedFrucCore.Quote(source),30000,out output,out reason))
                 throw new InvalidDataException("EchoFG first displayed PTS probe failed: "+reason);
@@ -1342,6 +1342,59 @@ namespace FilmGrainStudioPreview
             return found??"";
         }
         static bool Missing(string s){return string.IsNullOrEmpty(s)||s=="unknown"||s=="unspecified";}
+        // Renderer remains P8 BT.709. Convert pixels in the existing timed
+        // FFmpeg decoder, before D3D11 synthesis, not by changing signal labels.
+        internal static bool RequiresSdrNormalization(MediaProbeInfo info)
+        {
+            if(info==null||info.IsHdr||info.IsInterlaced)return false;
+            foreach(string x in new[]{info.ColorSpace,info.ColorPrimaries,info.ColorTransfer})
+                if(!Missing(x)&&x!="reserved"&&x!="bt709")return true;
+            return false;
+        }
+        static string SdrColor(string value,string[] allowed)
+        {
+            if(Missing(value)||value=="reserved")return "bt709";
+            Require(Array.IndexOf(allowed,value)>=0,"SDR color characteristic not supported by zscale: "+value);
+            return value;
+        }
+        internal static string SdrNormalizationGraph(MediaProbeInfo info)
+        {
+            Require(RequiresSdrNormalization(info),"expected explicitly tagged non-BT.709 SDR");
+            Require(info.PixelFormat=="yuv420p"||info.PixelFormat=="yuvj420p","SDR source requires the validated P8 consumer contract");
+            Require(info.ColorRange=="pc"||info.ColorRange=="tv"||Missing(info.ColorRange),"unsupported color range");
+            string matrix=SdrColor(info.ColorSpace,new[]{"bt709","fcc","bt470bg","smpte170m","smpte240m","bt2020nc","bt2020c"});
+            string prim=SdrColor(info.ColorPrimaries,new[]{"bt709","bt470m","bt470bg","smpte170m","smpte240m","film","bt2020","smpte431","smpte432","ebu3213"});
+            string trc=SdrColor(info.ColorTransfer,new[]{"bt709","bt470m","bt470bg","smpte170m","smpte240m","linear","iec61966-2-1","iec61966-2-4","bt2020-10","bt2020-12"});
+            string range=info.ColorRange=="pc"||info.PixelFormat=="yuvj420p"?"full":"limited";
+            return "zscale=matrixin="+matrix+":primariesin="+prim+":transferin="+trc+":rangein="+range+
+                ":matrix=bt709:primaries=bt709:transfer=bt709:range=limited";
+        }
+        internal static List<string> BuildNormalizedSdrDecoder(string source,MediaProbeInfo info,string backend)
+        {
+            string graph=SdrNormalizationGraph(info);
+            var args=new List<string>{"-hide_banner","-nostdin","-nostats","-xerror","-v","info","-copyts"};
+            if(backend.Length>0)
+            {
+                Require(backend=="cuda"||backend=="d3d11va","unsupported verified hardware decoder");
+                args.AddRange(new[]{"-hwaccel",backend,"-hwaccel_output_format",backend=="cuda"?"cuda":"d3d11"});
+                // NV12 download is lossless; zscale takes planar input.
+                graph="hwdownload,format=nv12,format=yuv420p,"+graph;
+            }
+            args.AddRange(new[]{"-i",source,"-map","0:v:0","-an","-sn","-dn","-vf",
+                graph+",format=yuv420p,setfield=prog,showinfo=checksum=0",
+                "-fps_mode:v","passthrough","-pix_fmt","yuv420p","-color_range","tv","-colorspace","bt709",
+                "-color_primaries","bt709","-color_trc","bt709","-f","yuv4mpegpipe","pipe:1"});
+            return args;
+        }
+        internal static MediaProbeInfo NormalizedSdrPlanningView(MediaProbeInfo info)
+        {
+            // Only the color-domain interpretation of future producer pixels is
+            // changed here. Identity, original timing and all stream metadata stay.
+            SdrNormalizationGraph(info);
+            var view=info.InterpolationPlanningView();
+            view.PixelFormat="yuv420p";view.ColorRange="tv";view.ColorSpace="bt709";
+            view.ColorPrimaries="bt709";view.ColorTransfer="bt709";return view;
+        }
         internal static bool TrySourceRate(MediaProbeInfo info,out InterpolationFrameRate rate,out string error)
         {
             if(!InterpolationFrameRateCore.TryNominalSourceRate(info,1000,out rate,out error))return false;
@@ -1468,16 +1521,42 @@ namespace FilmGrainStudioPreview
                 Require(File.Exists(producer),"missing "+producer);
                 Require(depth.Length>0,"unsupported source pixel format: "+pix);
                 Require(info.ColorRange=="pc"||info.ColorRange=="tv"||Missing(info.ColorRange),"unsupported color range");
+                bool normalize=sig=="SDR"&&RequiresSdrNormalization(info);
                 if(sig=="SDR"){
                     Require(!hdr&&depth=="P8","SDR source requires the validated P8 consumer contract");
-                    Require((info.ColorSpace=="bt709"||Missing(info.ColorSpace))&&(info.ColorPrimaries=="bt709"||Missing(info.ColorPrimaries))&&
-                        (info.ColorTransfer=="bt709"||Missing(info.ColorTransfer)),"explicit non-BT.709 SDR signal not yet qualified");
+                    if(!normalize)Require((info.ColorSpace=="bt709"||Missing(info.ColorSpace)||info.ColorSpace=="reserved")&&
+                        (info.ColorPrimaries=="bt709"||Missing(info.ColorPrimaries)||info.ColorPrimaries=="reserved")&&
+                        (info.ColorTransfer=="bt709"||Missing(info.ColorTransfer)||info.ColorTransfer=="reserved"),"invalid SDR signal");
                 }else{
                     Require(hdr&&depth!="P8"&&info.ColorSpace=="bt2020nc"&&info.ColorPrimaries=="bt2020","HDR producer signal differs from consumer plan");
                 }
                 Require(Path.GetFileName(stage.ToolPath).Equals("ffmpeg.exe",StringComparison.OrdinalIgnoreCase),"expected FFmpeg consumer tool");
                 var args=new List<string>{stage.ToolPath,source,sr[0],sr[1],tr[0],tr[1],sig,range,depth,exact?"vfr":"indexed",scene,scale};
-                if(hardware)
+                if(normalize)
+                {
+                    Require(exact,"non-BT.709 SDR requires the exact timed decoder");
+                    Require(hardware?(backend=="cuda"||backend=="d3d11va"):backend.Length==0,"verified decode backend required");
+                    // The prepared decoder replaces the relay's own CPU decoder.
+                    // Explicit HW download above keeps the selected decoder and
+                    // fails if a hardware surface is not actually available.
+                    range="TV";args[7]="TV";args.Add("cpu");args.AddRange(motion);
+                    args.Add("--decoder-args");args.AddRange(BuildNormalizedSdrDecoder(source,info,backend));
+                    stage.PipeProducerPath=producer;
+                    stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
+                    stage.DirectArguments=StampDirectSdrConsumerSignal(stage.DirectArguments,range);
+                    var previous=stage.PreparedObserver;
+                    stage.PreparedObserver=delegate {
+                        if(previous!=null)previous();
+                        stage.DirectArguments=StampDirectSdrConsumerSignal(stage.DirectArguments,"TV");
+                    };
+                    var prepare=stage.BeforeRunPreparation;
+                    stage.BeforeRunPreparation=delegate {
+                        string notice=prepare==null?"":prepare();
+                        return notice+"\n[SDR normalization] "+SdrNormalizationGraph(info)+
+                            "; actual pixel conversion before interpolation; timed prepared FFmpeg decoder="+(backend.Length>0?backend:"cpu");
+                    };
+                }
+                else if(hardware)
                 {
                     Require(backend=="cuda"||backend=="d3d11va","hardware decode requested but no verified backend; no software fallback");
                     Require(depth=="P8"||depth=="P10","hardware decode surface not qualified for "+depth);
@@ -1488,10 +1567,13 @@ namespace FilmGrainStudioPreview
                     Require(backend.Length==0,"unexpected hardware backend in software plan");
                     args.Add("cpu");
                 }
-                args.AddRange(motion);
-                stage.PipeProducerPath=producer;
-                stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
-                if(sig=="SDR")stage.DirectArguments=StampDirectSdrConsumerSignal(stage.DirectArguments,range);
+                if(!normalize)
+                {
+                    args.AddRange(motion);
+                    stage.PipeProducerPath=producer;
+                    stage.PipeProducerArguments=SharedFrucCore.JoinArguments(args);
+                    if(sig=="SDR")stage.DirectArguments=StampDirectSdrConsumerSignal(stage.DirectArguments,range);
+                }
             }
             string label=occ?"OccFGv3":"EchoFG";
             stage.StageText=(stage.StageText??"").Replace("OpenSVPFlow",label)+" / "+label+" Y4M";
@@ -1776,12 +1858,39 @@ namespace FilmGrainStudioPreview
 
     internal static class SharedSvpCore
     {
+        internal static bool Selected(IDictionary<string,string> state)
+        {
+            string engine=Get(state,"FG_INTERPOLATION_ENGINE");
+            return Get(state,"FG_SVP_INTERPOLATE")=="1"&&(engine==""||String.Equals(engine,"SVP",StringComparison.OrdinalIgnoreCase))&&
+                !EchoBackendCore.Enabled(state)&&!MvuBackendCore.Enabled(state)&&!NvencInterpolationCore.Enabled(state);
+        }
+        internal static bool IsProducer(BridgeExecutionStage stage)
+        {
+            return stage!=null&&!String.IsNullOrEmpty(stage.PipeProducerPath)&&
+                Path.GetFileName(stage.PipeProducerPath).Equals("vspipe.exe",StringComparison.OrdinalIgnoreCase)&&
+                (stage.PipeProducerArguments??"").IndexOf("FilmGrain_OpenSVPFlow.vpy",StringComparison.OrdinalIgnoreCase)>=0;
+        }
         // Only the 10-bit HDR producer has a selectable CPU10/GPU16 renderer.
         // Distinguish both output files without changing legacy SDR names.
         internal static string BackendFileSuffix(IDictionary<string,string> state)
         {
             if (MvuBackendCore.Enabled(state)||EchoBackendCore.Enabled(state)||Get(state, "FG_SVP_HDR10") != "1") return "";
             return string.Equals(Get(state, "FG_SVP_HDR_BACKEND"), "CPU10", StringComparison.OrdinalIgnoreCase) ? "C" : "G";
+        }
+
+        internal static void BindDisplayedRemux(BridgeExecutionRequest request,string probe,string input)
+        {
+            if(request.DirectStages==null)return;
+            BridgeExecutionStage producer=null;
+            foreach(var stage in request.DirectStages)
+                if(IsProducer(stage)&&HardwareDecodeCore.SplitArguments(stage.PipeProducerArguments).Contains("input="+input))
+                {producer=stage;break;}
+            if(producer==null)return;
+            foreach(var stage in request.DirectStages)
+                if(stage.SharedEncodedRemuxTimeline)
+                    stage.ExactRemuxDisplayedOrigin=delegate {
+                        return VfrCandidateHostCore.ProbePipeTimeline(producer,probe,input).VideoOrigin;
+                    };
         }
 
         internal static bool TryValidateOptions(string speed, string tuning, string block, string analyse, out string reason)

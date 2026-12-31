@@ -611,7 +611,7 @@ namespace FilmGrainStudioPreview
                     {
                         SharedSvpCore.AttachProducer(stages[i],vspipe,vpy,svpPlugins,encodeInput,state,fps);
                         if (hdrToSdr) SharedHdrPreprocessCore.AttachPipeTimeline(stages[i],ffprobe,encodeInput,info,stages[i].OriginalArguments,input);
-                        else if (transportSvp || NvencInterpolationCore.Enabled(state) || MvuBackendCore.Enabled(state) || EchoBackendCore.RequiresExactTransportTimeline(state)) SharedPipeTimelineCore.AttachTransportSource(stages[i],ffprobe,encodeInput,info,stages[i].OriginalArguments);
+                        else if (transportSvp || SharedSvpCore.Selected(state) || NvencInterpolationCore.Enabled(state) || MvuBackendCore.Enabled(state) || EchoBackendCore.RequiresExactTransportTimeline(state)) SharedPipeTimelineCore.AttachTransportSource(stages[i],ffprobe,encodeInput,info,stages[i].OriginalArguments);
                     }
 
                 if((fieldWorkfile && !mergedFields) || separateDeint || hdrOffSdr)

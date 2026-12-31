@@ -1,9 +1,106 @@
 import os
 import sys
 import math
+from fractions import Fraction
+from bisect import bisect_right
+from dataclasses import dataclass
 import vapoursynth as vs
 
 core = vs.core
+
+
+@dataclass(frozen=True)
+class SourceClock:
+    """Decoded presentation clock, independent of the container CFR/VFR label."""
+    ticks: tuple
+    timebase: Fraction
+    order: tuple | None = None
+    regular: bool = False
+    inferred: int = 0
+
+    @classmethod
+    def from_pts(cls, pts, timebase, nominal):
+        missing = -(1 << 63)
+        if not pts or timebase <= 0 or nominal <= 0 or pts[0] == missing:
+            raise ValueError("OpenSVPFlow: missing valid presentation timestamps")
+        origin = pts[0]
+        scale = timebase.numerator * nominal.numerator
+        step = timebase.denominator * nominal.denominator
+        inferred = pts.count(missing)
+        if inferred:
+            # A missing PTS is recoverable only when the other samples
+            # establish the same CFR grid and order. Never guess a VFR clock.
+            known = [(n, p) for n, p in enumerate(pts) if p != missing]
+            if (len(known) < 2 or not all(abs((p-origin)*scale-n*step) <= scale for n,p in known)
+                    or not all(a[1] < b[1] for a,b in zip(known,known[1:]))):
+                raise ValueError("OpenSVPFlow: missing valid presentation timestamps on irregular clock")
+            pts = [origin + (2*n*step+scale)//(2*scale) if p == missing else p for n,p in enumerate(pts)]
+            if not all(a < b for a,b in zip(pts,pts[1:])):
+                raise ValueError("OpenSVPFlow: missing PTS cannot be resolved on CFR grid")
+            return cls(tuple(p-origin for p in pts), timebase, regular=True, inferred=inferred)
+        if min(pts) != origin:
+            # The consumer's audio shift uses the first displayed frame.
+            raise ValueError("OpenSVPFlow: PTS precedes first displayed frame; cannot establish audio origin")
+        regular = all(abs((p-origin)*scale-n*step) <= scale for n, p in enumerate(pts))
+        if all(a < b for a, b in zip(pts, pts[1:])):
+            return cls(tuple(p-origin for p in pts), timebase, regular=regular)
+        # Unordered PTS and zero-duration duplicates can occur at a stream-copy
+        # boundary. Use presentation order; last frame wins equal timestamps.
+        by_pts = {p: n for n, p in enumerate(pts)}
+        ordered = sorted(by_pts)
+        return cls(tuple(p-origin for p in ordered), timebase,
+                   tuple(by_pts[p] for p in ordered))
+
+    def sample(self, n, target, interpolate):
+        # Use exact integers until quantization to OpenSVPFlow' native 1/256 phase.
+        units = self.timebase * target
+        pos = n * units.denominator
+        grid = units.numerator
+        left = bisect_right(self.ticks, pos // grid) - 1
+        if not interpolate or left == len(self.ticks)-1:
+            return left, 0
+        offset = pos - self.ticks[left]*grid
+        interval = (self.ticks[left+1]-self.ticks[left])*grid
+        phase = (offset*512 + interval) // (2*interval)
+        return (left+1, 0) if phase == 256 else (left, phase)
+
+    def fallback_count(self, nominal, target):
+        # Only used if the decoder's original frame order cannot establish
+        # its duration. Retain the last real timestamp plus one nominal frame.
+        count = (self.ticks[-1]*self.timebase + 1/nominal)*target
+        return max(1, (2*count.numerator + count.denominator)//(2*count.denominator))
+
+
+def map_frames(clip, length, rate, select, sources):
+    """Random-access selection; repeated one-frame nodes are lazy, not buffers."""
+    core = vs.core
+    template = core.std.BlankClip(clip, length=length, fpsnum=rate.numerator, fpsden=rate.denominator)
+    def evaluate(n):
+        node, index = select(n)
+        return node[index].std.Loop(times=length)
+    result = core.std.FrameEval(template, eval=evaluate, clip_src=sources)
+    return core.std.AssumeFPS(result, fpsnum=rate.numerator, fpsden=rate.denominator)
+
+
+def order_source(clip, clock, nominal):
+    if clock.order is None:
+        return clip
+    return map_frames(clip, len(clock.ticks), nominal,
+                      lambda n: (clip, clock.order[n]), [clip])
+
+
+def select_svp_phase(dense, clock, count, target):
+    # The native 256x relative-rate graph is lazy. It evaluates only indices
+    # selected here, never 256 rendered frames per source frame.
+    needed = (len(clock.ticks) - 1) * 256 + 1
+    if dense.num_frames < needed:
+        raise vs.Error("OpenSVPFlow native phase graph is shorter than the source clock")
+    if count < 1 or count > 2147483647:
+        raise vs.Error("OpenSVPFlow invalid timestamp-scheduled output length")
+    def select(n):
+        left, phase = clock.sample(n, target, True)
+        return dense, left * 256 + phase
+    return map_frames(dense, count, target, select, [dense])
 
 
 class SdrY4mReader:
@@ -316,21 +413,63 @@ if not exact_value:
 hwdevice = str(arg("hwdevice", ""))
 if hwdevice and hwdevice not in {"cuda", "d3d11va"}:
     raise vs.Error("Unsupported hardware decode backend")
+probe = option_bool("hwd_probe")
+source_args = dict(source=input_path, cachemode=0 if probe or option_bool("transient_source") else 1,
+                   **({"hwdevice": hwdevice, "hwfallback": False} if hwdevice else {}))
+decoded = core.bs.VideoSource(**source_args, exporttimestamps=not probe)
+clip = decoded if probe else decoded["clip"]
 if hwdevice:
-    # No silent software fallback: _HWD must describe actual hardware decoding.
-    clip = core.bs.VideoSource(source=input_path, cachemode=0 if option_bool("hwd_probe") or option_bool("transient_source") else 1,
-                               hwdevice=hwdevice, hwfallback=False)
     clip.get_frame(0)
     print(f"[HWD] effective=BestSource/{hwdevice}", file=sys.stderr, flush=True)
-else:
-    clip = core.bs.VideoSource(source=input_path, cachemode=0 if option_bool("hwd_probe") or option_bool("transient_source") else 1)
-if option_bool("hdr_sdr_pipe"):
-    if hdr10:
-        raise vs.Error("The HDR conversion pipe supplies SDR frames")
-    clip = bind_sdr_pipe(clip)
-if option_bool("hwd_probe"):
+if probe:
     clip.set_output()
 else:
+    nominal = Fraction(clip.fps_num, clip.fps_den)
+    target = Fraction(target_num, target_den)
+    pts = decoded["timestamps"]
+    if isinstance(pts, int):
+        pts = [pts]
+    tb = Fraction(decoded["timebasenum"], decoded["timebaseden"])
+    if len(pts) != clip.num_frames:
+        raise vs.Error("OpenSVPFlow: incomplete BestSource presentation clock")
+    clock = SourceClock.from_pts(pts, tb, nominal)
+    scheduled_count = None
+    if not clock.regular:
+        if option_bool("hdr_sdr_pipe"):
+            # Sequential Y4M without a timestamp sideband cannot establish
+            # frame identity for a nonregular source. Do not silently run CFR.
+            raise vs.Error("OpenSVPFlow VFR HDR-to-SDR streaming not qualified; use a file source")
+        if (len(clock.ticks)-1)*256+1 > 2147483647:
+            raise vs.Error("OpenSVPFlow phase lattice exceeds VapourSynth frame limit")
+        if clock.order is None:
+            try:
+                duration_probe = core.bs.VideoSource(**source_args, fpsnum=target.numerator,
+                                                     fpsden=target.denominator)
+                scheduled_count = duration_probe.num_frames
+                del duration_probe
+                if Fraction(scheduled_count, 1)/target < clock.ticks[-1]*tb - 1/target:
+                    scheduled_count = None
+            except vs.Error as ex:
+                print(f"[OpenSVPFlow timeline] indexed duration unavailable: {ex}", file=sys.stderr, flush=True)
+        policy = "BestSource-indexed-duration"
+        if scheduled_count is None:
+            scheduled_count = clock.fallback_count(nominal, target)
+            policy = "nominal-last-frame-fallback"
+        clip = order_source(clip, clock, nominal)
+        old_rate = f"rate:{{num:{target_num},den:{target_den},abs:true}}"
+        if smooth_params.count(old_rate) != 1:
+            raise vs.Error("OpenSVPFlow phase graph rate option mismatch")
+        smooth_params = smooth_params.replace(old_rate, "rate:{num:256,den:1,abs:false}")
+        print(f"[OpenSVPFlow timeline] mode=PTS-scheduled unique={len(clock.ticks)} output_frames={scheduled_count} "
+              f"target={target} end_policy={policy} phase=1/256", file=sys.stderr, flush=True)
+    else:
+        print(f"[OpenSVPFlow timeline] mode=CFR inferred={clock.inferred}", file=sys.stderr, flush=True)
+    print(f"[OpenSVPFlow source clock] frames={len(pts)} first_pts={pts[0]} timebase={tb} nominal={nominal}", file=sys.stderr, flush=True)
+
+    if option_bool("hdr_sdr_pipe"):
+        if hdr10:
+            raise vs.Error("The HDR conversion pipe supplies SDR frames")
+        clip = bind_sdr_pipe(clip)
     if clip.format is None:
         raise vs.Error("Variable-format input is not supported by the current OpenSVPFlow integration.")
 
@@ -392,5 +531,7 @@ else:
         smooth = core.svp2.SmoothFps(render, super_clip["clip"], super_clip["data"],
                                      vectors["clip"], vectors["data"], smooth_params)
 
+    if scheduled_count is not None:
+        smooth = select_svp_phase(smooth, clock, scheduled_count, target)
     smooth = core.std.AssumeFPS(smooth, fpsnum=target_num, fpsden=target_den)
     smooth.set_output()

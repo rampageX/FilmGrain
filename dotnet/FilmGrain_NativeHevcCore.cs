@@ -1145,7 +1145,7 @@ namespace FilmGrainStudioPreview
                         if (svp) SharedSvpCore.AttachProducer(mainStage, vspipe, vpy, svpPlugins, encodeInput, state, fps);
                         if(streamEchoSdr)EchoBackendCore.AttachTimedSdrTransport(mainStage,ffprobe,input,info,hevcArgs,tonemap,toneSettings);
                         else if (svp && hdrToSdr) SharedHdrPreprocessCore.AttachPipeTimeline(mainStage,ffprobe,encodeInput,info,hevcArgs,input);
-                        else if (preserveSvpTransportTimeline || NvencInterpolationCore.Enabled(state) || (svp && (expandTemporal || MvuBackendCore.Enabled(state) || EchoBackendCore.RequiresExactTransportTimeline(state)))) SharedPipeTimelineCore.AttachTransportSource(mainStage,ffprobe,encodeInput,info,hevcArgs);
+                        else if (preserveSvpTransportTimeline || NvencInterpolationCore.Enabled(state) || (svp && (expandTemporal || SharedSvpCore.Selected(state) || MvuBackendCore.Enabled(state) || EchoBackendCore.RequiresExactTransportTimeline(state)))) SharedPipeTimelineCore.AttachTransportSource(mainStage,ffprobe,encodeInput,info,hevcArgs);
 
                         if((fieldWorkfile && !mergedFields) || separateDeint || hdrOffSdr)SharedHdrPreprocessCore.AttachFieldTimeline(mainStage,ffprobe,encodeInput,info,hdrToSdr,!hdrOffSdr);
                         if(inlineVulkanPlate) {

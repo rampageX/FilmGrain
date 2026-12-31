@@ -39,6 +39,45 @@ public static class InterpolationCompatibilityAudit {
         var ca=(List<string>)consumer.Invoke(null,new object[]{new List<string>{"-i","cache.mkv","-filter_complex","[0:v:0]null[vout]","-r","60","-fps_mode:v","cfr","-map","[vout]","-map","0:a?","out.mkv"},"cache.mkv","audio.mkv","60/1",false,false,0.0,0.04,true});
         Require(ca.Contains("1/1000000")&&ca[ca.IndexOf("-filter_complex")+1].Contains("PTS-STARTPTS")&&!ca[ca.IndexOf("-filter_complex")+1].Contains("setpts=N"),"AI shared render cache rewrites timestamps");
         Console.WriteLine("PASS AI integer-rate, direct and shared timestamp contracts");
+        var echo=a.GetType("FilmGrainStudioPreview.EchoBackendCore",true);
+        var decoder=echo.GetMethod("BuildNormalizedSdrDecoder",S);
+        var needs=echo.GetMethod("RequiresSdrNormalization",S);
+        var view=echo.GetMethod("NormalizedSdrPlanningView",S);
+        foreach(var row in new[]{
+            new[]{"pal","bt470bg","bt470bg","bt470bg","tv"},
+            new[]{"ntsc","smpte170m","smpte170m","smpte170m","tv"},
+            new[]{"full","smpte170m","smpte170m","smpte170m","pc"},
+            new[]{"partial","bt470bg","","unknown","tv"}})
+        {
+            var ci=Activator.CreateInstance(media,true);
+            media.GetField("PixelFormat",I).SetValue(ci,"yuv420p");
+            media.GetField("ColorSpace",I).SetValue(ci,row[1]);
+            media.GetField("ColorPrimaries",I).SetValue(ci,row[2]);
+            media.GetField("ColorTransfer",I).SetValue(ci,row[3]);
+            media.GetField("ColorRange",I).SetValue(ci,row[4]);
+            Require((bool)needs.Invoke(null,new object[]{ci}),"explicit SDR normalization not selected");
+            var plan=view.Invoke(null,new object[]{ci});
+            Require((string)media.GetField("ColorSpace",I).GetValue(plan)=="bt709"&&
+                (string)media.GetField("ColorRange",I).GetValue(plan)=="tv"&&
+                (string)media.GetField("ColorSpace",I).GetValue(ci)==row[1],"planning view changes original source or wrong signal");
+            string prefix=Path.GetFileNameWithoutExtension(exe)+"-"+row[0];
+            string srcColor=Path.Combine(root,prefix+" & ( ) ^ % ! \u4e2d\u6587.mkv");
+            var da=(List<string>)decoder.Invoke(null,new object[]{srcColor,ci,""});
+            Require(da.Contains("-copyts")&&da.Contains("passthrough")&&!da.Contains("-r")&&
+                da[da.IndexOf("-vf")+1].EndsWith(",format=yuv420p,setfield=prog,showinfo=checksum=0"),"decoder changes exact clock or P8 boundary");
+            File.WriteAllLines(Path.Combine(root,prefix+"-color-args.txt"),da.ToArray(),new System.Text.UTF8Encoding(false));
+            var hw=(List<string>)decoder.Invoke(null,new object[]{srcColor,ci,"cuda"});
+            Require(hw[hw.IndexOf("-vf")+1].StartsWith("hwdownload,format=nv12,format=yuv420p,zscale=")&&hw.Contains("cuda"),"hardware decoder conversion missing");
+            media.GetField("PixelFormat",I).SetValue(ci,"yuv420p10le");
+            bool rejected=false;
+            try{decoder.Invoke(null,new object[]{srcColor,ci,""});}catch(TargetInvocationException){rejected=true;}
+            Require(rejected,"P10 incorrectly admitted to SDR P8 renderer");
+        }
+        var bt709=Activator.CreateInstance(media,true);
+        media.GetField("ColorSpace",I).SetValue(bt709,"bt709");
+        Require(!(bool)needs.Invoke(null,new object[]{bt709}),"BT709/unknown defaults must retain fast path");
+        Console.WriteLine("PASS non-BT709 SDR decoded pixel-conversion contract and original planning identity");
+
         string test=Path.Combine(root,"interpolation & ( ) ^ % ! \u4e2d\u6587-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(test);
         try{
