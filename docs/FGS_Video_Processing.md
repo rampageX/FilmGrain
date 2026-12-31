@@ -398,6 +398,8 @@ The two options can be freely combined; defaults fully retain the original algor
 
 Direct NVDEC and Special FFmpeg Filtered GPU graphs share the production core, integrating existing H.264/HEVC/AV1 NVENC parameters, previews and queues. GPU residency is determined by the actual graph; accepted effects in the HDR code-value domain allow explicitly logged software-filter boundaries. Supports eligible SDR, PQ/HLG Preserve and HDR→SDR; HDR AUTO matches actual production decisions. AV1 Grain Workshop uses a reference-slot metadata writer to map actual displayed frames, applying strength once without additional pixel encoding; ordinary grav1synth is unchanged. Representative hardware acceptance completed on RTX 4080 / SM89 and T600 / SM75; supports nine FP16 models, default 4.6. T600 lacks AV1 hardware decoding/encoding; Direct retains 1:1 SAR protection. v5.5.0 supports VFR using real PTS, retaining the original fast path when full packet-clock evidence establishes CFR. No automatic downgrade of interpolation or hardware encoding. Installation: [Installation and Workflow](FGS_Usage_and_Setup.md).
 
+TensorRT engine cache (persistent-cache candidate): both RIFE routes share the portable FGS root `_RifeCache/tensorrt`. Engines are keyed by the pinned upstream model hash, inference dimensions, GPU, TensorRT version and optimization level; the worker still creates a fresh CUDA context and validates the engine per task. Cache access is serialized across workers; an invalidated existing engine is rebuilt once. Delete this cache only when all RIFE jobs have stopped. First-use and cache-hit latency require physical qualification.
+
 <a name="nvencc-ai-的-hdr-支持"></a>
 ## NVEncC AI HDR Support
 

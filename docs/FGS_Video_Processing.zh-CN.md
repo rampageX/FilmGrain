@@ -375,6 +375,8 @@ MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频�
 
 Direct NVDEC 和 Special FFmpeg Filtered GPU 图共用生产核心，接入现有 H.264/HEVC/AV1 NVENC 参数、预览及队列。按实际图决定 GPU 驻留；已验收的 HDR 代码域效果允许明确记录的软件滤镜边界。支持已准入的 SDR、PQ/HLG 保留及 HDR→SDR；HDR AUTO 与实际生产判断一致。AV1 颗粒工坊使用参考槽元数据写入器映射实际显示帧，强度一次应用，无额外像素编码；普通 grav1synth 不变。RTX 4080 / SM89 和 T600 / SM75 已完成代表性实机验收；支持 9 个 FP16 模型，默认 4.6。T600 不支持 AV1 硬解/硬编；Direct 保留 1:1 SAR 保护。v5.5.0 起使用真实 PTS 支持 VFR，完整包时钟证明为 CFR 时沿用原快速路线。不自动降级插帧或硬件编码。安装见 [安装与工作流](FGS_Usage_and_Setup.zh-CN.md)。
 
+TensorRT Engine 持久缓存（专项候选）：两条 RIFE 路线共用 FGS 根目录下的 `_RifeCache/tensorrt`。沿用固定上游的模型哈希、推理尺寸、GPU、TensorRT 版本及优化等级键；每任务仍独立创建 CUDA 上下文并验证 Engine。跨 Worker 串行访问缓存，失效的已有 Engine 重新构建一次。仅在全部 RIFE 任务停止时清理此缓存。首次及命中耗时待实机验收。
+
 ## NVEncC AI 的 HDR 支持
 
 NVEncC AI 插帧支持通过 RTX 4080 测试的 10-bit HDR10(PQ)/HLG 路线：逐行 4:2:0、BT.2020 NCL、TV(Limited) 范围，HEVC/AV1 输出，Low/Medium/High 与整数 2–8 倍。依赖包含上游 [#811](https://github.com/rigaya/NVEnc/pull/811) HDR VFG 和 [#813 修复](https://github.com/rigaya/NVEnc/commit/36a0efba40a74b452351fcf88eaa92dc19b9c7d9) 的最新 NVEncC 构建；不再扫描 EXE 私有诊断字符串，也不为旧构建保留兼容分支。明确 PC(Full) 的 10-bit BT.2020 4:2:0 PQ/HLG 已扩展 VFG HDR 准入，实际能力与输出范围按生产路线判定；真正 12-bit/4:4:4 等不兼容输入仍按 HDR 输出策略处理，显式 PRESERVE 不转 SDR。已验证素材通过，不代表所有 HDR 静态 SEI 与音画时序组合均已验证。

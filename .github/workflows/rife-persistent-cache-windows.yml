@@ -1,0 +1,86 @@
+name: RIFE persistent cache candidate Windows
+on:
+  push:
+    branches: [test/rife-persistent-cache]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.404'
+      - name: Retrieve accepted native worker and build managed candidate
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $PWD.Path 'dotnet\RifeWorker'
+          $lock=Get-Content -LiteralPath (Join-Path $root 'rife-lock.json') -Raw | ConvertFrom-Json
+          $dist=Get-Content -LiteralPath (Join-Path $root 'rife-distribution-lock.json') -Raw | ConvertFrom-Json
+          $native=Join-Path $env:RUNNER_TEMP 'AcceptedRife'
+          gh run download ([string]$dist.acceptedCI) --repo $env:GITHUB_REPOSITORY --name ([string]$dist.artifactName) --dir $native
+          if($LASTEXITCODE -ne 0){throw 'Accepted native worker download failed'}
+          $manifest=Join-Path $native 'VFR_CANDIDATE_MANIFEST.json'
+          if((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -ine $dist.engineManifestSHA256){throw 'Accepted worker manifest mismatch'}
+          $zip=Join-Path $env:RUNNER_TEMP 'RifePortable.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri $lock.upstream.portableUrl -OutFile $zip
+          $work=Join-Path $env:RUNNER_TEMP 'RifeCacheBuild'
+          & (Join-Path $root 'Build_RifeWorker.ps1') -PortableZip $zip -DotnetExe (Get-Command dotnet.exe).Source -AcceptedNativeDirectory (Join-Path $native 'RifeWorker') -WorkRoot $work -StartupProbe
+          if(-not $?){throw 'Managed worker build failed'}
+          $built=@(Get-ChildItem -LiteralPath $work -Directory -Recurse -Filter worker)
+          if($built.Count -ne 1){throw 'Managed worker build layout mismatch'}
+          $stage=Join-Path $env:RUNNER_TEMP 'RifeCacheCandidate'
+          $payload=Join-Path $stage 'Payload'
+          $bins=Join-Path $payload '_RifeWorker'
+          $null=New-Item -ItemType Directory -Path $stage,$payload,$bins
+          $managed='AIVideoFrameGeneration.Capture.dll'
+          $old=[string]$dist.workerSHA256.PSObject.Properties[$managed].Value
+          $dll=Join-Path $built[0].FullName $managed
+          $hash=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+          Copy-Item -LiteralPath $dll -Destination $bins
+          $dist.workerSHA256.PSObject.Properties[$managed].Value=$hash
+          # Generate a candidate-only exact host pin. The accepted distribution
+          # lock is unchanged in Git until the physical test has passed.
+          $hostPath=Join-Path $PWD.Path 'dotnet\FilmGrain_InterpolationFrameRateCore.cs'
+          $source=[IO.File]::ReadAllText($hostPath)
+          if(([regex]::Matches($source,$old)).Count -ne 1){throw 'Expected one accepted managed pin'}
+          [IO.File]::WriteAllText($hostPath,$source.Replace($old,$hash),(New-Object Text.UTF8Encoding($false)))
+          Copy-Item -LiteralPath $hostPath -Destination (Join-Path $stage 'FilmGrain_InterpolationFrameRateCore.cs')
+          $dist | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $stage 'candidate-rife-distribution-lock.json') -Encoding UTF8
+          $probe=Join-Path $built[0].Parent.FullName 'StartupProbe\Stage.log'
+          if(-not (Select-String -LiteralPath $probe -Pattern 'rife-persistent-cache-contract-pass' -Quiet)){throw 'Cache contract not executed'}
+          Copy-Item -LiteralPath $probe -Destination (Join-Path $stage 'WorkerStartupProbe.log')
+          @('Commit='+$env:GITHUB_SHA,'Run='+$env:GITHUB_RUN_ID,'ManagedSHA256='+$hash,'GPU=NOT_RUN') | Set-Content -LiteralPath (Join-Path $stage 'BUILD_INFO.txt') -Encoding ascii
+      - name: Compile both exact-pinned hosts
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'Dual host build failed'}
+          $stage=Join-Path $env:RUNNER_TEMP 'RifeCacheCandidate'
+          foreach($edition in @('FilmGrain_Studio','FilmGrain_Studio_Compact')){
+            $exe=Join-Path $PWD.Path ($edition+'.exe')
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\tests\rife\Test_RifePersistentCache.ps1 -Exe $exe -Root (Join-Path $env:RUNNER_TEMP ($edition+'-cache-contract'))
+            if($LASTEXITCODE -ne 0){throw "Host cache contract failed: $edition"}
+            Copy-Item -LiteralPath $exe -Destination (Join-Path (Join-Path $stage 'Payload') ($edition+'_'+$env:GITHUB_SHA.Substring(0,8)+'.exe'))
+          }
+          $tools=Join-Path $stage 'Tools'
+          $null=New-Item -ItemType Directory -Path $tools
+          Copy-Item -LiteralPath '.\tests\rife\cache-candidate\START.cmd' -Destination $stage
+          Copy-Item -LiteralPath '.\tests\rife\cache-candidate\Install_RifeCacheCandidate.ps1' -Destination $tools
+          Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
+            ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$_.FullName.Substring($stage.Length+1)) 
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeCacheHashes.txt') -Encoding UTF8
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'RifeCacheHashes.txt') -Destination $stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_RIFE_Cache_${{ github.sha }}
+          path: ${{ runner.temp }}/RifeCacheCandidate/
+          if-no-files-found: error

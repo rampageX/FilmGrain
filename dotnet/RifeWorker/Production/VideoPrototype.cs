@@ -31,6 +31,77 @@ internal static partial class VideoPrototype
     static string F(decimal n) => n.ToString("0.#########", CultureInfo.InvariantCulture);
     static string F(double n) => n.ToString("F3", CultureInfo.InvariantCulture);
     static double Ms(long t) => Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    // The IPC bridge owns its temporary AFG_CACHE; the host supplies an independent
+    // persistent root for production. Standalone historical harnesses retain their own cache.
+    static string TensorCacheRoot() => Path.GetFullPath(Environment.GetEnvironmentVariable("FGS_RIFE_CACHE_ROOT") ?? E("AFG_CACHE"));
+    static FileStream LockTensorCache(string root)
+    {
+        Directory.CreateDirectory(root);
+        string path=Path.Combine(root,".fgs-tensorrt.lock");
+        long start=Stopwatch.GetTimestamp();
+        while(true)
+        {
+            try { return new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
+            catch(IOException e) when ((e.HResult&0xffff)==32 || (e.HResult&0xffff)==33)
+            {
+                if(Stopwatch.GetElapsedTime(start)>TimeSpan.FromMinutes(10))
+                    throw new IOException("Timed out waiting for the RIFE engine cache: "+path,e);
+                System.Threading.Thread.Sleep(100);
+            }
+        }
+    }
+    static void TensorCacheContract()
+    {
+        string test=Path.Combine(E("AFG_OUTPUT"),"cache contract & ( ) ^ % ! 中文-"+Guid.NewGuid().ToString("N"));
+        string root=Path.Combine(test,"persistent"),work=Path.Combine(test,"task");
+        string? oldRoot=Environment.GetEnvironmentVariable("FGS_RIFE_CACHE_ROOT"),oldCache=Environment.GetEnvironmentVariable("AFG_CACHE");
+        try
+        {
+            Directory.CreateDirectory(work);
+            Environment.SetEnvironmentVariable("FGS_RIFE_CACHE_ROOT",root);
+            Environment.SetEnvironmentVariable("AFG_CACHE",Path.Combine(work,"cache"));
+            if(TensorCacheRoot()!=root || Directory.Exists(root))throw new InvalidOperationException("RIFE cache root contract");
+            using(LockTensorCache(root))
+            {
+                bool blocked=false;
+                try { using var other=new FileStream(Path.Combine(root,".fgs-tensorrt.lock"),FileMode.Open,FileAccess.ReadWrite,FileShare.None); }
+                catch(IOException e) when((e.HResult&0xffff)==32 || (e.HResult&0xffff)==33) { blocked=true; }
+                if(!blocked)throw new InvalidOperationException("RIFE cache must be exclusive");
+                File.WriteAllText(Path.Combine(root,"engine.marker"),"persistent");
+            }
+            Directory.Delete(work,true);
+            using(LockTensorCache(root))
+                if(!File.Exists(Path.Combine(root,"engine.marker")))throw new InvalidOperationException("RIFE cache did not survive task cleanup");
+            Stage("rife-persistent-cache-contract-pass");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FGS_RIFE_CACHE_ROOT",oldRoot);
+            Environment.SetEnvironmentVariable("AFG_CACHE",oldCache);
+            if(Directory.Exists(test))Directory.Delete(test,true);
+        }
+    }
+    static TensorRtSession CreateCachedTensorSession(TensorRtBackend trt,ModelInfo model,int iw,int ih,string root)
+    {
+        // Serialize the upstream check/load/build/atomic publication across worker processes.
+        // The OS releases this handle even if the supervised worker is killed.
+        long wait=Stopwatch.GetTimestamp();
+        using var cacheLock=LockTensorCache(root);
+        bool hit=trt.IsCompiled(model,iw,ih);
+        Console.WriteLine($"[RIFE cache] {(hit?"HIT":"MISS")} {model.Id} {iw}x{ih}; root={root}; lock_wait_ms={F(Ms(wait))}");
+        long start=Stopwatch.GetTimestamp();
+        TensorRtSession session;
+        try { session=trt.CreateSession(model,iw,ih); }
+        catch(InvalidOperationException) when(hit && !trt.IsCompiled(model,iw,ih))
+        {
+            // Pinned upstream invalidates a failed cached engine itself. Retry only that
+            // case, once, without bypassing its flow self-test or switching backends.
+            Console.WriteLine("[RIFE cache] INVALIDATED; rebuilding once");
+            session=trt.CreateSession(model,iw,ih);
+        }
+        Console.WriteLine($"[RIFE cache] READY session_ms={F(Ms(start))}; compiled={trt.IsCompiled(model,iw,ih)}");
+        return session;
+    }
     readonly record struct Rate(long Num,long Den)
     {
         public static Rate Parse(string value)
@@ -117,6 +188,7 @@ internal static partial class VideoPrototype
                     RifeGpuClock.Contract();
                     RifePacketClock.Contract();
                     RifeSourceCadence.Contract();
+                    TensorCacheContract();
                     Stage("color-shader-contract-success-no-gpu");
                 }
                 Stage("startup-probe-success-no-gpu");
@@ -201,9 +273,10 @@ internal static partial class VideoPrototype
             {
                 if(backend=="TensorRT")
                 {
-                    trt=TensorRtBackend.TryCreate(E("AFG_TRT"),E("AFG_CACHE"),luid,gpu.Adapter.Description,out string? why);
+                    string cache=TensorCacheRoot();
+                    trt=TensorRtBackend.TryCreate(E("AFG_TRT"),cache,luid,gpu.Adapter.Description,out string? why);
                     if(trt==null)throw new Exception("TensorRT unavailable: "+why+" (no fallback).");
-                    return trt.CreateSession(model,iw,ih);
+                    return CreateCachedTensorSession(trt,model,iw,ih,cache);
                 }
                 if(backend!="DirectML")throw new Exception("Unknown backend.");
                 var dml=EpCatalog.GetBackends().FirstOrDefault(b=>b.Kind==BackendKind.DirectML&&b.AdapterLuid==luid)??throw new Exception("DirectML adapter match failed (no fallback).");

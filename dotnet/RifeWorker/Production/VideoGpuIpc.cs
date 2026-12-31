@@ -26,9 +26,12 @@ internal static partial class VideoPrototype
         RequireTensorArchitecture(GpuDevice.LuidToInt64(gpu.Adapter.Luid));
         var model=ModelRegistry.Load(E("AFG_MODELS")).Find(id,"fp16");
         if(iw%model.Multiple!=0||ih%model.Multiple!=0)throw new InvalidOperationException("RIFE model geometry is not aligned");
-        using var trt=TensorRtBackend.TryCreate(E("AFG_TRT"),E("AFG_CACHE"),ipc.Luid,gpu.Adapter.Description,out string? reason)
+        string cache=TensorCacheRoot();
+        long init=Stopwatch.GetTimestamp();
+        using var trt=TensorRtBackend.TryCreate(E("AFG_TRT"),cache,ipc.Luid,gpu.Adapter.Description,out string? reason)
             ??throw new InvalidOperationException("TensorRT unavailable: "+reason);
-        using var session=trt.CreateSession(model,iw,ih);
+        using var session=CreateCachedTensorSession(trt,model,iw,ih,cache);
+        Console.WriteLine($"Session ready: {F(Ms(init))} ms; actual backend: {session.BackendName}");
         using var analyzer=new FrameAnalyzer(gpu);using var synth=new Synthesizer(gpu);using var tensor=new NativeBuffer(3L*iw*ih*2);
         analyzer.Configure(iw,ih);synth.Configure(iw,ih);
         using var a=new Image(gpu,w,h,null,high);using var b=new Image(gpu,w,h,null,high);using var dest=new Image(gpu,w,h,null,high);

@@ -3684,6 +3684,7 @@ namespace FilmGrainStudioPreview
                 if(new DriveInfo(Path.GetPathRoot(work)).DriveType!=DriveType.Fixed||Path.GetPathRoot(work).Equals(@"Z:\",StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("RIFE graph work requires a fixed physical disk.");
                 req.Environment["FGS_RIFE_GPU_BRIDGE"]=bridge;req.Environment["AFG_GPU_IPC_RUNTIME"]=runtime;req.Environment["AFG_OUTPUT"]=work;
+                req.Environment["FGS_RIFE_CACHE_ROOT"]=RifeHevcCore.PersistentCacheDirectory(root);
                 req.Environment["AFG_BACKEND"]="TensorRT";req.Environment["AFG_MODEL"]=model[0];req.Environment["AFG_MODELS"]=models;req.Environment["AFG_TRT"]=trt;
                 req.Environment["AFG_FLOW_W"]=RifeModelCore.FlowWidth(model);req.Environment["AFG_FLOW_H"]=RifeModelCore.FlowHeight(model);req.Environment["AFG_CUT"]="1";
                 req.Environment["AFG_STARTUP_PROBE"]="0";req.Environment["AFG_GPU_IPC_PIPE"]="";req.Environment["AFG_OUTPUT_MODE"]="GpuIpc";
@@ -3951,6 +3952,8 @@ namespace FilmGrainStudioPreview
         { return Get(s,"FG_SVP_INTERPOLATE")=="1" && string.Equals(Get(s,"FG_INTERPOLATION_ENGINE"),Engine,StringComparison.OrdinalIgnoreCase); }
         internal static string WorkerDirectory(string root,IDictionary<string,string> state)
         { string v=Get(state,"FG_RIFE_WORKER_DIR");return Path.GetFullPath(v.Length==0?Path.Combine(root,"_RifeWorker"):v); }
+        internal static string PersistentCacheDirectory(string root)
+        { return Path.GetFullPath(Path.Combine(root,"_RifeCache")); }
         internal static string TensorRtDirectory(string root,IDictionary<string,string> state)
         { string v=Get(state,"FG_RIFE_TRT_DIR");return Path.GetFullPath(v.Length==0?Path.Combine(WorkerDirectory(root,state),"TensorRT"):v); }
         // UI readiness is a cheap presence check, not a claim of GPU/TensorRT support.
@@ -4143,7 +4146,7 @@ namespace FilmGrainStudioPreview
                 if(File.Exists(output))throw new IOException("Native output already exists: "+output);
                 string staging=MediaOutputPath.Temporary(outDir,"__FGS_RIFE_",ext);
                 string work=Path.Combine(outDir,"__FGS_RIFE_WORK_"+Guid.NewGuid().ToString("N"));
-                string coded=Path.Combine(work,isAv1?"coded.ivf":"coded.mkv"),cache=Path.Combine(work,"cache");
+                string coded=Path.Combine(work,isAv1?"coded.ivf":"coded.mkv"),cache=PersistentCacheDirectory(root);
                 var environment=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
                 if(!NvencRateControlCore.IsCq(state))environment["FG_BITRATE"]=bitrate.ToString(CultureInfo.InvariantCulture);
                 // Never inherit prototype mode or startup-probe settings from the parent.
@@ -4152,7 +4155,7 @@ namespace FilmGrainStudioPreview
                     {"AFG_START","0"},{"AFG_DURATION","0"},{"AFG_BACKEND","TensorRT"},{"AFG_MODEL",model[0]},
                     {"AFG_SIGNAL_CONFIG",signalConfig},{"AFG_ENCODER_CONFIG",encoderConfig},{"AFG_QP",""},{"AFG_WIDTH",info.Width.ToString(CultureInfo.InvariantCulture)},{"AFG_HEIGHT",info.Height.ToString(CultureInfo.InvariantCulture)},
                     {"AFG_FLOW_W",RifeModelCore.FlowWidth(model)},{"AFG_FLOW_H",RifeModelCore.FlowHeight(model)},{"AFG_CUT","1"},{"AFG_AUDIO","0"},{"AFG_OUTPUT_MODE","GpuInput"},
-                    {"AFG_SOURCE_RATE",sourceRate},{"AFG_TARGET_RATE",dst.Rational},{"AFG_SOURCE_CLOCK",exact?"auto":"cfr"},{"AFG_FFPROBE",exact?probe:""},{"AFG_MODELS",models},{"AFG_TRT",trt},{"AFG_CACHE",cache},
+                    {"AFG_SOURCE_RATE",sourceRate},{"AFG_TARGET_RATE",dst.Rational},{"AFG_SOURCE_CLOCK",exact?"auto":"cfr"},{"AFG_FFPROBE",exact?probe:""},{"AFG_MODELS",models},{"AFG_TRT",trt},{"AFG_CACHE",cache},{"FGS_RIFE_CACHE_ROOT",cache},
                     {"AFG_SOURCE_DEPTH",info.PixelFormat=="yuv420p10le"?"10":"8"},{"AFG_SOURCE_FULL",signal.Full?"1":"0"},
                     {"AFG_SOURCE_CODEC",info.VideoCodec},{"AFG_STARTUP_PROBE","0"},{"TEMP",work},{"TMP",work}};
                 foreach(var pair in fixedEnv)environment[pair.Key]=pair.Value;
@@ -4169,8 +4172,7 @@ namespace FilmGrainStudioPreview
                     if(File.Exists(output)||File.Exists(staging)||Directory.Exists(work))throw new IOException("RIFE output/work collision.");
                     Directory.CreateDirectory(work);
                     request.RifeOwnedWorkDirectory=work;
-                    Directory.CreateDirectory(cache);
-                    return "[RIFE] task-local work/cache: "+work;
+                    return "[RIFE] task-local work: "+work+"; persistent engine cache: "+cache;
                 };
                 var stages=new List<BridgeExecutionStage>{first};
                 string muxVideo=coded;
