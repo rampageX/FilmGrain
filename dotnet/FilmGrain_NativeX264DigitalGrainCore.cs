@@ -138,6 +138,8 @@ namespace FilmGrainStudioPreview
             }
             var request=baseline.ExecutionRequest;
             try {
+                // The nested clean encode creates only its temporary job directory.
+                Directory.CreateDirectory(Path.GetDirectoryName(output));
                 if(string.Equals(info.VideoCodec,"av1",StringComparison.OrdinalIgnoreCase))
                     AttachAv1SourceDecode(request,input);
                 string old=request.OutputFiles[0];
