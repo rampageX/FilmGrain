@@ -14,7 +14,7 @@ PLUGINS = SCRIPT.parent / "Plugins"
 
 
 def test_clock():
-    nodes = [n for n in ast.parse(SCRIPT.read_text()).body
+    nodes = [n for n in ast.parse(SCRIPT.read_text(encoding="utf-8")).body
              if isinstance(n, ast.ClassDef) and n.name == "SourceClock"]
     assert len(nodes) == 1
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SCRIPT), "exec"), globals())
