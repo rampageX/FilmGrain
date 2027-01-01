@@ -1399,6 +1399,7 @@ public static class SpecialProbeFixture {
                 HdrRequire(stage!=null,"AI static producer");
                 ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
                 var staticActual=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{Read(stage,"DirectArguments")});
+                HdrRequire(staticActual[staticActual.IndexOf("-f")+1]=="nut","AI static actual NUT binding");
                 CheckR17Graph(staticActual,"r20-ai-plate");
                 R17ObservePlate(staticActual,"r20-ai-plate");
                 string observed=staticActual[staticActual.IndexOf("-filter_complex")+1];
@@ -2734,6 +2735,12 @@ public static class SpecialProbeFixture {
     // Only routes which actually share the R12 observer may enter its graph checks.
     static bool UsesR12Observer(string route){return R12Temporal(route)||R12601(route)||R13Hdr(route)||route=="r14-gpu-expand"||R21AiOverlay(route);}
     const string R12PictureBoundary=",hwupload[fgsfilm_gpu_video]";
+    static string ExpectedInterpolationClock(IList<string> args,bool ai)
+    {
+        int format=args.IndexOf("-f");
+        bool nut=format>=0&&format+1<args.Count&&args[format+1]=="nut";
+        return ai&&nut?"1/1000000":"filter";
+    }
     static void CheckR12Graph(IList<string> a,string route){
         int at=a.IndexOf("-filter_complex");
         if(at<0||at+1>=a.Count)throw new InvalidOperationException("R12 missing graph");
@@ -2746,7 +2753,7 @@ public static class SpecialProbeFixture {
             !g.Contains("blend_vulkan")&&!g.Contains("fps=")&&!g.Contains("select="),"R12 processed picture, exact region and clock graph");
         HdrRequire(a.Contains("hevc_nvenc")&&a.IndexOf("-r")<0&&a.IndexOf("-fps_mode:v")>=0&&a[a.IndexOf("-fps_mode:v")+1]=="passthrough"&&
             a.IndexOf("-enc_time_base:v")>=0&&a.IndexOf("-enc_time_base:v")==new List<string>(a).LastIndexOf("-enc_time_base:v")&&
-            a[a.IndexOf("-enc_time_base:v")+1]=="filter","R12 encoder clock contract");
+            a[a.IndexOf("-enc_time_base:v")+1]==ExpectedInterpolationClock(a,route=="r12-ai"),"R12 encoder clock contract");
         if(R12Field(route))HdrRequire(g.IndexOf(bob,StringComparison.Ordinal)>=0&&g.IndexOf(bob,StringComparison.Ordinal)<upload&&g.Contains("[1:v:0]")&&a.Contains("0:a?"),"R12 Bob and original audio mapping");
         else if(R12601(route)){
             string matrix=route=="r12-601-tv"?"smpte170m":"bt470bg",range=route.EndsWith("-tv")?"tv":"pc",levels=range=="tv"?"limited":"full";
@@ -3175,6 +3182,14 @@ public static class SpecialProbeFixture {
     static void CheckR17Graph(IList<string> av,string route,string hdrTransfer=""){
         int f=av.IndexOf("-filter_complex");HdrRequire(f>=0&&f+1<av.Count,"R17 graph missing");
         string g=av[f+1];bool classic=route=="r17-classic-cpu",plate=R17Plate(route),svp=R17Svp(route)||route=="r20-ai-plate"||R23HdrAi(route);
+        bool ai=route=="r20-ai-plate"||R23HdrAi(route)||route==HdrSdrAiRoute||route==HdrSdrAiLutRoute||route==HdrSdrAiGpuLutRoute||route==HdrSdrAiGpuPlateRoute||route==HdrSdrAiGpuExpandRoute;
+        string expectedClock=ExpectedInterpolationClock(av,ai);
+        if(ai&&expectedClock=="1/1000000"){
+            int tb=av.IndexOf("-enc_time_base:v");
+            HdrRequire(tb>=0&&tb==new List<string>(av).LastIndexOf("-enc_time_base:v")&&av[tb+1]==expectedClock&&
+                !av.Contains("-r")&&av.IndexOf("-fps_mode:v")>=0&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough",
+                "NVEncC AI bound NUT timestamp contract");
+        }
         string signal=hdrTransfer.Length==0?"color_primaries=bt709:color_trc=bt709:colorspace=bt709":
             "color_primaries=bt2020:color_trc="+hdrTransfer+":colorspace=bt2020nc";
         if(route==HdrSdrAiGpuLutRoute||route==HdrSdrAiGpuPlateRoute||route==HdrSdrAiGpuExpandRoute){
@@ -3197,7 +3212,7 @@ public static class SpecialProbeFixture {
                     bool dynamicClock=g.Contains(",split=2[basevk][fgsclock]")&&g.Contains("[fgsfilm_gpu_video]settb=AVTB[fgsexact];[fgsclock]settb=AVTB");
                     bool staticClock=g.Contains("[fgsfilm_gpu_video]settb=AVTB,split=2[fgsexact][fgsclock]");
                     HdrRequire(guard<exact&&exact<overlay&&overlay<cudaAt&&(dynamicClock||staticClock)&&g.Contains("[3:v:0]trim=end_frame=1")&&
-                        !av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R27 exact picture, independent artwork clock, inputs and passthrough: "+g);
+                        !av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]==expectedClock,"R27 exact picture, independent artwork clock, inputs and passthrough: "+g);
                 }else HdrRequire(!g.Contains("[fgsfilm_"),"R26 no-border graph unchanged");
             }else HdrRequire(!g.Contains("blend_vulkan="),"R25 no-grain graph unchanged");
             return;
@@ -3254,7 +3269,7 @@ public static class SpecialProbeFixture {
             HdrRequire(b>=0&&guard==g.IndexOf(',',b)&&clock&&
                 g.Contains(svp?"[3:v:0]":"[2:v:0]")&&av.Contains(svp?"1:a?":"0:a?")&&
                 (svp?av.Contains("pipe:0"):g.Contains("bwdif_cuda="))&&
-                !av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]=="filter","R17 temporal Plate/outer clock/input binding");
+                !av.Contains("-r")&&av[av.IndexOf("-fps_mode:v")+1]=="passthrough"&&av[av.IndexOf("-enc_time_base:v")+1]==expectedClock,"R17 temporal Plate/outer clock/input binding");
             if(svp)HdrRequire(!g.Contains("[fgsclockcanvas]")&&!g.Contains("[fgsreclock]"),"R17e accepted SVP graph changed");
             else HdrRequire(g.Contains("[fgsbase]split=2[fgsartbase][fgsclockcanvas]")&&
                 g.Contains("[fgsclockcanvas][fgsmoved]overlay_vulkan=x=0:y=0[fgsreclock];[fgsreclock][fgsexact]overlay_vulkan=")&&
