@@ -77,6 +77,48 @@ public static class InterpolationCompatibilityAudit {
         media.GetField("ColorSpace",I).SetValue(bt709,"bt709");
         Require(!(bool)needs.Invoke(null,new object[]{bt709}),"BT709/unknown defaults must retain fast path");
         Console.WriteLine("PASS non-BT709 SDR decoded pixel-conversion contract and original planning identity");
+        var audio=a.GetType("FilmGrainStudioPreview.AudioOutputCore",true);
+        var trackType=a.GetType("FilmGrainStudioPreview.AudioTrackInfo",true);
+        var apply=audio.GetMethod("Apply",S);
+        var copy=audio.GetMethod("Copy",S);
+        var join=a.GetType("FilmGrainStudioPreview.SharedFrucCore",true).GetMethod("JoinArguments",S);
+        foreach(string codec in new[]{"pcm_dvd","pcm_bluray","pcm_s16le","aac","flac","dts","truehd"})
+        {
+            var tr=Activator.CreateInstance(trackType,true);
+            trackType.GetField("Codec",I).SetValue(tr,codec);
+            trackType.GetField("Channels",I).SetValue(tr,2);
+            bool disc=codec=="pcm_dvd"||codec=="pcm_bluray";
+            Require((bool)copy.Invoke(null,new object[]{tr,"SMART",true,false})==!disc,"MKV Smart policy "+codec);
+            Require((bool)copy.Invoke(null,new object[]{tr,"FGS",true,false})==!disc,"MKV default policy "+codec);
+            bool rejected=false;
+            try{copy.Invoke(null,new object[]{tr,"COPY",true,false});}catch(TargetInvocationException e){rejected=e.InnerException is InvalidOperationException;}
+            Require(rejected==disc,"explicit MKV copy policy "+codec);
+            Require((bool)copy.Invoke(null,new object[]{tr,"SMART",false,false})==(codec=="aac"),"MP4 policy changed "+codec);
+            if(!disc)continue;
+            var aiInfo=Activator.CreateInstance(media,true);
+            media.GetField("HasAudio",I).SetValue(aiInfo,true);
+            var tracks=(System.Collections.IList)media.GetField("AudioTracks",I).GetValue(aiInfo);
+            trackType.GetField("BitRate",I).SetValue(tr,1536000L);
+            tracks.Add(tr);
+            var flac=Activator.CreateInstance(trackType,true);
+            trackType.GetField("Codec",I).SetValue(flac,"flac");
+            trackType.GetField("Channels",I).SetValue(flac,2);
+            tracks.Add(flac);
+            foreach(string audioMode in new[]{"SMART","FGS"}){
+                string result=Path.Combine(root,Path.GetFileNameWithoutExtension(exe)+"-"+codec+"-"+audioMode+".mkv");
+                var args=new List<string>{"-v","error","-nostdin","-y","-i",Path.Combine(root,codec+(codec=="pcm_dvd"?".vob":".m2ts")),
+                    "-i",Path.Combine(root,"compatible.flac"),"-map","0:a:0","-map","1:a:0","-c:a","copy",result};
+                var astate=new Dictionary<string,string>{{"FG_AUDIO_MODE",audioMode},{"FG_AUDIO_BITRATE",audioMode=="SMART"?"SOURCE":"256"}};
+                apply.Invoke(null,new object[]{args,astate,aiInfo,true,false,false});
+                Require(args[args.IndexOf("-c:a:0")+1]=="aac"&&args[args.IndexOf("-b:a:0")+1]==(audioMode=="SMART"?"512k":"256k")&&
+                    args[args.IndexOf("-c:a:1")+1]=="copy","wrong actual optical-disc PCM audio arguments");
+                using(var proc=Process.Start(new ProcessStartInfo(ffmpeg,(string)join.Invoke(null,new object[]{args})){UseShellExecute=false,CreateNoWindow=true})){
+                    proc.WaitForExit();Require(proc.ExitCode==0,"actual optical-disc PCM Matroska mux failed");
+                }
+            }
+        }
+        Console.WriteLine("PASS actual DVD/Blu-ray PCM MKV output with SMART/default AAC conversion, FLAC copy, strict COPY rejection");
+
 
         string test=Path.Combine(root,"interpolation & ( ) ^ % ! \u4e2d\u6587-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(test);

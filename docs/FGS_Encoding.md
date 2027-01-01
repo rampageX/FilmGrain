@@ -70,9 +70,9 @@ AV1 NVENC, HEVC NVENC and H.264 NVENC support the **CQ Mode** checkbox beside mu
 
 Audio strategy is selected separately from the MP4/MKV container. Advanced → Audio provides:
 
-- **Follow Container (default)**: retains original behavior, MP4 converts to AAC and MKV copies original audio; AAC defaults to 256 kbps.
-- **Smart Copy**: MP4 copies AAC/MP3/AC3/EAC3 under a conservative compatibility policy, converting other tracks to AAC; MKV retains original tracks. Existing AAC 128 kbps can be copied directly to MP4 without reencoding to default 256 kbps.
-- **Copy All**: preserves compressed audio; stops and reports incompatibility if tracks do not meet MP4 compatibility policy, without conversion at its own discretion.
+- **Follow Container (default)**: retains original behavior, MP4 converts to AAC and MKV copies original audio except packetized DVD/Blu-ray LPCM (pcm_dvd/pcm_bluray), which is converted to AAC; AAC defaults to 256 kbps.
+- **Smart Copy**: MP4 copies AAC/MP3/AC3/EAC3 under a conservative compatibility policy, converting other tracks to AAC; MKV retains original tracks except pcm_dvd/pcm_bluray, which must be converted to AAC. Existing AAC 128 kbps can be copied directly to MP4 without reencoding to default 256 kbps.
+- **Copy All**: preserves compressed audio; stops and reports incompatibility if tracks do not meet MP4 compatibility policy or are pcm_dvd/pcm_bluray offered to MKV, without conversion at its own discretion.
 - **Convert All to AAC**: outputs AAC in MP4 or MKV; bitrate selectable as 128/160/192/256/320 kbps.
 
 AAC bitrate applies only to tracks actually reencoded, not copied tracks. “Near Source Audio” reads each track's bitrate; if absent, reads up to 128 audio packets to estimate it, then selects a nearby common AAC bitrate. If still unknown, falls back by channels: mono 64, stereo 128, multichannel 384 kbps, noting this in task log. The option controls bitrate and size, not a promise of equal quality across codecs; total video-file bitrate is not substituted for audio bitrate.

@@ -36,6 +36,13 @@ def audio_lead(f):
 
 base, edit = a.root / "base.mp4", a.root / "edited.mp4"
 if a.phase == "prepare":
+    for codec, ext, options in (("pcm_dvd", "vob", ["-f", "dvd"]),
+                                ("pcm_bluray", "m2ts", ["-mpegts_m2ts_mode", "1", "-f", "mpegts"])):
+        audio = a.root / (codec+"."+ext)
+        ff("-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=1",
+           "-ac","2","-c:a",codec,*options,audio)
+        assert probe(audio,"-select_streams","a:0","-show_entries","stream=codec_name")["streams"][0]["codec_name"]==codec
+    ff("-f","lavfi","-i","sine=frequency=880:sample_rate=48000:duration=1","-ac","2","-c:a","flac",a.root/"compatible.flac")
     ff("-f", "lavfi", "-i", "testsrc2=size=160x90:rate=30000/1001",
        "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000",
        "-vf", "select='not(eq(mod(n,7),3))'", "-fps_mode", "vfr", "-t", "8",
@@ -72,6 +79,17 @@ if a.phase == "prepare":
     assert len(set(after)) == len(after)
     print("PASS actual irregular NUT -> FFV1 PTS, count and order")
 else:
+    audio_outputs = list(a.root.glob("FilmGrain_Studio*-pcm_*-*.mkv"))
+    assert len(audio_outputs)==8, audio_outputs
+    def audio_hash(path, track):
+        packets=probe(path,"-select_streams",track,"-show_packets","-show_data_hash","sha256","-show_entries","packet=data_hash")["packets"]
+        return [p["data_hash"] for p in packets]
+    flac=audio_hash(a.root/"compatible.flac","a:0")
+    for f in audio_outputs:
+        stream=probe(f,"-select_streams","a","-show_entries","stream=codec_name")["streams"]
+        assert [x["codec_name"] for x in stream]==["aac","flac"],(f,stream)
+        assert audio_hash(f,"a:1")==flac,f
+        print("PASS",f.name,"AAC optical-disc PCM; FLAC packet SHA256 unchanged")
     clips = list(a.root.glob("*-signed.mp4"))
     assert len(clips) == 2, clips
     k, h, lead = key(edit), hashes(edit), audio_lead(edit)

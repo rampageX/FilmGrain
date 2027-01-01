@@ -553,6 +553,10 @@ namespace FilmGrainStudioPreview
         }
         internal static bool Mp4Copy(string codec)
         {return codec=="aac"||codec=="mp3"||codec=="ac3"||codec=="eac3";}
+        // Packetized optical-disc LPCM is not native Matroska PCM.
+        // Keep the existing MKV policy except for these reproduced mux failures.
+        internal static bool MkvCopy(string codec)
+        {return codec!="pcm_dvd"&&codec!="pcm_bluray";}
         internal static void Validate(IDictionary<string,string> state)
         {
             string mode=Get(state,"FG_AUDIO_MODE","FGS"),rate=Get(state,"FG_AUDIO_BITRATE","256");
@@ -561,13 +565,13 @@ namespace FilmGrainStudioPreview
         }
         internal static bool Copy(AudioTrackInfo track,string mode,bool mkv,bool stereo)
         {
-            bool compatible=mkv||Mp4Copy(track.Codec);
+            bool compatible=mkv?MkvCopy(track.Codec):Mp4Copy(track.Codec);
             if(mode=="COPY") {
-                if(!compatible)throw new InvalidOperationException("MP4 音频兼容策略不允许复制 "+track.Codec+"；请选择智能保留或 AAC。 / MP4 copy policy rejects this codec; choose Smart or AAC.");
+                if(!compatible)throw new InvalidOperationException((mkv?"MKV":"MP4")+" 音频兼容策略不允许复制 "+track.Codec+"；请选择智能保留或 AAC。 / Copy policy rejects this codec; choose Smart or AAC.");
                 if(stereo&&track.Channels>2)throw new InvalidOperationException("独立烘焙输出要求双声道，不能直接复制多声道音轨；请选择智能或 AAC。 / Stereo output requires audio conversion.");
                 return true;
             }
-            if(mode=="FGS")return mkv;
+            if(mode=="FGS")return mkv&&compatible;
             return mode=="SMART"&&compatible&&(!stereo||track.Channels<=2);
         }
         internal static int Rate(AudioTrackInfo track,IDictionary<string,string> state)
@@ -580,9 +584,15 @@ namespace FilmGrainStudioPreview
         internal static void Apply(List<string> args,IDictionary<string,string> state,MediaProbeInfo source,bool mkv,bool stereo,bool firstOnly)
         {
             Validate(state);string mode=Get(state,"FG_AUDIO_MODE","FGS");
-            if(mode=="FGS"&&Get(state,"FG_AUDIO_BITRATE","256")=="256")return; // Preserve every old argument by default.
             if(args.Contains("-an"))return;
             var tracks=Tracks(source);if(tracks.Count==0)return;
+            if(mode=="FGS"&&Get(state,"FG_AUDIO_BITRATE","256")=="256")
+            {
+                bool needsConversion=false;
+                if(mkv)for(int i=0;i<(firstOnly?1:tracks.Count);i++)
+                    if(!MkvCopy(tracks[i].Codec)){needsConversion=true;break;}
+                if(!needsConversion)return; // Preserve old arguments for all unaffected default routes.
+            }
             for(int i=0;i<args.Count-1;i++)if(args[i]=="-c:a"||args[i]=="-b:a"||args[i]=="-ac"||args[i]=="-ar"){args.RemoveRange(i,2);i--;}
             var extra=new List<string>();int count=firstOnly?1:tracks.Count;
             for(int i=0;i<count;i++){
@@ -621,9 +631,20 @@ namespace FilmGrainStudioPreview
         internal static string Notice(MediaProbeInfo source,IDictionary<string,string> state)
         {
             string mode=Get(state,"FG_AUDIO_MODE","FGS"),rate=Get(state,"FG_AUDIO_BITRATE","256");
-            if(mode=="FGS"&&rate=="256")return "";
+            bool mkv=Get(state,"FG_CONTAINER","")=="MKV"&&Get(state,"FG_MODE","")!="AV1BAKE";
+            var tracks=Tracks(source);
+            if(mode=="FGS"&&rate=="256")
+            {
+                bool needsConversion=false;
+                if(mkv)foreach(var t in tracks)if(!MkvCopy(t.Codec)){needsConversion=true;break;}
+                if(!needsConversion)return "";
+            }
             var text=new StringBuilder("[Audio] mode="+mode+" AAC="+rate+"; copy keeps original bitrate; conservative MP4 copy codecs: AAC/MP3/AC3/EAC3.");int i=0;
-            foreach(var t in Tracks(source)){text.Append(" a:"+(i++)+" "+t.Codec+" "+t.BitRate+"bps");if(rate=="SOURCE")text.Append(" -> AAC target="+Rate(t,state)+"k ("+(t.Estimated?"estimated from <=128 packets":t.BitRate>0?"source metadata":"unknown; channel-based fallback")+")");}
+            foreach(var t in tracks){
+                text.Append(" a:"+(i++)+" "+t.Codec+" "+t.BitRate+"bps");
+                if(mkv&&!MkvCopy(t.Codec)&&mode!="COPY")text.Append(" -> AAC "+Rate(t,state)+"k (MKV optical-disc PCM incompatible)");
+                else if(rate=="SOURCE")text.Append("; AAC target if transcoded="+Rate(t,state)+"k ("+(t.Estimated?"estimated from <=128 packets":t.BitRate>0?"source metadata":"unknown; channel-based fallback")+")");
+            }
             return text.ToString();
         }
     }
