@@ -1433,7 +1433,7 @@ public static class SpecialProbeFixture {
             state["FG_NVENC_VFG_RANGE"]=range;state["FG_NVENC_VFG_TRANSFER"]=trc;
             string signal="setparams=range="+(range=="pc"?"full":"limited")+":color_primaries=bt2020:color_trc="+trc+":colorspace=bt2020nc";
             object stage=New("BridgeExecutionStage");
-            Set(stage,"DirectArguments","-f yuv4mpegpipe -i pipe:0 -filter_complex [0:v:0]null[vout]");
+            Set(stage,"DirectArguments","-f yuv4mpegpipe -i pipe:0 -filter_complex [0:v:0]null[vout] -map [vout] -fps_mode:v passthrough -enc_time_base:v filter output.mkv");
             Static("NvencInterpolationCore","AttachProducer",4).Invoke(null,new object[]{stage,"C:\\input & ( ).mkv",state,"48/1"});
             string producer=(string)Read(stage,"PipeProducerArguments");
             var tokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{producer});
@@ -1441,7 +1441,12 @@ public static class SpecialProbeFixture {
                 tokens[tokens.IndexOf("--output-depth")+1]=="10"&&tokens[tokens.IndexOf("--output-format")+1]=="nut","R02f VFG producer output: "+producer);
             ((Delegate)Read(stage,"PreparedObserver")).DynamicInvoke();
             string consumer=(string)Read(stage,"DirectArguments");
-            HdrRequire(consumer.Contains("-f nut")&&consumer.Contains("[0:v:0]setpts=PTS-STARTPTS,"+signal+","),"R02f VFG pipe input");
+            var consumerTokens=(List<string>)Static("HardwareDecodeCore","SplitArguments",1).Invoke(null,new object[]{consumer});
+            HdrRequire(consumerTokens[consumerTokens.IndexOf("-f")+1]=="nut"&&
+                consumerTokens[consumerTokens.IndexOf("-filter_complex")+1]=="[0:v:0]setpts=PTS-STARTPTS,"+signal+",null[vout]"&&
+                consumerTokens[consumerTokens.IndexOf("-enc_time_base:v")+1]=="1/1000000"&&
+                consumerTokens[consumerTokens.IndexOf("-fps_mode:v")+1]=="passthrough"&&
+                consumerTokens[consumerTokens.Count-1]=="output.mkv","R02f VFG pipe input");
             object intermediate=Static("SharedSvpCore","CreateVideoPreprocess",11).Invoke(null,
                 new object[]{"C:\\FGS","ffmpeg.exe","ffprobe.exe","input.mkv","cache.mkv","C:\\FGS","48/1",state,8.0,1,2});
             string args=(string)Read(intermediate,"DirectArguments");
