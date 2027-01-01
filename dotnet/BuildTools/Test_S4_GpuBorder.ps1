@@ -58,8 +58,10 @@ public static class FgsS4ArgsAudit {
         planType.GetField("GpuRaw", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).SetValue(plan, "texture.raw");
         var state = new Dictionary<string,string>();
         state["FG_MODE"] = "HEVC";
+        // A video-only fixture still has a real probe object; null means missing metadata.
+        object audioInfo = Activator.CreateInstance(method.GetParameters()[17].ParameterType, true);
         object[] call = { "source.mp4", "", graph, "out.mkv", "p5", false, 5000L, 10000L, 20000L,
-            "24/1", "20", false, true, caps, state, null, false, null, plan };
+            "24/1", "20", false, true, caps, state, null, false, audioInfo, plan };
         return ((List<string>)method.Invoke(null, call)).ToArray();
     }
 }
