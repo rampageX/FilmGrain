@@ -8,7 +8,7 @@
 - [ ] **2. 封装异常成品保护、资源保留**：v5.5.2 已完成受验证普通 SDR 单 PNG/MJPEG 封面复制和指定 NAL 完成告警，不重复。剩余：其他封面图（HDR、IVF、隔行、插帧、多封面、封面在前）、准确识别章节引用及 RTP hint/未知数据轨、长章节；保留已支持的字幕、字体、章节及数据轨。仅对已证明属于封装异常且可读的成品研究一次无损 remux，验证流/附件哈希、章节、HDR 和时间轴，保留源及成品保护；真实 NAL 损伤不冒称修复、不放宽错误策略。[证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Media_Compatibility_TODO.md)
 - [ ] **3. NVDEC 缓冲耗尽（阻塞于复现）**：实际 CUDA 路线短样本尚未重现 `No decoder surfaces left`；只有稳定复现并自动验证后才评估 `-threads:v 1 -extra_hw_frames 8` 等最小局部方案。禁止全局注入、改变 CPU/Vulkan/独立插帧路径或让用户重压数小时原片。[证据](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_Media_Compatibility_TODO.md)
 
-- [ ] **插帧专项后续证据**：OpenSVPFlow 候选以真实 PTS 选择原生 SmoothFps 1/256 相位，CFR 保留既有图；待 Windows 原生插件及 GPU 实机验收，包括场景保护、实际持续时间与 A/V 时序；流式 HDR→SDR Y4M 的 VFR 帧身份仍待证明，暂不开放。EchoFG/OccFGv3 候选以 timed decoder 实际转换明确非 BT.709 P8 SDR 至 BT.709 TV，保留 P8 和硬件门槛；待 GPU 实机和画质验收，不将仅色标或 CPU 合成素材验证冒充 GPU 证据。共享预览仅对已复现的 ISO BMFF signed preroll 路线修补，其他非零起点/开放 GOP 的全格式压缩尾部与 AV1 mux OBU 等价性按实际故障继续证明，不套用 RIFE 专属尾门槛。NVEncC AI 实际 GPU VFR 输出与 AV1 metadata/多遍组合需实机证据。
+- [ ] **插帧专项剩余边界**：v5.9.3 已验收代表性兼容性路线（E71096FF／CI 53065045504）。OpenSVPFlow 流式 HDR→SDR Y4M 的 VFR 帧身份仍待证明，暂不开放；其他非零起点／开放 GOP 的全格式压缩尾部与 AV1 mux OBU 等价性按实际故障验证，NVEncC AI AV1 metadata／多遍等未验收组合按实际需求验证。
  
 ## P2 · 日常体验与创作收益
 

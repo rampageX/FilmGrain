@@ -2,6 +2,15 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## v5.9.3 — Interpolation Compatibility and RIFE Cache (2027-01-01)
+
+- RIFE AI: persistent TensorRT engine cache across jobs and compatible inputs/resolutions; retain actual compatibility keys and per-task validation. Expanded MPEG-2/VP9 routing through Special FFmpeg where supported, preserve VFR and signed preview preroll, and clean only task-owned temporary work.
+- Shared interpolation: preserve signed MP4/MOV/M4V edit-list preroll and keyframe identity; bounded cleanup retries for registered task files/directories; no deletion of persistent caches, user media or other jobs. OpenSVPFlow and MVUtensils do not persist BestSource indices for ephemeral preview sources.
+- NVEncC AI: preserve the nominal integer 2–8x planning rational and actual irregular timestamps. OpenSVPFlow uses actual source PTS and native interpolation phases for genuine VFR, retaining the CFR fast path. VFR streaming HDR→SDR Y4M remains unavailable; other hardware and format gates remain unchanged.
+- EchoFG / OccFGv3: actual conversion of explicitly signaled supported non-BT.709 P8 SDR to BT.709 limited-range; not a metadata relabel. Existing P8 and hardware requirements remain.
+- Audio: Follow Container / Smart Copy convert packetized DVD/Blu-ray LPCM to AAC for MKV; Copy All explicitly rejects incompatible tracks rather than silently transcoding.
+- Maintainer accepted RIFE 363DE857 (Windows CI 52988450001) and compatibility candidate E71096FF (Windows CI 53065045504). Preserve the exact accepted managed RIFE DLL, native dependencies and MVUtensils runtime. No new NVEncC FRUC engine changes or broader device qualification claimed.
+
 ## v5.9.2 — OccFGv3 Interpolation (2026-12-31)
 
 - Replaced OccFGv2 with the standalone OccFGv3 engine from MPCVR-Plus 3.9 (pinned commit `22e9ecfc`). Independent D3D11 synthesis, optional driver-based NVOF coarse motion, 64 shaders, existing scene protection, SDR/PQ/HLG transport and exact CFR/VFR clocks; EchoFG and all other interpolation engines are unchanged. Existing saved selections and the legacy CLI alias continue to work.

@@ -8,10 +8,10 @@ Other GPU architectures and DirectML remain deferred. Classic and Compact share 
 In Classic or Compact, select RIFE and open its adjacent advanced settings shortcut. Download / Repair retrieves the locked v1.0.2 portable archive and the appropriate four locked SM75 or SM89 TensorRT entries from NVIDIA using HTTP ranges (not the whole wheel). Local install accepts the original ZIP and TensorRT directory. Verify checks pinned component hashes and the installed manifest. A valid existing installation is retained; confirmed repair stages a new verified runtime and retains the old folder as a backup. Downloads, staging and logs remain local to FGS. Cancel is cooperative, including before the final directory swap. All nine FP16 models are verified; 4.6 remains the default. DirectML remains deferred. The existing console installer remains an offline alternative.
 
 The optional _RifeSetup kit contains only the five FGS worker binaries
-from the exact accepted VFR engine artifact 16731606771, local installers, provenance and
+from the exact accepted VFR engine artifact 16731606771 with the managed DLL replaced by the physically accepted persistent-cache artifact (363de857 / CI 52988450001), local installers, provenance and
 notices. It is not the 182745334-byte upstream portable runtime. Existing
 FGS users who already have the exact verified _RifeWorker need not install
-again. For the offline console alternative, start INSTALL_RIFE.cmd in _RifeSetup
+again; previous managed DLL versions require Download / Repair or the updated offline kit. For the offline console alternative, start INSTALL_RIFE.cmd in _RifeSetup
 for a fresh installation (or to verify an existing one). Provide the original AiFrameGenerator v1.0.2
 portable ZIP and the separately obtained locked TensorRT 10.14.1.48 matching GPU
 directory. Both are verified by SHA256. The offline console alternative does not download files. Both installers

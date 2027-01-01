@@ -945,7 +945,7 @@ namespace FilmGrainStudioPreview
         internal static void RequireRifeRuntime(string root)
         {
             foreach(var pin in new[]{
-                new[]{"AIVideoFrameGeneration.Capture.dll","8dcd387a7bb319f7547e83925f9b1027b140956b29c50f841d6534b8e65c700b"},
+                new[]{"AIVideoFrameGeneration.Capture.dll","5db308ed8d8dc9988883522a307d8f6e713c1e82c5313052967ef376c9665b86"},
                 new[]{"FGS_RifeNvdec.dll","9fb36ecd9a7826fe648f9fbcf0c34e3a7dcf1e4072b5059dace3b5f05f98e691"},
                 new[]{"FGS_RifeNvenc.dll","72e98671097ac3319631374e241505a913831007c64f60471ae97e4bb5f4c9ff"},
                 new[]{"FGS_RifeGpuBridge.dll","1fe7382fadfaf2c3c845af915ef664fc238aa0a124e43e168578529c6ed23cdc"},

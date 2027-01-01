@@ -1,15 +1,15 @@
 Film Grain Studio formal stable baseline
 
 Baseline:
-v5.9.2
+v5.9.3
 Supersedes:
-v5.9.1
+v5.9.2
 
 GitHub Release asset:
-FilmGrain_Studio_v5.9.2_Stable.zip
+FilmGrain_Studio_v5.9.3_Stable.zip
 
 Local source archive and workflow artifact:
-FilmGrain_Studio_v5.9.2_Source.zip
+FilmGrain_Studio_v5.9.3_Source.zip
 
 External NVEncC dependency: user-selected current build containing upstream PR #811 (10-bit HDR VFG) and #813 fix (36a0efba40a74b452351fcf88eaa92dc19b9c7d9). Neither private binary fingerprint nor legacy build compatibility is required. NVEncC is not bundled. R21 pixel-level PC/TV AI Overlay verification used NVEncC 9.42; that earlier release retained 9.42. Video Enhancement was qualified with NVEncC 9.44 on RTX 4080.
 15 preinstalled film borders: fixed 60-file SHA256 manifest, validated in Windows build and Stable ZIP.
@@ -128,3 +128,5 @@ v5.9.0 Accepted MVUtensils production: b05893b3603bbf2864d5e0696ee4a2a48c9b27cb,
 v5.9.1 Accepted MVUtensils timeline and SVT grain-wrapper fixes: ef2f191d43f46cca7525eb0945bb213dd2727ba2, Windows CI 52893752531 (46 actual CPU routes, six NVENC planning cases). Maintainer accepted VFR and SVT-AV1 grain mode fixes; native runtime and corresponding sources unchanged. Interpolation UI display order changed, stored IDs retained.
 
 v5.9.2 Accepted OccFGv3 A23EBF9F (Windows CI 52964373650), pinned MPCVR-Plus 3.9 22e9ecfc. RTX 4080 SDR 1080p physical visual and timing acceptance; NVOF enabled, final compressed PTS grid verified. 60-second clip: 60 fps 19.447 s; 72000/1001 fps 20.386 s vs VFG Medium 22.530 s; bidirectional 21.307 s with worse subjective occlusion in the tested shot. Unidirectional recommended; existing settings and other engines unchanged. Stable reuses the accepted binary runtime from .github/release/occfgv3-lock.json; HDR, 4K and T600 physical qualification not claimed.
+
+v5.9.3 accepted RIFE 363DE857 (CI 52988450001) and interpolation compatibility E71096FF (CI 53065045504). Scope and limits in CHANGELOG and video processing documentation. Exact accepted managed RIFE hash pinned separately from unchanged native/Echo engine set.

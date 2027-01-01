@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md) · 简体中文
 
+## v5.9.3 — 插帧兼容性与 RIFE 缓存（2027-01-01）
+
+- RIFE AI：跨任务及兼容素材／分辨率复用 TensorRT Engine 持久缓存，保留实际兼容键和逐任务验证。支持能力允许时通过 Special FFmpeg 扩展 MPEG-2／VP9 路线，保留 VFR 与预览负 PTS 预滚，只清理任务独占的临时工作目录。
+- 共用插帧：保留 MP4／MOV／M4V signed edit-list preroll 及关键帧身份；已登记任务临时文件／目录有界重试清理，不删除持久缓存、用户媒体或其他任务文件。OpenSVPFlow 与 MVUtensils 不为独有临时预览源写入持久 BestSource 索引。
+- NVEncC AI：保留标称整数 2–8 倍率规划和实际不规则时间戳。OpenSVPFlow 使用真实源 PTS 和原生合成相位支持真 VFR，保留 CFR 快路径。流式 HDR→SDR Y4M 的 VFR 路线仍未开放，其余硬件及格式门槛保持不变。
+- EchoFG／OccFGv3：将明确标记且支持的非 BT.709 P8 SDR 实际转换至 BT.709 TV，不只重标元数据，保留 P8 及硬件要求。
+- 音频：跟随容器／智能复制在 MKV 中将 DVD／Blu-ray 封包 LPCM 转为 AAC；全部复制明确拒绝不兼容轨道，不擅自转码。
+- 维护者已验收 RIFE 363DE857（Windows CI 52988450001）及兼容性候选 E71096FF（Windows CI 53065045504）。保留已验收的 RIFE 托管 DLL、原生依赖和 MVUtensils 运行库；不改 NVEncC FRUC 专属引擎，不扩张其他设备实机验收范围。
+
 ## v5.9.2 — OccFGv3 插帧（2026-12-31）
 
 - 将 OccFGv2 替换为源自 MPCVR-Plus 3.9 的独立 OccFGv3 引擎（固定提交 `22e9ecfc`）。独立 D3D11 合成、可选系统驱动 NVOF 粗运动估计、64 个 Shader，保留切镜保护、SDR/PQ/HLG 传输和精确 CFR/VFR 时间轴；EchoFG 及其它插帧引擎不变。旧预设和旧版 CLI 别名继续兼容。

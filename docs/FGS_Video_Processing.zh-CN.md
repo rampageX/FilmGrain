@@ -375,7 +375,7 @@ MVUtensils 是「插帧」中的独立 CPU 运动处理引擎，不属于视频�
 
 Direct NVDEC 和 Special FFmpeg Filtered GPU 图共用生产核心，接入现有 H.264/HEVC/AV1 NVENC 参数、预览及队列。按实际图决定 GPU 驻留；已验收的 HDR 代码域效果允许明确记录的软件滤镜边界。支持已准入的 SDR、PQ/HLG 保留及 HDR→SDR；HDR AUTO 与实际生产判断一致。AV1 颗粒工坊使用参考槽元数据写入器映射实际显示帧，强度一次应用，无额外像素编码；普通 grav1synth 不变。RTX 4080 / SM89 和 T600 / SM75 已完成代表性实机验收；支持 9 个 FP16 模型，默认 4.6。T600 不支持 AV1 硬解/硬编；Direct 保留 1:1 SAR 保护。v5.5.0 起使用真实 PTS 支持 VFR，完整包时钟证明为 CFR 时沿用原快速路线。不自动降级插帧或硬件编码。安装见 [安装与工作流](FGS_Usage_and_Setup.zh-CN.md)。
 
-TensorRT Engine 持久缓存（专项候选）：两条 RIFE 路线共用 FGS 根目录下的 `_RifeCache/tensorrt`。沿用固定上游的模型哈希、推理尺寸、GPU、TensorRT 版本及优化等级键；每任务仍独立创建 CUDA 上下文并验证 Engine。跨 Worker 串行访问缓存，失效的已有 Engine 重新构建一次。仅在全部 RIFE 任务停止时清理此缓存。RTX 4080 候选版 9C971D4C 实机验收：720p/1080p/2160p 的 Direct 和 Filtered 缓存命中后 Engine 就绪约 0.27–0.29 秒。后续候选将独立 NVDEC Worker 不支持的源编码交由现有 Special FFmpeg CUDA 图处理，以实际硬解及像素格式能力为准；零对齐 MP4 预览保留编辑列表的负 PTS 关键帧预滚，并仅重试清理任务独占工作目录。MPEG-2/VP9、原失败预览和取消后的清理仍需实机验收。
+TensorRT Engine 持久缓存（v5.9.3）：两条 RIFE 路线共用 FGS 根目录下的 `_RifeCache/tensorrt`。沿用固定上游的模型哈希、推理尺寸、GPU、TensorRT 版本及优化等级键；每任务仍独立创建 CUDA 上下文并验证 Engine。跨 Worker 串行访问缓存，失效的已有 Engine 重新构建一次。仅在全部 RIFE 任务停止时清理此缓存。RTX 4080 候选版 9C971D4C 实机验收：720p/1080p/2160p 的 Direct 和 Filtered 缓存命中后 Engine 就绪约 0.27–0.29 秒。正式版将独立 NVDEC Worker 不支持的源编码交由现有 Special FFmpeg CUDA 图处理，以实际硬解及像素格式能力为准；零对齐 MP4 预览保留编辑列表的负 PTS 关键帧预滚，并仅重试清理任务独占工作目录。MPEG-2/VP9、VFR、预览裁剪和清理已由维护者验收（363DE857／CI 52988450001）。
 
 ## NVEncC AI 的 HDR 支持
 
@@ -573,6 +573,6 @@ AV1 NVENC Grain Plate 的高级预览可查看裁剪／缩放、PQ／HLG 保留�
 
 RIFE、EchoFG 和 OccFGv3 依据实际显示帧的 PTS 及末帧持续时间生成目标有理数帧率的 CFR 视频，不以平均 FPS 重排源时间轴。保持原音轨相对时间、按最终帧数和 CFR 格点检查输出。AV1、HDR、预览及队列均复用已验收路线；适用范围仍受实际解码、编码、信号与互操作能力限制。高级 GPU 源帧预览不播放生成帧。参见 [VFR 专项验收记录](https://github.com/rampageX/FilmGrain/blob/ff7a2fbe3a06621e6cf1ab6d09f7907959649ece/docs/todo/FGS_EchoFG_RIFE_VFR_TODO.md)。
 
-### 插帧兼容性候选版（未发布）
+### 插帧兼容性（v5.9.3）
 
-共用 MP4/MOV/M4V 预览对负 PTS edit-list preroll 保留原关键包、时间戳及丢弃标记并校验。已登记任务临时文件和空目录有界重试与日志，不扫持久缓存。NVEncC AI 的原始整数倍率规划帧率在预览重新探测时冻结，NUT/FFV1 消费端保留不规则时间戳而非强制名义输出节拍。任务所有的临时预览源不写 OpenSVPFlow/MVUtensils 的持久 BestSource 索引。保留现有设备/格式门槛与 NVEncC FRUC 引擎行为。GPU/VFR 输出及脚本运行仍待实机验收；本候选不开放 OpenSVPFlow 任意真 VFR 与 EchoFG/OccFGv3 非 BT.709 SDR 转换。
+共用 MP4/MOV/M4V 预览对负 PTS edit-list preroll 保留原关键包、时间戳及丢弃标记并校验。已登记任务临时文件和空目录有界重试与日志，不扫持久缓存。NVEncC AI 的原始整数倍率规划帧率在预览重新探测时冻结，NUT/FFV1 消费端保留不规则时间戳而非强制名义输出节拍。任务所有的临时预览源不写 OpenSVPFlow/MVUtensils 的持久 BestSource 索引。保留现有设备/格式门槛与 NVEncC FRUC 引擎行为。OpenSVPFlow 真 VFR 按实际 PTS 和 1/256 原生相位合成，保留 CFR 快路径。流式 HDR→SDR Y4M 的 VFR 路线暂不开放。EchoFG/OccFGv3 对明确标记且支持的非 BT.709 P8 SDR 实际转换至 BT.709 TV。维护者已验收 E71096FF（CI 53065045504），未测试组合不标记为已验收。

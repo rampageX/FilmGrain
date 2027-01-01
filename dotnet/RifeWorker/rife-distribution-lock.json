@@ -6,7 +6,7 @@
   "artifactName": "FGS_VFR_Engines_d58330f38e45606f13b4437c9d7bb939a2825537",
   "artifactSHA256": "6e7c043fbca0c448109cabde099bda6df8927622d3473e30c0d303f275d430b1",
   "workerSHA256": {
-    "AIVideoFrameGeneration.Capture.dll": "8dcd387a7bb319f7547e83925f9b1027b140956b29c50f841d6534b8e65c700b",
+    "AIVideoFrameGeneration.Capture.dll": "5db308ed8d8dc9988883522a307d8f6e713c1e82c5313052967ef376c9665b86",
     "FGS_RifeGpuBridge.dll": "1fe7382fadfaf2c3c845af915ef664fc238aa0a124e43e168578529c6ed23cdc",
     "FGS_RifeNvdec.dll": "9fb36ecd9a7826fe648f9fbcf0c34e3a7dcf1e4072b5059dace3b5f05f98e691",
     "FGS_RifeNvenc.dll": "72e98671097ac3319631374e241505a913831007c64f60471ae97e4bb5f4c9ff",
@@ -118,5 +118,13 @@
       "FGS_RifeNvenc.dll": "065fcaae57500306a3ff983a234d603148e04132f7e7ad10edc82fc2fd5ddd72",
       "FGS_RifeSupervisor.exe": "8b98135ac938651787e45332e1e4f302df90610c59984bb081b51f3f1cddfe23"
     }
+  },
+  "managedAcceptance": {
+    "commit": "363de857d1fd0a4b703ef15ed08f8f91f74a200d",
+    "run": 52988450001,
+    "artifactName": "FGS_RIFE_Cache_363de857d1fd0a4b703ef15ed08f8f91f74a200d",
+    "candidateLockSHA256": "7551df44ff29eb84439ec3b4810ed24a2021942618941e3a4162402521a2519b",
+    "buildInfoSHA256": "c034fa641d5df995d63542cd8c79a8194f4f185e7a8a1d81de0fc93b51336b7d",
+    "previousSHA256": "8dcd387a7bb319f7547e83925f9b1027b140956b29c50f841d6534b8e65c700b"
   }
 }

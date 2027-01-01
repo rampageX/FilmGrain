@@ -108,8 +108,14 @@ jobs:
           git fetch --depth=1 origin $base
           if($LASTEXITCODE -ne 0){throw 'Accepted RIFE source baseline missing'}
           # README link maintenance is not an engine change; keep every other path pinned.
-          git diff --exit-code $base HEAD -- dotnet/RifeWorker/Source dotnet/RifeWorker/Production dotnet/RifeWorker/Build_RifeWorker.ps1 dotnet/RifeWorker/Install_RifeWorker.ps1 dotnet/RifeWorker/rife-lock.json experiments/EchoFG ':(exclude)experiments/EchoFG/README.md'
-          if($LASTEXITCODE -ne 0){throw 'RIFE worker changed; update distribution lock after physical qualification'}
+          $managed=$lock.managedAcceptance
+          $managedBase=[string]$managed.commit
+          git fetch --depth=1 origin $managedBase
+          if($LASTEXITCODE -ne 0){throw 'Accepted managed RIFE source baseline missing'}
+          git diff --exit-code $base HEAD -- dotnet/RifeWorker/Source dotnet/RifeWorker/Build_RifeWorker.ps1 dotnet/RifeWorker/Install_RifeWorker.ps1 dotnet/RifeWorker/rife-lock.json experiments/EchoFG ':(exclude)experiments/EchoFG/README.md'
+          if($LASTEXITCODE -ne 0){throw 'Accepted native/Echo source changed'}
+          git diff --exit-code $managedBase HEAD -- dotnet/RifeWorker/Production
+          if($LASTEXITCODE -ne 0){throw 'Accepted managed RIFE source changed'}
           $dir=Join-Path $env:RUNNER_TEMP 'RifeAcceptedWorker'
           $null=[IO.Directory]::CreateDirectory($dir)
           gh run download ([string]$lock.acceptedCI) --repo $env:GITHUB_REPOSITORY --name ([string]$lock.artifactName) --dir $dir
@@ -132,6 +138,37 @@ jobs:
             if($m.commit -ne $base -or [string]$m.run -ne [string]$lock.acceptedCI){throw 'Accepted engine provenance mismatch'}
             Move-Item -LiteralPath (Join-Path $dir 'RifeWorker') -Destination (Join-Path $dir 'WorkerBinaries')
             $echo=Join-Path $dir 'EchoFG'
+          }
+          $worker=@(Get-ChildItem -LiteralPath $dir -Recurse -Directory -Filter WorkerBinaries)
+          if($worker.Count -ne 1){throw 'Expected one worker binary directory'}
+          $dll='AIVideoFrameGeneration.Capture.dll'
+          $target=Join-Path $worker[0].FullName $dll
+          $expected=[string]$lock.workerSHA256.PSObject.Properties[$dll].Value
+          $actual=(Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
+          if($actual -ine $expected){
+            if($actual -ine $managed.previousSHA256){throw 'Unexpected base managed RIFE hash'}
+            $cache=Join-Path $env:RUNNER_TEMP 'RifeAcceptedCache'
+            gh run download ([string]$managed.run) --repo $env:GITHUB_REPOSITORY --name ([string]$managed.artifactName) --dir $cache
+            if($LASTEXITCODE -ne 0){
+              # After publication, the exact managed DLL is also recoverable from Stable.
+              $priorCache=Join-Path $env:RUNNER_TEMP 'RifeManagedPriorStable'
+              gh release download --repo $env:GITHUB_REPOSITORY --pattern 'FilmGrain_Studio_v*_Stable.zip' --dir $priorCache
+              if($LASTEXITCODE -ne 0){throw 'Accepted managed RIFE artifact unavailable'}
+              $z=@(Get-ChildItem -LiteralPath $priorCache -File -Filter '*_Stable.zip')
+              if($z.Count -ne 1){throw 'Expected one previous Stable for managed RIFE'}
+              $unpacked=Join-Path $priorCache 'unpacked'
+              Expand-Archive -LiteralPath $z[0].FullName -DestinationPath $unpacked
+              $replacement=Join-Path $unpacked ('_RifeSetup/WorkerBinaries/'+$dll)
+            }else{
+              if((Get-FileHash -LiteralPath (Join-Path $cache 'BUILD_INFO.txt') -Algorithm SHA256).Hash -ine $managed.buildInfoSHA256){throw 'Managed RIFE build identity mismatch'}
+              if((Get-FileHash -LiteralPath (Join-Path $cache 'candidate-rife-distribution-lock.json') -Algorithm SHA256).Hash -ine $managed.candidateLockSHA256){throw 'Managed RIFE candidate lock mismatch'}
+              $replacement=Join-Path $cache ('Payload/_RifeWorker/'+$dll)
+            }
+            if((Get-FileHash -LiteralPath $replacement -Algorithm SHA256).Hash -ine $expected){throw 'Accepted managed RIFE digest mismatch'}
+            Copy-Item -LiteralPath $replacement -Destination $target -Force
+          }
+          foreach($p in $lock.workerSHA256.PSObject.Properties){
+            if((Get-FileHash -LiteralPath (Join-Path $worker[0].FullName $p.Name) -Algorithm SHA256).Hash -ine $p.Value){throw "Accepted RIFE hash mismatch: $($p.Name)"}
           }
           ('FGS_RIFE_WORKER_AUDIT_DIR=' + $dir) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
           ('FGS_ECHO_RUNTIME_DIR=' + $echo) | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
@@ -364,6 +401,8 @@ jobs:
             $exe=Join-Path $root $name
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\interpolation_vfr\Test_VfrCandidateMarker.ps1 -Exe $exe
             if($LASTEXITCODE -ne 0){throw "VFR formal default audit failed: $name"}
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\rife\Test_RifePersistentCache.ps1 -Exe $exe -Root (Join-Path $env:RUNNER_TEMP ($name+'.cache-audit'))
+            if($LASTEXITCODE -ne 0){throw "RIFE persistent-cache contract failed: $name"}
             # Historical fixture expectations explicitly select the old path.
             # The exact-clock contracts remain exercised in the same audit.
             $env:FGS_VFR_CANDIDATE='0'
@@ -872,6 +911,23 @@ jobs:
           } elseif ($version -eq '5.9.2') {
             $ref = 'heads/test/occfgv3'
             $expected = 'a23ebf9ff2f98e7a574a51e6a728f54f6d08242f'
+          } elseif ($version -eq '5.9.3') {
+            $accepted=@{
+              'heads/test/interpolation-compatibility'='e71096ff8bb2f76ff87a46ec3f46d74a689d1258'
+              'heads/test/rife-persistent-cache'='363de857d1fd0a4b703ef15ed08f8f91f74a200d'
+            }
+            foreach($ref in $accepted.Keys){
+              $expected=$accepted[$ref]
+              $sha=gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
+              if($LASTEXITCODE -ne 0 -or $sha.Trim() -ne $expected){throw "Accepted branch changed or missing: $ref"}
+              git merge-base --is-ancestor $expected $env:GITHUB_SHA
+              if($LASTEXITCODE -ne 0){throw "Accepted commit not in release: $ref"}
+            }
+            foreach($ref in $accepted.Keys){
+              gh api --method DELETE "repos/$env:GITHUB_REPOSITORY/git/refs/$ref"
+              if($LASTEXITCODE -ne 0){throw "Accepted branch deletion failed: $ref"}
+            }
+            exit 0
           } else { exit 0 }
           $sha = gh api "repos/$env:GITHUB_REPOSITORY/git/ref/$ref" --jq '.object.sha'
           if ($LASTEXITCODE -ne 0) { throw 'Accepted test branch verification failed.' }
