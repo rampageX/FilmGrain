@@ -128,6 +128,7 @@ internal static class UIStartupSmoke {
    form.Show();form.Refresh();
    if(!form.Visible||!form.IsHandleCreated)throw new Exception("Main window did not become visible");
    lines.Add("PASS actual main window show / first paint");
+   CheckQtgmcQuick(form,type,flags,isolatedConfig,lines);
    CheckIndependentWindowMemory(type,flags,isolatedConfig,lines);
    CheckFullLogCopy(form,type,flags,lines);
    CheckMainTabs(form,type,flags,lines);
@@ -471,6 +472,56 @@ internal static class UIStartupSmoke {
        throw new Exception("Special FFmpeg exact filter help signature");
   }
   lines.Add("PASS RIFE preparation native list/log painting and editor restoration; exact special filter help detection");
+ }
+ private static void CheckQtgmcQuick(Form main,Type type,BindingFlags flags,object config,List<string> lines) {
+  var picker=(ComboBox)type.GetField("cmbDeintMethod",flags).GetValue(main);
+  var deint=(ComboBox)type.GetField("cmbDeint",flags).GetValue(main);
+  var shortcut=(Button)type.GetField("qtgmcShortcut",flags).GetValue(main);
+  var save=config.GetType().GetMethod("SaveValue",flags);
+  var get=config.GetType().GetMethod("Get",flags);
+  int old=picker.SelectedIndex,oldDeint=deint.SelectedIndex;
+  string oldMode=(string)get.Invoke(config,new object[]{"QTGMC_MODE"}),oldParity=(string)get.Invoke(config,new object[]{"QTGMC_PARITY"});
+  try {
+   deint.SelectedIndex=0;picker.SelectedIndex=1;
+   if(picker.Items.Count!=4||picker.Items[3].ToString()!="QTGMC (Rust)"||shortcut.Enabled)
+    throw new Exception("QTGMC dropdown or default shortcut state");
+   if(oldMode!="3"||oldParity!="AUTO")throw new Exception("QTGMC defaults");
+   picker.SelectedIndex=3;
+   if(!shortcut.Enabled)throw new Exception("QTGMC shortcut disabled");
+   Exception failure=null;bool inspected=false;
+   using(var timer=new Timer{Interval=100}){
+    timer.Tick+=delegate{
+     Form dialog=null;
+     foreach(Form candidate in Application.OpenForms)if(candidate.Name=="QTGMC_QUICK_DIALOG"){dialog=candidate;break;}
+     if(dialog==null)return;
+     timer.Stop();
+     try{
+      var speed=(ComboBox)dialog.Controls.Find("QTGMC_SPEED",true)[0];
+      var rate=(ComboBox)dialog.Controls.Find("QTGMC_RATE",true)[0];
+      var parity=(ComboBox)dialog.Controls.Find("QTGMC_PARITY",true)[0];
+      if(speed.SelectedIndex!=0||rate.SelectedIndex!=0||parity.SelectedIndex!=0)throw new Exception("QTGMC popup defaults");
+      speed.SelectedIndex=1;rate.SelectedIndex=1;parity.SelectedIndex=2;
+      ((Button)dialog.Controls.Find("QTGMC_QUICK_OK",true)[0]).PerformClick();
+      inspected=true;
+     }catch(Exception ex){failure=ex;dialog.Close();}
+    };
+    timer.Start();shortcut.PerformClick();
+   }
+   if(failure!=null||!inspected)throw new Exception("QTGMC quick dialog did not apply",failure);
+   if((string)get.Invoke(config,new object[]{"QTGMC_MODE"})!="6"||(string)get.Invoke(config,new object[]{"QTGMC_PARITY"})!="BFF")throw new Exception("QTGMC settings did not persist");
+   var editor=type.GetMethod("CaptureFileEditor",flags).Invoke(main,null);
+   var controls=(Dictionary<string,string>)editor.GetType().GetField("Controls",flags).GetValue(editor);
+   if(controls["cmbDeintMethod"]!="6")throw new Exception("QTGMC stored variant changed");
+   picker.SelectedIndex=1;type.GetMethod("ApplyFileEditor",flags).Invoke(main,new object[]{editor,true});
+   if(picker.SelectedIndex!=3||(int)type.GetMethod("QtgmcModeIndex",flags).Invoke(main,null)!=6)throw new Exception("QTGMC editor round trip");
+   config.GetType().GetMethod("UseTaskValues",flags).Invoke(config,new object[]{null});
+   deint.SelectedIndex=1;if(shortcut.Enabled)throw new Exception("QTGMC shortcut enabled while off");
+   lines.Add("PASS QTGMC dropdown, quick defaults, Faster 1x BFF, stored variant and task editor round trip");
+  }finally{
+   config.GetType().GetMethod("UseTaskValues",flags).Invoke(config,new object[]{null});
+   save.Invoke(config,new object[]{"QTGMC_MODE",oldMode});save.Invoke(config,new object[]{"QTGMC_PARITY",oldParity});
+   picker.SelectedIndex=old;deint.SelectedIndex=oldDeint;
+  }
  }
  private static void CheckOccQuick(Form main,Type type,BindingFlags flags,List<string> lines) {
   var picker=(ComboBox)type.GetField("cmbInterpolationMode",flags).GetValue(main);
@@ -1811,7 +1862,7 @@ internal static class UIStartupSmoke {
     if(plate==null||refresh.Length!=1||plate.Height!=refresh[0].Height||plate.PointToScreen(Point.Empty).Y!=refresh[0].PointToScreen(Point.Empty).Y)
      throw new Exception("Grain Plate refresh button is not aligned with its editor");
     string[][] edges={
-     new[]{"cmbContainer","cmbFps","cmbDeint","cmbDeintMethod","btnPreprocess","btnFilmBorder","btnSubtitle"},
+     new[]{"cmbContainer","cmbFps","cmbDeint","qtgmcShortcut","btnPreprocess","btnFilmBorder","btnSubtitle"},
      new[]{"cmbRecentLut","cmbFavoriteLut","btnColorCorrection","cmbGrainMode","btnGpuAdvancedPreview"}
     };
     foreach(var group in edges){

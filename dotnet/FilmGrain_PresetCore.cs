@@ -61,6 +61,7 @@ namespace FilmGrainStudioPreview
             if(k.EndsWith("LOOKAHEAD")){Choice(v,"FGS 0 8 16 24 27 32",k);return;}
             switch(k) {
             case "QTGMC_PARITY":Choice(v,"AUTO TFF BFF",k);return;
+            case "QTGMC_MODE":Choice(v,"3 4 5 6",k);return;
             case "RESIZE_MODE":Choice(v,"OFF 720 1080 1440 2160 2x 4x 1/2 1/4 CUSTOM",k);return;
             case "RESIZE_WIDTH":case "RESIZE_HEIGHT":Integer(v,2,16384,k);return;
             case "RESIZE_ALGORITHM":Choice(v,"LANCZOS EWA_SHARP EWA_SHARP_HQ",k);return;

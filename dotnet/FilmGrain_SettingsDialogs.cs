@@ -1118,6 +1118,62 @@ namespace FilmGrainStudioPreview
             updated=accepted;return true;
         }
 
+        private int QtgmcModeIndex()
+        {
+            int mode=config.GetInt("QTGMC_MODE",3);
+            return mode>=3&&mode<=6?mode:3;
+        }
+
+        private void RefreshQtgmcShortcut()
+        {
+            if(qtgmcShortcut==null)return;
+            qtgmcShortcut.Enabled=cmbDeintMethod.Enabled&&cmbDeintMethod.SelectedIndex==3;
+            int mode=QtgmcModeIndex();
+            string text=(mode==4||mode==6?"Faster":"Slower")+" / "+(mode>=5?"1x":"2x")+" / "+config.Get("QTGMC_PARITY");
+            lutToolTip.SetToolTip(qtgmcShortcut,"QTGMC (Rust) · "+text);
+        }
+
+        private void ShowQtgmcQuickSettings()
+        {
+            if(cmbDeintMethod.SelectedIndex!=3||!cmbDeintMethod.Enabled)return;
+            int mode=QtgmcModeIndex();
+            using(var dlg=new SettingsDialogForm())
+            {
+                UiTheme.SeedDialogColors(dlg,selectedDarkTheme);
+                dlg.Name="QTGMC_QUICK_DIALOG";dlg.Text="QTGMC (Rust)";
+                dlg.Font=UiFont(9f,FontStyle.Regular);dlg.StartPosition=FormStartPosition.CenterParent;
+                dlg.FormBorderStyle=FormBorderStyle.FixedDialog;dlg.MinimizeBox=dlg.MaximizeBox=false;dlg.ShowInTaskbar=false;
+                dlg.ClientSize=new Size(356,168);
+                var speed=Combo(new[]{"Slower","Faster"},(mode-3)%2);
+                var rate=Combo(new[]{"2x","1x"},mode>=5?1:0);
+                int field=Array.IndexOf(new[]{"AUTO","TFF","BFF"},config.Get("QTGMC_PARITY"));
+                var parity=Combo(new[]{UiText("自动 (Auto)","Auto"),"TFF","BFF"},Math.Max(0,field));
+                speed.Name="QTGMC_SPEED";rate.Name="QTGMC_RATE";parity.Name="QTGMC_PARITY";
+                var rows=new TableLayoutPanel{Location=new Point(12,12),Size=new Size(332,108),ColumnCount=2,RowCount=3,Margin=Padding.Empty};
+                rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,35));
+                rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,65));
+                for(int i=0;i<3;i++)rows.RowStyles.Add(new RowStyle(SizeType.Percent,100f/3));
+                var names=new[]{UiText("速度","Speed"),UiText("倍率","Multiplier"),UiText("场序","Field order")};
+                var combos=new[]{speed,rate,parity};
+                for(int i=0;i<3;i++){
+                    rows.Controls.Add(new ThemeLabel{Text=names[i],Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft},0,i);
+                    rows.Controls.Add(combos[i],1,i);
+                }
+                var defaults=new ThemeButton{Name="QTGMC_QUICK_DEFAULTS",Text=lang.T("config.defaults"),Location=new Point(12,126),Size=new Size(104,30)};
+                var ok=new ThemeButton{Name="QTGMC_QUICK_OK",Text=lang.T("advanced.ok"),Location=new Point(168,126),Size=new Size(84,30)};
+                var cancel=new ThemeButton{Name="QTGMC_QUICK_CANCEL",Text=lang.T("advanced.cancel"),Location=new Point(260,126),Size=new Size(84,30),DialogResult=DialogResult.Cancel};
+                defaults.Click+=delegate{speed.SelectedIndex=rate.SelectedIndex=parity.SelectedIndex=0;};
+                ok.Click+=delegate{
+                    try{
+                        config.Save(new Dictionary<string,string>{{"QTGMC_MODE",(3+speed.SelectedIndex+2*rate.SelectedIndex).ToString(CultureInfo.InvariantCulture)},{"QTGMC_PARITY",new[]{"AUTO","TFF","BFF"}[parity.SelectedIndex]}});
+                        dlg.DialogResult=DialogResult.OK;dlg.Close();
+                    }catch(Exception ex){FgsMessageBox.Show(dlg,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                };
+                dlg.Controls.AddRange(new Control[]{rows,defaults,ok,cancel});dlg.AcceptButton=ok;dlg.CancelButton=cancel;AttachThemeWindow(dlg);
+                if(dlg.ShowDialog(this)==DialogResult.OK){UpdateMediaDrivenUi(GetSelectedMediaInfo());UpdateBitrateDisplays();}
+            }
+        }
+
         private void ShowProcessingQuickSettings(bool hdrOnly)
         {
             string scope=hdrOnly?"HDR":ProcessingQuickSettingsPolicy.Scope(NvencInterpolationCore.StoredIndex(cmbInterpolationMode.SelectedIndex));

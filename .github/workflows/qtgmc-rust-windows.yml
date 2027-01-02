@@ -17,6 +17,14 @@ jobs:
           $ErrorActionPreference='Stop'
           & .\dotnet\build_NET_Preview.bat both
           if($LASTEXITCODE -ne 0){throw 'FGS build failed'}
+      - name: Verify both UI entry points and QTGMC shortcut
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            & .\dotnet\BuildTools\Test_UI_Startup.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name)
+            if($LASTEXITCODE -ne 0){throw ('UI startup test failed: '+$name)}
+          }
       - name: Fetch pinned QTGMC CLI and FFmpeg
         shell: powershell
         run: |

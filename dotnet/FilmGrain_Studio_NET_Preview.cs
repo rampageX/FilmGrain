@@ -437,6 +437,7 @@ namespace FilmGrainStudioPreview
         private ComboBox cmbInterpolationFps;
         private ComboBox cmbDeint;
         private ComboBox cmbDeintMethod;
+        private Button qtgmcShortcut;
         private CheckBox chkCinematic;
         private ComboBox cmbFrameMode;
         
@@ -1265,10 +1266,10 @@ namespace FilmGrainStudioPreview
             shortcut.ForeColor = Color.FromArgb(45, 110, 170);
             shortcut.Cursor = Cursors.Hand;
             if(tabIndex==0)shortcut.Name="ENCODER_SPEED_SHORTCUT";
-            else if(tabIndex>0)shortcut.Name=tabIndex==2?"HDR_SETTINGS_SHORTCUT":"INTERPOLATION_SETTINGS_SHORTCUT";
+            else if(tabIndex>0)shortcut.Name=tabIndex==3?"QTGMC_SETTINGS_SHORTCUT":tabIndex==2?"HDR_SETTINGS_SHORTCUT":"INTERPOLATION_SETTINGS_SHORTCUT";
             shortcut.AccessibleName = UiText("打开高级设置：", "Open advanced settings: ") + page;
             lutToolTip.SetToolTip(shortcut, shortcut.AccessibleName);
-            shortcut.Click += delegate { if(tabIndex==0)ShowEncoderQuickSettings();else if(tabIndex<0)OpenCinematicCrop();else if(tabIndex==2)ShowHdrSourceShortcut();else ShowProcessingQuickSettings(false); };
+            shortcut.Click += delegate { if(tabIndex==0)ShowEncoderQuickSettings();else if(tabIndex<0)OpenCinematicCrop();else if(tabIndex==2)ShowHdrSourceShortcut();else if(tabIndex==3)ShowQtgmcQuickSettings();else ShowProcessingQuickSettings(false); };
             row.Controls.Add(content, 0, 0);
             if(tabIndex==2)
             {
@@ -1413,7 +1414,7 @@ namespace FilmGrainStudioPreview
             interp.Controls.Add(chkInterpolation, 0, 0); interp.Controls.Add(cmbInterpolationMode, 1, 0); interp.Controls.Add(cmbInterpolationFps, 2, 0);
 
             cmbDeint = Combo(new string[] { lang.T("deint.auto"), lang.T("deint.off") }, 0);
-            cmbDeintMethod = Combo(new string[] { lang.T("deint.vulkan"), lang.T("deint.cuda"), lang.T("deint.w3fdif"), "QTGMC (Rust) Slower 2x", "QTGMC (Rust) Faster 2x", "QTGMC (Rust) Slower 1x", "QTGMC (Rust) Faster 1x" }, 1);
+            cmbDeintMethod = Combo(new string[] { lang.T("deint.vulkan"), lang.T("deint.cuda"), lang.T("deint.w3fdif"), "QTGMC (Rust)" }, 1);
             cmbDeint.SelectedIndexChanged += delegate { if(restoringFileEditor)return; UpdateMediaDrivenUi(GetSelectedMediaInfo()); UpdateBitrateDisplays(); };
             chkCinematic = Check(UiText("影院样式","Cinema Style"), config.GetBool("CINEMATIC_STYLE_ENABLED"));
             cmbFrameMode = Combo(new string[] { lang.T("cinematic.letterbox"), lang.T("cinematic.crop") }, config.Get(CinematicFrameCore.CropModeKey)=="CROP"?1:0);
@@ -1458,18 +1459,11 @@ namespace FilmGrainStudioPreview
             Button interpShortcut;
             AddLabeledRow(t, 7, lang.T("encode.interpolation"), WithAdvancedShortcut(interp, 1, lang.T("advanced.tab.interp"), out interpShortcut));
             AddLabeledRow(t, 8, lang.T("encode.deinterlace"), cmbDeint);
-            var deintMenu=new ContextMenuStrip();
-            foreach(string parity in new[]{"AUTO","TFF","BFF"})
-            {
-                var field=parity;
-                var item=new ToolStripMenuItem(UiText("QTGMC 场序：","QTGMC field order: ")+field);
-                item.Click+=delegate {config.SaveValue("QTGMC_PARITY",field);};
-                deintMenu.Items.Add(item);
-            }
-            deintMenu.Opening+=delegate {foreach(ToolStripMenuItem item in deintMenu.Items)item.Checked=item.Text.EndsWith(config.Get("QTGMC_PARITY"),StringComparison.Ordinal) ;};
-            cmbDeintMethod.ContextMenuStrip=deintMenu;
-            lutToolTip.SetToolTip(cmbDeintMethod,UiText("QTGMC：右键选择场序 Auto / TFF / BFF","QTGMC: right-click to set field order Auto / TFF / BFF"));
-            AddLabeledRow(t, 9, lang.T("encode.deinterlace_method"), cmbDeintMethod);
+            AddLabeledRow(t, 9, lang.T("encode.deinterlace_method"), WithAdvancedShortcut(cmbDeintMethod, 3, "QTGMC (Rust)", out qtgmcShortcut));
+            qtgmcShortcut.Enabled = false;
+#if FGS_COMPACT
+            AlignCompactComboButton(cmbDeintMethod,qtgmcShortcut,(TableLayoutPanel)qtgmcShortcut.Parent);
+#endif
             Button cinematicShortcut;
             Control cinematicRow = WithAdvancedShortcut(chkCinematic, -1, UiText("可视化裁剪", "Visual crop"), out cinematicShortcut);
             cinematicShortcut.Enabled = chkCinematic.Checked;
@@ -3509,6 +3503,7 @@ namespace FilmGrainStudioPreview
                 if (cmbInterpolationFps != null) cmbInterpolationFps.Enabled = false;
                 if (cmbDeint != null) cmbDeint.Enabled = false;
                 if (cmbDeintMethod != null) cmbDeintMethod.Enabled = false;
+                if (qtgmcShortcut != null) qtgmcShortcut.Enabled = false;
                 if (chkCinematic != null) chkCinematic.Enabled = false;
                 if (cmbFrameMode != null) cmbFrameMode.Enabled = false;
                 
@@ -3705,7 +3700,7 @@ namespace FilmGrainStudioPreview
                 double rate=BitrateRecommendationCore.ParseMediaFps(info);
                 InterpolationFrameRate nominal;string why;
                 if(rate<=0&&info!=null&&InterpolationFrameRateCore.TryParse("1x",info.NominalFrameRate,out nominal,out why))rate=nominal.Fps;
-                return rate>0?rate*(cmbDeintMethod.SelectedIndex>=5?1.0:2.0):60.0;
+                return rate>0?rate*(QtgmcModeIndex()>=5?1.0:2.0):60.0;
             }
             if (interpolate)
             {
@@ -5428,6 +5423,7 @@ namespace FilmGrainStudioPreview
                 cmbFps.Enabled = false;
                 cmbDeint.Enabled = false;
                 cmbDeintMethod.Enabled = false;
+                if (qtgmcShortcut != null) qtgmcShortcut.Enabled = false;
                 if (cmbInterpolationMode != null) cmbInterpolationMode.Enabled = false;
                 if (cmbInterpolationFps != null) cmbInterpolationFps.Enabled = false;
                 return;
@@ -5441,6 +5437,7 @@ namespace FilmGrainStudioPreview
                 if (cmbDeint.SelectedIndex != 0) cmbDeint.SelectedIndex = 0;
                 cmbDeint.Enabled = false;
                 cmbDeintMethod.Enabled = true;
+                RefreshQtgmcShortcut();
                 if (cmbFps.Items.Count > 0)
                 {
                     InterpolationFrameRate targetRate; string rateError;
@@ -5481,13 +5478,14 @@ namespace FilmGrainStudioPreview
             cmbDeint.Enabled = true;
             bool autoDeint = cmbDeint.SelectedIndex == 0;
             cmbDeintMethod.Enabled = autoDeint;
+            RefreshQtgmcShortcut();
 
             if (cmbFps.Items.Count > 0)
             {
                 if (autoDeint && info != null && (info.IsInterlaced||cmbDeintMethod.SelectedIndex>=3))
                 {
                     string src = MediaSummaryCore.FormatMediaFps(info.AvgFrameRate);
-                    string dst = cmbDeintMethod.SelectedIndex>=5?src:MediaSummaryCore.DoubleFpsDisplay(info.AvgFrameRate);
+                    string dst = cmbDeintMethod.SelectedIndex==3&&QtgmcModeIndex()>=5?src:MediaSummaryCore.DoubleFpsDisplay(info.AvgFrameRate);
                     cmbFps.Items[0] = !string.IsNullOrEmpty(dst) && src != "—" ? LF("fps.auto_detected", src, dst) : lang.T("fps.auto_interlaced");
                     cmbFps.SelectedIndex = FrameRateChoiceCore.DisplayIndex(ordinaryFpsIndex,true);
                     cmbFps.Enabled = false;

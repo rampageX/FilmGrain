@@ -83,7 +83,7 @@ namespace FilmGrainStudioPreview
             }
 
             string[] deintMethods = new string[] { "BWDIF_VULKAN", "BWDIF_CUDA", "W3FDIF", "QTGMC_SLOWER_2X", "QTGMC_FASTER_2X", "QTGMC_SLOWER_1X", "QTGMC_FASTER_1X" };
-            int deintIndex = cmbDeintMethod == null ? 1 : Math.Max(0, Math.Min(deintMethods.Length-1, cmbDeintMethod.SelectedIndex));
+            int deintIndex = cmbDeintMethod == null ? 1 : cmbDeintMethod.SelectedIndex==3?QtgmcModeIndex():Math.Max(0,cmbDeintMethod.SelectedIndex);
             int lutStrength = GetLutStrength();
 
             BridgeEnvironmentSnapshot snapshot = new BridgeEnvironmentSnapshot();
@@ -367,6 +367,7 @@ namespace FilmGrainStudioPreview
                 object control=EditorField(name).GetValue(this);
                 var combo=control as ComboBox;var check=control as CheckBox;var track=control as TrackBar;var text=control as MaskedTextBox;
                 if(name=="cmbFps")result.Controls[name]=ordinaryFpsIndex.ToString(CultureInfo.InvariantCulture);
+                else if(name=="cmbDeintMethod"&&combo.SelectedIndex==3)result.Controls[name]=QtgmcModeIndex().ToString(CultureInfo.InvariantCulture);
                 else if(name=="cmbInterpolationMode") {
                     int engine=NvencInterpolationCore.StoredIndex(combo.SelectedIndex);
                     result.Controls[name]=(engine==0&&config.Get("SVP_PRESET")=="BALANCED"?1:engine).ToString(CultureInfo.InvariantCulture);
@@ -413,7 +414,7 @@ namespace FilmGrainStudioPreview
                     object control=EditorField(pair.Key).GetValue(this);
                     var combo=control as ComboBox;var check=control as CheckBox;var track=control as TrackBar;var text=control as MaskedTextBox;
                     if(combo!=null) {
-                        if(combo.DropDownStyle==ComboBoxStyle.DropDownList) {int index=int.Parse(pair.Value,CultureInfo.InvariantCulture);if(pair.Key=="cmbInterpolationMode")index=NvencInterpolationCore.DisplayIndex(index);if(index>=-1&&index<combo.Items.Count)combo.SelectedIndex=index;}
+                        if(combo.DropDownStyle==ComboBoxStyle.DropDownList) {int index=int.Parse(pair.Value,CultureInfo.InvariantCulture);if(pair.Key=="cmbInterpolationMode")index=NvencInterpolationCore.DisplayIndex(index);if(pair.Key=="cmbDeintMethod"&&index>=3)index=3;if(index>=-1&&index<combo.Items.Count)combo.SelectedIndex=index;}
                         else combo.Text=pair.Value;
                     }
                     else if(check!=null)check.Checked=pair.Value=="1";
