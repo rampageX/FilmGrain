@@ -31,7 +31,10 @@ jobs:
           ('QTGMC_EXE='+$exe[0].FullName) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $ffmpeg=Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
           if(!$ffmpeg){choco install ffmpeg --no-progress -y; $ffmpeg=Get-Command ffmpeg.exe -ErrorAction Stop}
-          ('TEST_FFMPEG='+$ffmpeg.Source) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $ffmpegPath=$ffmpeg.Source
+          $physical=@(Get-ChildItem -Path (Join-Path $env:ChocolateyInstall 'lib\ffmpeg\tools') -Recurse -File -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Where-Object {Test-Path -LiteralPath (Join-Path $_.DirectoryName 'ffprobe.exe')})
+          if($physical.Count -eq 1){$ffmpegPath=$physical[0].FullName}
+          ('TEST_FFMPEG='+$ffmpegPath) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Exercise production QTGMC CPU routes
         shell: powershell
         run: |

@@ -14,8 +14,8 @@ foreach($case in $cases) {
     $runtime=Join-Path $dir '_QTGMC'
     [void](New-Item -ItemType Directory -Path $runtime -Force)
     Copy-Item -LiteralPath $Qtgmc -Destination (Join-Path $runtime 'qtgmc.exe')
-    $src=Join-Path $dir 'PAL & ( ) ^ % ! source.mkv'
-    & $FFmpeg -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=704x576:rate=50:duration=4' -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=4' -vf ('tinterlace=mode='+$case.Mode+',setsar=12/11') -c:v mpeg2video -flags +ildct+ilme -top $case.Top -pix_fmt yuv420p -colorspace bt470bg -color_primaries bt470bg -color_trc gamma28 -c:a ac3 -b:a 192k $src
+    $src=Join-Path $dir 'PAL & ( ) ^ % ! 中文.mkv'
+    & $FFmpeg -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=704x576:rate=50:duration=4' -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=4' -vf ('tinterlace=mode='+$case.Mode+',setsar=12/11') -c:v mpeg2video -flags +ildct+ilme -pix_fmt yuv420p -colorspace bt470bg -color_primaries bt470bg -color_trc bt470bg -c:a ac3 -b:a 192k $src
     if($LASTEXITCODE -ne 0){throw 'Fixture generation failed'}
     $out=[MediaCompatibilityAudit]::RunQtgmc($Exe,$dir,$src,$FFmpeg,$case.Method,$case.Parity,$false)
     $probe=(& $ffprobe -v error -count_frames -show_streams -show_format -of json $out | Out-String | ConvertFrom-Json)
