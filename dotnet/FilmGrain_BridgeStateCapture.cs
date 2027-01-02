@@ -115,7 +115,7 @@ namespace FilmGrainStudioPreview
             snapshot.FpsMode = FrameRateChoiceCore.ExecutionMode(ordinaryFpsIndex,snapshot.SvpInterpolate);
             snapshot.InterpolationEngine = NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex));
             snapshot.MvuOptions=config.Get(MvuBackendCore.ConfigKey);
-            if(snapshot.SvpInterpolate&&snapshot.InterpolationEngine==MvuBackendCore.Engine)try {snapshot.MvuOptions=MvuBackendCore.Serialize(MvuBackendCore.Read(snapshot.MvuOptions));}catch(Exception ex){error=ex.Message;return null;}
+            if(snapshot.SvpInterpolate&&deintIndex<3&&snapshot.InterpolationEngine==MvuBackendCore.Engine)try {snapshot.MvuOptions=MvuBackendCore.Serialize(MvuBackendCore.Read(snapshot.MvuOptions));}catch(Exception ex){error=ex.Message;return null;}
             snapshot.NvencDirectory=config.Get("NVENC_DIR"); snapshot.NvencAiMode=config.Get("NVENC_AI_MODE");
             snapshot.RifeModel=config.Get("RIFE_MODEL");
             snapshot.EchoSceneThreshold=config.Get("ECHO_SCENE_THRESHOLD");snapshot.EchoAnalysisScale=config.Get("ECHO_SYNTH_SCALE");
@@ -140,13 +140,13 @@ namespace FilmGrainStudioPreview
             snapshot.SvpPeel = config.Get("SVP_PEEL");
             snapshot.SvpPeelLimit = config.Get("SVP_PEEL_LIMIT");
 
-            if (snapshot.SvpInterpolate && snapshot.InterpolationEngine == "SVP" &&
+            if (snapshot.SvpInterpolate && deintIndex<3 && snapshot.InterpolationEngine == "SVP" &&
                 !SharedSvpCore.TryValidateOptions(snapshot.SvpSpeed, snapshot.SvpTuning, snapshot.SvpBlockSize, snapshot.SvpAnalyse, out error))
                 return null;
             snapshot.InterpolationTargetFps = cmbInterpolationFps == null ? config.Get("INTERPOLATION_TARGET_FPS") : cmbInterpolationFps.Text.Trim();
             snapshot.FrucPerf = config.Get("FRUC_PERF");
             snapshot.FrucGrid = config.Get("FRUC_GRID");
-            if (snapshot.SvpInterpolate)
+            if (snapshot.SvpInterpolate && deintIndex<3)
             {
                 if (listFiles != null)
                 {

@@ -3701,7 +3701,12 @@ namespace FilmGrainStudioPreview
         {
             bool interpolate = chkInterpolation != null && chkInterpolation.Checked;
             if(cmbDeintMethod!=null&&cmbDeintMethod.SelectedIndex>=3&&cmbDeint!=null&&cmbDeint.SelectedIndex==0)
-                return BitrateRecommendationCore.ParseMediaFps(info)*(cmbDeintMethod.SelectedIndex>=5?1.0:2.0);
+                {
+                double rate=BitrateRecommendationCore.ParseMediaFps(info);
+                InterpolationFrameRate nominal;string why;
+                if(rate<=0&&info!=null&&InterpolationFrameRateCore.TryParse("1x",info.NominalFrameRate,out nominal,out why))rate=nominal.Fps;
+                return rate>0?rate*(cmbDeintMethod.SelectedIndex>=5?1.0:2.0):60.0;
+            }
             if (interpolate)
             {
                 if (HasNativeInterpolationBypass(info)) return BitrateRecommendationCore.ParseMediaFps(info) * (info.IsInterlaced ? 2.0 : 1.0);
@@ -5440,7 +5445,12 @@ namespace FilmGrainStudioPreview
                 {
                     InterpolationFrameRate targetRate; string rateError;
                     string requestedRate = cmbInterpolationFps == null ? config.Get("INTERPOLATION_TARGET_FPS") : cmbInterpolationFps.Text;
-                    if (HasNativeInterpolationBypass(info))
+                    if(cmbDeintMethod.SelectedIndex>=3)
+                    {
+                        cmbFps.Items[0]="QTGMC · "+GetRecommendedOutputFps(info).ToString("0.###",CultureInfo.InvariantCulture)+" fps";
+                        if(cmbInterpolationFps!=null)cmbInterpolationFps.Enabled=false;
+                    }
+                    else if (HasNativeInterpolationBypass(info))
                     {
                         string bypassEngine = NvencInterpolationCore.Label(NvencInterpolationCore.Engine(NvencInterpolationCore.StoredIndex(cmbInterpolationMode==null?0:cmbInterpolationMode.SelectedIndex)));
                         cmbFps.Items[0] = bypassEngine + UiText(" 已绕过 · ", " bypassed · ") + GetRecommendedOutputFps(info).ToString("0.###",CultureInfo.InvariantCulture) + " fps";

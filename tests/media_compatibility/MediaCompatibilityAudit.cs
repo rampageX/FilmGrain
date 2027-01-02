@@ -116,6 +116,7 @@ public static class MediaCompatibilityAudit {
             throw new InvalidOperationException("Production preparation failed: "+args[7]);
         object req=Read(args[6],"ExecutionRequest");
         try{
+            if((bool)Read(req,"IsClipPreview")){Set(req,"SkipPreviewSpool",true);return req;}
             string output=((IList<string>)Read(req,"OutputFiles"))[0];
             if(!Path.GetFullPath(output).StartsWith(prefix,StringComparison.OrdinalIgnoreCase)||File.Exists(output))
                 throw new IOException("Output is not new, isolated file");
@@ -125,14 +126,15 @@ public static class MediaCompatibilityAudit {
             return req;
         }catch{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});throw;}
     }
-    public static string RunQtgmc(string exe,string root,string input,string ffmpeg,string method,string parity,bool preview)
+    public static string RunQtgmc(string exe,string root,string input,string ffmpeg,string method,string parity,bool preview,bool high10)
     {
         var options=new Dictionary<string,string>{{"FG_DEINTERLACE","AUTO"},{"FG_DEINT_METHOD",method},{"FG_QTGMC_PARITY",parity}};
+        if(high10)options["FG_H264_HIGH10"]="1";
         if(preview){options["FG_ENCODE_PREVIEW"]="1";options["FG_PREVIEW_SECONDS"]="2";options["FG_PREVIEW_START"]="00:00:01";}
         object req=Prepare(exe,root,input,ffmpeg,"MKV","X264",false,null,options);
         bool started=false;
         try{
-            string output=((IList<string>)Read(req,"OutputFiles"))[0];
+            string output=preview?null:((IList<string>)Read(req,"OutputFiles"))[0];
             using(var core=(IDisposable)New("BridgeExecutionCore")){
                 EventInfo evt=core.GetType().GetEvent("LogLine",I);
                 Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
@@ -143,9 +145,37 @@ public static class MediaCompatibilityAudit {
                     if(Convert.ToInt32(Read(result,"ExitCode"))!=0||Convert.ToBoolean(Read(result,"Cancelled")))throw new InvalidOperationException("QTGMC production execution failed: "+Read(result,"Exception"));
                 }finally{evt.RemoveEventHandler(core,handler);}
             }
+            if(preview){
+                string[] files=Directory.GetFiles(Path.Combine(root,"output"),"*.mkv");
+                if(files.Length!=1)throw new IOException("Expected exactly one preview output");
+                output=files[0];
+            }
             if(!File.Exists(output))throw new IOException("Missing QTGMC output: "+output);
             return output;
         }finally{if(!started)Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+    }
+    public static void CancelQtgmc(string exe,string root,string input,string ffmpeg)
+    {
+        var options=new Dictionary<string,string>{{"FG_DEINTERLACE","AUTO"},{"FG_DEINT_METHOD","QTGMC_SLOWER_2X"},{"FG_QTGMC_PARITY","AUTO"}};
+        object req=Prepare(exe,root,input,ffmpeg,"MKV","X264",false,null,options);
+        string output=((IList<string>)Read(req,"OutputFiles"))[0];
+        using(var core=(IDisposable)New("BridgeExecutionCore"))
+        using(var launch=new ManualResetEvent(false)){
+            EventInfo evt=core.GetType().GetEvent("LogLine",I);
+            Delegate handler=Handler(evt,delegate(object v){
+                string line=Convert.ToString(Read(v,"Line"));
+                Console.WriteLine(line);if(line.Contains("[QTGMC] FFmpeg decode Y4M ->"))launch.Set();
+            });
+            evt.AddEventHandler(core,handler);
+            var cancel=new Thread(delegate(){if(launch.WaitOne(60000)){Thread.Sleep(250);Instance(core,"Cancel",0).Invoke(core,null);}});
+            cancel.IsBackground=true;cancel.Start();
+            try{
+                object result=Read(WaitCore(core,new[]{req},120),"Result");
+                if(!cancel.Join(65000)||!launch.WaitOne(0)||!Convert.ToBoolean(Read(result,"Cancelled")))throw new InvalidOperationException("QTGMC cancel was not observed");
+                if(File.Exists(output)||System.Diagnostics.Process.GetProcessesByName("qtgmc").Length!=0)throw new IOException("Cancelled output or QTGMC child remains");
+                Console.WriteLine("PASS QTGMC cancellation and process/output cleanup");
+            }finally{evt.RemoveEventHandler(core,handler);}
+        }
     }
     static string Warning(object result){try{return Convert.ToString(Read(result,"HasMediaWarning"));}catch(MissingMemberException){return "UNAVAILABLE";}}
     static void PrintResult(string prefix, object result){
