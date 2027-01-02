@@ -1413,7 +1413,7 @@ namespace FilmGrainStudioPreview
             interp.Controls.Add(chkInterpolation, 0, 0); interp.Controls.Add(cmbInterpolationMode, 1, 0); interp.Controls.Add(cmbInterpolationFps, 2, 0);
 
             cmbDeint = Combo(new string[] { lang.T("deint.auto"), lang.T("deint.off") }, 0);
-            cmbDeintMethod = Combo(new string[] { lang.T("deint.vulkan"), lang.T("deint.cuda"), lang.T("deint.w3fdif") }, 1);
+            cmbDeintMethod = Combo(new string[] { lang.T("deint.vulkan"), lang.T("deint.cuda"), lang.T("deint.w3fdif"), "QTGMC (Rust) Slower 2x", "QTGMC (Rust) Faster 2x", "QTGMC (Rust) Slower 1x", "QTGMC (Rust) Faster 1x" }, 1);
             cmbDeint.SelectedIndexChanged += delegate { if(restoringFileEditor)return; UpdateMediaDrivenUi(GetSelectedMediaInfo()); UpdateBitrateDisplays(); };
             chkCinematic = Check(UiText("影院样式","Cinema Style"), config.GetBool("CINEMATIC_STYLE_ENABLED"));
             cmbFrameMode = Combo(new string[] { lang.T("cinematic.letterbox"), lang.T("cinematic.crop") }, config.Get(CinematicFrameCore.CropModeKey)=="CROP"?1:0);
@@ -1458,6 +1458,17 @@ namespace FilmGrainStudioPreview
             Button interpShortcut;
             AddLabeledRow(t, 7, lang.T("encode.interpolation"), WithAdvancedShortcut(interp, 1, lang.T("advanced.tab.interp"), out interpShortcut));
             AddLabeledRow(t, 8, lang.T("encode.deinterlace"), cmbDeint);
+            var deintMenu=new ContextMenuStrip();
+            foreach(string parity in new[]{"AUTO","TFF","BFF"})
+            {
+                var field=parity;
+                var item=new ToolStripMenuItem(UiText("QTGMC 场序：","QTGMC field order: ")+field);
+                item.Click+=delegate {config.SaveValue("QTGMC_PARITY",field);};
+                deintMenu.Items.Add(item);
+            }
+            deintMenu.Opening+=delegate {foreach(ToolStripMenuItem item in deintMenu.Items)item.Checked=item.Text.EndsWith(config.Get("QTGMC_PARITY"),StringComparison.Ordinal) ;};
+            cmbDeintMethod.ContextMenuStrip=deintMenu;
+            lutToolTip.SetToolTip(cmbDeintMethod,UiText("QTGMC：右键选择场序 Auto / TFF / BFF","QTGMC: right-click to set field order Auto / TFF / BFF"));
             AddLabeledRow(t, 9, lang.T("encode.deinterlace_method"), cmbDeintMethod);
             Button cinematicShortcut;
             Control cinematicRow = WithAdvancedShortcut(chkCinematic, -1, UiText("可视化裁剪", "Visual crop"), out cinematicShortcut);
@@ -1616,7 +1627,7 @@ namespace FilmGrainStudioPreview
                 UpdateBitrateDisplays();
             };
             cmbInterpolationMode.SelectedIndexChanged += delegate { if(restoringFileEditor)return; UpdateBitrateDisplays(); };
-            cmbDeintMethod.SelectedIndexChanged += delegate { if(restoringFileEditor)return; UpdateBitrateDisplays(); };
+            cmbDeintMethod.SelectedIndexChanged += delegate { if(restoringFileEditor)return; UpdateMediaDrivenUi(GetSelectedMediaInfo()); UpdateBitrateDisplays(); };
             
             
             LoadBitrateStateForCodec();
@@ -3689,6 +3700,8 @@ namespace FilmGrainStudioPreview
         private double GetRecommendedOutputFps(MediaProbeInfo info)
         {
             bool interpolate = chkInterpolation != null && chkInterpolation.Checked;
+            if(cmbDeintMethod!=null&&cmbDeintMethod.SelectedIndex>=3&&cmbDeint!=null&&cmbDeint.SelectedIndex==0)
+                return BitrateRecommendationCore.ParseMediaFps(info)*(cmbDeintMethod.SelectedIndex>=5?1.0:2.0);
             if (interpolate)
             {
                 if (HasNativeInterpolationBypass(info)) return BitrateRecommendationCore.ParseMediaFps(info) * (info.IsInterlaced ? 2.0 : 1.0);
@@ -5461,10 +5474,10 @@ namespace FilmGrainStudioPreview
 
             if (cmbFps.Items.Count > 0)
             {
-                if (autoDeint && info != null && info.IsInterlaced)
+                if (autoDeint && info != null && (info.IsInterlaced||cmbDeintMethod.SelectedIndex>=3))
                 {
                     string src = MediaSummaryCore.FormatMediaFps(info.AvgFrameRate);
-                    string dst = MediaSummaryCore.DoubleFpsDisplay(info.AvgFrameRate);
+                    string dst = cmbDeintMethod.SelectedIndex>=5?src:MediaSummaryCore.DoubleFpsDisplay(info.AvgFrameRate);
                     cmbFps.Items[0] = !string.IsNullOrEmpty(dst) && src != "—" ? LF("fps.auto_detected", src, dst) : lang.T("fps.auto_interlaced");
                     cmbFps.SelectedIndex = FrameRateChoiceCore.DisplayIndex(ordinaryFpsIndex,true);
                     cmbFps.Enabled = false;

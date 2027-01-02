@@ -163,6 +163,14 @@ namespace FilmGrainStudioPreview
             out BridgePreparedExecution prepared,out string reason)
         {
             if(state==null){prepared=null;reason="missing execution state";return false;}
+            if(!noReencode&&QtgmcCore.Selected(state))
+            {
+                state=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                state["FG_GPU_DECODE"]="0";
+                if(QtgmcCore.Get(state,"FG_SVP_INTERPOLATE")=="1")state["FG_QTGMC_INTERPOLATION_BYPASS"]="1";
+                state["FG_SVP_INTERPOLATE"]="0";
+                state["FG_INTERPOLATION_ENGINE"]="";
+            }
             if(RifeHevcCore.Selected(state))
             {
                 var rifeTimer=System.Diagnostics.Stopwatch.StartNew();
@@ -230,7 +238,7 @@ namespace FilmGrainStudioPreview
             {
                 try {
                     SharedInputTimelineCore.Bind(prepared.ExecutionRequest,input,info.Identity.Probe,info,noReencode);
-                    if(!noReencode && previewFlag!="1")prepared.ExecutionRequest.ZeroCopySource=info;
+                    if(!noReencode && previewFlag!="1"&&!QtgmcCore.Selected(state))prepared.ExecutionRequest.ZeroCopySource=info;
                     if(!noReencode && previewFlag!="1")EchoBackendCore.AttachPrepared(prepared.ExecutionRequest,appRoot,input,info,state);
                     if(!noReencode&&previewFlag!="1"&&SharedSvpCore.Selected(state))
                         SharedSvpCore.BindDisplayedRemux(prepared.ExecutionRequest,info.Identity.Probe,input);
@@ -351,6 +359,19 @@ namespace FilmGrainStudioPreview
             }
 
             if(effective!=null)state=effective;
+            MediaProbeInfo qtgmcSource=null;
+            IDictionary<string,string> qtgmcState=null;
+            if(!noReencode&&QtgmcCore.Selected(state))
+            {
+                if(info.IsHdr){reason="QTGMC (Rust) first version supports SDR; select another deinterlacer for HDR.";return false;}
+                if(!File.Exists(QtgmcCore.Executable(appRoot))){reason="QTGMC (Rust) dependency missing: "+QtgmcCore.Executable(appRoot);return false;}
+                qtgmcSource=info;qtgmcState=state;
+                try { info=QtgmcCore.PlanningView(info,state); }
+                catch(Exception ex){reason=ex.Message;return false;}
+                state=new Dictionary<string,string>(state,StringComparer.OrdinalIgnoreCase);
+                state["FG_DEINTERLACE"]="OFF";state["FG_FPS_MODE"]="SOURCE";
+                state[QtgmcCore.SuffixKey]="_DI_QTGMC_"+QtgmcCore.Preset(qtgmcState)+(QtgmcCore.SingleRate(qtgmcState)?"_1x":"_2x");
+            }
             if(!noReencode && NvencInterpolationCore.Enabled(state)) {
                 string gpu=caps==null?VulkanDevicePolicy.DeviceName:caps.GpuName;
                 if(!NvencInterpolationCore.Validate(appRoot,input,info,state,gpu,out reason))return false;
@@ -442,6 +463,12 @@ namespace FilmGrainStudioPreview
                         prepared.ExecutionRequest.ExecutionNotice=(prepared.ExecutionRequest.ExecutionNotice??"")+Environment.NewLine+
                             "[Color grade] 33³ composed LUT; "+state[ColorGrade.StateKey]+"; "+
                             ColorGradeCore.BaseLutDiagnostic(state[ColorGradeCore.OriginalLutKey],int.Parse(state[ColorGradeCore.OriginalLutStrengthKey],System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    if(qtgmcSource!=null)
+                    {
+                        QtgmcCore.Attach(prepared.ExecutionRequest,appRoot,input,qtgmcSource,qtgmcState);
+                        if(QtgmcCore.Get(qtgmcState,"FG_QTGMC_INTERPOLATION_BYPASS")=="1")
+                            prepared.ExecutionRequest.ExecutionNotice+="\n[QTGMC] Frame interpolation bypassed; selected deinterlacer supplies output cadence.";
                     }
                     SharedInterpolationBypassCore.Attach(prepared,routeNotice);
                     if(NvencInterpolationCore.Enabled(state))prepared.ExecutionRequest.ExecutionNotice=(prepared.ExecutionRequest.ExecutionNotice??"")+Environment.NewLine+

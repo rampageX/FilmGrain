@@ -242,6 +242,8 @@ GUI 默认启用自动反交错，并根据 FFprobe 的 `field_order` 判断输�
 
 Field-rate 输出优先于普通电影帧率选择。progressive / unknown 素材保持正常逐行帧率逻辑。
 
+**QTGMC (Rust) 测试版：** 在反交错算法列表选择 Slower / Faster 与 2x 场率 / 1x 原帧率。右键列表可指定 Auto / TFF / BFF；主动选择 QTGMC 时也接受未标记隔行的 SDR 素材。Auto 采用探测场序，缺失时按 TFF 处理并记日志。将外置 v0.6.2 CLI 放到 `_QTGMC/qtgmc.exe`。编码预览与普通编码共享二进制 Y4M 管道，先反交错再进行画面处理，音轨字幕使用原源。当前为测试分支实现，尚未验证发布；交互式单帧预览仍保留现有显示滤镜。第一版未覆盖 HDR 和 VFR 保真。
+
 v5.0.87 起，**BWDIF Vulkan＋扫描 Grain Plate** 在无需 HDR→SDR 预转换、没有插帧的适用路线中，使用同一 Vulkan 滤镜图完成 2× 场率反交错和扫描颗粒混合，不再将反交错结果写为整片 FFV1 临时文件。原场序、PTS、音画起点和 HDR Preserve 信令保持不变；FGSIM、插帧 Plate、HDR→SDR 和 HDR Preserve＋边框的隔行保护仍沿用既有路线。
 
 ## 自动电影帧率

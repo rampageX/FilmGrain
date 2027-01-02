@@ -194,6 +194,7 @@ namespace FilmGrainStudioPreview
             else if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
 
             string deinterlaceSuffix = bwdifVulkan ? "_DI_BWV" : bwdifCuda ? "_DI_BWC" : deinterlace ? "_DI_W3F" : "";
+            deinterlaceSuffix+=QtgmcCore.Suffix(state);
 
             double durationSeconds = 0.0;
 

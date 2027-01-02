@@ -72,6 +72,7 @@ namespace FilmGrainStudioPreview
 
         public string Deinterlace = "";
         public string DeintMethod = "";
+        public string QtgmcParity = "AUTO";
         public bool CinematicFrame;
         public bool CinematicBars;
         public string FrameMode = "";
@@ -234,6 +235,7 @@ namespace FilmGrainStudioPreview
 
             state["FG_DEINTERLACE"] = snapshot.Deinterlace;
             state["FG_DEINT_METHOD"] = snapshot.DeintMethod;
+            state["FG_QTGMC_PARITY"] = snapshot.QtgmcParity;
             state["FG_CINEMATIC_FRAME"] = snapshot.CinematicFrame ? "1" : "0";
             state[CinematicFrameCore.CinematicBarsEnvironment] = snapshot.CinematicBars ? "1" : "0";
             state["FG_FRAME_MODE"] = snapshot.FrameMode;

@@ -155,7 +155,7 @@ namespace FilmGrainStudioPreview
             }
             if (task.NoReencode) parts.Add("视频流复制（不重编码）");
             else {
-                if (media != null && media.IsInterlaced && Get(state,"FG_DEINTERLACE") == "AUTO") parts.Add("反交错 " + Get(state,"FG_DEINT_METHOD"));
+                if (QtgmcCore.Selected(state)||(media != null && media.IsInterlaced && Get(state,"FG_DEINTERLACE") == "AUTO")) parts.Add("反交错 " + Get(state,"FG_DEINT_METHOD"));
                 if (PreprocessingCore.Enabled(state)) parts.Add("Bilateral（sigmaS=" + Get(state,"FG_PRE_BILATERAL_SIGMA_S") + "，sigmaR=" + Get(state,"FG_PRE_BILATERAL_SIGMA_R") + "，planes=" + Get(state,"FG_PRE_BILATERAL_PLANES") + "）");
                 CinematicFramePlan frame; ResizePlan resize; string reason;
                 if (media != null && CinematicFrameCore.TryBuild(media, state, out frame, out reason)) {

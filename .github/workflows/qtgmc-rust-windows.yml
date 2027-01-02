@@ -1,0 +1,60 @@
+name: FGS QTGMC Rust Windows Candidate
+on:
+  push:
+    branches: [test/qtgmc-rust]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both main EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          & .\dotnet\build_NET_Preview.bat both
+          if($LASTEXITCODE -ne 0){throw 'FGS build failed'}
+      - name: Fetch pinned QTGMC CLI and FFmpeg
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip=Join-Path $env:RUNNER_TEMP 'qtgmc-windows-x86_64.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/nico579/qtgmc-rs/releases/download/v0.6.2/qtgmc-windows-x86_64.zip' -OutFile $zip
+          if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '21a6d4ca8724b6f71cf1813fd6d6e24d0fad24853b017f74aad10a6f40b5e4b4'){throw 'QTGMC SHA256 mismatch'}
+          $dir=Join-Path $env:RUNNER_TEMP 'qtgmc'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $exe=@(Get-ChildItem -LiteralPath $dir -Filter qtgmc.exe -File -Recurse)
+          if($exe.Count -ne 1){throw 'Expected one CLI executable'}
+          ('QTGMC_EXE='+$exe[0].FullName) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $ffmpeg=Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+          if(!$ffmpeg){choco install ffmpeg --no-progress -y; $ffmpeg=Get-Command ffmpeg.exe -ErrorAction Stop}
+          ('TEST_FFMPEG='+$ffmpeg.Source) | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Exercise production QTGMC CPU routes
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $root=Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($name))
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\qtgmc\Test_Qtgmc.ps1 -Exe (Join-Path $env:GITHUB_WORKSPACE $name) -Root $root -FFmpeg $env:TEST_FFMPEG -Qtgmc $env:QTGMC_EXE
+            if($LASTEXITCODE -ne 0){throw ('QTGMC production test failed: '+$name)}
+          }
+      - name: Package verified EXEs
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP 'FGS_QTGMC_Test'
+          [void](New-Item -ItemType Directory -Path $dir -Force)
+          foreach($name in @('FilmGrain_Studio.exe','FilmGrain_Studio_Compact.exe')){
+            $dst=Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($name)+'_'+$env:GITHUB_SHA.Substring(0,8)+'.exe')
+            Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $name) -Destination $dst
+            ((Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash+'  '+[IO.Path]::GetFileName($dst)) | Add-Content -LiteralPath (Join-Path $dir 'SHA256.txt') -Encoding ascii
+          }
+          ('Commit='+$env:GITHUB_SHA) | Set-Content -LiteralPath (Join-Path $dir 'BUILD_INFO.txt') -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FGS_QTGMC_Test_${{ github.sha }}
+          path: ${{ runner.temp }}/FGS_QTGMC_Test/
+          if-no-files-found: error

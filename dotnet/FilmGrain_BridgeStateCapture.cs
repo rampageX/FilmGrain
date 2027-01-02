@@ -82,8 +82,8 @@ namespace FilmGrainStudioPreview
                 }
             }
 
-            string[] deintMethods = new string[] { "BWDIF_VULKAN", "BWDIF_CUDA", "W3FDIF" };
-            int deintIndex = cmbDeintMethod == null ? 1 : Math.Max(0, Math.Min(2, cmbDeintMethod.SelectedIndex));
+            string[] deintMethods = new string[] { "BWDIF_VULKAN", "BWDIF_CUDA", "W3FDIF", "QTGMC_SLOWER_2X", "QTGMC_FASTER_2X", "QTGMC_SLOWER_1X", "QTGMC_FASTER_1X" };
+            int deintIndex = cmbDeintMethod == null ? 1 : Math.Max(0, Math.Min(deintMethods.Length-1, cmbDeintMethod.SelectedIndex));
             int lutStrength = GetLutStrength();
 
             BridgeEnvironmentSnapshot snapshot = new BridgeEnvironmentSnapshot();
@@ -178,6 +178,7 @@ namespace FilmGrainStudioPreview
             }
             snapshot.Deinterlace = cmbDeint != null && cmbDeint.SelectedIndex == 1 ? "OFF" : "AUTO";
             snapshot.DeintMethod = deintMethods[deintIndex];
+            snapshot.QtgmcParity=config.Get("QTGMC_PARITY");
             var framing = new Dictionary<string,string>();
             WriteCurrentFraming(framing);
             snapshot.CinematicFrame = framing["FG_CINEMATIC_FRAME"] == "1";

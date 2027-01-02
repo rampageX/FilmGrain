@@ -256,6 +256,8 @@ When `field_order` is `tt`, `bb`, `tb` or `bt`, automatic deinterlacing is enabl
 
 Field-rate output takes precedence over ordinary cinematic frame-rate selection. Progressive/unknown sources retain normal progressive frame-rate logic.
 
+**QTGMC (Rust) candidate:** Select Slower or Faster and 2x field-rate or 1x source-rate in the deinterlacing list. Right-click that list to override Auto/TFF/BFF; explicit QTGMC selection also accepts unmarked SDR input. Auto uses probed field order, otherwise assumes TFF and logs it. Place the external v0.6.2 CLI at `_QTGMC/qtgmc.exe`. The encoded preview and ordinary encoding share a binary Y4M pipeline before other picture processing; the original source supplies audio and subtitles. This is a test-branch implementation, not a validated release. Interactive still-frame previews retain their existing display-only filter. HDR and VFR preservation are not covered by this first candidate.
+
 
 As of v5.0.87, **BWDIF Vulkan + scanned Grain Plate** on eligible routes requiring no HDR→SDR pre-conversion and no interpolation uses the same Vulkan filter graph for 2× field-rate deinterlacing and scanned grain mixing, without writing deinterlacing results to a whole-video FFV1 temporary file. Original field order, PTS, audio/video starting points and HDR Preserve signaling are unchanged. FGSIM, interpolated Plate, HDR→SDR and interlaced protection in HDR Preserve + border still use their existing routes.
 

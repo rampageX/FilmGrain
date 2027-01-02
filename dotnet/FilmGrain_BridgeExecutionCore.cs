@@ -861,13 +861,14 @@ namespace FilmGrainStudioPreview
                     input = new Process { StartInfo = inputInfo };
                     input.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
                     { if (e.Data != null) RaiseLog(BridgeLogStream.StandardError, "[HDR pipe input] " + e.Data); };
-                    string pipeRoute = Path.GetFileName(sourceInfo.FileName).Equals("FgsDeblock.exe",StringComparison.OrdinalIgnoreCase)
+                    bool qtgmcPipeline=Path.GetFileName(sourceInfo.FileName).Equals("qtgmc.exe",StringComparison.OrdinalIgnoreCase);
+                    string pipeRoute = qtgmcPipeline ? "FFmpeg decode Y4M -> QTGMC (Rust) -> FFmpeg encode" : Path.GetFileName(sourceInfo.FileName).Equals("FgsDeblock.exe",StringComparison.OrdinalIgnoreCase)
                         ? "NVEncC decode NUT -> D3D11 Deblock -> NVEncC"
                         : Path.GetFileName(sourceInfo.FileName).Equals("EchoDropIn.exe",StringComparison.OrdinalIgnoreCase)
                         ? "HDR to SDR Y4M -> EchoFG -> AV1"
                         : sourceInfo.Arguments.Contains("hdr_sdr_pipe=1")
                             ? "HDR to SDR Y4M -> OpenSVPFlow -> AV1" : "HDR to SDR NUT -> NVEncC AI -> AV1";
-                    RaiseLog(BridgeLogStream.System, deblockPipeline ? "[VideoEnhancement] " + pipeRoute + "; no intermediate workfile. args=" + inputInfo.Arguments : "[R08b] " + pipeRoute + "; no HDR workfile. args=" + inputInfo.Arguments);
+                    RaiseLog(BridgeLogStream.System, qtgmcPipeline ? "[QTGMC] "+pipeRoute+"; no intermediate workfile. args="+inputInfo.Arguments : deblockPipeline ? "[VideoEnhancement] " + pipeRoute + "; no intermediate workfile. args=" + inputInfo.Arguments : "[R08b] " + pipeRoute + "; no HDR workfile. args=" + inputInfo.Arguments);
                     if (!input.Start()) throw new InvalidOperationException("HDR pipe input did not start");
                     input.BeginErrorReadLine();
                     Process upstream = input, receiver = producer;

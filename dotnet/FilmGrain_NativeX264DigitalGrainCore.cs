@@ -312,6 +312,7 @@ namespace FilmGrainStudioPreview
             if(svp && MvuBackendCore.Enabled(state))deinterlaceFilter=MvuBackendCore.InputSignal(info,state,hdrToSdr)+deinterlaceFilter;
             else if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
             string deinterlaceSuffix = bwdifVulkan ? "_DI_BWV" : bwdifCuda ? "_DI_BWC" : deinterlace ? "_DI_W3F" : "";
+            deinterlaceSuffix+=QtgmcCore.Suffix(state);
             double durationSeconds = 0.0;
             double.TryParse(info.Duration, NumberStyles.Float, CultureInfo.InvariantCulture, out durationSeconds);
             if (plateMode && durationSeconds <= 0.0) { reason = "invalid source duration for Grain Plate loop bound"; return false; }

@@ -75,6 +75,7 @@ namespace FilmGrainStudioPreview
             if(svp && MvuBackendCore.Enabled(state))deinterlaceFilter=MvuBackendCore.InputSignal(info,state,hdrToSdr)+deinterlaceFilter;
             else if(svp && hdrPreserve && !NvencInterpolationCore.Enabled(state))deinterlaceFilter=SharedSvpCore.Hdr12InputSignal(state)+deinterlaceFilter;
             string deinterlaceSuffix = bwdifVulkan ? "_DI_BWV" : bwdifCuda ? "_DI_BWC" : w3fdif ? "_DI_W3F" : "";
+            deinterlaceSuffix+=QtgmcCore.Suffix(state);
             CinematicFramePlan frame;
             if (!CinematicFrameCore.TryBuild(info, state, out frame, out reason)) return false;
             ResizePlan resize;

@@ -125,6 +125,28 @@ public static class MediaCompatibilityAudit {
             return req;
         }catch{Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});throw;}
     }
+    public static string RunQtgmc(string exe,string root,string input,string ffmpeg,string method,string parity,bool preview)
+    {
+        var options=new Dictionary<string,string>{{"FG_DEINTERLACE","AUTO"},{"FG_DEINT_METHOD",method},{"FG_QTGMC_PARITY",parity}};
+        if(preview){options["FG_ENCODE_PREVIEW"]="1";options["FG_PREVIEW_SECONDS"]="2";options["FG_PREVIEW_START"]="00:00:01";}
+        object req=Prepare(exe,root,input,ffmpeg,"MKV","X264",false,null,options);
+        bool started=false;
+        try{
+            string output=((IList<string>)Read(req,"OutputFiles"))[0];
+            using(var core=(IDisposable)New("BridgeExecutionCore")){
+                EventInfo evt=core.GetType().GetEvent("LogLine",I);
+                Delegate handler=Handler(evt,delegate(object v){Console.WriteLine(Read(v,"Line"));});
+                evt.AddEventHandler(core,handler);
+                try{
+                    started=true;
+                    object result=Read(WaitCore(core,new[]{req},180),"Result");
+                    if(Convert.ToInt32(Read(result,"ExitCode"))!=0||Convert.ToBoolean(Read(result,"Cancelled")))throw new InvalidOperationException("QTGMC production execution failed: "+Read(result,"Exception"));
+                }finally{evt.RemoveEventHandler(core,handler);}
+            }
+            if(!File.Exists(output))throw new IOException("Missing QTGMC output: "+output);
+            return output;
+        }finally{if(!started)Static("BridgeExecutionCore","CleanupTemporaryFiles",1).Invoke(null,new[]{req});}
+    }
     static string Warning(object result){try{return Convert.ToString(Read(result,"HasMediaWarning"));}catch(MissingMemberException){return "UNAVAILABLE";}}
     static void PrintResult(string prefix, object result){
         Console.WriteLine(prefix+Read(result,"ExitCode")+"|"+Read(result,"Cancelled")+"|"+Read(result,"Exception"));

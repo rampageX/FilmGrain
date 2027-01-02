@@ -229,4 +229,143 @@ namespace FilmGrainStudioPreview
         private static string Number(double value){return value.ToString("0.#########",CultureInfo.InvariantCulture);}
     }
 
+    // The selected deinterlacer is the sole producer of progressive pixels.
+    // Keep the real input at index zero for audio/subtitles/chapters; append a
+    // video-only pipe input so every existing grain/border index stays valid.
+    internal static class QtgmcCore
+    {
+        internal const string Method = "QTGMC";
+        internal const string SuffixKey = "FG_QTGMC_SUFFIX";
+        internal static string Get(IDictionary<string,string> s,string key)
+        { string v; return s!=null&&s.TryGetValue(key,out v)?v??"":""; }
+        internal static bool Selected(IDictionary<string,string> s)
+        { return Get(s,"FG_DEINT_METHOD").StartsWith(Method,StringComparison.OrdinalIgnoreCase)&&Get(s,"FG_DEINTERLACE")!="OFF"; }
+        internal static bool SingleRate(IDictionary<string,string> s)
+        { return Get(s,"FG_DEINT_METHOD").EndsWith("_1X",StringComparison.OrdinalIgnoreCase)||Get(s,"FG_QTGMC_FPS_DIVISOR")=="2"; }
+        internal static string Preset(IDictionary<string,string> s)
+        { return Get(s,"FG_DEINT_METHOD").Contains("FASTER")||Get(s,"FG_QTGMC_PRESET").Equals("Faster",StringComparison.OrdinalIgnoreCase)?"Faster":"Slower"; }
+        internal static string Rate(MediaProbeInfo m,IDictionary<string,string> s)
+        {
+            InterpolationFrameRate rate;string error;
+            string factor=SingleRate(s)?"1x":"2x";
+            if(!InterpolationFrameRateCore.TryParse(factor,m.AvgFrameRate,out rate,out error)&&
+               !InterpolationFrameRateCore.TryParse(factor,m.NominalFrameRate,out rate,out error))
+                throw new InvalidDataException("QTGMC: "+error);
+            return rate.Rational;
+        }
+        internal static string Parity(MediaProbeInfo m,IDictionary<string,string> s)
+        {
+            string requested=Get(s,"FG_QTGMC_PARITY").ToUpperInvariant();
+            if(requested=="TFF"||requested=="BFF")return requested;
+            return m.FieldOrder=="bb"||m.FieldOrder=="bt"?"BFF":"TFF";
+        }
+        internal static string Executable(string root)
+        { return Path.Combine(root,"_QTGMC","qtgmc.exe"); }
+        internal static string Suffix(IDictionary<string,string> state){return Get(state,SuffixKey);}
+        internal static MediaProbeInfo PlanningView(MediaProbeInfo source,IDictionary<string,string> s)
+        {
+            var m=source.InterpolationPlanningView();
+            m.AvgFrameRate=m.NominalFrameRate=Rate(source,s);
+            m.FieldOrder=m.ContainerFieldOrder="progressive";
+            return m;
+        }
+        private static string Number(double value){return value.ToString("0.#########",CultureInfo.InvariantCulture);}
+        private static string PixelFormat(MediaProbeInfo m)
+        {
+            string p=m.PixelFormat??"";
+            if(p.StartsWith("yuvj",StringComparison.Ordinal))p="yuv"+p.Substring(4);
+            if(System.Text.RegularExpressions.Regex.IsMatch(p,@"^yuv(420|422|444)p(9|10|12|14|16)?(le)?$"))return p;
+            if(p=="nv12")return "yuv420p";
+            if(p=="p010le")return "yuv420p10le";
+            return "yuv420p10le";
+        }
+        private static string Tag(string value)
+        {
+            return string.IsNullOrEmpty(value)||value=="unknown"||value=="unspecified"||value=="reserved"?"bt709":value;
+        }
+        private static string Signal(MediaProbeInfo m)
+        {
+            string sar=m.SampleAspectRatio??"";
+            if(!System.Text.RegularExpressions.Regex.IsMatch(sar,@"^[1-9][0-9]*:[1-9][0-9]*$"))sar="1:1";
+            return "setsar="+sar.Replace(':','/')+",setparams=field_mode=prog:range="+(G04cLutCore.RangeCode(m)=="pc"?"full":"limited")+
+                ":color_primaries="+Tag(m.ColorPrimaries)+":color_trc="+Tag(m.ColorTransfer)+":colorspace="+Tag(m.ColorSpace)+",";
+        }
+        internal static string DecoderArguments(string source,MediaProbeInfo m)
+        {
+            return SharedFrucCore.JoinArguments(new[]{"-hide_banner","-loglevel","warning","-nostdin","-i",source,"-map","0:v:0","-an","-sn","-dn",
+                "-pix_fmt",PixelFormat(m),"-strict","-1","-fps_mode","passthrough","-f","yuv4mpegpipe","pipe:1"});
+        }
+        internal static string ProducerArguments(MediaProbeInfo m,IDictionary<string,string> s)
+        {
+            return SharedFrucCore.JoinArguments(new[]{"-","-","Preset="+Preset(s),"TFF="+(Parity(m,s)=="TFF"?"True":"False"),"FPSDivisor="+(SingleRate(s)?"2":"1")});
+        }
+        internal static bool IsPictureStage(IList<string> a,string input)
+        {
+            int i=a.IndexOf("-i"),g=a.IndexOf("-filter_complex"),c=a.IndexOf("-c:v");
+            if(i<0||i+1>=a.Count||!string.Equals(a[i+1],input,StringComparison.OrdinalIgnoreCase)||c<0||c+1>=a.Count||a[c+1]=="copy")return false;
+            return g>=0&&g+1<a.Count&&a[g+1].Contains("[0:v:0]");
+        }
+        internal static List<string> BindArguments(IList<string> original,string input,MediaProbeInfo m,double common,double delay)
+        {
+            var a=new List<string>(original);
+            if(!IsPictureStage(a,input))throw new InvalidDataException("QTGMC: encoder picture input changed.");
+            int g=a.IndexOf("-filter_complex"),index=0;
+            for(int i=0;i<g;i++)if(a[i]=="-i")index++;
+            bool audio=a.Contains("0:a?")||a.Exists(x=>x.StartsWith("0:a:",StringComparison.Ordinal));
+            string graph=a[g+1].Replace("[0:v:0]","["+index.ToString(CultureInfo.InvariantCulture)+":v:0]"+Signal(m));
+            if(audio&&delay>0&&graph.Contains("[vout]"))graph=graph.Replace("[vout]",",setpts=PTS-STARTPTS+"+Number(delay)+"/TB[vout]");
+            a[g+1]=graph;
+            // Input zero is unchanged, including attachments and original stream maps.
+            a.InsertRange(g,new[]{"-f","yuv4mpegpipe","-i","pipe:0"});
+            for(int i=a.IndexOf("-filter_complex")+2;i+1<a.Count;i++)
+            {
+                if(a[i]=="-r"){a.RemoveRange(i,2);i--;continue;}
+                if(a[i]=="-fps_mode"||a[i]=="-fps_mode:v")a[i+1]="passthrough";
+                if(audio&&delay>0&&a[i]=="-t")
+                {
+                    double t;if(double.TryParse(a[i+1],NumberStyles.Float,CultureInfo.InvariantCulture,out t))a[i+1]=Number(t+delay);
+                }
+            }
+            if(!a.Contains("-enc_time_base:v"))a.InsertRange(a.Count-1,new[]{"-enc_time_base:v","filter"});
+            if(audio)
+            {
+                if(!a.Contains("-copyts"))a.Insert(0,"-copyts");
+                int first=a.IndexOf("-i");
+                a.InsertRange(first,new[]{"-itsoffset",Number(-common)});
+            }
+            return a;
+        }
+        internal static void Attach(BridgeExecutionRequest request,string root,string input,MediaProbeInfo source,IDictionary<string,string> state)
+        {
+            string exe=Executable(root);
+            int attached=0;
+            foreach(var stage in request.DirectStages)
+            {
+                var args=stage.OriginalArguments??HardwareDecodeCore.SplitArguments(stage.DirectArguments);
+                if(!IsPictureStage(args,input))continue;
+                if(!string.IsNullOrEmpty(stage.PipeProducerPath)||stage.FrucArguments!=null)throw new InvalidDataException("QTGMC: incompatible existing video producer.");
+                var previous=stage.BeforeRunPreparation;
+                stage.PipeProducerPath=exe;
+                stage.PipeProducerArguments=ProducerArguments(source,state);
+                stage.PipeInputArguments=DecoderArguments(input,source);
+                stage.StageText+=" / QTGMC "+Preset(state)+(SingleRate(state)?" 1x":" 2x");
+                stage.BeforeRunPreparation=delegate {
+                    string notice=previous==null?"":previous();
+                    // Only audio-inclusive picture stages need the source offset here.
+                    // Video-only intermediate/AV1 stages use their existing remux clock.
+                    var a=HardwareDecodeCore.SplitArguments(stage.DirectArguments);
+                    var time=SharedFrucCore.ProbeTimeline(source.Identity.Probe,input);
+                    stage.DirectArguments=SharedFrucCore.JoinArguments(BindArguments(a,input,source,time.CommonOrigin,time.VideoDelay));
+                    return notice+"\n[QTGMC] "+Preset(state)+"; "+Parity(source,state)+"; "+Rate(source,state)+" fps; source_common="+Number(time.CommonOrigin)+"; video_delay="+Number(time.VideoDelay);
+                };
+                attached++;
+            }
+            if(attached==0)throw new InvalidDataException("QTGMC: no source picture encoder found.");
+            request.ExecutionNotice=(request.ExecutionNotice??"")+Environment.NewLine+"[QTGMC] FFmpeg -> Rust -> FFmpeg; "+attached+" stage(s); no deinterlace workfile; "+(source.IsInterlaced?"source field order "+source.FieldOrder:"field order not marked; explicit QTGMC selection, "+Parity(source,state)+" assumed/overridden");
+            var history=new Dictionary<string,string>(request.HistoryEnvironment??request.Environment,StringComparer.OrdinalIgnoreCase);
+            foreach(string key in new[]{"FG_DEINTERLACE","FG_DEINT_METHOD","FG_QTGMC_PARITY"})history[key]=Get(state,key);
+            request.HistoryEnvironment=history;
+        }
+    }
+
 }
