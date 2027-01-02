@@ -2,6 +2,12 @@
 
 English · [简体中文](CHANGELOG.zh-CN.md)
 
+## v5.10.0 — QTGMC Rust Deinterlacing (2027-01-03)
+
+- Added QTGMC (Rust) v0.6.2 to deinterlacing, with an adjacent quick-settings dialog for Slower/Faster, 2x field rate/1x source rate and Auto/TFF/BFF. Defaults: Slower, 2x, Auto; BWDIF CUDA remains the default algorithm. Explicit QTGMC selection accepts unmarked SDR input, logs Auto field-order fallback to TFF, and does not silently substitute another deinterlacer.
+- The shared FFmpeg decode -> QTGMC -> FFmpeg encode pipeline processes video before crop, resize, grading and grain; original audio/subtitles/chapters remain on the source path. Encoded previews share this route; interactive still previews retain existing display filters. HDR and exact VFR timing are not covered. The pinned standalone GPL-2.0-only CLI is bundled with notices and matching upstream source and locked Cargo dependencies in the companion source asset.
+- Maintainer accepted 0A2BEBB3 (Windows CI 53329071766: both UI editions, quick settings and task-state round trip, production CPU routes, PAL TFF/BFF 50p/25p, nonzero preview cut, SAR, explicit BT.601, 10-bit and AC-3 packet hash, cancellation). On i5-13600K / RTX 4080, 1080p25 -> 50p HEVC Main10 QTGMC pipe measured 68.07 / 176.60 fps (Slower/Faster), with whole task times 7.743 / 3.103 s; representative DVD picture quality was accepted. Results apply to those tested clips and settings.
+
 ## v5.9.3 — Interpolation Compatibility and RIFE Cache (2027-01-01)
 
 - RIFE AI: persistent TensorRT engine cache across jobs and compatible inputs/resolutions; retain actual compatibility keys and per-task validation. Expanded MPEG-2/VP9 routing through Special FFmpeg where supported, preserve VFR and signed preview preroll, and clean only task-owned temporary work.

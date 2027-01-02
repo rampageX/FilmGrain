@@ -567,6 +567,31 @@ jobs:
           }finally{$env:APPDATA=$old}
           Write-Host 'PASS accepted MVUtensils native DLL, exact corresponding source and packaged CPU graph'
 
+      - name: Verify packaged QTGMC CLI and matching source
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=Join-Path $env:RUNNER_TEMP ('FGS-' + $env:FGS_RELEASE_TAG + '-Stable-UI-Audit')
+          $qt=Join-Path $root '_QTGMC'
+          $exe=Join-Path $qt 'qtgmc.exe'
+          $expected=((Get-Content -LiteralPath (Join-Path $qt 'SHA256.txt') -Raw).Trim() -split '\s+',2)[0]
+          if((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ine $expected){throw 'Packaged QTGMC CLI digest mismatch'}
+          $version=& $exe --version
+          if($LASTEXITCODE -ne 0 -or $version -notmatch '0[.]6[.]2'){throw 'Packaged QTGMC version mismatch'}
+          $sourceHash=(Get-FileHash -LiteralPath $env:FGS_THIRD_SOURCE_ZIP -Algorithm SHA256).Hash
+          $notice=Get-Content -LiteralPath (Join-Path $qt 'SOURCE_AND_LICENSES.txt') -Raw
+          if($notice -notmatch $sourceHash){throw 'QTGMC corresponding source notice mismatch'}
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip=[IO.Compression.ZipFile]::OpenRead($env:FGS_THIRD_SOURCE_ZIP)
+          try{
+            $entries=@($zip.Entries|ForEach-Object{$_.FullName.Replace('\','/')})
+            foreach($name in @('Cargo.toml','Cargo.lock','LICENSE','CREDITS.md','THIRD-PARTY-LICENSES.txt','.cargo/config.toml','.github/workflows/release.yml','src/main.rs','weights/nnedi3_weights.bin','FGS_BUILD_INSTRUCTIONS.txt')){
+              if($entries -notcontains ('QTGMC_Source/'+$name)){throw ('QTGMC corresponding source missing: '+$name)}
+            }
+            if(-not ($entries -match '^QTGMC_Source/vendor/[^/]+/Cargo[.]toml$')){throw 'QTGMC vendored Cargo dependencies missing'}
+          }finally{$zip.Dispose()}
+          Write-Host 'PASS pinned QTGMC CLI, version and matching corresponding source'
+
       - name: Verify packaged monitor telemetry
         shell: powershell
         run: |

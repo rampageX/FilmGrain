@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) · 简体中文
 
+## v5.10.0 — QTGMC Rust 反交错（2027-01-03）
+
+- 新增 QTGMC (Rust) v0.6.2 反交错算法，右侧快捷设置支持速度 Slower／Faster、2 倍场率／1 倍原帧率及 Auto／TFF／BFF 场序。默认 Slower、2x、Auto；默认算法仍为 BWDIF CUDA。主动选择 QTGMC 可处理未标记隔行的 SDR 素材，场序 Auto 缺失时按 TFF 处理并记日志，不悄悄切换算法。
+- 复用 FFmpeg 解码 → QTGMC → FFmpeg 编码二进制管道，在裁切、缩放、调色和加颗粒前处理视频；音轨、字幕及章节沿用原源路线。编码预览共用管道，交互式单帧预览沿用现有显示滤镜。暂未覆盖 HDR 和精确保留 VFR 时间轴。随包提供固定版本独立 GPL-2.0-only CLI 和许可证，对应上游源码及锁定的 Cargo 依赖放入第三方源码包。
+- 维护者验收 0A2BEBB3（Windows CI 53329071766：双界面、快捷设置与任务状态回读、实际 CPU 编码路线、PAL TFF／BFF 50p／25p、非零起点预览、SAR、明确 BT.601、10-bit、AC-3 音频包哈希及取消清理）。i5-13600K／RTX 4080 实测 1080p25→50p HEVC Main10，QTGMC 管道 Slower／Faster 分别为 68.07／176.60 fps，整条任务耗时 7.743／3.103 秒；代表性 DVD 画质经维护者验收。成绩仅对应此次素材及设置。
+
 ## v5.9.3 — 插帧兼容性与 RIFE 缓存（2027-01-01）
 
 - RIFE AI：跨任务及兼容素材／分辨率复用 TensorRT Engine 持久缓存，保留实际兼容键和逐任务验证。支持能力允许时通过 Special FFmpeg 扩展 MPEG-2／VP9 路线，保留 VFR 与预览负 PTS 预滚，只清理任务独占的临时工作目录。

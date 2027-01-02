@@ -1,19 +1,13 @@
-# Film Grain Studio v5.9.3
+# Film Grain Studio v5.10.0
 
 ## English
 
-- RIFE AI: persistent TensorRT engine cache across jobs and compatible inputs/resolutions; retain actual compatibility keys and per-task validation. Expanded MPEG-2/VP9 routing through Special FFmpeg where supported, preserve VFR and signed preview preroll, and clean only task-owned temporary work.
-- Shared interpolation: preserve signed MP4/MOV/M4V edit-list preroll and keyframe identity; bounded cleanup retries for registered task files/directories; no deletion of persistent caches, user media or other jobs. OpenSVPFlow and MVUtensils do not persist BestSource indices for ephemeral preview sources.
-- NVEncC AI: preserve the nominal integer 2–8x planning rational and actual irregular timestamps. OpenSVPFlow uses actual source PTS and native interpolation phases for genuine VFR, retaining the CFR fast path. VFR streaming HDR→SDR Y4M remains unavailable; other hardware and format gates remain unchanged.
-- EchoFG / OccFGv3: actual conversion of explicitly signaled supported non-BT.709 P8 SDR to BT.709 limited-range; not a metadata relabel. Existing P8 and hardware requirements remain.
-- Audio: Follow Container / Smart Copy convert packetized DVD/Blu-ray LPCM to AAC for MKV; Copy All explicitly rejects incompatible tracks rather than silently transcoding.
-- Maintainer accepted RIFE 363DE857 (Windows CI 52988450001) and compatibility candidate E71096FF (Windows CI 53065045504). Preserve the exact accepted managed RIFE DLL, native dependencies and MVUtensils runtime. No new NVEncC FRUC engine changes or broader device qualification claimed.
+- Added QTGMC (Rust) v0.6.2 to deinterlacing, with an adjacent quick-settings dialog for Slower/Faster, 2x field rate/1x source rate and Auto/TFF/BFF. Defaults: Slower, 2x, Auto; BWDIF CUDA remains the default algorithm. Explicit QTGMC selection accepts unmarked SDR input, logs Auto field-order fallback to TFF, and does not silently substitute another deinterlacer.
+- The shared FFmpeg decode -> QTGMC -> FFmpeg encode pipeline processes video before crop, resize, grading and grain; original audio/subtitles/chapters remain on the source path. Encoded previews share this route; interactive still previews retain existing display filters. HDR and exact VFR timing are not covered. The pinned standalone GPL-2.0-only CLI is bundled with notices and matching upstream source and locked Cargo dependencies in the companion source asset.
+- Maintainer accepted 0A2BEBB3 (Windows CI 53329071766: both UI editions, quick settings and task-state round trip, production CPU routes, PAL TFF/BFF 50p/25p, nonzero preview cut, SAR, explicit BT.601, 10-bit and AC-3 packet hash, cancellation). On i5-13600K / RTX 4080, 1080p25 -> 50p HEVC Main10 QTGMC pipe measured 68.07 / 176.60 fps (Slower/Faster), with whole task times 7.743 / 3.103 s; representative DVD picture quality was accepted. Results apply to those tested clips and settings.
 
 ## 简体中文
 
-- RIFE AI：跨任务及兼容素材／分辨率复用 TensorRT Engine 持久缓存，保留实际兼容键和逐任务验证。支持能力允许时通过 Special FFmpeg 扩展 MPEG-2／VP9 路线，保留 VFR 与预览负 PTS 预滚，只清理任务独占的临时工作目录。
-- 共用插帧：保留 MP4／MOV／M4V signed edit-list preroll 及关键帧身份；已登记任务临时文件／目录有界重试清理，不删除持久缓存、用户媒体或其他任务文件。OpenSVPFlow 与 MVUtensils 不为独有临时预览源写入持久 BestSource 索引。
-- NVEncC AI：保留标称整数 2–8 倍率规划和实际不规则时间戳。OpenSVPFlow 使用真实源 PTS 和原生合成相位支持真 VFR，保留 CFR 快路径。流式 HDR→SDR Y4M 的 VFR 路线仍未开放，其余硬件及格式门槛保持不变。
-- EchoFG／OccFGv3：将明确标记且支持的非 BT.709 P8 SDR 实际转换至 BT.709 TV，不只重标元数据，保留 P8 及硬件要求。
-- 音频：跟随容器／智能复制在 MKV 中将 DVD／Blu-ray 封包 LPCM 转为 AAC；全部复制明确拒绝不兼容轨道，不擅自转码。
-- 维护者已验收 RIFE 363DE857（Windows CI 52988450001）及兼容性候选 E71096FF（Windows CI 53065045504）。保留已验收的 RIFE 托管 DLL、原生依赖和 MVUtensils 运行库；不改 NVEncC FRUC 专属引擎，不扩张其他设备实机验收范围。
+- 新增 QTGMC (Rust) v0.6.2 反交错算法，右侧快捷设置支持速度 Slower／Faster、2 倍场率／1 倍原帧率及 Auto／TFF／BFF 场序。默认 Slower、2x、Auto；默认算法仍为 BWDIF CUDA。主动选择 QTGMC 可处理未标记隔行的 SDR 素材，场序 Auto 缺失时按 TFF 处理并记日志，不悄悄切换算法。
+- 复用 FFmpeg 解码 → QTGMC → FFmpeg 编码二进制管道，在裁切、缩放、调色和加颗粒前处理视频；音轨、字幕及章节沿用原源路线。编码预览共用管道，交互式单帧预览沿用现有显示滤镜。暂未覆盖 HDR 和精确保留 VFR 时间轴。随包提供固定版本独立 GPL-2.0-only CLI 和许可证，对应上游源码及锁定的 Cargo 依赖放入第三方源码包。
+- 维护者验收 0A2BEBB3（Windows CI 53329071766：双界面、快捷设置与任务状态回读、实际 CPU 编码路线、PAL TFF／BFF 50p／25p、非零起点预览、SAR、明确 BT.601、10-bit、AC-3 音频包哈希及取消清理）。i5-13600K／RTX 4080 实测 1080p25→50p HEVC Main10，QTGMC 管道 Slower／Faster 分别为 68.07／176.60 fps，整条任务耗时 7.743／3.103 秒；代表性 DVD 画质经维护者验收。成绩仅对应此次素材及设置。

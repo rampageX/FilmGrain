@@ -464,6 +464,64 @@ function Install-GrainWorkshopRuntime {
     Write-Host '[FGS] Fixed Grain Workshop analyzer binaries, source and notices verified.'
 }
 
+# Keep the separately distributed Rust CLI identical to the accepted upstream
+# binary. Its entire pinned source tree and locked crate sources go into the
+# companion archive, never into the Stable runtime ZIP.
+function Install-QtgmcRuntime {
+    param([string]$StageRoot,[string]$SourceRoot)
+    $tag='v0.6.2'
+    $commit='9c737f34763f8584f1c2b7fb03d782859355a407'
+    $archiveHash='21a6d4ca8724b6f71cf1813fd6d6e24d0fad24853b017f74aad10a6f40b5e4b4'
+    $work=Join-Path $StageRoot '_QtgmcDownload'
+    $zip=Join-Path $work 'qtgmc-windows-x86_64.zip'
+    $unpacked=Join-Path $work 'unpacked'
+    $dest=Join-Path $StageRoot '_QTGMC'
+    $null=[IO.Directory]::CreateDirectory($work)
+    $null=[IO.Directory]::CreateDirectory($dest)
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri ('https://github.com/nico579/qtgmc-rs/releases/download/'+$tag+'/qtgmc-windows-x86_64.zip') -OutFile $zip
+        if((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $archiveHash){throw 'Accepted QTGMC CLI archive digest mismatch'}
+        Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+        $cli=@(Get-ChildItem -LiteralPath $unpacked -Filter 'qtgmc.exe' -File -Recurse)
+        if($cli.Count -ne 1){throw 'Expected exactly one QTGMC CLI executable'}
+        foreach($name in @('qtgmc.exe','LICENSE','README.md','README.fr.md','CREDITS.md','THIRD-PARTY-LICENSES.txt')){
+            $from=Join-Path $cli[0].DirectoryName $name
+            if(!(Test-Path -LiteralPath $from -PathType Leaf)){throw ('Missing QTGMC upstream file: '+$name)}
+            $to=Join-Path $dest $name
+            Copy-Item -LiteralPath $from -Destination $to
+            if((Get-FileHash -LiteralPath $from -Algorithm SHA256).Hash -ine (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash){throw ('QTGMC staged hash mismatch: '+$name)}
+        }
+        $cliHash=(Get-FileHash -LiteralPath (Join-Path $dest 'qtgmc.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText((Join-Path $dest 'SHA256.txt'),($cliHash+'  qtgmc.exe'+$CrLf),$Utf8NoBom)
+        & git -c core.autocrlf=false clone --depth 1 --branch $tag 'https://github.com/nico579/qtgmc-rs.git' $SourceRoot
+        if($LASTEXITCODE -ne 0){throw 'QTGMC corresponding source retrieval failed'}
+        $actual=(& git -C $SourceRoot rev-parse HEAD).Trim()
+        if($LASTEXITCODE -ne 0 -or $actual -ne $commit){throw 'QTGMC corresponding source commit mismatch'}
+        foreach($name in @('Cargo.toml','Cargo.lock','LICENSE','CREDITS.md','THIRD-PARTY-LICENSES.txt','.cargo/config.toml','weights/nnedi3_weights.bin','.github/workflows/release.yml')){
+            Assert-File -Root $SourceRoot -RelativePath $name
+        }
+        $lock=Join-Path $SourceRoot 'Cargo.lock'
+        $lockHash=(Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
+        # Cargo vendor preserves the exact crate content and license files
+        # authenticated by Cargo.lock. Retain the upstream static CRT flags.
+        Push-Location -LiteralPath $SourceRoot
+        try {
+            $vendorConfig=@(& cargo vendor --locked --versioned-dirs vendor)
+            if($LASTEXITCODE -ne 0 -or -not ($vendorConfig -match 'directory\s*=\s*"vendor"')){throw 'QTGMC locked Cargo vendor failed'}
+            $configPath=Join-Path $SourceRoot '.cargo/config.toml'
+            $config=[IO.File]::ReadAllText($configPath)
+            [IO.File]::WriteAllText($configPath,($config.TrimEnd()+$CrLf+$CrLf+($vendorConfig -join $CrLf)+$CrLf),$Utf8NoBom)
+            & cargo metadata --locked --offline --format-version 1 | Out-Null
+            if($LASTEXITCODE -ne 0){throw 'QTGMC offline source dependency validation failed'}
+        } finally {Pop-Location}
+        if((Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash -ine $lockHash){throw 'QTGMC Cargo.lock changed'}
+        Remove-Item -LiteralPath (Join-Path $SourceRoot '.git') -Recurse -Force
+        $instructions="QTGMC v0.6.2 standalone upstream CLI (GPL-2.0-only). Commit: $commit. Accepted Windows archive SHA256: $archiveHash. qtgmc.exe SHA256: $cliHash. Upstream Rust toolchain 1.100.0, MSVC Windows x86_64. Install the Rust toolchain and MSVC build tools, then run: cargo +1.100.0 build --release --locked --offline --bin qtgmc. The original upstream release workflow and full source, weights, Cargo.lock and vendored crate sources are provided here. The only source-package configuration addition directs Cargo to the vendored dependencies. The shipped executable is the unmodified upstream binary, not a locally rebuilt binary."
+        [IO.File]::WriteAllText((Join-Path $SourceRoot 'FGS_BUILD_INSTRUCTIONS.txt'),($instructions+$CrLf),$Utf8NoBom)
+        Write-Host ('[FGS] QTGMC upstream CLI SHA256: '+$cliHash+'; matching vendored source verified')
+    } finally {Remove-Item -LiteralPath $work -Recurse -Force}
+}
+
 function Test-PackageContent {
     param(
         [Parameter(Mandatory = $true)][string]$StageRoot,
@@ -497,6 +555,9 @@ function Test-PackageContent {
     foreach ($relative in @('_GrainWorkshop\SvtFgEssential.exe','_GrainWorkshop\SvtScdEssential.exe','_GrainWorkshop\SHA256SUMS.txt','_GrainWorkshop\SOURCE_AND_LICENSES.txt','_GrainWorkshop\SVT-AV1-Essential-2a341eb3-source.tar.gz','_GrainWorkshop\build_grain_workshop_analyzers.sh')) { Assert-File -Root $StageRoot -RelativePath $relative }
     foreach ($relative in @('_EchoFG\EchoProducer.exe','_EchoFG\EchoDropIn.exe','_EchoFG\EchoStorm-LICENSE.txt','_EchoFG\UPSTREAM.txt','_EchoFG\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
     foreach ($relative in @('_MVUtensils\Check_MVUtensils.vpy','_MVUtensils\FilmGrain_MVUtensils.vpy','_MVUtensils\FGS_MVUtensils.py','_MVUtensils\Plugins\mvutensils.dll','_MVUtensils\Plugins\LICENSE.txt','_MVUtensils\FFTW-COPYING.txt','_MVUtensils\FFTW-COPYRIGHT.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
+    foreach ($relative in @('_QTGMC/qtgmc.exe','_QTGMC/LICENSE','_QTGMC/CREDITS.md','_QTGMC/THIRD-PARTY-LICENSES.txt','_QTGMC/SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
+    $qtgmcExpected=([IO.File]::ReadAllText((Join-Path $StageRoot '_QTGMC/SHA256.txt')).Trim() -split '\s+',2)[0]
+    if((Get-FileHash -LiteralPath (Join-Path $StageRoot '_QTGMC/qtgmc.exe') -Algorithm SHA256).Hash -ine $qtgmcExpected){throw 'QTGMC staged CLI digest mismatch'}
     $echoShaders = @(Get-ChildItem -LiteralPath (Join-Path $StageRoot '_EchoFG\dropin') -File -Filter '*.cso')
     if ($echoShaders.Count -ne 25) { throw 'EchoFG staged shader inventory mismatch.' }
     foreach ($relative in @('_OccFGv3\EchoProducer.exe','_OccFGv3\EchoDropIn.exe','_OccFGv3\EchoStorm-LICENSE.txt','_OccFGv3\GPL-3.0.txt','_OccFGv3\NVIDIA-OpticalFlow-LICENSE.txt','_OccFGv3\OCC_UPSTREAM.txt','_OccFGv3\SHA256.txt')) { Assert-File -Root $StageRoot -RelativePath $relative }
@@ -598,7 +659,7 @@ $RuntimeFiles = @(
     'Utils/_FilmGrainSimplified/THIRD_PARTY_LICENSE_FilmGrainSimplified.txt',
     '_LUT_Tools/LUT_Reference_Default.jpg'
 )
-$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_MVUtensils', '_EchoFG', '_OccFGv3', 'GpuAdvancedPreview', '_GrainWorkshop', '_RifeSetup')
+$RuntimeDirectories = @('Lang', '_AV1_Grain_Tables', '_LUT_Tools/FilmLut', '_OpenSVPFlow', '_MVUtensils', '_QTGMC', '_EchoFG', '_OccFGv3', 'GpuAdvancedPreview', '_GrainWorkshop', '_RifeSetup')
 
 function Get-RuntimeRelativeFiles {
     param([string]$Directory, [string]$Prefix = '')
@@ -705,6 +766,10 @@ function Test-ZipContent {
             if ($entries -notcontains $relative) { throw ('Stable ZIP is missing MVUtensils file: ' + $relative) }
         }
         if (@($entries | Where-Object { $_ -match '^_MVUtensils/.*(?:[.]tar(?:[.]|$)|[.]zip$|[.]whl$|[.]zst$)' }).Count) { throw 'MVUtensils corresponding source leaked into Stable ZIP.' }
+        foreach ($relative in @('_QTGMC/qtgmc.exe','_QTGMC/LICENSE','_QTGMC/CREDITS.md','_QTGMC/THIRD-PARTY-LICENSES.txt','_QTGMC/SHA256.txt','_QTGMC/SOURCE_AND_LICENSES.txt')) {
+            if ($entries -notcontains $relative) { throw ('Stable ZIP is missing QTGMC file: ' + $relative) }
+        }
+        if (@($entries | Where-Object { $_ -match '^_QTGMC/.*(?:[.]zip$|[.]rs$|Cargo[.]lock$|/vendor/)' }).Count) { throw 'QTGMC corresponding source leaked into Stable ZIP.' }
         if (@($entries | Where-Object { $_ -match '^(dotnet|Legacy|images|benchmark|[.]github)/' }).Count) { throw 'Developer content found in runtime ZIP.' }
         foreach ($entry in $archive.Entries) {
             if (-not $entry.Name) { continue }
@@ -876,6 +941,8 @@ try {
         Copy-Item -LiteralPath $from -Destination $to
         if((Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash -ine $p.Value){throw "Staged MVUtensils digest mismatch: $($p.Name)"}
     }
+    $qtgmcSource=Join-Path $stageRoot '_QtgmcCorrespondingSource'
+    Install-QtgmcRuntime -StageRoot $stageRoot -SourceRoot $qtgmcSource
     Test-PackageContent -StageRoot $stageRoot -ReleaseVersion $Version
     New-RuntimeStage -Source $stageRoot -Destination $runtimeRoot
 
@@ -911,10 +978,14 @@ try {
         $null=[IO.Directory]::CreateDirectory($mvuThird)
         Copy-Item -LiteralPath $mvuSourceZip -Destination (Join-Path $mvuThird $mvuLock.sourceArchiveName)
         [IO.File]::WriteAllBytes((Join-Path $mvuThird 'mvutensils-lock.json'),$mvuLockBytes)
+        Move-Item -LiteralPath $qtgmcSource -Destination (Join-Path $thirdStage 'QTGMC_Source')
         if(Test-Path -LiteralPath $thirdSourcePath){Remove-Item -LiteralPath $thirdSourcePath -Force}
         [IO.Compression.ZipFile]::CreateFromDirectory($thirdStage,$thirdSourcePath,[IO.Compression.CompressionLevel]::Optimal,$false)
         $sourceHash=(Get-FileHash -LiteralPath (Join-Path $grain $sourceName) -Algorithm SHA256).Hash.ToLowerInvariant()
         $thirdHash=(Get-FileHash -LiteralPath $thirdSourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $qtgmcNotice=Join-Path $runtimeRoot '_QTGMC/SOURCE_AND_LICENSES.txt'
+        $qtgmcText="QTGMC v0.6.2 standalone upstream CLI: GPL-2.0-only. Upstream commit 9c737f34763f8584f1c2b7fb03d782859355a407. Original CLI archive SHA256: 21a6d4ca8724b6f71cf1813fd6d6e24d0fad24853b017f74aad10a6f40b5e4b4. The complete corresponding source, weights, locked Cargo dependencies and build instructions are provided in QTGMC_Source in the companion release asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`nSee LICENSE, CREDITS.md, THIRD-PARTY-LICENSES.txt and SHA256.txt.`r`n"
+        [IO.File]::WriteAllText($qtgmcNotice,$qtgmcText,$Utf8NoBom)
         $occNotice=Join-Path $runtimeRoot '_OccFGv3\SOURCE_AND_LICENSES.txt'
         $occText="OccFGv3 standalone runtime: GPL-3.0-or-later; preserved EchoStorm MIT notices. MPCVR-Plus commit $($occLock.upstreamCommit). Accepted FGS source $($occLock.acceptedFGSCommit), Windows CI $($occLock.acceptedCI). Corresponding source and build scripts: OccFGv3_Source/experiments/OccFGv3/Build_Runtime.ps1 and sibling EchoFG in the companion archive. Build with Python and MSVC on Windows using RUNNER_TEMP. Corresponding source asset: https://github.com/rampageX/FilmGrain/releases/download/v$Version/ThirdParty_CorrespondingSource.zip`r`nAsset SHA256: $thirdHash`r`n"
         [IO.File]::WriteAllText($occNotice,$occText,$Utf8NoBom)
